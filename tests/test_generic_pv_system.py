@@ -132,16 +132,55 @@ def test_photovoltaic_cec() -> None:
     Configures a PVSystem using the default PVLib module and the preset's string-inverter family,
     wires it to an Aachen weather component, and asserts the electricity output
     (317.54909574468854 W, 340.552602382255 W with the Enphase IQ8P microinverters before the family)
-    and energy output at timestep 655. The low-light step moves more than the yearly yield (-6.75 %
-    here against +0.1 % over the year) because the string inverter's start-up and part-load behaviour
+    and energy output at timestep 655. The low-light step moves more than the yearly yield (-7.19 %
+    here, far more than over the year) because the string inverter's start-up and part-load behaviour
     differ most at a few hundred watts.
     """
     my_pvs_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     my_pvs_config.power_in_watt = 10 * 1e3
     my_pvs_config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
     _run_pv_at_timestep_655(
-        pvs_config=my_pvs_config, expected_power_w=317.54909574468854
+        pvs_config=my_pvs_config, expected_power_w=316.0629690951805
     )
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "power_in_watt, expected_level, expected_text",
+    [
+        (4747.2, "warning", "PVSystem: PV string inverters for 4747.20 W of modules: 1 x SMA America: SB3.8-1SP-US-40 [240V]"),
+        (10000.0, "information", "PVSystem: PV string inverters for 10000.00 W of modules: 1 x Fronius International GmbH"),
+    ],
+)
+def test_every_run_logs_the_inverters_its_array_gets(
+    monkeypatch: pytest.MonkeyPatch, power_in_watt: float, expected_level: str, expected_text: str
+) -> None:
+    """Preparing an array logs its string inverters once: a warning when the DC/AC ratio is outside 1.0 to 1.2.
+
+    The line is written before the cache is consulted, so a cached run records it too. Catches: a run whose
+    inverters are recorded nowhere, and an array in a band no model size reaches running in silence.
+    """
+    messages: Dict[str, List[str]] = {"warning": [], "information": []}
+    monkeypatch.setattr(log, "warning", lambda message, *args: messages["warning"].append(message))
+    monkeypatch.setattr(log, "information", lambda message, *args: messages["information"].append(message))
+    repo = sim_repository.SimRepository()
+    parameters = sim.SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
+    weather_config = weather.WeatherConfig.preset_aachen("Weather")
+    my_weather = weather.Weather(config=weather_config, my_simulation_parameters=parameters)
+    my_weather.set_sim_repo(repo)
+    my_weather.i_prepare_simulation()
+    config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
+    config.power_in_watt = power_in_watt
+    config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
+    config.weather_identity = weather_config.identity()
+    my_pvs = generic_pv_system.PVSystem(config=config, my_simulation_parameters=parameters)
+    my_pvs.set_sim_repo(repo)
+    my_pvs.i_prepare_simulation()
+
+    lines = [message for message in messages[expected_level] if "PV string inverters" in message]
+    other = "information" if expected_level == "warning" else "warning"
+    assert len(lines) == 1 and lines[0].startswith(expected_text)
+    assert not [message for message in messages[other] if "PV string inverters" in message]
 
 
 @pytest.mark.extendedbase
@@ -282,7 +321,7 @@ def test_the_rooftop_preset_reproduces_the_array_the_scaled_factory_built() -> N
     assert config.power_in_watt == 22272.28
     assert config.module_name == "Trina Solar TSM-435NE09RC.05"
     assert config.module_database is generic_pv_system.PVLibModuleAndInverterEnum.CEC_MODULE_DATABASE
-    assert config.inverter_name == generic_pv_system.StringInverterFamily.SMA_SUNNY_BOY_TRIPOWER.value
+    assert config.inverter_name == generic_pv_system.StringInverterFamily.HOUSEHOLD_STRING_INVERTERS.value
     assert config.inverter_database is generic_pv_system.PVLibModuleAndInverterEnum.CEC_INVERTER_DATABASE
     assert (config.azimuth, config.tilt, config.time, config.source_weight) == (180, 30, 2019, 0)
     assert config.location == "Aachen"

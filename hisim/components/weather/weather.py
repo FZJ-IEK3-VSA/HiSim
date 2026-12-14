@@ -140,6 +140,12 @@ class Weather(DataSourceComponent):
     RUN_WINDOW_AZIMUTH: str = "weather_run_window_azimuth_in_degrees"
     RUN_WINDOW_APPARENT_ZENITH: str = "weather_run_window_apparent_zenith_in_degrees"
     RUN_WINDOW_WIND_SPEED: str = "weather_run_window_wind_speed_in_meter_per_second"
+
+    #: The key under which this component publishes the same series over the weather's whole year, at the
+    #: run's resolution: a mapping from each ``RUN_WINDOW_*`` key above to the series of the year. A reader
+    #: that designs against the year rather than the run -- the PV string layout takes the hottest cell
+    #: temperature of the year -- reads it, so a one-week run designs like a full-year run.
+    YEAR_SERIES_PER_RUN_WINDOW_KEY: str = "weather_year_series_per_run_window_key"
     # The pressure list is in hectopascal; the per-timestep output converts it to pascal.
 
     #: Which of this component's per-timestep lists each column of the produced frame fills.
@@ -441,6 +447,7 @@ class Weather(DataSourceComponent):
         }
         for repository_key, series in published_series.items():
             self.simulation_repository.set_entry(repository_key, self.run_window_of(series))
+        self.simulation_repository.set_entry(self.YEAR_SERIES_PER_RUN_WINDOW_KEY, published_series)
 
         # Publish which series these are, so that a component computing from them can name them in its
         # own cache key without knowing anything about how they were made (spec §3.1). The digest is

@@ -14,7 +14,7 @@ cost and KPI declarations and the predictive forecast.
 
 # Generic/Built-in
 import datetime
-from typing import Any, List, Optional, Tuple
+from typing import Any, ClassVar, List, Mapping, Optional, Tuple
 
 import pandas as pd
 
@@ -99,9 +99,9 @@ class PVSystem(cp.PhysicsComponent):
         Consider inverter efficiency in the calculation (True) or not (False).
         The default is True.
     inverter_name : str, optional
-        A CEC database row, or the default SMA Sunny Boy / Sunny Tripower string-inverter family.
-        For a family the calculation derives the model, the inverter count and the string layout from
-        the array's peak power.
+        The default household string-inverter family, or the row of a microinverter in the database
+        ``inverter_database`` names (CEC or Sandia), one per module. For a family the calculation
+        derives the model, the inverter count and the string length from the array's peak power.
     azimuth : float, optional
         Panel azimuth from north in °. The default is 180°.
     tilt : float, optional
@@ -121,12 +121,26 @@ class PVSystem(cp.PhysicsComponent):
     stands in the heated zone, and :attr:`HeatLossInWatt`, a ``LOSS`` of electricity that leaves the house, when it
     stands in an unheated space or outdoors; the other is 0 in every step, so the inverter's loss is the sum of the
     two. :attr:`DcPowerInWatt` tells the split and carries no port. For example, at noon of a clear June day in Aachen
-    a 10 kWp array of the default modules receives 44.0 kW of sunlight, gives 8.99 kW DC and 8.72 kW AC behind its
-    two 5 kW string inverters, and so loses 35.0 kW in its modules and 0.27 kW in its inverters.
+    a 10 kWp array of the default modules receives 44.0 kW of sunlight, gives 8.99 kW DC and 8.73 kW AC behind its
+    10 kW three-phase string inverter, and so loses 35.0 kW in its modules and 0.26 kW in its inverter.
     """
 
     # Lifecycle cost engine declaration (roadmap/cost_spec.md §9.2).
     cost_relevance = CostRelevance.PRICED
+
+    #: The weather component's repository key of each series the producer computes from, by the
+    #: :class:`PvWeatherSeries` field it fills. The same keys index the year's series the weather publishes
+    #: under :attr:`Weather.YEAR_SERIES_PER_RUN_WINDOW_KEY`.
+    WEATHER_SERIES_KEYS: ClassVar[Mapping[str, str]] = {
+        "dni_extra": Weather.RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE_EXTRA,
+        "dni": Weather.RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE,
+        "dhi": Weather.RUN_WINDOW_DIFFUSE_HORIZONTAL_IRRADIANCE,
+        "ghi": Weather.RUN_WINDOW_GLOBAL_HORIZONTAL_IRRADIANCE,
+        "azimuth": Weather.RUN_WINDOW_AZIMUTH,
+        "apparent_zenith": Weather.RUN_WINDOW_APPARENT_ZENITH,
+        "temperature": Weather.RUN_WINDOW_TEMPERATURE_OUTSIDE,
+        "wind_speed": Weather.RUN_WINDOW_WIND_SPEED,
+    }
 
     # Inputs
     TemperatureOutside = "TemperatureOutside"
@@ -610,10 +624,12 @@ class PVSystem(cp.PhysicsComponent):
         database -- files the series somewhere else by itself.
 
         The configured peak power is resolved here once, as ``peak_power_in_watt``, which every
-        step multiplies the three ratios with.
+        step multiplies the three ratios with. Which string inverters the array gets is logged before
+        the cache is consulted, so a run records it whether its series was cached or computed.
         """
         self.peak_power_in_watt = float(concrete(self.pvconfig.power_in_watt))
         calculation_inputs = self.build_calculation_inputs()
+        self.log_inverter_choice(calculation_inputs)
         entry = self.cache_entry(calculation_inputs)
 
         if entry.exists:
@@ -654,6 +670,26 @@ class PVSystem(cp.PhysicsComponent):
             with entry.writing() as temporary_cache_filepath:
                 database.to_csv(temporary_cache_filepath, sep=",", decimal=".", index=False)
 
+    def log_inverter_choice(self, calculation_inputs: PvSeriesInputs) -> None:
+        """Log which string inverters the array gets: one information line, or a warning outside the window.
+
+        The choice is derived from the array's peak power by the producer's rule
+        (:func:`calculation.inverter_choice_of`); a warning means no layout of the family brings the DC/AC
+        ratio between 1.0 and 1.2, for example an array below the smallest model's 3 kW. A named row or an
+        array without an inverter logs nothing.
+
+        Args:
+            calculation_inputs: the DTO from :meth:`build_calculation_inputs`.
+        """
+        choice = calculation.inverter_choice_of(calculation_inputs)
+        if choice is None:
+            return
+        sentence = f"{self.component_name}: {choice.sentence(self.peak_power_in_watt)}"
+        if choice.inside_window:
+            log.information(sentence)
+        else:
+            log.warning(sentence)
+
     def build_calculation_inputs(self) -> PvSeriesInputs:
         """Build the DTO the PV producer is a pure function of.
 
@@ -662,22 +698,27 @@ class PVSystem(cp.PhysicsComponent):
         module and inverter databases enter as the hashes of their contents rather than as their
         paths, and the weather enters as the key of the series it published plus the series
         themselves as payload, which is how the two keys chain (spec §3.1). The array's peak power
-        is a field: a string inverter's model and layout are derived from it. What the component keeps
-        to itself -- its name, the share the array was sized with, the predictive-control flag, cost,
-        CO2 and display settings -- is not part of the calculation and therefore not part of its key.
+        is a field when a string-inverter family is simulated, whose model and layout are derived from
+        it, and ``None`` otherwise (:func:`calculation.peak_power_decides_the_series`). What the
+        component keeps to itself -- its name, the share the array was sized with, the predictive-control
+        flag, cost, CO2 and display settings -- is not part of the calculation and therefore not part of
+        its key.
 
         Returns:
             PvSeriesInputs: the producer's single argument.
         """
         module_database_path = self.database_path(self.pvconfig.module_database)
         inverter_database_path = self.database_path(self.pvconfig.inverter_database)
+        peak_power_decides = calculation.peak_power_decides_the_series(
+            self.pvconfig.inverter_name, self.pvconfig.integrate_inverter
+        )
         return PvSeriesInputs(
             weather_artifact_key=self.weather_artifact_key(),
             module_database=self.pvconfig.module_database,
             module_name=self.pvconfig.module_name,
             inverter_database=self.pvconfig.inverter_database,
             inverter_name=self.pvconfig.inverter_name,
-            array_peak_power_in_watt=float(concrete(self.pvconfig.power_in_watt)),
+            array_peak_power_in_watt=float(concrete(self.pvconfig.power_in_watt)) if peak_power_decides else None,
             integrate_inverter=self.pvconfig.integrate_inverter,
             load_module_data=self.pvconfig.load_module_data,
             module_database_content_hash=calculation.content_hash(module_database_path),
@@ -693,6 +734,7 @@ class PVSystem(cp.PhysicsComponent):
             module_database_path=module_database_path,
             inverter_database_path=inverter_database_path,
             weather_series=self.read_weather_series(),
+            year_weather_series=self.read_year_weather_series(),
         )
 
     def database_path(self, database: PVLibModuleAndInverterEnum) -> Optional[str]:
@@ -768,16 +810,7 @@ class PVSystem(cp.PhysicsComponent):
                 "system; its i_prepare_simulation publishes these series."
             )
 
-        series = {
-            "dni_extra": Weather.RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE_EXTRA,
-            "dni": Weather.RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE,
-            "dhi": Weather.RUN_WINDOW_DIFFUSE_HORIZONTAL_IRRADIANCE,
-            "ghi": Weather.RUN_WINDOW_GLOBAL_HORIZONTAL_IRRADIANCE,
-            "azimuth": Weather.RUN_WINDOW_AZIMUTH,
-            "apparent_zenith": Weather.RUN_WINDOW_APPARENT_ZENITH,
-            "temperature": Weather.RUN_WINDOW_TEMPERATURE_OUTSIDE,
-            "wind_speed": Weather.RUN_WINDOW_WIND_SPEED,
-        }
+        series = self.WEATHER_SERIES_KEYS
         number_of_timesteps = self.my_simulation_parameters.timesteps
         values_per_series = {name: self.simulation_repository.get_entry(key) for name, key in series.items()}
         for name, values in values_per_series.items():
@@ -789,6 +822,29 @@ class PVSystem(cp.PhysicsComponent):
                     f"simulation parameters (wrong resolution or duration)."
                 )
         return PvWeatherSeries.of(**values_per_series)
+
+    def read_year_weather_series(self) -> PvWeatherSeries:
+        """Take the weather's series over its whole year out of the per-simulation repository.
+
+        The string-inverter layout designs its strings against the hottest cell temperature of the year
+        (:func:`calculation.hottest_cell_temperature_in_celsius`), not of the run, so the weather publishes
+        the year beside the run's window. The series are not copied in the repository; they become float
+        arrays here.
+
+        Returns:
+            PvWeatherSeries: the eight series over the weather's year, at the run's resolution.
+
+        Raises:
+            KeyError: if the weather component has not prepared before this one.
+        """
+        if not self.simulation_repository.entry_exists(Weather.YEAR_SERIES_PER_RUN_WINDOW_KEY):
+            raise KeyError(
+                "The weather's year series were not found in this simulation's sim repository. Please check "
+                "in your system setup that the weather component is added to the simulator before the pv "
+                "system; its i_prepare_simulation publishes these series."
+            )
+        year_series = self.simulation_repository.get_entry(Weather.YEAR_SERIES_PER_RUN_WINDOW_KEY)
+        return PvWeatherSeries.of(**{name: year_series[key] for name, key in self.WEATHER_SERIES_KEYS.items()})
 
     def cache_entry(self, calculation_inputs: PvSeriesInputs) -> CacheEntry:
         """Look the produced series up in the cache under the key of the producer that makes it.

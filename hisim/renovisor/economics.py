@@ -1166,8 +1166,8 @@ class EconomicContextBuilder:
     #: published as information for condition authors — a scheme that conditions on array size
     #: can read it — and no shipped scheme reads it: since hisim-economics-engine-cyc.3 the Irish PV grant is
     #: tiered on the cost facts' own size, which every array has. It is only published when the
-    #: request pins the array's power, because an array sized as a share of the roof has no peak
-    #: power until the simulation has run.
+    #: request pins the array's power, because an installation stated without face records has no
+    #: peak power until the simulation has run (HiSim's roof-area law sizes it).
     PEAK_POWER_ATTRIBUTE: ClassVar[str] = "peak_power_in_kwp"
 
     #: Watt per kilowatt, for the conversion into that attribute's unit.
@@ -1365,11 +1365,21 @@ class EconomicContextBuilder:
         "solar_thermal_system": "solar_thermal_system",
     }
 
-    #: The array's records, each of which states its own year; the oldest dates the asset (§3.3.6).
-    ARRAY_YEARS_NOTE: ClassVar[str] = (
-        "the oldest array's installation year dates the photovoltaic asset, for its replacement price and "
-        "the sunk-cost credit"
-    )
+    #: The house-model blocks whose occurrence states its years on its face records (contract
+    #: ``a2dc2f4``), each record its own; the oldest dates the asset (§3.3.6).
+    RECORD_DATED_BLOCKS: ClassVar[Tuple[str, ...]] = ("pv_system", "solar_thermal_system")
+
+    #: The note of a face record's year, by house-model block (:attr:`RECORD_DATED_BLOCKS`).
+    RECORD_YEARS_NOTES: ClassVar[Dict[str, str]] = {
+        "pv_system": (
+            "the oldest face record's installation year dates the photovoltaic asset, for its replacement price and "
+            "the sunk-cost credit"
+        ),
+        "solar_thermal_system": (
+            "the oldest face record's installation year dates the solar thermal collector, for its replacement price "
+            "and the sunk-cost credit"
+        ),
+    }
 
     @classmethod
     def year_path(cls, block: str) -> str:
@@ -1377,7 +1387,7 @@ class EconomicContextBuilder:
 
         Example: ``year_path("heating")`` is ``…already_performed_measures.heating_system.installation_year``,
         ``year_path("building.roof")`` is ``…envelope_details.roof.installation_year`` and
-        ``year_path("pv_system")`` is ``…photovoltaic_system.arrays[].installation_year``, one year per record.
+        ``year_path("pv_system")`` is ``…photovoltaic_system.faces[].installation_year``, one year per record.
 
         Args:
             block: The house-model block, ``building.<element>`` for an envelope element.
@@ -1388,8 +1398,8 @@ class EconomicContextBuilder:
         if block.startswith("building."):
             return InventoryPaths.element_field(ThermalElement(block.split(".", 1)[1]), cls.INSTALLATION_YEAR_KEY)
         occurrence = cls.DATED_OCCURRENCES[block]
-        if block == "pv_system":
-            return f"{InventoryPaths.occurrence(occurrence)}.arrays[].{cls.INSTALLATION_YEAR_KEY}"
+        if block in cls.RECORD_DATED_BLOCKS:
+            return f"{InventoryPaths.occurrence(occurrence)}.faces[].{cls.INSTALLATION_YEAR_KEY}"
         return InventoryPaths.occurrence_option(occurrence, cls.INSTALLATION_YEAR_KEY)
 
     @classmethod
@@ -1434,12 +1444,12 @@ class EconomicContextBuilder:
             stated = measures.get(occurrence)
             if not isinstance(stated, Mapping):
                 continue
-            if block == "pv_system":
-                for index, record in enumerate(stated.get("arrays") or []):
+            if block in cls.RECORD_DATED_BLOCKS:
+                for index, record in enumerate(stated.get("faces") or []):
                     year = cls._stated_year(record)
                     if year is not None:
-                        path = f"{InventoryPaths.occurrence(occurrence)}.arrays[{index}].{cls.INSTALLATION_YEAR_KEY}"
-                        leaves.append((path, year, cls.ARRAY_YEARS_NOTE))
+                        path = f"{InventoryPaths.occurrence(occurrence)}.faces[{index}].{cls.INSTALLATION_YEAR_KEY}"
+                        leaves.append((path, year, cls.RECORD_YEARS_NOTES[block]))
                 continue
             year = cls._stated_year(stated)
             if year is not None:
@@ -2214,8 +2224,8 @@ class EconomicContextBuilder:
         layer, and is what tells two grants on one asset class apart (a cavity fill and a dry
         lining are both ``WALL_INTERNAL_INSULATION``); the array's peak power comes from the
         renovated house when the request pins it. A subject whose element has no U-value in the
-        config gets no U-value attribute rather than a guessed one, and an array sized as a share
-        of the roof publishes no peak power, so a grant that steps with array size comes out
+        config gets no U-value attribute rather than a guessed one, and an installation stated
+        without face records publishes no peak power, so a grant that steps with array size comes out
         *undetermined* instead of being decided on a number nobody stated.
 
         Args:
@@ -2255,8 +2265,8 @@ class EconomicContextBuilder:
 
         Reads the house the package produced rather than the request, so an array a measure
         installed or enlarged is the one reported. The value is information for condition authors
-        (:attr:`PEAK_POWER_ATTRIBUTE`); no shipped scheme reads it. A request that sizes the array
-        as a share of the roof states no power at all, and a house with no array states zero; both
+        (:attr:`PEAK_POWER_ATTRIBUTE`); no shipped scheme reads it. A building's installation stated
+        without face records states no power at all, and a house with no array states zero; both
         give ``None``, because a condition on array size must then stay undetermined rather than
         be denied on a zero nobody wrote.
 

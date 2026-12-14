@@ -89,6 +89,10 @@ class KpiPreparation:
         storage charge/discharge is flagged with InandOutputType.CHARGE_DISCHARGE. For batteries to be considered as wished, they additionally need the
         Component itself as postprocesessing flag: ComponentType.CAR_BATTERY or ComponentType.BATTERY
 
+        A negative value of a production column is electricity the producer draws, such as a PV inverter's 10 W at
+        night: it is added to the total consumption, as the electricity meter nets it against the production. Clipped
+        away, it went missing from the consumption, and a battery that covered it showed it as grid injection.
+
         Every power column is converted from the unit its output declares into W before the columns are summed
         (``WATT_PER_POWER_UNIT``), and every stored-energy column into Wh (``WATT_HOUR_PER_ENERGY_UNIT``), so a
         component publishing kW, such as the transformer, counts at its true size. An output in any other unit
@@ -173,9 +177,14 @@ class KpiPreparation:
             return self._columns_in_unit(results, all_outputs, column_ids, self.WATT_PER_POWER_UNIT, "W")
 
         result_dataframe = pd.DataFrame()
-        result_dataframe["total_consumption"] = in_watt(total_consumption_ids).clip(lower=0).sum(axis=1)
+        production_in_watt = in_watt(total_production_ids)
+        # A producer's negative output is electricity it draws, such as a PV inverter's consumption at night; the meter
+        # nets it against the production, so the KPIs count it as consumption rather than drop it.
+        result_dataframe["total_consumption"] = (
+            in_watt(total_consumption_ids).clip(lower=0).sum(axis=1) + (-production_in_watt).clip(lower=0).sum(axis=1)
+        )
         result_dataframe["building_consumption"] = in_watt(buildings_consumption_ids).clip(lower=0).sum(axis=1)
-        result_dataframe["total_production"] = in_watt(total_production_ids).clip(lower=0).sum(axis=1)
+        result_dataframe["total_production"] = production_in_watt.clip(lower=0).sum(axis=1)
         result_dataframe["building_production"] = in_watt(buildings_production_ids).clip(lower=0).sum(axis=1)
         result_dataframe["pv_production"] = in_watt(pv_production_ids).clip(lower=0).sum(axis=1)
         result_dataframe["windturbine_production"] = in_watt(windturbine_production_ids).clip(lower=0).sum(axis=1)

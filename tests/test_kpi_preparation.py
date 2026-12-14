@@ -850,3 +850,47 @@ class TestSelfSufficiencyWithinRounding:
         """Catches the bound hiding a self-consumption that exceeds the consumption: a fault of the computation."""
         with pytest.raises(ValueError, match="should not be over 100 %"):
             KpiPreparation.self_sufficiency_within_rounding(100 * 201.0 / 200.0, 201.0, 200.0)
+
+
+class TestANegativeProductionIsConsumption:
+    """A producer's negative output, such as a PV inverter's draw at night, counts as consumption in the KPIs."""
+
+    @pytest.mark.base
+    def test_the_night_draw_of_a_pv_system_counts_as_consumption_and_not_as_injection(self) -> None:
+        """Catches the KPI filter clipping a producer's negative output away, which the meter nets and the KPIs dropped.
+
+        Two steps of one hour: a PV system producing 1,000 W and then drawing 10 W at night, a household of 200 W
+        and a battery discharging 210 W at night. The meter sees no export at night: the battery covers the household
+        and the inverter. The KPIs must count the 10 W as consumption, so that the night shows no grid injection.
+        """
+        pv = ComponentOutput(
+            object_name="PVSystem",
+            field_name="ElectricityOutput",
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT,
+            postprocessing_flag=[InandOutputType.ELECTRICITY_PRODUCTION, ComponentType.PV],
+            component_id=ComponentID(name="PVSystem"),
+        )
+        household = ComponentOutput(
+            object_name="UTSPConnector",
+            field_name="ElectricalPowerConsumption",
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT,
+            postprocessing_flag=[InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
+            component_id=ComponentID(name="UTSPConnector"),
+        )
+        building = pv.building_label
+        preparation = _bare_preparation(building)
+        preparation.simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
+        frame = pd.DataFrame({0: [1000.0, -10.0], 1: [200.0, 200.0]})
+
+        filtered = preparation.filter_results_according_to_postprocessing_flags(
+            all_outputs=[pv, household], results=frame, building_objects_in_district=building
+        )
+        filtered["battery_discharge"] = [0.0, 210.0]
+
+        assert list(filtered["total_production"]) == [1000.0, 0.0]
+        assert list(filtered["pv_production"]) == [1000.0, 0.0]
+        assert list(filtered["total_consumption"]) == [200.0, 210.0]
+        injection_in_watt = filtered["total_production"] + filtered["battery_discharge"] - filtered["total_consumption"]
+        assert list(injection_in_watt) == [800.0, 0.0]

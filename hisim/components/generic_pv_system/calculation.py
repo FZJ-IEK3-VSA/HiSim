@@ -13,16 +13,6 @@ modules, the DC minus the AC power in the inverter (bead hisim-device-location-8
 ``roadmap/cache_service_spec.md`` (§3, §12), after the weather series it consumes, which is why it is a
 module of its own inside the component's package rather than a section of the component.
 
-**The array behind a string inverter.** The rooftop preset names a family of CEC-listed string
-inverters, not one database row. :func:`string_array_layout` derives the model, the number of
-inverters and the modules per string from the array's peak power, so pvlib's Sandia inverter model
-sees the *array's* DC power and the *string's* MPP voltage rather than one module's. A configuration
-that names one database row explicitly names a microinverter, one per module -- for example the Sandia
-setup of ``air_conditioned_house`` -- and keeps the per-module calculation; a row far larger than one
-module is refused (:func:`refuse_a_named_row_larger_than_a_microinverter`). The array's peak power
-therefore enters the DTO as key material when a family is simulated, and only then: it decides which
-inverters the series was computed with.
-
 **The Merkle reference.** The PV series is a function of the weather series, and the spec's answer to
 that (§3.1, "Upstream artifacts as references, not payloads") is a reference rather than a copy: the DTO
 carries :attr:`PvSeriesInputs.weather_artifact_key` -- the digest of the key the weather series is filed
@@ -38,11 +28,10 @@ were keyed on configuration JSON, which says nothing about the code that produce
 and nothing else is. The module and inverter databases are identified by the hash of their contents
 rather than by their paths, so editing a bundled database changes the key and moving a checkout does not;
 the paths travel as payload fields beside the hashes (spec §3.1, "Input data files by content hash"). The
-share of the rooftop potential the array was sized with, its cost, CO2, display and identity fields are
-not fields here: the series is a *ratio*, which the component multiplies by the peak power in
-``i_simulate``, so repricing a fuel or renaming a component no longer invalidates a physics result. The
-peak power itself is a field, but it is ``None`` unless a string-inverter family is simulated
-(:func:`peak_power_decides_the_series`).
+array's peak power, the share of the rooftop potential it was sized with, its cost, CO2, display and
+identity fields are not fields here: the series is a *ratio*, which the component multiplies by the peak
+power in ``i_simulate``, so repricing a fuel or renaming a component no longer invalidates a physics
+result.
 
 **The layering rule.** This module may import numpy, pandas, pvlib and plain values; it may not import
 the component base class, the simulator or a repository (:class:`hisim.caching.keys.ProducerLayering`
@@ -55,15 +44,18 @@ component's world is passed as a plain value through the DTO instead -- which is
 reaches the component machinery), and why the component, not this module, resolves a database enum to a
 path under ``hisim/inputs``.
 
-**Where the parameters come from.** The module and inverter parameters come from the bundled CEC or
-Sandia databases (or pvlib's online copies). A string inverter's MPPT window, maximum DC voltage and
-nominal DC voltage are database columns; the hot-cell design temperature is the hottest cell
-temperature this producer's own cell-temperature model gives over the weather year; the sizing
-constants that are not in a database are written down with their source in :class:`StringInverterDesign`.
+**The inverter.** The rooftop preset names the generic PVWatts inverter (:class:`GenericInverter`), not a
+database row: pvlib's PVWatts V5 model (:func:`pvwatts_ac_power_ratios`) on the *array's* DC power, sized at
+a fixed DC/AC ratio (:class:`PvWattsInverter`). The model's output divided by the array's peak power is the
+same for every array size, so the series stays a ratio, arrays of all sizes share one cache entry, and the
+yield per kWp does not step with the array size as a catalogue choice of inverters would (owner decision of
+2026-12-14 on PR #1378). A configuration that names one database row instead names a microinverter, one per
+module -- for example the Sandia setup of ``air_conditioned_house`` -- and keeps the per-module Sandia
+inverter model; a row far larger than one module is refused
+(:func:`refuse_a_named_row_larger_than_a_microinverter`).
 """
 
 import hashlib
-import math
 import os
 from dataclasses import dataclass, field
 from enum import Enum, unique
@@ -131,7 +123,7 @@ class ArrayPowerRatios(NamedTuple):
     What a performance model (:func:`simulate_cec`, :func:`simulate_sandia`) returns. The DC power is the modules'
     output at their maximum power point, the AC power what the inverter makes of it. For example, at noon of a clear
     June day the default rooftop module gives about 0.90 W DC and 0.88 W AC per watt peak; at dawn, when the DC power
-    is below the inverter's start-up power, the AC power is the inverter's small negative standby draw. Both arrays
+    is below a named microinverter's start-up power, the AC power is its small negative standby draw. Both arrays
     are NaN-free.
     """
 
@@ -165,194 +157,72 @@ ALBEDO: float = 0.2
 
 
 @unique
-class StringInverterFamily(str, Enum):
-    """A family of string inverters whose model is chosen from the array's peak power.
+class GenericInverter(str, Enum):
+    """An inverter model that needs no database row, selected by writing its value into ``inverter_name``.
 
-    A member's value is what a configuration writes into ``inverter_name``. It is deliberately not a
-    row name of the CEC database: one family covers many sizes, and the row is a derived value of
-    :func:`string_array_layout`. The database rows are US models, and the file carries no European 400 V
-    household row (its six 400 V rows are all above 100 kW). The family therefore takes the US rows
-    nearest to European practice: the three-phase 480 V Sunny Tripower rows from 12 to 30 kW, the
-    three-phase Fronius Symo 10.0-3 at 10 kW (its 480 V row, whose 800 V DC limit matches the Tripower
-    rows; the file's only Symo below 12 kW, beside 208/240 V variants of the same size), and the
-    single-phase 240 V Sunny Boy rows from 3.0 to 7.7 kW, below which the file has no three-phase
-    480 V row at all.
+    The value is deliberately not a row name of any inverter database. The rooftop preset names
+    :attr:`PVWATTS`: the array's whole DC power goes through one generic inverter
+    (:func:`pvwatts_ac_power_ratios`), sized from the array's peak power at :attr:`PvWattsInverter.DC_AC_RATIO`.
     """
 
-    HOUSEHOLD_STRING_INVERTERS = "CEC household string inverters (SMA Sunny Boy, Fronius Symo, SMA Sunny Tripower)"
+    PVWATTS = "Generic PVWatts V5 inverter"
 
 
-@unique
-class InverterPhases(str, Enum):
-    """Whether an inverter feeds one phase of the grid connection or all three.
+class PvWattsInverter:
+    """The parameters of the generic PVWatts V5 inverter, with their source.
 
-    The layout rule prefers a three-phase inverter over a single-phase one of the same count (owner
-    decision of 2026-12-14 on PR #1378). The CEC file has no phase column, so :attr:`StringInverterDesign.FAMILY_MODELS`
-    states each row's phases from its model name: a Sunny Boy ("1SP") is single-phase, a Sunny Tripower
-    or a Symo ("-3") three-phase.
+    Source: A. P. Dobos, "PVWatts Version 5 Manual", NREL, Technical Report NREL/TP-6A20-62641, 2014.
+    Section 12 (p. 11): the efficiency curve was fitted to the CEC data of the most typical inverter built
+    since 2010; "The reference inverter efficiency ηref from the CEC data for the actual most typical inverter
+    is 0.9637 (Pac0/Pdc0), and AC nameplate rating Pac0 is determined from the DC rating of the system and the
+    DC-to-AC ratio. The default nominal efficiency ηnom is 0.96." Table 2 (p. 3) lists the defaults "DC/AC
+    ratio 1.1" and "Inverter efficiency 96 %", and p. 4 gives the example "For a 4 kW DC system, this would
+    result in a 3.63 kW AC inverter rating." Eqn. 10 sets the inverter's DC input limit Pdc0 = Pac0 / ηnom.
+    pvlib's ``pvlib.inverter.pvwatts`` has the same defaults (``eta_inv_nom=0.96``, ``eta_inv_ref=0.9637``).
+
+    The model has no standby or night-time consumption: its AC power is 0 whenever the DC power is (Eqn. 11),
+    and pvlib also clamps the slightly negative efficiency of a DC load below 0.6 % of Pdc0 to 0 W.
     """
 
-    SINGLE_PHASE = "single-phase"
-    THREE_PHASE = "three-phase"
+    #: ηnom, the nominal efficiency; also the ratio of the AC rating to the DC input limit.
+    NOMINAL_EFFICIENCY: ClassVar[float] = 0.96
+    #: ηref, the reference efficiency of the typical CEC inverter the curve was fitted to.
+    REFERENCE_EFFICIENCY: ClassVar[float] = 0.9637
+    #: The array's DC peak power over the inverter's AC rating Pac0.
+    DC_AC_RATIO: ClassVar[float] = 1.1
 
+    @classmethod
+    def rated_ac_power_in_watt(cls, array_peak_power_in_watt: float) -> float:
+        """Return the inverter's AC rating Pac0 for an array: its peak power over the DC/AC ratio, in W.
 
-class FamilyModel(NamedTuple):
-    """One CEC row of a string-inverter family, with the number of phases it feeds."""
-
-    name: str
-    phases: InverterPhases
-
-
-class InverterModelRating(NamedTuple):
-    """One family model as the inverter choice sees it: its row name, rated AC power ``Paco`` in W, and phases."""
-
-    name: str
-    rated_ac_power_in_watt: float
-    phases: InverterPhases
-
-
-class InverterChoice(NamedTuple):
-    """The model and number of inverters :func:`choose_inverters` picked for one array.
-
-    ``dc_ac_ratio`` is the array's peak power over the inverters' summed ``Paco``, and
-    ``inside_window`` says whether it lies between :attr:`StringInverterDesign.MIN_DC_AC_RATIO` and
-    :attr:`StringInverterDesign.MAX_DC_AC_RATIO`.
-    """
-
-    inverter_name: str
-    number_of_inverters: int
-    dc_ac_ratio: float
-    phases: InverterPhases
-    inside_window: bool
-
-    def sentence(self, array_peak_power_in_watt: float) -> str:
-        """Return the one log line that records this choice for a run.
-
-        It names the array's power, the model, the count, the phases and the ratio, and when the ratio lies
-        outside the window it says so and why the layout was still taken. For example: "PV string inverters
-        for 4747.20 W of modules: 1 x SMA America: SB3.8-1SP-US-40 [240V] (single-phase), DC/AC ratio 1.249.
-        No layout of the family reaches a DC/AC ratio between 1.0 and 1.2, so the one closest to 1.1 is used."
+        For example, a 10 000 W array gets a 9 090.91 W inverter, and the manual's 4 kW system one of 3.64 kW
+        (the manual rounds it down to 3.63 kW).
 
         Args:
-            array_peak_power_in_watt: the array's peak power the choice was made for, in W.
+            array_peak_power_in_watt: the array's installed DC peak power, in W.
 
         Returns:
-            str: the log line.
+            float: the AC rating, in W.
         """
-        design = StringInverterDesign
-        sentence = (
-            f"PV string inverters for {array_peak_power_in_watt:.2f} W of modules: {self.number_of_inverters} x "
-            f"{self.inverter_name} ({self.phases.value}), DC/AC ratio {self.dc_ac_ratio:.3f}."
-        )
-        if self.inside_window:
-            return sentence
-        return (
-            f"{sentence} No layout of the family reaches a DC/AC ratio between {design.MIN_DC_AC_RATIO} and "
-            f"{design.MAX_DC_AC_RATIO}, so the one closest to {design.TARGET_DC_AC_RATIO} is used."
-        )
+        return array_peak_power_in_watt / cls.DC_AC_RATIO
 
 
-class PVStringLayoutError(ValueError):
-    """Raised when no string of the array's modules fits the chosen inverter's DC-voltage window.
+class NamedInverterRow:
+    """The rules for an inverter named by its database row: a microinverter, one per module.
 
-    The message names the MPPT window, ``Vdcmax`` and the module's design voltages, so the author can
-    see which of the three limits makes the array impossible. A DC/AC ratio outside the design window
-    is never refused: :func:`choose_inverters` then takes the layout closest to the target and logs it.
+    The per-module calculation feeds one module's DC power at one module's voltage into the row and scales
+    the result to the array, which is right for a microinverter and wrong for a string inverter.
     """
 
+    #: The columns pvlib's Sandia inverter model reads. A row with a blank one would give NaN, which becomes
+    #: 0 W AC, so :func:`read_inverter` refuses it.
+    MODEL_COLUMNS: ClassVar[Tuple[str, ...]] = ("Paco", "Pdco", "Vdco", "Pso", "C0", "C1", "C2", "C3", "Pnt")
 
-class StringInverterDesign:
-    """The sizing and voltage rules of a rooftop array behind CEC-listed string inverters.
-
-    The target DC/AC ratio of 1.1, with 1.0 to 1.2 preferred, is an owner-set default of 2026-11-08
-    (the brief of bead hisim-pv-string-inverter-71ad). No external design guide was reachable in the
-    offline checkout, so it is marked as an owner-set value rather than given a false citation; it
-    agrees with the usual slight DC oversizing of a household array. An array no layout of the family
-    can bring into the window gets the layout closest to 1.1 (owner decision of 2026-12-14 on PR #1378). A 25 °C
-    cell temperature is the standard test condition of the module databases (IEC 60904-1); -10 °C is the
-    cold-design temperature the brief asks for. The hot-cell design temperature is not a constant: it is
-    the hottest cell temperature of the weather year (:func:`hottest_cell_temperature_in_celsius`,
-    owner decision of 2026-12-14 on PR #1378).
-    """
-
-    #: Target, lower and upper limit of installed DC power over the inverters' rated AC power.
-    TARGET_DC_AC_RATIO: ClassVar[float] = 1.1
-    MIN_DC_AC_RATIO: ClassVar[float] = 1.0
-    MAX_DC_AC_RATIO: ClassVar[float] = 1.2
-
-    #: Cell temperatures the string voltage is designed against, in °C.
-    STC_CELL_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 25.0
-    COLD_CELL_TEMPERATURE_IN_CELSIUS: ClassVar[float] = -10.0
-
-    #: The largest rated AC power a named (per-module) inverter row may have, as a multiple of one module's
-    #: peak power. The per-module calculation feeds one module's DC power into the row, so a row rated at more
-    #: than twice the module never runs above half load there and is a string inverter, not a
-    #: microinverter. Microinverter rows sit near one: the Enphase IQ8P has 475 W per 435.16 W module (1.09),
-    #: the Sandia ABB MICRO-0.25 250 W per 250 W module (1.0).
-    MAX_NAMED_ROW_PACO_PER_MODULE_PEAK_POWER: ClassVar[float] = 2.0
-
-    #: The CEC columns pvlib's Sandia inverter model reads; a row with a blank one would give NaN, which
-    #: becomes 0 W AC, so every row read must have all of them finite.
-    INVERTER_MODEL_COLUMNS: ClassVar[Tuple[str, ...]] = ("Paco", "Pdco", "Vdco", "Pso", "C0", "C1", "C2", "C3", "Pnt")
-
-    #: The CEC columns the string layout reads besides the model's; a family row must have them finite.
-    VOLTAGE_WINDOW_COLUMNS: ClassVar[Tuple[str, ...]] = ("Mppt_low", "Mppt_high", "Vdcmax")
-
-    #: The CEC rows of each family, smallest to largest, with their phases. Their ``Paco``, ``Vdco``,
-    #: ``Vdcmax`` and MPPT window are read from the database, never duplicated here.
-    FAMILY_MODELS: ClassVar[Mapping[StringInverterFamily, Tuple[FamilyModel, ...]]] = {
-        StringInverterFamily.HOUSEHOLD_STRING_INVERTERS: (
-            FamilyModel("SMA America: SB3.0-1SP-US-40 [240V]", InverterPhases.SINGLE_PHASE),
-            FamilyModel("SMA America: SB3.8-1SP-US-40 [240V]", InverterPhases.SINGLE_PHASE),
-            FamilyModel("SMA America: SB5.0-1SP-US-40 [240V]", InverterPhases.SINGLE_PHASE),
-            FamilyModel("SMA America: SB6.0-1SP-US-40 [240V]", InverterPhases.SINGLE_PHASE),
-            FamilyModel("SMA America: SB7.0-1SP-US-40 [240V]", InverterPhases.SINGLE_PHASE),
-            FamilyModel("SMA America: SB7.7-1SP-US-40 [240V]", InverterPhases.SINGLE_PHASE),
-            FamilyModel("Fronius International GmbH: Fronius Symo 10.0-3 480 [480V]", InverterPhases.THREE_PHASE),
-            FamilyModel("SMA America: STP12000TL-US-10 [480V]", InverterPhases.THREE_PHASE),
-            FamilyModel("SMA America: STP15000TL-US-10 [480V]", InverterPhases.THREE_PHASE),
-            FamilyModel("SMA America: STP20000TL-US-10 [480V]", InverterPhases.THREE_PHASE),
-            FamilyModel("SMA America: STP24000TL-US-10 [480V]", InverterPhases.THREE_PHASE),
-            FamilyModel("SMA America: STP30000TL-US-10 [480V]", InverterPhases.THREE_PHASE),
-        )
-    }
-
-
-class ModuleVoltagesInVolt(NamedTuple):
-    """The module's MPP and open-circuit voltages a string layout is checked against, in V.
-
-    Three voltages are enough for a design check: the string voltage is a multiple of the module's, so
-    all three scale together with the number of modules in series.
-    """
-
-    mpp_at_stc_in_volt: float
-    mpp_at_hot_cells_in_volt: float
-    open_circuit_at_cold_in_volt: float
-
-
-class StringArrayLayout(NamedTuple):
-    """The inverters and the series wiring of one array, derived from its peak power.
-
-    It is built once per produced series, not once per timestep, and carries the selected database row
-    beside the voltages the layout was checked against and the hot-cell temperature they were computed
-    at. The ratios the producer returns are divided by the array's peak power that this layout was
-    derived from, which it carries as ``array_peak_power_in_watt``.
-    """
-
-    array_peak_power_in_watt: float
-    inverter_name: str
-    inverter: Mapping[str, float]
-    number_of_inverters: int
-    phases: InverterPhases
-    modules_per_string: int
-    dc_ac_ratio: float
-    hottest_cell_temperature_in_celsius: float
-    string_mpp_at_stc_in_volt: float
-    string_mpp_at_hot_cells_in_volt: float
-    string_open_circuit_at_cold_in_volt: float
-    mppt_low_in_volt: float
-    mppt_high_in_volt: float
-    max_dc_voltage_in_volt: float
+    #: The largest rated AC power a named row may have, as a multiple of one module's peak power. A row rated
+    #: at more than twice the module never runs above half load in the per-module calculation and is a string
+    #: inverter, not a microinverter. Microinverter rows sit near one: the Enphase IQ8P has 475 W per 435.16 W
+    #: module (1.09), the Sandia ABB MICRO-0.25 250 W per 250 W module (1.0).
+    MAX_PACO_PER_MODULE_PEAK_POWER: ClassVar[float] = 2.0
 
 
 @unique
@@ -517,16 +387,13 @@ class PvSeriesInputs:
     to the same canonical JSON (:class:`hisim.caching.keys.CanonicalJson`) produce the same series, on
     any machine.
 
-    What is deliberately *not* here, although ``PVSystemConfig`` carries it: the share of the rooftop
-    potential the array was sized with, the source weight, the location label, the ``time`` field, the
-    predictive-control flag and its horizon (they decide what the component publishes, not what it
-    computes), every cost, CO2, lifetime and subsidy field, the component identity -- and
-    ``weather_identity``, whose whole purpose was to get the weather into the old configuration-JSON
-    key and which :attr:`weather_artifact_key` now does properly. The peak power itself is a field,
-    but it holds a number only when a string-inverter family is simulated: then it decides the inverter
-    model, the number of inverters and the string voltage, and with them the AC power. The series stays
-    a *ratio*, which the component multiplies by the peak power in ``i_simulate``, so repricing a fuel
-    or renaming a component still invalidates no physics result.
+    What is deliberately *not* here, although ``PVSystemConfig`` carries it: the peak power and the
+    share of the rooftop potential (the series is a ratio, and the component multiplies), the source
+    weight, the location label, the ``time`` field, the predictive-control flag and its horizon (they
+    decide what the component publishes, not what it computes), every cost, CO2, lifetime and subsidy
+    field, the component identity -- and ``weather_identity``, whose whole purpose was to get the
+    weather into the old configuration-JSON key and which :attr:`weather_artifact_key` now does
+    properly.
 
     The simulated year and the timestep length are not fields either: they reach this key through
     :attr:`weather_artifact_key`, which covers both, and what remains of the simulated span is
@@ -550,14 +417,8 @@ class PvSeriesInputs:
     #: Which inverter database the inverter parameters come from.
     inverter_database: PVLibModuleAndInverterEnum
 
-    #: The inverter's name in that database, or the value of a :class:`StringInverterFamily` member.
+    #: The inverter's name in that database, or the value of a :class:`GenericInverter` member.
     inverter_name: str
-
-    #: The array's installed peak power, in W, when it decides the series, and ``None`` otherwise
-    #: (:func:`peak_power_decides_the_series`). A string-inverter family derives the model, the count
-    #: and the string voltage from it; the per-module calculation of a named row, and an array without
-    #: an inverter, do not read it, so it stays out of their key and arrays of every size share one entry.
-    array_peak_power_in_watt: Optional[float]
 
     #: Whether the inverter's efficiency is part of the result. False means the module's DC power is
     #: divided by the module's peak power and no inverter is consulted.
@@ -604,12 +465,6 @@ class PvSeriesInputs:
     #: :attr:`weather_artifact_key`.
     weather_series: PvWeatherSeries = field(metadata=KeyMaterial.PAYLOAD)
 
-    #: The same eight series over the weather's whole year, at the run's resolution. Payload, paired with
-    #: :attr:`weather_artifact_key`, which names the whole year. A string layout reads the hottest cell
-    #: temperature from it (:func:`hottest_cell_temperature_in_celsius`), so a January week designs its
-    #: strings against the same summer as a full-year run.
-    year_weather_series: PvWeatherSeries = field(metadata=KeyMaterial.PAYLOAD)
-
     #: The databases that carry module parameters, as opposed to inverter parameters. Used to refuse a
     #: configuration that names an inverter database where a module database belongs.
     MODULE_DATABASES: ClassVar[Tuple[PVLibModuleAndInverterEnum, ...]] = (
@@ -621,18 +476,12 @@ class PvSeriesInputs:
 def produce_pv_series(inputs: PvSeriesInputs) -> pd.DataFrame:
     """Produce the AC, the DC and the solar power ratio of the array for every timestep of the simulated period.
 
-    Reads the module parameters and resolves the inverter first: a string-inverter family is checked
-    against the database fields, a named row is read and refused when it is no microinverter. Then the
-    string-inverter layout is derived when a family is simulated, and the plane-of-array irradiance is
-    computed once (:func:`calculate_irradiance`). From it, the performance model the module database
-    implies gives the DC and the AC power ratio in one vectorized pvlib call, and the global irradiance
-    times the module area over the module peak power gives the solar power ratio; night timesteps, whose
-    irradiance is NaN, give 0.0. All three go into the frame the cache stores. The result is a pure
-    function of ``inputs``.
-
-    An array of a family whose peak power is zero has no modules and no inverter: a rooftop share of zero
-    is a valid configuration, so the three ratios are zero and no string-inverter layout is derived. The
-    names are checked before that shortcut, so a misspelt module fails at every size.
+    Reads the module parameters and, for a named inverter row with the inverter simulated, the row, which is
+    refused when it is no microinverter; the generic PVWatts inverter and an array without an inverter read
+    no row. Then it computes the plane-of-array irradiance once (:func:`calculate_irradiance`). From it, the performance model the module database implies gives the
+    DC and the AC power ratio in one vectorized pvlib call, and the global irradiance times the module area
+    over the module peak power gives the solar power ratio; night timesteps, whose irradiance is NaN, give
+    0.0. All three go into the frame the cache stores. The result is a pure function of ``inputs``.
 
     Args:
         inputs: the calculation's inputs.
@@ -644,11 +493,8 @@ def produce_pv_series(inputs: PvSeriesInputs) -> pd.DataFrame:
     Raises:
         ValueError: if the weather payload does not cover exactly the requested number of timesteps --
             the artifact's length is key material, so producing a shorter or longer one would file a
-            series under a key that promises another --, if the array's peak power is invalid
-            (:func:`checked_array_peak_power_in_watt`), if a family names the wrong inverter database
-            (:func:`refuse_a_family_outside_the_bundled_cec_file`), or if a named row is far larger
-            than one module (:func:`refuse_a_named_row_larger_than_a_microinverter`).
-        PVStringLayoutError: if no string of the modules fits the chosen inverter's voltage window.
+            series under a key that promises another --, or if a named inverter row is far larger than one
+            module (:func:`refuse_a_named_row_larger_than_a_microinverter`) or has a blank model parameter.
         KeyError: if the module database is not one this producer implements, or a module or inverter
             name is not in its database.
     """
@@ -659,23 +505,11 @@ def produce_pv_series(inputs: PvSeriesInputs) -> pd.DataFrame:
             f"artifact is keyed for {inputs.number_of_timesteps} timesteps. The component cuts the "
             "weather to the simulated period before building the inputs; these two must agree."
         )
-    array_peak_power_in_watt = checked_array_peak_power_in_watt(inputs)
     module = read_module(inputs)
     inverter: Any = None
-    if inputs.integrate_inverter and string_inverter_family_of(inputs.inverter_name) is not None:
-        refuse_a_family_outside_the_bundled_cec_file(inputs)
-    elif inputs.integrate_inverter:
+    if inputs.integrate_inverter and not is_generic_inverter(inputs.inverter_name):
         inverter = read_inverter(inputs)
         refuse_a_named_row_larger_than_a_microinverter(inputs, module, inverter)
-    if array_peak_power_in_watt == 0.0:
-        zeros = np.zeros(inputs.number_of_timesteps)
-        return pd.DataFrame(
-            {column.value: zeros.copy() for column in PvSeriesColumn},
-            columns=[column.value for column in PvSeriesColumn],
-        )
-    layout = string_array_layout(inputs, module) if array_peak_power_in_watt is not None else None
-    if layout is not None:
-        inverter = layout.inverter
     if inputs.module_database == PVLibModuleAndInverterEnum.CEC_MODULE_DATABASE:
         simulate_fct = simulate_cec
     elif inputs.module_database == PVLibModuleAndInverterEnum.SANDIA_MODULE_DATABASE:
@@ -690,9 +524,7 @@ def produce_pv_series(inputs: PvSeriesInputs) -> pd.DataFrame:
         irradiance = calculate_irradiance(inputs, weather)
 
     # one vectorized pvlib run over the entire simulation period
-    power_ratios = simulate_fct(
-        inputs=inputs, weather=weather, module=module, inverter=inverter, irradiance=irradiance, layout=layout
-    )
+    power_ratios = simulate_fct(inputs=inputs, weather=weather, module=module, inverter=inverter, irradiance=irradiance)
     module_area_in_square_meter, module_peak_power_in_watt = module_area_and_peak_power(inputs, module)
     poa_global_in_watt_per_square_meter = np.nan_to_num(np.asarray(irradiance[0]["poa_global"], dtype=float), nan=0.0)
     solar_power_ratios = poa_global_in_watt_per_square_meter * module_area_in_square_meter / module_peak_power_in_watt
@@ -792,79 +624,6 @@ def read_module(inputs: PvSeriesInputs) -> Any:
     return module
 
 
-def cec_inverter_parameters(
-    inputs: PvSeriesInputs, names: Sequence[str], required_columns: Sequence[str]
-) -> Dict[str, Dict[str, float]]:
-    """Return the named rows of the bundled CEC inverter CSV as numeric parameter mappings, in W and V.
-
-    The file lists one inverter per row with a ``Name`` column. Reading the family's rows here rather
-    than duplicating their sizes keeps the layout on the same numbers the inverter model later runs
-    on. pvlib's online copy uses different row names and cannot stand in for this file. Each name must
-    occur exactly once, and each required column must be a finite number: a blank cell would become NaN
-    and then a year of 0 W AC.
-
-    Args:
-        inputs: the calculation's inputs; supplies the bundled file's path.
-        names: the database row names to read.
-        required_columns: the columns that must hold a finite number in every row read, for example
-            :attr:`StringInverterDesign.INVERTER_MODEL_COLUMNS`.
-
-    Returns:
-        Dict[str, Dict[str, float]]: one parameter mapping per name. Non-numeric database columns that are
-            not required, such as the CEC test date, become NaN, as they do in :func:`read_inverter`.
-
-    Raises:
-        KeyError: if the bundled file is unavailable, or a name is missing from it or listed twice.
-        ValueError: if a required column of a row read is blank or not a number.
-    """
-    if inputs.inverter_database_path is None:
-        raise KeyError(
-            f"The CEC inverter rows {list(names)} are read from the bundled CEC inverter CSV, and no path to it "
-            f"was given (inverter_database {inputs.inverter_database.value}, load_module_data "
-            f"{inputs.load_module_data})."
-        )
-    frame = pd.read_csv(inputs.inverter_database_path)
-    rows = frame.loc[frame["Name"].isin(names)].copy()
-    counts = rows["Name"].value_counts()
-    missing = sorted(set(names) - set(counts.index))
-    duplicated = sorted(str(name) for name, count in counts.items() if count > 1)
-    if missing or duplicated:
-        raise KeyError(
-            f"The inverter database {inputs.inverter_database_path} must list each of these rows exactly once; "
-            f"missing: {missing}, listed more than once: {duplicated}."
-        )
-    for column in rows.columns:
-        if column != "Name":
-            rows[column] = pd.to_numeric(rows[column], errors="coerce")
-    parameters = {
-        str(record.pop("Name")): {key: float(value) for key, value in record.items()}
-        for record in rows.to_dict(orient="records")
-    }
-    for name, row in parameters.items():
-        refuse_blank_inverter_parameters(name, row, required_columns)
-    return parameters
-
-
-def refuse_blank_inverter_parameters(name: str, parameters: Mapping[str, Any], required_columns: Sequence[str]) -> None:
-    """Refuse an inverter row whose required columns are not all finite numbers.
-
-    pvlib's Sandia inverter model turns a NaN parameter into a NaN AC power, which the producer maps to 0 W,
-    so a blank ``C0`` in the database would silently give a year without output. For example, a row whose
-    ``Pnt`` cell is empty is refused with the row's name and the column.
-
-    Args:
-        name: the row's name in its database, for the message.
-        parameters: the row's parameters, by column.
-        required_columns: the columns that must hold a finite number.
-
-    Raises:
-        ValueError: if a required column is missing, blank or not finite.
-    """
-    blank = [column for column in required_columns if column not in parameters or not np.isfinite(float(parameters[column]))]
-    if blank:
-        raise ValueError(f"The inverter row {name!r} has no finite value in {blank}; the inverter model needs every one of them.")
-
-
 def read_inverter(inputs: PvSeriesInputs) -> Any:
     """Get the inverter parameters from the pvlib database named by the inputs.
 
@@ -877,7 +636,8 @@ def read_inverter(inputs: PvSeriesInputs) -> Any:
 
     Raises:
         KeyError: if the database is not one this producer implements, or holds no inverter of that name.
-        ValueError: if a column the inverter model reads is blank in that row.
+        ValueError: if a column the Sandia inverter model reads is blank in that row
+            (:func:`refuse_blank_inverter_parameters`).
     """
     inverter_database = inputs.inverter_database
     inverter_name = inputs.inverter_name
@@ -920,10 +680,26 @@ def read_inverter(inputs: PvSeriesInputs) -> Any:
             # transform to numeric types
             inverter = pd.to_numeric(inverter, errors="coerce")
 
+        # this would be the new one, but not tested yet
         elif inverter_database == PVLibModuleAndInverterEnum.CEC_INVERTER_DATABASE:
-            inverter = cec_inverter_parameters(inputs, [inverter_name], StringInverterDesign.INVERTER_MODEL_COLUMNS)[
-                inverter_name
-            ]
+            inverters = pd.read_csv(inputs.inverter_database_path)
+            # choose inverter from inverters database
+            inverter = inverters.loc[inverters["Name"] == inverter_name].copy()
+
+            # transform column object types to numeric types
+            for column in inverter.columns:
+                if column == "Name":
+                    continue
+                inverter[column] = pd.to_numeric(inverter[column], errors="coerce")
+
+            # transform inverter dataframe to dict
+            if len(inverter) != 1:
+                raise KeyError(
+                    f"""The inverter database {inverter_database} lists the inverter {inverter_name!r}
+                        {len(inverter)} times; it must list it exactly once."""
+                )
+
+            inverter = inverter.to_dict(orient="records")[0]
 
         else:
             raise KeyError(
@@ -931,118 +707,54 @@ def read_inverter(inputs: PvSeriesInputs) -> Any:
                     integrated in the PV component here."""
             )
 
-    refuse_blank_inverter_parameters(inverter_name, inverter, StringInverterDesign.INVERTER_MODEL_COLUMNS)
+    refuse_blank_inverter_parameters(inverter_name, inverter)
     return inverter
 
 
-def string_inverter_family_of(inverter_name: str) -> Optional[StringInverterFamily]:
-    """Return the string-inverter family a configuration name selects, or None for a database row.
+def refuse_blank_inverter_parameters(name: str, parameters: Mapping[str, Any]) -> None:
+    """Refuse an inverter row whose Sandia-model columns are not all finite numbers.
+
+    pvlib's Sandia inverter model turns a NaN parameter into a NaN AC power, which the producer maps to 0 W, so a
+    blank ``C0`` in the database would silently give a year without output. For example, a row whose ``Pnt`` cell
+    is empty is refused with the row's name and the column.
+
+    Args:
+        name: the row's name in its database, for the message.
+        parameters: the row's parameters, by column.
+
+    Raises:
+        ValueError: if a column of :attr:`NamedInverterRow.MODEL_COLUMNS` is missing, blank or not finite.
+    """
+    blank = [
+        column
+        for column in NamedInverterRow.MODEL_COLUMNS
+        if column not in parameters or not np.isfinite(float(parameters[column]))
+    ]
+    if blank:
+        raise ValueError(f"The inverter row {name!r} has no finite value in {blank}; the inverter model needs every one of them.")
+
+
+def is_generic_inverter(inverter_name: str) -> bool:
+    """Return whether a configuration's inverter name selects a :class:`GenericInverter` rather than a database row.
 
     Args:
         inverter_name: the value of :attr:`PvSeriesInputs.inverter_name`.
 
     Returns:
-        Optional[StringInverterFamily]: the family, or None when the name is a row of the inverter
-            database and the per-module calculation applies.
+        bool: True for the value of a :class:`GenericInverter` member, False for a database row name.
     """
-    for family in StringInverterFamily:
-        if family.value == inverter_name:
-            return family
-    return None
-
-
-def peak_power_decides_the_series(inverter_name: str, integrate_inverter: bool) -> bool:
-    """Return whether the array's peak power changes the produced ratios, and so belongs in the key.
-
-    Only a simulated string-inverter family reads it: the model, the number of inverters and the string
-    voltage follow from it. A named row is one microinverter per module, and without an inverter the AC
-    ratio is the module's DC ratio; in both cases the ratio is the same for every array size. The component
-    passes ``None`` as the peak power whenever this is false, so arrays of all sizes share one cache entry.
-
-    Args:
-        inverter_name: the value of :attr:`PvSeriesInputs.inverter_name`.
-        integrate_inverter: the value of :attr:`PvSeriesInputs.integrate_inverter`.
-
-    Returns:
-        bool: True for a family with the inverter simulated, False otherwise.
-    """
-    return integrate_inverter and string_inverter_family_of(inverter_name) is not None
-
-
-def checked_array_peak_power_in_watt(inputs: PvSeriesInputs) -> Optional[float]:
-    """Return the array's peak power after checking that it is present exactly when it decides the series.
-
-    When :func:`peak_power_decides_the_series` is true the peak power must be a finite number of at least
-    0 W; otherwise it must be ``None``, because a number there would split one cache entry into one per
-    array size. A NaN typed into a configuration would otherwise die later in ``math.ceil`` without naming
-    the field.
-
-    Args:
-        inputs: the calculation's inputs.
-
-    Returns:
-        Optional[float]: the peak power in W, or None when it does not decide the series.
-
-    Raises:
-        ValueError: if the peak power is missing for a family, given for a named row or without an inverter,
-            negative, or not finite.
-    """
-    peak_power_in_watt = inputs.array_peak_power_in_watt
-    if not peak_power_decides_the_series(inputs.inverter_name, inputs.integrate_inverter):
-        if peak_power_in_watt is not None:
-            raise ValueError(
-                f"The array's peak power ({peak_power_in_watt} W) does not decide the series of inverter "
-                f"{inputs.inverter_name!r} with integrate_inverter {inputs.integrate_inverter}, so it must be None "
-                "to keep it out of the cache key."
-            )
-        return None
-    if peak_power_in_watt is None:
-        raise ValueError(
-            f"The string-inverter family {inputs.inverter_name!r} derives its inverters from the array's peak power, "
-            "so array_peak_power_in_watt must be a number, not None."
-        )
-    if not math.isfinite(peak_power_in_watt):
-        raise ValueError(f"The array's peak power must be a finite number of watts, not {peak_power_in_watt}.")
-    if peak_power_in_watt < 0.0:
-        raise ValueError(f"The array's peak power cannot be negative: {peak_power_in_watt} W.")
-    return peak_power_in_watt
-
-
-def refuse_a_family_outside_the_bundled_cec_file(inputs: PvSeriesInputs) -> None:
-    """Refuse a string-inverter family combined with another inverter database or with online data.
-
-    A family's rows are rows of the bundled CEC inverter CSV, so the configuration must say
-    ``inverter_database: CEC_INVERTER_DATABASE`` and ``load_module_data: false``. Any other combination
-    used to fail with a bare ``KeyError: 'Name'`` (the Sandia file has no such column) or with a message
-    blaming the wrong field.
-
-    Args:
-        inputs: the calculation's inputs; supplies the inverter name, database and ``load_module_data``.
-
-    Raises:
-        ValueError: if the inputs name a family and either field has another value; the message names both.
-    """
-    if string_inverter_family_of(inputs.inverter_name) is None:
-        return
-    if inputs.inverter_database != PVLibModuleAndInverterEnum.CEC_INVERTER_DATABASE or inputs.load_module_data:
-        raise ValueError(
-            f"The string-inverter family {inputs.inverter_name!r} is read from the bundled CEC inverter CSV, so it "
-            f"needs inverter_database {PVLibModuleAndInverterEnum.CEC_INVERTER_DATABASE.value} and load_module_data "
-            f"false; this configuration has inverter_database {inputs.inverter_database.value} and "
-            f"load_module_data {inputs.load_module_data}."
-        )
+    return inverter_name in {member.value for member in GenericInverter}
 
 
 def refuse_a_named_row_larger_than_a_microinverter(inputs: PvSeriesInputs, module: Any, inverter: Mapping[str, Any]) -> None:
     """Refuse a named inverter row whose rated AC power is far above one module's peak power.
 
-    A named row runs the per-module calculation: one module's DC power at one module's voltage into the
-    row, scaled to the array. That is right for a microinverter, one per module, and wrong for a string
-    inverter, which would run at a few percent of its load and lose a quarter of the energy. A row with
-    ``Paco`` above :attr:`StringInverterDesign.MAX_NAMED_ROW_PACO_PER_MODULE_PEAK_POWER` times the module's
-    peak power is therefore refused, and the message points to the string-inverter family. For example,
-    "SMA America: STP20000TL-US-10 [480V]" (20 000 W) behind a 435.16 W module is refused; the Enphase
-    IQ8P (475 W) passes.
+    A named row runs the per-module calculation: one module's DC power at one module's voltage into the row,
+    scaled to the array. That is right for a microinverter, one per module, and wrong for a string inverter,
+    which would run at a few percent of its load and lose a quarter of the energy. A row with ``Paco`` above
+    :attr:`NamedInverterRow.MAX_PACO_PER_MODULE_PEAK_POWER` times the module's peak power is therefore refused,
+    and the message points to the generic inverter. For example, "SMA America: STP20000TL-US-10 [480V]"
+    (20 000 W) behind a 435.16 W module is refused; the Enphase IQ8P (475 W) passes.
 
     Args:
         inputs: the calculation's inputs; supplies the inverter's and the module's names and database.
@@ -1050,421 +762,51 @@ def refuse_a_named_row_larger_than_a_microinverter(inputs: PvSeriesInputs, modul
         inverter: the named row's parameters from :func:`read_inverter`.
 
     Raises:
-        ValueError: if the row's ``Paco`` exceeds the limit; the message names the row, its ``Paco`` and
-            the module's peak power.
+        ValueError: if the row's ``Paco`` exceeds the limit; the message names the row, its ``Paco`` and the
+            module's peak power.
     """
     _, module_peak_power_in_watt = module_area_and_peak_power(inputs, module)
     rated_ac_power_in_watt = float(inverter["Paco"])
-    limit_in_watt = StringInverterDesign.MAX_NAMED_ROW_PACO_PER_MODULE_PEAK_POWER * module_peak_power_in_watt
-    if rated_ac_power_in_watt > limit_in_watt:
+    limit = NamedInverterRow.MAX_PACO_PER_MODULE_PEAK_POWER
+    if rated_ac_power_in_watt > limit * module_peak_power_in_watt:
         raise ValueError(
             f"The named inverter row {inputs.inverter_name!r} has Paco {rated_ac_power_in_watt:.1f} W, more than "
-            f"{StringInverterDesign.MAX_NAMED_ROW_PACO_PER_MODULE_PEAK_POWER:g} times the {module_peak_power_in_watt:.2f} W "
-            f"peak power of the module {inputs.module_name!r}. A named row is a microinverter, one per module; for a "
-            f"string inverter name the family {StringInverterFamily.HOUSEHOLD_STRING_INVERTERS.value!r} instead."
+            f"{limit:g} times the {module_peak_power_in_watt:.2f} W peak power of the module {inputs.module_name!r}. "
+            f"A named row is a microinverter, one per module; for an inverter of the whole array name "
+            f"{GenericInverter.PVWATTS.value!r} instead."
         )
 
 
-def cell_temperature_in_celsius(inputs: PvSeriesInputs, weather: PvWeatherSeries, poa_global: Any) -> np.ndarray:
-    """Return the modules' cell temperature per timestep, in °C, from the cell-temperature model of the module database.
+def pvwatts_ac_power_ratios(dc_power_ratios: np.ndarray) -> np.ndarray:
+    """Return the AC power of the generic PVWatts V5 inverter per watt peak of the array, from the DC power per watt peak.
 
-    The CEC single-diode model runs with the PVsyst cell temperature (:data:`PVSYST_CELL_PARAMETERS`), the
-    Sandia model with the SAPM one (:data:`SAPM_CELL_PARAMETERS`). Both read the plane-of-array global
-    irradiance, the air temperature and the wind speed; night timesteps, whose irradiance is NaN, give NaN.
-
-    Args:
-        inputs: the calculation's inputs; names the module database.
-        weather: the weather series, one value per timestep.
-        poa_global: the plane-of-array global irradiance per timestep, in W/m².
-
-    Returns:
-        np.ndarray: the cell temperature per timestep, in °C.
-
-    Raises:
-        KeyError: if the module database is not one this producer implements.
-    """
-    with np.errstate(invalid="ignore", divide="ignore"):
-        if inputs.module_database == PVLibModuleAndInverterEnum.CEC_MODULE_DATABASE:
-            return np.asarray(
-                pvlib.temperature.pvsyst_cell(poa_global, weather.temperature, weather.wind_speed, **PVSYST_CELL_PARAMETERS),
-                dtype=float,
-            )
-        if inputs.module_database == PVLibModuleAndInverterEnum.SANDIA_MODULE_DATABASE:
-            return np.asarray(
-                pvlib.temperature.sapm_cell(poa_global, weather.temperature, weather.wind_speed, **SAPM_CELL_PARAMETERS),
-                dtype=float,
-            )
-    raise KeyError(f"The module database '{inputs.module_database}' is not available.")
-
-
-def hottest_cell_temperature_in_celsius(inputs: PvSeriesInputs) -> float:
-    """Return the hottest cell temperature of the weather year, in °C: the hot-cell design temperature of a string.
-
-    The string's MPP voltage is lowest when its cells are hottest, and it must stay above the inverter's
-    lower MPPT limit then. Rather than a constant, this takes the producer's own cell-temperature model
-    (:func:`cell_temperature_in_celsius`) over the whole weather year (:attr:`PvSeriesInputs.year_weather_series`),
-    so a run over a January week designs against the same summer as a full-year run. For example, the
-    default rooftop array on the Aachen test reference year reaches about 60 °C.
+    The inverter is sized from the array: its AC rating Pac0 is the peak power over
+    :attr:`PvWattsInverter.DC_AC_RATIO` and its DC input limit Pdc0 is Pac0 over ηnom (the manual's Eqn. 10).
+    pvlib's ``pvlib.inverter.pvwatts`` gives η = ηnom / ηref · (-0.0162 ζ - 0.0059 / ζ + 0.9858) with
+    ζ = Pdc / Pdc0, and clips the AC power at Pac0. Both powers scale with the array, so computing per watt
+    peak (Pac0 = 1 / 1.1 = 0.909, Pdc0 = 0.947) gives the same ratio as computing in watts for any array size.
+    For example, a DC power of 0.5 W per watt peak (ζ = 0.528) gives η = 0.9624 and 0.4812 W AC; 0.1 W
+    (ζ = 0.106) gives η = 0.9247 and 0.0925 W; 1.0 W is clipped at 0.909 W. A DC power of 0 -- at night --
+    gives 0 W, and so does one below 0.6 % of Pdc0, where the curve's efficiency turns negative: the model has
+    no standby consumption.
 
     Args:
-        inputs: the calculation's inputs; supplies the array's orientation, the module database and the
-            year's weather.
+        dc_power_ratios: the array's DC power per watt peak, per timestep; NaN-free and not negative.
 
     Returns:
-        float: the highest cell temperature of the year, in °C.
-
-    Raises:
-        ValueError: if the year's weather has no daylight timestep, so no cell temperature exists.
+        np.ndarray: the AC power per watt peak, per timestep, between 0 and Pac0.
     """
-    year = inputs.year_weather_series
-    with np.errstate(invalid="ignore", divide="ignore"):
-        poa_global = np.asarray(calculate_irradiance(inputs, year)[0]["poa_global"], dtype=float)
-    temperatures_in_celsius = cell_temperature_in_celsius(inputs, year, poa_global)
-    if not np.isfinite(temperatures_in_celsius).any():
-        raise ValueError("The weather year handed to the PV producer has no daylight timestep, so no cell temperature exists.")
-    return float(np.nanmax(temperatures_in_celsius))
-
-
-def module_mpp_voltage_at_cell_temperature_in_volt(
-    inputs: PvSeriesInputs, module: Any, temperature_in_celsius: Any
-) -> np.ndarray:
-    """Return a module's MPP voltage at a cell temperature, in V, from its database's voltage coefficient.
-
-    The Sandia database gives ``Vmpo`` at 25 °C and ``Bvmpo``, the MPP voltage's coefficient in V/°C. The CEC
-    database gives ``V_mp_ref`` at 25 °C but no MPP voltage coefficient, so the open-circuit voltage's
-    ``beta_oc`` in V/°C stands in for it (the usual design approximation; the CEC module table of NREL's SAM
-    is the source of both values). For the default Trina module (44 V, -0.1318 V/°C) this gives 38.07 V at
-    70 °C and 48.61 V at -10 °C, against 37.35 V and 49.21 V from the module's own single-diode model at
-    1000 W/m² (+1.9 % and -1.2 %). A scalar temperature gives a zero-dimensional array that converts to a
-    float; a series of temperatures gives one voltage per timestep.
-
-    Args:
-        inputs: the calculation's inputs; names the module database.
-        module: the module parameters from :func:`read_module`.
-        temperature_in_celsius: one cell temperature or an array of them, in °C.
-
-    Returns:
-        The MPP voltage in V, an array matching the temperature.
-
-    Raises:
-        KeyError: if the module database is not one this producer implements.
-    """
-    design = StringInverterDesign
-    difference_in_kelvin = np.asarray(temperature_in_celsius, dtype=float) - design.STC_CELL_TEMPERATURE_IN_CELSIUS
-    if inputs.module_database == PVLibModuleAndInverterEnum.CEC_MODULE_DATABASE:
-        return float(module["V_mp_ref"]) + float(module["beta_oc"]) * difference_in_kelvin
-    if inputs.module_database == PVLibModuleAndInverterEnum.SANDIA_MODULE_DATABASE:
-        return float(module["Vmpo"]) + float(module["Bvmpo"]) * difference_in_kelvin
-    raise KeyError(f"The module database '{inputs.module_database}' is not available.")
-
-
-def module_voltages_in_volt(inputs: PvSeriesInputs, module: Any, hot_cell_temperature_in_celsius: float) -> ModuleVoltagesInVolt:
-    """Return the module voltages a string has to fit, at the three design cell temperatures, in V.
-
-    The MPP voltage is checked at standard test conditions and at the hottest cell temperature of the
-    weather year; the open-circuit voltage is checked at the cold-design temperature, where it is highest.
-    The CEC database gives ``V_oc_ref`` and ``beta_oc`` in V/°C, the Sandia database ``Voco`` and ``Bvoco``.
-
-    Args:
-        inputs: the calculation's inputs; names the module database.
-        module: the module parameters from :func:`read_module`.
-        hot_cell_temperature_in_celsius: the hot-cell design temperature, in °C
-            (:func:`hottest_cell_temperature_in_celsius`).
-
-    Returns:
-        ModuleVoltagesInVolt: the MPP voltage at 25 °C and at the hot cells, and the open-circuit voltage at
-            -10 °C, in V.
-
-    Raises:
-        KeyError: if the module database is not one this producer implements.
-    """
-    design = StringInverterDesign
-    mpp_at_stc_in_volt = float(module_mpp_voltage_at_cell_temperature_in_volt(inputs, module, design.STC_CELL_TEMPERATURE_IN_CELSIUS))
-    mpp_at_hot_cells_in_volt = float(module_mpp_voltage_at_cell_temperature_in_volt(inputs, module, hot_cell_temperature_in_celsius))
-    cold_difference_in_kelvin = design.COLD_CELL_TEMPERATURE_IN_CELSIUS - design.STC_CELL_TEMPERATURE_IN_CELSIUS
-    if inputs.module_database == PVLibModuleAndInverterEnum.CEC_MODULE_DATABASE:
-        open_circuit_at_stc_in_volt, beta_oc = float(module["V_oc_ref"]), float(module["beta_oc"])
-    elif inputs.module_database == PVLibModuleAndInverterEnum.SANDIA_MODULE_DATABASE:
-        open_circuit_at_stc_in_volt, beta_oc = float(module["Voco"]), float(module["Bvoco"])
-    else:
-        raise KeyError(f"The module database '{inputs.module_database}' is not available.")
-    return ModuleVoltagesInVolt(
-        mpp_at_stc_in_volt=mpp_at_stc_in_volt,
-        mpp_at_hot_cells_in_volt=mpp_at_hot_cells_in_volt,
-        open_circuit_at_cold_in_volt=open_circuit_at_stc_in_volt + beta_oc * cold_difference_in_kelvin,
-    )
-
-
-def modules_per_string_in_array(*, module_voltages: ModuleVoltagesInVolt, inverter: Mapping[str, float]) -> int:
-    """Return how many modules fit in one string of an inverter's DC-voltage window.
-
-    A string is valid when its MPP voltage at the hottest cells is at or above ``Mppt_low``, at 25 °C at or
-    below ``Mppt_high``, and its open-circuit voltage at -10 °C at or below ``Vdcmax``. Of the valid lengths
-    the one whose STC voltage is closest to ``Vdco`` is chosen: the Sandia inverter model's efficiency
-    is fitted at that voltage. For example, a 44 V module (38.1 V hot, 56.8 V open-circuit cold) on a
-    380 to 800 V, 800 V inverter with ``Vdco`` of 695 V admits 10 to 14 modules and gives 14; on a 100 to
-    480 V inverter with ``Vdco`` of 370 V it admits 3 to 8 and gives 8.
-
-    Args:
-        module_voltages: the module's design voltages, in V.
-        inverter: the inverter parameters, with ``Mppt_low``, ``Mppt_high``, ``Vdcmax`` and ``Vdco`` in V.
-
-    Returns:
-        int: the number of modules in series.
-
-    Raises:
-        PVStringLayoutError: if no string length satisfies all three limits; the message names the limits.
-    """
-    mppt_low_in_volt, mppt_high_in_volt = float(inverter["Mppt_low"]), float(inverter["Mppt_high"])
-    max_dc_voltage_in_volt, nominal_dc_voltage_in_volt = float(inverter["Vdcmax"]), float(inverter["Vdco"])
-    shortest = math.ceil(mppt_low_in_volt / module_voltages.mpp_at_hot_cells_in_volt)
-    longest = min(
-        math.floor(mppt_high_in_volt / module_voltages.mpp_at_stc_in_volt),
-        math.floor(max_dc_voltage_in_volt / module_voltages.open_circuit_at_cold_in_volt),
-    )
-    if shortest > longest:
-        raise PVStringLayoutError(
-            f"No string of these modules fits the inverter's DC-voltage window: at the hottest cells one module gives "
-            f"{module_voltages.mpp_at_hot_cells_in_volt:.2f} V, so {shortest} modules are needed for "
-            f"Mppt_low {mppt_low_in_volt:.2f} V; at 25 °C and -10 °C at most {longest} modules fit "
-            f"Mppt_high {mppt_high_in_volt:.2f} V and Vdcmax {max_dc_voltage_in_volt:.2f} V "
-            f"(open-circuit cold {module_voltages.open_circuit_at_cold_in_volt:.2f} V per module)."
-        )
-    target = nominal_dc_voltage_in_volt / module_voltages.mpp_at_stc_in_volt
-    return min(range(shortest, longest + 1), key=lambda count: abs(count - target))
-
-
-def choose_inverters(peak_power_in_watt: float, models: Sequence[InverterModelRating]) -> InverterChoice:
-    """Return the model and number of inverters for an array, by the owner's rule of 2026-12-14 (PR #1378).
-
-    Among the layouts whose DC/AC ratio (peak power over the inverters' summed ``Paco``) lies inside 1.0 to
-    1.2, the rule takes the fewest inverters, then a three-phase model over a single-phase one, then the
-    ratio closest to 1.1. When no layout of the family lies inside the window, it takes the one whose ratio
-    is closest to 1.1 (then fewer inverters, then three-phase), so no array size is ever refused. For
-    example, 10 kWp gets one Fronius Symo 10.0-3 at 1.0005, 4 747.2 W one Sunny Boy 3.8 at 1.249 (outside
-    the window), and 2 kWp one Sunny Boy 3.0 at 0.667.
-
-    Args:
-        peak_power_in_watt: the array's peak power, in W; positive.
-        models: the family's models with their ``Paco`` and phases.
-
-    Returns:
-        InverterChoice: the model, the count, the realized ratio, the phases and whether the ratio lies
-            inside the window.
-
-    Raises:
-        ValueError: if the peak power is not positive or no model is given.
-    """
-    if not peak_power_in_watt > 0.0 or not models:
-        raise ValueError(f"An inverter choice needs a positive peak power and at least one model, not {peak_power_in_watt} W and {len(models)}.")
-    design = StringInverterDesign
-    smallest_in_watt = min(model.rated_ac_power_in_watt for model in models)
-    largest_in_watt = max(model.rated_ac_power_in_watt for model in models)
-    first_count = max(1, math.ceil(peak_power_in_watt / (design.MAX_DC_AC_RATIO * largest_in_watt)))
-    last_count = max(first_count, math.ceil(peak_power_in_watt / (design.MIN_DC_AC_RATIO * smallest_in_watt)))
-
-    def ratio(model: InverterModelRating, count: int) -> float:
-        return peak_power_in_watt / (count * model.rated_ac_power_in_watt)
-
-    def single_phase(model: InverterModelRating) -> bool:
-        return model.phases is InverterPhases.SINGLE_PHASE
-
-    for count in range(first_count, last_count + 1):
-        fitting = [model for model in models if design.MIN_DC_AC_RATIO <= ratio(model, count) <= design.MAX_DC_AC_RATIO]
-        if fitting:
-            best = min(fitting, key=lambda model: (single_phase(model), abs(ratio(model, count) - design.TARGET_DC_AC_RATIO)))
-            return InverterChoice(best.name, count, ratio(best, count), best.phases, True)
-    layouts = [(model, count) for count in range(1, last_count + 1) for model in models]
-    best, count = min(
-        layouts,
-        key=lambda layout: (abs(ratio(*layout) - design.TARGET_DC_AC_RATIO), layout[1], single_phase(layout[0])),
-    )
-    return InverterChoice(best.name, count, ratio(best, count), best.phases, False)
-
-
-def family_parameters_and_choice(
-    inputs: PvSeriesInputs, family: StringInverterFamily, peak_power_in_watt: float
-) -> Tuple[Dict[str, Dict[str, float]], InverterChoice]:
-    """Read a family's rows from the bundled CEC file and choose the model and count for an array.
-
-    Every row must carry finite inverter-model and voltage-window columns. The choice is
-    :func:`choose_inverters` over the rows' ``Paco`` and the phases :attr:`StringInverterDesign.FAMILY_MODELS`
-    states.
-
-    Args:
-        inputs: the calculation's inputs; supplies the bundled file's path.
-        family: the family to read.
-        peak_power_in_watt: the array's peak power, in W; positive.
-
-    Returns:
-        Tuple[Dict[str, Dict[str, float]], InverterChoice]: the family's rows by name, and the choice.
-
-    Raises:
-        KeyError: if the file is unavailable, or lacks a family row or lists it twice.
-        ValueError: if a family row has a blank column the layout or the inverter model reads.
-    """
-    design = StringInverterDesign
-    family_models = design.FAMILY_MODELS[family]
-    parameters = cec_inverter_parameters(
-        inputs, [model.name for model in family_models], design.INVERTER_MODEL_COLUMNS + design.VOLTAGE_WINDOW_COLUMNS
-    )
-    ratings = [InverterModelRating(model.name, parameters[model.name]["Paco"], model.phases) for model in family_models]
-    return parameters, choose_inverters(peak_power_in_watt, ratings)
-
-
-def inverter_choice_of(inputs: PvSeriesInputs) -> Optional[InverterChoice]:
-    """Return the inverters a run's array gets, without simulating it, or None when no layout is derived.
-
-    The component calls this on every preparation, cache hit or miss, and logs :meth:`InverterChoice.sentence`,
-    so every run records which inverters it used. It reads only the inverter file, not the module or the
-    weather. No layout is derived for a named row, without an inverter, or for an array of 0 W.
-
-    Args:
-        inputs: the calculation's inputs.
-
-    Returns:
-        Optional[InverterChoice]: the choice, or None.
-
-    Raises:
-        ValueError: as :func:`checked_array_peak_power_in_watt` and
-            :func:`refuse_a_family_outside_the_bundled_cec_file` do, or for a blank family row.
-        KeyError: if the file is unavailable, or lacks a family row or lists it twice.
-    """
-    peak_power_in_watt = checked_array_peak_power_in_watt(inputs)
-    family = string_inverter_family_of(inputs.inverter_name)
-    if peak_power_in_watt is None or peak_power_in_watt == 0.0 or family is None:
-        return None
-    refuse_a_family_outside_the_bundled_cec_file(inputs)
-    return family_parameters_and_choice(inputs, family, peak_power_in_watt)[1]
-
-
-def string_array_layout(inputs: PvSeriesInputs, module: Any) -> StringArrayLayout:
-    """Return the inverters and the series wiring of one array, derived from its peak power.
-
-    The family's rows are read from the bundled CEC file, :func:`choose_inverters` picks the model and the
-    count (:func:`family_parameters_and_choice`), and :func:`modules_per_string_in_array` the string length,
-    checked at the hottest cell temperature of the weather year (:func:`hottest_cell_temperature_in_celsius`).
-    The component logs the choice (:func:`inverter_choice_of`), as a warning when the DC/AC ratio lies outside
-    1.0 to 1.2. An array with no modules at all has no inverter to lay out: :func:`produce_pv_series` returns
-    its zero ratios before calling this function.
-
-    Args:
-        inputs: the calculation's inputs; supplies the family, the array's peak power, the database and the
-            year's weather.
-        module: the module parameters from :func:`read_module`.
-
-    Returns:
-        StringArrayLayout: the model, its count, the realized DC/AC ratio and the voltages.
-
-    Raises:
-        PVStringLayoutError: if the peak power is not positive, or no string of the modules fits the chosen
-            inverter's voltage window; each message names the numbers.
-        KeyError: if the inputs name no family, or the database lacks a family model or lists it twice.
-        ValueError: if a family row has a blank column the layout or the inverter model reads.
-    """
-    family = string_inverter_family_of(inputs.inverter_name)
-    if family is None:
-        raise KeyError(f"The inverter name {inputs.inverter_name!r} names no string-inverter family.")
-    peak_power_in_watt = inputs.array_peak_power_in_watt
-    if peak_power_in_watt is None or not peak_power_in_watt > 0.0:
-        raise PVStringLayoutError(f"A string-inverter array needs a positive peak power, not {peak_power_in_watt} W.")
-    parameters, choice = family_parameters_and_choice(inputs, family, peak_power_in_watt)
-    inverter = parameters[choice.inverter_name]
-    hottest_in_celsius = hottest_cell_temperature_in_celsius(inputs)
-    module_voltages = module_voltages_in_volt(inputs, module, hottest_in_celsius)
-    modules_per_string = modules_per_string_in_array(module_voltages=module_voltages, inverter=inverter)
-    return StringArrayLayout(
-        array_peak_power_in_watt=peak_power_in_watt,
-        inverter_name=choice.inverter_name,
-        inverter=inverter,
-        number_of_inverters=choice.number_of_inverters,
-        phases=choice.phases,
-        modules_per_string=modules_per_string,
-        dc_ac_ratio=choice.dc_ac_ratio,
-        hottest_cell_temperature_in_celsius=hottest_in_celsius,
-        string_mpp_at_stc_in_volt=modules_per_string * module_voltages.mpp_at_stc_in_volt,
-        string_mpp_at_hot_cells_in_volt=modules_per_string * module_voltages.mpp_at_hot_cells_in_volt,
-        string_open_circuit_at_cold_in_volt=modules_per_string * module_voltages.open_circuit_at_cold_in_volt,
-        mppt_low_in_volt=float(inverter["Mppt_low"]),
-        mppt_high_in_volt=float(inverter["Mppt_high"]),
-        max_dc_voltage_in_volt=float(inverter["Vdcmax"]),
-    )
-
-
-def array_dc_and_ac_power_ratios(
-    *,
-    layout: StringArrayLayout,
-    inverter: Mapping[str, float],
-    module_peak_power_in_watt: float,
-    string_voltage_in_volt: np.ndarray,
-    module_dc_power_in_watt: np.ndarray,
-) -> ArrayPowerRatios:
-    """Return the DC and AC power ratio of an array behind its string inverters, NaN-free.
-
-    One module's MPP power is scaled by the array's number of modules and split equally over the
-    inverters; the string's MPP voltage is the voltage at their DC input. pvlib's Sandia inverter
-    model therefore sees the array's DC power at the string's voltage, and its ``Paco`` clips the AC
-    power. The AC power of every inverter, standby draw included, is summed before dividing by the
-    array's peak power. NaN, which pvlib gives at night, becomes 0.0. A layout exists only when the
-    inverter is simulated, so the inverter model always runs here.
-
-    Args:
-        layout: the derived inverter count and string length, and the array's peak power.
-        inverter: the selected inverter's parameters.
-        module_peak_power_in_watt: one module's peak power, in W.
-        string_voltage_in_volt: the string's MPP voltage per timestep, in V.
-        module_dc_power_in_watt: one module's DC power per timestep, in W.
-
-    Returns:
-        ArrayPowerRatios: the DC and the AC power ratio per timestep.
-    """
-    number_of_modules = layout.array_peak_power_in_watt / module_peak_power_in_watt
-    dc_power_in_watt = np.asarray(module_dc_power_in_watt, dtype=float) * number_of_modules
-    dc_power_ratio = np.nan_to_num(dc_power_in_watt / layout.array_peak_power_in_watt, nan=0.0, posinf=0.0, neginf=0.0)
-    dc_power_per_inverter_in_watt = dc_power_in_watt / layout.number_of_inverters
-    ac_power_per_inverter_in_watt = np.asarray(
-        pvlib.inverter.sandia(
-            inverter=inverter, v_dc=np.asarray(string_voltage_in_volt, dtype=float), p_dc=dc_power_per_inverter_in_watt
+    rated_ac_power_ratio = PvWattsInverter.rated_ac_power_in_watt(1.0)
+    dc_input_limit_ratio = rated_ac_power_ratio / PvWattsInverter.NOMINAL_EFFICIENCY
+    return np.asarray(
+        pvlib.inverter.pvwatts(
+            np.asarray(dc_power_ratios, dtype=float),
+            dc_input_limit_ratio,
+            eta_inv_nom=PvWattsInverter.NOMINAL_EFFICIENCY,
+            eta_inv_ref=PvWattsInverter.REFERENCE_EFFICIENCY,
         ),
         dtype=float,
     )
-    ac_power_in_watt = (
-        np.nan_to_num(ac_power_per_inverter_in_watt, nan=0.0, posinf=0.0, neginf=0.0) * layout.number_of_inverters
-    )
-    return ArrayPowerRatios(dc_power_ratios=dc_power_ratio, ac_power_ratios=ac_power_in_watt / layout.array_peak_power_in_watt)
-
-
-def inverter_input_voltage_in_volt(
-    inputs: PvSeriesInputs,
-    module: Any,
-    layout: Optional[StringArrayLayout],
-    cell_temperatures_in_celsius: Any,
-    module_mpp_voltage_in_volt: np.ndarray,
-) -> np.ndarray:
-    """Return the DC voltage at the inverter's input per timestep, in V.
-
-    The performance model's own MPP voltage is used for an explicitly named inverter. A string
-    inverter is fed the string's voltage from the rule its string was designed with
-    (:func:`module_mpp_voltage_at_cell_temperature_in_volt`), times the modules per string. The rule
-    follows the cell temperature but not the irradiance; using the single-diode MPP voltage instead
-    changes the clear-sky day's AC energy of the 10 and 22 kWp arrays by 0.02 %.
-
-    Args:
-        inputs: the calculation's inputs; names the module database.
-        module: the module parameters from :func:`read_module`.
-        layout: the array layout, or None for one module per explicitly named inverter.
-        cell_temperatures_in_celsius: the module's cell temperature per timestep, in °C.
-        module_mpp_voltage_in_volt: the performance model's module MPP voltage per timestep, in V.
-
-    Returns:
-        np.ndarray: the DC voltage per timestep, in V.
-    """
-    if layout is None:
-        return np.asarray(module_mpp_voltage_in_volt, dtype=float)
-    module_voltage_in_volt = np.asarray(
-        module_mpp_voltage_at_cell_temperature_in_volt(inputs, module, cell_temperatures_in_celsius), dtype=float
-    )
-    return module_voltage_in_volt * layout.modules_per_string
 
 
 def simulate_sandia(
@@ -1473,7 +815,6 @@ def simulate_sandia(
     module: Any,
     inverter: Any,
     irradiance: Tuple[Dict[str, Any], np.ndarray, np.ndarray],
-    layout: Optional[StringArrayLayout] = None,
 ) -> ArrayPowerRatios:
     """Simulates with the Sandia PV Array Performance Model, vectorized.
 
@@ -1495,18 +836,23 @@ def simulate_sandia(
         inputs: the calculation's inputs; supplies the module database and whether the inverter counts.
         weather: the weather series, one value per timestep.
         module: the module parameters from :func:`read_module`.
-        inverter: the inverter parameters from :func:`read_inverter`.
+        inverter: the named row's parameters from :func:`read_inverter`, or None for the generic inverter and
+            without an inverter.
         irradiance: the plane-of-array irradiance components, the relative airmass and the angle of
             incidence from :func:`calculate_irradiance`, computed once by :func:`produce_pv_series`.
-        layout: the string-inverter layout, or None for an explicitly named per-module inverter.
 
     Returns:
         ArrayPowerRatios: the DC and the AC power ratio per timestep, NaN-free.
     """
     poa_irrad, airmass, aoi = irradiance
     _, module_peak_power_in_watt = module_area_and_peak_power(inputs, module)
-    pvtemps = cell_temperature_in_celsius(inputs, weather, poa_irrad["poa_global"])
     with np.errstate(invalid="ignore", divide="ignore"):
+        pvtemps = pvlib.temperature.sapm_cell(
+            poa_irrad["poa_global"],
+            weather.temperature,
+            weather.wind_speed,
+            **SAPM_CELL_PARAMETERS,
+        )
 
         # calculate effective irradiance on pv module
         sapm_irr = pvlib.pvsystem.sapm_effective_irradiance(
@@ -1525,12 +871,9 @@ def simulate_sandia(
         return dc_and_ac_power_ratios(
             inputs=inputs,
             inverter=inverter,
-            dc_voltage_in_volt=inverter_input_voltage_in_volt(
-                inputs, module, layout, pvtemps, np.asarray(sapm_out["v_mp"], dtype=float)
-            ),
+            dc_voltage_in_volt=np.asarray(sapm_out["v_mp"], dtype=float),
             dc_power_in_watt=np.asarray(sapm_out["p_mp"], dtype=float),
             module_peak_power_in_watt=module_peak_power_in_watt,
-            layout=layout,
         )
 
 
@@ -1540,46 +883,42 @@ def dc_and_ac_power_ratios(
     dc_voltage_in_volt: np.ndarray,
     dc_power_in_watt: np.ndarray,
     module_peak_power_in_watt: float,
-    layout: Optional[StringArrayLayout] = None,
 ) -> ArrayPowerRatios:
-    """Return the DC and the AC power ratio of one module or of a whole array, NaN-free.
+    """Return the DC and the AC power ratio of the array from one module's maximum power point, NaN-free.
 
-    Without a layout this is one module behind an explicitly named inverter: the DC power ratio is the
-    module's DC power over its peak power, and the AC power ratio is what pvlib's Sandia inverter model
-    makes of that DC power and voltage, over the same peak power. For example, 380 W DC at 40 V into an
-    Enphase IQ8P give 0.873 DC and 0.850 AC per watt peak of a 435.16 W module; below the inverter's
-    start-up power (1.87 W DC) the AC power is its standby draw, -0.045 W. With a layout the array's DC
-    power and string voltage go to :func:`array_dc_and_ac_power_ratios` instead; a layout exists only with the
-    inverter simulated. Without one, ``integrate_inverter`` false makes AC equal DC. NaN, which pvlib gives at
-    night, becomes 0.0 in both cases.
-    When the inverter clips at its rated AC power, pvlib still reports the maximum power point as the DC
-    power, so the clipped energy counts as inverter loss rather than as module loss.
+    The DC power ratio is the module's DC power over its peak power, which is also the array's DC power over the
+    array's peak power. The AC power ratio depends on the inverter:
+
+    - ``integrate_inverter`` false: the DC power ratio itself; without an inverter nothing is lost between the two.
+    - the generic PVWatts inverter: :func:`pvwatts_ac_power_ratios` of the DC power ratio, the array's whole DC
+      power through one inverter sized from the array. For example, 0.873 W DC per watt peak gives 0.839 W AC.
+    - a named row: what pvlib's Sandia inverter model makes of one module's DC power and voltage, over the same
+      peak power, one microinverter per module. For example, 380 W DC at 40 V into an Enphase IQ8P give 0.873 DC
+      and 0.850 AC per watt peak of a 435.16 W module; below the inverter's start-up power (1.87 W DC) the AC
+      power is its standby draw, -0.045 W, so the AC ratio is slightly below 0.
+
+    NaN, which pvlib gives at night, becomes 0.0. When an inverter clips at its rated AC power, pvlib still reports
+    the maximum power point as the DC power, so the clipped energy counts as inverter loss rather than as module
+    loss.
 
     Args:
-        inputs: the calculation's inputs; supplies whether the inverter counts.
-        inverter: the inverter parameters from :func:`read_inverter`, or None without an inverter.
-        dc_voltage_in_volt: the DC voltage at the inverter's input per timestep, in V; one module's MPP
-            voltage without a layout, the string's voltage with one.
-        dc_power_in_watt: one module's power at its maximum power point per timestep, in W.
+        inputs: the calculation's inputs; supplies whether the inverter counts and which one.
+        inverter: the named row's parameters from :func:`read_inverter`, or None for the generic inverter and
+            without an inverter.
+        dc_voltage_in_volt: the module's voltage at its maximum power point per timestep, in V.
+        dc_power_in_watt: the module's power at its maximum power point per timestep, in W.
         module_peak_power_in_watt: the module's peak power, in W, which both ratios divide by.
-        layout: the array's string-inverter layout, or None for the per-module calculation.
 
     Returns:
         ArrayPowerRatios: the DC and the AC power ratio per timestep.
     """
-    if layout is not None:
-        return array_dc_and_ac_power_ratios(
-            layout=layout,
-            inverter=inverter,
-            module_peak_power_in_watt=module_peak_power_in_watt,
-            string_voltage_in_volt=dc_voltage_in_volt,
-            module_dc_power_in_watt=dc_power_in_watt,
-        )
     with np.errstate(invalid="ignore", divide="ignore"):
         dc_power_ratio = dc_power_in_watt / module_peak_power_in_watt
         dc_power_ratio = np.where(np.isnan(dc_power_ratio), 0.0, dc_power_ratio)
         if not inputs.integrate_inverter:
             return ArrayPowerRatios(dc_power_ratios=dc_power_ratio, ac_power_ratios=dc_power_ratio.copy())
+        if is_generic_inverter(inputs.inverter_name):
+            return ArrayPowerRatios(dc_power_ratios=dc_power_ratio, ac_power_ratios=pvwatts_ac_power_ratios(dc_power_ratio))
         inverter_load_in_watt = np.asarray(
             pvlib.inverter.sandia(inverter=inverter, v_dc=dc_voltage_in_volt, p_dc=dc_power_in_watt), dtype=float
         )
@@ -1597,7 +936,6 @@ def simulate_cec(
     module: Any,
     inverter: Any,
     irradiance: Tuple[Dict[str, Any], np.ndarray, np.ndarray],
-    layout: Optional[StringArrayLayout] = None,
 ) -> ArrayPowerRatios:
     """Simulates a defined PV array using the single-diode model.
 
@@ -1612,19 +950,26 @@ def simulate_cec(
         inputs: the calculation's inputs; supplies the module database and whether the inverter counts.
         weather: the weather series, one value per timestep.
         module: the module parameters from :func:`read_module`.
-        inverter: the inverter parameters from :func:`read_inverter`.
+        inverter: the named row's parameters from :func:`read_inverter`, or None for the generic inverter and
+            without an inverter.
         irradiance: the plane-of-array irradiance components, the relative airmass and the angle of
             incidence from :func:`calculate_irradiance`, computed once by :func:`produce_pv_series`. Only
             the irradiance components are used.
-        layout: the string-inverter layout, or None for an explicitly named per-module inverter.
 
     Returns:
         ArrayPowerRatios: the DC and the AC power ratio per timestep, NaN-free.
     """
     poa_irrad = irradiance[0]
     _, module_peak_power_in_watt = module_area_and_peak_power(inputs, module)
-    pvtemps = cell_temperature_in_celsius(inputs, weather, poa_irrad["poa_global"])
     with np.errstate(invalid="ignore", divide="ignore"):
+        # Calculate cell temperature
+        pvtemps = pvlib.temperature.pvsyst_cell(
+            poa_irrad["poa_global"],
+            weather.temperature,
+            weather.wind_speed,
+            **PVSYST_CELL_PARAMETERS,
+        )
+
         # Calculate maximum power point
         d = {
             k: module[k]
@@ -1682,12 +1027,9 @@ def simulate_cec(
             valid_power_ratios = dc_and_ac_power_ratios(
                 inputs=inputs,
                 inverter=inverter,
-                dc_voltage_in_volt=inverter_input_voltage_in_volt(
-                    inputs, module, layout, pvtemps[valid], np.asarray(mp["v_mp"], dtype=float)
-                ),
+                dc_voltage_in_volt=np.asarray(mp["v_mp"], dtype=float),
                 dc_power_in_watt=np.asarray(mp["p_mp"], dtype=float),
                 module_peak_power_in_watt=module_peak_power_in_watt,
-                layout=layout,
             )
             dc_power_ratio[valid] = valid_power_ratios.dc_power_ratios
             ac_power_ratio[valid] = valid_power_ratios.ac_power_ratios

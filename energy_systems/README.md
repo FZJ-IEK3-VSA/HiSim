@@ -227,15 +227,14 @@ answers it:
 `preset: rooftop` is what says the array is sized from the roof, so a `power_in_watt:` line
 restating that default in order to annotate it would add nothing a loader or a reader needs. The
 entry re-sizes: point the same file at a different building and the array follows it. The preset
-also names a family of CEC-listed string inverters; the model, its count and the string length are
-derived from the array's peak power rather than written into the file, so no `inverter_name:` line
-appears. A run logs which inverters it got. A database row named under `config:` instead is a
-microinverter, one per module (for example the Sandia setup of
-`air_conditioned_house.energy_system.yaml`); a row rated at more than twice one module's peak power is
-refused, because string inverters come from the family. A roof-mounted microinverter also pins
-`installation_location: OUTDOORS`, or its loss is booked in the technical room.
-That is what makes a recorded sizer usable as somebody else's base file rather than as one archetype's
-frozen numbers.
+also names the generic PVWatts V5 inverter, sized from the array's peak power at a DC/AC ratio of
+1.1, so no `inverter_name:` line appears; the yield per kWp is the same for every array size. A run
+logs the inverter's AC rating. A database row named under `config:` instead is a microinverter, one
+per module (for example the Sandia setup of `air_conditioned_house.energy_system.yaml`); a row rated
+at more than twice one module's peak power is refused, because a string inverter is the generic one.
+A roof-mounted microinverter also pins `installation_location: OUTDOORS`, or its loss is booked in
+the technical room. That is what makes a recorded sizer usable as somebody else's base file rather
+than as one archetype's frozen numbers.
 
 The number that run produced is not lost, it just lives where it belongs: in the **realized
 record** every run writes beside its results (`realized.energy_system.yaml`), which states every

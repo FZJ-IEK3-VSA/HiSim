@@ -129,40 +129,29 @@ def test_photovoltaic_sandia() -> None:
 def test_photovoltaic_cec() -> None:
     """Test the generic PV system with the default CEC module/inverter databases.
 
-    Configures a PVSystem using the default PVLib module and the preset's string-inverter family,
+    Configures a PVSystem using the default CEC module behind the generic PVWatts inverter,
     wires it to an Aachen weather component, and asserts the electricity output
-    (317.54909574468854 W, 340.552602382255 W with the Enphase IQ8P microinverters before the family)
-    and energy output at timestep 655. The low-light step moves more than the yearly yield (-7.19 %
-    here against -1.37 % over the full year at 900 s) because the string inverter's start-up and part-load behaviour
-    differ most at a few hundred watts.
+    (~323.07 W) and energy output at timestep 655. The named Enphase IQ8P microinverters gave
+    340.55 W here (-5.13 %): at this low-light step the array's DC power is about 3.5 % of its peak,
+    where the PVWatts curve's part-load efficiency is lower than the microinverter's.
     """
     my_pvs_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     my_pvs_config.power_in_watt = 10 * 1e3
     my_pvs_config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
     _run_pv_at_timestep_655(
-        pvs_config=my_pvs_config, expected_power_w=316.0629690951805
+        pvs_config=my_pvs_config, expected_power_w=323.06750348762733
     )
 
 
-@pytest.mark.base
-@pytest.mark.parametrize(
-    "power_in_watt, expected_level, expected_text",
-    [
-        (4747.2, "warning", "PVSystem: PV string inverters for 4747.20 W of modules: 1 x SMA America: SB3.8-1SP-US-40 [240V]"),
-        (10000.0, "information", "PVSystem: PV string inverters for 10000.00 W of modules: 1 x Fronius International GmbH"),
-    ],
-)
-def test_every_run_logs_the_inverters_its_array_gets(
-    monkeypatch: pytest.MonkeyPatch, power_in_watt: float, expected_level: str, expected_text: str
-) -> None:
-    """Preparing an array logs its string inverters once: a warning when the DC/AC ratio is outside 1.0 to 1.2.
+def _prepare_rooftop_array(power_in_watt: float) -> generic_pv_system.PVSystem:
+    """Prepare a rooftop array of the given power on one Aachen day at 900 s and return it.
 
-    The line is written before the cache is consulted, so a cached run records it too. Catches: a run whose
-    inverters are recorded nowhere, and an array in a band no model size reaches running in silence.
+    Args:
+        power_in_watt: the array's peak power, in W.
+
+    Returns:
+        generic_pv_system.PVSystem: the prepared component.
     """
-    messages: Dict[str, List[str]] = {"warning": [], "information": []}
-    monkeypatch.setattr(log, "warning", lambda message, *args: messages["warning"].append(message))
-    monkeypatch.setattr(log, "information", lambda message, *args: messages["information"].append(message))
     repo = sim_repository.SimRepository()
     parameters = sim.SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
     weather_config = weather.WeatherConfig.preset_aachen("Weather")
@@ -173,14 +162,35 @@ def test_every_run_logs_the_inverters_its_array_gets(
     config.power_in_watt = power_in_watt
     config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
     config.weather_identity = weather_config.identity()
-    my_pvs = generic_pv_system.PVSystem(config=config, my_simulation_parameters=parameters)
+    my_pvs: generic_pv_system.PVSystem = generic_pv_system.PVSystem(config=config, my_simulation_parameters=parameters)
     my_pvs.set_sim_repo(repo)
     my_pvs.i_prepare_simulation()
+    return my_pvs
 
-    lines = [message for message in messages[expected_level] if "PV string inverters" in message]
-    other = "information" if expected_level == "warning" else "warning"
-    assert len(lines) == 1 and lines[0].startswith(expected_text)
-    assert not [message for message in messages[other] if "PV string inverters" in message]
+
+@pytest.mark.base
+def test_every_run_logs_the_size_of_its_generic_inverter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Preparing a 10 kWp rooftop array logs one line: a 9 090.91 W PVWatts inverter at a DC/AC ratio of 1.1.
+
+    The line is written before the cache is consulted, so a cached run records it too. Catches: a run whose
+    inverter size is recorded nowhere.
+    """
+    messages: List[str] = []
+    monkeypatch.setattr(log, "information", lambda message, *args: messages.append(message))
+    _prepare_rooftop_array(10000.0)
+    lines = [message for message in messages if "PVWatts" in message]
+    assert lines == ["PVSystem: generic PVWatts V5 inverter of 9090.91 W AC for 10000.00 W of modules (DC/AC ratio 1.1)."]
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("impossible_power_in_watt", [float("nan"), float("inf"), -1.0])
+def test_a_peak_power_no_array_can_have_is_refused_by_name(impossible_power_in_watt: float) -> None:
+    """A NaN, infinite or negative ``power_in_watt`` is refused at preparation, naming the field.
+
+    Catches: a NaN peak power that would turn every output into NaN and fail only after the run.
+    """
+    with pytest.raises(ValueError, match="PVSystem: power_in_watt must be a finite number"):
+        _prepare_rooftop_array(impossible_power_in_watt)
 
 
 @pytest.mark.extendedbase
@@ -321,7 +331,7 @@ def test_the_rooftop_preset_reproduces_the_array_the_scaled_factory_built() -> N
     assert config.power_in_watt == 22272.28
     assert config.module_name == "Trina Solar TSM-435NE09RC.05"
     assert config.module_database is generic_pv_system.PVLibModuleAndInverterEnum.CEC_MODULE_DATABASE
-    assert config.inverter_name == generic_pv_system.StringInverterFamily.HOUSEHOLD_STRING_INVERTERS.value
+    assert config.inverter_name == generic_pv_system.GenericInverter.PVWATTS.value
     assert config.inverter_database is generic_pv_system.PVLibModuleAndInverterEnum.CEC_INVERTER_DATABASE
     assert (config.azimuth, config.tilt, config.time, config.source_weight) == (180, 30, 2019, 0)
     assert config.location == "Aachen"

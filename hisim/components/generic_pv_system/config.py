@@ -13,7 +13,7 @@ from typing import ClassVar, Dict, Optional, Tuple
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
-from hisim.components.generic_pv_system.calculation import PVLibModuleAndInverterEnum, StringInverterFamily
+from hisim.components.generic_pv_system.calculation import GenericInverter, PVLibModuleAndInverterEnum
 from hisim.config import (
     ComponentID,
     ConfigBase,
@@ -98,10 +98,9 @@ class PVSystemConfig(ConfigBase):
     it from the roof the array stands on. An author who knows the array's power pins the field
     instead.
 
-    The default inverter is a family of CEC-listed string inverters (:class:`StringInverterFamily`),
-    whose model, count and string layout are derived from the array's peak power by the calculation.
-    A database row named in ``inverter_name`` instead is a microinverter, one per module; a row far larger
-    than one module is refused, because string inverters come from the family.
+    The default inverter is the generic PVWatts V5 inverter (:class:`GenericInverter`), sized from the array's
+    peak power at a DC/AC ratio of 1.1. A database row named in ``inverter_name`` instead is a microinverter,
+    one per module; a row far larger than one module is refused.
 
     Where the inverter stands is sizable too: ``installation_location`` follows the building's technical room
     unless a file pins it. It decides where the inverter's loss goes, into the building's heated zone or out of
@@ -146,11 +145,11 @@ class PVSystemConfig(ConfigBase):
     location: str = "Aachen"
     module_name: str = "Trina Solar TSM-435NE09RC.05"
     integrate_inverter: bool = True
-    #: A string-inverter family, whose models the calculation sizes from the array's peak power, or the
-    #: database row of a microinverter, one per module. Where the inverter stands is decided by
-    #: ``installation_location`` alone: an author who names a roof-mounted microinverter row also pins
-    #: ``installation_location: OUTDOORS``, or its loss is booked where the technical room is.
-    inverter_name: str = StringInverterFamily.HOUSEHOLD_STRING_INVERTERS.value
+    #: The generic PVWatts inverter of the whole array, or the database row of a microinverter, one per
+    #: module. Where the inverter stands is decided by ``installation_location`` alone: an author who names a
+    #: roof-mounted microinverter row also pins ``installation_location: OUTDOORS``, or its loss is booked
+    #: where the technical room is.
+    inverter_name: str = GenericInverter.PVWATTS.value
     module_database: PVLibModuleAndInverterEnum = PVLibModuleAndInverterEnum.CEC_MODULE_DATABASE
     inverter_database: PVLibModuleAndInverterEnum = PVLibModuleAndInverterEnum.CEC_INVERTER_DATABASE
     #: Orientation of the array in degrees, 180 being due south.
@@ -239,15 +238,14 @@ class PVSystemConfig(ConfigBase):
         """The fleet's rooftop array, scaled to the roof it stands on.
 
         The field defaults are this array: south-facing at thirty degrees, built of Trina Solar
-        TSM-435NE09RC.05 modules from the CEC module database behind the household string-inverter
-        family of the CEC inverter database (SMA Sunny Boy, Fronius Symo, SMA Sunny Tripower), filling
-        the whole usable roof. The calculation picks the model, the number of inverters and the string
-        length from the array's power; a string inverter is a device of the technical room, the
-        location the preset's ``installation_location`` follows. What the preset does
-        not fix is the array's power: ``power_in_watt`` stays ``AUTO`` so that
-        :data:`ROOFTOP_POWER_LAW` derives it from the building's roof area, and an author who knows
-        the power pins the field instead. Nor does it fix where the inverter stands:
-        ``installation_location`` stays ``AUTO`` and follows the building's technical room.
+        TSM-435NE09RC.05 modules from the CEC module database behind the generic PVWatts V5 inverter,
+        sized at a DC/AC ratio of 1.1 from the array's power, filling the whole usable roof. The
+        inverter is a device of the technical room, the location the preset's
+        ``installation_location`` follows. What the preset does not fix is the
+        array's power: ``power_in_watt`` stays ``AUTO`` so that :data:`ROOFTOP_POWER_LAW` derives
+        it from the building's roof area, and an author who knows the power pins the field
+        instead. Nor does it fix where the inverter stands: ``installation_location`` stays
+        ``AUTO`` and follows the building's technical room.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.

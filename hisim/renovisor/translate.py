@@ -28,7 +28,7 @@ translation.
 from dataclasses import dataclass, fields
 from enum import Enum
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
 from hisim.components.heat_distribution_system import HeatDistributionSystemType
@@ -48,7 +48,7 @@ from hisim.energy_system.model import (
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, MeasureRegistry, OptionLine, RatingLine, SelectsNothing, apply
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
-from hisim.renovisor.emitters import DesignDay, EmitterRating, HouseDesignCondition
+from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, HouseDesignCondition
 from hisim.renovisor.constants import (
     BatteryLaw,
     BuildingDefaults,
@@ -61,7 +61,7 @@ from hisim.renovisor.constants import (
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
 from hisim.renovisor.report import MappingReport
-from hisim.renovisor.request import House, InventorySchema, Request, SemanticChecks
+from hisim.renovisor.request import FaceRecords, House, InventorySchema, Request, SemanticChecks
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode
 from hisim.renovisor.vocabulary import (
     HeatDistributionType,
@@ -826,9 +826,7 @@ class Targets:
 
     #: Config fields, by their HiSim names.
     HEATING_SYSTEM: ClassVar[str] = "heating_system"
-    EMITTER_DESIGN_SUPPLY_CLASS: ClassVar[str] = "emitter_design_supply_class"
     SET_HEATING_TEMPERATURE: ClassVar[str] = "set_heating_temperature_in_celsius"
-    SHARE_OF_ROOF: ClassVar[str] = "share_of_maximum_pv_potential"
     POWER_IN_WATT: ClassVar[str] = "power_in_watt"
     AZIMUTH: ClassVar[str] = "azimuth"
     TILT: ClassVar[str] = "tilt"
@@ -1030,7 +1028,8 @@ class Translator:
 
         Returns:
             The recorded twin, the editor holding the written house, the report, the edit log, the
-            house's heating load and whether the twin has a water circuit (``has_water_circuit``).
+            house's heating load, whether the twin has a water circuit (``has_water_circuit``) and the
+            house's heat generator.
         """
         house = House.from_dict(applied.house)
         raw = applied.house
@@ -1072,7 +1071,6 @@ class Translator:
         _comfort(state)
         _devices(state)
         _standing_ratings(state)
-        _standing_collector(state)
         _unstated_keys(state)
         _missing_from_contract(state)
         _unmodelled(state)
@@ -1084,17 +1082,20 @@ class Translator:
             edits=edits,
             heating_load_in_watt=state.design_condition.heating_load_in_watt,
             has_water_circuit=editor.has(Targets.HEAT_DISTRIBUTION_CONTROLLER),
+            generator=generator,
         )
 
     def _base_case_stages(self, request: Request, code: BuildingCode) -> "_Stages":
         """The twin of the request's house as it stands, before any measure of its package.
 
-        Three things read it. Its heating load rates the emitters a package without the emitter
+        Four things read it. Its heating load rates the emitters a package without the emitter
         measure keeps (emitter spec D2): they were sized for this house, through the same building
-        sizing as the package. Whether it has a water circuit decides whether such a package keeps
-        the base case's emitters or gets new ones: a directly electrically heated house has no
-        emitters to keep, so a package that brings its first water circuit gets new emitters (owner
-        decision 2026-12-05, ``EmitterOrigin.FIRST_WATER_CIRCUIT``). And the equipment the house
+        sizing as the package. Its generator's design-supply class is the design point those kept
+        emitters keep (D12): a gas house's radiators stay 70/55 °C beside a planned heat pump.
+        Whether it has a water circuit decides whether such a package keeps the base case's emitters
+        or gets new ones: a directly electrically heated house has no emitters to keep, so a package
+        that brings its first water circuit gets new emitters (owner decision 2026-12-05,
+        ``EmitterOrigin.FIRST_WATER_CIRCUIT``). And the equipment the house
         already has -- its buffer, its cylinder, its emitters, its meters -- is registered at the
         size this twin gives it, which is not the plan twin's: a heat pump's twin buffers at fifty
         litres per kilowatt, an oil boiler's at twenty, and insulation shrinks the load every
@@ -1107,8 +1108,8 @@ class Translator:
             code: The TABULA code the translation already selected for *request*.
 
         Returns:
-            The stages of the unrenovated house: its edited twin, its heating load and whether it
-            has a water circuit.
+            The stages of the unrenovated house: its edited twin, its heating load, whether it
+            has a water circuit and its generator.
         """
         original = apply(request, (), self._whitelist, code=code)
         return self._run_stages(request, original)
@@ -1254,6 +1255,8 @@ class _Stages:
         heating_load_in_watt: The heating load of the house written, in W, as its building sizes it.
         has_water_circuit: Whether the twin has a heat distribution controller, which a directly
             electrically heated house's twin has not.
+        generator: The heat generator of the house written, whose design-supply class the emitters
+            a package keeps from it are designed for (emitter spec D12).
     """
 
     base: EnergySystemFile
@@ -1263,6 +1266,7 @@ class _Stages:
     edits: List[Edit]
     heating_load_in_watt: float
     has_water_circuit: bool
+    generator: HeatGenerator
 
 
 @dataclass
@@ -1966,7 +1970,7 @@ def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> No
         if state.present(path) or _writes(state, HousePaths.EMITTER_TYPE):
             state.listed(path, word)
         return
-    _emitter_rating(state, member)
+    _emitter_rating(state, member, generator)
     if EmitterSubstitution.is_substituted(requested) and (state.present(path) or _writes(state, HousePaths.EMITTER_TYPE)):
         state.listed(path, word)
         return
@@ -1974,8 +1978,8 @@ def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> No
         state.report.used(path, target, value=member.name)
 
 
-def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSystemType) -> None:
-    """Rate the emitters of the package and remember them on the design day (emitter spec D2, D3).
+def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSystemType, generator: HeatGenerator) -> None:
+    """Rate the emitters of the package, state their design point and remember them on the design day (emitter spec D2, D3, D12).
 
     A package without the emitter measure keeps the emitters of the house before any measure: the
     translator writes that house's heating load as their rating, ``emitter_design_load_in_watt``. A
@@ -1988,11 +1992,20 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
     rating under :attr:`~hisim.renovisor.emitters.EmitterRating.REPORT_PATH` and says which rule
     gave it (:class:`~hisim.renovisor.emitters.EmitterOrigin`).
 
+    The emitters' design point is their type's under the design-supply class of the generator they
+    were designed for (:class:`~hisim.renovisor.emitters.EmitterDesignPoint`). Kept emitters keep
+    the base case's generator's, so a gas house's radiators stay 70/55 °C beside a planned heat
+    pump; the house's own and new emitters take the class of the generator beside them, so a heat
+    pump's radiators are 55/45 °C. The class of every origin is written as
+    ``emitter_design_supply_class`` (owner decision of 2026-12-12), so no translated file leaves it
+    ``AUTO``. The rating's line in the report names the design point and its source.
+
     Args:
         state: The translation, its envelope and weather written and the emitter type written onto
             the twin's heat distribution controller.
         emitter_type: The emitter type written, after the substitution of
             :class:`EmitterSubstitution`.
+        generator: The heat generator of the house after the package.
 
     Raises:
         TranslateError: When the stages have not computed the house's design condition, which
@@ -2010,6 +2023,9 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
         emitter_measure=HousePaths.EMITTER_TYPE in state.applied.written_paths,
         base_case_has_water_circuit=base_case is not None and base_case.has_water_circuit,
     )
+    design_point = EmitterDesignPoint.of(
+        origin, house_generator=generator, base_case_generator=base_case.generator if base_case is not None else None
+    )
     rating = EmitterRating.in_watt(
         origin=origin,
         package_heating_load_in_watt=condition.heating_load_in_watt,
@@ -2018,6 +2034,7 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
         ),
         room_set_temperature_in_celsius=condition.room_set_temperature_in_celsius,
         emitter_type=emitter_type,
+        design_supply_class=design_point.design_supply_class,
     )
     if not origin.is_new():
         state.write(
@@ -2027,19 +2044,22 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
             source="the heating load of the request's house before any measure",
             note="the emitters the house keeps, rated at the heating load of the house they were sized for",
         )
-    # Stopgap until bead hisim-renovisor-kept-emitter-design-point-f080 writes the class per emitter origin.
     state.write(
         Targets.HEAT_DISTRIBUTION_CONTROLLER,
-        Targets.EMITTER_DESIGN_SUPPLY_CLASS,
-        lt.DesignSupplyClass.CONVENTIONAL.name,
-        source="the translator's design point of every emitter until the class per emitter origin is written",
-        note="the emitters' design point is the conventional column: radiators 70/55 °C, whatever the generator",
+        EmitterDesignPoint.FIELD,
+        design_point.design_supply_class.name,
+        source=f"the design-supply class of the emitters, {design_point.source()}",
+        note=design_point.note(),
     )
     state.report.defaulted(
         EmitterRating.REPORT_PATH,
         rating,
         note=EmitterRating.note(
-            origin, rating, condition.heating_load_in_watt, condition.room_set_temperature_in_celsius
+            origin,
+            rating,
+            condition.heating_load_in_watt,
+            condition.room_set_temperature_in_celsius,
+            design_point.describe(emitter_type),
         ),
         target=Targets.describe(Targets.HEAT_DISTRIBUTION_CONTROLLER, EmitterRating.FIELD),
     )
@@ -2048,6 +2068,7 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
         emitter_design_load_in_watt=rating,
         room_set_temperature_in_celsius=condition.room_set_temperature_in_celsius,
         emitter_type=emitter_type,
+        design_supply_class=design_point.design_supply_class,
     )
 
 
@@ -2662,13 +2683,14 @@ def _devices(state: _TranslationState) -> None:
 
 
 def _photovoltaics(state: _TranslationState) -> None:
-    """Size, orient and, when the house has no array, silence the array every twin carries.
+    """Size, orient and, when the house has no PV, silence the PV system every twin carries.
 
     Decision D-D: no twin has a ``pv`` group, so "no photovoltaics" is a zero-power pin on the
-    array rather than a group that is switched off. A recorded value on a sized field pins it,
-    so the array stays in the file and produces nothing, which is verified to run. The array's
-    records (``arrays``) are its power and orientation (:meth:`MeasureRegistry.photovoltaic_system`);
-    without them the roof share sizes it.
+    system rather than a group that is switched off. A recorded value on a sized field pins it,
+    so the system stays in the file and produces nothing, which is verified to run. The face
+    records (``faces``, contract ``a2dc2f4``) are its power and orientation
+    (:meth:`MeasureRegistry.photovoltaic_system`); a building's installation stated without records
+    is sized by HiSim's roof-area law.
     """
     array = state.house.pv_system
     key = InventoryPaths.occurrence("photovoltaic_system")
@@ -2684,54 +2706,31 @@ def _photovoltaics(state: _TranslationState) -> None:
             Targets.POWER_IN_WATT,
             0,
             source=key,
-            note="the house has no array and no twin has a pv group, so the array is pinned to zero",
+            note="the house has no PV system and no twin has a pv group, so the PV system is pinned to zero",
         )
         _absent_device(
             state, key, 0, Targets.describe(Targets.PV, Targets.POWER_IN_WATT),
-            "no photovoltaic array, and no recorded base file has a pv group, so the array every twin carries is "
+            "no photovoltaic system, and no recorded base file has a pv group, so the PV system every twin carries is "
             "pinned to zero watt and produces nothing",
         )
         return
-    replaced = _writes(state, HousePaths.PV_SYSTEM)
-    share_path = InventoryPaths.occurrence_option("photovoltaic_system", "size_in_percent_of_roof_area")
-    if array.size_in_percent_of_roof_area is not None:
-        share = array.size_in_percent_of_roof_area / Targets.PERCENT
-        sized_by_share = array.power_in_watt is None
-        state.write(
-            Targets.PV, Targets.SHARE_OF_ROOF, share, source=share_path,
-            note=(
-                "HiSim sizes the array from the roof area and this share" if sized_by_share
-                else "recorded; the stated power pins the array, so the share does not size it"
-            ),
-        )
-        if state.present(share_path) and not replaced:
-            state.report.used(
-                share_path,
-                Targets.describe(Targets.PV, Targets.SHARE_OF_ROOF),
-                value=share,
-                note=(
-                    "the power stays AUTO and moves with the roof" if sized_by_share
-                    else "recorded as the share of the roof the array covers; the arrays' power sizes the array"
-                ),
-            )
     if array.power_in_watt is not None:
-        state.write(Targets.PV, Targets.POWER_IN_WATT, array.power_in_watt, source=key, note="the arrays' peak power pins the array")
-    elif array.size_in_percent_of_roof_area is None:
+        state.write(Targets.PV, Targets.POWER_IN_WATT, array.power_in_watt, source=key, note="the face records' summed peak power pins the PV system")
+    else:
         state.report.approximated(
             key,
-            "the installation states neither its arrays' power nor its roof share; HiSim's roof-area law sizes it, "
+            "the installation states no face records; HiSim's roof-area law sizes it, "
             f"and the line {EconomicContextBuilder.EQUIPMENT_PATH.format(component=Targets.PV)} states the power it comes to, "
             "which the costs book too",
             target=Targets.describe(Targets.PV, Targets.POWER_IN_WATT),
         )
-    if not replaced:
-        _report_arrays(state, array)
-    else:
-        _report_kept_orientation(state, array)
+    if not _writes(state, HousePaths.PV_SYSTEM):
+        _report_pv_faces(state, array)
+    _report_orienting_face(state, "photovoltaic_system", Targets.PV)
     for name, stated in (("azimuth_in_degree", array.azimuth), ("tilt_in_degree", array.tilt)):
         if stated is None:
             state.report.defaulted(
-                f"{key}.arrays[].{name}",
+                f"{key}.faces[].{name}",
                 azimuth if name == "azimuth_in_degree" else tilt,
                 note=("due south" if name == "azimuth_in_degree" else f"the tilt of a {shape} roof"),
                 target=Targets.describe(Targets.PV, Targets.AZIMUTH if name == "azimuth_in_degree" else Targets.TILT),
@@ -2751,50 +2750,27 @@ def _absent_device(state: _TranslationState, key: str, value: Any, target: str, 
         state.report.defaulted(key, value, note=f"nobody has said, so none: {what}", target=target)
 
 
-def _report_kept_orientation(state: _TranslationState, array: Any) -> None:
-    """Report the building's array orientation a planned array without records keeps (§7.7).
+def _report_pv_faces(state: _TranslationState, array: Any) -> None:
+    """Report the building's PV face records: each one's power and the orienting record's azimuth and tilt.
 
-    A ``photovoltaic_system`` measure that states only a roof share keeps the old array's azimuth and
-    tilt (:meth:`MeasureRegistry.photovoltaic_system`), so the two values of the building's largest
-    record (:meth:`MeasureRegistry.largest_array_index`) are still the ones simulated, ``used``; every
-    other record leaf describes the array the measure replaced.
-    """
-    planned = next((measure for measure in state.applied.occurrences if measure.id == "photovoltaic_system"), None)
-    if planned is None or planned.options.get("arrays"):
-        return
-    key = InventoryPaths.occurrence("photovoltaic_system")
-    records = state.stated(f"{key}.arrays") or []
-    if not isinstance(records, list) or not records:
-        return
-    largest = MeasureRegistry.largest_array_index(records)
-    for name, field_name, value in (("azimuth_in_degree", Targets.AZIMUTH, array.azimuth), ("tilt_in_degree", Targets.TILT, array.tilt)):
-        if isinstance(records[largest], Mapping) and name in records[largest]:
-            state.report.used(
-                f"{key}.arrays[{largest}].{name}", Targets.describe(Targets.PV, field_name), value=value,
-                note="the photovoltaic_system measure states no arrays, so the new array keeps the building's orientation",
-            )
-
-
-def _report_arrays(state: _TranslationState, array: Any) -> None:
-    """Report the building's ``arrays`` records: each one's power and the largest one's orientation.
-
-    One record is exactly the array simulated. Several are one array of their summed power with the
-    largest record's orientation (§3.3.6, until the twins carry one ``PVSystem`` per array;
-    :meth:`MeasureRegistry.largest_array_index` picks it), so each record's power is ``approximated``
-    and so is the orientation of every record but the largest.
+    One record is exactly the PV system simulated. Several are one system of their summed power with
+    the orientation of the largest record that names a face (§3.3.6, until the twins carry one
+    ``PVSystem`` per face; :meth:`MeasureRegistry.orienting_record` picks it), so each record's power
+    is ``approximated`` and so is the orientation of every record but the orienting one.
     """
     key = InventoryPaths.occurrence("photovoltaic_system")
-    records = state.stated(f"{key}.arrays") or []
+    records = state.stated(f"{key}.faces") or []
     if not isinstance(records, list) or not records:
         return
-    largest = MeasureRegistry.largest_array_index(records)
+    mappings = [record if isinstance(record, Mapping) else {} for record in records]
+    orienting = MeasureRegistry.orienting_record(mappings)
     single = len(records) == 1
-    summed = MeasureRegistry.ARRAYS_SUMMED_NOTE.format(
-        count=len(records), power=f"{array.power_in_watt:g} W" if array.power_in_watt is not None else "unknown"
+    summed = MeasureRegistry.FACES_SUMMED_NOTE.format(
+        count=len(records),
+        faces=", ".join(MeasureRegistry.describe_face(record) for record in mappings),
+        power=f"{array.power_in_watt:g} W" if array.power_in_watt is not None else "unknown",
     )
-    for index, record in enumerate(records):
-        if not isinstance(record, Mapping):
-            continue
+    for index, record in enumerate(mappings):
         for name, field_name, value in (
             ("power_in_watt", Targets.POWER_IN_WATT, array.power_in_watt),
             ("azimuth_in_degree", Targets.AZIMUTH, array.azimuth),
@@ -2802,12 +2778,51 @@ def _report_arrays(state: _TranslationState, array: Any) -> None:
         ):
             if name not in record:
                 continue
-            path = f"{key}.arrays[{index}].{name}"
+            path = f"{key}.faces[{index}].{name}"
             target = Targets.describe(Targets.PV, field_name)
-            if single or (name != "power_in_watt" and index == largest):
+            if single or (name != "power_in_watt" and index == orienting):
                 state.report.used(path, target, value=value)
             else:
                 state.report.approximated(path, summed, target=target, value=value)
+
+
+def _simulated_records(state: _TranslationState, measure_id: str) -> List[Mapping[str, Any]]:
+    """Return the face records the run simulates for one measure: the plan's where it states them, else the building's.
+
+    A planned occurrence's records are the whole installation after the measure (contract ``a2dc2f4``);
+    a planned collector without records keeps the building's (:meth:`MeasureRegistry.solar_thermal_system`).
+    """
+    planned = next((measure for measure in state.applied.occurrences if measure.id == measure_id), None)
+    records = planned.options.get("faces") if planned is not None else None
+    if not records:
+        records = state.stated(f"{InventoryPaths.occurrence(measure_id)}.faces")
+    return [record for record in records if isinstance(record, Mapping)] if isinstance(records, list) else []
+
+
+def _report_orienting_face(
+    state: _TranslationState, measure_id: str, component: str, size: Optional[Callable[[Mapping[str, Any]], float]] = None
+) -> None:
+    """Report the azimuth and tilt of the roof face the orienting record names, ``used`` (owner decision of 2026-12-14).
+
+    The system is oriented as the largest record that names a face (:meth:`MeasureRegistry.orienting_record`),
+    looked up in ``roof.faces`` by azimuth and tilt, so that face's two leaves are what the run
+    simulates. Its shading and every other face's leaves have no target and are listed.
+    """
+    records = _simulated_records(state, measure_id)
+    orienting = MeasureRegistry.orienting_record(records, size)
+    if orienting is None:
+        return
+    faces = FaceRecords.roof_faces(state.request.document[InventoryPaths.ROOT])
+    found = FaceRecords.find(faces, records[orienting])
+    if found is None:
+        return
+    for name, field_name in (("azimuth_in_degree", Targets.AZIMUTH), ("tilt_in_degree", Targets.TILT)):
+        path = f"{InventoryPaths.ROOF_FACES}[{found}].{name}"
+        if state.present(path) and not state.report.covers(path):
+            state.report.used(
+                path, Targets.describe(component, field_name), value=faces[found][name],
+                note=f"the face the largest {measure_id} record names",
+            )
 
 
 def _battery(state: _TranslationState) -> None:
@@ -2963,88 +2978,97 @@ def _solar_thermal(state: _TranslationState) -> None:
                 supplies_path, SelectsNothing.SOLAR_THERMAL_DHW_ONLY,
                 target=f"{Targets.SOLAR_THERMAL} (the twin's recorded wiring and preset)", value=word,
             )
+    faces = f"{key}.faces"
     if collector.area_m2 is not None:
-        area_path = InventoryPaths.occurrence_option("solar_thermal_system", "collector_area_in_m2")
-        state.write(Targets.SOLAR_THERMAL, Targets.COLLECTOR_AREA, collector.area_m2, source=area_path, note="the stated absorber area")
+        state.write(Targets.SOLAR_THERMAL, Targets.COLLECTOR_AREA, collector.area_m2, source=faces,
+                    note="the face records' shares of their faces' areas, summed")
     roof = state.house.building.roof
     shape = roof.shape.value if roof.shape is not None else RoofDefaults.SHAPE
     if collector.azimuth is not None:
-        state.write(Targets.SOLAR_THERMAL, Targets.AZIMUTH, collector.azimuth,
-                    source=InventoryPaths.occurrence_option("solar_thermal_system", "azimuth_in_degree"), note="the stated orientation")
+        state.write(Targets.SOLAR_THERMAL, Targets.AZIMUTH, collector.azimuth, source=faces, note="the face of the largest record")
     else:
         state.write(Targets.SOLAR_THERMAL, Targets.AZIMUTH, RoofDefaults.AZIMUTH,
-                    source=InventoryPaths.ENVELOPE, note="due south, as for the array")
+                    source=InventoryPaths.ENVELOPE, note="due south, as for the PV system")
     if collector.tilt is not None:
-        state.write(Targets.SOLAR_THERMAL, Targets.TILT, collector.tilt,
-                    source=InventoryPaths.occurrence_option("solar_thermal_system", "tilt_in_degree"), note="the stated inclination")
+        state.write(Targets.SOLAR_THERMAL, Targets.TILT, collector.tilt, source=faces, note="the face of the largest record")
     else:
         state.write(Targets.SOLAR_THERMAL, Targets.TILT, RoofDefaults.TILT_BY_ROOF_SHAPE[shape],
                     source=InventoryPaths.ROOF_SHAPE, note=f"the tilt of a {shape} roof")
-    _report_collector(state, collector)
+    _report_collector(state)
+    roof_faces = FaceRecords.roof_faces(state.request.document[InventoryPaths.ROOT])
+    _report_orienting_face(
+        state, "solar_thermal_system", Targets.SOLAR_THERMAL,
+        lambda record: MeasureRegistry.record_area_in_m2(record, roof_faces) or 0.0,
+    )
+    _report_face_areas(state, roof_faces)
 
 
-def _report_collector(state: _TranslationState, collector: Any) -> None:
-    """Report the building's collector area, azimuth and tilt: ``used``, unless a planned collector states its own.
+def _report_collector(state: _TranslationState) -> None:
+    """Report the building's collector records: ``used`` or ``approximated`` as simulated, unless a plan states its own.
 
-    A ``solar_thermal_system`` measure keeps the building's values it leaves out
-    (:meth:`MeasureRegistry.solar_thermal_system`), so those are still simulated, ``used``. One it
-    states describes the new collector, and the building's value it took the place of is
-    ``approximated`` with a sentence saying so. A value stated as null is reported once the twin is
-    written, with the value the run uses (:func:`_standing_collector`).
+    A ``solar_thermal_system`` measure stating ``faces`` describes the new collector field whole, so
+    every leaf of the building's records is ``approximated`` with a sentence saying so; a measure
+    without records keeps the building's collector (:meth:`MeasureRegistry.solar_thermal_system`).
+    Otherwise a record's share is ``used`` where it gives the area of a lone record, ``approximated``
+    where several records are summed or where it gives no area (its face is not listed with an
+    area), and the orienting record's azimuth and tilt are ``used``, every other record's
+    ``approximated`` (:meth:`MeasureRegistry.collector_faces`).
     """
+    key = InventoryPaths.occurrence("solar_thermal_system")
+    records = state.stated(f"{key}.faces")
+    if not isinstance(records, list) or not records:
+        return
     planned = next((measure for measure in state.applied.occurrences if measure.id == "solar_thermal_system"), None)
-    for option, key in MeasureRegistry.COLLECTOR.items():
-        path = InventoryPaths.occurrence_option("solar_thermal_system", option)
-        if not state.present(path) or state.stated(path) is None:
-            continue
-        target = Targets.describe(Targets.SOLAR_THERMAL, key)
-        if planned is not None and planned.options.get(option) is not None:
-            state.report.approximated(
-                path, f"the solar_thermal_system measure states its own {option}, which the new collector is simulated with",
-                target=target, value=state.stated(path),
-            )
-        else:
-            state.report.used(path, target, value=getattr(collector, key))
-
-
-def _standing_collector(state: _TranslationState) -> None:
-    """Report the building's collector area, azimuth and tilt stated as null, with the value the run's collector has.
-
-    A null states no value, so the line is ``defaulted`` and names the twin's, as a generator rating
-    stated as null is (:func:`_standing_ratings`): read from the twin realized as the run builds it,
-    so it runs after every stage that writes the twin. Without a planned collector stating the
-    option, the area is the one the twin's sizing law gives, the azimuth due south and the tilt the
-    roof's; a planned collector's own value is decided as a null first, defaulted with the new
-    collector's value. Example: ``tilt_in_degree: null`` on a pitched roof is ``defaulted`` with 30.
-    """
+    replaced = planned is not None and bool(planned.options.get("faces"))
+    mappings = [record if isinstance(record, Mapping) else {} for record in records]
+    roof_faces = FaceRecords.roof_faces(state.request.document[InventoryPaths.ROOT])
+    orienting = MeasureRegistry.orienting_record(mappings, lambda record: MeasureRegistry.record_area_in_m2(record, roof_faces) or 0.0)
     collector = state.house.solar_thermal_system
-    if collector is None or not BaseFiles.has_solar_thermal_wiring(state.house.heating.type_of_system):
-        return
-    pending = {
-        option: key
-        for option, key in MeasureRegistry.COLLECTOR.items()
-        if state.present(InventoryPaths.occurrence_option("solar_thermal_system", option))
-        and state.stated(InventoryPaths.occurrence_option("solar_thermal_system", option)) is None
-    }
-    if not pending:
-        return
-    _class_name, config = _realized(RealizedTwin.of(state.editor.build()), Targets.SOLAR_THERMAL)
-    planned = next((measure.options for measure in state.applied.occurrences if measure.id == "solar_thermal_system"), {})
-    roof = state.house.building.roof
-    shape = roof.shape.value if roof.shape is not None else RoofDefaults.SHAPE
-    defaults = {
-        "collector_area_in_m2": "the area the twin's sizing law gives",
-        "azimuth_in_degree": "due south, as for the array",
-        "tilt_in_degree": f"the tilt of a {shape} roof",
-    }
-    for option, key in pending.items():
-        value = float(concrete(getattr(config, key)))
-        source = f"the solar_thermal_system measure's {option}" if planned.get(option) is not None else defaults[option]
-        state.report.defaulted(
-            InventoryPaths.occurrence_option("solar_thermal_system", option), value,
-            note=f"not stated (null); the run's collector has {key} {value:g}, {source}",
-            target=Targets.describe(Targets.SOLAR_THERMAL, key),
-        )
+    summed = MeasureRegistry.COLLECTOR_SUMMED_NOTE.format(
+        count=len(records), faces="; ".join(MeasureRegistry.describe_face(record) for record in mappings)
+    )
+    for index, record in enumerate(mappings):
+        area = MeasureRegistry.record_area_in_m2(record, roof_faces)
+        for name, field_name in (
+            (FaceRecords.SHARE, Targets.COLLECTOR_AREA), ("azimuth_in_degree", Targets.AZIMUTH), ("tilt_in_degree", Targets.TILT),
+        ):
+            if name not in record:
+                continue
+            path = f"{key}.faces[{index}].{name}"
+            target = Targets.describe(Targets.SOLAR_THERMAL, field_name)
+            value = getattr(collector, field_name) if collector is not None else None
+            if replaced:
+                state.report.approximated(
+                    path, "the solar_thermal_system measure states its own faces, which the new collector is simulated with",
+                    target=target, value=record[name],
+                )
+            elif name == FaceRecords.SHARE and area is None:
+                state.report.approximated(
+                    path, "the face this record names is not listed with an area_in_m2, so its share gives no area",
+                    target=target, value=record[name],
+                )
+            elif len(records) == 1 or (name != FaceRecords.SHARE and index == orienting):
+                state.report.used(path, target, value=value)
+            else:
+                state.report.approximated(path, summed, target=target, value=record[name])
+
+
+def _report_face_areas(state: _TranslationState, roof_faces: Sequence[Mapping[str, Any]]) -> None:
+    """Report the area of every roof face a simulated collector record takes its share of, ``used``.
+
+    The collector's area is each record's share of its face's ``area_in_m2``
+    (:meth:`MeasureRegistry.record_area_in_m2`), so that face's area is a value the run simulates.
+    """
+    for record in _simulated_records(state, "solar_thermal_system"):
+        found = FaceRecords.find(roof_faces, record)
+        if found is None or MeasureRegistry.record_area_in_m2(record, roof_faces) is None:
+            continue
+        path = f"{InventoryPaths.ROOF_FACES}[{found}].{FaceRecords.FACE_AREA}"
+        if not state.report.covers(path):
+            state.report.used(
+                path, Targets.describe(Targets.SOLAR_THERMAL, Targets.COLLECTOR_AREA), value=roof_faces[found][FaceRecords.FACE_AREA],
+                note="the collector covers its record's share of this area",
+            )
 
 
 class UnstatedKeys:

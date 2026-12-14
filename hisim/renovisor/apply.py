@@ -50,7 +50,7 @@ from hisim.renovisor.constants import (
 )
 from hisim.renovisor.envelope import LayerNote, UValueComposer
 from hisim.renovisor.inventory import InventoryPaths
-from hisim.renovisor.request import CatalogueTable, Material, Measure, Request, SemanticChecks, _as_float
+from hisim.renovisor.request import AccessLevel, CatalogueTable, FaceRecords, Material, Measure, Request, SemanticChecks, _as_float
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode, BuildingCodeSelector
 from hisim.renovisor.vocabulary import (
     HeatDistributionType,
@@ -93,6 +93,8 @@ class HousePaths:
     PV_SYSTEM: ClassVar[str] = "pv_system"
     BATTERY: ClassVar[str] = "battery"
     SOLAR_THERMAL: ClassVar[str] = "solar_thermal_system"
+    #: The roof's faces as the inventory lists them, which a face record names (contract ``a2dc2f4``).
+    ROOF_FACES: ClassVar[str] = "building.roof.faces"
 
     #: The key an insulation layer is appended to on an element.
     ADDED_INSULATION: ClassVar[str] = "added_insulation"
@@ -123,8 +125,9 @@ class AddedLayer:
         placement: The ``building_components`` value naming where in the build-up it sits.
         thickness_in_mm: How thick it is, from the request or from the default table.
         material: Its properties, from the request: every insulation measure declares a
-            ``material`` option since contract PR #10, and it is an ``everyone`` option, so a
-            request that reaches the translator always carries one.
+            ``material`` option since contract PR #10, and the translator requires it of every
+            package entry (:meth:`hisim.renovisor.request.CatalogueTable.required`), so a request that
+            reaches the translator always carries one.
         measure_id: The measure that added it.
         thickness_defaulted: Whether the thickness came from the table rather than the request.
     """
@@ -187,7 +190,7 @@ class MeasureLine:
 
     Args:
         id: The catalogue id.
-        status: The measure's own status, derived from its ``everyone`` options and from whether
+        status: The measure's own status, derived from its ``basic`` options and from whether
             the measure itself is on the whitelist.
         options: One line per option the request carried, plus one per option the translator
             defaulted.
@@ -949,8 +952,8 @@ class MeasureRegistry:
 
         A supplied thickness is always a ``defaulted`` line naming the value, since rule 6 forbids
         using a default silently. Every insulation measure but the cavity fill offers
-        ``thickness_in_mm`` as an ``experts`` option, so the line is the ordinary used/defaulted
-        pair for them; an ``experts`` option never changes the measure's own status
+        ``thickness_in_mm`` as an ``advanced`` option, so the line is the ordinary used/defaulted
+        pair for them; an ``advanced`` option never changes the measure's own status
         (:class:`MeasureStatusRules`). A default the specification proposes for review
         (:attr:`LayerDefaults.PROPOSED_FOR_REVIEW`) says so on its line. A cavity fill states no
         thickness since contract ``7df3b02``: its layer is the cavity's width times its extent
@@ -1349,77 +1352,75 @@ class MeasureRegistry:
         """Replace the large appliances; the precomputed profile has a fixed intensity."""
         context.effects.set("appliances.white_appliances", "new_efficient")
 
-    #: The fields of an ``arrays`` record the house model takes: the power is summed, the largest
-    #: record's orientation is the array's, and the building's oldest year dates the asset.
-    ARRAY_FIELDS: ClassVar[Tuple[str, ...]] = ("power_in_watt", "azimuth_in_degree", "tilt_in_degree")
+    #: The fields of a PV face record the house model takes: the power is summed, and the largest record
+    #: that names a face orients the system; the building's oldest year dates the asset.
+    PV_RECORD_FIELDS: ClassVar[Tuple[str, ...]] = ("power_in_watt", "azimuth_in_degree", "tilt_in_degree")
 
-    #: The note on ``arrays`` when several records become one array (§3.3.6, until the twins carry
-    #: one ``PVSystem`` per array).
-    ARRAYS_SUMMED_NOTE: ClassVar[str] = (
-        "{count} arrays are simulated as one of their summed power, {power}, with the orientation of the "
-        "largest; one PVSystem per array is not implemented yet"
+    #: The note on ``faces`` when several records become one PV system (§3.3.6, until the twins carry
+    #: one ``PVSystem`` per face, bead hisim-pv-system-per-array-3e71); ``faces`` names each record's face.
+    FACES_SUMMED_NOTE: ClassVar[str] = (
+        "{count} face records ({faces}) are simulated as one PV system of their summed power, {power}, oriented as the "
+        "largest record that names a face; one PVSystem per face is not implemented yet"
     )
 
-    #: The record fields that decide between ``arrays`` records of equal power, compared in this
-    #: order (:meth:`largest_array_index`).
-    ARRAY_TIE_BREAK_FIELDS: ClassVar[Tuple[str, ...]] = ("azimuth_in_degree", "tilt_in_degree", "installation_year")
+    #: The note on ``faces`` when the one record names no face: the orientation is the default one.
+    UNKNOWN_FACE_NOTE: ClassVar[str] = (
+        "the record names no face, so the PV system is simulated facing due south at the tilt of the roof's shape"
+    )
+
+    #: The record fields that decide between face records of equal size, compared in this order
+    #: (:meth:`largest_record_index`).
+    RECORD_TIE_BREAK_FIELDS: ClassVar[Tuple[str, ...]] = ("azimuth_in_degree", "tilt_in_degree", "installation_year")
 
     @classmethod
     def photovoltaic_system(cls, context: MeasureContext) -> None:
         """Write the photovoltaic installation the occurrence describes, replacing any existing one.
 
-        The records of ``arrays`` are the whole installation (§3.4): their summed power pins the
-        array and the largest record's azimuth and tilt orient it -- for one record, exactly that
-        array (v1's flat ``power_in_watt``, ``azimuth``, ``tilt``). Without records the roof share
-        sizes it, and a plan keeps the old array's orientation. A record's shading loss, remaining
-        performance and condition have no target; the building's oldest record year dates the asset.
-        Example: ``arrays: [{power_in_watt: 4000, azimuth_in_degree: 180, tilt_in_degree: 35}]`` writes
-        ``pv_system: {power_in_watt: 4000, azimuth: 180, tilt: 35}``.
+        The records of ``faces`` are the whole installation (contract ``a2dc2f4``): their summed power
+        pins the PV system, and the largest record that names a face orients it (owner decision of
+        2026-12-14) -- for one record on a face, exactly that face's modules. A record that names no
+        face (an installation known only by its kWp) joins the sum and orients nothing; alone, it
+        leaves the orientation to the translator's default, due south at the roof's tilt. A building's
+        occurrence without records (``{}``) leaves the power to HiSim's roof-area law. A record's
+        share of its face, remaining performance and condition have no target, nor has the face's
+        shading; the building's oldest record year dates the asset.
+        Example: ``faces: [{azimuth_in_degree: 180, tilt_in_degree: 35, used_area_in_percent: 60, power_in_watt: 4000}]``
+        writes ``pv_system: {power_in_watt: 4000, azimuth: 180, tilt: 35}``.
         """
-        existing = context.effects.read(HousePaths.PV_SYSTEM)
-        records = [record for record in (context.option("arrays") or []) if isinstance(record, Mapping)]
-        share = context.option("size_in_percent_of_roof_area")
-        replacement: Dict[str, Any] = {}
-        if share is not None:
-            replacement["size_in_percent_of_roof_area"] = share
-            context.record("size_in_percent_of_roof_area", ReportStatus.USED)
-            context.target("PVSystem.config.share_of_maximum_pv_potential")
+        records = [record for record in (context.option("faces") or []) if isinstance(record, Mapping)]
+        block = cls._pv_faces(context, records) if records else {}
+        context.effects.replace_block(HousePaths.PV_SYSTEM, block)
+        context.target("PVSystem.config.power_in_watt")
         if records:
-            replacement.update(cls._arrays(context, records))
-        else:
-            for key in ("azimuth", "tilt"):
-                if isinstance(existing, Mapping) and existing.get(key) is not None:
-                    replacement[key] = existing[key]
-        context.effects.replace_block(HousePaths.PV_SYSTEM, replacement)
-        if not context.line.targets:
-            context.target("PVSystem.config.power_in_watt")
+            context.target("PVSystem.config.azimuth", "PVSystem.config.tilt")
 
     @classmethod
     def power_of(cls, record: Mapping[str, Any]) -> float:
-        """Return the ``power_in_watt`` one ``arrays`` record states, 0 when it states none.
+        """Return the ``power_in_watt`` one face record states, 0 when it states none.
 
-        The largest record orients the installation (:meth:`photovoltaic_system`); a record without a
-        power is never the largest of records that state one.
+        Example: ``power_of({"power_in_watt": 2500})`` is 2500.0, ``power_of({"tilt_in_degree": 30})`` is 0.0.
         """
         power = record.get("power_in_watt")
         return float(cast(float, power)) if _is_number(power) else 0.0
 
     @classmethod
-    def largest_array_index(cls, records: Sequence[Any]) -> int:
-        """Return the position of the ``arrays`` record that orients the summed array.
+    def largest_record_index(cls, records: Sequence[Any], size: Optional[Callable[[Mapping[str, Any]], float]] = None) -> int:
+        """Return the position of the largest face record: the one that orients the summed system.
 
-        That is the record with the most power (:meth:`power_of`). Among records of equal power it is
+        That is the record with the largest *size* -- its power (:meth:`power_of`) unless another
+        measure of size is given, such as a collector record's area. Among records of equal size it is
         the one with the smallest azimuth, then the smallest tilt, then the earliest installation year;
         a record that does not state one of these values comes after every record that does. An entry
         that is not a mapping counts as a record stating nothing.
         Example: ``[{power_in_watt: 4000, azimuth_in_degree: 270}, {power_in_watt: 4000,
         azimuth_in_degree: 90}]`` gives 1, the east-facing record; listed the other way round, it gives 0,
         the same record.
-        The contract declares ``arrays`` unordered, so the choice must not depend on the order of the
-        list: the same records in another order are the same home inventory and give the same array.
+        The contract declares ``faces`` unordered, so the choice must not depend on the order of the
+        list: the same records in another order are the same home inventory and give the same system.
 
         Args:
-            records: The ``arrays`` records, at least one.
+            records: The face records, at least one.
+            size: How large one record is; :meth:`power_of` when omitted.
 
         Returns:
             The index of the largest record in ``records``.
@@ -1427,51 +1428,85 @@ class MeasureRegistry:
         Raises:
             ValueError: When ``records`` is empty.
         """
+        measure = size if size is not None else cls.power_of
 
         def rank(index: int) -> Tuple[Any, ...]:
             """Return the sort key of the record at ``index``: the smallest key is the largest record."""
             record = records[index] if isinstance(records[index], Mapping) else {}
-            stated = [record.get(name) for name in cls.ARRAY_TIE_BREAK_FIELDS]
-            return (-cls.power_of(record), *((0, float(cast(float, value))) if _is_number(value) else (1, 0.0) for value in stated))
+            stated = [record.get(name) for name in cls.RECORD_TIE_BREAK_FIELDS]
+            return (-measure(record), *((0, float(cast(float, value))) if _is_number(value) else (1, 0.0) for value in stated))
 
         return min(range(len(records)), key=rank)
 
     @classmethod
-    def _arrays(cls, context: MeasureContext, records: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
-        """Return the house model's array for the records of ``arrays``, recording the option's line.
+    def orienting_record(
+        cls, records: Sequence[Mapping[str, Any]], size: Optional[Callable[[Mapping[str, Any]], float]] = None
+    ) -> Optional[int]:
+        """Return the position of the record that orients the summed system, or ``None`` when no record names a face.
+
+        It is the largest (:meth:`largest_record_index`) of the records that name a face: a record
+        whose face is unknown joins the sum and never orients it (owner decision of 2026-12-14), even
+        when it is the largest. Example: ``[{power_in_watt: 5000}, {azimuth_in_degree: 90,
+        tilt_in_degree: 30, power_in_watt: 2000}]`` gives 1.
+        """
+        named = [index for index, record in enumerate(records) if FaceRecords.face_of(record) is not None]
+        if not named:
+            return None
+        return named[cls.largest_record_index([records[index] for index in named], size)]
+
+    @classmethod
+    def describe_face(cls, record: Mapping[str, Any]) -> str:
+        """Return how a note names the face of one record: ``azimuth 180°, tilt 30°``, or ``no face named``."""
+        named = FaceRecords.face_of(record)
+        return "no face named" if named is None else f"azimuth {named[0]:g}°, tilt {named[1]:g}°"
+
+    @classmethod
+    def _pv_faces(cls, context: MeasureContext, records: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+        """Return the house model's PV system for the records of ``faces``, recording the option's line.
 
         Args:
             context: The occurrence's context.
-            records: The records, each a mapping of the catalogue's record fields.
+            records: The records, each a mapping of the catalogue's record fields, at least one.
 
         Returns:
             ``power_in_watt`` (the records' summed power; every record states one, which
-            :meth:`hisim.renovisor.request.SemanticChecks._array_powers` enforces), ``azimuth`` and
-            ``tilt`` (where the largest record, :meth:`largest_array_index`, states them) and, for the building,
-            ``installation_year``.
+            :meth:`hisim.renovisor.request.SemanticChecks._record_powers` enforces), ``azimuth`` and
+            ``tilt`` (of the record :meth:`orienting_record` picks, where one names a face) and, for the
+            building, ``installation_year``.
         """
         block: Dict[str, Any] = {"power_in_watt": float(sum(cls.power_of(record) for record in records))}
-        largest = records[cls.largest_array_index(records)]
-        for record_field, key in (("azimuth_in_degree", "azimuth"), ("tilt_in_degree", "tilt")):
-            if largest.get(record_field) is not None:
-                block[key] = largest[record_field]
+        orienting = cls.orienting_record(records)
+        if orienting is not None:
+            block["azimuth"] = records[orienting]["azimuth_in_degree"]
+            block["tilt"] = records[orienting]["tilt_in_degree"]
         years = [record["installation_year"] for record in records if _is_number(record.get("installation_year"))]
         if context.stage_zero and years:
             block["installation_year"] = min(years)
-        if len(records) == 1:
-            context.record("arrays", ReportStatus.USED)
-        else:
+        if len(records) > 1:
+            faces = ", ".join(cls.describe_face(record) for record in records)
             power = f"{block['power_in_watt']:g} W"
-            context.record("arrays", ReportStatus.APPROXIMATED, cls.ARRAYS_SUMMED_NOTE.format(count=len(records), power=power))
-        context.target("PVSystem.config.power_in_watt", "PVSystem.config.azimuth", "PVSystem.config.tilt")
+            context.record("faces", ReportStatus.APPROXIMATED, cls.FACES_SUMMED_NOTE.format(count=len(records), faces=faces, power=power))
+        elif orienting is None:
+            context.record("faces", ReportStatus.DEFAULTED, cls.UNKNOWN_FACE_NOTE)
+        else:
+            context.record("faces", ReportStatus.USED)
+        cls._defer_record_fields(context, records, cls.PV_RECORD_FIELDS)
+        return block
+
+    @classmethod
+    def _defer_record_fields(cls, context: MeasureContext, records: Sequence[Mapping[str, Any]], read: Tuple[str, ...]) -> None:
+        """Defer every face-record field the translator does not read to the list, one item per field name.
+
+        The building's records keep their year, which dates the asset, so a stage-0 ``installation_year``
+        is read rather than deferred.
+        """
         unread = sorted(
-            {str(name) for record in records for name in record if name not in cls.ARRAY_FIELDS}
+            {str(name) for record in records for name in record if name not in read}
             - ({"installation_year"} if context.stage_zero else set())
         )
         for name in unread:
             values = [record[name] for record in records if name in record]
-            context.defer(f"{context.measure.id}.arrays.{name}", values[0], f"arrays.{name}")
-        return block
+            context.defer(f"{context.measure.id}.faces.{name}", values[0], f"faces.{name}")
 
     #: The ``battery`` keys the measure writes: the request schema's own capacity field (HiSim's
     #: config field verbatim), a power the schema's house block does not offer yet, and the
@@ -1555,28 +1590,32 @@ class MeasureRegistry:
         "capacity, the size bought"
     )
 
-    #: The options of the building's own collector the house model keeps, with the house field each writes.
-    STAGE_ZERO_COLLECTOR: ClassVar[Dict[str, str]] = {"installation_year": "installation_year"}
+    #: The fields of a collector face record the house model takes: the share of the face's area sizes
+    #: the collector, and the largest record that names a face orients it.
+    COLLECTOR_RECORD_FIELDS: ClassVar[Tuple[str, ...]] = ("used_area_in_percent", "azimuth_in_degree", "tilt_in_degree")
 
-    #: The options of any collector, the building's or a planned one, with the house field each writes,
-    #: which is also the name of the ``SolarThermalSystem`` config field the translator writes it into.
-    #: The catalogue states the orientation in the convention of the PV arrays, degrees clockwise from
-    #: north, 180 being south, which is the component's own.
-    COLLECTOR: ClassVar[Dict[str, str]] = {"collector_area_in_m2": "area_m2", "azimuth_in_degree": "azimuth", "tilt_in_degree": "tilt"}
+    #: The house fields the collector's records write, which are also the ``SolarThermalSystem``
+    #: config fields the translator writes them into. The catalogue states the orientation in degrees
+    #: clockwise from north, 180 being south, which is the component's own convention.
+    COLLECTOR_KEYS: ClassVar[Tuple[str, ...]] = ("area_m2", "azimuth", "tilt")
 
     @classmethod
     def solar_thermal_system(cls, context: MeasureContext) -> None:
         """Install a solar thermal collector, keeping whatever the house said about it and the measure leaves out.
 
-        The collector's area, azimuth and tilt (:attr:`COLLECTOR`) are written where the occurrence
-        states them, on the building and in a plan; the building's collector keeps its year as well
-        (:attr:`STAGE_ZERO_COLLECTOR`). A planned collector that leaves one out keeps the building's
-        value, and where neither states it the twin's law sizes the area and the translator faces the
-        collector south at the roof's tilt. Example: ``collector_area_in_m2: 6, azimuth_in_degree: 135``
-        writes ``solar_thermal_system: {area_m2: 6, azimuth: 135}``. A planned collector's unset
-        ``supplies`` is the catalogue's ``default``, ``dhw_only`` ("Unset, it is read as dhw_only",
-        contract ``12da9bb``): it is written as such and reported ``defaulted``. The building's
-        collector without one keeps none, and the translator reports what the twin wires.
+        The records of ``faces`` are the whole collector field (contract ``a2dc2f4``). A record that names
+        a face and states its share of it gives that share of the face's ``area_in_m2`` (the face the
+        building's ``roof.faces`` lists, :class:`hisim.renovisor.request.FaceRecords`); the collector's
+        area is the sum over the records that give one, and the largest of them that names a face
+        orients it (:meth:`collector_faces`). A planned collector without records keeps the building's
+        area and orientation; where nobody states them the twin's law sizes the area and the translator
+        faces the collector south at the roof's tilt. A record's rated thermal power has no target: the
+        twin's flat-plate collector is sized by area. Example: ``faces: [{azimuth_in_degree: 135,
+        tilt_in_degree: 30, used_area_in_percent: 20}]`` on a face of 30 m² writes ``solar_thermal_system:
+        {area_m2: 6, azimuth: 135, tilt: 30}``. A planned collector's unset ``supplies`` is the catalogue's
+        ``default``, ``dhw_only`` ("Unset, it is read as dhw_only", contract ``12da9bb``): it is written as
+        such and reported ``defaulted``. The building's collector without one keeps none, and the
+        translator reports what the twin wires.
         """
         existing = context.effects.read(HousePaths.SOLAR_THERMAL)
         block: Dict[str, Any] = dict(existing) if isinstance(existing, Mapping) else {}
@@ -1588,17 +1627,100 @@ class MeasureRegistry:
         elif not context.stage_zero:
             block["supplies"] = SolarThermalSupplies.DHW_ONLY.value
             context.record("supplies", ReportStatus.DEFAULTED, cls.SOLAR_THERMAL_DEFAULT_NOTE.format(default=block["supplies"]))
-        for name, key in cls.COLLECTOR.items():
-            if _is_number(context.option(name)):
-                block[key] = context.option(name)
-                context.record(name, ReportStatus.USED)
-                context.target(f"SolarThermalSystem.config.{key}")
-        if context.stage_zero:
-            for name, key in cls.STAGE_ZERO_COLLECTOR.items():
-                if context.option(name) is not None:
-                    block[key] = context.option(name)
+        records = [record for record in (context.option("faces") or []) if isinstance(record, Mapping)]
+        if records:
+            for key in cls.COLLECTOR_KEYS:
+                block.pop(key, None)
+            faces = context.effects.read(HousePaths.ROOF_FACES)
+            written, status, note = cls.collector_faces(records, faces if isinstance(faces, list) else [])
+            block.update(written)
+            context.record("faces", status, note)
+            context.target(*(f"SolarThermalSystem.config.{key}" for key in written))
+            if context.stage_zero:
+                years = [record["installation_year"] for record in records if _is_number(record.get("installation_year"))]
+                if years:
+                    block["installation_year"] = min(years)
+            cls._defer_record_fields(context, records, cls.COLLECTOR_RECORD_FIELDS)
         context.effects.replace_block(HousePaths.SOLAR_THERMAL, block)
         context.target("groups.solar_thermal.enabled")
+
+    @classmethod
+    def record_area_in_m2(cls, record: Mapping[str, Any], faces: Sequence[Mapping[str, Any]]) -> Optional[float]:
+        """Return the area one collector record covers: its share of the face it names, or ``None`` when that is unknown.
+
+        Example: ``{azimuth_in_degree: 180, tilt_in_degree: 30, used_area_in_percent: 20}`` on the face
+        ``{azimuth_in_degree: 180, tilt_in_degree: 30, area_in_m2: 30}`` covers 6.0 m². A record that names
+        no face, states no share, or names a face whose area is not stated gives ``None``.
+        """
+        share = record.get(FaceRecords.SHARE)
+        found = FaceRecords.find(faces, record)
+        if not _is_number(share) or found is None:
+            return None
+        area = faces[found].get(FaceRecords.FACE_AREA)
+        return _as_float(cast(float, share)) / 100.0 * _as_float(cast(float, area)) if _is_number(area) else None
+
+    @classmethod
+    def collector_faces(
+        cls, records: Sequence[Mapping[str, Any]], faces: Sequence[Mapping[str, Any]]
+    ) -> Tuple[Dict[str, Any], ReportStatus, Optional[str]]:
+        """Return the collector a set of face records describes, with the status and note of the ``faces`` line.
+
+        The area is the sum of the areas the records give (:meth:`record_area_in_m2`); when none gives
+        one it is left to the twin's sizing law. The record that orients the collector is the largest
+        by area of those naming a face (:meth:`orienting_record`); when none names a face the
+        translator's default orientation stands. The line is ``used`` for one record that gives its area
+        and names its face, ``approximated`` when several records are summed or a record's area is
+        unknown beside others that give one, ``defaulted`` when the area or the orientation is left to
+        a default entirely.
+        Example: one record on a 30 m² face at 20 % gives ``({"area_m2": 6.0, "azimuth": 180, "tilt": 30}, used, None)``.
+
+        Args:
+            records: The occurrence's face records, at least one.
+            faces: The building's ``roof.faces``.
+
+        Returns:
+            The house fields to write (any of :attr:`COLLECTOR_KEYS`), the line's status and its note.
+        """
+        areas = [cls.record_area_in_m2(record, faces) for record in records]
+        written: Dict[str, Any] = {}
+        if any(area is not None for area in areas):
+            written["area_m2"] = round(sum(area for area in areas if area is not None), 4)
+        orienting = cls.orienting_record(records, lambda record: cls.record_area_in_m2(record, faces) or 0.0)
+        if orienting is not None:
+            written["azimuth"] = records[orienting]["azimuth_in_degree"]
+            written["tilt"] = records[orienting]["tilt_in_degree"]
+        notes: List[str] = []
+        status = ReportStatus.USED
+        unknown = [cls.describe_face(record) for record, area in zip(records, areas) if area is None]
+        if "area_m2" not in written:
+            status = ReportStatus.DEFAULTED
+            notes.append(cls.COLLECTOR_AREA_UNKNOWN_NOTE)
+        elif unknown:
+            status = ReportStatus.APPROXIMATED
+            notes.append(cls.COLLECTOR_AREA_PARTIAL_NOTE.format(records="; ".join(unknown)))
+        if len(records) > 1:
+            status = ReportStatus.worst_of(status, ReportStatus.APPROXIMATED)
+            notes.append(cls.COLLECTOR_SUMMED_NOTE.format(count=len(records), faces="; ".join(cls.describe_face(record) for record in records)))
+        if orienting is None:
+            status = ReportStatus.worst_of(status, ReportStatus.DEFAULTED)
+            notes.append(cls.COLLECTOR_UNKNOWN_FACE_NOTE)
+        return written, status, "; ".join(notes) if notes else None
+
+    #: The notes of the collector's ``faces`` line (:meth:`collector_faces`).
+    COLLECTOR_AREA_UNKNOWN_NOTE: ClassVar[str] = (
+        "no record states a share of a face whose area the roof states, so the twin's law sizes the collector area"
+    )
+    COLLECTOR_AREA_PARTIAL_NOTE: ClassVar[str] = (
+        "the collector area sums the records whose share of a face with a stated area gives one; the records without "
+        "one ({records}) add no area"
+    )
+    COLLECTOR_SUMMED_NOTE: ClassVar[str] = (
+        "{count} face records ({faces}) are simulated as one collector of their summed area, oriented as the largest "
+        "record that names a face; one collector per face is not implemented yet"
+    )
+    COLLECTOR_UNKNOWN_FACE_NOTE: ClassVar[str] = (
+        "no record names a face, so the collector is simulated facing due south at the tilt of the roof's shape"
+    )
 
     #: The note of a collector whose ``supplies`` the request leaves unset.
     SOLAR_THERMAL_DEFAULT_NOTE: ClassVar[str] = (
@@ -1741,13 +1863,18 @@ class AppliedPackage:
 class MeasureStatusRules:
     """How one measure's own status follows from its options and from the whitelist.
 
-    The rule is §4.2's: a measure is ``used`` when it is mapped and every ``everyone`` option is
-    ``used``; ``approximated`` when it is mapped and an ``everyone`` option is worse than that;
-    and ``not_implemented_yet`` only when the measure *itself* is on the list. ``experts``
-    options and individual values carry their own status and never change the measure's, which
-    is what keeps ``heating_system`` ``used`` although six of its eighteen values are stood in for
-    or listed and ``micro_chp`` is refused.
+    The rule is §4.2's, with the access levels of contract ``a2dc2f4`` (owner decision of 2026-12-14):
+    a measure is ``used`` when it is mapped and every ``basic`` option is ``used``; ``approximated``
+    when it is mapped and a ``basic`` option is worse than that; and ``not_implemented_yet`` only when
+    the measure *itself* is on the list. ``advanced`` and ``expert`` options and individual values
+    carry their own status and never change the measure's, which is what keeps ``heating_system``
+    ``used`` although six of its eighteen values are stood in for or listed and ``micro_chp`` is
+    refused. A record field's line (``faces.condition``) is no option of the catalogue's and leaves
+    the status alone; the record option's own line (``faces``) decides.
     """
+
+    #: The access level whose options decide a measure's status (the role ``everyone`` had before).
+    DECIDING_LEVEL: ClassVar[AccessLevel] = AccessLevel.BASIC
 
     @classmethod
     def of(cls, line: MeasureLine, base: ReportStatus) -> ReportStatus:
@@ -1765,7 +1892,7 @@ class MeasureStatusRules:
         status = base
         for option in line.options:
             spec = CatalogueTable.option(line.id, option.name)
-            if spec is None or spec.access_level.value != "everyone":
+            if spec is None or spec.access_level is not cls.DECIDING_LEVEL:
                 continue
             if option.status is not ReportStatus.USED:
                 status = ReportStatus.worst_of(status, ReportStatus.APPROXIMATED)
@@ -1797,9 +1924,10 @@ class InventoryHouse:
         "retrofit_status": "retrofit_status",
     }
 
-    #: The ``envelope_details`` fields each element's block carries into the house model.
+    #: The ``envelope_details`` fields each element's block carries into the house model; ``faces`` is the
+    #: roof's, which the face records of the PV system and the collector name (contract ``a2dc2f4``).
     ELEMENT_FIELDS: ClassVar[Tuple[str, ...]] = (
-        "u_value_in_watt_per_m2_per_kelvin", "area_in_m2", "installation_year", "shape", "cavity_width_in_mm",
+        "u_value_in_watt_per_m2_per_kelvin", "area_in_m2", "installation_year", "shape", "cavity_width_in_mm", "faces",
     )
 
     @classmethod

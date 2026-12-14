@@ -229,7 +229,8 @@ point; the result cache stays.
   * **KPIs.** The loss is its own KPI, `Start-up loss energy of the heat pump` (kWh), and part of
     `ElectricalInputPowerTotalHeatpump`, the meter, the costs and CO2. The SPF and the per-mode electricity
     exclude it until bead hisim-start-up-loss-spf-5e4b attributes each start's loss to the mode it enters; the
-    per-step `COP` output is a steady-state COP and excludes it.
+    per-step `COP` output is a steady-state COP and excludes it. *(Superseded on 2026-12-14: the loss is folded into
+    the per-mode electricity, below.)*
   *Amendment of 2026-12-14 (owner decision, golden update of PR #1377): the loss never raises the compressor's
   electricity above full load.*
   * **The cap.** In every step the compressor's electricity, its running draw plus the booked start-up loss, stays at
@@ -243,7 +244,8 @@ point; the result cache stays.
     passive cooling) is dropped, not booked in the off step. The heat pump logs created, booked and dropped energy
     after the run. Measured on the full year 2021 of `household_heatpump_building_sizer`: at 60 s 16.29 kWh created,
     15.93 kWh booked, 0.37 kWh (2.2 %) dropped, almost all after hot-water starts; at 900 s 14.69 kWh created,
-    13.90 kWh booked, 0.78 kWh (5.3 %) dropped, all after hot-water starts. The KPI reports what was booked.
+    13.90 kWh booked, 0.78 kWh (5.3 %) dropped, all after hot-water starts (before the fold below, which moves
+    these figures a little). The KPI reports what was booked.
   * **Why.** Booked on top of the step's compressor electricity, a hot-water start, which already runs at full load,
     drew about twice its full load in its start step: in the July week at 60 s `Max power from grid` rose from
     0.21 kW on main to 2.33 kW (1.25 kW with the cap). Literature and the owner's own measurements agree that a start
@@ -253,6 +255,21 @@ point; the result cache stays.
     Panasonic inverter compressor manual asks to hold 50-70 rps for about 1 min after a start for oil return; the heat
     output rises over 168-723 s while the refrigerant redistributes (MERL TR2023-127,
     https://www.merl.com/publications/docs/TR2023-127.pdf).
+  * **The fold into the per-mode electricity (owner decision of 2026-12-14, bead hisim-start-up-loss-spf-5e4b).**
+    What a step books is added to the electricity output of the mode of the start it came from:
+    `ElectricalInputPowerSH`, `ElectricalInputPowerDHW` or `ElectricalInputPowerForCooling`. The pending energy is a
+    queue, oldest start first, so energy a hot-water start left pending and a later space-heating step books still
+    counts as hot-water electricity. `ElectricalInputPowerStartUpLoss` stays as an informational output without an
+    energy port, so the meter, the energy balance and the costs count the loss once, through the per-mode ports;
+    `StartUpLossPowerInWatt` stays the loss port. Reason: the energy manager reads only `ElectricalInputPowerSH` and
+    `ElectricalInputPowerDHW`, so with a separate loss port the loss never reached its balance. Its balance and the
+    meter's sum differed by up to 83 W (`tests/test_energy_manager_meter_agreement.py`), and the loss came from the
+    grid while PV charged the battery (July-week peak 1.25 kW). With the fold the agreement holds in all ten twins and
+    the July-week `Max power from grid` is back at main's 0.21 kW. The SPF, the per-mode electricity KPIs and the
+    SEER now include the loss: in the full year at 60 s the SH SPF falls from 4.229 to 4.221 (−0.18 %) and the
+    hot-water heat over electricity from 2.872 to 2.848 (−0.84 %). Because the energy manager now sees the loss,
+    its dispatch moves slightly: the starts go from 584 to 581 at 60 s and from 529 to 530 at 900 s, and 0.36 kWh
+    (2.2 %) of the 16.26 kWh owed at 60 s is dropped, 0.85 kWh (5.8 %) of 14.75 kWh at 900 s.
   * **Follow-up.** Bead hisim-start-up-power-profile-1b4b models the start phase itself (at least the hold power, at
     most full load, reduced heat) and replaces this capped booking.
 * Verified against the certified A12 points (§5).
@@ -472,10 +489,11 @@ questions stay here with their answers, so a reader of an earlier draft finds wh
   *Amended (2026-12-14):* a start never draws more than full load. The compressor's running draw plus the booked loss
   stays at or below the step's full-load electricity of its mode; the remainder carries over into the next running
   steps, and what is still pending at a stop is dropped (2.2 % of the created energy in the full year at 60 s,
-  5.3 % at 900 s). Reason: the July-week peak at 60 s rose from 0.21 to 2.33 kW from a full-load hot-water start
+  5.8 % at 900 s). Reason: the July-week peak at 60 s rose from 0.21 to 2.33 kW from a full-load hot-water start
   that drew twice its full load. Sources: MERL TR2023-127; IEA HPT Annex 57 Task 3 report §2.5.4; the Panasonic
   inverter compressor manual's 1 min hold at 50-70 rps (§3.2). Bead hisim-start-up-power-profile-1b4b models the
-  start phase itself.
+  start phase itself. The booked loss is part of the per-mode electricity of the start's mode, so the energy
+  manager, the meter, the SPF and the per-mode KPIs count it once (§3.2, bead hisim-start-up-loss-spf-5e4b).
 * **Q8 — Brine.** The pooled brine fit gains little (10.0 → 9.6 %) and its hot-water COP is +13 % against EN 16147
   (29 units). Keep the pooled brine fit, or wait for step b's Cdh before judging?
   *Decided (decision 16):* keep the pooled brine fit now; re-judge after step b's cycling term.

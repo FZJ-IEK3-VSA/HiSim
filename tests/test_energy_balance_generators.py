@@ -181,7 +181,6 @@ FAST_PORTS: Dict[str, Tuple[str, Dict[str, Tuple[str, str]]]] = {
             "ElectricalInputPowerForCooling": ("consumption", "electricity"),
             "ElectricalInputPowerBrinePump": ("consumption", "electricity"),
             "ElectricalInputPowerHeatingRod": ("consumption", "electricity"),
-            "ElectricalInputPowerStartUpLoss": ("consumption", "electricity"),
             "HeatFromAmbientInWatt": ("consumption", "ambient_heat"),
             "HeatToAmbientInWatt": ("production", "ambient_heat"),
             "ElectricityLostInWatt": ("loss", "electricity"),

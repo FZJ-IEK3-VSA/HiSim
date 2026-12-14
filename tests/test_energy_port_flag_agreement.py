@@ -16,12 +16,8 @@ and checks every output:
 * an output that carries only one of the two -- a flag without its port, or an electricity port of one of the three
   roles without its flag -- is listed in :attr:`FlagPortAgreement.ONE_SIDED`, with the reason it is one-sided.
 
-The list may only shrink, with one exception: it may grow by a new share of an output already listed as a flagged
-total, with its reason, since such a share must carry a port and no flag for the same reason as its siblings.
-An entry whose output now carries both tags or neither fails the test, so the entry is removed in the change that
-fixes its output, and any other new one-sided output is added only by a change a reviewer sees. Amended on
-2026-12-13 (bead hisim-heat-pump-model-rework-fpqz.4): the heat pump's start-up loss, a new share of the flagged
-``ElectricalInputPowerTotalHeatpump``, was added under this exception.
+The list may only shrink. An entry whose output now carries both tags or neither fails the test, so the entry is
+removed in the change that fixes its output, and a new one-sided output is added only by a change a reviewer sees.
 """
 
 import dataclasses
@@ -104,22 +100,14 @@ class FlagPortAgreement:
         "ElectricalInputPowerTotalHeatpump; a consumption flag here would count this share twice."
     )
 
-    #: The reason the start-up loss's consumption port carries no flag, like the per-mode ports.
-    START_UP_LOSS_REASON: ClassVar[str] = (
-        "a port and no flag: the start-up loss is part of ElectricalInputPowerTotalHeatpump, which the KPIs count; "
-        "the balance books it as a consumption and as an equal loss on StartUpLossPowerInWatt."
-    )
-
     #: Every output that carries one of the two tags without the other, as (component class, output name), with the
-    #: reason. The list may only shrink, or grow by a new share of a flagged total (module docstring, amended
-    #: 2026-12-13).
+    #: reason. The list may only shrink.
     ONE_SIDED: ClassVar[Mapping[Tuple[type, str], str]] = {
         (MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH): HEAT_PUMP_MODE_REASON,
         (MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW): HEAT_PUMP_MODE_REASON,
         (MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling): HEAT_PUMP_MODE_REASON,
         (MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump): HEAT_PUMP_MODE_REASON,
         (MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod): HEAT_PUMP_MODE_REASON,
-        (MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss): START_UP_LOSS_REASON,
         (MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerTotal): (
             "a flag and no port: the sum of the heat pump's electricity per mode, which the KPIs count; a port here "
             "would book that electricity twice in the heat pump's balance."

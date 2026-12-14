@@ -6,9 +6,11 @@ wherever the demand lies below the machine's minimum output. :class:`En14825Cycl
 degradation coefficient, the cycling test HiSim assumes for it and the start-up loss that test's whole deficit
 implies, which the heat pump component books for every compressor start. :class:`StartUpLossLedger` books that
 energy without ever raising the compressor's electricity above its full load, carrying what does not fit into the
-next running steps.
+next running steps, and keeps every joule under the mode of the start that created it, so the heat pump adds it to
+that mode's electricity.
 """
 
+import math
 from dataclasses import dataclass, field
 from enum import Enum, unique
 from typing import TYPE_CHECKING, ClassVar, Dict, Optional, Tuple
@@ -180,9 +182,9 @@ class PartLoadRating:
 class StartUpLossEnergyByMode:
     """Start-up loss energies by the mode of the compressor start they belong to, in J.
 
-    The ledger of a heat pump's start-up loss keeps what its starts created and what it dropped this way, so a run
-    can tell which mode loses its starts' energy at a stop. The modes are those of the heat pump's ``on_off``: 1 space
-    heating, 2 hot water, -1 active cooling.
+    The ledger of a heat pump's start-up loss keeps what its starts created, booked and dropped this way, and a step's
+    booked energy by mode is what the heat pump adds to each mode's electricity. The modes are those of the heat
+    pump's ``on_off``: 1 space heating, 2 hot water, -1 active cooling.
 
     Args:
         space_heating_in_joule: The energy of the space-heating starts, in J.
@@ -198,6 +200,24 @@ class StartUpLossEnergyByMode:
     def total_in_joule(self) -> float:
         """Return the energy of all three modes, in J."""
         return self.space_heating_in_joule + self.hot_water_in_joule + self.cooling_in_joule
+
+    def combined_with(self, other: "StartUpLossEnergyByMode") -> "StartUpLossEnergyByMode":
+        """Return these energies and ``other`` added mode by mode, in J.
+
+        For example, 10 J of space heating combined with 5 J of space heating and 3 J of hot water give 15 J of space
+        heating and 3 J of hot water. The ledger adds a step's booked or dropped energies to the run's this way.
+
+        Args:
+            other: The energies to add, by mode, in J.
+
+        Returns:
+            The sums by mode.
+        """
+        return StartUpLossEnergyByMode(
+            self.space_heating_in_joule + other.space_heating_in_joule,
+            self.hot_water_in_joule + other.hot_water_in_joule,
+            self.cooling_in_joule + other.cooling_in_joule,
+        )
 
     def plus(self, *, mode: float, energy_in_joule: float) -> "StartUpLossEnergyByMode":
         """Return these energies with ``energy_in_joule`` added to the mode's.
@@ -237,31 +257,39 @@ class StartUpLossLedger:
     in the mode it enters. A step books that energy only where the compressor runs and only up to its full load: the
     compressor's running draw plus the loss never exceeds the step's full-load electricity of the mode it runs in
     (:meth:`booked_power_in_watt`). What does not fit stays pending into the next steps the compressor runs in, and a
-    new start adds its own energy to it. A step whose compressor does not run (off, a space-heating step at ratio 0,
-    passive cooling) books nothing and drops what is pending; the dropped energy is counted by the mode of the latest
-    start, a diagnostic the heat pump logs after the run. Owner decision of 2026-12-14: an inverter's start draws at
-    least its start/hold power and at most full load, never more (heat-pump model rework spec, Q7).
+    new start adds its own energy behind it. A step whose compressor does not run (off, a space-heating step at ratio
+    0, passive cooling) books nothing and drops what is pending. Owner decision of 2026-12-14: an inverter's start
+    draws at least its start/hold power and at most full load, never more (heat-pump model rework spec, Q7).
+
+    Every joule keeps the mode of the start that created it, and the heat pump adds what a step books to that mode's
+    electricity (owner decision of 2026-12-14, bead hisim-start-up-loss-spf-5e4b). The pending energy is a queue,
+    oldest start first: a step books from the front, so energy a hot-water start left pending and a later step books
+    while the compressor runs space heating still counts as hot-water electricity. A stop drops each pending part
+    under its own start's mode.
 
     The ledger is part of the heat pump's step state, so every pass of a step starts from the ledger the step started
     with and only the converged pass advances it. It is immutable, and :meth:`after_step` returns the next one.
 
     Args:
-        pending_energy_in_joule: The energy created and not yet booked, in J.
-        pending_mode: The mode of the latest start that created energy: 1 space heating, 2 hot water, -1 active
-            cooling, 0 before the first.
+        pending: The energy created and not yet booked, as (mode of its start, energy in J) pairs, oldest first; the
+            modes are 1 space heating, 2 hot water, -1 active cooling.
         created: The energy the starts created over the run so far, by the mode of the start, in J.
-        booked_energy_in_joule: The energy booked over the run so far, in J.
-        dropped: The energy dropped at stops over the run so far, by the mode of the latest start, in J.
+        booked: The energy booked over the run so far, by the mode of the start, in J.
+        dropped: The energy dropped at stops over the run so far, by the mode of the start, in J.
     """
 
-    pending_energy_in_joule: float = 0.0
-    pending_mode: float = 0.0
+    pending: Tuple[Tuple[float, float], ...] = ()
     created: StartUpLossEnergyByMode = field(default_factory=StartUpLossEnergyByMode)
-    booked_energy_in_joule: float = 0.0
+    booked: StartUpLossEnergyByMode = field(default_factory=StartUpLossEnergyByMode)
     dropped: StartUpLossEnergyByMode = field(default_factory=StartUpLossEnergyByMode)
 
     #: Joules per kilowatt-hour, for :meth:`summary`.
     JOULES_PER_KILOWATT_HOUR: ClassVar[float] = 3.6e6
+
+    @property
+    def pending_energy_in_joule(self) -> float:
+        """Return the energy created and not yet booked, of every mode, in J."""
+        return sum(energy_in_joule for _mode, energy_in_joule in self.pending)
 
     @staticmethod
     def booked_power_in_watt(
@@ -307,6 +335,42 @@ class StartUpLossLedger:
         headroom_in_watt = max(full_load_electrical_power_in_watt - compressor_electrical_power_in_watt, 0.0)
         return min(pending_energy_in_joule / seconds_per_timestep, headroom_in_watt)
 
+    @staticmethod
+    def taken_oldest_first(
+        pending: Tuple[Tuple[float, float], ...], energy_in_joule: float
+    ) -> Tuple[StartUpLossEnergyByMode, Tuple[Tuple[float, float], ...]]:
+        """Return the energy taken from the front of a pending queue, by mode, and the queue left behind.
+
+        The oldest start's energy goes first; a part only partly taken stays at the front with its remainder. For
+        example, taking 150 J from ``((2, 100.0), (1, 80.0))`` takes 100 J of hot water and 50 J of space heating and
+        leaves ``((1, 30.0),)``. Taking more than the queue holds takes all of it.
+
+        Args:
+            pending: (mode of the start, energy in J) pairs, oldest first.
+            energy_in_joule: The energy to take, in J, 0 or more.
+
+        Returns:
+            The energy taken by the mode of its start, in J, and the remaining queue.
+
+        Raises:
+            ValueError: If the energy to take is negative or not a number.
+        """
+        if not energy_in_joule >= 0.0:
+            raise ValueError(f"A booked start-up loss is 0 J or more, got {energy_in_joule!r} J.")
+        taken = StartUpLossEnergyByMode()
+        remaining = list(pending)
+        left_to_take_in_joule = energy_in_joule
+        while remaining and left_to_take_in_joule > 0.0:
+            mode, part_in_joule = remaining[0]
+            share_in_joule = min(part_in_joule, left_to_take_in_joule)
+            taken = taken.plus(mode=mode, energy_in_joule=share_in_joule)
+            left_to_take_in_joule -= share_in_joule
+            if share_in_joule < part_in_joule:
+                remaining[0] = (mode, part_in_joule - share_in_joule)
+            else:
+                remaining.pop(0)
+        return taken, tuple(remaining)
+
     def after_step(
         self,
         *,
@@ -315,14 +379,15 @@ class StartUpLossLedger:
         full_load_electrical_power_in_watt: float,
         compressor_electrical_power_in_watt: float,
         seconds_per_timestep: float,
-    ) -> Tuple[float, "StartUpLossLedger"]:
-        """Return the step's booked mean loss power, in W, and the ledger after the step.
+    ) -> Tuple[StartUpLossEnergyByMode, "StartUpLossLedger"]:
+        """Return the energy the step books, by the mode of the start it came from, in J, and the ledger after the step.
 
-        A step whose compressor draws electricity adds its own starts' energy to the pending energy and books what
-        fits under its full load (:meth:`booked_power_in_watt`); the rest stays pending. A step whose compressor draws
-        none books 0 W and drops the whole pending energy, counted under the mode of the latest start. For example,
-        a hot-water start at 60 s whose compressor already draws its full load books 0 W and keeps the start's
-        energy pending; a later space-heating step with headroom books it, and an off step drops it.
+        A step whose compressor draws electricity queues its own starts' energy behind what is pending and books what
+        fits under its full load (:meth:`booked_power_in_watt`), oldest start first (:meth:`taken_oldest_first`); the
+        rest stays pending. A step whose compressor draws none books nothing and drops the whole queue, each part under
+        its own start's mode. For example, a hot-water start at 60 s whose compressor already draws its full load
+        books nothing and keeps 120 kJ of hot water pending; a later space-heating step with 1,000 W of headroom books
+        60 kJ of it, still hot water, and an off step drops the rest as hot water.
 
         Args:
             mode: The heat pump's published mode in the step: 1 space heating, 2 hot water, -1 cooling, 0 off.
@@ -334,67 +399,74 @@ class StartUpLossLedger:
             seconds_per_timestep: The step length, in s.
 
         Returns:
-            The booked mean power, in W, and the ledger after the step.
+            The energy booked in the step by mode, in J, and the ledger after the step.
 
         Raises:
             ValueError: If a step whose compressor draws nothing creates energy, or an argument is out of range
                 (:meth:`booked_power_in_watt`, :meth:`StartUpLossEnergyByMode.plus`).
         """
         created = self.created.plus(mode=mode, energy_in_joule=created_energy_in_joule)
-        pending_mode = mode if created_energy_in_joule > 0.0 else self.pending_mode
-        pending_energy_in_joule = self.pending_energy_in_joule + created_energy_in_joule
+        pending = self.pending
+        if created_energy_in_joule > 0.0:
+            if pending and pending[-1][0] == mode:
+                pending = pending[:-1] + ((mode, pending[-1][1] + created_energy_in_joule),)
+            else:
+                pending = pending + ((mode, created_energy_in_joule),)
         if not compressor_electrical_power_in_watt > 0.0:
             if created_energy_in_joule > 0.0:
                 raise ValueError(
                     f"A step whose compressor draws no electricity starts no compressor, got {created_energy_in_joule!r} J "
                     "of start-up loss for it."
                 )
-            return 0.0, StartUpLossLedger(
-                pending_energy_in_joule=0.0,
-                pending_mode=pending_mode,
+            dropped, _nothing_left = self.taken_oldest_first(pending, math.inf)
+            return StartUpLossEnergyByMode(), StartUpLossLedger(
+                pending=(),
                 created=created,
-                booked_energy_in_joule=self.booked_energy_in_joule,
-                dropped=self.dropped.plus(mode=pending_mode, energy_in_joule=pending_energy_in_joule),
+                booked=self.booked,
+                dropped=self.dropped.combined_with(dropped),
             )
         booked_power_in_watt = self.booked_power_in_watt(
-            pending_energy_in_joule=pending_energy_in_joule,
+            pending_energy_in_joule=sum(energy_in_joule for _mode, energy_in_joule in pending),
             full_load_electrical_power_in_watt=full_load_electrical_power_in_watt,
             compressor_electrical_power_in_watt=compressor_electrical_power_in_watt,
             seconds_per_timestep=seconds_per_timestep,
         )
-        booked_energy_in_joule = booked_power_in_watt * seconds_per_timestep
-        return booked_power_in_watt, StartUpLossLedger(
-            pending_energy_in_joule=max(pending_energy_in_joule - booked_energy_in_joule, 0.0),
-            pending_mode=pending_mode,
+        booked_in_step, pending = self.taken_oldest_first(pending, booked_power_in_watt * seconds_per_timestep)
+        return booked_in_step, StartUpLossLedger(
+            pending=pending,
             created=created,
-            booked_energy_in_joule=self.booked_energy_in_joule + booked_energy_in_joule,
+            booked=self.booked.combined_with(booked_in_step),
             dropped=self.dropped,
         )
 
     def summary(self) -> str:
-        """Return one line of what the starts owed, booked, dropped and still owe over the run, in kWh.
+        """Return one line of what the starts owed, booked, dropped and still owe over the run, by mode, in kWh.
 
-        The heat pump logs it after the run. The created energy is split by the mode of its start, the dropped energy
-        by the mode of the latest start before the stop, and the dropped share is of the created energy. For example,
-        10 kWh created by hot-water starts, 9 booked and 1 dropped read "start-up loss created 10.000 kWh (space
-        heating 0.000, hot water 10.000, cooling 0.000 kWh), booked 9.000 kWh, dropped 1.000 kWh (10.0 % of created;
-        space heating 0.000, hot water 1.000, cooling 0.000 kWh), pending at the end 0.000 kWh".
+        The heat pump logs it after the run. Every energy is split by the mode of the start it came from, and the
+        dropped share is of the created energy. For example, 10 kWh created by hot-water starts, 9 booked and 1
+        dropped read "start-up loss created 10.000 kWh (space heating 0.000, hot water 10.000, cooling 0.000 kWh),
+        booked 9.000 kWh (space heating 0.000, hot water 9.000, cooling 0.000 kWh), dropped 1.000 kWh (10.0 % of
+        created; space heating 0.000, hot water 1.000, cooling 0.000 kWh), pending at the end 0.000 kWh".
 
         Returns:
             The summary line.
         """
         per_kilowatt_hour = 1.0 / self.JOULES_PER_KILOWATT_HOUR
-        created, dropped = self.created, self.dropped
+
+        def by_mode(energies: StartUpLossEnergyByMode) -> str:
+            """Return the three modes' energies in kWh."""
+            return (
+                f"space heating {energies.space_heating_in_joule * per_kilowatt_hour:.3f}, "
+                f"hot water {energies.hot_water_in_joule * per_kilowatt_hour:.3f}, "
+                f"cooling {energies.cooling_in_joule * per_kilowatt_hour:.3f} kWh"
+            )
+
+        created, booked, dropped = self.created, self.booked, self.dropped
         dropped_share_in_percent = 100.0 * dropped.total_in_joule / created.total_in_joule if created.total_in_joule > 0.0 else 0.0
         return (
-            f"start-up loss created {created.total_in_joule * per_kilowatt_hour:.3f} kWh "
-            f"(space heating {created.space_heating_in_joule * per_kilowatt_hour:.3f}, "
-            f"hot water {created.hot_water_in_joule * per_kilowatt_hour:.3f}, "
-            f"cooling {created.cooling_in_joule * per_kilowatt_hour:.3f} kWh), "
-            f"booked {self.booked_energy_in_joule * per_kilowatt_hour:.3f} kWh, "
+            f"start-up loss created {created.total_in_joule * per_kilowatt_hour:.3f} kWh ({by_mode(created)}), "
+            f"booked {booked.total_in_joule * per_kilowatt_hour:.3f} kWh ({by_mode(booked)}), "
             f"dropped {dropped.total_in_joule * per_kilowatt_hour:.3f} kWh ({dropped_share_in_percent:.1f} % of created; "
-            f"space heating {dropped.space_heating_in_joule * per_kilowatt_hour:.3f}, "
-            f"hot water {dropped.hot_water_in_joule * per_kilowatt_hour:.3f}, "
-            f"cooling {dropped.cooling_in_joule * per_kilowatt_hour:.3f} kWh), "
+            f"{by_mode(dropped)}), "
             f"pending at the end {self.pending_energy_in_joule * per_kilowatt_hour:.3f} kWh"
         )

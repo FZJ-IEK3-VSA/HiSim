@@ -947,7 +947,6 @@ def test_a_meter_connected_automatically_beside_the_manager_reads_the_devices_no
         "ElectricalInputPowerForCooling",
         "ElectricalInputPowerHeatingRod",
         "ElectricalInputPowerSH",
-        "ElectricalInputPowerStartUpLoss",
     ]
 
 

@@ -125,6 +125,12 @@ class TestTheEnergiesByMode:
         assert energies.plus(mode=mode, energy_in_joule=5.0) == expected
         assert expected.total_in_joule == pytest.approx(65.0)
 
+    def test_two_sets_of_energies_add_mode_by_mode(self) -> None:
+        """10, 20 and 30 J combined with 1, 2 and 3 J give 11, 22 and 33 J."""
+        assert StartUpLossEnergyByMode(10.0, 20.0, 30.0).combined_with(StartUpLossEnergyByMode(1.0, 2.0, 3.0)) == (
+            StartUpLossEnergyByMode(11.0, 22.0, 33.0)
+        )
+
     def test_nothing_added_needs_no_mode(self) -> None:
         """An off step drops 0 J under mode 0, and the energies stay as they are."""
         energies = StartUpLossEnergyByMode(10.0, 20.0, 30.0)
@@ -156,14 +162,15 @@ class TestTheStartUpLossLedger:
         mode: float = 1,
         seconds_per_timestep: float = 60.0,
     ) -> Tuple[float, StartUpLossLedger]:
-        """Return the booked power and the ledger after one step of the hand-number compressor."""
-        return ledger.after_step(
+        """Return the booked mean power of every mode and the ledger after one step of the hand-number compressor."""
+        booked, after = ledger.after_step(
             mode=mode,
             created_energy_in_joule=starts * cls.ONE_START_IN_JOULE,
             full_load_electrical_power_in_watt=cls.FULL_LOAD_IN_WATT,
             compressor_electrical_power_in_watt=compressor_in_watt,
             seconds_per_timestep=seconds_per_timestep,
         )
+        return booked.total_in_joule / seconds_per_timestep, after
 
     @pytest.mark.parametrize(
         ("pending", "running", "seconds_per_timestep", "expected_in_watt"),
@@ -225,7 +232,7 @@ class TestTheStartUpLossLedger:
         booked_in_watt, ledger = self.step(ledger, compressor_in_watt=800.0)
         assert booked_in_watt == pytest.approx(800.0)
         assert ledger.pending_energy_in_joule == 0.0
-        assert ledger.booked_energy_in_joule == pytest.approx(self.ONE_START_IN_JOULE)
+        assert ledger.booked.total_in_joule == pytest.approx(self.ONE_START_IN_JOULE)
         assert ledger.created == StartUpLossEnergyByMode(space_heating_in_joule=self.ONE_START_IN_JOULE)
         assert ledger.dropped.total_in_joule == 0.0
 
@@ -243,7 +250,7 @@ class TestTheStartUpLossLedger:
             booked_in_watt, ledger = self.step(ledger, compressor_in_watt=1000.0, mode=1)
             assert booked_in_watt == pytest.approx(1000.0)
             assert ledger.pending_energy_in_joule == pytest.approx(expected_pending_in_joule, abs=1e-9)
-        assert ledger.booked_energy_in_joule == pytest.approx(self.ONE_START_IN_JOULE)
+        assert ledger.booked.total_in_joule == pytest.approx(self.ONE_START_IN_JOULE)
         assert ledger.created == StartUpLossEnergyByMode(hot_water_in_joule=self.ONE_START_IN_JOULE)
 
     def test_a_new_start_adds_its_energy_to_what_is_pending(self) -> None:
@@ -265,7 +272,7 @@ class TestTheStartUpLossLedger:
         assert booked_in_watt == 0.0
         assert ledger.pending_energy_in_joule == 0.0
         assert ledger.dropped == StartUpLossEnergyByMode(hot_water_in_joule=self.ONE_START_IN_JOULE)
-        assert ledger.booked_energy_in_joule == 0.0
+        assert ledger.booked.total_in_joule == 0.0
         assert ledger.created.total_in_joule == pytest.approx(self.ONE_START_IN_JOULE)
         booked_in_watt, ledger = self.step(ledger, compressor_in_watt=0.0, mode=0)
         assert booked_in_watt == 0.0
@@ -292,17 +299,72 @@ class TestTheStartUpLossLedger:
     def test_the_summary_reports_the_created_booked_and_dropped_energy_in_kilowatt_hours(self) -> None:
         """10.8 MJ created by hot-water starts, 7.2 MJ booked and 3.6 MJ dropped read 3, 2 and 1 kWh, 33.3 % dropped."""
         ledger = StartUpLossLedger(
-            pending_energy_in_joule=0.0,
-            pending_mode=2,
+            pending=(),
             created=StartUpLossEnergyByMode(hot_water_in_joule=10.8e6),
-            booked_energy_in_joule=7.2e6,
+            booked=StartUpLossEnergyByMode(hot_water_in_joule=7.2e6),
             dropped=StartUpLossEnergyByMode(hot_water_in_joule=3.6e6),
         )
         assert ledger.summary() == (
-            "start-up loss created 3.000 kWh (space heating 0.000, hot water 3.000, cooling 0.000 kWh), booked 2.000 kWh, "
+            "start-up loss created 3.000 kWh (space heating 0.000, hot water 3.000, cooling 0.000 kWh), "
+            "booked 2.000 kWh (space heating 0.000, hot water 2.000, cooling 0.000 kWh), "
             "dropped 1.000 kWh (33.3 % of created; space heating 0.000, hot water 1.000, cooling 0.000 kWh), "
             "pending at the end 0.000 kWh"
         )
+
+    @pytest.mark.parametrize(
+        ("energy", "expected_taken", "expected_left"),
+        [
+            (150.0, StartUpLossEnergyByMode(50.0, 100.0, 0.0), ((1, 30.0),)),
+            (100.0, StartUpLossEnergyByMode(0.0, 100.0, 0.0), ((1, 80.0),)),
+            (40.0, StartUpLossEnergyByMode(0.0, 40.0, 0.0), ((2, 60.0), (1, 80.0))),
+            (math.inf, StartUpLossEnergyByMode(80.0, 100.0, 0.0), ()),
+            (0.0, StartUpLossEnergyByMode(), ((2, 100.0), (1, 80.0))),
+        ],
+    )
+    def test_the_oldest_start_s_energy_is_taken_first(
+        self, energy: float, expected_taken: StartUpLossEnergyByMode, expected_left: Tuple[Tuple[float, float], ...]
+    ) -> None:
+        """From 100 J of hot water queued before 80 J of space heating, 150 J take all the hot water and 50 J of heating."""
+        taken, left = StartUpLossLedger.taken_oldest_first(((2, 100.0), (1, 80.0)), energy)
+        assert taken == expected_taken
+        assert left == expected_left
+
+    def test_taking_a_negative_energy_is_refused(self) -> None:
+        """A negative booking would give energy back to the queue."""
+        with pytest.raises(ValueError, match="0 J or more"):
+            StartUpLossLedger.taken_oldest_first(((2, 100.0),), -1.0)
+
+    def test_a_hot_water_start_s_loss_stays_hot_water_when_space_heating_books_it(self) -> None:
+        """A full-load hot-water start leaves 120 kJ of hot water; space heating at 1,000 W books 60 kJ of it as hot water.
+
+        A space-heating start then queues 120 kJ of space heating behind the remaining 60 kJ of hot water; a step at
+        500 W books 90 kJ, the hot water first: 60 kJ of hot water and 30 kJ of space heating. A stop drops the last
+        90 kJ as space heating. Catches loss counted under the mode the compressor runs in rather than the start's.
+        """
+        _booked, ledger = self.step(StartUpLossLedger(), compressor_in_watt=2000.0, starts=1, mode=2)
+        booked, ledger = ledger.after_step(
+            mode=1,
+            created_energy_in_joule=0.0,
+            full_load_electrical_power_in_watt=self.FULL_LOAD_IN_WATT,
+            compressor_electrical_power_in_watt=1000.0,
+            seconds_per_timestep=60.0,
+        )
+        assert booked == StartUpLossEnergyByMode(hot_water_in_joule=60000.0)
+        assert ledger.pending == ((2.0, 60000.0),)
+        booked, ledger = ledger.after_step(
+            mode=1,
+            created_energy_in_joule=self.ONE_START_IN_JOULE,
+            full_load_electrical_power_in_watt=self.FULL_LOAD_IN_WATT,
+            compressor_electrical_power_in_watt=500.0,
+            seconds_per_timestep=60.0,
+        )
+        assert booked.hot_water_in_joule == pytest.approx(60000.0)
+        assert booked.space_heating_in_joule == pytest.approx(30000.0)
+        assert [mode for mode, _energy in ledger.pending] == [1.0]
+        assert ledger.pending_energy_in_joule == pytest.approx(90000.0)
+        _booked, ledger = self.step(ledger, compressor_in_watt=0.0, mode=0)
+        assert dataclasses.astuple(ledger.dropped) == pytest.approx((90000.0, 0.0, 0.0))
+        assert dataclasses.astuple(ledger.booked) == pytest.approx((30000.0, 120000.0, 0.0))
 
 
 class TestThePublishedStep:
@@ -377,14 +439,17 @@ class TestThePublishedStep:
         The compressor draws 1,864.34 W of the 2,863.44 W full load, so 999.11 W (16.65 Wh) fit in the start step; the
         next step's draw rises a little with the start-up ramp, so it fits 16.58 Wh, and the third books the last
         14.49 Wh. Catches a loss scaled by anything but the step's full-load electricity (hplib's
-        ``p_el_ref`` of 7,193 W above all), and a loss booked on top of the running draw.
+        ``p_el_ref`` of 7,193 W above all), and a loss booked on top of the running draw. The space-heating
+        electricity carries the loss of the space-heating start, so it publishes the full load.
         """
         heat_pump, outputs = self.step(1)
         assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt] == pytest.approx(
             self.FULL_LOAD_IN_WATT, abs=0.01
         )
-        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] == pytest.approx(self.RUNNING_AT_60_S_IN_WATT, abs=0.01)
         assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] == pytest.approx(999.11, abs=0.01)
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] == pytest.approx(
+            self.RUNNING_AT_60_S_IN_WATT + 999.11, abs=0.01
+        )
         losses_in_watt_hour = [self.loss_in_watt_hour(outputs, 60)]
         for _ in range(2):
             outputs = SingleStep.step(heat_pump, {**self.HEATING_STEP, MoreAdvancedHeatPumpHPLib.CompressorStartsInStep: 0.0})
@@ -403,30 +468,38 @@ class TestThePublishedStep:
         assert heat_pump.state.start_up_loss.pending_energy_in_joule == pytest.approx(0.0, abs=1e-6)
 
     def test_three_starts_fill_the_headroom_and_the_ports_agree(self) -> None:
-        """Three estimated starts in one 60 s step owe 3 * 47.72 Wh; the step books exactly up to full load on both ports."""
+        """Three estimated starts in one 60 s step owe 3 * 47.72 Wh; the step books exactly up to full load, counted once.
+
+        The space-heating electricity, which carries the loss, publishes the full load; the total is the sum of the
+        per-mode, brine-pump and rod electricity with no separate loss term, and the loss port repeats the loss.
+        """
         heat_pump, outputs = self.step(3)
         full_load_in_watt = outputs[MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt]
-        expected_in_watt = full_load_in_watt - outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH]
-        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] == pytest.approx(expected_in_watt)
-        assert outputs[MoreAdvancedHeatPumpHPLib.StartUpLossPowerInWatt] == pytest.approx(expected_in_watt)
+        loss_in_watt = outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss]
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] == pytest.approx(full_load_in_watt)
+        assert loss_in_watt == pytest.approx(full_load_in_watt - self.RUNNING_AT_60_S_IN_WATT, abs=0.01)
+        assert outputs[MoreAdvancedHeatPumpHPLib.StartUpLossPowerInWatt] == pytest.approx(
+            outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss]
+        )
         assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerTotal] == pytest.approx(
             outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH]
             + outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW]
             + outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling]
             + outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump]
             + outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod]
-            + expected_in_watt
         )
         assert heat_pump.state.start_up_loss.pending_energy_in_joule == pytest.approx(
-            3 * full_load_in_watt * 60.0 - expected_in_watt * 60.0
+            3 * full_load_in_watt * 60.0 - loss_in_watt * 60.0
         )
 
     def test_a_hot_water_start_books_nothing_in_its_full_load_step_and_the_loss_where_headroom_appears(self) -> None:
         """(b) A hot-water charge from off runs at its full load (3,959.74 W at the 45 °C return): its start books 0 W.
 
         A second hot-water step books 0 W as well. When the machine then switches to space heating, which is no start,
-        the headroom of that step, early in the start-up ramp, books part of the hot-water start's loss. Catches the doubled start-step draw of the
-        July week (2 x full load at a hot-water start).
+        the headroom of that step, early in the start-up ramp, books part of the hot-water start's loss, and that loss is
+        hot-water electricity: ``ElectricalInputPowerDHW`` carries it while ``ElectricalInputPowerSH`` stays the
+        compressor's draw. Catches the doubled start-step draw of the July week (2 x full load at a hot-water start) and
+        a loss counted under the mode the compressor runs in rather than the start's.
         """
         heat_pump = self.started_from_off(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL))
         outputs = SingleStep.step(heat_pump, self.HOT_WATER_STEP)
@@ -447,6 +520,9 @@ class TestThePublishedStep:
             - outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH]
         )
         assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] > 0.0
+        assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW] == pytest.approx(
+            outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss]
+        )
         assert heat_pump.state.start_up_loss.pending_energy_in_joule == pytest.approx(
             owed_in_joule - outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] * 60.0, abs=1.0
         )
@@ -486,8 +562,9 @@ class TestThePublishedStep:
     def test_the_declared_ports_close_the_components_energy_balance(self) -> None:
         """Electricity and ambient heat in equal the circuit's heat, the heat rejected and both losses out.
 
-        Catches a start-up loss with only a loss port (or only a consumption port): either would leave the balance
-        open by the step's whole loss.
+        The start-up loss enters through the per-mode electricity, which carries it, and leaves on its loss port.
+        Catches a loss counted twice (a consumption port of its own beside the per-mode electricity) or not at all
+        (no loss port): either would leave the balance open by the step's whole loss.
         """
         _heat_pump, outputs = self.step(2)
         assert outputs[MoreAdvancedHeatPumpHPLib.StartUpLossPowerInWatt] > 0.0
@@ -505,7 +582,6 @@ class TestThePublishedStep:
                 MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling,
                 MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump,
                 MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod,
-                MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss,
                 MoreAdvancedHeatPumpHPLib.HeatFromAmbientInWatt,
             )
         )
@@ -534,9 +610,9 @@ class TestThePublishedStep:
                 heat_pump,
                 {**self.HEATING_STEP, MoreAdvancedHeatPumpHPLib.CompressorStartsInStep: float(starts)},
             )
-            assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] + outputs[
-                MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss
-            ] <= outputs[MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt] * (1.0 + 1e-12)
+            assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH] <= outputs[
+                MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt
+            ] * (1.0 + 1e-12)
             loss_energy_in_watt_hour += self.loss_in_watt_hour(outputs, seconds_per_timestep)
         expected_in_watt_hour = (
             sum(starts_per_step)
@@ -563,12 +639,12 @@ class TestThePublishedStep:
         ledger = heat_pump.state.start_up_loss
         assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss] == pytest.approx(999.11, abs=0.01)
         assert ledger.created.total_in_joule == pytest.approx(self.FULL_LOAD_IN_WATT * 60.0, abs=1.0)
-        assert ledger.booked_energy_in_joule == pytest.approx(999.11 * 60.0, abs=1.0)
+        assert ledger.booked.total_in_joule == pytest.approx(999.11 * 60.0, abs=1.0)
         assert ledger.pending_energy_in_joule == pytest.approx((self.FULL_LOAD_IN_WATT - 999.11) * 60.0, abs=1.0)
 
 
 class TestTheSteppedEnergyTotals:
-    """The step's energies and running totals, with the start-up loss in the electrical total only."""
+    """The step's energies and running totals, with the start-up loss in the total and in the electricity of its start's mode."""
 
     @staticmethod
     def operation() -> HeatPumpOperation:
@@ -589,11 +665,22 @@ class TestTheSteppedEnergyTotals:
             mass_flow_hot_water_in_kg_per_second=0.0,
         )
 
-    def test_the_loss_enters_the_electrical_total_and_no_circuit(self) -> None:
-        """2,000 W of the step and 1,000 W of start-up loss over 900 s: 750 Wh in the total, 375 Wh of space heating.
+    @pytest.mark.parametrize(
+        ("loss", "expected_space_heating_in_watt_hour", "expected_hot_water_in_watt_hour"),
+        [
+            (StartUpLossEnergyByMode(space_heating_in_joule=900000.0), 625.0, 0.0),
+            (StartUpLossEnergyByMode(hot_water_in_joule=900000.0), 375.0, 250.0),
+        ],
+    )
+    def test_the_loss_enters_the_total_and_the_electricity_of_its_start_s_mode(
+        self, loss: StartUpLossEnergyByMode, expected_space_heating_in_watt_hour: float, expected_hot_water_in_watt_hour: float
+    ) -> None:
+        """2,000 W of the step and 900 kJ (250 Wh) of start-up loss over 900 s: 750 Wh in the total.
 
-        Catches a loss left out of the cumulative electrical total (the meter would see more than the heat pump's own
-        total) or booked to the space-heating electricity, which feeds the SPF.
+        A space-heating start's loss adds its 250 Wh to the 375 Wh of space heating; a hot-water start's loss booked in
+        this space-heating step adds them to hot water instead. Catches a loss left out of the cumulative electrical
+        total (the meter would see more than the heat pump's own total), left out of the per-mode electricity that
+        feeds the SPF, or booked under the mode the compressor runs in rather than the start's.
         """
         state = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL).state
         state = dataclasses.replace(
@@ -603,13 +690,13 @@ class TestTheSteppedEnergyTotals:
             cumulative_thermal_energy_tot_in_watt_hour=300.0,
         )
         totals = MoreAdvancedHeatPumpHPLib.stepped_energy_totals(
-            operation=self.operation(), state=state, seconds_per_timestep=900, start_up_loss_power_in_watt=1000.0
+            operation=self.operation(), state=state, seconds_per_timestep=900, start_up_loss=loss
         )
         assert totals.electrical_total_in_watt_hour == pytest.approx(750.0)
         assert totals.cumulative_electrical_total_in_watt_hour == pytest.approx(850.0)
-        assert totals.electrical_space_heating_in_watt_hour == pytest.approx(375.0)
-        assert totals.cumulative_electrical_space_heating_in_watt_hour == pytest.approx(415.0)
-        assert totals.electrical_hot_water_in_watt_hour == 0.0
+        assert totals.electrical_space_heating_in_watt_hour == pytest.approx(expected_space_heating_in_watt_hour)
+        assert totals.cumulative_electrical_space_heating_in_watt_hour == pytest.approx(40.0 + expected_space_heating_in_watt_hour)
+        assert totals.electrical_hot_water_in_watt_hour == pytest.approx(expected_hot_water_in_watt_hour)
         assert totals.thermal_total_in_watt_hour == pytest.approx(1500.0)
         assert totals.cumulative_thermal_total_in_watt_hour == pytest.approx(1800.0)
 
@@ -617,7 +704,7 @@ class TestTheSteppedEnergyTotals:
         """No start in the step: the electrical total is the 2,000 W of the step alone, 500 Wh over 900 s."""
         state = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL).state
         totals = MoreAdvancedHeatPumpHPLib.stepped_energy_totals(
-            operation=self.operation(), state=state, seconds_per_timestep=900, start_up_loss_power_in_watt=0.0
+            operation=self.operation(), state=state, seconds_per_timestep=900, start_up_loss=StartUpLossEnergyByMode()
         )
         assert totals.electrical_total_in_watt_hour == pytest.approx(500.0)
 

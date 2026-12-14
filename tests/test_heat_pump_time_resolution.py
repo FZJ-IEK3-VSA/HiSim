@@ -62,8 +62,9 @@ class HeatPumpResolutionRuns:
 
         Returns:
             ``delivered_heat_in_kwh``: the heat the distribution system delivered to the building;
-            ``space_heating_electricity_in_kwh``: the heat pump compressor's space-heating electricity;
-            ``hot_water_electricity_in_kwh``: its hot-water electricity;
+            ``space_heating_electricity_in_kwh``: the heat pump compressor's space-heating electricity, with the
+            start-up loss of its space-heating starts;
+            ``hot_water_electricity_in_kwh``: its hot-water electricity, with the start-up loss of its hot-water starts;
             ``start_up_loss_electricity_in_kwh``: the electricity its compressor starts booked as a start-up loss,
             held to the starts' band (:attr:`START_UP_LOSS_RELATIVE_TOLERANCE`);
             ``lowest_room_temperature_in_celsius`` and ``backup_rod_electricity_in_kwh``, recorded only.

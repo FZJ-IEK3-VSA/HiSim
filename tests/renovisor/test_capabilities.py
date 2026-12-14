@@ -51,6 +51,7 @@ from hisim.renovisor.costs import CostField, CostSchema
 from hisim.renovisor.kpis import KpiField, KpiSchema
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request import (
+    AccessLevel,
     Bound,
     Bounds,
     CatalogueTable,
@@ -1195,16 +1196,6 @@ class TestTheSchemaIsStrict:
         with pytest.raises(ValidationError):
             CapabilityDocument(body=body, results=document.results, whitelist=document.whitelist).validate()
 
-    def test_an_either_or_group_of_one_option_is_refused(self, document: CapabilityDocument) -> None:
-        """The ``required_one_of`` HiSim adds (CapabilitySchema) holds groups of two or more options; a group of one is a ``required`` option."""
-        from jsonschema import ValidationError
-
-        body = copy.deepcopy(document.body)
-        [entry] = [entry for entry in body["measures"] if entry["measure_id"] == "photovoltaic_system"]
-        entry["required_one_of"] = [["faces"]]
-        with pytest.raises(ValidationError):
-            CapabilityDocument(body=body, results=document.results, whitelist=document.whitelist).validate()
-
     @pytest.mark.parametrize("key", ["fields", "results", "translator"])
     def test_a_missing_section_is_refused(self, document: CapabilityDocument, key: str) -> None:
         """What the document always carries is required, so a consumer can rely on it."""
@@ -1515,11 +1506,11 @@ class TestTheVersionSixDocument:
 
     @pytest.mark.renovisor_probes
     def test_every_option_says_its_access_level_and_whether_a_request_must_state_it(self, document: CapabilityDocument) -> None:
-        """``access_level`` is the catalogue's; ``required`` and ``required_one_of`` are what the validation refuses a measure without.
+        """``access_level`` is the catalogue's; ``required`` is what the validation refuses a measure without.
 
         Read from the validation, not from the expression the document is built with: a package
         stating exactly what the document asks for is accepted, and one that leaves out a
-        ``required`` option, or every option of a ``required_one_of`` group, is refused for it.
+        ``required`` option is refused for it.
         """
         for entry in document.body["measures"]:
             measure_id = str(entry["measure_id"])
@@ -1527,14 +1518,10 @@ class TestTheVersionSixDocument:
             for option in entry["options"]:
                 assert option["access_level"] == specs[option["name"]].access_level.value
             required = [str(option["name"]) for option in entry["options"] if option["required"]]
-            groups = entry.get("required_one_of", [])
-            complete = {name: ProbeSet.first_value(measure_id, specs[name]) for name in required + [group[0] for group in groups]}
+            complete = {name: ProbeSet.first_value(measure_id, specs[name]) for name in required}
             assert not _missing_options(measure_id, complete), measure_id
             for name in required:
                 assert name in _missing_options(measure_id, {key: value for key, value in complete.items() if key != name}), (measure_id, name)
-            for group in groups:
-                without = {key: value for key, value in complete.items() if key not in group}
-                assert group[0] in _missing_options(measure_id, without), (measure_id, group)
 
     @pytest.mark.renovisor_probes
     def test_a_required_option_hisim_does_not_act_on_says_so_in_its_note(self, document: CapabilityDocument) -> None:
@@ -1555,7 +1542,7 @@ class TestTheVersionSixDocument:
 
     @pytest.mark.renovisor_probes
     def test_a_planned_pv_system_states_its_faces_and_no_measure_has_an_either_or_group(self, document: CapabilityDocument) -> None:
-        """Contract a2dc2f4 took the roof share away, so the face records are ``required`` and the either-or group of 2026-12-05 is gone."""
+        """Contract a2dc2f4 took the roof share away, so the face records are ``required``; ``required_one_of`` is gone (owner, 2026-12-14)."""
         [entry] = [entry for entry in document.body["measures"] if entry["measure_id"] == "photovoltaic_system"]
         options = {option["name"]: option for option in entry["options"]}
 
@@ -1694,15 +1681,8 @@ class TestTheSchemaHiSimChecksAgainst:
         assert [code.value for code in ProblemCode if not pattern.match(code.value)] == []
         assert pattern.match("heating.scop.w55_above_w35")
 
-    def test_a_measure_admits_its_either_or_groups(self) -> None:
-        """``ImplementedMeasure`` declares ``required_one_of``, which the shared 0.6.0 schema lacks."""
-        measure = CapabilitySchema.loaded()["components"]["schemas"]["ImplementedMeasure"]
-
-        assert measure["properties"]["required_one_of"] == CapabilitySchema.REQUIRED_ONE_OF_SCHEMA
-        assert "required_one_of" not in ContractFiles.capabilities_schema()["components"]["schemas"]["ImplementedMeasure"]["properties"]
-
     def test_a_term_may_name_a_sibling_option_beside_the_other_changes(self) -> None:
-        """The sibling-option sentence is appended to two descriptions, beside the pattern, required_one_of and the code pattern."""
+        """The sibling-option sentence is appended to two descriptions, beside the term pattern and the code pattern."""
         schemas = CapabilitySchema.loaded()["components"]["schemas"]
         vendored = ContractFiles.capabilities_schema()["components"]["schemas"]
 
@@ -1713,14 +1693,16 @@ class TestTheSchemaHiSimChecksAgainst:
         assert schemas["ConditionTerm"]["properties"]["path"]["pattern"] == CapabilitySchema.TERM_PATTERN
         assert schemas["ProblemCode"]["pattern"] == CapabilitySchema.PROBLEM_CODE_PATTERN
 
-    def test_an_options_access_level_is_one_of_the_contracts_three(self) -> None:
-        """Contract a2dc2f4's ``basic``, ``advanced`` and ``expert`` replace the vendored enum's ``everyone`` and ``experts``."""
+    def test_an_options_access_level_is_one_of_the_contracts_three_in_the_shared_schema(self) -> None:
+        """measure-capabilities 0.7.0 enumerates contract a2dc2f4's levels itself, so HiSim patches neither the enum nor the status rule."""
         schemas = CapabilitySchema.loaded()["components"]["schemas"]
         vendored = ContractFiles.capabilities_schema()["components"]["schemas"]
 
-        assert schemas["ImplementedOption"]["properties"]["access_level"]["enum"] == ["basic", "advanced", "expert"]
-        assert vendored["ImplementedOption"]["properties"]["access_level"]["enum"] == ["everyone", "experts"], "until the shared schema follows"
-        assert "every `basic` option is `used`" in schemas["ImplementedMeasure"]["properties"]["status"]["description"]
+        assert ContractFiles.capabilities_schema()["info"]["version"] == "0.7.0"
+        assert vendored["ImplementedOption"]["properties"]["access_level"]["enum"] == [level.value for level in AccessLevel]
+        assert schemas["ImplementedOption"]["properties"]["access_level"] == vendored["ImplementedOption"]["properties"]["access_level"]
+        assert schemas["ImplementedMeasure"]["properties"]["status"] == vendored["ImplementedMeasure"]["properties"]["status"]
+        assert "required_one_of" not in schemas["ImplementedMeasure"]["properties"]
 
 
 @pytest.mark.base

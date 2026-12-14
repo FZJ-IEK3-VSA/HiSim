@@ -655,25 +655,6 @@ class CatalogueTable:
         "air_conditioners.heating_rating_points": ("outdoor_temperature_in_celsius", "efficiency", "capacity_in_watt"),
     }
 
-    #: measure id -> the groups of its options of which a package entry states at least one
-    #: (:meth:`required_one_of`). A package entry stating none of a group is refused with
-    #: ``measure.option.missing`` at the group's first option (:meth:`SemanticChecks._options`), and
-    #: the capability document publishes the groups as the measure's ``required_one_of``, since no
-    #: option of a group is ``required`` on its own (owner decision 2026-12-05 on renovisorissues #98).
-    #: Empty since contract ``a2dc2f4``: its one group, a planned array's records or its roof share,
-    #: lost the roof share, and the records are ``required`` (:attr:`REQUIRED_BY_THE_TRANSLATOR`).
-    REQUIRED_ONE_OF: ClassVar[Dict[str, Tuple[Tuple[str, ...], ...]]] = {}
-
-    @classmethod
-    def required_one_of(cls, measure_id: str) -> Tuple[Tuple[str, ...], ...]:
-        """Return the groups of options of which a package entry of one measure states at least one.
-
-        Example: with ``REQUIRED_ONE_OF = {"m": (("a", "b"),)}``, ``required_one_of("m")`` is
-        ``(("a", "b"),)``; a measure without such a group returns ``()``, which every measure of
-        contract ``a2dc2f4`` does.
-        """
-        return cls.REQUIRED_ONE_OF.get(measure_id, ())
-
     @classmethod
     def ids(cls) -> Tuple[str, ...]:
         """Return every catalogue id, in the catalogue's own order."""
@@ -3217,7 +3198,7 @@ class SemanticChecks:
         """Check one measure's options: unknown names, missing required options, bad values.
 
         An option is required when :meth:`CatalogueTable.required` names it: the translator reads it
-        to act. Of each group of :meth:`CatalogueTable.required_one_of` at least one option is stated.
+        to act.
         """
         problems: List[Problem] = []
         specs = {option.name: option for option in CatalogueTable.options_of(measure_id)}
@@ -3234,15 +3215,9 @@ class SemanticChecks:
                 )
                 continue
             problems.extend(cls._value(measure_id, spec, value, f"{path}.options.{name}"))
-        missing: List[Tuple[str, Tuple[str, ...]]] = [
-            (name, ()) for name in CatalogueTable.required(measure_id) if name not in options
-        ]
-        missing.extend(
-            (group[0], group[1:])
-            for group in CatalogueTable.required_one_of(measure_id)
-            if not any(name in options for name in group)
-        )
-        for name, alternatives in missing:
+        for name in CatalogueTable.required(measure_id):
+            if name in options:
+                continue
             problems.append(
                 Problem(
                     path=f"{path}.options.{name}",
@@ -3250,7 +3225,6 @@ class SemanticChecks:
                     message=(
                         f"'{name}' is an option of '{measure_id}' the translator needs, and every request that "
                         "carries the measure has to state it"
-                        + "".join(f" (or '{alternative}')" for alternative in alternatives)
                     ),
                 )
             )

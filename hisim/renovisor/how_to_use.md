@@ -48,13 +48,12 @@ another leaf's value -- `MFH` on an Irish house, a house without emitters unless
 is listed as accepted, and `problems.json` states the dependency; the build stops on such a refusal until the
 value's probe states what it is accepted beside (`capabilities.Refusals.assert_unconditional`). A refused value stays
 out of an option's `accepted_values`. Every option says its catalogue `access_level` and whether a request
-holding the measure must state it (`required`: what the validation refuses a measure without); a measure of
-which a request states one option of a group, none required alone, would name the group in `required_one_of`
-(no measure has one since contract `a2dc2f4`, which took away `photovoltaic_system`'s roof share: its `faces`
-are `required`), and a client checks a request against both. The document is checked against the vendored schema with HiSim's changes (`capabilities.CapabilitySchema`)
-until HiSim's interface bundle carries them (bead hisim-renovisor-translator-epc.31): the condition terms'
-pattern spells v2 paths (bead hisim-capability-term-paths-5d1a), `ImplementedMeasure` admits
-`required_one_of`, a `problem_code` may carry digits (`heating.scop.w55_above_w35`), and the descriptions of an
+holding the measure must state it (`required`: what the validation refuses a measure without; a planned
+`photovoltaic_system` states its `faces`), and a client checks a request against it. The access levels are
+contract `a2dc2f4`'s `basic`, `advanced` and `expert` (measure-capabilities 0.7.0). The document is checked
+against the vendored schema with HiSim's changes (`capabilities.CapabilitySchema`) until HiSim's interface bundle
+carries them (bead hisim-renovisor-translator-epc.31): the condition terms' pattern spells v2 paths (bead
+hisim-capability-term-paths-5d1a), a `problem_code` may carry digits (`heating.scop.w55_above_w35`), and the descriptions of an
 option's `conditions` and of a term say that a term may name a sibling option of the same package entry (a planned
 rating beside `package.measures[id=heating_system].options.type_of_system`). `variants` writes the
 refurbishment-variants document, which the backend serves per image beside the capability document (below). `map`

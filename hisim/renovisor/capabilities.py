@@ -32,13 +32,13 @@ before writing against that vendored schema with the changes :class:`CapabilityS
 schema is strict since 0.3.0 (2026-09-23): no key it does not declare is admitted, so a key this
 module starts to emit fails the build until the shared spec declares it or :class:`CapabilitySchema`
 patches it in. Today the document validates only with one of those patches: a condition term spells
-a v2 request path; the second lets a measure carry ``required_one_of``, which none does since contract
-``a2dc2f4``, the third admits a ``problem_code`` with digits, which no entry carries at present, and the
-fourth only extends two descriptions (a term may name a sibling option). 0.4.0 (2026-09-24) added a numeric field's
+a v2 request path; the second admits a ``problem_code`` with digits, which no entry carries at present,
+and the third only extends two descriptions (a term may name a sibling option). 0.4.0 (2026-09-24) added a numeric field's
 ``exclusiveMinimum``/``exclusiveMaximum``, 0.5.0 (2026-09-26) the optional ``conditions``, 0.6.0
 (2026-11-25) the status ``unsupported`` for what the request validation refuses -- a value, a field,
 a combination, each with its ``problem_code`` (:class:`Refusals`) -- and every option's
-``access_level`` and ``required``.
+``access_level`` and ``required``, and 0.7.0 (2026-12-14) contract ``a2dc2f4``'s access levels ``basic``,
+``advanced`` and ``expert``, of which only ``basic`` options decide a measure's status.
 
 One section is not aggregated from probes at all. ``results`` (:class:`ResultsSection`) says what
 the *answer* will look like -- every field ``result.json`` can carry, its source and its
@@ -66,7 +66,6 @@ from hisim.renovisor.kpis import KpiSchema
 from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request import (
-    AccessLevel,
     Bound,
     Bounds,
     CatalogueTable,
@@ -1400,12 +1399,9 @@ class ProbeSet:
 
         Returns:
             ``{"id": ..., "options": {...}}`` with every required option (:meth:`CatalogueTable.required`)
-            filled with its first accepted value, or its :attr:`BASE_VALUES` entry, and of each group of
-            :meth:`CatalogueTable.required_one_of` its last option (no measure has such a group since
-            contract ``a2dc2f4``).
+            filled with its first accepted value, or its :attr:`BASE_VALUES` entry.
         """
         required = set(CatalogueTable.required(measure_id))
-        required.update(group[-1] for group in CatalogueTable.required_one_of(measure_id))
         options: Dict[str, Any] = {}
         for option in CatalogueTable.options_of(measure_id):
             if option.name in required:
@@ -1513,7 +1509,7 @@ class ProbeSet:
 class CapabilitySchema:
     """The vendored ``measure-capabilities.openapi.yaml``, with the changes HiSim's document needs before the shared schema has them.
 
-    The document is checked against the vendored schema (0.6.0, renovisorissues ``d44f78b``) with
+    The document is checked against the vendored schema (0.7.0, renovisorissues ``558e1bb``) with
     these keys changed, every other key standing as vendored and the vendored file itself not edited.
     Until HiSim's own interface specs move into its interface bundle (bead
     hisim-renovisor-translator-epc.31, owner decision 2026-12-05), whose schema carries all of them:
@@ -1522,12 +1518,6 @@ class CapabilitySchema:
       spells the v1 request's (``house.…``, ``location.…``, ``measures[id=…]``). A v2 request's paths
       are ``home_inventory.…`` and ``package.measures[id=…]`` (calculation-request.md §9, change 2),
       so the pattern is :attr:`TERM_PATTERN` (bead hisim-capability-term-paths-5d1a).
-    * ``ImplementedMeasure.required_one_of`` (:attr:`REQUIRED_ONE_OF`): the groups of a measure's
-      options of which a request holding it states at least one, none of them ``required`` on its
-      own. No measure carries one since contract ``a2dc2f4`` (``photovoltaic_system`` carried
-      ``[["arrays", "size_in_percent_of_roof_area"]]`` until then, and its ``faces`` are ``required`` now);
-      a measure without a group carries no key. A client checks a request against ``required`` and
-      ``required_one_of`` together (owner decision 2026-12-05 on renovisorissues #98).
     * ``ProblemCode``: the shared pattern admits letters and underscores only, and one of HiSim's
       codes carries digits, ``heating.scop.w55_above_w35``; :attr:`PROBLEM_CODE_PATTERN` admits them.
     * ``ImplementedOption.conditions`` and ``ConditionTerm`` (:attr:`SIBLING_OPTION_TERM`, appended to
@@ -1535,10 +1525,6 @@ class CapabilitySchema:
       package entry, which is how a planned generator's rating options are announced per generator
       (:meth:`ProbeSet.rating_pairs`). The pattern already admits such a path; the vendored
       text does not spell it out.
-    * ``ImplementedOption.access_level`` (:attr:`ACCESS_LEVEL_SCHEMA`) and the measure status's
-      description (:attr:`MEASURE_STATUS_RULE`): contract ``a2dc2f4`` replaced ``everyone`` and ``experts``
-      by ``basic``, ``advanced`` and ``expert``, and only ``basic`` options decide a measure's status (owner
-      decision of 2026-12-14), the role ``everyone`` had; the vendored enum still names the two old levels.
     """
 
     #: The pattern of a v2 term's path: an inventory leaf, or an option of a package entry.
@@ -1548,45 +1534,6 @@ class CapabilitySchema:
 
     #: The pattern of a ``problem_code``: dotted words of lower-case letters, digits and underscores.
     PROBLEM_CODE_PATTERN: ClassVar[str] = r"^[a-z0-9_]+(\.[a-z0-9_]+)+$"
-
-    #: The key of a measure entry naming its either-or groups of options.
-    REQUIRED_ONE_OF: ClassVar[str] = "required_one_of"
-
-    #: The schema of :attr:`REQUIRED_ONE_OF`: a list of groups, each two or more distinct option names.
-    REQUIRED_ONE_OF_SCHEMA: ClassVar[Dict[str, Any]] = {
-        "type": "array",
-        "minItems": 1,
-        "items": {"type": "array", "minItems": 2, "uniqueItems": True, "items": {"type": "string"}},
-        "description": (
-            "Groups of the measure's options of which a request that holds the measure states at least one; "
-            "no option of a group is `required` on its own. A request stating none of a group is refused with "
-            "`measure.option.missing`. Absent when the measure has no such group."
-        ),
-    }
-
-    #: The schema of an option's ``access_level``: the contract's three levels since ``a2dc2f4``, verbatim.
-    ACCESS_LEVEL_SCHEMA: ClassVar[Dict[str, Any]] = {
-        "type": "string",
-        "enum": [level.value for level in AccessLevel],
-        "description": (
-            "The option's `access_level` in measures.yaml, verbatim (contract a2dc2f4): `basic` an average "
-            "non-technical user knows, `advanced` such a user can look up (an invoice, a label, the energy "
-            "certificate, a plan), `expert` it takes a specialist on site. Only `basic` options decide the "
-            "measure's status; whether a request must state the option is `required`, not the level."
-        ),
-    }
-
-    #: The sentence that replaces the measure status's description: the rule with the levels of contract ``a2dc2f4``.
-    MEASURE_STATUS_RULE: ClassVar[str] = (
-        "Derived from the probes, never declared:\n"
-        "supported           - the measure is mapped and every `basic` option is `used`.\n"
-        "approximated        - mapped, but a `basic` option is `defaulted`, `approximated` or `not_implemented_yet`\n"
-        "                      (the measure acts, a detail does not).\n"
-        "not_implemented_yet - the measure itself is listed: accepted, no effect on the simulation, its note carried here.\n"
-        "`advanced` and `expert` options and individual values carry their own status and never change the measure's "
-        "(contract a2dc2f4's levels; `basic` took the role `everyone` had, owner decision of 2026-12-14). This is the "
-        "unconditional status: the one that holds when none of `conditions` applies.\n"
-    )
 
     #: The sentence appended to the descriptions of an option's ``conditions`` and of a term.
     SIBLING_OPTION_TERM: ClassVar[str] = (
@@ -1600,19 +1547,15 @@ class CapabilitySchema:
     def loaded(cls) -> Dict[str, Any]:
         """Return the vendored schema with HiSim's changes.
 
-        They are :attr:`TERM_PATTERN`, :attr:`REQUIRED_ONE_OF`, :attr:`PROBLEM_CODE_PATTERN`,
-        :attr:`SIBLING_OPTION_TERM` appended to the descriptions of an option's ``conditions`` and of
-        ``ConditionTerm``, :attr:`ACCESS_LEVEL_SCHEMA` and :attr:`MEASURE_STATUS_RULE`.
+        They are :attr:`TERM_PATTERN`, :attr:`PROBLEM_CODE_PATTERN`, and :attr:`SIBLING_OPTION_TERM`
+        appended to the descriptions of an option's ``conditions`` and of ``ConditionTerm``.
         """
         schema = copy.deepcopy(ContractFiles.capabilities_schema())
         schemas = schema["components"]["schemas"]
         schemas["ConditionTerm"]["properties"]["path"]["pattern"] = cls.TERM_PATTERN
-        schemas["ImplementedMeasure"]["properties"][cls.REQUIRED_ONE_OF] = copy.deepcopy(cls.REQUIRED_ONE_OF_SCHEMA)
         schemas["ProblemCode"]["pattern"] = cls.PROBLEM_CODE_PATTERN
         for described in (schemas["ImplementedOption"]["properties"]["conditions"], schemas["ConditionTerm"]):
             described["description"] = f"{str(described.get('description', '')).rstrip()}\n\n{cls.SIBLING_OPTION_TERM}"
-        schemas["ImplementedOption"]["properties"]["access_level"] = copy.deepcopy(cls.ACCESS_LEVEL_SCHEMA)
-        schemas["ImplementedMeasure"]["properties"]["status"]["description"] = cls.MEASURE_STATUS_RULE
         return schema
 
 
@@ -2572,9 +2515,6 @@ class Aggregation:
                 "hisim_targets": sorted(set(targets)),
                 "substitution": cls.is_substitution(note),
             }
-            groups = CatalogueTable.required_one_of(measure_id)
-            if groups:
-                entry[CapabilitySchema.REQUIRED_ONE_OF] = [list(group) for group in groups]
             if note is not None:
                 entry["note"] = note
             entries.append(entry)
@@ -2665,9 +2605,9 @@ class Aggregation:
 
         It is :meth:`CatalogueTable.required`: the options the translator reads to act (the catalogue
         marks none since contract ``7df3b02``). Since route E (contract ``12da9bb``) that is no longer
-        every ``everyone`` option (``basic`` since contract ``a2dc2f4``), which measure-capabilities 0.6.0's
-        description assumes (bead hisim-request-v2-spec-gaps-9c42); the document publishes what a
-        request is refused without. A planned PV system states its ``faces``.
+        every ``everyone`` option, which measure-capabilities 0.6.0's description assumed (bead
+        hisim-request-v2-spec-gaps-9c42; 0.7.0 derives it from what the translator needs); the document
+        publishes what a request is refused without. A planned PV system states its ``faces``.
         """
         return name in CatalogueTable.required(measure_id)
 

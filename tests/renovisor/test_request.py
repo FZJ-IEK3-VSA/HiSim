@@ -22,6 +22,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 import pytest
 
+from hisim.renovisor.apply import MeasureRegistry
 from hisim.renovisor.capabilities import _declared_value_type, assert_catalogue_matches
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import EconomicContextBuilder
@@ -1541,6 +1542,103 @@ class TestThePackage:
         assert codes_of(document) == [
             ("package.measures[0].options.heating_setpoint_in_celsius", ProblemCode.HEATING_SET_POINT_NOT_BELOW_EMITTER_RETURN.value)
         ]
+
+
+def emitter_plan(generator: Optional[str], emitter: str, building: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Return the mockup whose package installs *emitter*, beside a planned *generator* unless it is ``None``.
+
+    *building* overwrites occurrences of ``already_performed_measures`` first, e.g. ``{"heating_system":
+    {"type_of_system": "electric_heating"}}``.
+    """
+    document = mockup()
+    stage_zero(document).update(copy.deepcopy(building or {}))
+    planned = [] if generator is None else [{"id": "heating_system", "options": {"type_of_system": generator}}]
+    document["package"]["measures"] = [*planned, {"id": "heat_distribution_system", "options": {"type_of_system": emitter}}]
+    return document
+
+
+@pytest.mark.base
+class TestTheEmittersWithoutAWaterCircuit:
+    """Owner decision 2026-12-14 (bead hisim-renovisor-translator-epc.32): a plan cannot install emitters no water circuit feeds.
+
+    Direct electric heating and storage heaters heat the room air, so new emitters beside them would be neither
+    simulated nor priced. Such a plan is refused with ``heat_distribution.no_water_circuit`` at the emitter measure's
+    ``type_of_system``; it used to end at exit 3.
+    """
+
+    #: The building of the third route: it already heats directly with electricity. Its hot water is an
+    #: immersion heater, because the mockup's cylinder heated from space heating needs a water circuit.
+    ELECTRIC_HOUSE: ClassVar[Dict[str, Any]] = {
+        "heating_system": {"type_of_system": "electric_heating"},
+        "hot_water_system": {"type_of_system": "electric_storage_water_heater"},
+    }
+
+    #: Every emitter value of the catalogue; each is refused, warm air included.
+    EMITTERS: ClassVar[Tuple[str, ...]] = ("conventional_radiator", "low_temperature_radiator", "surface_heating", "warm_air_heating")
+
+    @pytest.mark.parametrize("emitter", EMITTERS)
+    @pytest.mark.parametrize("generator", ["electric_heating", "electric_storage_heater"])
+    def test_a_planned_generator_without_a_water_circuit_refuses_the_emitter_measure(self, generator: str, emitter: str) -> None:
+        """Routes 1, 2 and 4: the package installs the generator and the emitters together, on the mockup's gas house."""
+        document = emitter_plan(generator, emitter)
+
+        assert codes_of(document) == [("package.measures[1].options.type_of_system", ProblemCode.HEAT_DISTRIBUTION_NO_WATER_CIRCUIT.value)]
+        message = refused_message(document)
+        assert f"the heat_distribution_system measure installs {emitter} emitters, but no water circuit feeds them" in message
+        assert f"the package installs {generator}" in message
+
+    @pytest.mark.parametrize("emitters", [{"type_of_system": "conventional_radiator"}, "none", {}], ids=["radiators", "none", "{}"])
+    @pytest.mark.parametrize("emitter", EMITTERS)
+    def test_the_emitter_measure_alone_in_an_electrically_heated_house_is_refused(self, emitter: str, emitters: Any) -> None:
+        """Route 3: the building heats directly with electricity and the package keeps it, whatever emitters it states."""
+        document = emitter_plan(None, emitter, {**self.ELECTRIC_HOUSE, "heat_distribution_system": emitters})
+
+        assert codes_of(document) == [("package.measures[0].options.type_of_system", ProblemCode.HEAT_DISTRIBUTION_NO_WATER_CIRCUIT.value)]
+        assert "the building states, and the package keeps, electric_heating" in refused_message(document)
+
+    @pytest.mark.parametrize(
+        "generator, building",
+        [
+            ("air_source_heat_pump", ELECTRIC_HOUSE),
+            ("condensing_gas_heating", ELECTRIC_HOUSE),
+            ("district_heating", ELECTRIC_HOUSE),
+            (None, {}),
+            ("air_source_heat_pump", {}),
+        ],
+        ids=[
+            "a heat pump brings an electric house its first water circuit",
+            "so does a boiler",
+            "so does district heating",
+            "the mockup's gas house keeps its boiler",
+            "a heat pump replaces the gas boiler",
+        ],
+    )
+    def test_a_generator_that_heats_water_keeps_the_emitter_measure(self, generator: Optional[str], building: Dict[str, Any]) -> None:
+        """The measure stays used and priced wherever a water circuit feeds it after the package."""
+        assert codes_of(emitter_plan(generator, "surface_heating", building)) == []
+
+    def test_a_package_without_the_emitter_measure_is_not_this_checks_concern(self) -> None:
+        """Bead hisim-renovisor-electric-house-no-emitters-heat-pump-a9e2 is another case: no emitter measure, a heat pump."""
+        document = mockup()
+        stage_zero(document).update({**copy.deepcopy(self.ELECTRIC_HOUSE), "heat_distribution_system": "none"})
+        document["package"]["measures"] = [HEAT_PUMP]
+
+        assert ProblemCode.HEAT_DISTRIBUTION_NO_WATER_CIRCUIT.value not in [code for _path, code in codes_of(document)]
+
+    def test_a_heating_measure_without_its_type_is_left_to_its_own_check(self) -> None:
+        """The generator after the package is unknown, so this check says nothing; the missing option is refused anyway."""
+        document = emitter_plan(None, "conventional_radiator", self.ELECTRIC_HOUSE)
+        document["package"]["measures"].insert(0, {"id": "heating_system", "options": {}})
+
+        assert ProblemCode.HEAT_DISTRIBUTION_NO_WATER_CIRCUIT.value not in [code for _path, code in codes_of(document)]
+
+    def test_the_generators_without_a_water_circuit_are_the_vocabularys_and_their_stand_ins(self) -> None:
+        """The spelled tuple is :meth:`HeatGenerator.without_water_circuit` plus every stand-in written as one of them."""
+        without = {generator.value for generator in HeatGenerator.without_water_circuit()}
+        stand_ins = {stand_in for stand_in, written in MeasureRegistry.GENERATOR_STAND_INS.items() if written in without}
+
+        assert set(SemanticChecks.WITHOUT_WATER_CIRCUIT) == without | stand_ins
+        assert len(SemanticChecks.WITHOUT_WATER_CIRCUIT) == len(without | stand_ins)
 
 
 @pytest.mark.base

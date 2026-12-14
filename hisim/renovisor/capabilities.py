@@ -785,14 +785,28 @@ class ProbeSet:
              "already_performed_measures.heat_distribution_system.type_of_system": "conventional_radiator"},
             None,
         ),
-        # The measure itself is listed beside direct electric heating, not only its option (owner
-        # decision 2026-12-10). The condition is read on the renovated house, so a package that
-        # itself installs the generator reaches it; a storage heater is written as electric heating.
-        "pair:emitter_measure_on_planned_electric_heating": (
-            {},
-            [{"id": "heating_system", "options": {"type_of_system": "electric_heating"}},
-             {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}}],
+        # The building's emitters stated as {} beside direct electric heating are not used either; the
+        # list's measure-level entry says so, which only this pair reaches.
+        "pair:empty_emitters_on_electric_heating": (
+            {"already_performed_measures.heating_system.type_of_system": "electric_heating",
+             "already_performed_measures.heat_distribution_system": {}},
+            None,
         ),
+        # A plan cannot install emitters that no water circuit feeds (heat_distribution.no_water_circuit,
+        # owner decision 2026-12-14): one refused pair per planned generator without a water circuit
+        # and emitter value, so every value is announced unsupported beside each such generator. The
+        # emitter measure alone in a house that already heats so is refused too and not announced: a
+        # term cannot say "and no heating_system measure", and a condition on the building's generator
+        # alone would refuse the heat pump that brings the first water circuit (Conditions).
+        **{
+            f"pair:{emitter}_measure_on_planned_{generator}": (
+                {},
+                [{"id": "heating_system", "options": {"type_of_system": generator}},
+                 {"id": "heat_distribution_system", "options": {"type_of_system": emitter}}],
+            )
+            for generator in SemanticChecks.WITHOUT_WATER_CIRCUIT
+            for emitter in ("conventional_radiator", "low_temperature_radiator", "surface_heating", "warm_air_heating")
+        },
         # Single glazing has a row in the translator's U-value table without a coating only
         # (constants.OpeningUValues); the probe of glazing_panes 1 sends the coating every windows
         # probe carries and so writes the row as a stand-in, and this pair is the one that reaches
@@ -2040,7 +2054,12 @@ class Conditions:
     one, are refused whatever the two numbers are, and a room set point not below the design return of the emitters
     (``heating.set_point.not_below_emitter_return``) is refused at 28 °C beside floor heating and
     low-temperature radiators, while 27 °C passes. Such a request comes back with the problem in
-    ``problems.json``; announcing them is bead hisim-capability-relational-rules-9ba5.
+    ``problems.json``; announcing them is bead hisim-capability-relational-rules-9ba5. A fourth
+    depends on a value and an absence: the emitter measure in a house that already heats directly
+    with electricity is refused (``heat_distribution.no_water_circuit``) only when the package holds
+    no ``heating_system`` measure, and a term cannot state an absence. A condition on the building's
+    generator alone would announce the heat pump that brings the house its first water circuit as
+    refused, so only the planned generators are announced (:attr:`ProbeSet.PAIRS`).
     """
 
     #: The prefix of a term that names an option of a package entry.

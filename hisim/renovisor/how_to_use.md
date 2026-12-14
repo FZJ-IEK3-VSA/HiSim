@@ -25,8 +25,7 @@ nothing. `capabilities` writes the document the backend serves as `GET /measures
 image; where a pair probe (two changes at once) reports a leaf differently from its unconditional
 status, the leaf carries a `conditions` entry (measure-capabilities 0.6.0) whose terms are the pair's
 other change — an emitter is `not_implemented_yet` where the building heats with `electric_heating`,
-which has no water circuit, and the `heat_distribution_system` measure is `not_implemented_yet` as a
-whole where a plan installs direct electric heating beside it. The probe set varies every leaf of the
+which has no water circuit, and so are the building's emitters stated as `{}`. The probe set varies every leaf of the
 inventory, including every key of `already_performed_measures` (`none`, null), every option of its
 occurrence, and null wherever a field's schema enum declares it (`climate_type`, `attic`,
 `roof.shape`, ...), so every declared value is listed with its status. A numeric field or option
@@ -36,7 +35,8 @@ income, the facade's cavity width). What the validation refuses in every request
 `problem_code` its refusal carries and its sentence as note (0.6.0): a value (`ES`, a house's `micro_chp`,
 `warm_air_heating` and the `none` states HiSim has no model for, a planned `micro_chp`), and a combination as a
 `conditions` entry (a rated SCOP beside each generator that is no heat pump, on the building and in a plan,
-`heating.scop.not_a_heat_pump`). Every rating option of `heating_system` carries one condition per generator
+`heating.scop.not_a_heat_pump`; every emitter value of the `heat_distribution_system` measure beside a planned
+`electric_heating` or `electric_storage_heater`, `heat_distribution.no_water_circuit`). Every rating option of `heating_system` carries one condition per generator
 whose line differs from the generator it was probed on, in status or note, each condition naming that generator
 alone, on the building's occurrence and in a plan (`capabilities.ProbeSet.prelude_pairs`, `rating_pairs`).
 Some refusals depend on two values together; the document does not announce them, and they come back as
@@ -45,7 +45,10 @@ problems: a W55 SCOP or rated output above the W35 one beside it, on the buildin
 below the design return of the emitters (`heating.set_point.not_below_emitter_return`: floor heating and
 low-temperature radiators return at 28 °C, so 28 °C is refused beside them and 27 °C passes). A condition's term
 states one value, so neither a field's bound nor a refused pair can say "below the other leaf's value"; a
-relational rule in HiSim's capability schema is bead hisim-capability-relational-rules-9ba5. A value refused only beside
+relational rule in HiSim's capability schema is bead hisim-capability-relational-rules-9ba5. Nor can a term state an
+absence: the emitter measure alone in a house that already heats directly with electricity is refused
+(`heat_distribution.no_water_circuit`) and not announced, because a condition on the building's generator alone
+would also refuse the heat pump that brings the house its first water circuit. A value refused only beside
 another leaf's value -- `MFH` on an Irish house, a house without emitters unless direct electric heating needs none --
 is listed as accepted, and `problems.json` states the dependency; the build stops on such a refusal until the
 value's probe states what it is accepted beside (`capabilities.Refusals.assert_unconditional`). A refused value stays
@@ -317,14 +320,17 @@ line names.
   report it; T_dd comes from the run's heating curve the same way). So does a package that
   gives a house without a water circuit its first one (a heat pump in a directly electrically heated
   house), with or without the measure (owner decision 2026-12-05).
-- **Beside direct electric heating the whole `heat_distribution_system` measure is
-  `not_implemented_yet`**: the electric-heating twin has no `HeatDistributionController`, so the
-  measure is listed with its sentence, names no target, is not acted on and gets no cost row (owner
-  decision 2026-12-10). The condition is read on the renovated house, so a package that itself
-  installs `electric_heating` — or `electric_storage_heater`, written as direct electric heating —
-  is listed too, for every emitter value. A package that brings a water circuit instead keeps the
-  measure `used` and priced. An emitter stated on the building keeps its own option-level
-  `not_implemented_yet` line.
+- **A plan cannot install emitters that no water circuit feeds** (owner decision 2026-12-14, bead
+  hisim-renovisor-translator-epc.32): the `heat_distribution_system` measure is refused with
+  `heat_distribution.no_water_circuit` (exit 2, at the measure's `type_of_system`) where the house heats
+  directly with electricity after the package — a package that installs `electric_heating` or
+  `electric_storage_heater`, or a building that states one and a package with no `heating_system`
+  measure — for every emitter value, warm air included. The electric-heating twin has no
+  `HeatDistributionController`, so such emitters could be neither simulated nor priced; before 6.2.0
+  the request ended at exit 3. A package that brings a water circuit instead (a heat pump, a boiler,
+  district heating) keeps the measure `used` and priced. The building's own emitters beside direct
+  electric heating are no request problem: a stated type, and emitters stated as `{}`, are
+  `not_implemented_yet` ("not used because direct electric heating has no water circuit").
 - **The emitters' design point follows the generator they were built for** (D11, D12,
   `EmitterDesignPoint`): radiators are 70/55 °C designed for a boiler or district heating and
   55/45 °C for a heat pump; floor heating is 35/28 °C under both. Every translated file states the
@@ -507,11 +513,13 @@ of range — including a `conditioned_floor_area_in_m2` outside the 20–1,000 m
 typology (`range.exceeded`) —, a heat generator HiSim cannot simulate yet
 (`heating.type_of_system.unsupported`: `micro_chp`), a measure named twice, a country with no TABULA
 typology, a contradiction between two statements of the inventory, a `package.measures[i].cost` price
-band whose cheap end is above its expensive end or whose prices are negative: each is a refusal
+band whose cheap end is above its expensive end or whose prices are negative, an emitter measure in a house
+no water circuit heats after the package (`heat_distribution.no_water_circuit`): each is a refusal
 (exit 2) naming every problem at once. A feature the translator has not implemented is a **note**
 in the mapping report and the calculation runs — but only if it is an entry of
 `hisim/renovisor/not_implemented_yet.yaml`. A measure listed at measure level is acted on by
-nothing: its report line names no HiSim target and the economics stage names no cost subject for it.
+nothing, so its report line names no HiSim target (a listed `solar_thermal_system` beside a generator
+without collector wiring reports `targets: []` since 6.2.0).
 Anything the translator cannot map that is not in that file fails the translator's own build (exit 3),
 never the user's request — an insulation build-up position with no cost-database asset class and a
 building whose archetype or design temperature the existing generator cannot be sized from are both

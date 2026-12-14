@@ -49,9 +49,9 @@ is listed as accepted, and `problems.json` states the dependency; the build stop
 value's probe states what it is accepted beside (`capabilities.Refusals.assert_unconditional`). A refused value stays
 out of an option's `accepted_values`. Every option says its catalogue `access_level` and whether a request
 holding the measure must state it (`required`: what the validation refuses a measure without); a measure of
-which a request states one option of a group, none required alone, names the group in `required_one_of`
-(`photovoltaic_system`: `[["arrays", "size_in_percent_of_roof_area"]]`), and a client checks a request against
-both. The document is checked against the vendored schema with HiSim's changes (`capabilities.CapabilitySchema`)
+which a request states one option of a group, none required alone, would name the group in `required_one_of`
+(no measure has one since contract `a2dc2f4`, which took away `photovoltaic_system`'s roof share: its `faces`
+are `required`), and a client checks a request against both. The document is checked against the vendored schema with HiSim's changes (`capabilities.CapabilitySchema`)
 until HiSim's interface bundle carries them (bead hisim-renovisor-translator-epc.31): the condition terms'
 pattern spells v2 paths (bead hisim-capability-term-paths-5d1a), `ImplementedMeasure` admits
 `required_one_of`, a `problem_code` may carry digits (`heating.scop.w55_above_w35`), and the descriptions of an
@@ -196,7 +196,9 @@ A body has five keys: `schema_version: 2`, `contract`, `home_inventory`, `packag
    v1 body with `house` and `location` — is refused with that one problem, `schema_version.unsupported`.
    Then the `contract` block: the three `sha256:` hashes of `homeinventory.yaml`, `measures.yaml` and
    `materials.yaml` must be the ones this release vendors (`contract/PINNED.yaml`, renovisor-api-contract
-   `7df3b02`), else `contract.version.unsupported` per differing field, and nothing further is checked.
+   `a2dc2f4`), else `contract.version.unsupported` per differing field, and nothing further is checked.
+   A value of `type: integer` written with a decimal point (`2.0`) is `type.invalid`, in the wrapper, the
+   inventory and a package option: the contract's rule since `a2dc2f4`, which the P1 engine enforces too.
 2. **The inventory** against `homeinventory.resolved.yaml`, which the contract's own resolver
    (`resolve_inventory_measures.py.vendored`) writes from the vendored pair when the copies are refreshed;
    `tests/renovisor/test_contract.py` runs its `--check`. Paths are the request's
@@ -228,20 +230,41 @@ zero, the plain meter, the twin without a collector (`used`), or a value that se
 (`approximated`).
 
 **Inputs the contract lacks.** Nine of the thirteen inputs of spec §5 that the v1 request carried have no
-place in contract `7df3b02` (`inventory.MissingFromContract`: a boiler's seasonal efficiency, the living area,
+place in contract `7df3b02`, nor in `a2dc2f4` (`inventory.MissingFromContract`: a boiler's seasonal efficiency, the living area,
 the dwelling type, ...); the other four got an inventory key when every measure became one
 (`temperature_control_system`, `optimize_behaviour_for_self_consumption_of_pv`, `diy_sealing_of_air_leaks`,
 `white_appliances`), and a building's occurrence of each is reported like any other listed measure. Every mapping report carries one `defaulted` line per input with `"missing_from_contract": true`,
 the input's v1 path, the default simulated and a note naming the contract file and version. A body that
 states one is refused (`key.unknown`); bead hisim-route-e-missing-inputs-db0d tracks them.
 
-**The array.** The records of `photovoltaic_system.arrays` — the building's or a plan's — size and orient
-the one PV system every twin carries: their summed power and the largest record's azimuth and tilt, so one
-record is exactly v1's flat power, azimuth and tilt. Several records are `approximated` until each is its
-own PV system (bead hisim-pv-system-per-array-3e71). A plan states `arrays` or `size_in_percent_of_roof_area`.
-Every record states its `power_in_watt`, on the building and in a plan: the catalogue leaves it optional,
-HiSim refuses a record without it (`measure.option.missing` at the record's `power_in_watt`), because the
-records' summed power is what pins the array.
+**The PV system.** The records of `photovoltaic_system.faces` (contract `a2dc2f4`, one per roof face of
+`building_config.envelope_details.roof.faces`, which replaced `roof.pv_potential`; `arrays` and
+`size_in_percent_of_roof_area` are refused with no alias) — the building's or a plan's — size and orient the one
+PV system every twin carries (owner decision of 2026-12-14): their summed power, and the azimuth and tilt of the
+largest record that names a face (among equal powers the smallest azimuth, then tilt, then year), looked up in
+`roof.faces`, whose two leaves are then `used`. One record on a face is exactly v1's flat power, azimuth and tilt;
+several are `approximated`, with a note naming the faces, until each is its own PV system (bead
+hisim-pv-system-per-array-3e71). A record naming no face (an installation known only by its kWp) joins the sum
+and orients nothing; alone, the orientation is the roof's default, `defaulted`. Every record states its
+`power_in_watt`, on the building and in a plan: the catalogue requires it only on the record naming no face, HiSim
+refuses a record without it (`measure.option.missing` at the record's `power_in_watt`), because the records'
+summed power is what pins the system. A plan states `faces` (`measure.option.missing` without). A record's
+`used_area_in_percent` has no target (deliberately: the power is stated), nor has a face's
+`shading_losses_in_percent` (bead hisim-8ik8). `photovoltaic_system: {}` on the building is sized by HiSim's
+roof-area law, `approximated`.
+
+**The face checks.** A record names a face by `azimuth_in_degree` and `tilt_in_degree` together; HiSim refuses what
+makes that lookup fail or a collector's area unknowable (`request.FaceRecords`), on the building's records and a
+plan's alike: two roof faces facing one way, a record naming a face the roof does not list
+(`inventory.contradiction`), half a face (`measure.option.missing` at the missing field), and for a collector a
+share of a face whose area is 0 or a share naming no face. The other contract refusals on faces -- shares on one
+face above 100 %, two records on one face, the implied module or collector efficiency, a power above the
+faces' cap, the decimals -- are the backend's contract validation's (calculation-request.md §6 step 3 lists each
+with its reason).
+
+**Nobody lives there.** `residents_count: 0`, which the contract admits since `a2dc2f4`, is `range.exceeded`:
+HiSim simulates an occupied dwelling (bound 1-12, which the capability document publishes as the field's minimum
+and maximum).
 
 ## The envelope
 
@@ -388,7 +411,7 @@ directory as the artifact **`path-verification-report`**.
 
 ## The measure catalogue
 
-The translator speaks the measure catalogue of contract `7df3b02` (route E, 2026-12-10): 50 measures,
+The translator speaks the measure catalogue of contract `a2dc2f4` (route E, 2026-12-14): 50 measures,
 frozen in `request.py` (`CatalogueTable`) and checked against the vendored `measures.yaml` on every
 build. Every measure is a key of the inventory's `already_performed_measures`, five of them required
 (`windows`, `external_doors`, `facade_surface`, `roof_covering`, `temperature_setpoints`, always an object),
@@ -406,8 +429,10 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   every record its power (`SemanticChecks`). Two options follow the catalogue's rule for their absence
   instead: an unset `solar_thermal_system.supplies` is read as `dhw_only`, and a `temperature_setpoints`
   entry without `heating_setpoint_in_celsius` keeps the house's setpoint; both lines are `defaulted`.
-  `everyone` no longer says what a request must state, but it still decides a measure's status: a
-  measure is `used` when its `everyone` options are mapped, while a single value of one, such as
+  The access level (`basic`, `advanced`, `expert` since contract `a2dc2f4`, replacing `everyone` and
+  `experts`) does not say what a request must state, but it decides a measure's status (owner decision of
+  2026-12-14): a measure is `used` when its `basic` options are mapped, `advanced` and `expert` options never
+  change it, and a single value of one, such as
   `warm_air_heating`, carries its own status and leaves the measure's as it is.
 - **The house model's vocabulary.** `apply.py` writes a hot-water `type_of_system` as the house model's
   supply (`HOT_WATER_SUPPLY_BY_TYPE`), `electric_storage_heater` as direct electric heating, and a plan's
@@ -422,11 +447,14 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   building's own windows and doors the panes stay provenance: without a stated U-value the variant's
   row stands, whatever the pane count.
 - **A collector's area and plane, a battery's state of health, a cavity fill's extent.** On the building and
-  in a plan, `solar_thermal_system`'s `collector_area_in_m2`, `azimuth_in_degree` and `tilt_in_degree` pin
-  `SolarThermalSystem`'s `area_m2`, `azimuth` and `tilt` (degrees clockwise from north, as for the arrays); a
-  planned collector keeps the building's values it leaves out, and where nobody states them the twin's law
-  sizes the area and the collector faces south at the roof's tilt. A building's value stated as null is
-  `defaulted` with the value the run's collector has. `battery_system.state_of_health_in_percent` is, by the
+  in a plan, `solar_thermal_system`'s `faces` records (contract `a2dc2f4`, one per roof face) pin
+  `SolarThermalSystem`'s `area_m2` -- the sum over the records of `used_area_in_percent` / 100 × the named face's
+  `area_in_m2`, where the face states one -- and its `azimuth` and `tilt`, the face of the largest of them (by that
+  area) that names one (degrees clockwise from north, as for PV); several records are `approximated`, a record
+  without an area beside others too, and where no record gives an area the twin's law sizes it, where none names
+  a face the collector faces south at the roof's tilt (`defaulted`). A record's `power_in_watt` has no target yet,
+  nor one collector per face (bead hisim-collector-per-face-0bed). A planned collector without records keeps the
+  building's area and orientation. `battery_system.state_of_health_in_percent` is, by the
   catalogue's definition, the usable capacity in percent of the rated one: the translator writes rated
   capacity × share into `Battery`'s capacity, which the capacity line reports as its value, and keeps the
   inverter at the rated battery's 0.5 C. The battery is priced, and its embodied CO2 counted, at the rated
@@ -446,9 +474,9 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   other existing ones. `external_foundation_insulation` stays listed: EN ISO 13370 treats edge insulation as a
   correction along the floor's perimeter that needs the insulation's depth or width and the perimeter, which
   neither the request nor the `Building` has.
-- **Options whose value is a list of records** (`photovoltaic_system.arrays`, the rating points of
-  `air_conditioners`) are accepted, record by record: the arrays size the PV (above), the air
-  conditioner is listed as a whole until the twins have its group.
+- **Options whose value is a list of records** (the `faces` of `photovoltaic_system` and
+  `solar_thermal_system`, the rating points of `air_conditioners`) are accepted, record by record: the faces
+  size the PV and the collector (above), the air conditioner is listed as a whole until the twins have its group.
 - Every other new measure, option and value of route E is an entry of `not_implemented_yet.yaml`, whose
   `measure:` entries hold for a planned measure and the building's occurrence alike.
 

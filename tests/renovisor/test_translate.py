@@ -377,21 +377,25 @@ class TestTheSwitchesOfDecisionDD:
         assert line is not None and (line.status, line.value) == (ReportStatus.USED, 0)
         assert line.note is not None and line.note.startswith("the building has none")
 
-    def test_a_share_of_the_roof_leaves_the_power_to_hisim(self) -> None:
-        """The array then moves with the roof, which is what the share is for."""
-        system = translate(baseline({"already_performed_measures.photovoltaic_system": {"size_in_percent_of_roof_area": 60}}))
+    def test_an_installation_without_records_leaves_the_power_to_hisim(self) -> None:
+        """``photovoltaic_system: {}`` says the building has PV and nothing more: HiSim's roof-area law sizes it, approximated."""
+        system = translate(baseline({"already_performed_measures.photovoltaic_system": {}}))
+
+        assert Targets.POWER_IN_WATT not in config_of(system, Targets.PV)
+        line = system.report.line("home_inventory.already_performed_measures.photovoltaic_system")
+        assert line is not None and line.status is ReportStatus.APPROXIMATED
+        assert line.note is not None and line.note.startswith("the installation states no face records")
+
+    def test_a_pv_system_no_record_of_which_names_a_face_is_oriented_from_the_roof(self) -> None:
+        """A record of unknown face orients nothing: a pitched roof is 30 degrees and due south, both reported as defaults."""
+        system = translate(baseline({"already_performed_measures.photovoltaic_system": {"faces": [{"power_in_watt": 3000}]}}))
 
         config = config_of(system, Targets.PV)
-        assert config[Targets.SHARE_OF_ROOF] == pytest.approx(0.6)
-        assert Targets.POWER_IN_WATT not in config
-
-    def test_the_array_is_oriented_from_the_roof_when_the_request_says_nothing(self) -> None:
-        """A pitched roof is 30 degrees and due south, both reported as defaults."""
-        system = translate(baseline({"already_performed_measures.photovoltaic_system": {"size_in_percent_of_roof_area": 60}}))
-
-        config = config_of(system, Targets.PV)
-        assert config[Targets.AZIMUTH] == RoofDefaults.AZIMUTH
+        assert (config[Targets.POWER_IN_WATT], config[Targets.AZIMUTH]) == (3000.0, RoofDefaults.AZIMUTH)
         assert config[Targets.TILT] == RoofDefaults.TILT_BY_ROOF_SHAPE["pitched"]
+        for name in ("azimuth_in_degree", "tilt_in_degree"):
+            line = system.report.line(f"home_inventory.already_performed_measures.photovoltaic_system.faces[].{name}")
+            assert line is not None and line.status is ReportStatus.DEFAULTED, name
 
     def test_a_house_without_a_battery_is_metered_directly(self) -> None:
         """The fix of c02bc801: the twins' default battery sizes itself from a zero-power array."""
@@ -420,19 +424,20 @@ class TestTheSwitchesOfDecisionDD:
         assert config[Targets.BATTERY_INVERTER] == 4000
         assert system.report.line("home_inventory.already_performed_measures.battery_system.power_in_watt") is None
 
-    def test_a_pv_measure_sizes_the_array_by_its_roof_share_and_keeps_the_orientation(self) -> None:
-        """The measure's roof share sizes the new array, and the building's array keeps its azimuth and tilt."""
+    def test_a_pv_measure_replaces_the_buildings_system_whole(self) -> None:
+        """The plan's records are the installation after the measure: its power, its orientation, and the building's records replaced."""
         document = baseline(
-            {"already_performed_measures.photovoltaic_system": {"arrays": [{"power_in_watt": 3000, "azimuth_in_degree": 170, "tilt_in_degree": 35}]}}
+            {"already_performed_measures.photovoltaic_system": {"faces": [{"power_in_watt": 3000, "azimuth_in_degree": 180, "tilt_in_degree": 30}]}}
         )
-        document["package"]["measures"] = [{"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 60}}]
+        document["package"]["measures"] = [{"id": "photovoltaic_system", "options": {"faces": [{"power_in_watt": 5000}]}}]
         system = translate(document)
 
         config = config_of(system, Targets.PV)
-        assert config[Targets.SHARE_OF_ROOF] == pytest.approx(0.6)
-        assert (config[Targets.AZIMUTH], config[Targets.TILT]) == (170, 35)
-        share = system.report.to_json()["measures"][0]["options"][0]
-        assert (share["name"], share["status"]) == ("size_in_percent_of_roof_area", ReportStatus.USED.value)
+        assert (config[Targets.POWER_IN_WATT], config[Targets.AZIMUTH], config[Targets.TILT]) == (5000.0, RoofDefaults.AZIMUTH, 30.0)
+        faces = system.report.to_json()["measures"][0]["options"][0]
+        assert (faces["name"], faces["status"]) == ("faces", ReportStatus.DEFAULTED.value)
+        line = system.report.line("home_inventory.already_performed_measures.photovoltaic_system.faces[0].azimuth_in_degree")
+        assert line is not None and line.status is ReportStatus.APPROXIMATED and "replaced" in str(line.note)
 
 
 @pytest.mark.base
@@ -994,95 +999,115 @@ class TestTheBuildingsDevices:
 
         assert stated.yaml_text.split("\n", 2)[2] == unstated.yaml_text.split("\n", 2)[2]
 
+    #: The roof faces the device tests name: the mockup's south face and two more, by azimuth and tilt.
+    FACES: ClassVar[List[Dict[str, Any]]] = [
+        {"azimuth_in_degree": 180, "tilt_in_degree": 30, "area_in_m2": 76.0, "shading_losses_in_percent": 5},
+        {"azimuth_in_degree": 260, "tilt_in_degree": 20, "area_in_m2": 20.0},
+        {"azimuth_in_degree": 90, "tilt_in_degree": 45, "area_in_m2": 40.0},
+    ]
+
+    #: The path of the roof's faces.
+    ROOF_FACES: ClassVar[str] = "building_config.envelope_details.roof.faces"
+
     def test_the_buildings_collector_area_and_orientation_reach_the_collector(self) -> None:
-        """The three values pin SolarThermalSystem and are reported used, each at its own path."""
-        stated = {"collector_area_in_m2": 6, "azimuth_in_degree": 135, "tilt_in_degree": 45}
+        """The record's share of its face is the area and the face its orientation; the record's leaves and the face's are used."""
+        record = {"azimuth_in_degree": 90, "tilt_in_degree": 45, "used_area_in_percent": 15}
         system = translate(
             baseline(
                 {
+                    self.ROOF_FACES: self.FACES,
                     "already_performed_measures.heating_system.type_of_system": "condensing_gas_heating",
-                    "already_performed_measures.solar_thermal_system": {"supplies": "dhw_only", **stated},
+                    "already_performed_measures.solar_thermal_system": {"supplies": "dhw_only", "faces": [record]},
                 }
             )
         )
 
         config = config_of(system, Targets.SOLAR_THERMAL)
-        assert (config[Targets.COLLECTOR_AREA], config[Targets.AZIMUTH], config[Targets.TILT]) == (6, 135, 45)
-        for name, value in stated.items():
-            line = system.report.line(f"home_inventory.already_performed_measures.solar_thermal_system.{name}")
-            assert line is not None and (line.status, line.value) == (ReportStatus.USED, value), name
+        assert (config[Targets.COLLECTOR_AREA], config[Targets.AZIMUTH], config[Targets.TILT]) == (pytest.approx(6.0), 90, 45)
+        for name, value in (("used_area_in_percent", 6.0), ("azimuth_in_degree", 90), ("tilt_in_degree", 45)):
+            line = system.report.line(f"home_inventory.already_performed_measures.solar_thermal_system.faces[0].{name}")
+            assert line is not None and (line.status, line.value) == (ReportStatus.USED, pytest.approx(value)), name
+        for name in ("area_in_m2", "azimuth_in_degree", "tilt_in_degree"):
+            line = system.report.line(f"home_inventory.{self.ROOF_FACES}[2].{name}")
+            assert line is not None and line.status is ReportStatus.USED, name
+        shading = system.report.line(f"home_inventory.{self.ROOF_FACES}[0].shading_losses_in_percent")
+        assert shading is not None and shading.status is ReportStatus.NOT_IMPLEMENTED_YET
 
-    def test_a_planned_collector_states_its_own_area_and_the_buildings_is_approximated(self) -> None:
-        """The measure's area sizes the new collector; the building's orientation, which it leaves out, still stands."""
+    def test_a_planned_collector_states_its_own_faces_and_the_buildings_records_are_approximated(self) -> None:
+        """The measure's records describe the new collector field whole; the building's records describe the one it replaced."""
         document = baseline(
             {
+                self.ROOF_FACES: self.FACES,
                 "already_performed_measures.heating_system.type_of_system": "condensing_gas_heating",
                 # No supplies: the building's is not reported once a plan writes the collector (hisim-planned-collector-beside-stated-supplies-c566).
-                "already_performed_measures.solar_thermal_system": {"collector_area_in_m2": 4, "azimuth_in_degree": 200},
+                "already_performed_measures.solar_thermal_system": {"faces": [{"azimuth_in_degree": 90, "tilt_in_degree": 45, "used_area_in_percent": 10}]},
             }
         )
-        document["package"]["measures"] = [{"id": "solar_thermal_system", "options": {"supplies": "dhw_only", "collector_area_in_m2": 8}}]
+        document["package"]["measures"] = [
+            {"id": "solar_thermal_system", "options": {"supplies": "dhw_only", "faces": [{"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 10}]}}
+        ]
         system = translate(document)
 
         config = config_of(system, Targets.SOLAR_THERMAL)
-        assert (config[Targets.COLLECTOR_AREA], config[Targets.AZIMUTH]) == (8, 200)
-        prefix = "home_inventory.already_performed_measures.solar_thermal_system"
-        area = system.report.line(f"{prefix}.collector_area_in_m2")
-        assert area is not None and area.status is ReportStatus.APPROXIMATED
-        azimuth = system.report.line(f"{prefix}.azimuth_in_degree")
-        assert azimuth is not None and azimuth.status is ReportStatus.USED
+        assert (config[Targets.COLLECTOR_AREA], config[Targets.AZIMUTH], config[Targets.TILT]) == (pytest.approx(7.6), 180, 30)
+        for name in ("used_area_in_percent", "azimuth_in_degree", "tilt_in_degree"):
+            line = system.report.line(f"home_inventory.already_performed_measures.solar_thermal_system.faces[0].{name}")
+            assert line is not None and line.status is ReportStatus.APPROXIMATED, name
+        area = system.report.line(f"home_inventory.{self.ROOF_FACES}[0].area_in_m2")
+        assert area is not None and area.status is ReportStatus.USED
 
-    def test_the_buildings_collector_values_stated_as_null_are_defaulted_with_the_values_the_run_uses(self) -> None:
-        """A null states nothing: each line names the twin's value, the sized area, due south and the pitched roof's tilt."""
-        nulls = {"collector_area_in_m2": None, "azimuth_in_degree": None, "tilt_in_degree": None}
-        document = baseline({"already_performed_measures.heating_system.type_of_system": "condensing_gas_heating"})
-        document["home_inventory"]["already_performed_measures"]["solar_thermal_system"] = {"supplies": "dhw_only", **nulls}
-        system = translate(document)
+    def test_a_collector_whose_records_give_no_area_is_sized_by_the_twins_law(self) -> None:
+        """A record stating only its power gives no area and no face: the area stays AUTO and the record's power is listed."""
+        system = translate(
+            baseline(
+                {
+                    "already_performed_measures.heating_system.type_of_system": "condensing_gas_heating",
+                    "already_performed_measures.solar_thermal_system": {"supplies": "dhw_only", "faces": [{"power_in_watt": 3000}]},
+                }
+            )
+        )
 
-        sized = {name: config for name, _, config in RealizedTwin.of(system.model).components}[Targets.SOLAR_THERMAL]
-        expected = {
-            "collector_area_in_m2": (Targets.COLLECTOR_AREA, sized.area_m2),
-            "azimuth_in_degree": (Targets.AZIMUTH, RoofDefaults.AZIMUTH),
-            "tilt_in_degree": (Targets.TILT, RoofDefaults.TILT_BY_ROOF_SHAPE["pitched"]),
-        }
-        for name, (field_name, value) in expected.items():
-            line = system.report.line(f"home_inventory.already_performed_measures.solar_thermal_system.{name}")
-            assert line is not None and (line.status, line.value) == (ReportStatus.DEFAULTED, pytest.approx(value)), name
-            assert line.target == Targets.describe(Targets.SOLAR_THERMAL, field_name)
-            assert (line.note or "").startswith("not stated (null)"), name
+        config = config_of(system, Targets.SOLAR_THERMAL)
+        assert Targets.COLLECTOR_AREA not in config
+        assert (config[Targets.AZIMUTH], config[Targets.TILT]) == (RoofDefaults.AZIMUTH, RoofDefaults.TILT_BY_ROOF_SHAPE["pitched"])
+        line = system.report.line("home_inventory.already_performed_measures.solar_thermal_system.faces[0].power_in_watt")
+        assert line is not None and line.status is ReportStatus.NOT_IMPLEMENTED_YET
 
-    def test_a_collector_stating_south_at_the_roofs_tilt_writes_what_one_stating_neither_writes(self) -> None:
-        """The translator's own orientation is due south at the roof's tilt, so stating it changes nothing in the file."""
+    def test_a_collector_on_the_south_face_at_the_roofs_tilt_is_oriented_as_one_naming_no_face(self) -> None:
+        """The translator's own orientation is due south at the roof's tilt, so naming that face moves nothing but the area."""
         heating = {"already_performed_measures.heating_system.type_of_system": "condensing_gas_heating"}
-        orientation = {"azimuth_in_degree": RoofDefaults.AZIMUTH, "tilt_in_degree": RoofDefaults.TILT_BY_ROOF_SHAPE["pitched"]}
-        stated = translate(baseline({**heating, "already_performed_measures.solar_thermal_system": {"supplies": "dhw_only", **orientation}}))
-        unstated = translate(baseline({**heating, "already_performed_measures.solar_thermal_system": {"supplies": "dhw_only"}}))
+        named = translate(
+            baseline({**heating, "already_performed_measures.solar_thermal_system": {"faces": [{"azimuth_in_degree": 180, "tilt_in_degree": 30, "power_in_watt": 3000}]}})
+        )
+        unnamed = translate(baseline({**heating, "already_performed_measures.solar_thermal_system": {"faces": [{"power_in_watt": 3000}]}}))
 
-        assert stated.yaml_text.split("\n", 2)[2] == unstated.yaml_text.split("\n", 2)[2]
+        assert config_of(named, Targets.SOLAR_THERMAL) == config_of(unnamed, Targets.SOLAR_THERMAL)
 
-    def test_one_array_record_is_the_array_simulated(self) -> None:
-        """A single record's power, azimuth and tilt pin the array and are reported used, each at its own path."""
-        record = {"power_in_watt": 3000, "azimuth_in_degree": 170, "tilt_in_degree": 35}
-        system = translate(baseline({"already_performed_measures.photovoltaic_system": {"arrays": [record]}}))
+    def test_one_face_record_is_the_pv_system_simulated(self) -> None:
+        """A single record's power, azimuth and tilt pin the PV system and are reported used, each at its own path."""
+        record = {"power_in_watt": 3000, "azimuth_in_degree": 260, "tilt_in_degree": 20}
+        system = translate(baseline({self.ROOF_FACES: self.FACES, "already_performed_measures.photovoltaic_system": {"faces": [record]}}))
 
         config = config_of(system, Targets.PV)
-        assert (config[Targets.POWER_IN_WATT], config[Targets.AZIMUTH], config[Targets.TILT]) == (3000, 170, 35)
+        assert (config[Targets.POWER_IN_WATT], config[Targets.AZIMUTH], config[Targets.TILT]) == (3000, 260, 20)
         for name, value in record.items():
-            line = system.report.line(f"{self.ARRAY}.arrays[0].{name}")
+            line = system.report.line(f"{self.ARRAY}.faces[0].{name}")
             assert line is not None and (line.status, line.value) == (ReportStatus.USED, value), name
+        face = system.report.line(f"home_inventory.{self.ROOF_FACES}[1].azimuth_in_degree")
+        assert face is not None and (face.status, face.target) == (ReportStatus.USED, Targets.describe(Targets.PV, Targets.AZIMUTH))
 
-    def test_several_array_records_are_one_array_of_their_summed_power_oriented_as_the_largest(self) -> None:
-        """Until a twin carries one PVSystem per array: every power is approximated, and every orientation but the largest's."""
+    def test_several_face_records_are_one_pv_system_of_their_summed_power_oriented_as_the_largest(self) -> None:
+        """Until a twin carries one PVSystem per face: every power is approximated, and every orientation but the largest's."""
         records = [
             {"power_in_watt": 1000, "azimuth_in_degree": 260, "tilt_in_degree": 20},
-            {"power_in_watt": 3000, "azimuth_in_degree": 170, "tilt_in_degree": 35},
+            {"power_in_watt": 3000, "azimuth_in_degree": 90, "tilt_in_degree": 45},
         ]
-        system = translate(baseline({"already_performed_measures.photovoltaic_system": {"arrays": records}}))
+        system = translate(baseline({self.ROOF_FACES: self.FACES, "already_performed_measures.photovoltaic_system": {"faces": records}}))
 
         config = config_of(system, Targets.PV)
-        assert (config[Targets.POWER_IN_WATT], config[Targets.AZIMUTH], config[Targets.TILT]) == (4000, 170, 35)
+        assert (config[Targets.POWER_IN_WATT], config[Targets.AZIMUTH], config[Targets.TILT]) == (4000, 90, 45)
         statuses = {
-            (index, name): system.report.line(f"{self.ARRAY}.arrays[{index}].{name}").status  # type: ignore[union-attr]
+            (index, name): system.report.line(f"{self.ARRAY}.faces[{index}].{name}").status  # type: ignore[union-attr]
             for index in (0, 1)
             for name in records[0]
         }
@@ -1094,43 +1119,43 @@ class TestTheBuildingsDevices:
             (1, "azimuth_in_degree"): ReportStatus.USED,
             (1, "tilt_in_degree"): ReportStatus.USED,
         }
-        note = system.report.line(f"{self.ARRAY}.arrays[0].power_in_watt").note  # type: ignore[union-attr]
-        assert note is not None and "2 arrays are simulated as one of their summed power, 4000 W" in note
+        note = system.report.line(f"{self.ARRAY}.faces[0].power_in_watt").note  # type: ignore[union-attr]
+        assert note is not None and "2 face records (azimuth 260°, tilt 20°, azimuth 90°, tilt 45°) are simulated as one PV system" in note
 
-    def test_array_records_of_equal_power_give_one_array_and_one_report_in_either_order(self) -> None:
-        """``arrays`` is unordered: listed both ways, the array is the same and each record gets the same lines."""
-        east = {"power_in_watt": 4000, "azimuth_in_degree": 90, "tilt_in_degree": 20}
-        west = {"power_in_watt": 4000, "azimuth_in_degree": 270, "tilt_in_degree": 40}
-        arrays = []
+    def test_face_records_of_equal_power_give_one_pv_system_and_one_report_in_either_order(self) -> None:
+        """``faces`` is unordered: listed both ways, the system is the same and each record gets the same lines."""
+        east = {"power_in_watt": 4000, "azimuth_in_degree": 90, "tilt_in_degree": 45}
+        west = {"power_in_watt": 4000, "azimuth_in_degree": 260, "tilt_in_degree": 20}
+        systems = []
         lines = []
         for records in ([east, west], [west, east]):
-            system = translate(baseline({"already_performed_measures.photovoltaic_system": {"arrays": records}}))
+            system = translate(baseline({self.ROOF_FACES: self.FACES, "already_performed_measures.photovoltaic_system": {"faces": records}}))
             config = config_of(system, Targets.PV)
-            arrays.append((config[Targets.POWER_IN_WATT], config[Targets.AZIMUTH], config[Targets.TILT]))
+            systems.append((config[Targets.POWER_IN_WATT], config[Targets.AZIMUTH], config[Targets.TILT]))
             lines.append(
                 {
                     (record["azimuth_in_degree"], name): (line.status, line.value, line.note)
                     for index, record in enumerate(records)
                     for name in record
-                    for line in [system.report.line(f"{self.ARRAY}.arrays[{index}].{name}")]
+                    for line in [system.report.line(f"{self.ARRAY}.faces[{index}].{name}")]
                     if line is not None
                 }
             )
 
-        assert arrays[0] == arrays[1] == (8000, 90, 20)
-        assert lines[0] == lines[1]
+        assert systems[0] == systems[1] == (8000, 90, 45)
         assert lines[0][(90, "azimuth_in_degree")][0] is ReportStatus.USED
-        assert lines[0][(270, "azimuth_in_degree")][0] is ReportStatus.APPROXIMATED
+        assert lines[0][(260, "azimuth_in_degree")][0] is ReportStatus.APPROXIMATED
+        assert {key: value[:2] for key, value in lines[0].items()} == {key: value[:2] for key, value in lines[1].items()}
 
-    def test_the_oldest_array_record_dates_the_array(self) -> None:
+    def test_the_oldest_face_record_dates_the_pv_system(self) -> None:
         """Each record states its year, and every year is a used line of the economics stage."""
-        records = [{"power_in_watt": 3000, "installation_year": 2018}, {"power_in_watt": 1000, "installation_year": 2012}]
-        system = translate(baseline({"already_performed_measures.photovoltaic_system": {"arrays": records}}))
+        records = [{"power_in_watt": 3000, "installation_year": 2018}, {"power_in_watt": 1000, "azimuth_in_degree": 180, "tilt_in_degree": 30, "installation_year": 2012}]
+        system = translate(baseline({"already_performed_measures.photovoltaic_system": {"faces": records}}))
 
         array = system.economic_context.existing_assets.find(ComponentType.PV)  # type: ignore[union-attr]
         assert array is not None and array.installation_year == 2012
         for index, record in enumerate(records):
-            line = system.report.line(f"{self.ARRAY}.arrays[{index}].installation_year")
+            line = system.report.line(f"{self.ARRAY}.faces[{index}].installation_year")
             assert line is not None and (line.status, line.value) == (ReportStatus.USED, record["installation_year"])
             assert line.target == Translator.ECONOMICS_TARGET
 
@@ -1159,29 +1184,33 @@ class TestTheBuildingsDevices:
         array = system.report.line(self.ARRAY)
         assert array is not None and "economic_context.existing_assets.PVSystem" in (array.note or "")
 
-    def test_a_house_array_with_power_and_share_is_sized_by_the_power(self) -> None:
-        """Both may be given; the power sizes the array and the share is recorded, as for the measure."""
-        system = translate(
-            baseline({"already_performed_measures.photovoltaic_system": {"arrays": [{"power_in_watt": 4200}], "size_in_percent_of_roof_area": 60}})
-        )
+    def test_a_house_pv_records_share_of_its_face_has_no_target(self) -> None:
+        """The power sizes the PV system; the record's share of its face is listed, deliberately."""
+        record = {"power_in_watt": 4200, "azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 25}
+        system = translate(baseline({"already_performed_measures.photovoltaic_system": {"faces": [record]}}))
 
-        config = config_of(system, Targets.PV)
-        assert config[Targets.POWER_IN_WATT] == 4200
-        assert config[Targets.SHARE_OF_ROOF] == pytest.approx(0.6)
-        share = system.report.line(f"{self.ARRAY}.size_in_percent_of_roof_area")
-        assert share is not None and "the arrays' power sizes the array" in (share.note or "")
-        power = system.report.line(f"{self.ARRAY}.arrays[0].power_in_watt")
+        assert config_of(system, Targets.PV)[Targets.POWER_IN_WATT] == 4200
+        share = system.report.line(f"{self.ARRAY}.faces[0].used_area_in_percent")
+        assert share is not None and share.status is ReportStatus.NOT_IMPLEMENTED_YET
+        power = system.report.line(f"{self.ARRAY}.faces[0].power_in_watt")
         assert power is not None and power.status is ReportStatus.USED
 
-    def test_a_house_arrays_shading_loss_is_not_implemented_at_its_path(self) -> None:
-        """The array model has no shading loss; the record's leaf carries the list's sentence."""
+    def test_a_faces_shading_loss_is_not_implemented_at_its_path(self) -> None:
+        """The PV model has no shading loss; the face's leaf carries the list's sentence, also where a record orients by the face."""
         system = translate(
-            baseline({"already_performed_measures.photovoltaic_system": {"arrays": [{"power_in_watt": 3000, "shading_losses_in_percent": 5}]}})
+            baseline(
+                {
+                    self.ROOF_FACES: self.FACES,
+                    "already_performed_measures.photovoltaic_system": {"faces": [{"power_in_watt": 3000, "azimuth_in_degree": 180, "tilt_in_degree": 30}]},
+                }
+            )
         )
 
-        line = system.report.line(f"{self.ARRAY}.arrays[0].shading_losses_in_percent")
+        line = system.report.line(f"home_inventory.{self.ROOF_FACES}[0].shading_losses_in_percent")
         assert line is not None and line.status is ReportStatus.NOT_IMPLEMENTED_YET
         assert "unshaded" in (line.note or "")
+        unread = system.report.line(f"home_inventory.{self.ROOF_FACES}[1].azimuth_in_degree")
+        assert unread is not None and unread.status is ReportStatus.NOT_IMPLEMENTED_YET, "no simulated record names that face"
 
     def test_every_leaf_of_the_air_conditioners_is_accounted_for_with_the_block(self) -> None:
         """The whole occurrence is not_implemented_yet; every leaf, rating-point fields included, carries the block's sentence."""
@@ -1203,8 +1232,8 @@ class TestTheBuildingsDevices:
         "key, occurrence, measure, superseded",
         [
             (
-                "photovoltaic_system", {"arrays": [{"power_in_watt": 3000}]},
-                {"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 50}}, ("arrays[0].power_in_watt",),
+                "photovoltaic_system", {"faces": [{"power_in_watt": 3000}]},
+                {"id": "photovoltaic_system", "options": {"faces": [{"power_in_watt": 5000}]}}, ("faces[0].power_in_watt",),
             ),
             (
                 "battery_system", {"capacity_in_kwh": 5, "power_in_watt": 2000},
@@ -1225,19 +1254,6 @@ class TestTheBuildingsDevices:
             line = system.report.line(f"home_inventory.already_performed_measures.{key}.{name}")
             assert line is not None and line.status is ReportStatus.APPROXIMATED, name
             assert f"the {measure['id']} measure replaced" in (line.note or ""), name
-
-    def test_the_orientation_a_pv_measure_keeps_is_reported_used(self) -> None:
-        """The measure states no orientation and the new array keeps the building's: its lines say used, as v1's did."""
-        document = baseline(
-            {"already_performed_measures.photovoltaic_system": {"arrays": [{"power_in_watt": 3000, "azimuth_in_degree": 170, "tilt_in_degree": 35}]}}
-        )
-        document["package"]["measures"] = [{"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 50}}]
-        system = translate(document)
-
-        assert (config_of(system, Targets.PV)[Targets.AZIMUTH], config_of(system, Targets.PV)[Targets.TILT]) == (170, 35)
-        for name in ("azimuth_in_degree", "tilt_in_degree"):
-            line = system.report.line(f"{self.ARRAY}.arrays[0].{name}")
-            assert line is not None and line.status is ReportStatus.USED, name
 
 
 @pytest.mark.base
@@ -1752,12 +1768,9 @@ class TestTheReportAccountsForTheRequest:
 class TestTheEconomicsOnlyLeaves:
     """The request leaves that feed the economic context and no simulation component."""
 
-    @pytest.mark.parametrize("stated", [None, 2008.0])
-    def test_the_dated_boiler_is_reported_used_with_its_year(self, stated: Optional[float]) -> None:
-        """The mockup dates its boiler; an integral float is the same year, reported as an int."""
+    def test_the_dated_boiler_is_reported_used_with_its_year(self) -> None:
+        """The mockup dates its boiler, reported as an int (an integral float is refused since contract a2dc2f4)."""
         document = copy.deepcopy(ContractFiles.request_mockup())
-        if stated is not None:
-            document["home_inventory"]["already_performed_measures"]["heating_system"]["installation_year"] = stated
         expected = int(document["home_inventory"]["already_performed_measures"]["heating_system"]["installation_year"])
 
         line = translate(document).report.line("home_inventory.already_performed_measures.heating_system.installation_year")

@@ -93,8 +93,11 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: room_in_roof_insulation `approximated`, one layer on the whole roof (13 / 9 / 28 became 14 / 10 / 26);
 #: external_foundation_insulation stays on the list. Contract 7df3b02 (2026-12-10) replaced
 #: electric_vehicle by vehicles, every car of the household, which is on the list as its
-#: predecessor was (14 / 10 / 26 unchanged).
-EXPECTED_TALLY: Dict[str, int] = {"supported": 14, "approximated": 10, "not_implemented_yet": 26}
+#: predecessor was (14 / 10 / 26 unchanged). Contract a2dc2f4 (2026-12-14) made `solar_thermal_system.supplies`
+#: an `advanced` option, and only `basic` options decide a measure's status (owner decision of 2026-12-14), so the
+#: `dhw_only` the twins wire whatever the request says no longer approximates the collector, which moves from
+#: `approximated` to `supported` (14 / 10 / 26 became 15 / 9 / 26).
+EXPECTED_TALLY: Dict[str, int] = {"supported": 15, "approximated": 9, "not_implemented_yet": 26}
 
 #: The measures the list carries at measure level, which is what the tally above counts.
 EXPECTED_NOT_IMPLEMENTED = {
@@ -312,7 +315,21 @@ class TestTheProbeSet:
         """An existing insulation layer is probed at 1 mm and the table's open end, a planned one at 10 and 500 mm."""
         assert ProbeSet.option_points("external_insulation", "thickness_in_mm", stage_zero=False) == (10, 500)
         assert ProbeSet.option_points("external_insulation", "thickness_in_mm", stage_zero=True) == (1, 300)
-        assert ProbeSet.option_points("photovoltaic_system", "arrays.azimuth_in_degree", stage_zero=False) == (0, 360)
+        assert ProbeSet.option_points("photovoltaic_system", "faces.azimuth_in_degree", stage_zero=False) == (0, 359.64), "a step inside 360"
+
+    def test_a_face_record_names_the_anchors_face_and_a_required_one_is_sent_by_the_measure_probe(self) -> None:
+        """Contract a2dc2f4: a face record names a face the roof lists; a plan's required ``faces`` is probed by ``measure:`` alone."""
+        faces = CatalogueTable.option("photovoltaic_system", "faces")
+        collector = CatalogueTable.option("solar_thermal_system", "faces")
+        assert faces is not None and collector is not None
+
+        assert ProbeSet.anchor_face() == {"azimuth_in_degree": 180, "tilt_in_degree": 30}
+        record = ProbeSet.record("photovoltaic_system", faces)
+        assert {name: record[name] for name in ("azimuth_in_degree", "tilt_in_degree")} == ProbeSet.anchor_face()
+        assert ProbeSet.option_values("photovoltaic_system", faces, stage_zero=False) == ()
+        assert ProbeSet.option_values("photovoltaic_system", faces, stage_zero=True) == ([record],)
+        assert ProbeSet.option_values("solar_thermal_system", collector, stage_zero=False) == ([ProbeSet.record("solar_thermal_system", collector)],)
+        assert ProbeSet.package("photovoltaic_system") == {"id": "photovoltaic_system", "options": {"faces": [record]}}
 
     def test_a_new_schema_leaf_is_probed_or_named(self) -> None:
         """A boolean a schema adds is probed at both values, an occurrence key at its two statements; a string nobody chose values for stops the build."""
@@ -473,15 +490,15 @@ class TestTheDocument:
 
     @pytest.mark.renovisor_probes
     def test_an_option_of_records_is_probed_and_announced_like_any_other(self, document: CapabilityDocument) -> None:
-        """Since schema version 2 a list of records is an option value: the array is used, the rating points listed with the block."""
+        """Since schema version 2 a list of records is an option value: the PV faces are used, the rating points listed with the block."""
         measures = {entry["measure_id"]: entry for entry in document.body["measures"]}
-        arrays = next(option for option in measures["photovoltaic_system"]["options"] if option["name"] == "arrays")
+        faces = next(option for option in measures["photovoltaic_system"]["options"] if option["name"] == "faces")
 
-        assert arrays == {"name": "arrays", "status": ReportStatus.USED.value, "access_level": "everyone", "required": False}
+        assert faces == {"name": "faces", "status": ReportStatus.USED.value, "access_level": "basic", "required": True}
         for name in ("cooling_rating_points", "heating_rating_points"):
             option = next(option for option in measures["air_conditioners"]["options"] if option["name"] == name)
             assert option == {
-                "name": name, "status": ReportStatus.NOT_IMPLEMENTED_YET.value, "access_level": "experts", "required": False,
+                "name": name, "status": ReportStatus.NOT_IMPLEMENTED_YET.value, "access_level": "advanced", "required": False,
                 "note": "No air-conditioner group in the recorded base files yet.",
             }, name
 
@@ -1184,7 +1201,7 @@ class TestTheSchemaIsStrict:
 
         body = copy.deepcopy(document.body)
         [entry] = [entry for entry in body["measures"] if entry["measure_id"] == "photovoltaic_system"]
-        entry["required_one_of"] = [["arrays"]]
+        entry["required_one_of"] = [["faces"]]
         with pytest.raises(ValidationError):
             CapabilityDocument(body=body, results=document.results, whitelist=document.whitelist).validate()
 
@@ -1306,9 +1323,10 @@ class TestNumericFields:
             ("package.measures[id=external_insulation].cost.min_in_euro_per_m2", {"minimum": 0}),
             ("package.measures[id=photovoltaic_system].cost.max_in_euro_per_kwp", {"minimum": 0}),
             ("home_inventory.building_config.envelope_details.facade.cavity_width_in_mm", {"minimum": 0}),
-            ("home_inventory.building_config.envelope_details.roof.pv_potential[].azimuth_in_degree", {"minimum": 0, "maximum": 360}),
-            ("home_inventory.building_config.envelope_details.roof.pv_potential[].tilt_in_degree", {"minimum": 0, "maximum": 90}),
-            ("home_inventory.building_config.envelope_details.roof.pv_potential[].power_in_watt", {"minimum": 0}),
+            ("home_inventory.building_config.envelope_details.roof.faces[].azimuth_in_degree", {"minimum": 0, "exclusiveMaximum": 360}),
+            ("home_inventory.building_config.envelope_details.roof.faces[].tilt_in_degree", {"minimum": 0, "maximum": 90}),
+            ("home_inventory.building_config.envelope_details.roof.faces[].area_in_m2", {"minimum": 0}),
+            ("home_inventory.building_config.envelope_details.roof.faces[].shading_losses_in_percent", {"minimum": 0, "maximum": 100}),
         ],
     )
     def test_a_field_hisims_table_leaves_open_publishes_the_schemas_bound(self, path: str, published: Dict[str, Any]) -> None:
@@ -1337,13 +1355,13 @@ class TestNumericFields:
 
     @pytest.mark.renovisor_probes
     def test_the_exclusive_bounds_of_the_table_are_published(self, document: CapabilityDocument) -> None:
-        """hisim-9h7t: a U-value, a SCOP, a collector area and a battery's power are > 0 or > 1."""
+        """hisim-9h7t: a U-value, a SCOP, a generator's rated output and a battery's power are > 0 or > 1."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
         stage_zero = "home_inventory.already_performed_measures"
 
         assert fields["home_inventory.building_config.envelope_details.roof.u_value_in_watt_per_m2_per_kelvin"]["exclusiveMinimum"] == 0
         assert fields[f"{stage_zero}.heating_system.scop_en14825_w35"]["exclusiveMinimum"] == 1
-        assert fields[f"{stage_zero}.solar_thermal_system.collector_area_in_m2"]["exclusiveMinimum"] == 0
+        assert fields[f"{stage_zero}.heating_system.power_in_watt"]["exclusiveMinimum"] == 0
         assert fields[f"{stage_zero}.battery_system.power_in_watt"]["exclusiveMinimum"] == 0
         assert fields[f"{stage_zero}.battery_system.power_in_watt"]["maximum"] == 100000
         assert "minimum" not in fields[f"{stage_zero}.battery_system.power_in_watt"]
@@ -1536,14 +1554,13 @@ class TestTheVersionSixDocument:
         )
 
     @pytest.mark.renovisor_probes
-    def test_a_planned_array_states_its_records_or_its_roof_share(self, document: CapabilityDocument) -> None:
-        """Neither option is ``required`` alone; the measure's either-or group names both (owner decision 2026-12-05)."""
+    def test_a_planned_pv_system_states_its_faces_and_no_measure_has_an_either_or_group(self, document: CapabilityDocument) -> None:
+        """Contract a2dc2f4 took the roof share away, so the face records are ``required`` and the either-or group of 2026-12-05 is gone."""
         [entry] = [entry for entry in document.body["measures"] if entry["measure_id"] == "photovoltaic_system"]
         options = {option["name"]: option for option in entry["options"]}
 
-        assert entry["required_one_of"] == [["arrays", "size_in_percent_of_roof_area"]]
-        assert not options["arrays"]["required"] and not options["size_in_percent_of_roof_area"]["required"]
-        assert all("required_one_of" not in other for other in document.body["measures"] if other is not entry)
+        assert set(options) == {"faces"} and options["faces"]["required"]
+        assert all("required_one_of" not in other for other in document.body["measures"])
 
     @pytest.mark.renovisor_probes
     def test_every_refused_value_is_listed_with_its_problem_code(self, document: CapabilityDocument) -> None:
@@ -1695,6 +1712,15 @@ class TestTheSchemaHiSimChecksAgainst:
             assert loaded["description"].startswith(str(original.get("description", "")).rstrip())
         assert schemas["ConditionTerm"]["properties"]["path"]["pattern"] == CapabilitySchema.TERM_PATTERN
         assert schemas["ProblemCode"]["pattern"] == CapabilitySchema.PROBLEM_CODE_PATTERN
+
+    def test_an_options_access_level_is_one_of_the_contracts_three(self) -> None:
+        """Contract a2dc2f4's ``basic``, ``advanced`` and ``expert`` replace the vendored enum's ``everyone`` and ``experts``."""
+        schemas = CapabilitySchema.loaded()["components"]["schemas"]
+        vendored = ContractFiles.capabilities_schema()["components"]["schemas"]
+
+        assert schemas["ImplementedOption"]["properties"]["access_level"]["enum"] == ["basic", "advanced", "expert"]
+        assert vendored["ImplementedOption"]["properties"]["access_level"]["enum"] == ["everyone", "experts"], "until the shared schema follows"
+        assert "every `basic` option is `used`" in schemas["ImplementedMeasure"]["properties"]["status"]["description"]
 
 
 @pytest.mark.base

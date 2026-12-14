@@ -65,7 +65,7 @@ class Placement(str, Enum):
 class LayerDefaults:
     """How thick an insulation layer is when the request states no thickness.
 
-    ``thickness_in_mm`` is an ``experts`` option of every insulation measure (of
+    ``thickness_in_mm`` is an ``advanced`` option (``experts`` until contract ``a2dc2f4``) of every insulation measure (of
     ``basement_internal_insulation`` and ``top_floor_ceiling_insulation`` too since contract
     ``882a8c1``, hisim-1h7f), so most requests leave it out and the translator supplies one; this
     table holds the fourteen the translator models. Each
@@ -92,7 +92,7 @@ class LayerDefaults:
         "rolled_out_attic_insulation": 300,
         "top_floor_ceiling_insulation": 200,
         # Source: calculation-request.md §7.7 (renovisorissues d44f78b), "Translator defaults for
-        # `experts` options": the values of the measures new in contract 12da9bb are proposed there
+        # `experts` options" (`advanced` since contract a2dc2f4): the values of the measures new in contract 12da9bb are proposed there
         # and marked TO BE REVIEWED; the owner has not reviewed them yet.
         "internal_thermal_plaster_insulation": 30,
         "room_in_roof_insulation": 150,
@@ -269,7 +269,7 @@ class BatteryLaw:
     INVERTER_WATT_PER_KILOWATT_HOUR: ClassVar[float] = 500.0
 
     # Source: none beyond the catalogue's own conversion. Since contract 882a8c1 the
-    # battery_system measure carries capacity_in_kwh and power_in_watt, both ``experts`` options,
+    # battery_system measure carries capacity_in_kwh and power_in_watt, both ``advanced`` options (``experts`` until a2dc2f4),
     # and the frontend turns its "how many days should the battery carry the house?" question into
     # them before it sends anything. A request that carries neither is sized the way the frontend
     # would size it, at the smallest days_to_cover the request schema's house.battery admits: one

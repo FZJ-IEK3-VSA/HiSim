@@ -3,14 +3,14 @@
   "engine": "hisim",
   "engine_version": "hisim-0000000",
   "translator": {
-    "version": "5.1.0",
+    "version": "6.0.0",
     "commit": "0000000",
     "hisim_commit": "0000000",
     "request_schema_version": 2,
     "contract": {
-      "commit": "7df3b0278069cba4ef87de151d6e0a5b7435d6fc",
-      "home_inventory_version": "sha256:8d98aa6a40d74b2751a21252075daf8af71389384b7a5b22b524859773a692d9",
-      "measures_version": "sha256:789e83dfa4cc6d494c0200db47cfdcd8f399ccdf96491fe1122cc254f920c6ef",
+      "commit": "a2dc2f4f24c969afc6e9334e6cdb999926f87d79",
+      "home_inventory_version": "sha256:1b70dea12310b19f8ccb5c8a33b10fe10c428584fce97b859b48ce392d57a91d",
+      "measures_version": "sha256:38dbbe3e1397c83ed22fc11ad95b65a9a73e5a6e5a5817dc8c20b2f77f4fe16a",
       "materials_version": "sha256:91a55433c369f5f8dda81c2cf35bd21ddf8f39eaf18ef38050c137c719c9de80"
     },
     "tabula_dataset": {

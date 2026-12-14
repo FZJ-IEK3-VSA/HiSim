@@ -691,22 +691,25 @@ class TestReplacementsAndRemovals:
         assert applied.house["heating"] == {"type_of_system": "air_source_heat_pump"}
         assert "removed" in (applied.measures[0].note or "")
 
-    def test_a_new_array_replaces_the_old_one_and_keeps_its_orientation(self) -> None:
-        """The measure describes the new total, not an addition to what was there."""
+    def test_a_new_pv_system_replaces_the_old_one_whole(self) -> None:
+        """The records are the whole installation after the measure: nothing of the old system is kept.
+
+        A plan's record naming no face orients nothing, so the old orientation goes too and the
+        translator's default faces the new system south; the ``faces`` line says so, ``defaulted``.
+        """
         house = anchor_house()
         house["pv_system"] = {"power_in_watt": 3000, "azimuth": 200, "tilt": 25}
 
         applied = apply(
             request_of(house),
-            measures_of({"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 80}}),
+            measures_of({"id": "photovoltaic_system", "options": {"faces": [{"power_in_watt": 5000}]}}),
             whitelist(),
         )
 
-        assert applied.house["pv_system"] == {
-            "size_in_percent_of_roof_area": 80,
-            "azimuth": 200,
-            "tilt": 25,
-        }
+        assert applied.house["pv_system"] == {"power_in_watt": 5000.0}
+        [line] = applied.measures[0].options
+        assert (line.name, line.status, line.note) == ("faces", ReportStatus.DEFAULTED, MeasureRegistry.UNKNOWN_FACE_NOTE)
+        assert applied.measures[0].status is ReportStatus.APPROXIMATED, "faces is a basic option, and its orientation was defaulted"
 
     def test_a_storage_heater_is_written_as_its_stand_in_and_says_so(self) -> None:
         """Contract 12da9bb: the house block has no electric_storage_heater, so direct electric heating stands in."""
@@ -796,34 +799,41 @@ class TestReplacementsAndRemovals:
         assert (line.status, line.note) == (ReportStatus.USED, MeasureRegistry.HEALTH_NOTE)
         assert applied.measures[0].status is ReportStatus.USED
 
-    def test_a_planned_collector_writes_its_area_and_orientation(self) -> None:
-        """The three options reach SolarThermalSystem in a plan, each a target of the measure."""
+    def test_a_planned_collector_writes_its_share_of_the_face_and_the_faces_orientation(self) -> None:
+        """10 % of the mockup's 76 m² south face is 7.6 m² facing 180° at 30°, each a target of the measure; the power is listed."""
         applied = apply(
             anchor(),
             measures_of({"id": "solar_thermal_system", "options": {
-                "supplies": "dhw_only", "collector_area_in_m2": 6, "azimuth_in_degree": 135, "tilt_in_degree": 45}}),
+                "supplies": "dhw_only", "faces": [{"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 10, "power_in_watt": 5000}]}}),
             whitelist(),
         )
 
-        assert applied.house["solar_thermal_system"] == {"supplies": "dhw_only", "area_m2": 6, "azimuth": 135, "tilt": 45}
+        assert applied.house["solar_thermal_system"] == {"supplies": "dhw_only", "area_m2": 7.6, "azimuth": 180, "tilt": 30}
         statuses = {option.name: option.status for option in applied.measures[0].options}
-        assert statuses["collector_area_in_m2"] is statuses["azimuth_in_degree"] is statuses["tilt_in_degree"] is ReportStatus.USED
+        assert statuses["faces"] is ReportStatus.USED
+        assert statuses["faces.power_in_watt"] is ReportStatus.NOT_IMPLEMENTED_YET
+        assert applied.measures[0].status is ReportStatus.USED, "supplies is advanced since contract a2dc2f4 and decides nothing"
         assert {"SolarThermalSystem.config.area_m2", "SolarThermalSystem.config.azimuth", "SolarThermalSystem.config.tilt"} <= set(
             applied.measures[0].targets
         )
 
-    def test_a_planned_collector_keeps_the_buildings_values_it_leaves_out(self) -> None:
-        """A plan stating only its area keeps the building's orientation; one stating nothing keeps the building's area too."""
+    def test_a_planned_collector_keeps_the_buildings_collector_unless_it_states_records(self) -> None:
+        """A plan without ``faces`` keeps the building's area and orientation; one with records replaces them whole."""
         house = anchor_house()
         house["solar_thermal_system"] = {"supplies": "dhw_only", "area_m2": 4, "azimuth": 200, "tilt": 40}
 
-        applied = apply(
+        kept = apply(request_of(house), measures_of({"id": "solar_thermal_system", "options": {"supplies": "dhw_only"}}), whitelist())
+        replaced = apply(
             request_of(house),
-            measures_of({"id": "solar_thermal_system", "options": {"supplies": "dhw_only", "collector_area_in_m2": 8}}),
+            measures_of({"id": "solar_thermal_system", "options": {"faces": [{"power_in_watt": 3000}]}}),
             whitelist(),
         )
 
-        assert applied.house["solar_thermal_system"] == {"supplies": "dhw_only", "area_m2": 8, "azimuth": 200, "tilt": 40}
+        assert kept.house["solar_thermal_system"] == {"supplies": "dhw_only", "area_m2": 4, "azimuth": 200, "tilt": 40}
+        assert replaced.house["solar_thermal_system"] == {"supplies": "dhw_only"}, "a power-only record gives no area and no face"
+        line = next(option for option in replaced.measures[0].options if option.name == "faces")
+        assert line.status is ReportStatus.DEFAULTED
+        assert line.note == f"{MeasureRegistry.COLLECTOR_AREA_UNKNOWN_NOTE}; {MeasureRegistry.COLLECTOR_UNKNOWN_FACE_NOTE}"
 
     def test_a_battery_measure_stating_neither_number_is_sized_like_the_frontend_sizes_one(self) -> None:
         """One day of the simulated household's electricity, and the measure says it approximated."""
@@ -967,7 +977,7 @@ class TestTheWhitelistIsAskedOfTheRenovatedHouse:
 
         line = next(option for option in applied.measures[0].options if option.name == "supplies")
         assert (line.status, line.note) == (status, note)
-        assert applied.measures[0].status is ReportStatus.APPROXIMATED
+        assert applied.measures[0].status is ReportStatus.USED, "supplies is an advanced option since contract a2dc2f4"
 
     def test_a_collector_without_supplies_is_read_as_dhw_only(self) -> None:
         """The catalogue's default: "Unset, it is read as dhw_only"; the line is ``defaulted``."""
@@ -1069,8 +1079,11 @@ class TestTheInventoryBuildsTheHouse:
         assert house["heating"] == v1["heating"]
         assert house["heat_distribution"] == v1["heat_distribution"]
         assert house["occupancy"] == v1["occupancy"]
-        for key in ("construction_year", "absolute_conditioned_floor_area_in_m2", "set_heating_temperature_in_celsius", "roof", "facade", "floor"):
+        for key in ("construction_year", "absolute_conditioned_floor_area_in_m2", "set_heating_temperature_in_celsius", "facade", "floor"):
             assert house["building"][key] == v1["building"][key], key
+        roof = dict(house["building"]["roof"])
+        assert roof.pop("faces") == [{"azimuth_in_degree": 180, "tilt_in_degree": 30, "area_in_m2": 76.0}], "contract a2dc2f4's roof faces"
+        assert roof == v1["building"]["roof"]
         assert house["building"]["window"] == v1["building"]["window"]
         assert house["building"]["door"] == v1["building"]["door"]
         assert house["building"]["tabula_building_type"] == "SFH"
@@ -1109,12 +1122,46 @@ class TestTheInventoryBuildsTheHouse:
         assert options["installation_year"].status is ReportStatus.NOT_IMPLEMENTED_YET
 
     def test_the_buildings_collector_keeps_its_area_orientation_and_year(self) -> None:
-        """The building's own collector: its area and plane reach SolarThermalSystem, its year the economics."""
-        house = stage_zero_house(
-            solar_thermal_system={"supplies": "dhw_only", "collector_area_in_m2": 5, "azimuth_in_degree": 160, "tilt_in_degree": 35, "installation_year": 2010}
-        )
+        """The building's own collector: its records' area and face reach SolarThermalSystem, the oldest year the economics."""
+        records = [
+            {"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 5, "installation_year": 2010},
+            {"power_in_watt": 2000, "installation_year": 2014},
+        ]
+        house = stage_zero_house(solar_thermal_system={"supplies": "dhw_only", "faces": records})
 
-        assert house["solar_thermal_system"] == {"supplies": "dhw_only", "area_m2": 5, "azimuth": 160, "tilt": 35, "installation_year": 2010}
+        assert house["solar_thermal_system"] == {"supplies": "dhw_only", "area_m2": 3.8, "azimuth": 180, "tilt": 30, "installation_year": 2010}
+
+    def test_a_collector_records_area_is_its_share_of_the_face_it_names(self) -> None:
+        """``record_area_in_m2``: share × the face's area; no face, no share or no stated face area gives none."""
+        faces = [{"azimuth_in_degree": 180, "tilt_in_degree": 30, "area_in_m2": 30}, {"azimuth_in_degree": 90, "tilt_in_degree": 30}]
+        south = {"azimuth_in_degree": 180, "tilt_in_degree": 30}
+
+        assert MeasureRegistry.record_area_in_m2({**south, "used_area_in_percent": 20}, faces) == pytest.approx(6.0)
+        assert MeasureRegistry.record_area_in_m2(south, faces) is None
+        assert MeasureRegistry.record_area_in_m2({"used_area_in_percent": 20}, faces) is None
+        assert MeasureRegistry.record_area_in_m2({"azimuth_in_degree": 90, "tilt_in_degree": 30, "used_area_in_percent": 20}, faces) is None
+
+    def test_several_collector_records_are_summed_and_oriented_as_the_largest_area(self) -> None:
+        """``collector_faces``: the areas add up, the biggest named face orients, a record without an area adds none and says so."""
+        faces = [{"azimuth_in_degree": 180, "tilt_in_degree": 30, "area_in_m2": 30}, {"azimuth_in_degree": 90, "tilt_in_degree": 45, "area_in_m2": 40}]
+        records = [
+            {"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 10},
+            {"azimuth_in_degree": 90, "tilt_in_degree": 45, "used_area_in_percent": 20},
+            {"power_in_watt": 2000},
+        ]
+
+        written, status, note = MeasureRegistry.collector_faces(records, faces)
+        assert written == {"area_m2": 11.0, "azimuth": 90, "tilt": 45}
+        assert status is ReportStatus.APPROXIMATED
+        assert note == "; ".join(
+            [
+                MeasureRegistry.COLLECTOR_AREA_PARTIAL_NOTE.format(records="no face named"),
+                MeasureRegistry.COLLECTOR_SUMMED_NOTE.format(
+                    count=3, faces="azimuth 180°, tilt 30°; azimuth 90°, tilt 45°; no face named"
+                ),
+            ]
+        )
+        assert MeasureRegistry.collector_faces(records[:1], faces) == ({"area_m2": 3.0, "azimuth": 180, "tilt": 30}, ReportStatus.USED, None)
 
     def test_the_facades_cavity_width_reaches_the_house_model(self) -> None:
         """A planned cavity fill reads it there (MeasureRegistry._cavity_fill_of)."""
@@ -1151,57 +1198,74 @@ class TestTheInventoryBuildsTheHouse:
 
         assert house["heating"]["flow_temperature_in_celsius"] == 70
 
-    def test_one_array_record_is_the_array(self) -> None:
+    def test_one_face_record_is_the_pv_system(self) -> None:
         """Its power, azimuth and tilt are v1's flat ``power_in_watt``, ``azimuth`` and ``tilt``."""
-        house = stage_zero_house(photovoltaic_system={"arrays": [{"power_in_watt": 4000, "azimuth_in_degree": 180, "tilt_in_degree": 35}]})
+        house = stage_zero_house(photovoltaic_system={"faces": [{"power_in_watt": 4000, "azimuth_in_degree": 180, "tilt_in_degree": 30}]})
 
-        assert house["pv_system"] == {"power_in_watt": 4000.0, "azimuth": 180, "tilt": 35}
+        assert house["pv_system"] == {"power_in_watt": 4000.0, "azimuth": 180, "tilt": 30}
 
-    def test_several_array_records_are_summed_and_oriented_as_the_largest(self) -> None:
-        """Two arrays are one of their summed power with the orientation of the bigger one, and the option says so."""
+    def test_several_face_records_are_summed_and_oriented_as_the_largest(self) -> None:
+        """Two faces are one system of their summed power with the orientation of the bigger one, and the option names the faces."""
         records = [
             {"power_in_watt": 1000, "azimuth_in_degree": 260, "tilt_in_degree": 20, "installation_year": 2018},
             {"power_in_watt": 3000, "azimuth_in_degree": 170, "tilt_in_degree": 35, "installation_year": 2012},
         ]
-        house = stage_zero_house(photovoltaic_system={"arrays": records})
-        applied = apply(anchor(), measures_of({"id": "photovoltaic_system", "options": {"arrays": records}}), whitelist())
+        house = stage_zero_house(photovoltaic_system={"faces": records})
+        applied = apply(anchor(), measures_of({"id": "photovoltaic_system", "options": {"faces": records}}), whitelist())
 
         assert house["pv_system"] == {"power_in_watt": 4000.0, "azimuth": 170, "tilt": 35, "installation_year": 2012}
-        line = next(option for option in applied.measures[0].options if option.name == "arrays")
+        line = next(option for option in applied.measures[0].options if option.name == "faces")
         assert line.status is ReportStatus.APPROXIMATED
-        assert line.note == MeasureRegistry.ARRAYS_SUMMED_NOTE.format(count=2, power="4000 W")
+        assert line.note == MeasureRegistry.FACES_SUMMED_NOTE.format(
+            count=2, faces="azimuth 260°, tilt 20°, azimuth 170°, tilt 35°", power="4000 W"
+        )
 
-    def test_the_oldest_array_dates_the_buildings_installation_and_a_plans_does_not(self) -> None:
-        """The building's records carry their years into the house model; a plan's array is new whatever the records say."""
+    def test_a_record_naming_no_face_joins_the_sum_and_orients_nothing(self) -> None:
+        """Even the largest record orients nothing when it names no face; the largest record that names one does (owner, 2026-12-14)."""
+        records = [{"power_in_watt": 5000}, {"power_in_watt": 2000, "azimuth_in_degree": 90, "tilt_in_degree": 30}]
+
+        assert stage_zero_house(photovoltaic_system={"faces": records})["pv_system"] == {"power_in_watt": 7000.0, "azimuth": 90, "tilt": 30}
+        assert stage_zero_house(photovoltaic_system={"faces": records[:1]})["pv_system"] == {"power_in_watt": 5000.0}
+        assert MeasureRegistry.orienting_record(records) == 1
+        assert MeasureRegistry.orienting_record(records[:1]) is None
+
+    def test_a_record_is_named_by_its_face_in_a_note(self) -> None:
+        """``describe_face`` spells a face as a note names it, and a record without one as having none."""
+        assert MeasureRegistry.describe_face({"azimuth_in_degree": 180.0, "tilt_in_degree": 30}) == "azimuth 180°, tilt 30°"
+        assert MeasureRegistry.describe_face({"power_in_watt": 2400}) == "no face named"
+
+    def test_the_oldest_face_record_dates_the_buildings_installation_and_a_plans_does_not(self) -> None:
+        """The building's records carry their years into the house model; a plan's system is new whatever the records say."""
         records = [{"power_in_watt": 2000, "installation_year": 2019}, {"power_in_watt": 2000, "installation_year": 2009}]
-        applied = apply(anchor(), measures_of({"id": "photovoltaic_system", "options": {"arrays": records}}), whitelist())
+        applied = apply(anchor(), measures_of({"id": "photovoltaic_system", "options": {"faces": records}}), whitelist())
 
-        assert stage_zero_house(photovoltaic_system={"arrays": records})["pv_system"]["installation_year"] == 2009
+        assert stage_zero_house(photovoltaic_system={"faces": records})["pv_system"]["installation_year"] == 2009
         assert "installation_year" not in applied.house["pv_system"]
 
-    def test_the_largest_array_index_breaks_a_power_tie_on_azimuth_tilt_and_year(self) -> None:
-        """The most power wins; on a tie the smaller azimuth, tilt and year, a value not stated coming last."""
+    def test_the_largest_record_index_breaks_a_size_tie_on_azimuth_tilt_and_year(self) -> None:
+        """The most power (or the given size) wins; on a tie the smaller azimuth, tilt and year, a value not stated coming last."""
         east = {"power_in_watt": 4000, "azimuth_in_degree": 90, "tilt_in_degree": 20}
         west = {"power_in_watt": 4000, "azimuth_in_degree": 270, "tilt_in_degree": 40}
 
-        assert MeasureRegistry.largest_array_index([east, west]) == 0
-        assert MeasureRegistry.largest_array_index([west, east]) == 1
-        assert MeasureRegistry.largest_array_index([east, {**west, "power_in_watt": 5000}]) == 1
-        assert MeasureRegistry.largest_array_index([{**east, "tilt_in_degree": 30}, east]) == 1
-        assert MeasureRegistry.largest_array_index([{**east, "installation_year": 2015}, {**east, "installation_year": 2010}]) == 1
-        assert MeasureRegistry.largest_array_index([{"power_in_watt": 4000}, east]) == 1
-        assert MeasureRegistry.largest_array_index(["not a record", {"tilt_in_degree": 30}]) == 1
+        assert MeasureRegistry.largest_record_index([east, west]) == 0
+        assert MeasureRegistry.largest_record_index([west, east]) == 1
+        assert MeasureRegistry.largest_record_index([east, {**west, "power_in_watt": 5000}]) == 1
+        assert MeasureRegistry.largest_record_index([{**east, "tilt_in_degree": 30}, east]) == 1
+        assert MeasureRegistry.largest_record_index([{**east, "installation_year": 2015}, {**east, "installation_year": 2010}]) == 1
+        assert MeasureRegistry.largest_record_index([{"power_in_watt": 4000}, east]) == 1
+        assert MeasureRegistry.largest_record_index(["not a record", {"tilt_in_degree": 30}]) == 1
+        assert MeasureRegistry.largest_record_index([east, west], size=lambda record: float(record["tilt_in_degree"])) == 1
         with pytest.raises(ValueError):
-            MeasureRegistry.largest_array_index([])
+            MeasureRegistry.largest_record_index([])
 
-    def test_array_records_of_equal_power_give_one_house_model_in_either_order(self) -> None:
-        """``arrays`` is unordered: the building's and a plan's records listed both ways give the same array."""
+    def test_face_records_of_equal_power_give_one_house_model_in_either_order(self) -> None:
+        """``faces`` is unordered: the building's and a plan's records listed both ways give the same PV system."""
         east = {"power_in_watt": 4000, "azimuth_in_degree": 90, "tilt_in_degree": 20}
         west = {"power_in_watt": 4000, "azimuth_in_degree": 270, "tilt_in_degree": 40}
 
-        buildings = [stage_zero_house(photovoltaic_system={"arrays": records})["pv_system"] for records in ([east, west], [west, east])]
+        buildings = [stage_zero_house(photovoltaic_system={"faces": records})["pv_system"] for records in ([east, west], [west, east])]
         plans = [
-            apply(anchor(), measures_of({"id": "photovoltaic_system", "options": {"arrays": records}}), whitelist()).house["pv_system"]
+            apply(anchor(), measures_of({"id": "photovoltaic_system", "options": {"faces": records}}), whitelist()).house["pv_system"]
             for records in ([east, west], [west, east])
         ]
 

@@ -8,8 +8,8 @@ contract moves is a change in one class::
 
     InventoryPaths.occurrence_option("heating_system", "type_of_system")
     # 'home_inventory.already_performed_measures.heating_system.type_of_system'
-    InventoryPaths.measure_item("home_inventory.already_performed_measures.photovoltaic_system.arrays[1].tilt_in_degree")
-    # 'photovoltaic_system.arrays.tilt_in_degree'
+    InventoryPaths.measure_item("home_inventory.already_performed_measures.photovoltaic_system.faces[1].tilt_in_degree")
+    # 'photovoltaic_system.faces.tilt_in_degree'
 
 The second half is the list of inputs the v1 request carried and the contract does not
 (:class:`MissingFromContract`, calculation-request.md §5): HiSim simulates each at its documented
@@ -60,6 +60,8 @@ class InventoryPaths:
     #: ``building_config.envelope_details``.
     ENVELOPE: ClassVar[str] = "home_inventory.building_config.envelope_details"
     ROOF_SHAPE: ClassVar[str] = "home_inventory.building_config.envelope_details.roof.shape"
+    #: The faces that could carry PV modules or collectors, each named by its azimuth and tilt (contract ``a2dc2f4``).
+    ROOF_FACES: ClassVar[str] = "home_inventory.building_config.envelope_details.roof.faces"
 
     #: ``occupancy_config``.
     RESIDENTS: ClassVar[str] = "home_inventory.occupancy_config.residents_count"
@@ -124,8 +126,8 @@ class InventoryPaths:
 
         A stage-0 occurrence is the same object as a planned one (route E), so its options take
         the list's ``measure:`` entries: ``…already_performed_measures.heating_system.condition`` is
-        the item ``heating_system.condition``, a record field ``…photovoltaic_system.arrays[0].condition``
-        is ``photovoltaic_system.arrays.condition``, and the key itself is the measure id.
+        the item ``heating_system.condition``, a record field ``…photovoltaic_system.faces[0].condition``
+        is ``photovoltaic_system.faces.condition``, and the key itself is the measure id.
 
         Args:
             path: A request path.
@@ -171,7 +173,7 @@ class MissingInput:
 
 
 class MissingFromContract:
-    """The inputs of calculation-request.md §5 the contract still lacks, verified against contract ``7df3b02``.
+    """The inputs of calculation-request.md §5 the contract still lacks, verified against contract ``a2dc2f4`` (unchanged since ``7df3b02``).
 
     Every mapping report carries one ``defaulted`` line per input with ``missing_from_contract:
     true`` (§8), whatever the request: the request cannot state them, so the default is always the

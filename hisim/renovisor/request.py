@@ -42,8 +42,9 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, ClassVar, Dict, FrozenSet, Iterator, List, Mapping, Optional, Sequence, Tuple, Union, cast
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, validators
 from jsonschema.exceptions import ValidationError as SchemaValidationError
+from jsonschema.protocols import Validator
 from referencing import Registry
 from referencing.jsonschema import DRAFT202012
 
@@ -169,20 +170,23 @@ class RequestError(Exception):
 
 
 class AccessLevel(str, Enum):
-    """Who the frontend shows an option to, as the catalogue's ``access_level`` says.
+    """Who can state an option, as the catalogue's ``access_level`` says (contract ``a2dc2f4``).
 
-    ``EVERYONE`` options are the ones the fine-tuning page shows every user, ``EXPERTS`` options
-    the ones it shows experts. Since route E (contract ``12da9bb``) the level no longer says whether
-    a request must state the option -- the translator's own needs do (:meth:`CatalogueTable.required`)
-    -- but it still decides a measure's status: a
-    measure is ``used`` when every ``everyone`` option it carries is (:class:`hisim.renovisor.apply.MeasureStatusRules`),
-    as ``measure-capabilities.openapi.yaml`` defines it. An absent ``experts`` option the translator has a
-    default for (an insulation's ``thickness_in_mm``) takes it and gets a ``defaulted`` line; any other absent
-    option gets no line.
+    ``BASIC`` options are the ones an average non-technical user knows, ``ADVANCED`` ones such a user
+    can look up (an invoice, a label, the energy certificate, a plan), ``EXPERT`` ones that take a
+    specialist on site; the owner's three-level scale of 2026-12-11 replaced ``everyone`` and
+    ``experts``. The level does not say whether a request must state the option -- the translator's
+    own needs do (:meth:`CatalogueTable.required`) -- but it decides a measure's status: a measure
+    is ``used`` when every ``basic`` option it carries is (:class:`hisim.renovisor.apply.MeasureStatusRules`),
+    the role ``everyone`` had in ``measure-capabilities.openapi.yaml``; an ``advanced`` or ``expert``
+    option never changes it (owner decision of 2026-12-14). An absent option the translator has a
+    default for (an insulation's ``thickness_in_mm``) takes it and gets a ``defaulted`` line; any other
+    absent option gets no line.
     """
 
-    EVERYONE = "everyone"
-    EXPERTS = "experts"
+    BASIC = "basic"
+    ADVANCED = "advanced"
+    EXPERT = "expert"
 
 
 class ValueType(str, Enum):
@@ -194,7 +198,8 @@ class ValueType(str, Enum):
     (``material.unknown`` otherwise), and the translator reads the row (:class:`MaterialTable`). The
     catalogue writes no ``value_type`` for it; the member is HiSim's name for that shape. ``ARRAY``
     is an option whose value is a non-empty list of records, each with the fields the catalogue's
-    ``items`` declare (``photovoltaic_system.arrays``, the rating points of ``air_conditioners``).
+    ``items`` declare (the ``faces`` of ``photovoltaic_system`` and ``solar_thermal_system``, the rating
+    points of ``air_conditioners``).
     """
 
     ENUM = "enum"
@@ -211,9 +216,9 @@ class OptionSpec:
 
     Args:
         name: The option's name in the request, e.g. ``thickness_in_mm``.
-        access_level: Who the frontend shows it to. It no longer says whether a request must carry
-            the option (:meth:`CatalogueTable.required` does), but an ``everyone`` option still
-            decides whether its measure is reported ``used`` (:class:`AccessLevel`).
+        access_level: Who can state it. It does not say whether a request must carry the option
+            (:meth:`CatalogueTable.required` does), but a ``basic`` option decides whether its
+            measure is reported ``used`` (:class:`AccessLevel`).
         value_type: What kind of value it carries.
         values: The accepted values for an enum or a closed integer option; ``None`` for a free
             number or integer, and for a boolean.
@@ -233,7 +238,7 @@ class OptionSpec:
 
 
 class CatalogueTable:
-    """The 50 measures of the 2026-12-10 catalogue revision (contract ``7df3b02``, route E), frozen as code.
+    """The 50 measures of the 2026-12-14 catalogue revision (contract ``a2dc2f4``, route E), frozen as code.
 
     The semantic checks need the ids, the option names, their access levels and their value lists,
     and reading ``measures.yaml`` at request time would turn a catalogue edit into a refused user
@@ -254,7 +259,7 @@ class CatalogueTable:
     #: ``7df3b02`` -- is a failing build rather than a fact nobody reads.
     DECLARED_OPTION_KEYS: ClassVar[FrozenSet[str]] = frozenset({"name", "access_level", "value_type", "values", "items", "note", "default"})
 
-    #: The ``experts`` option most measures share and no HiSim parameter receives.
+    #: The ``advanced`` option most measures share and no HiSim parameter receives.
     INSTALLATION_YEAR: ClassVar[str] = "installation_year"
 
     #: The option whose value names a row of ``materials.yaml`` by its ``asp_id``.
@@ -263,168 +268,168 @@ class CatalogueTable:
     #: measure id -> its options, in the order the catalogue declares them.
     BY_ID: ClassVar[Dict[str, Tuple[OptionSpec, ...]]] = {
         "external_insulation": (
-            OptionSpec("material", AccessLevel.EVERYONE, ValueType.MATERIAL),
-            OptionSpec("thickness_in_mm", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("material", AccessLevel.ADVANCED, ValueType.MATERIAL),
+            OptionSpec("thickness_in_mm", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "internal_dry_lining_insulation": (
-            OptionSpec("material", AccessLevel.EVERYONE, ValueType.MATERIAL),
-            OptionSpec("thickness_in_mm", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("material", AccessLevel.ADVANCED, ValueType.MATERIAL),
+            OptionSpec("thickness_in_mm", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "internal_thermal_plaster_insulation": (
-            OptionSpec("material", AccessLevel.EVERYONE, ValueType.MATERIAL),
-            OptionSpec("thickness_in_mm", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("material", AccessLevel.ADVANCED, ValueType.MATERIAL),
+            OptionSpec("thickness_in_mm", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "cavity_wall_insulation": (
-            OptionSpec("material", AccessLevel.EVERYONE, ValueType.MATERIAL),
-            OptionSpec("fill_extent_in_percent", AccessLevel.EVERYONE, ValueType.NUMBER),
-            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("material", AccessLevel.ADVANCED, ValueType.MATERIAL),
+            OptionSpec("fill_extent_in_percent", AccessLevel.EXPERT, ValueType.NUMBER),
+            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "windows": (
-            OptionSpec("glazing_panes", AccessLevel.EVERYONE, ValueType.INTEGER, values=(1, 2, 3)),
-            OptionSpec("frame_material", AccessLevel.EVERYONE, ValueType.ENUM, values=("wood", "plastic", "metal", "composite")),
-            OptionSpec("low_emissivity_coating", AccessLevel.EVERYONE, ValueType.BOOLEAN),
-            OptionSpec("u_value_in_watt_per_m2_per_kelvin", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("condition", AccessLevel.EXPERTS, ValueType.ENUM, values=("good", "medium", "bad")),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("glazing_panes", AccessLevel.BASIC, ValueType.INTEGER, values=(1, 2, 3)),
+            OptionSpec("frame_material", AccessLevel.BASIC, ValueType.ENUM, values=("wood", "plastic", "metal", "composite")),
+            OptionSpec("low_emissivity_coating", AccessLevel.ADVANCED, ValueType.BOOLEAN),
+            OptionSpec("u_value_in_watt_per_m2_per_kelvin", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("condition", AccessLevel.BASIC, ValueType.ENUM, values=("good", "medium", "bad")),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "window_shading": (
             OptionSpec(
                 "type_of_system",
-                AccessLevel.EVERYONE,
+                AccessLevel.BASIC,
                 ValueType.ENUM,
                 values=(
                     "outside_automated_exterior", "outside_automated_in_wall", "outside_automated_in_wall_insulated", "outside_manual_exterior",
                     "outside_manual_in_wall", "outside_manual_in_wall_insulated", "inside_permanent", "inside_manual", "inside_automatic",
                 ),
             ),
-            OptionSpec("solar_transmittance", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("area_in_m2", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("condition", AccessLevel.EXPERTS, ValueType.ENUM, values=("good", "medium", "bad")),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("solar_transmittance", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("area_in_m2", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("condition", AccessLevel.BASIC, ValueType.ENUM, values=("good", "medium", "bad")),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "external_doors": (
-            OptionSpec("glazing_panes", AccessLevel.EVERYONE, ValueType.INTEGER, values=(0, 1, 2, 3)),
-            OptionSpec("frame_material", AccessLevel.EVERYONE, ValueType.ENUM, values=("wood", "plastic", "metal", "composite")),
-            OptionSpec("u_value_in_watt_per_m2_per_kelvin", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("condition", AccessLevel.EXPERTS, ValueType.ENUM, values=("good", "medium", "bad")),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("glazing_panes", AccessLevel.BASIC, ValueType.INTEGER, values=(0, 1, 2, 3)),
+            OptionSpec("frame_material", AccessLevel.BASIC, ValueType.ENUM, values=("wood", "plastic", "metal", "composite")),
+            OptionSpec("u_value_in_watt_per_m2_per_kelvin", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("condition", AccessLevel.BASIC, ValueType.ENUM, values=("good", "medium", "bad")),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "facade_surface": (
-            OptionSpec("condition", AccessLevel.EXPERTS, ValueType.ENUM, values=("good", "medium", "bad")),
+            OptionSpec("condition", AccessLevel.BASIC, ValueType.ENUM, values=("good", "medium", "bad")),
             OptionSpec(
                 "finish",
-                AccessLevel.EXPERTS,
+                AccessLevel.ADVANCED,
                 ValueType.ENUM,
                 values=(
                     "impervious_cladding_full_height", "impervious_cladding_above_facing_masonry", "render_full_height", "render_above_facing_masonry",
                     "facing_masonry_tooled_flush_joints", "facing_masonry_recessed_joints", "facing_masonry_flush_sills_and_copings", "ventilated_facade",
                 ),
             ),
-            OptionSpec("hydrophobic_coating", AccessLevel.EXPERTS, ValueType.BOOLEAN),
+            OptionSpec("hydrophobic_coating", AccessLevel.ADVANCED, ValueType.BOOLEAN),
         ),
         "basement_ceiling_insulation": (
-            OptionSpec("material", AccessLevel.EVERYONE, ValueType.MATERIAL),
-            OptionSpec("thickness_in_mm", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("material", AccessLevel.ADVANCED, ValueType.MATERIAL),
+            OptionSpec("thickness_in_mm", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "basement_internal_insulation": (
-            OptionSpec("material", AccessLevel.EVERYONE, ValueType.MATERIAL),
-            OptionSpec("thickness_in_mm", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("material", AccessLevel.ADVANCED, ValueType.MATERIAL),
+            OptionSpec("thickness_in_mm", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "basement_external_insulation": (
-            OptionSpec("material", AccessLevel.EVERYONE, ValueType.MATERIAL),
-            OptionSpec("thickness_in_mm", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("material", AccessLevel.ADVANCED, ValueType.MATERIAL),
+            OptionSpec("thickness_in_mm", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "external_foundation_insulation": (
-            OptionSpec("material", AccessLevel.EVERYONE, ValueType.MATERIAL),
-            OptionSpec("thickness_in_mm", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("material", AccessLevel.ADVANCED, ValueType.MATERIAL),
+            OptionSpec("thickness_in_mm", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "solid_ground_floor_insulation": (
-            OptionSpec("material", AccessLevel.EVERYONE, ValueType.MATERIAL),
-            OptionSpec("thickness_in_mm", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("material", AccessLevel.ADVANCED, ValueType.MATERIAL),
+            OptionSpec("thickness_in_mm", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "suspended_ground_floor_insulation": (
-            OptionSpec("material", AccessLevel.EVERYONE, ValueType.MATERIAL),
-            OptionSpec("thickness_in_mm", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("material", AccessLevel.ADVANCED, ValueType.MATERIAL),
+            OptionSpec("thickness_in_mm", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "warm_roof_insulation": (
-            OptionSpec("material", AccessLevel.EVERYONE, ValueType.MATERIAL),
-            OptionSpec("thickness_in_mm", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("material", AccessLevel.ADVANCED, ValueType.MATERIAL),
+            OptionSpec("thickness_in_mm", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "rafter_insulation": (
-            OptionSpec("material", AccessLevel.EVERYONE, ValueType.MATERIAL),
-            OptionSpec("thickness_in_mm", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("material", AccessLevel.ADVANCED, ValueType.MATERIAL),
+            OptionSpec("thickness_in_mm", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "room_in_roof_insulation": (
-            OptionSpec("material", AccessLevel.EVERYONE, ValueType.MATERIAL),
-            OptionSpec("thickness_in_mm", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("material", AccessLevel.ADVANCED, ValueType.MATERIAL),
+            OptionSpec("thickness_in_mm", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "rolled_out_attic_insulation": (
-            OptionSpec("material", AccessLevel.EVERYONE, ValueType.MATERIAL),
-            OptionSpec("thickness_in_mm", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("material", AccessLevel.ADVANCED, ValueType.MATERIAL),
+            OptionSpec("thickness_in_mm", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "top_floor_ceiling_insulation": (
-            OptionSpec("material", AccessLevel.EVERYONE, ValueType.MATERIAL),
-            OptionSpec("thickness_in_mm", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("material", AccessLevel.ADVANCED, ValueType.MATERIAL),
+            OptionSpec("thickness_in_mm", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("declared_thermal_conductivity_in_w_per_m_k", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "roof_covering": (
             OptionSpec(
                 "type_of_system",
-                AccessLevel.EVERYONE,
+                AccessLevel.BASIC,
                 ValueType.ENUM,
                 values=("concrete_tiles", "clay_tiles", "slate", "metal", "bitumen_membrane", "green_roof"),
             ),
-            OptionSpec("reflective_paint", AccessLevel.EXPERTS, ValueType.BOOLEAN),
-            OptionSpec("condition", AccessLevel.EXPERTS, ValueType.ENUM, values=("good", "medium", "bad")),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("reflective_paint", AccessLevel.ADVANCED, ValueType.BOOLEAN),
+            OptionSpec("condition", AccessLevel.BASIC, ValueType.ENUM, values=("good", "medium", "bad")),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "chimney_removal": (
-            OptionSpec("extent", AccessLevel.EVERYONE, ValueType.ENUM, values=("complete", "internal")),
+            OptionSpec("extent", AccessLevel.BASIC, ValueType.ENUM, values=("complete", "internal")),
         ),
         "ventilation_system": (
             OptionSpec(
                 "type_of_system",
-                AccessLevel.EVERYONE,
+                AccessLevel.BASIC,
                 ValueType.ENUM,
                 values=(
                     "mechanical_extract", "demand_controlled_extract", "intermittent_extract_ventilation", "mechanical_ventilation_with_heat_recovery",
                     "window_trickle_vent", "passive_stack_ventilation",
                 ),
             ),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("condition", AccessLevel.EXPERTS, ValueType.ENUM, values=("good", "medium", "bad")),
-            OptionSpec("heat_recovery_efficiency_in_percent", AccessLevel.EXPERTS, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("condition", AccessLevel.ADVANCED, ValueType.ENUM, values=("good", "medium", "bad")),
+            OptionSpec("heat_recovery_efficiency_in_percent", AccessLevel.ADVANCED, ValueType.NUMBER),
         ),
         "dehumidifier": (
-            OptionSpec("type_of_system", AccessLevel.EVERYONE, ValueType.ENUM, values=("stand_alone_dehumidifier", "ventilating_dehumidifier")),
+            OptionSpec("type_of_system", AccessLevel.BASIC, ValueType.ENUM, values=("stand_alone_dehumidifier", "ventilating_dehumidifier")),
         ),
         "shallow_air_tightness_measures": (),
         "hot_water_tank_and_pipe_insulation": (),
@@ -434,7 +439,7 @@ class CatalogueTable:
         "heating_system": (
             OptionSpec(
                 "type_of_system",
-                AccessLevel.EVERYONE,
+                AccessLevel.BASIC,
                 ValueType.ENUM,
                 values=(
                     "air_source_heat_pump", "ground_source_heat_pump", "hybrid_heat_pump", "electric_heating", "electric_storage_heater", "micro_chp",
@@ -442,57 +447,57 @@ class CatalogueTable:
                     "conventional_oil_heating", "conventional_lpg_heating", "condensing_gas_heating", "condensing_oil_heating", "condensing_lpg_heating",
                 ),
             ),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("condition", AccessLevel.EXPERTS, ValueType.ENUM, values=("good", "medium", "bad")),
-            OptionSpec("storage_volume_in_liter", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("electric_backup_heater", AccessLevel.EXPERTS, ValueType.BOOLEAN),
-            OptionSpec("power_in_watt", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("power_w35_in_watt", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("power_w55_in_watt", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("scop_en14825_w35", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("scop_en14825_w55", AccessLevel.EXPERTS, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("condition", AccessLevel.ADVANCED, ValueType.ENUM, values=("good", "medium", "bad")),
+            OptionSpec("storage_volume_in_liter", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("electric_backup_heater", AccessLevel.ADVANCED, ValueType.BOOLEAN),
+            OptionSpec("power_in_watt", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("power_w35_in_watt", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("power_w55_in_watt", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("scop_en14825_w35", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("scop_en14825_w55", AccessLevel.ADVANCED, ValueType.NUMBER),
         ),
         "heat_distribution_system": (
             OptionSpec(
                 "type_of_system",
-                AccessLevel.EVERYONE,
+                AccessLevel.BASIC,
                 ValueType.ENUM,
                 values=("surface_heating", "low_temperature_radiator", "conventional_radiator", "warm_air_heating"),
             ),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("condition", AccessLevel.EXPERTS, ValueType.ENUM, values=("good", "medium", "bad")),
-            OptionSpec("design_flow_temperature_in_celsius", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("duct_insulation", AccessLevel.EXPERTS, ValueType.BOOLEAN),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("condition", AccessLevel.ADVANCED, ValueType.ENUM, values=("good", "medium", "bad")),
+            OptionSpec("design_flow_temperature_in_celsius", AccessLevel.EXPERT, ValueType.NUMBER),
+            OptionSpec("duct_insulation", AccessLevel.ADVANCED, ValueType.BOOLEAN),
         ),
         "air_conditioners": (
-            OptionSpec("type_of_system", AccessLevel.EVERYONE, ValueType.ENUM, values=("split", "multi_split", "vrf", "evaporative_cooling")),
+            OptionSpec("type_of_system", AccessLevel.BASIC, ValueType.ENUM, values=("split", "multi_split", "vrf", "evaporative_cooling")),
             OptionSpec(
                 "cooling_rating_points",
-                AccessLevel.EXPERTS,
+                AccessLevel.ADVANCED,
                 ValueType.ARRAY,
                 fields=(
-                    OptionSpec("outdoor_temperature_in_celsius", AccessLevel.EXPERTS, ValueType.NUMBER),
-                    OptionSpec("efficiency", AccessLevel.EXPERTS, ValueType.NUMBER),
-                    OptionSpec("capacity_in_watt", AccessLevel.EXPERTS, ValueType.NUMBER),
+                    OptionSpec("outdoor_temperature_in_celsius", AccessLevel.ADVANCED, ValueType.NUMBER),
+                    OptionSpec("efficiency", AccessLevel.ADVANCED, ValueType.NUMBER),
+                    OptionSpec("capacity_in_watt", AccessLevel.ADVANCED, ValueType.NUMBER),
                 ),
             ),
             OptionSpec(
                 "heating_rating_points",
-                AccessLevel.EXPERTS,
+                AccessLevel.ADVANCED,
                 ValueType.ARRAY,
                 fields=(
-                    OptionSpec("outdoor_temperature_in_celsius", AccessLevel.EXPERTS, ValueType.NUMBER),
-                    OptionSpec("efficiency", AccessLevel.EXPERTS, ValueType.NUMBER),
-                    OptionSpec("capacity_in_watt", AccessLevel.EXPERTS, ValueType.NUMBER),
+                    OptionSpec("outdoor_temperature_in_celsius", AccessLevel.ADVANCED, ValueType.NUMBER),
+                    OptionSpec("efficiency", AccessLevel.ADVANCED, ValueType.NUMBER),
+                    OptionSpec("capacity_in_watt", AccessLevel.ADVANCED, ValueType.NUMBER),
                 ),
             ),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("condition", AccessLevel.EXPERTS, ValueType.ENUM, values=("good", "medium", "bad")),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("condition", AccessLevel.ADVANCED, ValueType.ENUM, values=("good", "medium", "bad")),
         ),
         "hot_water_system": (
             OptionSpec(
                 "type_of_system",
-                AccessLevel.EVERYONE,
+                AccessLevel.BASIC,
                 ValueType.ENUM,
                 values=(
                     "from_space_heating_combi", "from_space_heating_cylinder", "electric_storage_water_heater", "gas_storage_water_heater",
@@ -500,19 +505,19 @@ class CatalogueTable:
                     "outdoor_air_heat_pump_water_heater", "indoor_air_heat_pump_water_heater", "exhaust_air_heat_pump_water_heater", "district_heating",
                 ),
             ),
-            OptionSpec("storage_volume_in_liter", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("immersion_backup", AccessLevel.EXPERTS, ValueType.BOOLEAN),
-            OptionSpec("electric_showers", AccessLevel.EVERYONE, ValueType.INTEGER, values=(0, 1, 2, 3, 4)),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("condition", AccessLevel.EXPERTS, ValueType.ENUM, values=("good", "medium", "bad")),
-            OptionSpec("shower_waste_water_heat_recovery", AccessLevel.EXPERTS, ValueType.BOOLEAN),
-            OptionSpec("cylinder_thermostat", AccessLevel.EXPERTS, ValueType.BOOLEAN),
-            OptionSpec("low_flow_fixtures", AccessLevel.EXPERTS, ValueType.BOOLEAN),
+            OptionSpec("storage_volume_in_liter", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("immersion_backup", AccessLevel.ADVANCED, ValueType.BOOLEAN),
+            OptionSpec("electric_showers", AccessLevel.BASIC, ValueType.INTEGER, values=(0, 1, 2, 3, 4)),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("condition", AccessLevel.ADVANCED, ValueType.ENUM, values=("good", "medium", "bad")),
+            OptionSpec("shower_waste_water_heat_recovery", AccessLevel.ADVANCED, ValueType.BOOLEAN),
+            OptionSpec("cylinder_thermostat", AccessLevel.ADVANCED, ValueType.BOOLEAN),
+            OptionSpec("low_flow_fixtures", AccessLevel.ADVANCED, ValueType.BOOLEAN),
         ),
         "temperature_control_system": (
             OptionSpec(
                 "type_of_system",
-                AccessLevel.EVERYONE,
+                AccessLevel.BASIC,
                 ValueType.ENUM,
                 values=("traditional_thermostats", "smart_heating_control_system", "energy_management_system"),
             ),
@@ -520,68 +525,75 @@ class CatalogueTable:
         "white_appliances": (),
         "consumer_unit": (),
         "photovoltaic_system": (
-            OptionSpec("size_in_percent_of_roof_area", AccessLevel.EVERYONE, ValueType.INTEGER),
             OptionSpec(
-                "arrays",
-                AccessLevel.EVERYONE,
+                "faces",
+                AccessLevel.BASIC,
                 ValueType.ARRAY,
                 fields=(
-                    OptionSpec("power_in_watt", AccessLevel.EXPERTS, ValueType.NUMBER),
-                    OptionSpec("azimuth_in_degree", AccessLevel.EXPERTS, ValueType.NUMBER),
-                    OptionSpec("tilt_in_degree", AccessLevel.EXPERTS, ValueType.NUMBER),
-                    OptionSpec("shading_losses_in_percent", AccessLevel.EXPERTS, ValueType.NUMBER),
-                    OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
-                    OptionSpec("remaining_performance_in_percent", AccessLevel.EXPERTS, ValueType.NUMBER),
-                    OptionSpec("condition", AccessLevel.EXPERTS, ValueType.ENUM, values=("good", "medium", "bad")),
+                    OptionSpec("azimuth_in_degree", AccessLevel.BASIC, ValueType.NUMBER),
+                    OptionSpec("tilt_in_degree", AccessLevel.BASIC, ValueType.NUMBER),
+                    OptionSpec("used_area_in_percent", AccessLevel.ADVANCED, ValueType.NUMBER),
+                    OptionSpec("power_in_watt", AccessLevel.ADVANCED, ValueType.INTEGER),
+                    OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
+                    OptionSpec("remaining_performance_in_percent", AccessLevel.EXPERT, ValueType.NUMBER),
+                    OptionSpec("condition", AccessLevel.ADVANCED, ValueType.ENUM, values=("good", "medium", "bad")),
                 ),
             ),
         ),
         "battery_system": (
-            OptionSpec("capacity_in_kwh", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("power_in_watt", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("condition", AccessLevel.EXPERTS, ValueType.ENUM, values=("good", "medium", "bad")),
-            OptionSpec("state_of_health_in_percent", AccessLevel.EXPERTS, ValueType.NUMBER),
+            OptionSpec("capacity_in_kwh", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("power_in_watt", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
+            OptionSpec("condition", AccessLevel.ADVANCED, ValueType.ENUM, values=("good", "medium", "bad")),
+            OptionSpec("state_of_health_in_percent", AccessLevel.ADVANCED, ValueType.NUMBER),
         ),
         "solar_thermal_system": (
-            OptionSpec("supplies", AccessLevel.EVERYONE, ValueType.ENUM, values=("dhw_only", "dhw_and_space_heating")),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
-            OptionSpec("condition", AccessLevel.EXPERTS, ValueType.ENUM, values=("good", "medium", "bad")),
-            OptionSpec("collector_area_in_m2", AccessLevel.EVERYONE, ValueType.NUMBER),
-            OptionSpec("azimuth_in_degree", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("tilt_in_degree", AccessLevel.EXPERTS, ValueType.NUMBER),
+            OptionSpec("supplies", AccessLevel.ADVANCED, ValueType.ENUM, values=("dhw_only", "dhw_and_space_heating")),
+            OptionSpec(
+                "faces",
+                AccessLevel.BASIC,
+                ValueType.ARRAY,
+                fields=(
+                    OptionSpec("azimuth_in_degree", AccessLevel.BASIC, ValueType.NUMBER),
+                    OptionSpec("tilt_in_degree", AccessLevel.BASIC, ValueType.NUMBER),
+                    OptionSpec("used_area_in_percent", AccessLevel.ADVANCED, ValueType.NUMBER),
+                    OptionSpec("power_in_watt", AccessLevel.ADVANCED, ValueType.INTEGER),
+                    OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
+                    OptionSpec("condition", AccessLevel.ADVANCED, ValueType.ENUM, values=("good", "medium", "bad")),
+                ),
+            ),
         ),
         "other_electricity_generation": (
-            OptionSpec("rated_power_wind_in_watt", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("rated_power_hydro_in_watt", AccessLevel.EXPERTS, ValueType.NUMBER),
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("rated_power_wind_in_watt", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("rated_power_hydro_in_watt", AccessLevel.ADVANCED, ValueType.NUMBER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "vehicles": (
             OptionSpec(
                 "cars",
-                AccessLevel.EVERYONE,
+                AccessLevel.BASIC,
                 ValueType.ARRAY,
                 fields=(
-                    OptionSpec("drivetrain", AccessLevel.EVERYONE, ValueType.ENUM, values=("electric", "gasoline", "diesel")),
-                    OptionSpec("consumption_in_kwh_per_km", AccessLevel.EXPERTS, ValueType.NUMBER),
-                    OptionSpec("consumption_in_liter_per_km", AccessLevel.EXPERTS, ValueType.NUMBER),
-                    OptionSpec("battery_capacity_in_kwh", AccessLevel.EXPERTS, ValueType.NUMBER),
-                    OptionSpec("charging_location", AccessLevel.EVERYONE, ValueType.ENUM, values=("home", "work", "mixed")),
-                    OptionSpec("construction_year", AccessLevel.EVERYONE, ValueType.INTEGER),
+                    OptionSpec("drivetrain", AccessLevel.BASIC, ValueType.ENUM, values=("electric", "gasoline", "diesel")),
+                    OptionSpec("consumption_in_kwh_per_km", AccessLevel.ADVANCED, ValueType.NUMBER),
+                    OptionSpec("consumption_in_liter_per_km", AccessLevel.ADVANCED, ValueType.NUMBER),
+                    OptionSpec("battery_capacity_in_kwh", AccessLevel.ADVANCED, ValueType.NUMBER),
+                    OptionSpec("charging_location", AccessLevel.BASIC, ValueType.ENUM, values=("home", "work", "mixed")),
+                    OptionSpec("construction_year", AccessLevel.BASIC, ValueType.INTEGER),
                 ),
             ),
         ),
         "temperature_setpoints": (
-            OptionSpec("heating_setpoint_in_celsius", AccessLevel.EVERYONE, ValueType.NUMBER),
-            OptionSpec("cooling_setpoint_in_celsius", AccessLevel.EVERYONE, ValueType.NUMBER),
+            OptionSpec("heating_setpoint_in_celsius", AccessLevel.BASIC, ValueType.NUMBER),
+            OptionSpec("cooling_setpoint_in_celsius", AccessLevel.BASIC, ValueType.NUMBER),
         ),
         "diy_sealing_of_air_leaks": (),
         "window_thermal_covers": (
-            OptionSpec("installation_year", AccessLevel.EXPERTS, ValueType.INTEGER),
+            OptionSpec("installation_year", AccessLevel.ADVANCED, ValueType.INTEGER),
         ),
         "optimize_behaviour_for_self_consumption_of_pv": (),
         "hygrothermal_assessment": (
-            OptionSpec("includes_mould_growth", AccessLevel.EXPERTS, ValueType.BOOLEAN),
+            OptionSpec("includes_mould_growth", AccessLevel.ADVANCED, ValueType.BOOLEAN),
         ),
         "ventilation_concept": (),
         "wooden_beam_end_survey": (),
@@ -591,16 +603,17 @@ class CatalogueTable:
     }
 
     #: measure id -> the options a package entry of it must state (:meth:`required`). The catalogue
-    #: marks none since contract ``7df3b02`` (an occurrence may be ``{}``), and an ``everyone`` option
-    #: is one the frontend shows every user, not one every request states: the notes let a plan leave
+    #: marks none since contract ``7df3b02`` (an occurrence may be ``{}``), and a ``basic`` option
+    #: is one an average user knows, not one every request states: the notes let a plan leave
     #: a setpoint, a collector's ``supplies`` or a cavity's ``fill_extent_in_percent`` unset. These are
     #: the options the translator reads to act and the catalogue says nothing about their absence:
     #: the type of a generator, of emitters, of a hot-water system, of a ventilation and of a heating
     #: control (until ``7df3b02`` the catalogue's own ``required_when_stated``), the material of the
     #: fourteen insulation measures it models, and the panes, frame and coating of a window and the
-    #: panes and frame of a door. A measure HiSim does not act on requires nothing of its own
-    #: (``vehicles``). An array needs its records or its roof share, either one
-    #: (:attr:`REQUIRED_ONE_OF`). Two former entries follow an absence rule of the catalogue instead:
+    #: panes and frame of a door, and the face records of a planned photovoltaic installation, whose
+    #: powers are what it is simulated as (contract ``a2dc2f4`` took its roof share away). A measure
+    #: HiSim does not act on requires nothing of its own (``vehicles``). Two former entries follow an
+    #: absence rule of the catalogue instead:
     #: an unset ``supplies`` is read as ``dhw_only``, and an unset ``heating_setpoint_in_celsius``
     #: keeps the house's setpoint (:class:`hisim.renovisor.apply.MeasureRegistry`).
     REQUIRED_BY_THE_TRANSLATOR: ClassVar[Dict[str, Tuple[str, ...]]] = {
@@ -630,6 +643,7 @@ class CatalogueTable:
         "hot_water_system": ("type_of_system",),
         "ventilation_system": ("type_of_system",),
         "temperature_control_system": ("type_of_system",),
+        "photovoltaic_system": ("faces",),
     }
 
     #: ``measure_id.option`` of an array option -> the fields every record of it must state, in a
@@ -642,20 +656,21 @@ class CatalogueTable:
     }
 
     #: measure id -> the groups of its options of which a package entry states at least one
-    #: (:meth:`required_one_of`): a planned array states its records or its roof share. A package
-    #: entry stating none of a group is refused with ``measure.option.missing`` at the group's first
-    #: option (:meth:`SemanticChecks._options`), and the capability document publishes the groups as
-    #: the measure's ``required_one_of``, since no option of a group is ``required`` on its own.
-    REQUIRED_ONE_OF: ClassVar[Dict[str, Tuple[Tuple[str, ...], ...]]] = {
-        "photovoltaic_system": (("arrays", "size_in_percent_of_roof_area"),),
-    }
+    #: (:meth:`required_one_of`). A package entry stating none of a group is refused with
+    #: ``measure.option.missing`` at the group's first option (:meth:`SemanticChecks._options`), and
+    #: the capability document publishes the groups as the measure's ``required_one_of``, since no
+    #: option of a group is ``required`` on its own (owner decision 2026-12-05 on renovisorissues #98).
+    #: Empty since contract ``a2dc2f4``: its one group, a planned array's records or its roof share,
+    #: lost the roof share, and the records are ``required`` (:attr:`REQUIRED_BY_THE_TRANSLATOR`).
+    REQUIRED_ONE_OF: ClassVar[Dict[str, Tuple[Tuple[str, ...], ...]]] = {}
 
     @classmethod
     def required_one_of(cls, measure_id: str) -> Tuple[Tuple[str, ...], ...]:
         """Return the groups of options of which a package entry of one measure states at least one.
 
-        Example: ``required_one_of("photovoltaic_system")`` is ``(("arrays", "size_in_percent_of_roof_area"),)``;
-        a measure without such a group returns ``()``.
+        Example: with ``REQUIRED_ONE_OF = {"m": (("a", "b"),)}``, ``required_one_of("m")`` is
+        ``(("a", "b"),)``; a measure without such a group returns ``()``, which every measure of
+        contract ``a2dc2f4`` does.
         """
         return cls.REQUIRED_ONE_OF.get(measure_id, ())
 
@@ -691,7 +706,8 @@ class CatalogueTable:
 
         Example: ``required_fields("air_conditioners", "cooling_rating_points")`` is
         ``("outdoor_temperature_in_celsius", "efficiency", "capacity_in_watt")``;
-        ``required_fields("photovoltaic_system", "arrays")`` is ``()``.
+        ``required_fields("photovoltaic_system", "faces")`` is ``()``: :meth:`SemanticChecks._record_powers`
+        refuses a face record without its power, on the building as in a plan.
         """
         return cls.REQUIRED_RECORD_FIELDS.get(f"{measure_id}.{option}", ())
 
@@ -785,19 +801,47 @@ class SchemaProblems:
     #: How many of its alternatives a choice between required keys asks for, by keyword.
     CHOICE_WORDING: ClassVar[Dict[str, str]] = {"oneOf": "exactly one", "anyOf": "at least one"}
 
+    #: The sentence a ``type`` error on an integral float adds to its message (contract ``a2dc2f4``).
+    DECIMAL_POINT_REASON: ClassVar[str] = (
+        "an integer is written without a decimal point, 2 and never 2.0 (homeinventory.yaml, contract a2dc2f4)"
+    )
+
+    @staticmethod
+    def is_integer(instance: Any) -> bool:
+        """Return whether one JSON value is an integer as the contract spells one: a JSON integer.
+
+        JSON Schema counts ``2.0`` as an integer, and the P1 engine refuses it: since contract
+        ``a2dc2f4`` "every value has one spelling", so ``2`` is an integer and ``2.0`` is not. A
+        boolean is no integer either, though Python's ``bool`` is a subclass of ``int``.
+        Example: ``is_integer(2)`` is true, ``is_integer(2.0)`` and ``is_integer(True)`` are false.
+        """
+        return isinstance(instance, int) and not isinstance(instance, bool)
+
     @classmethod
-    def validator(cls) -> Draft202012Validator:
+    @functools.lru_cache(maxsize=1)
+    def validator_class(cls) -> Any:
+        """Return Draft 2020-12 with the contract's integer rule, the class both request schemas are validated with.
+
+        It is ``Draft202012Validator`` whose ``integer`` type is :meth:`is_integer`, so a value of
+        ``type: integer`` written as ``2.0`` is ``type.invalid`` in the wrapper and in the home inventory
+        alike, as the P1 engine refuses it. Built once per process.
+        """
+        checker = Draft202012Validator.TYPE_CHECKER.redefine("integer", lambda _checker, instance: cls.is_integer(instance))
+        return validators.extend(Draft202012Validator, type_checker=checker)
+
+    @classmethod
+    def validator(cls) -> Validator:
         """Return a validator over the vendored request schema.
 
         Returns:
-            A Draft 2020-12 validator; building one is cheap and a fresh one cannot carry state
-            from a previous document.
+            A Draft 2020-12 validator with the contract's integer rule (:meth:`validator_class`);
+            building one is cheap and a fresh one cannot carry state from a previous document.
         """
-        return Draft202012Validator(ContractFiles.request_schema())
+        return cls.validator_class()(ContractFiles.request_schema())
 
     @classmethod
     def of(
-        cls, document: Any, validator: Optional[Draft202012Validator] = None, prefix: str = ""
+        cls, document: Any, validator: Optional[Validator] = None, prefix: str = ""
     ) -> Tuple[Problem, ...]:
         """Return every structural problem of one document, in path order.
 
@@ -874,7 +918,19 @@ class SchemaProblems:
             if code is ProblemCode.ENUM_UNKNOWN and isinstance(error.validator_value, list)
             else None
         )
-        return [Problem(path=path, code=code, message=error.message, accepted=accepted)]
+        message = error.message
+        if keyword == "type" and cls._integer_with_decimal_point(error.instance, error.validator_value):
+            message = f"{message}: {cls.DECIMAL_POINT_REASON}"
+        return [Problem(path=path, code=code, message=message, accepted=accepted)]
+
+    @staticmethod
+    def _integer_with_decimal_point(instance: Any, types: Any) -> bool:
+        """Return whether a ``type`` error is an integer written as a float: ``2.0`` where ``integer`` is the type.
+
+        Example: ``(2.0, ["integer", "null"])`` is true, ``(2.5, "integer")`` and ``(2.0, "string")`` are false.
+        """
+        named = types if isinstance(types, list) else [types]
+        return isinstance(instance, float) and instance.is_integer() and "integer" in named
 
     @classmethod
     def _unexpected(cls, error: SchemaValidationError) -> Tuple[str, ...]:
@@ -998,12 +1054,16 @@ class InventorySchema:
 
     @classmethod
     @functools.lru_cache(maxsize=1)
-    def validator(cls) -> Draft202012Validator:
-        """Return a validator over ``HomeInventoryInput`` of the resolved document, built once per process."""
+    def validator(cls) -> Validator:
+        """Return a validator over ``HomeInventoryInput`` of the resolved document, built once per process.
+
+        It has the contract's integer rule (:meth:`SchemaProblems.validator_class`): ``residents_count: 3.0``
+        is ``type.invalid``.
+        """
         registry: Registry = Registry().with_resource(
             "urn:homeinventory", DRAFT202012.create_resource(ContractFiles.resolved_inventory())
         )
-        return Draft202012Validator({"$ref": cls.INPUT}, registry=registry)
+        return SchemaProblems.validator_class()({"$ref": cls.INPUT}, registry=registry)
 
     @classmethod
     def problems(cls, inventory: Any) -> Tuple[Problem, ...]:
@@ -1437,31 +1497,28 @@ class HotWater:
 
 @dataclass(frozen=True)
 class PvSystem:
-    """A photovoltaic array, sized by its power, by the share of roof it covers, or by both.
+    """A photovoltaic installation, sized by the summed power of its face records.
 
-    With both the power sizes the array and the share is recorded. Several records of
-    ``photovoltaic_system.arrays`` are one array of their summed power, with the largest record's
-    orientation, until the twins carry one ``PVSystem`` per array (calculation-request.md §3.3.6).
+    Several records of ``photovoltaic_system.faces`` are one installation of their summed power, with
+    the orientation of the largest record that names a face, until the twins carry one ``PVSystem``
+    per face (calculation-request.md §3.3.6, bead hisim-pv-system-per-array-3e71).
 
     Args:
-        power_in_watt: The array's installed peak power, which pins it when stated.
-        size_in_percent_of_roof_area: The share of the usable roof the array covers.
-        azimuth: Degrees, 180 being south.
-        tilt: Degrees from horizontal.
+        power_in_watt: The installation's rated peak power, which pins it; ``None`` for a building
+            whose occurrence states no records, which HiSim's roof-area law sizes.
+        azimuth: Degrees clockwise from north, 180 being south; ``None`` faces it south.
+        tilt: Degrees from horizontal; ``None`` lays it at the roof's tilt.
     """
 
     power_in_watt: Optional[float] = None
-    size_in_percent_of_roof_area: Optional[int] = None
     azimuth: Optional[float] = None
     tilt: Optional[float] = None
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> "PvSystem":
         """Build the photovoltaic block from the renovated house."""
-        share = raw.get("size_in_percent_of_roof_area")
         return cls(
             power_in_watt=None if raw.get("power_in_watt") is None else float(raw["power_in_watt"]),
-            size_in_percent_of_roof_area=None if share is None else int(share),
             azimuth=None if raw.get("azimuth") is None else float(raw["azimuth"]),
             tilt=None if raw.get("tilt") is None else float(raw["tilt"]),
         )
@@ -1920,7 +1977,7 @@ class Bounds:
     bound otherwise. A value outside is ``range.exceeded``. The schemas carry a few bounds of their
     own, which steps 1 and 2 enforce before this table is read: the wrapper bounds the applicant's
     household size and income and the cost-band ends, the resolved inventory the number of storeys,
-    the facade's cavity width and the PV potential's record fields. The capability document
+    the facade's cavity width and the fields of the roof's faces. The capability document
     publishes this table and, where it has no entry, those schema bounds (§9,
     :meth:`hisim.renovisor.capabilities.Aggregation.field_bound`).
 
@@ -1952,7 +2009,9 @@ class Bounds:
         # generator and the hot-water storage sized from the area leave what their models hold for.
         InventoryPaths.CONDITIONED_FLOOR_AREA: Bound(20, 1000, origin="renovisorissues #75"),
         InventoryPaths.NUMBER_OF_STOREYS: Bound(1, 6),
-        InventoryPaths.RESIDENTS: Bound(1, 12),
+        # A dwelling nobody lives in states 0 since contract a2dc2f4; every household HiSim simulates has
+        # at least one resident, so 0 stays refused.
+        InventoryPaths.RESIDENTS: Bound(1, 12, origin="v1's request schema; HiSim simulates an occupied dwelling"),
         **{
             f"{InventoryPaths.ENVELOPE}.{block}.u_value_in_watt_per_m2_per_kelvin": Bound(0, 10, low_exclusive=True)
             for block in ("roof", "facade", "floor")
@@ -1978,6 +2037,18 @@ class Bounds:
     LAYER_THICKNESS_MEASURES: ClassVar[Tuple[str, ...]] = tuple(
         measure_id for measure_id in INSULATION_MEASURES if measure_id != "cavity_wall_insulation"
     )
+
+    #: The measures whose ``faces`` records name a face of ``roof.faces`` (contract ``a2dc2f4``).
+    FACE_MEASURES: ClassVar[Tuple[str, ...]] = ("photovoltaic_system", "solar_thermal_system")
+
+    #: A face record's azimuth, from the catalogue's note: from 0 to below 360 degrees.
+    FACE_AZIMUTH: ClassVar[Bound] = Bound(0, 360, high_exclusive=True, origin="the catalogue's note")
+
+    #: A face record's tilt, from the catalogue's note: from 0 (flat) to 90 degrees.
+    FACE_TILT: ClassVar[Bound] = Bound(0, 90, origin="the catalogue's note")
+
+    #: A face record's share of its face's area, from the catalogue's note: from 0.1 to 100 percent.
+    FACE_SHARE: ClassVar[Bound] = Bound(0.1, 100, origin="the catalogue's note")
 
     #: Measure options, for the building's occurrences and the plan's alike.
     BY_ITEM: ClassVar[Dict[str, Bound]] = {
@@ -2010,20 +2081,20 @@ class Bounds:
         "heating_system.storage_volume_in_liter": Bound(0, None, low_exclusive=True, origin="HiSim: a buffer holds a volume above 0 l"),
         "hot_water_system.storage_volume_in_liter": Bound(5, 500, origin="the catalogue's note"),
         "ventilation_system.heat_recovery_efficiency_in_percent": Bound(0, 100, origin="the catalogue's note"),
-        "photovoltaic_system.size_in_percent_of_roof_area": Bound(1, 100),
-        "photovoltaic_system.arrays.power_in_watt": Bound(0, 100000, low_exclusive=True),
-        "photovoltaic_system.arrays.azimuth_in_degree": Bound(0, 360),
-        "photovoltaic_system.arrays.tilt_in_degree": Bound(0, 90),
-        "photovoltaic_system.arrays.shading_losses_in_percent": PERCENT,
-        "photovoltaic_system.arrays.remaining_performance_in_percent": PERCENT,
+        "photovoltaic_system.faces.azimuth_in_degree": FACE_AZIMUTH,
+        "photovoltaic_system.faces.tilt_in_degree": FACE_TILT,
+        "photovoltaic_system.faces.used_area_in_percent": FACE_SHARE,
+        "solar_thermal_system.faces.azimuth_in_degree": FACE_AZIMUTH,
+        "solar_thermal_system.faces.tilt_in_degree": FACE_TILT,
+        "solar_thermal_system.faces.used_area_in_percent": FACE_SHARE,
+        "photovoltaic_system.faces.power_in_watt": Bound(1, 100000, origin="the catalogue's note; v1's request schema above"),
+        "photovoltaic_system.faces.remaining_performance_in_percent": Bound(0, 100, low_exclusive=True, origin="the catalogue's note"),
         "battery_system.capacity_in_kwh": Bound(0, 200, low_exclusive=True),
         "battery_system.power_in_watt": Bound(0, 100000, low_exclusive=True),
         "battery_system.state_of_health_in_percent": Bound(
             0, 100, low_exclusive=True, origin="HiSim: a battery with no usable capacity left is no battery"
         ),
-        "solar_thermal_system.collector_area_in_m2": Bound(0, 100, low_exclusive=True),
-        "solar_thermal_system.azimuth_in_degree": Bound(0, 360),
-        "solar_thermal_system.tilt_in_degree": Bound(0, 90),
+        "solar_thermal_system.faces.power_in_watt": Bound(1, None, origin="the catalogue's note"),
         "air_conditioners.cooling_rating_points.capacity_in_watt": Bound(0, 50000),
         "air_conditioners.heating_rating_points.capacity_in_watt": Bound(0, 50000),
         "vehicles.cars.construction_year": YEAR,
@@ -2115,6 +2186,164 @@ class Bounds:
         ]
 
 
+class FaceRecords:
+    """The face records of ``photovoltaic_system`` and ``solar_thermal_system`` against the roof's faces (contract ``a2dc2f4``).
+
+    A record names a face of ``building_config.envelope_details.roof.faces`` by its azimuth and tilt,
+    or names none (an installation known only by its power). The translator orients each system by
+    the face its largest record names and takes a collector's area as its record's share of the face's
+    ``area_in_m2`` (:class:`hisim.renovisor.apply.MeasureRegistry`), so it needs the face a record
+    names to be one face it can find. Of the contract's refusals on faces this class implements the
+    ones that make that lookup fail or the collector's area unknowable; the rest are left to the
+    backend's contract validation (calculation-request.md §6, where each is listed with its reason).
+    Example: a plan's ``faces: [{azimuth_in_degree: 90, tilt_in_degree: 30, ...}]`` on a roof whose
+    only face is ``{azimuth_in_degree: 180, tilt_in_degree: 30}`` is ``inventory.contradiction``.
+    """
+
+    #: The two fields that name a face, stated together or not at all.
+    ORIENTATION: ClassVar[Tuple[str, str]] = ("azimuth_in_degree", "tilt_in_degree")
+
+    #: The record field stating the share of its face's area the record covers.
+    SHARE: ClassVar[str] = "used_area_in_percent"
+
+    #: The roof face's field the share is a share of.
+    FACE_AREA: ClassVar[str] = "area_in_m2"
+
+    #: The measures whose share the translator reads against the face's area: a collector's area is
+    #: its record's share of the face (:meth:`hisim.renovisor.apply.MeasureRegistry.solar_thermal_system`).
+    #: A PV record's power is stated, so its share has no target.
+    AREA_MEASURES: ClassVar[Tuple[str, ...]] = ("solar_thermal_system",)
+
+    @classmethod
+    def face_of(cls, record: Mapping[str, Any]) -> Optional[Tuple[float, float]]:
+        """Return the ``(azimuth, tilt)`` a record names, or ``None`` when it does not state both as numbers.
+
+        Example: ``face_of({"azimuth_in_degree": 180, "tilt_in_degree": 30})`` is ``(180.0, 30.0)``;
+        the record of an installation known only by its power, ``{"power_in_watt": 2400}``, gives ``None``.
+        """
+        azimuth, tilt = (record.get(name) for name in cls.ORIENTATION)
+        if not (_is_number(azimuth) and _is_number(tilt)):
+            return None
+        return _as_float(cast(float, azimuth)), _as_float(cast(float, tilt))
+
+    @classmethod
+    def roof_faces(cls, inventory: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+        """Return the roof faces one inventory lists, every entry that is an object; an empty list when it lists none."""
+        faces = _read(inventory, "building_config.envelope_details.roof.faces")
+        return [face for face in faces if isinstance(face, Mapping)] if isinstance(faces, list) else []
+
+    @classmethod
+    def find(cls, faces: Sequence[Mapping[str, Any]], record: Mapping[str, Any]) -> Optional[int]:
+        """Return the position in *faces* of the face a record names, or ``None`` when it names none or none listed.
+
+        Example: with ``faces = [{"azimuth_in_degree": 90, "tilt_in_degree": 30}, {"azimuth_in_degree": 180,
+        "tilt_in_degree": 30}]``, the record ``{"azimuth_in_degree": 180.0, "tilt_in_degree": 30}`` gives 1.
+        """
+        named = cls.face_of(record)
+        if named is None:
+            return None
+        return next((index for index, face in enumerate(faces) if cls.face_of(face) == named), None)
+
+    @classmethod
+    def duplicate_faces(cls, inventory: Mapping[str, Any]) -> List[Problem]:
+        """Refuse a second roof face with the azimuth and tilt of an earlier one: the face a record names would be ambiguous.
+
+        The contract refuses it too ("surfaces facing the same way are one face"). The problem is
+        ``inventory.contradiction`` at the later entry, naming the earlier one.
+        """
+        problems: List[Problem] = []
+        seen: Dict[Tuple[float, float], int] = {}
+        for index, face in enumerate(cls.roof_faces(inventory)):
+            named = cls.face_of(face)
+            if named is None:
+                continue
+            if named in seen:
+                problems.append(
+                    Problem(
+                        path=f"{InventoryPaths.ROOF_FACES}[{index}]",
+                        code=ProblemCode.INVENTORY_CONTRADICTION,
+                        message=(
+                            f"two roof faces face azimuth {named[0]:g}°, tilt {named[1]:g}°, and surfaces facing the same way are "
+                            f"one face (beside {InventoryPaths.ROOF_FACES}[{seen[named]}])"
+                        ),
+                    )
+                )
+            else:
+                seen[named] = index
+        return problems
+
+    @classmethod
+    def problems(cls, inventory: Mapping[str, Any], measure_id: str, records: Any, path: str) -> List[Problem]:
+        """Return the problems of one occurrence's face records against the inventory's roof faces.
+
+        Per record: an azimuth without a tilt, or a tilt without an azimuth, is ``measure.option.missing``
+        at the missing field; a face the roof does not list is ``inventory.contradiction``. For a
+        collector (:attr:`AREA_MEASURES`), whose area is its share of the face, a share on a record that
+        names no face is ``measure.option.missing`` at its azimuth, and a share of a face whose area is 0
+        is ``inventory.contradiction``.
+
+        Args:
+            inventory: The request's ``home_inventory``.
+            measure_id: ``photovoltaic_system`` or ``solar_thermal_system``.
+            records: The occurrence's ``faces``; anything but a list of objects is refused elsewhere.
+            path: The request path of the ``faces`` option.
+
+        Returns:
+            The problems, record by record.
+        """
+        if not isinstance(records, list):
+            return []
+        faces = cls.roof_faces(inventory)
+        problems: List[Problem] = []
+        for index, record in enumerate(records):
+            if not isinstance(record, Mapping):
+                continue
+            where = f"{path}[{index}]"
+            stated = [name for name in cls.ORIENTATION if name in record]
+            if len(stated) == 1:
+                missing = next(name for name in cls.ORIENTATION if name not in record)
+                problems.append(
+                    Problem(
+                        path=f"{where}.{missing}",
+                        code=ProblemCode.MEASURE_OPTION_MISSING,
+                        message=f"a record of 'faces' of '{measure_id}' names its face by azimuth and tilt together, or names none",
+                    )
+                )
+                continue
+            named = cls.face_of(record)
+            found = cls.find(faces, record)
+            if named is not None and found is None:
+                problems.append(
+                    Problem(
+                        path=where,
+                        code=ProblemCode.INVENTORY_CONTRADICTION,
+                        message=(
+                            f"the record names the face azimuth {named[0]:g}°, tilt {named[1]:g}°, which the roof does not list "
+                            f"(beside {InventoryPaths.ROOF_FACES})"
+                        ),
+                    )
+                )
+            if measure_id not in cls.AREA_MEASURES or cls.SHARE not in record:
+                continue
+            if named is None:
+                problems.append(
+                    Problem(
+                        path=f"{where}.{cls.ORIENTATION[0]}",
+                        code=ProblemCode.MEASURE_OPTION_MISSING,
+                        message=f"a record stating '{cls.SHARE}' names the face it is a share of: the collector's area is that share of the face",
+                    )
+                )
+            elif found is not None and faces[found].get(cls.FACE_AREA) == 0:
+                problems.append(
+                    Problem(
+                        path=f"{where}.{cls.SHARE}",
+                        code=ProblemCode.INVENTORY_CONTRADICTION,
+                        message=f"a share of a face that can carry no collector (beside {InventoryPaths.ROOF_FACES}[{found}].{cls.FACE_AREA} = 0)",
+                    )
+                )
+        return problems
+
+
 class InventoryRules:
     """The contract's cross-statement rules on a home inventory (§6 step 3), ``inventory.contradiction``.
 
@@ -2196,7 +2425,19 @@ class InventoryRules:
         problems.extend(cls._years(inventory, measures))
         problems.extend(cls._hot_water(measures))
         problems.extend(cls._rating_points(measures))
+        problems.extend(cls._faces(inventory, measures))
         return tuple(problems)
+
+    @classmethod
+    def _faces(cls, inventory: Mapping[str, Any], measures: Mapping[str, Any]) -> List[Problem]:
+        """Refuse two roof faces facing one way and a building's face record the roof cannot resolve (:class:`FaceRecords`)."""
+        problems = FaceRecords.duplicate_faces(inventory)
+        for measure_id in Bounds.FACE_MEASURES:
+            occurrence = measures.get(measure_id)
+            if isinstance(occurrence, Mapping):
+                path = InventoryPaths.occurrence_option(measure_id, "faces")
+                problems.extend(FaceRecords.problems(inventory, measure_id, occurrence.get("faces"), path))
+        return problems
 
     @classmethod
     def _problem(cls, path: str, other: str, message: str) -> Problem:
@@ -2434,10 +2675,11 @@ class SemanticChecks:
     GENERATORS_WITHOUT_WATER_CIRCUIT: ClassVar[FrozenSet[HeatGenerator]] = frozenset({HeatGenerator.ELECTRIC_HEATING})
 
     #: The measure, its record option and the record field every record states, on the building and in
-    #: the plan (:meth:`_array_powers`). The catalogue leaves ``power_in_watt`` optional; HiSim refuses
-    #: a record without it (owner decision of 2026-12-05), because the records' summed power is what
-    #: pins the simulated array, and a record without one would leave that sum unknown.
-    PHOTOVOLTAIC_RECORD_POWER: ClassVar[Tuple[str, str, str]] = ("photovoltaic_system", "arrays", "power_in_watt")
+    #: the plan (:meth:`_record_powers`). The catalogue requires ``power_in_watt`` only on the record
+    #: whose face is unknown; HiSim refuses every record without it (owner decisions of 2026-12-05 and
+    #: 2026-12-14), because the records' summed power is what pins the simulated PV system, and a record
+    #: without one would leave that sum unknown.
+    PHOTOVOLTAIC_RECORD_POWER: ClassVar[Tuple[str, str, str]] = ("photovoltaic_system", "faces", "power_in_watt")
 
     #: The per-measure price block and its two pairs (§3.4): euro per square metre on every measure
     #: but the array, euro per kWp on the array. Spelled here as well as on the translator's
@@ -2491,7 +2733,8 @@ class SemanticChecks:
         problems.extend(cls._heat_pump_ratings(inventory, measures))
         problems.extend(cls._inventory_materials(inventory))
         problems.extend(cls._measures(measures))
-        problems.extend(cls._array_powers(inventory, measures))
+        problems.extend(cls._record_powers(inventory, measures))
+        problems.extend(cls._package_faces(inventory, measures))
         problems.extend(cls._cost_bands(measures))
         problems.extend(cls._set_point_below_emitter_return(inventory, measures))
         if not problems:
@@ -2913,15 +3156,30 @@ class SemanticChecks:
         return problems
 
     @classmethod
-    def _array_powers(cls, inventory: Mapping[str, Any], measures: Sequence[Mapping[str, Any]]) -> List[Problem]:
-        """Refuse a photovoltaic record that states no power, on the building or in the plan.
+    def _package_faces(cls, inventory: Mapping[str, Any], measures: Sequence[Mapping[str, Any]]) -> List[Problem]:
+        """Check the face records of every planned PV system and collector against the inventory's roof faces (:class:`FaceRecords`).
 
-        The records of ``arrays`` are simulated as one array of their summed power
+        A plan's record names a face of the building's ``roof.faces``, as the building's own records do
+        (:meth:`InventoryRules._faces`), so one rule set holds for both.
+        """
+        problems: List[Problem] = []
+        for index, entry in enumerate(measures):
+            measure_id = str(entry.get("id"))
+            if measure_id in Bounds.FACE_MEASURES:
+                path = f"{InventoryPaths.package_measure(index)}.options.faces"
+                problems.extend(FaceRecords.problems(inventory, measure_id, (entry.get("options") or {}).get("faces"), path))
+        return problems
+
+    @classmethod
+    def _record_powers(cls, inventory: Mapping[str, Any], measures: Sequence[Mapping[str, Any]]) -> List[Problem]:
+        """Refuse a photovoltaic face record that states no power, on the building or in the plan.
+
+        The records of ``faces`` are simulated as one PV system of their summed power
         (:meth:`hisim.renovisor.apply.MeasureRegistry.photovoltaic_system`), so every record has to
         state ``power_in_watt`` (:attr:`PHOTOVOLTAIC_RECORD_POWER`). Example: a plan with
-        ``arrays: [{power_in_watt: 4000}, {azimuth_in_degree: 180}]`` is refused with
-        ``measure.option.missing`` at ``package.measures[i].options.arrays[1].power_in_watt``. A
-        record that is not an object is refused elsewhere (by the resolved inventory schema on the
+        ``faces: [{power_in_watt: 4000}, {azimuth_in_degree: 180, tilt_in_degree: 30, used_area_in_percent: 50}]``
+        is refused with ``measure.option.missing`` at ``package.measures[i].options.faces[1].power_in_watt``.
+        A record that is not an object is refused elsewhere (by the resolved inventory schema on the
         building, by :meth:`_records` in the plan) and skipped here.
 
         Args:
@@ -2945,7 +3203,7 @@ class SemanticChecks:
                 code=ProblemCode.MEASURE_OPTION_MISSING,
                 message=(
                     f"every record of '{option}' of '{measure_id}' states '{field_name}': the records are simulated as one "
-                    "array of their summed power, which a record without one leaves unknown"
+                    "PV system of their summed power, which a record without one leaves unknown"
                 ),
             )
             for path, records in found
@@ -2959,9 +3217,7 @@ class SemanticChecks:
         """Check one measure's options: unknown names, missing required options, bad values.
 
         An option is required when :meth:`CatalogueTable.required` names it: the translator reads it
-        to act. Of each group of
-        :meth:`CatalogueTable.required_one_of` at least one option is stated: a planned array states
-        its records or its roof share, and one stating neither is refused at ``arrays``.
+        to act. Of each group of :meth:`CatalogueTable.required_one_of` at least one option is stated.
         """
         problems: List[Problem] = []
         specs = {option.name: option for option in CatalogueTable.options_of(measure_id)}
@@ -3095,17 +3351,15 @@ class SemanticChecks:
 
         Returns:
             An empty list when the value is of the accepted type, otherwise the one problem. A
-            boolean is no number and no integer.
+            boolean is no number and no integer, and ``120.0`` is no integer (contract ``a2dc2f4``:
+            an integer is written without a decimal point), which the message says.
         """
         if isinstance(value, accepted) and not (isinstance(value, bool) and accepted is not bool):
             return []
-        return [
-            Problem(
-                path=path,
-                code=ProblemCode.TYPE_INVALID,
-                message=f"'{spec.name}' of '{measure_id}' is {description} and the request sends {value!r}",
-            )
-        ]
+        message = f"'{spec.name}' of '{measure_id}' is {description} and the request sends {value!r}"
+        if spec.value_type is ValueType.INTEGER and isinstance(value, float) and value.is_integer():
+            message = f"{message}: {SchemaProblems.DECIMAL_POINT_REASON}"
+        return [Problem(path=path, code=ProblemCode.TYPE_INVALID, message=message)]
 
     @classmethod
     def _material(cls, measure_id: str, value: Any, path: str) -> List[Problem]:

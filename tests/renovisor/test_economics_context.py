@@ -66,7 +66,7 @@ from hisim.renovisor.economics import (
 )
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers, SimulatedEnvelope
-from hisim.renovisor.request import House, Material, Request, SemanticChecks
+from hisim.renovisor.request import House, Material, Request, RequestError, SemanticChecks
 from hisim.renovisor.simulation import EconomicSetup, SubsidyCatalogue
 from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, ThermalElement
 from hisim.renovisor.translate import BaseFiles, Targets, Translator
@@ -208,14 +208,14 @@ class TestTheRegister:
     def test_an_undated_array_is_at_its_own_mid_life(self) -> None:
         """The devices of ``DeviceAssets`` follow the same rule, with their own service life."""
         document = _mockup()
-        document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"arrays": [{"power_in_watt": 4000}]}
+        document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"faces": [{"power_in_watt": 4000}]}
         built = _built(document)
         array = built.context.existing_assets.find(ComponentType.PV)
         # An IE array lives 25 years: 2026 - round(25 / 2) = 2026 - 12 = 2014 (half to even).
         assert array.installation_year == 2014
         lines = {path: (value, note) for path, value, note in built.approximations}
-        assert lines["home_inventory.already_performed_measures.photovoltaic_system.arrays[].installation_year"][0] == 2014
-        assert "25-year service life" in lines["home_inventory.already_performed_measures.photovoltaic_system.arrays[].installation_year"][1]
+        assert lines["home_inventory.already_performed_measures.photovoltaic_system.faces[].installation_year"][0] == 2014
+        assert "25-year service life" in lines["home_inventory.already_performed_measures.photovoltaic_system.faces[].installation_year"][1]
 
     def test_a_mid_life_year_is_never_before_the_house_was_built(self) -> None:
         """A device of a house built last year is as old as the house, not older."""
@@ -303,14 +303,12 @@ class TestTheRegister:
         )
 
     def test_an_integral_float_year_is_the_same_year(self) -> None:
-        """The schema's ``integer`` accepts ``2008.0``; it dates the boiler, not the building."""
+        """The request refuses ``2008.0`` since contract a2dc2f4; the reader of the years still takes it as the year it is."""
         document = _mockup()
         document["home_inventory"]["already_performed_measures"]["heating_system"]["installation_year"] = 2008.0
-        built = _built(document)
+        with pytest.raises(RequestError):
+            Request.parse(document)
 
-        boiler = built.context.existing_assets.find(ComponentType.GAS_HEATER)
-        assert boiler.installation_year == 2008 and isinstance(boiler.installation_year, int)
-        assert all(path != "home_inventory.already_performed_measures.heating_system.installation_year" for path, _value, _note in built.defaults)
         leaves = {path: value for path, value, _note in EconomicContextBuilder.stated_leaves(document)}
         assert leaves["home_inventory.already_performed_measures.heating_system.installation_year"] == 2008
         assert isinstance(leaves["home_inventory.already_performed_measures.heating_system.installation_year"], int)
@@ -351,8 +349,8 @@ class TestTheRegister:
     def test_an_existing_photovoltaic_array_is_in_the_register_and_is_replaced(self) -> None:
         """A device that is there must not be bought again, and the measure that renews it says so."""
         document = _mockup()
-        document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"arrays": [{"power_in_watt": 4000}]}
-        document["package"]["measures"] = [{"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 50}}]
+        document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"faces": [{"power_in_watt": 4000}]}
+        document["package"]["measures"] = [{"id": "photovoltaic_system", "options": {"faces": [{"power_in_watt": 6000}]}}]
         register = _built(document).context.existing_assets
         array = register.find(ComponentType.PV)
         assert array is not None
@@ -650,13 +648,13 @@ class TestTheMappingReportHalf:
         """Every block the schema lets carry a year reaches the translator's early accounting."""
         document = _mockup()
         document["home_inventory"]["building_config"]["envelope_details"]["facade"]["installation_year"] = 1995
-        document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"arrays": [{"power_in_watt": 4000, "installation_year": 2015}]}
+        document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"faces": [{"power_in_watt": 4000, "installation_year": 2015}]}
 
         paths = [path for path, _value, _note in EconomicContextBuilder.stated_leaves(document)]
 
         assert paths == [
             "home_inventory.already_performed_measures.heating_system.installation_year",
-            "home_inventory.already_performed_measures.photovoltaic_system.arrays[0].installation_year",
+            "home_inventory.already_performed_measures.photovoltaic_system.faces[0].installation_year",
             "home_inventory.building_config.envelope_details.facade.installation_year",
             "applicant.main_residence",
         ]
@@ -1057,10 +1055,17 @@ class TestTheTechnicalAttributes:
             EconomicContextBuilder.U_VALUE_ATTRIBUTE
         ] == pytest.approx(0.19)
 
-    def test_an_array_sized_as_a_share_of_the_roof_publishes_no_peak_power(self) -> None:
-        """The mockup sizes its array by roof share, so no kilowatt-peak is known before the run."""
-        attributes = _built(_mockup()).context.technical_attributes_by_subject
+    def test_a_house_without_pv_publishes_no_peak_power(self) -> None:
+        """No array states no kilowatt-peak: a condition on array size stays undetermined rather than denied on a zero."""
+        document = _mockup()
+        document["package"]["measures"] = [measure for measure in document["package"]["measures"] if measure["id"] != "photovoltaic_system"]
+        attributes = _built(document).context.technical_attributes_by_subject
         assert EconomicContextBuilder.PHOTOVOLTAIC_COMPONENT not in attributes
+
+    def test_the_mockups_planned_pv_publishes_its_peak_power(self) -> None:
+        """The mockup's PV record states 12 030 W since contract a2dc2f4, so its peak power is known before the run."""
+        attributes = _built(_mockup()).context.technical_attributes_by_subject
+        assert attributes[EconomicContextBuilder.PHOTOVOLTAIC_COMPONENT] == {EconomicContextBuilder.PEAK_POWER_ATTRIBUTE: pytest.approx(12.03)}
 
     def test_a_pinned_array_publishes_its_peak_power_in_kilowatt_peak(self) -> None:
         """The attribute a condition on array size could read; no shipped scheme reads it.
@@ -1069,7 +1074,7 @@ class TestTheTechnicalAttributes:
         this attribute; it stays published as information for condition authors.
         """
         document = _mockup()
-        document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"arrays": [{"power_in_watt": 3500}]}
+        document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"faces": [{"power_in_watt": 3500}]}
         document["package"]["measures"] = [
             measure for measure in document["package"]["measures"] if measure["id"] != "photovoltaic_system"
         ]
@@ -1240,7 +1245,7 @@ class TestTheTables:
         every request with an existing array.
         """
         document = _mockup()
-        document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"arrays": [{"power_in_watt": 4000}]}
+        document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"faces": [{"power_in_watt": 4000}]}
         register = _built(document).context.existing_assets
         array = next(asset for asset in register.assets if asset.asset_class is ComponentType.PV)
 

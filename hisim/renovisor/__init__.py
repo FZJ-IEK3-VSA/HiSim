@@ -91,4 +91,11 @@ the translator's own build rather than a user's request.
 #: ``5.1.0`` the room heating set point is written on the house's room thermostat,
 #: ``RoomThermostat.config.set_heating_temperature_in_celsius``, instead of the ``Building``
 #: (bead hisim-component-physics-4g9.37); requests, result KPIs and their addresses are unchanged.
-TRANSLATOR_VERSION: str = "5.1.0"
+#: ``6.0.0`` the contract of ``a2dc2f4`` (2026-12-14): ``roof.faces`` replaces ``roof.pv_potential``,
+#: a PV installation is one record per roof face (``faces``, every record stating its
+#: ``power_in_watt``) and ``arrays`` and ``size_in_percent_of_roof_area`` are refused with no alias,
+#: several faces are summed into one PV system oriented as the largest record that names a face, a
+#: collector is one record per face whose area is its share of the face, access levels are
+#: ``basic``/``advanced``/``expert`` and only ``basic`` options decide a measure's status, and an
+#: integer written with a decimal point (``2.0``) is refused.
+TRANSLATOR_VERSION: str = "6.0.0"

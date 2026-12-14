@@ -43,8 +43,16 @@ THICKNESS = "option:external_insulation.thickness_in_mm=500"
 #: A leaf the translator lists as not implemented: the panes have no parameter on the Building.
 PANES = "field:already_performed_measures.windows.glazing_panes=3"
 
-#: A leaf that lands on exactly one configuration field and nothing else, below an occurrence its base adds.
-SHARE = "field:already_performed_measures.photovoltaic_system.size_in_percent_of_roof_area=1"
+#: A leaf that lands on exactly one configuration field and nothing else, below an occurrence its base adds: a
+#: battery's state of health scales the usable capacity alone (the roof share that was this probe left with
+#: contract a2dc2f4).
+SHARE = "field:already_performed_measures.battery_system.state_of_health_in_percent=0.1"
+
+#: A leaf that lands on exactly one configuration field, measured from the heat pump its prelude states: the rated W35 SCOP.
+RATING = "field:already_performed_measures.heating_system.scop_en14825_w35=10"
+
+#: Two probes of one leaf below an occurrence the anchor leaves out, which share the prelude that adds it.
+BATTERY_CAPACITIES = ("field:already_performed_measures.battery_system.capacity_in_kwh=0.2", "field:already_performed_measures.battery_system.capacity_in_kwh=200")
 
 #: A probe that sends the anchor's own value, and so is measured from its sibling.
 DETACHED = "field:building_config.general.tabula_building_type=SFH"
@@ -147,15 +155,15 @@ class TestTheAnchorAndTheBases:
         """The prelude that switches the occurrence on is the base; the change is the leaf, and the ``{}`` it fills."""
         probe = ProbeBases.build(_probes(SHARE))[0]
 
-        assert probe.base_name == "block:photovoltaic_system"
+        assert probe.base_name == "block:battery_system"
         assert [change.path for change in probe.stage_one] == [
-            "home_inventory.already_performed_measures.photovoltaic_system",
-            "home_inventory.already_performed_measures.photovoltaic_system.size_in_percent_of_roof_area",
+            "home_inventory.already_performed_measures.battery_system",
+            "home_inventory.already_performed_measures.battery_system.state_of_health_in_percent",
         ]
 
     def test_building_a_request_leaves_the_probe_as_it_was(self) -> None:
         """Probe.document used to write a shared prelude block into the request and then mutate it."""
-        probe, sibling = _probes(SHARE, "field:already_performed_measures.photovoltaic_system.size_in_percent_of_roof_area=100")
+        probe, sibling = _probes(*BATTERY_CAPACITIES)
         before = json.dumps(sibling.inventory, sort_keys=True), json.dumps(probe.inventory, sort_keys=True)
 
         probe.document(ProbeSet.anchor())
@@ -218,21 +226,21 @@ class TestTheThreeStages:
         """The report says used, the file does not change: ○, listed as a finding, not a failure."""
         original = translate_module._TranslationState.write  # pylint: disable=protected-access
 
-        def ignoring_the_share(self: Any, component: str, field_name: str, *arguments: Any, **keywords: Any) -> bool:
-            if field_name == Targets.SHARE_OF_ROOF:
+        def ignoring_the_rating(self: Any, component: str, field_name: str, *arguments: Any, **keywords: Any) -> bool:
+            if field_name == Targets.STANDARDIZED_SCOP_W35:
                 return True
             return bool(original(self, component, field_name, *arguments, **keywords))
 
         monkeypatch.setattr(
-            translate_module._TranslationState, "write", ignoring_the_share  # pylint: disable=protected-access
+            translate_module._TranslationState, "write", ignoring_the_rating  # pylint: disable=protected-access
         )
-        report = _run(VerificationRunner(), SHARE)
-        verdict = _verdict(report, SHARE)
+        report = _run(VerificationRunner(), RATING)
+        verdict = _verdict(report, RATING)
 
         assert verdict.stage_two[0].status == "used"
         assert verdict.stage_three == ()
         assert verdict.cells[Stage.SYSTEM] is CellState.NO_EFFECT
-        assert [issue.probe for issue in report.findings()] == [SHARE]
+        assert [issue.probe for issue in report.findings()] == [RATING]
         assert not report.failures()
 
     def test_a_translation_that_raises_fails_the_run(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -240,7 +248,7 @@ class TestTheThreeStages:
         original = Translator.translate
 
         def refusing_the_share(self: Translator, request: Request, applied: Any) -> Any:
-            if (request.house_document.get("pv_system") or {}).get("size_in_percent_of_roof_area") == 1:
+            if (request.house_document.get("battery") or {}).get("state_of_health_in_percent") == 0.1:
                 raise TranslatorError("broken on purpose")
             return original(self, request, applied)
 
@@ -257,12 +265,12 @@ class TestTheThreeStages:
         assert "refusing_the_share" in row["traceback"]
 
     def test_a_base_that_does_not_translate_is_a_failure(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The share probe translates, its base block:photovoltaic_system raises: ✖ in sys and a failure naming the base."""
+        """The state-of-health probe translates, its base block:battery_system raises: ✖ in sys and a failure naming the base."""
         original = Translator.translate
 
         def refusing_the_base(self: Translator, request: Request, applied: Any) -> Any:
-            pv_system = request.house_document.get("pv_system")
-            if pv_system is not None and pv_system.get("size_in_percent_of_roof_area") is None:
+            battery = request.house_document.get("battery")
+            if battery is not None and battery.get("state_of_health_in_percent") is None:
                 raise TranslatorError("the base is broken on purpose")
             return original(self, request, applied)
 
@@ -274,7 +282,7 @@ class TestTheThreeStages:
         assert verdict.cells[Stage.SYSTEM] is CellState.FAILED
         ((code, probe, message),) = [(issue.code, issue.probe, issue.message) for issue in report.failures()]
         assert (code, probe) == (IssueCode.BASE_NOT_TRANSLATED, SHARE)
-        assert "block:photovoltaic_system" in message and "the base is broken on purpose" in message
+        assert "block:battery_system" in message and "the base is broken on purpose" in message
 
     def test_an_option_added_to_an_empty_options_block_leaves_the_measure_in_place(
         self, runner: VerificationRunner
@@ -636,19 +644,19 @@ class TestTheReport:
         """A no-effect finding and a pair held to its condition, no failure: exit 0, the finding in the report."""
         original_write = translate_module._TranslationState.write  # pylint: disable=protected-access
 
-        def ignoring_the_share(self: Any, component: str, field_name: str, *arguments: Any, **keywords: Any) -> bool:
-            if field_name == Targets.SHARE_OF_ROOF:
+        def ignoring_the_rating(self: Any, component: str, field_name: str, *arguments: Any, **keywords: Any) -> bool:
+            if field_name == Targets.STANDARDIZED_SCOP_W35:
                 return True
             return bool(original_write(self, component, field_name, *arguments, **keywords))
 
         monkeypatch.setattr(
-            translate_module._TranslationState, "write", ignoring_the_share  # pylint: disable=protected-access
+            translate_module._TranslationState, "write", ignoring_the_rating  # pylint: disable=protected-access
         )
         original_run = VerificationRunner.run
 
         def a_subset(self: VerificationRunner, probes: Any = None, completeness: Any = None) -> VerificationReport:
             del probes, completeness
-            return original_run(self, _probes(SHARE, EMITTER, EMITTER_ON_ELECTRIC_HEATING), completeness=False)
+            return original_run(self, _probes(RATING, EMITTER, EMITTER_ON_ELECTRIC_HEATING), completeness=False)
 
         monkeypatch.setattr(VerificationRunner, "run", a_subset)
 

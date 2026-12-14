@@ -52,9 +52,13 @@
   note: "Not used yet: the generators are sized from HiSim's own heating load of the building."
   tracked: hisim-route-e-inventory-targets-6c1e
 
-- path: home_inventory.building_config.envelope_details.roof.pv_potential
-  note: "Not used yet: a roof share is sized against HiSim's own roof-area law."
-  tracked: hisim-route-e-inventory-targets-6c1e
+# Read only through the face records that name a face (contract a2dc2f4): the orienting record's
+# face gives the azimuth and tilt, a collector record's face the area its share is taken of
+# (translate._report_orienting_face, _report_face_areas). A face's shading, and every face no
+# simulated record reads, has no target.
+- path: home_inventory.building_config.envelope_details.roof.faces
+  note: "Not used: a roof face is read only where the largest PV or collector record names it (its azimuth and tilt) or a collector record takes its share of the face's area, and its shading has no target, since HiSim's PV system and collector are simulated unshaded."
+  tracked: hisim-8ik8
 
 - path: home_inventory.building_config.envelope_details.facade.cavity_width_in_mm
   note: "Not used yet: an existing cavity fill is not applied to the facade's U-value."
@@ -475,28 +479,29 @@
 
 # --- photovoltaic_system, battery_system, solar_thermal_system
 
-# The records of `arrays` give the array its power (summed) and its orientation (the largest
-# record's), on the building and in a plan (MeasureRegistry.photovoltaic_system); their other fields
-# have no target. The building's record years date the asset (the oldest); a plan's are not read.
-- measure: photovoltaic_system.arrays.shading_losses_in_percent
-  note: No shading-loss parameter on PVSystem; the array is simulated unshaded.
-  tracked: hisim-8ik8
+# The face records give the PV system its power (summed) and its orientation (the largest record
+# that names a face), on the building and in a plan (MeasureRegistry.photovoltaic_system); their
+# other fields have no target. The building's record years date the asset (the oldest); a plan's are
+# not read.
+- measure: photovoltaic_system.faces.used_area_in_percent
+  note: Not read; the record's power_in_watt sizes the PV system, not its share of the face.
+  deliberate: The stated peak power is what the simulation needs; the share only checks it against the face's area, which the backend's contract validation does.
 
-- measure: photovoltaic_system.arrays.remaining_performance_in_percent
-  note: Not read; the array is simulated at its full rated performance.
+- measure: photovoltaic_system.faces.remaining_performance_in_percent
+  note: Not read; the PV system is simulated at its full rated performance.
   tracked: hisim-route-e-physics-options-2f38
 
-- measure: photovoltaic_system.arrays.condition
+- measure: photovoltaic_system.faces.condition
   note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
 
-- measure: photovoltaic_system.arrays.installation_year
-  note: No HiSim parameter for the age of a new array.
+- measure: photovoltaic_system.faces.installation_year
+  note: No HiSim parameter for the age of new modules.
   tracked: hisim-9mma
 
-# A battery's state_of_health_in_percent scales its usable capacity, and a collector's area, azimuth
-# and tilt reach SolarThermalSystem, on the building and in a plan (translate._usable_capacity,
-# MeasureRegistry.solar_thermal_system).
+# A battery's state_of_health_in_percent scales its usable capacity, and a collector record's share
+# of its face's area, its azimuth and its tilt reach SolarThermalSystem, on the building and in a
+# plan (translate._usable_capacity, MeasureRegistry.solar_thermal_system).
 - measure: battery_system.installation_year
   note: No HiSim parameter for the age of a new battery.
   tracked: hisim-9mma
@@ -515,11 +520,15 @@
   note: The collector is wired to the hot-water storage only; modelled as dhw_only.
   tracked: hisim-k02k
 
-- measure: solar_thermal_system.installation_year
+- measure: solar_thermal_system.faces.power_in_watt
+  note: Not read; the twin's flat-plate collector is sized by its area, the record's share of its face.
+  tracked: hisim-collector-per-face-0bed
+
+- measure: solar_thermal_system.faces.installation_year
   note: No HiSim parameter for the age of a new collector.
   tracked: hisim-9mma
 
-- measure: solar_thermal_system.condition
+- measure: solar_thermal_system.faces.condition
   note: The condition is not read; the cost engine renews equipment on its lifetime.
   tracked: hisim-asset-condition-remaining-life-32e9
 

@@ -4,11 +4,15 @@
 # `building_type: bungalow`, which v2 cannot state. v1 simulated a bungalow as SFH, so the TABULA code is the same
 # (IE.N.SFH.10.Gen.ReEx.001.003). The hot-water system was unstated in v1 and defaulted to the heating system's.
 # Moved to contract 7df3b02 on 2026-12-11: its hashes, `windows` an object, and the two keys every inventory now
-# states, `facade_surface` and `roof_covering`, as {}. Read by tests/renovisor/test_issue126_rob_s00821.py.
+# states, `facade_surface` and `roof_covering`, as {}. Moved to contract a2dc2f4 on 2026-12-14: its hashes, the PV
+# as one record of unknown face stating v1's power (oriented by default, as v1's was), and the 100 m2 collector as a
+# 25 % share of one 400 m2 south face at the pitched roof's 30 degrees (v1's default orientation; the face is large
+# enough that the PV's power stays under the contract's cap of 30 % of 1000 W/m2 on the faces' area).
+# Read by tests/renovisor/test_issue126_rob_s00821.py.
 schema_version: 2
 contract:
-  home_inventory_version: sha256:8d98aa6a40d74b2751a21252075daf8af71389384b7a5b22b524859773a692d9
-  measures_version: sha256:789e83dfa4cc6d494c0200db47cfdcd8f399ccdf96491fe1122cc254f920c6ef
+  home_inventory_version: sha256:1b70dea12310b19f8ccb5c8a33b10fe10c428584fce97b859b48ce392d57a91d
+  measures_version: sha256:38dbbe3e1397c83ed22fc11ad95b65a9a73e5a6e5a5817dc8c20b2f77f4fe16a
   materials_version: sha256:91a55433c369f5f8dda81c2cf35bd21ddf8f39eaf18ef38050c137c719c9de80
 home_inventory:
   location:
@@ -24,7 +28,11 @@ home_inventory:
         u_value_in_watt_per_m2_per_kelvin: 4.498
       floor:
         u_value_in_watt_per_m2_per_kelvin: 6.033
-      # roof: v1 roof {} -> nothing stated
+      roof:                                # v1 roof {} -> nothing stated but the face the collector sits on
+        faces:
+          - azimuth_in_degree: 180
+            tilt_in_degree: 30
+            area_in_m2: 400.0
   occupancy_config:
     residents_count: 1
   already_performed_measures:
@@ -39,11 +47,14 @@ home_inventory:
     ventilation_system: null
     air_conditioners: none
     photovoltaic_system:
-      arrays:
+      faces:
         - power_in_watt: 81657
     battery_system: none
     solar_thermal_system:
-      collector_area_in_m2: 100
+      faces:                               # v1 collector_area_in_m2: 100
+        - azimuth_in_degree: 180
+          tilt_in_degree: 30
+          used_area_in_percent: 25.0
       supplies: dhw_only
     windows: {}                            # v1 window {}
     external_doors:

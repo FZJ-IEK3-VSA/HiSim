@@ -657,14 +657,14 @@ class PvWattsHand:
     """Hand numbers of the generic PVWatts V5 inverter and the database rows its tests compare with.
 
     Per watt peak of the array the inverter's AC rating is Pac0 = 1 / 1.1 = 0.90909 and its DC input limit
-    Pdc0 = Pac0 / 0.96 = 0.94697, so the load fraction is ζ = DC × 1.056. The efficiency is
-    η = 0.96 / 0.9637 · (-0.0162 ζ - 0.0059 / ζ + 0.9858) (Dobos 2014, Eqn. 10). For example, a DC power of
-    0.5 W per watt peak is ζ = 0.528, η = 0.99616 · (0.9858 - 0.008554 - 0.011174) = 0.962363, 0.481182 W AC.
+    Pdc0 = Pac0 / 0.968 = 0.93914, so the load fraction is ζ = DC × 1.0648. The efficiency is
+    η = 0.968 / 0.9637 · (-0.0162 ζ - 0.0059 / ζ + 0.9858) (Dobos 2014, Eqn. 10). For example, a DC power of
+    0.5 W per watt peak is ζ = 0.5324, η = 1.004462 · (0.9858 - 0.008625 - 0.011082) = 0.970404, 0.485202 W AC.
     """
 
     #: DC power per watt peak, and the AC power per watt peak computed by hand from Eqn. 10.
     DC_POWER_RATIOS: ClassVar[tuple] = (0.1, 0.25, 0.5, 0.75)
-    AC_POWER_RATIOS: ClassVar[tuple] = (0.0924654, 0.2388730, 0.4811815, 0.7213598)
+    AC_POWER_RATIOS: ClassVar[tuple] = (0.0932809, 0.2409011, 0.4852020, 0.7273370)
 
     #: A microinverter row (475 W) and a string-inverter row (20 000 W) of the bundled CEC inverter file.
     MICROINVERTER_ROW: ClassVar[str] = "Enphase Energy Inc : IQ8P-3P-72-E-DOM-US [208V]"
@@ -673,26 +673,46 @@ class PvWattsHand:
 
 @pytest.mark.base
 def test_the_pvwatts_parameters_are_the_manuals_and_pvlibs_defaults() -> None:
-    """ηnom 0.96, ηref 0.9637 and the DC/AC ratio 1.1 are the PVWatts V5 manual's defaults and pvlib's.
+    """ηref 0.9637 and the DC/AC ratio 1.1 are the PVWatts V5 manual's defaults, ηref also pvlib's; ηnom is 0.968.
 
-    Catches: a parameter edited away from its cited source, or pvlib changing its defaults under the citation.
+    Catches: a parameter edited away from its cited source, or pvlib changing its default ηref under the citation.
     """
     import inspect  # pylint: disable=import-outside-toplevel
 
     import pvlib  # pylint: disable=import-outside-toplevel
 
     parameters = inspect.signature(pvlib.inverter.pvwatts).parameters
-    assert pv_calculation.PvWattsInverter.NOMINAL_EFFICIENCY == 0.96 == parameters["eta_inv_nom"].default
+    assert pv_calculation.PvWattsInverter.NOMINAL_EFFICIENCY == 0.968
     assert pv_calculation.PvWattsInverter.REFERENCE_EFFICIENCY == 0.9637 == parameters["eta_inv_ref"].default
     assert pv_calculation.PvWattsInverter.DC_AC_RATIO == 1.1
     assert pv_calculation.PvWattsInverter.rated_ac_power_in_watt(4000.0) == pytest.approx(3636.36, abs=0.005)
 
 
 @pytest.mark.base
+def test_the_nominal_efficiency_is_the_median_of_the_bundled_household_cec_inverters() -> None:
+    """ηnom is the median of Paco / Pdco over the bundled CEC rows with 3 kW <= Paco <= 30 kW, to 3 decimals.
+
+    The 936 rows give 0.96798, so 0.968. Catches: the constant drifting from the statistic its docstring states,
+    and an edited inverter file that moves the household median without anyone deciding the new value.
+    """
+    import pandas as pd  # pylint: disable=import-outside-toplevel
+
+    from hisim import utils  # pylint: disable=import-outside-toplevel
+
+    inverters = pd.read_csv(utils.HISIMPATH["photovoltaic"]["cec_inverters"])
+    rated_ac_in_watt = pd.to_numeric(inverters["Paco"], errors="coerce")
+    rated_dc_in_watt = pd.to_numeric(inverters["Pdco"], errors="coerce")
+    household = (rated_ac_in_watt >= 3000.0) & (rated_ac_in_watt <= 30000.0)
+    efficiencies = (rated_ac_in_watt[household] / rated_dc_in_watt[household]).dropna()
+    assert len(efficiencies) == 936
+    assert round(float(efficiencies.median()), 3) == pv_calculation.PvWattsInverter.NOMINAL_EFFICIENCY
+
+
+@pytest.mark.base
 def test_the_pvwatts_efficiency_at_part_load_is_the_hand_computed_curve() -> None:
     """At 0.1, 0.25, 0.5 and 0.75 W DC per watt peak the AC power is the hand-computed η times the DC power.
 
-    The efficiency rises from 0.925 at ζ = 0.106 to 0.962 at ζ = 0.528 and falls slightly to 0.962 at ζ = 0.792.
+    The efficiency rises from 0.9328 at ζ = 0.106 to 0.9704 at ζ = 0.532 and falls slightly to 0.9698 at ζ = 0.799.
     Catches: the inverter sized at Pdc0 = Pac0 (no division by ηnom), the DC/AC ratio applied the wrong way round,
     and ηref swapped with ηnom.
     """
@@ -704,7 +724,7 @@ def test_the_pvwatts_efficiency_at_part_load_is_the_hand_computed_curve() -> Non
 def test_the_pvwatts_inverter_clips_at_its_rating_and_gives_nothing_at_night() -> None:
     """Above Pdc0 the AC power is Pac0 = 1 / 1.1 per watt peak; zero DC and a DC below 0.6 % of Pdc0 give 0 W.
 
-    0.95 W DC per watt peak is ζ = 1.003, just above the input limit, so it is clipped like 1.0 and 1.2 W. At 0.003 W
+    0.95 W DC per watt peak is ζ = 1.012, just above the input limit, so it is clipped like 1.0 and 1.2 W. At 0.003 W
     (ζ = 0.0032) the curve's efficiency is negative and pvlib clamps the AC power to 0: no standby draw, no AC power
     below 0. Catches: clipping at the DC peak power instead of the AC rating, and a night-time consumption.
     """
@@ -716,7 +736,7 @@ def test_the_pvwatts_inverter_clips_at_its_rating_and_gives_nothing_at_night() -
 def test_doubling_the_array_doubles_the_pvwatts_ac_power() -> None:
     """In watts, twice the DC power through an inverter twice as large gives twice the AC power, clipped or not.
 
-    The inverter is sized from the array (Pdc0 = P / 1.1 / 0.96), so the model is homogeneous and the per-watt-peak
+    The inverter is sized from the array (Pdc0 = P / 1.1 / 0.968), so the model is homogeneous and the per-watt-peak
     ratio the producer stores is exact for every array size; that is why the peak power is no key material.
     Catches: an inverter of fixed size, whose part-load efficiency would make the yield per kWp depend on the array.
     """
@@ -724,9 +744,9 @@ def test_doubling_the_array_doubles_the_pvwatts_ac_power() -> None:
 
     dc_ratios = np.array([0.0, 0.003, 0.1, 0.5, 0.9, 1.2])
     for peak_power_in_watt in (1000.0, 4747.2, 10000.0, 22272.28):
-        dc_input_limit_in_watt = peak_power_in_watt / 1.1 / 0.96
-        once = pvlib.inverter.pvwatts(dc_ratios * peak_power_in_watt, dc_input_limit_in_watt)
-        twice = pvlib.inverter.pvwatts(2 * dc_ratios * peak_power_in_watt, 2 * dc_input_limit_in_watt)
+        dc_input_limit_in_watt = peak_power_in_watt / 1.1 / 0.968
+        once = pvlib.inverter.pvwatts(dc_ratios * peak_power_in_watt, dc_input_limit_in_watt, eta_inv_nom=0.968)
+        twice = pvlib.inverter.pvwatts(2 * dc_ratios * peak_power_in_watt, 2 * dc_input_limit_in_watt, eta_inv_nom=0.968)
         np.testing.assert_allclose(twice, 2 * once, rtol=1e-12, atol=1e-9)
         np.testing.assert_allclose(once, pv_calculation.pvwatts_ac_power_ratios(dc_ratios) * peak_power_in_watt, rtol=1e-12, atol=1e-9)
 
@@ -744,9 +764,11 @@ def test_the_clear_sky_yield_per_kwp_does_not_step_with_the_array_size() -> None
     frame = pv_calculation.produce_pv_series(ClearSkyDay.inputs())
     dc_ratios = frame[pv_calculation.PvSeriesColumn.DC_POWER_RATIO.value].to_numpy()
     sizes_in_watt = np.arange(1000.0, 30000.0 + 1.0, 5.0)
-    ac_in_watt = pvlib.inverter.pvwatts(np.outer(sizes_in_watt, dc_ratios), (sizes_in_watt / 1.1 / 0.96)[:, None])
+    ac_in_watt = pvlib.inverter.pvwatts(
+        np.outer(sizes_in_watt, dc_ratios), (sizes_in_watt / 1.1 / 0.968)[:, None], eta_inv_nom=0.968
+    )
     yield_per_kwp = ac_in_watt.sum(axis=1) * 0.25 / sizes_in_watt
-    assert yield_per_kwp[0] == pytest.approx(7.127865, abs=1e-6)
+    assert yield_per_kwp[0] == pytest.approx(7.187242, abs=1e-6)
     assert np.abs(np.diff(yield_per_kwp)).max() / yield_per_kwp[0] < 1e-9
 
 
@@ -754,7 +776,7 @@ def test_the_clear_sky_yield_per_kwp_does_not_step_with_the_array_size() -> None
 def test_the_rooftop_array_runs_its_dc_power_through_pvwatts_and_reads_no_inverter_row() -> None:
     """The AC column is the PVWatts curve of the DC column, even with no inverter database to read.
 
-    The 10 kWp clear-sky day gives 74.3663 kWh DC and 71.2787 kWh AC (one named IQ8P per module: 72.3630 kWh).
+    The 10 kWp clear-sky day gives 74.3663 kWh DC and 71.8724 kWh AC (one named IQ8P per module: 72.3630 kWh).
     Catches: the generic inverter looked up as a database row, and an AC column computed from something else than
     the array's DC power.
     """
@@ -764,7 +786,7 @@ def test_the_rooftop_array_runs_its_dc_power_through_pvwatts_and_reads_no_invert
     ac = frame[pv_calculation.PvSeriesColumn.AC_POWER_RATIO.value].to_numpy()
     np.testing.assert_array_equal(ac, pv_calculation.pvwatts_ac_power_ratios(dc))
     assert dc.sum() * 10 * 0.25 == pytest.approx(74.3663, abs=5e-5)
-    assert ac.sum() * 10 * 0.25 == pytest.approx(71.2787, abs=5e-5)
+    assert ac.sum() * 10 * 0.25 == pytest.approx(71.8724, abs=5e-5)
 
 
 @pytest.mark.base

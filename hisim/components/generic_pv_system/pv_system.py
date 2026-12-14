@@ -123,8 +123,8 @@ class PVSystem(cp.PhysicsComponent):
     stands in the heated zone, and :attr:`HeatLossInWatt`, a ``LOSS`` of electricity that leaves the house, when it
     stands in an unheated space or outdoors; the other is 0 in every step, so the inverter's loss is the sum of the
     two. :attr:`DcPowerInWatt` tells the split and carries no port. For example, at noon of a clear June day in Aachen
-    a 10 kWp array of the default modules receives 44.0 kW of sunlight, gives 8.99 kW DC and 8.64 kW AC through its
-    9.09 kW generic PVWatts inverter, and so loses 35.0 kW in its modules and 0.35 kW in its inverter.
+    a 10 kWp array of the default modules receives 44.0 kW of sunlight, gives 8.99 kW DC and 8.71 kW AC through its
+    9.09 kW generic PVWatts inverter, and so loses 35.0 kW in its modules and 0.28 kW in its inverter.
     """
 
     # Lifecycle cost engine declaration (roadmap/cost_spec.md §9.2).

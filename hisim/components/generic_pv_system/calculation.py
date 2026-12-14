@@ -122,7 +122,7 @@ class ArrayPowerRatios(NamedTuple):
 
     What a performance model (:func:`simulate_cec`, :func:`simulate_sandia`) returns. The DC power is the modules'
     output at their maximum power point, the AC power what the inverter makes of it. For example, at noon of a clear
-    June day the default rooftop array gives about 0.90 W DC and 0.86 W AC per watt peak; at dawn, when the DC power
+    June day the default rooftop array gives about 0.90 W DC and 0.87 W AC per watt peak; at dawn, when the DC power
     is below a named microinverter's start-up power, the AC power is its small negative standby draw. Both arrays
     are NaN-free.
     """
@@ -169,23 +169,30 @@ class GenericInverter(str, Enum):
 
 
 class PvWattsInverter:
-    """The parameters of the generic PVWatts V5 inverter, with their source.
+    """The parameters of the generic PVWatts V5 inverter, with their sources.
 
-    Source: A. P. Dobos, "PVWatts Version 5 Manual", NREL, Technical Report NREL/TP-6A20-62641, 2014.
-    Section 12 (p. 11): the efficiency curve was fitted to the CEC data of the most typical inverter built
-    since 2010; "The reference inverter efficiency ηref from the CEC data for the actual most typical inverter
-    is 0.9637 (Pac0/Pdc0), and AC nameplate rating Pac0 is determined from the DC rating of the system and the
-    DC-to-AC ratio. The default nominal efficiency ηnom is 0.96." Table 2 (p. 3) lists the defaults "DC/AC
-    ratio 1.1" and "Inverter efficiency 96 %", and p. 4 gives the example "For a 4 kW DC system, this would
-    result in a 3.63 kW AC inverter rating." Eqn. 10 sets the inverter's DC input limit Pdc0 = Pac0 / ηnom.
-    pvlib's ``pvlib.inverter.pvwatts`` has the same defaults (``eta_inv_nom=0.96``, ``eta_inv_ref=0.9637``).
+    The curve and the sizing come from A. P. Dobos, "PVWatts Version 5 Manual", NREL, Technical Report
+    NREL/TP-6A20-62641, 2014. Section 12 (p. 11): the efficiency curve was fitted to the CEC data of the most
+    typical inverter built since 2010; "The reference inverter efficiency ηref from the CEC data for the actual
+    most typical inverter is 0.9637 (Pac0/Pdc0), and AC nameplate rating Pac0 is determined from the DC rating of
+    the system and the DC-to-AC ratio." Eqn. 10 scales that curve to the nominal efficiency ηnom and sets the
+    inverter's DC input limit Pdc0 = Pac0 / ηnom. Table 2 (p. 3) lists the default "DC/AC ratio 1.1", and p. 4
+    gives the example "For a 4 kW DC system, this would result in a 3.63 kW AC inverter rating." pvlib's
+    ``pvlib.inverter.pvwatts`` implements Eqn. 10 and has the manual's ηref as its default.
+
+    The nominal efficiency is not the manual's default of 0.96 (p. 11; Table 2, "Inverter efficiency 96 %"),
+    which dates from 2014 and is conservative. It is 0.968, the median of ``Paco / Pdco`` (rated AC over rated
+    DC power) over the 936 rows of the bundled CEC inverter file
+    ``hisim/inputs/photovoltaic/data_processed/cec_inverters.csv`` with 3 kW <= ``Paco`` <= 30 kW, the sizes
+    of household inverters (median 0.96798, quartiles 0.9626 and 0.9723; owner decision of 2026-12-14 on PR
+    #1378). It is a constant, not computed at runtime; ``tests/test_pv_series_producer.py`` recomputes it.
 
     The model has no standby or night-time consumption: its AC power is 0 whenever the DC power is (Eqn. 11),
     and pvlib also clamps the slightly negative efficiency of a DC load below 0.6 % of Pdc0 to 0 W.
     """
 
     #: ηnom, the nominal efficiency; also the ratio of the AC rating to the DC input limit.
-    NOMINAL_EFFICIENCY: ClassVar[float] = 0.96
+    NOMINAL_EFFICIENCY: ClassVar[float] = 0.968
     #: ηref, the reference efficiency of the typical CEC inverter the curve was fitted to.
     REFERENCE_EFFICIENCY: ClassVar[float] = 0.9637
     #: The array's DC peak power over the inverter's AC rating Pac0.
@@ -784,9 +791,9 @@ def pvwatts_ac_power_ratios(dc_power_ratios: np.ndarray) -> np.ndarray:
     :attr:`PvWattsInverter.DC_AC_RATIO` and its DC input limit Pdc0 is Pac0 over ηnom (the manual's Eqn. 10).
     pvlib's ``pvlib.inverter.pvwatts`` gives η = ηnom / ηref · (-0.0162 ζ - 0.0059 / ζ + 0.9858) with
     ζ = Pdc / Pdc0, and clips the AC power at Pac0. Both powers scale with the array, so computing per watt
-    peak (Pac0 = 1 / 1.1 = 0.909, Pdc0 = 0.947) gives the same ratio as computing in watts for any array size.
-    For example, a DC power of 0.5 W per watt peak (ζ = 0.528) gives η = 0.9624 and 0.4812 W AC; 0.1 W
-    (ζ = 0.106) gives η = 0.9247 and 0.0925 W; 1.0 W is clipped at 0.909 W. A DC power of 0 -- at night --
+    peak (Pac0 = 1 / 1.1 = 0.909, Pdc0 = 0.909 / 0.968 = 0.939) gives the same ratio as computing in watts for
+    any array size. For example, a DC power of 0.5 W per watt peak (ζ = 0.532) gives η = 0.9704 and 0.4852 W AC;
+    0.1 W (ζ = 0.106) gives η = 0.9328 and 0.0933 W; 1.0 W is clipped at 0.909 W. A DC power of 0 -- at night --
     gives 0 W, and so does one below 0.6 % of Pdc0, where the curve's efficiency turns negative: the model has
     no standby consumption.
 
@@ -891,7 +898,7 @@ def dc_and_ac_power_ratios(
 
     - ``integrate_inverter`` false: the DC power ratio itself; without an inverter nothing is lost between the two.
     - the generic PVWatts inverter: :func:`pvwatts_ac_power_ratios` of the DC power ratio, the array's whole DC
-      power through one inverter sized from the array. For example, 0.873 W DC per watt peak gives 0.839 W AC.
+      power through one inverter sized from the array. For example, 0.873 W DC per watt peak gives 0.846 W AC.
     - a named row: what pvlib's Sandia inverter model makes of one module's DC power and voltage, over the same
       peak power, one microinverter per module. For example, 380 W DC at 40 V into an Enphase IQ8P give 0.873 DC
       and 0.850 AC per watt peak of a 435.16 W module; below the inverter's start-up power (1.87 W DC) the AC

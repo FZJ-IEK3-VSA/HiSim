@@ -131,15 +131,15 @@ def test_photovoltaic_cec() -> None:
 
     Configures a PVSystem using the default CEC module behind the generic PVWatts inverter,
     wires it to an Aachen weather component, and asserts the electricity output
-    (~323.07 W) and energy output at timestep 655. The named Enphase IQ8P microinverters gave
-    340.55 W here (-5.13 %): at this low-light step the array's DC power is about 3.5 % of its peak,
+    (~326.22 W) and energy output at timestep 655. The named Enphase IQ8P microinverters gave
+    340.55 W here (-4.21 %): at this low-light step the array's DC power is about 3.5 % of its peak,
     where the PVWatts curve's part-load efficiency is lower than the microinverter's.
     """
     my_pvs_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     my_pvs_config.power_in_watt = 10 * 1e3
     my_pvs_config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
     _run_pv_at_timestep_655(
-        pvs_config=my_pvs_config, expected_power_w=323.06750348762733
+        pvs_config=my_pvs_config, expected_power_w=326.22140586672265
     )
 
 

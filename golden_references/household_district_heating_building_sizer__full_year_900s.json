@@ -330,7 +330,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 1178.97
+    "value": 1180.01
   },
   "BUI1.Costs.Energy grid costs for simulated period": {
     "building": "BUI1",
@@ -338,7 +338,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": -280.697441
+    "value": -279.65744100000006
   },
   "BUI1.Costs.Investment costs for equipment only heatpump per simulated period": {
     "building": "BUI1",
@@ -426,7 +426,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 1677.242559
+    "value": 1678.282559
   },
   "BUI1.Costs.Total costs only heatpump for simulated period": {
     "building": "BUI1",
@@ -442,7 +442,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 1677.242559
+    "value": 1678.282559
   },
   "BUI1.District Heating.CAPEX - CO2 Footprint (DistrictHeating)": {
     "building": "BUI1",
@@ -502,7 +502,7 @@
     },
     "tag": "District Heating",
     "unit": "kWh",
-    "value": 10928.8
+    "value": 10941.3
   },
   "BUI1.District Heating.OPEX - CO2 Footprint (DistrictHeating)": {
     "building": "BUI1",
@@ -517,7 +517,7 @@
     },
     "tag": "District Heating",
     "unit": "kg",
-    "value": 3988.2920000000004
+    "value": 3991.7920000000004
   },
   "BUI1.District Heating.OPEX - Energy costs (DistrictHeating)": {
     "building": "BUI1",
@@ -532,7 +532,7 @@
     },
     "tag": "District Heating",
     "unit": "EUR",
-    "value": 1178.9676029999998
+    "value": 1180.0022279999998
   },
   "BUI1.District Heating.OPEX - Maintenance costs (DistrictHeating)": {
     "building": "BUI1",
@@ -562,7 +562,7 @@
     },
     "tag": "District Heating",
     "unit": "kg",
-    "value": 4001.9420000000005
+    "value": 4005.4420000000005
   },
   "BUI1.District Heating.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (DistrictHeating)": {
     "building": "BUI1",
@@ -577,7 +577,7 @@
     },
     "tag": "District Heating",
     "unit": "EUR",
-    "value": 1780.7076029999998
+    "value": 1781.742228
   },
   "BUI1.District Heating.Total energy consumption (DistrictHeating)": {
     "building": "BUI1",
@@ -592,7 +592,7 @@
     },
     "tag": "District Heating",
     "unit": "kWh",
-    "value": 14243.9
+    "value": 14256.4
   },
   "BUI1.Electricity Meter.CO2 footprint of electricity consumption from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -790,7 +790,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 3988.29
+    "value": 3991.8
   },
   "BUI1.Emissions.Total CO2 emissions for simulated period": {
     "building": "BUI1",
@@ -798,7 +798,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 4513.5717
+    "value": 4517.081700000001
   },
   "BUI1.Emissions.Total CO2 emissions only heatpump for simulated period": {
     "building": "BUI1",
@@ -814,7 +814,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 4513.5717
+    "value": 4517.081700000001
   },
   "BUI1.Energy Management System.Priority for Input_Battery_AcBatteryPowerUsed_4 (L2EMSElectricityController)": {
     "building": "BUI1",
@@ -874,7 +874,7 @@
     },
     "tag": "Fuel Meter",
     "unit": "kg",
-    "value": 3988.29
+    "value": 3991.8
   },
   "BUI1.Fuel Meter.OPEX - Energy costs (FuelMeter)": {
     "building": "BUI1",
@@ -889,7 +889,7 @@
     },
     "tag": "Fuel Meter",
     "unit": "EUR",
-    "value": 1178.97
+    "value": 1180.01
   },
   "BUI1.Fuel Meter.OPEX - Maintenance costs (FuelMeter)": {
     "building": "BUI1",
@@ -919,7 +919,7 @@
     },
     "tag": "Fuel Meter",
     "unit": "kWh",
-    "value": 14243.9
+    "value": 14256.44
   },
   "BUI1.General.Grid injection of electricity": {
     "building": "BUI1",
@@ -943,7 +943,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 14755.270201174244
+    "value": 14767.810201174245
   },
   "BUI1.General.Ratio between Building production and total consumption": {
     "building": "BUI1",
@@ -1047,7 +1047,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 24.93
+    "value": 24.91
   },
   "BUI1.General.Windturbine production": {
     "building": "BUI1",
@@ -1117,6 +1117,21 @@
     "unit": "\u00b0C",
     "value": 33.48943781785135
   },
+  "BUI1.Heat Distribution System.Max inlet temperature of heat distribution system (HeatDistributionSystem)": {
+    "building": "BUI1",
+    "name": "Max inlet temperature of heat distribution system",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "HeatDistributionSystem",
+      "name": "HeatDistributionSystem",
+      "path": []
+    },
+    "tag": "Heat Distribution System",
+    "unit": "\u00b0C",
+    "value": 33.48943781785135
+  },
   "BUI1.Heat Distribution System.Max return temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
     "name": "Max return temperature of heat distribution system",
@@ -1131,6 +1146,21 @@
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
     "value": 31.736630412574037
+  },
+  "BUI1.Heat Distribution System.Max temperature difference between inlet and return of heat distribution system (HeatDistributionSystem)": {
+    "building": "BUI1",
+    "name": "Max temperature difference between inlet and return of heat distribution system",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "HeatDistributionSystem",
+      "name": "HeatDistributionSystem",
+      "path": []
+    },
+    "tag": "Heat Distribution System",
+    "unit": "K",
+    "value": 4.24009839175428
   },
   "BUI1.Heat Distribution System.Max temperature difference of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1162,6 +1192,21 @@
     "unit": "\u00b0C",
     "value": 25.98266417247174
   },
+  "BUI1.Heat Distribution System.Mean inlet temperature of heat distribution system (HeatDistributionSystem)": {
+    "building": "BUI1",
+    "name": "Mean inlet temperature of heat distribution system",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "HeatDistributionSystem",
+      "name": "HeatDistributionSystem",
+      "path": []
+    },
+    "tag": "Heat Distribution System",
+    "unit": "\u00b0C",
+    "value": 25.98266417247174
+  },
   "BUI1.Heat Distribution System.Mean return temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
     "name": "Mean return temperature of heat distribution system",
@@ -1176,6 +1221,21 @@
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
     "value": 24.951529875972902
+  },
+  "BUI1.Heat Distribution System.Mean temperature difference between inlet and return of heat distribution system (HeatDistributionSystem)": {
+    "building": "BUI1",
+    "name": "Mean temperature difference between inlet and return of heat distribution system",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "HeatDistributionSystem",
+      "name": "HeatDistributionSystem",
+      "path": []
+    },
+    "tag": "Heat Distribution System",
+    "unit": "K",
+    "value": 1.0311342964988355
   },
   "BUI1.Heat Distribution System.Mean temperature difference of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1207,6 +1267,21 @@
     "unit": "\u00b0C",
     "value": 21.0
   },
+  "BUI1.Heat Distribution System.Min inlet temperature of heat distribution system (HeatDistributionSystem)": {
+    "building": "BUI1",
+    "name": "Min inlet temperature of heat distribution system",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "HeatDistributionSystem",
+      "name": "HeatDistributionSystem",
+      "path": []
+    },
+    "tag": "Heat Distribution System",
+    "unit": "\u00b0C",
+    "value": 21.0
+  },
   "BUI1.Heat Distribution System.Min return temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
     "name": "Min return temperature of heat distribution system",
@@ -1221,6 +1296,21 @@
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
     "value": 21.0
+  },
+  "BUI1.Heat Distribution System.Min temperature difference between inlet and return of heat distribution system (HeatDistributionSystem)": {
+    "building": "BUI1",
+    "name": "Min temperature difference between inlet and return of heat distribution system",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "HeatDistributionSystem",
+      "name": "HeatDistributionSystem",
+      "path": []
+    },
+    "tag": "Heat Distribution System",
+    "unit": "K",
+    "value": 0.0
   },
   "BUI1.Heat Distribution System.Min temperature difference of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",

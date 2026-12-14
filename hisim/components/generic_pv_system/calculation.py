@@ -221,7 +221,7 @@ class NamedInverterRow:
     #: The largest rated AC power a named row may have, as a multiple of one module's peak power. A row rated
     #: at more than twice the module never runs above half load in the per-module calculation and is a string
     #: inverter, not a microinverter. Microinverter rows sit near one: the Enphase IQ8P has 475 W per 435.16 W
-    #: module (1.09), the Sandia ABB MICRO-0.25 250 W per 250 W module (1.0).
+    #: module (1.09), the Sandia ABB MICRO-0.25 250 W per 236.01 W Hanwha module (1.06).
     MAX_PACO_PER_MODULE_PEAK_POWER: ClassVar[float] = 2.0
 
 

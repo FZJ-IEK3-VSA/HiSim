@@ -615,7 +615,7 @@ class PVSystem(cp.PhysicsComponent):
         every step multiplies the three ratios with. The generic inverter's size is logged before the
         cache is consulted, so a run records it whether its series was cached or computed.
         """
-        self.peak_power_in_watt = self.checked_peak_power_in_watt()
+        self.peak_power_in_watt = self.require_valid_peak_power_in_watt()
         self.log_generic_inverter_size()
         calculation_inputs = self.build_calculation_inputs()
         entry = self.cache_entry(calculation_inputs)
@@ -658,7 +658,7 @@ class PVSystem(cp.PhysicsComponent):
             with entry.writing() as temporary_cache_filepath:
                 database.to_csv(temporary_cache_filepath, sep=",", decimal=".", index=False)
 
-    def checked_peak_power_in_watt(self) -> float:
+    def require_valid_peak_power_in_watt(self) -> float:
         """Return the configured peak power after refusing a value no array can have.
 
         The ratios the producer returns are multiplied by this number in every step, so a NaN typed into a

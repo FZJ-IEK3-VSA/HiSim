@@ -16,8 +16,9 @@ What is covered:
   minimal config (TABULA code set, ``absolute_conditioned_floor_area_in_m2=None`` so the
   reference area is used, every other optional field ``None``) and all public
   scalar/list/dict attributes are compared against the golden with exact equality.
-  Pandas-backed attributes (the reference row itself), the config object and the building
-  description, from which the other attributes are computed, are excluded; everything else
+  Pandas-backed attributes (the reference row itself), the config object, the building
+  description, from which the other attributes are computed, and the sky-facing surfaces,
+  whose sky term is pinned, are excluded; everything else
   must be encodable, so a newly added attribute of an unforeseen type fails loudly instead
   of dropping out of the net.
 * Codes that currently make the class raise are pinned as ``"raises: <type>: <message>"``.
@@ -260,8 +261,10 @@ class BuildingModelParametersCharacterization:
     #: Attribute names that are never part of a snapshot. ``buildingdata_ref`` is the
     #: pandas reference row and ``buildingconfig`` is the input, not a derived result.
     #: ``description`` is the building description the other attributes are computed from;
-    #: the golden pins those, so its diff shows only the numbers that move.
-    EXCLUDED_ATTRIBUTE_NAMES: Tuple[str, ...] = ("buildingconfig", "buildingdata_ref", "description")
+    #: the golden pins those, so its diff shows only the numbers that move. ``sky_facing_surfaces``
+    #: is the surface list of the opaque-solar spec; the golden pins its sky term, and the
+    #: surfaces are checked on named rows (``tests/test_building_sky_facing_surfaces.py``).
+    EXCLUDED_ATTRIBUTE_NAMES: Tuple[str, ...] = ("buildingconfig", "buildingdata_ref", "description", "sky_facing_surfaces")
 
     @classmethod
     def snapshot_of(cls, information: BuildingModelParameters) -> Dict[str, Any]:

@@ -60,11 +60,11 @@ class Ranges:
     NOT_NEGATIVE: ClassVar[Range] = Range(0.0)
     #: More than zero: the floor area, the air volume and the three ISO 13790 mass and surface quantities.
     POSITIVE: ClassVar[Range] = Range(0.0, includes_minimum=False)
-    #: From zero to one, both included: adjustment factors and the window reduction factors.
+    #: From zero to one, both included: adjustment factors, reduction factors and solar absorptances.
     UNIT_INTERVAL: ClassVar[Range] = Range(0.0, 1.0)
-    #: A window's tilt against the horizontal in degrees: 0 horizontal, 90 vertical.
+    #: The tilt of a window or a sky-facing surface against the horizontal in degrees: 0 horizontal, 90 vertical.
     TILT_IN_DEGREES: ClassVar[Range] = Range(0.0, 90.0)
-    #: A window's azimuth in degrees, 180 being south; 360 is north again and is stated as 0.
+    #: The azimuth of a window or a sky-facing surface in degrees, 180 being south; 360 is north again and is stated as 0.
     AZIMUTH_IN_DEGREES: ClassVar[Range] = Range(0.0, 360.0, includes_maximum=False)
 
 
@@ -90,6 +90,32 @@ def require_a_number_in_range(owner: str, field_name: str, value: object, allowe
         raise ValueError(f"{owner}.{field_name} must be a finite number, not {value!r}")
     if not allowed.contains(value):
         raise ValueError(f"{owner}.{field_name} must be {allowed}, not {value!r}")
+
+
+def require_an_azimuth_exactly_when_tilted(owner: str, plane: str, tilt_angle_in_degrees: float, azimuth_angle_in_degrees: object) -> None:
+    """Refuse an azimuth on a horizontal plane and none on a tilted one; the tilt is checked before.
+
+    For example, ``require_an_azimuth_exactly_when_tilted("WindowDescription", "window", 0.0, 180.0)`` raises a
+    ``ValueError`` that names ``WindowDescription.azimuth_angle_in_degrees`` and "a horizontal window (tilt 0)".
+
+    Args:
+        owner: The class whose azimuth is checked, for the message.
+        plane: What the plane is, for the message: "window" or "surface".
+        tilt_angle_in_degrees: The plane's tilt, already checked to lie in its range.
+        azimuth_angle_in_degrees: The azimuth as given; nothing is coerced.
+
+    Raises:
+        TypeError: If a tilted plane's azimuth is not an ``int`` or a ``float``, ``None`` among them.
+        ValueError: If a horizontal plane states an azimuth, or a tilted plane's azimuth is not finite or outside
+            ``Ranges.AZIMUTH_IN_DEGREES``.
+    """
+    if tilt_angle_in_degrees == 0:
+        if azimuth_angle_in_degrees is not None:
+            raise ValueError(
+                f"{owner}.azimuth_angle_in_degrees must be None for a horizontal {plane} (tilt 0), not {azimuth_angle_in_degrees!r}"
+            )
+        return
+    require_a_number_in_range(owner, "azimuth_angle_in_degrees", azimuth_angle_in_degrees, Ranges.AZIMUTH_IN_DEGREES)
 
 
 @dataclass_json(undefined=Undefined.RAISE)
@@ -183,14 +209,60 @@ class WindowDescription:
         owner = type(self).__name__
         for field_name, allowed in self.RANGES.items():
             require_a_number_in_range(owner, field_name, getattr(self, field_name), allowed)
-        if self.tilt_angle_in_degrees == 0:
-            if self.azimuth_angle_in_degrees is not None:
-                raise ValueError(
-                    f"{owner}.azimuth_angle_in_degrees must be None for a horizontal window (tilt 0), "
-                    f"not {self.azimuth_angle_in_degrees!r}"
-                )
-            return
-        require_a_number_in_range(owner, "azimuth_angle_in_degrees", self.azimuth_angle_in_degrees, Ranges.AZIMUTH_IN_DEGREES)
+        require_an_azimuth_exactly_when_tilted(owner, "window", self.tilt_angle_in_degrees, self.azimuth_angle_in_degrees)
+
+
+@dataclass_json(undefined=Undefined.RAISE)
+@dataclass(frozen=True)
+class SkyFacingSurfaceDescription:
+    """One opaque plane of the envelope that absorbs solar radiation and radiates heat to the sky (ISO 13790 11.3).
+
+    A wall or roof plane with its area, U-value, orientation and shading factor, and its solar absorptance where its
+    source states one; ``None`` takes the building's absorptance (D13 of
+    ``roadmap/opaque_solar_and_sky_radiation_spec.md``). The windows and the door are no such surface: their sky term
+    follows from :attr:`BuildingDescription.solar_windows`, the window element and the door, and they absorb nothing
+    (D6). A horizontal surface (tilt 0) has no azimuth and states ``None``; a tilted one states its azimuth.
+
+    Example: a south quarter of the walls of the default German single-family home is ``area_in_m2=35.3,
+    u_value_in_watt_per_m2_per_kelvin=0.234, tilt_angle_in_degrees=90, azimuth_angle_in_degrees=180,
+    external_shading_reduction_factor=0.6, solar_absorptance=None``.
+    """
+
+    #: The surface's area, in m².
+    area_in_m2: float
+    #: The surface's U-value U_c of ISO 13790 Eq. 46 and 47, in W/(m²K), without the thermal-bridging surcharge (D9).
+    u_value_in_watt_per_m2_per_kelvin: float
+    #: The tilt against the horizontal, in degrees: 0 horizontal, 90 vertical.
+    tilt_angle_in_degrees: float
+    #: The azimuth in degrees, 180 being south; ``None`` exactly when the tilt is 0.
+    azimuth_angle_in_degrees: Optional[float]
+    #: The shading reduction factor for external obstacles F_sh,ob of ISO 13790 11.4.4, dimensionless; 1 means none.
+    external_shading_reduction_factor: float
+    #: The solar absorptance α of the outer surface, dimensionless; ``None`` for the building's (D13).
+    solar_absorptance: Optional[float]
+
+    #: The interval of every numeric field but the azimuth, which depends on the tilt, and the absorptance, which may
+    #: be ``None``.
+    RANGES: ClassVar[Mapping[str, Range]] = {
+        "area_in_m2": Ranges.NOT_NEGATIVE,
+        "u_value_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
+        "tilt_angle_in_degrees": Ranges.TILT_IN_DEGREES,
+        "external_shading_reduction_factor": Ranges.UNIT_INTERVAL,
+    }
+
+    def __post_init__(self) -> None:
+        """Refuse a field outside its range, an azimuth on a horizontal surface or none on a tilted one.
+
+        Raises:
+            TypeError: If a number is not an ``int`` or a ``float``, among them a tilted surface's azimuth of ``None``.
+            ValueError: If a number is not finite or outside its range, or a horizontal surface states an azimuth.
+        """
+        owner = type(self).__name__
+        for field_name, allowed in self.RANGES.items():
+            require_a_number_in_range(owner, field_name, getattr(self, field_name), allowed)
+        require_an_azimuth_exactly_when_tilted(owner, "surface", self.tilt_angle_in_degrees, self.azimuth_angle_in_degrees)
+        if self.solar_absorptance is not None:
+            require_a_number_in_range(owner, "solar_absorptance", self.solar_absorptance, Ranges.UNIT_INTERVAL)
 
 
 @dataclass_json(undefined=Undefined.RAISE)

@@ -172,13 +172,38 @@ class TestTheDesignSupplyClassOfAGenerator:
             return
         assert generator.design_supply_class() is controller.emitter_design_supply_class
 
-    def test_a_heat_pump_is_low_temperature_and_every_other_water_circuit_conventional(self) -> None:
-        """The two columns of D11: the three heat pumps against the boilers and district heating."""
-        for generator in HeatGenerator:
-            if generator is HeatGenerator.ELECTRIC_HEATING:
-                continue
-            expected = lt.DesignSupplyClass.LOW_TEMPERATURE if generator in HeatGenerator.heat_pumps() else lt.DesignSupplyClass.CONVENTIONAL
-            assert generator.design_supply_class() is expected
+    @pytest.mark.parametrize(
+        "generator, expected",
+        [
+            (HeatGenerator.AIR_SOURCE_HEAT_PUMP, lt.DesignSupplyClass.LOW_TEMPERATURE),
+            (HeatGenerator.GROUND_SOURCE_HEAT_PUMP, lt.DesignSupplyClass.LOW_TEMPERATURE),
+            (HeatGenerator.HYBRID_HEAT_PUMP, lt.DesignSupplyClass.LOW_TEMPERATURE),
+            (HeatGenerator.BIOMASS_HEATING, lt.DesignSupplyClass.CONVENTIONAL),
+            (HeatGenerator.PELLET_HEATING, lt.DesignSupplyClass.CONVENTIONAL),
+            (HeatGenerator.WOODCHIP_HEATING, lt.DesignSupplyClass.CONVENTIONAL),
+            (HeatGenerator.DISTRICT_HEATING, lt.DesignSupplyClass.CONVENTIONAL),
+            (HeatGenerator.HVO_HEATING, lt.DesignSupplyClass.CONVENTIONAL),
+            (HeatGenerator.HYDROGEN_HEATING, lt.DesignSupplyClass.CONVENTIONAL),
+            (HeatGenerator.CONVENTIONAL_GAS_HEATING, lt.DesignSupplyClass.CONVENTIONAL),
+            (HeatGenerator.CONVENTIONAL_OIL_HEATING, lt.DesignSupplyClass.CONVENTIONAL),
+            (HeatGenerator.CONVENTIONAL_LPG_HEATING, lt.DesignSupplyClass.CONVENTIONAL),
+            (HeatGenerator.CONDENSING_GAS_HEATING, lt.DesignSupplyClass.CONVENTIONAL),
+            (HeatGenerator.CONDENSING_OIL_HEATING, lt.DesignSupplyClass.CONVENTIONAL),
+            (HeatGenerator.CONDENSING_LPG_HEATING, lt.DesignSupplyClass.CONVENTIONAL),
+        ],
+        ids=lambda value: value.value if isinstance(value, HeatGenerator) else value.name,
+    )
+    def test_a_heat_pump_is_low_temperature_and_every_other_water_circuit_conventional(
+        self, generator: HeatGenerator, expected: lt.DesignSupplyClass
+    ) -> None:
+        """The two columns of D11, generator by generator: the three heat pumps against the boilers and district heating."""
+        assert generator.design_supply_class() is expected
+
+    def test_only_direct_electric_heating_has_no_water_circuit(self) -> None:
+        """Direct electric heating heats the room air, so it is the one generator without a design-supply class."""
+        assert HeatGenerator.without_water_circuit() == (HeatGenerator.ELECTRIC_HEATING,)
+        with pytest.raises(ValueError, match="electric_heating has no water circuit"):
+            HeatGenerator.ELECTRIC_HEATING.design_supply_class()
 
 
 @pytest.mark.base

@@ -1,6 +1,6 @@
 """The emitters of a translated house on the design day, and whether its generator can heat them.
 
-The decisions are D2, D3, D5, D6 and D12 of ``roadmap/emitters_and_room_temperature_spec.md`` (owner,
+The decisions are D2, D3, D5, D6, D11 and D12 of ``roadmap/emitters_and_room_temperature_spec.md`` (owner,
 2026-11-03, amended 2026-11-07 and 2026-12-10, and the decisions of 2026-11-30 on flag (a)):
 
 * A package without the emitter measure (``heat_distribution_system.type_of_system``) keeps the emitters of the
@@ -276,9 +276,9 @@ class EmitterDesignPoint:
     them, the house's after the package, the class the run's controller would resolve from that generator's sizing
     fact. The translator writes the class of every origin explicitly as
     ``HeatDistributionController.config.emitter_design_supply_class`` (owner decision of 2026-12-12), so every
-    translated file states its emitters' design point and a file differs from its base case's only where the class
-    does. For example, a gas house renovated with a heat pump and no emitter measure keeps 70/55 °C radiators; with
-    the measure, or as a house of its own on a heat pump, it has 55/45 °C ones.
+    translated file states its emitters' design point, and this field differs from the base case's file only where
+    the class does. For example, a gas house renovated with a heat pump and no emitter measure keeps 70/55 °C
+    radiators; with the measure, or as a house of its own on a heat pump, it has 55/45 °C ones.
 
     Args:
         origin: Where the emitters come from.
@@ -290,13 +290,14 @@ class EmitterDesignPoint:
     FIELD: ClassVar[str] = "emitter_design_supply_class"
 
     #: Where the class comes from, per origin of the emitters, for the report's rating note and the edit's source;
-    #: ``{generator}`` is the generator's catalogue value.
+    #: ``{generator}`` is the generator's catalogue value. New emitters name the house's generator after the package:
+    #: the one the package installs, or the house's own when it installs none.
     SOURCES: ClassVar[Mapping[EmitterOrigin, str]] = MappingProxyType(
         {
             EmitterOrigin.OWN: "designed for the house's own {generator}",
             EmitterOrigin.KEPT: "kept from the base case's {generator}",
-            EmitterOrigin.NEW_BY_MEASURE: "designed for the package's {generator}",
-            EmitterOrigin.FIRST_WATER_CIRCUIT: "designed for the package's {generator}",
+            EmitterOrigin.NEW_BY_MEASURE: "designed for the house's {generator} after the package",
+            EmitterOrigin.FIRST_WATER_CIRCUIT: "designed for the house's {generator} after the package",
         }
     )
 
@@ -316,13 +317,14 @@ class EmitterDesignPoint:
 
     @classmethod
     def of(
-        cls, origin: EmitterOrigin, house_generator: HeatGenerator, base_case_generator: Optional[HeatGenerator]
+        cls, origin: EmitterOrigin, *, house_generator: HeatGenerator, base_case_generator: Optional[HeatGenerator]
     ) -> "EmitterDesignPoint":
         """Return the class the emitters of one origin are designed for, and the generator it is taken from.
 
-        For example, ``of(KEPT, AIR_SOURCE_HEAT_PUMP, CONDENSING_GAS_HEATING)`` is ``CONVENTIONAL`` from the gas
-        boiler, ``of(NEW_BY_MEASURE, AIR_SOURCE_HEAT_PUMP, CONDENSING_GAS_HEATING)`` ``LOW_TEMPERATURE`` from the heat
-        pump.
+        For example, a gas house with a planned heat pump: ``of(KEPT, house_generator=AIR_SOURCE_HEAT_PUMP,
+        base_case_generator=CONDENSING_GAS_HEATING)`` is ``CONVENTIONAL`` from the gas boiler, the same call with
+        ``NEW_BY_MEASURE`` ``LOW_TEMPERATURE`` from the heat pump. A heat-pump house whose package installs a gas
+        boiler and keeps its radiators keeps ``LOW_TEMPERATURE``: the radiators were built for the heat pump.
 
         Args:
             origin: Where the emitters come from (:meth:`EmitterRating.origin`).
@@ -698,7 +700,9 @@ class DesignDaySupply:
             f"realized.energy_system.yaml: the {RealizedDesignDay.COMPONENT}'s supply at "
             f"{float(curve_config['heating_reference_temperature_in_celsius']):g} °C outside for "
             f"{curve_config['heat_distribution_system_type']} emitters of "
-            f"{float(curve_config['emitter_design_load_in_watt']):.0f} W in a house of "
+            f"{float(curve_config['emitter_design_load_in_watt']):.0f} W at "
+            f"{float(curve_config['emitter_design_supply_temperature_in_celsius']):g}/"
+            f"{float(curve_config['emitter_design_return_temperature_in_celsius']):g} °C in a house of "
             f"{float(curve_config['building_heating_load_in_watt']):.0f} W; the {generator_component}"
             + ("" if generator_component == class_name else f" ({class_name})")
             + ": "

@@ -302,7 +302,7 @@ line names.
 
 ## The emitters and the heat pump's rating
 
-`roadmap/emitters_and_room_temperature_spec.md` D2, D3, D6, §4.5 and §4.6 (`hisim/renovisor/emitters.py`):
+`roadmap/emitters_and_room_temperature_spec.md` D2, D3, D6, D11, D12, §4.5, §4.6 and §4.8.4 (`hisim/renovisor/emitters.py`):
 
 - **A package without `heat_distribution_system.type_of_system` keeps the emitters** of the house before
   any measure. The translator computes that house's heating load through the same building sizing
@@ -315,8 +315,19 @@ line names.
   report it; T_dd comes from the run's heating curve the same way). So does a package that
   gives a house without a water circuit its first one (a heat pump in a directly electrically heated
   house), with or without the measure (owner decision 2026-12-05).
+- **The emitters' design point follows the generator they were built for** (D11, D12,
+  `EmitterDesignPoint`): radiators are 70/55 °C designed for a boiler or district heating and
+  55/45 °C for a heat pump; floor heating is 35/28 °C under both. Every translated file states the
+  class as `HeatDistributionController.config.emitter_design_supply_class` (`CONVENTIONAL` or
+  `LOW_TEMPERATURE`). The house's own emitters and new ones take the class of the generator the
+  house has after the package; kept emitters keep the class of the house's original generator,
+  since the contract states no design temperature. So a gas house's radiators stay 70/55 °C beside a
+  planned heat pump, a heat-pump house's stay 55/45 °C beside a new gas boiler, and only the emitter
+  measure gives new emitters the new generator's design point. A low-temperature radiator is still
+  written as floor heating (D9), so it runs at 35/28 °C.
 - The mapping report states the rating under the derived path
-  `house.heat_distribution.emitter_design_load_in_watt` (`defaulted`, with the rule that gave it).
+  `house.heat_distribution.emitter_design_load_in_watt` (`defaulted`, with the rule that gave it, the
+  design point and where its class comes from).
 - A room set point not below the design return of the emitters that heat the room, in the house as
   stated or after the package, is refused (`heating.set_point.not_below_emitter_return`, exit 2):
   floor heating, and the low-temperature radiator written as it, return at 28 °C.

@@ -2650,9 +2650,9 @@ class SemanticChecks:
     #: The generators whose twin has no water circuit: direct electric heating heats the room air, so
     #: the house has no emitters whose design return bounds the room set point
     #: (:meth:`_set_point_below_emitter_return`). The check runs before anything is translated, so it
-    #: cannot read the twin; ``tests/renovisor/test_translate.py`` pins this set to the translated
-    #: twins' heat distribution controllers.
-    GENERATORS_WITHOUT_WATER_CIRCUIT: ClassVar[FrozenSet[HeatGenerator]] = frozenset({HeatGenerator.ELECTRIC_HEATING})
+    #: cannot read the twin; the set is :meth:`HeatGenerator.without_water_circuit`, which
+    #: ``tests/renovisor/test_translate.py`` pins to the translated twins' heat distribution controllers.
+    GENERATORS_WITHOUT_WATER_CIRCUIT: ClassVar[FrozenSet[HeatGenerator]] = frozenset(HeatGenerator.without_water_circuit())
 
     #: The measure, its record option and the record field every record states, on the building and in
     #: the plan (:meth:`_record_powers`). The catalogue requires ``power_in_watt`` only on the record
@@ -2803,8 +2803,8 @@ class SemanticChecks:
             written = EmitterSubstitution.written_as(requested)
             design_point = EmitterDesignPoint.of(
                 origin,
-                HeatGenerator(generator_value),
-                HeatGenerator(stated_generator) if origin is EmitterOrigin.KEPT else None,
+                house_generator=HeatGenerator(generator_value),
+                base_case_generator=HeatGenerator(stated_generator) if origin is EmitterOrigin.KEPT else None,
             )
             design_return_in_celsius = design_point.design(written.hisim_member).maximal_return_temperature_in_celsius
             if set_point_in_celsius < design_return_in_celsius or path in problems:

@@ -72,6 +72,17 @@ class HeatGenerator(str, Enum):
         """
         return (cls.AIR_SOURCE_HEAT_PUMP, cls.GROUND_SOURCE_HEAT_PUMP, cls.HYBRID_HEAT_PUMP)
 
+    @classmethod
+    def without_water_circuit(cls) -> Tuple["HeatGenerator", ...]:
+        """Return the generators that heat without a water circuit, so a house heated by them has no emitters.
+
+        Direct electric heating heats the room air: its twin has no heat distribution controller, so it has no
+        design-supply class (:meth:`design_supply_class`) and the request's set-point check skips it
+        (``SemanticChecks.GENERATORS_WITHOUT_WATER_CIRCUIT``). ``tests/renovisor/test_translate.py`` pins this
+        tuple to the translated twins.
+        """
+        return (cls.ELECTRIC_HEATING,)
+
     def design_supply_class(self) -> lt.DesignSupplyClass:
         """Return the design-supply class of this generator: which column of the emitters' design point table it feeds.
 
@@ -79,18 +90,19 @@ class HeatGenerator(str, Enum):
         ``CONVENTIONAL`` (owner decision D11 of 2026-12-10, ``roadmap/emitters_and_room_temperature_spec.md``
         §4.8.4). For example, radiators designed for ``air_source_heat_pump`` are 55/45 °C, for
         ``condensing_gas_heating`` 70/55 °C (``EmitterDesign.for_type_and_class``). The translator uses it for the
-        emitters' design point before the run, which the run's own controller reads from the generator twin's sizing
-        fact ``generator_design_supply_class``; ``tests/renovisor/test_vocabulary.py`` holds the two equal for every
-        generator.
+        emitters' design point before the run. The run's own controller reads the same class from the generator
+        twin's sizing fact ``generator_design_supply_class`` when its field is left ``AUTO``, as in HiSim's own twins;
+        a translated file states the field explicitly. ``tests/renovisor/test_vocabulary.py`` holds the two equal for
+        every generator.
 
         Returns:
             The class.
 
         Raises:
-            ValueError: For ``electric_heating``, which heats the room air without a water circuit, so it has no
-                emitters to design.
+            ValueError: For a generator without a water circuit (:meth:`without_water_circuit`), direct electric
+                heating, which heats the room air, so it has no emitters to design.
         """
-        if self is HeatGenerator.ELECTRIC_HEATING:
+        if self in HeatGenerator.without_water_circuit():
             raise ValueError(f"{self.value} has no water circuit, so it has no design-supply class")
         if self in HeatGenerator.heat_pumps():
             return lt.DesignSupplyClass.LOW_TEMPERATURE

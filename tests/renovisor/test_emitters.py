@@ -58,7 +58,6 @@ HEAT_PUMP = "MoreAdvancedHeatPumpHPLib"
 HEAT_PUMP_MEASURE = {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}
 NEW_RADIATORS = {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}}
 NEW_LOW_TEMPERATURE_RADIATORS = {"id": "heat_distribution_system", "options": {"type_of_system": "low_temperature_radiator"}}
-NEW_FLOOR_HEATING = {"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating"}}
 
 
 def translate(document: Mapping[str, Any]) -> TranslatedSystem:
@@ -302,36 +301,42 @@ class TestEmitterDesignPoint:
         self, origin: EmitterOrigin, design_supply_class: DesignSupplyClass, generator: HeatGenerator
     ) -> None:
         """A gas house with a planned heat pump: only kept emitters are designed for the gas boiler."""
-        point = EmitterDesignPoint.of(origin, HeatGenerator.AIR_SOURCE_HEAT_PUMP, HeatGenerator.CONDENSING_GAS_HEATING)
+        point = EmitterDesignPoint.of(
+            origin, house_generator=HeatGenerator.AIR_SOURCE_HEAT_PUMP, base_case_generator=HeatGenerator.CONDENSING_GAS_HEATING
+        )
 
         assert point.design_supply_class is design_supply_class
         assert point.generator is generator
-        assert point.source().endswith(generator.value)
+        assert generator.value in point.source()
         assert ("D12" in point.note()) is (origin is EmitterOrigin.KEPT)
 
     @pytest.mark.parametrize(
-        "house_generator, base_case_generator",
+        "house_generator, base_case_generator, design_supply_class",
         [
-            (HeatGenerator.CONDENSING_GAS_HEATING, HeatGenerator.CONDENSING_GAS_HEATING),
-            (HeatGenerator.DISTRICT_HEATING, HeatGenerator.CONVENTIONAL_OIL_HEATING),
-            (HeatGenerator.GROUND_SOURCE_HEAT_PUMP, HeatGenerator.AIR_SOURCE_HEAT_PUMP),
-            (HeatGenerator.CONDENSING_GAS_HEATING, HeatGenerator.AIR_SOURCE_HEAT_PUMP),
+            (HeatGenerator.CONDENSING_GAS_HEATING, HeatGenerator.CONDENSING_GAS_HEATING, DesignSupplyClass.CONVENTIONAL),
+            (HeatGenerator.DISTRICT_HEATING, HeatGenerator.CONVENTIONAL_OIL_HEATING, DesignSupplyClass.CONVENTIONAL),
+            (HeatGenerator.GROUND_SOURCE_HEAT_PUMP, HeatGenerator.AIR_SOURCE_HEAT_PUMP, DesignSupplyClass.LOW_TEMPERATURE),
+            (HeatGenerator.CONDENSING_GAS_HEATING, HeatGenerator.AIR_SOURCE_HEAT_PUMP, DesignSupplyClass.LOW_TEMPERATURE),
         ],
     )
     def test_kept_emitters_keep_the_base_cases_class_beside_every_generator(
-        self, house_generator: HeatGenerator, base_case_generator: HeatGenerator
+        self, house_generator: HeatGenerator, base_case_generator: HeatGenerator, design_supply_class: DesignSupplyClass
     ) -> None:
-        """D12: the kept emitters' class is the base case's generator's, whatever generator the package brings."""
-        point = EmitterDesignPoint.of(EmitterOrigin.KEPT, house_generator, base_case_generator)
+        """D12: the kept emitters' class is the base case's generator's, whatever generator the package brings.
 
-        assert point.design_supply_class is base_case_generator.design_supply_class()
+        A heat-pump house whose package installs a gas boiler keeps its radiators at the heat pump's class (owner
+        decision of 2026-12-14): the radiators on the wall were built for 55/45 °C.
+        """
+        point = EmitterDesignPoint.of(EmitterOrigin.KEPT, house_generator=house_generator, base_case_generator=base_case_generator)
+
+        assert point.design_supply_class is design_supply_class
         assert point.generator is base_case_generator
         assert point.source() == f"kept from the base case's {base_case_generator.value}"
 
     def test_kept_emitters_need_the_base_cases_generator(self) -> None:
         """A kept origin without a base case is a translator error, not a quiet default."""
         with pytest.raises(ValueError, match="before any measure"):
-            EmitterDesignPoint.of(EmitterOrigin.KEPT, HeatGenerator.AIR_SOURCE_HEAT_PUMP, None)
+            EmitterDesignPoint.of(EmitterOrigin.KEPT, house_generator=HeatGenerator.AIR_SOURCE_HEAT_PUMP, base_case_generator=None)
 
     @pytest.mark.parametrize(
         "emitter_type, generator, described",
@@ -347,12 +352,16 @@ class TestEmitterDesignPoint:
         self, emitter_type: HeatDistributionSystemType, generator: HeatGenerator, described: str
     ) -> None:
         """The report's phrase: supply/return of the table of D11, the column, and the generator it is taken from."""
-        own = EmitterDesignPoint.of(EmitterOrigin.OWN, generator, None).describe(emitter_type)
-        new = EmitterDesignPoint.of(EmitterOrigin.NEW_BY_MEASURE, generator, HeatGenerator.DISTRICT_HEATING).describe(emitter_type)
-        kept = EmitterDesignPoint.of(EmitterOrigin.KEPT, HeatGenerator.AIR_SOURCE_HEAT_PUMP, generator).describe(emitter_type)
+        own = EmitterDesignPoint.of(EmitterOrigin.OWN, house_generator=generator, base_case_generator=None).describe(emitter_type)
+        new = EmitterDesignPoint.of(
+            EmitterOrigin.NEW_BY_MEASURE, house_generator=generator, base_case_generator=HeatGenerator.DISTRICT_HEATING
+        ).describe(emitter_type)
+        kept = EmitterDesignPoint.of(
+            EmitterOrigin.KEPT, house_generator=HeatGenerator.AIR_SOURCE_HEAT_PUMP, base_case_generator=generator
+        ).describe(emitter_type)
 
         assert own == f"{described}, designed for the house's own {generator.value}"
-        assert new == f"{described}, designed for the package's {generator.value}"
+        assert new == f"{described}, designed for the house's {generator.value} after the package"
         assert kept == f"{described}, kept from the base case's {generator.value}"
 
 
@@ -564,6 +573,7 @@ class TestDesignDaySupply:
         assert supply.maximal_supply_temperature_in_celsius == pytest.approx(63.76, abs=0.01)
         assert supply.cannot_reach() is True
         assert "-3 °C outside" in supply.source
+        assert "emitters of 16781 W at 70/55 °C in a house of" in supply.source
 
     def test_a_heat_pump_on_the_kept_radiators_of_an_insulated_house_is_not_flagged(self) -> None:
         """The insulated house needs 61.6 °C from its oversized old radiators, below the line's 63.8 °C at -3 °C."""
@@ -597,6 +607,7 @@ class TestDesignDaySupply:
         assert supply is not None
         assert supply.required_supply_temperature_in_celsius == pytest.approx(58.87, abs=0.01)
         assert supply.cannot_reach() is False
+        assert "emitters of 16781 W at 55/45 °C in a house of" in supply.source
 
     def test_a_gas_boiler_reaches_the_kept_radiators(self) -> None:
         """The unrenovated house's own gas boiler and radiators: 75.0 °C against the boiler's 80 °C."""
@@ -664,6 +675,27 @@ class TestTheTranslatorRatesTheEmitters:
         ).note
         assert "at 70/55 °C (the CONVENTIONAL column" in line(system, DesignDay.REPORT_PATH).note
 
+    def test_a_heat_pump_house_whose_package_installs_a_gas_boiler_keeps_its_radiators_at_55_45(self) -> None:
+        """D12 the other way round (owner decision of 2026-12-14): radiators stay unless a measure replaces them.
+
+        The house's radiators were built for its heat pump, so a package that replaces the heat pump with a condensing
+        gas boiler and keeps them keeps them at 55/45 °C. The boiler then runs a cooler curve: T_dd 58.9 °C instead of
+        the 75.0 °C of 70/55 °C radiators of the same rating.
+        """
+        system = translate(heat_pump_house([{"id": "heating_system", "options": {"type_of_system": "condensing_gas_heating"}}]))
+        written = selected_entry(system, Targets.HEAT_DISTRIBUTION_CONTROLLER).config
+        package = realized(system)
+        curve = package["HeatingCurveController"]
+
+        assert HEAT_PUMP not in package
+        assert written[EmitterDesignPoint.FIELD] == DesignSupplyClass.LOW_TEMPERATURE.name
+        assert package["HeatDistributionController"].emitter_design_supply_class is DesignSupplyClass.LOW_TEMPERATURE
+        assert (curve.emitter_design_supply_temperature_in_celsius, curve.emitter_design_return_temperature_in_celsius) == (55.0, 45.0)
+        assert RealizedDesignDay.supply_temperature_in_celsius(dataclasses.asdict(curve)) == pytest.approx(58.87, abs=0.01)
+        assert "16781 W at 55/45 °C, the LOW_TEMPERATURE column, kept from the base case's air_source_heat_pump" in line(
+            system, EmitterRating.REPORT_PATH
+        ).note
+
     @pytest.mark.parametrize(
         "measures, design_supply_class",
         [
@@ -677,7 +709,11 @@ class TestTheTranslatorRatesTheEmitters:
     def test_every_translated_file_states_the_class(
         self, measures: List[Dict[str, Any]], design_supply_class: DesignSupplyClass
     ) -> None:
-        """No translated file leaves the class AUTO (owner decision 2026-12-12): it is the one the run resolves anyway."""
+        """No translated file leaves the class AUTO (owner decision 2026-12-12).
+
+        For the house's own and new emitters the written class is the one the run would resolve from the generator
+        anyway; for kept ones the written class is what keeps them at the base case's design point.
+        """
         system = translate(mockup(measures))
 
         assert selected_entry(system, Targets.HEAT_DISTRIBUTION_CONTROLLER).config[EmitterDesignPoint.FIELD] == design_supply_class.name
@@ -737,7 +773,7 @@ class TestTheTranslatorRatesTheEmitters:
         rating = line(system, EmitterRating.REPORT_PATH)
         assert rating.value == pytest.approx(resolved)
         assert "1.1 x the package's heating load in rooms at 21 °C" in rating.note
-        assert "at 55/45 °C, the LOW_TEMPERATURE column, designed for the package's air_source_heat_pump" in rating.note
+        assert "at 55/45 °C, the LOW_TEMPERATURE column, designed for the house's air_source_heat_pump after the package" in rating.note
 
     def test_the_request_without_measures_is_its_own_base_case(self) -> None:
         """The baseline keeps its own emitters at its own load, and the report does not speak of a package."""

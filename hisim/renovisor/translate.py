@@ -2023,7 +2023,9 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
         emitter_measure=HousePaths.EMITTER_TYPE in state.applied.written_paths,
         base_case_has_water_circuit=base_case is not None and base_case.has_water_circuit,
     )
-    design_point = EmitterDesignPoint.of(origin, generator, base_case.generator if base_case is not None else None)
+    design_point = EmitterDesignPoint.of(
+        origin, house_generator=generator, base_case_generator=base_case.generator if base_case is not None else None
+    )
     rating = EmitterRating.in_watt(
         origin=origin,
         package_heating_load_in_watt=condition.heating_load_in_watt,

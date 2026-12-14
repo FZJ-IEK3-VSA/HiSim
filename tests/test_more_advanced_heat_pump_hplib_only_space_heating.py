@@ -107,6 +107,7 @@ def test_heat_pump_hplib_new() -> None:
         time_on_cooling=0,
         on_off_previous=1,
         published_time_on_heating=3600,
+        published_time_on_cooling=0,
         published_time_off=0,
         published_on_off_previous=1,
         cumulative_electrical_energy_tot_in_watt_hour=0,
@@ -139,6 +140,8 @@ def test_heat_pump_hplib_new() -> None:
     heatpump.t_in_secondary_space_heating.source_output = t_in_secondary_space_heating
     heatpump.t_amb.source_output = t_amb
     heatpump.set_temperature_hp_space_heating.source_output = set_point_space_heating
+    # no energy manager's raise: the unraised set point reads the same fake as the raised one
+    heatpump.set_temperature_without_raise_hp_space_heating.source_output = set_point_space_heating
 
     # Add Global Index and set values for fake Inputs
     fft.add_global_index_of_components(

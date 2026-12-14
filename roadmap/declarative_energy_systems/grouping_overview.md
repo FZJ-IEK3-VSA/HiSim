@@ -14,18 +14,18 @@ grouping table or re-record.
 
 | Setup[^order] | Variant groups | Options | Components per option | Overrides |
 | --- | --- | --- | --- | --- |
-| [`household_district_heating_building_sizer`](#household_district_heating_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 5 |
-| [`household_electric_heating_building_sizer`](#household_electric_heating_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 4 |
-| [`household_gas_building_sizer`](#household_gas_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 7 |
+| [`household_district_heating_building_sizer`](#household_district_heating_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 5 |
+| [`household_electric_heating_building_sizer`](#household_electric_heating_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 4 |
+| [`household_gas_building_sizer`](#household_gas_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
 | [`household_gas_solar_thermal`](#household_gas_solar_thermal) | — | — | — | 1 |
-| [`household_gas_solar_thermal_building_sizer`](#household_gas_solar_thermal_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 7 |
-| [`household_heatpump_building_sizer`](#household_heatpump_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 7 |
-| [`household_heatpump_car_building_sizer`](#household_heatpump_car_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 7 |
-| [`household_heatpump_solar_thermal_building_sizer`](#household_heatpump_solar_thermal_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 7 |
-| [`household_hydrogen_boiler_building_sizer`](#household_hydrogen_boiler_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 7 |
-| [`household_oil_building_sizer`](#household_oil_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 7 |
-| [`household_pellets_building_sizer`](#household_pellets_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 7 |
-| [`household_wood_chips_building_sizer`](#household_wood_chips_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 3, 1 | 7 |
+| [`household_gas_solar_thermal_building_sizer`](#household_gas_solar_thermal_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
+| [`household_heatpump_building_sizer`](#household_heatpump_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
+| [`household_heatpump_car_building_sizer`](#household_heatpump_car_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
+| [`household_heatpump_solar_thermal_building_sizer`](#household_heatpump_solar_thermal_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
+| [`household_hydrogen_boiler_building_sizer`](#household_hydrogen_boiler_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
+| [`household_oil_building_sizer`](#household_oil_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
+| [`household_pellets_building_sizer`](#household_pellets_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
+| [`household_wood_chips_building_sizer`](#household_wood_chips_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
 | [`simple_air_conditioner_household_building_sizer`](#simple_air_conditioner_household_building_sizer) | — | — | — | 1 |
 | [`air_conditioned_house`](#air_conditioned_house) | *not grouped yet* | — | — | — |
 | [`automatic_default_connections`](#automatic_default_connections) | *not grouped yet* | — | — | — |
@@ -47,17 +47,17 @@ The `Overrides` column counts the components the grouping table assigns `overrid
 
 ## `household_district_heating_building_sizer`
 
-Recorded from `system_setups/household_district_heating_building_sizer.py`, described in the grouped file as "District heating household system setup with building sizing support." 11 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Five of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
+Recorded from `system_setups/household_district_heating_building_sizer.py`, described in the grouped file as "District heating household system setup with building sizing support." 12 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Five of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["household_district_heating_building_sizer"]
-    fixed["fixed in every configuration (6)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DistrictHeatingController<br/>DHWStorage<br/>FuelMeter"]
+    fixed["fixed in every configuration (7)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DistrictHeatingController<br/>DHWStorage<br/>FuelMeter"]
     knobs["knobs, stated at the baseline value (5)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>DistrictHeating<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -70,7 +70,7 @@ flowchart TD
     class optA selected;
 ```
 
-`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — eleven components, of which the five knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
+`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — twelve components, of which the five knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
 
 ### Assignments
 
@@ -78,6 +78,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. |
@@ -101,17 +102,17 @@ The `What it varies` column is the probe's `module_config` overlay, one `field =
 
 ## `household_electric_heating_building_sizer`
 
-Recorded from `system_setups/household_electric_heating_building_sizer.py`, described in the grouped file as "Household electric heating system setup with building sizing." 8 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Four of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
+Recorded from `system_setups/household_electric_heating_building_sizer.py`, described in the grouped file as "Household electric heating system setup with building sizing." 9 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Four of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["household_electric_heating_building_sizer"]
-    fixed["fixed in every configuration (4)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage"]
+    fixed["fixed in every configuration (5)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage"]
     knobs["knobs, stated at the baseline value (4)<br/>Building<br/>PVSystem<br/>ElectricHeatingController<br/>ElectricHeating"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -124,7 +125,7 @@ flowchart TD
     class optA selected;
 ```
 
-`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — eight components, of which the four knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
+`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — nine components, of which the four knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
 
 ### Assignments
 
@@ -132,6 +133,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. |
@@ -153,17 +155,17 @@ The `What it varies` column is the probe's `module_config` overlay, one `field =
 
 ## `household_gas_building_sizer`
 
-Recorded from `system_setups/household_gas_building_sizer.py`, described in the grouped file as "Basic household new system setup." 12 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
+Recorded from `system_setups/household_gas_building_sizer.py`, described in the grouped file as "Basic household new system setup." 13 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["household_gas_building_sizer"]
-    fixed["fixed in every configuration (5)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>GasMeter"]
+    fixed["fixed in every configuration (6)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>GasMeter"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>CondensingGasBoiler<br/>ModulatingBoilerController<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -176,7 +178,7 @@ flowchart TD
     class optA selected;
 ```
 
-`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — twelve components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
+`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — 13 components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
 
 ### Assignments
 
@@ -184,6 +186,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. |
@@ -209,21 +212,21 @@ The `What it varies` column is the probe's `module_config` overlay, one `field =
 
 ## `household_gas_solar_thermal`
 
-Recorded from `system_setups/household_gas_solar_thermal.py`, described in the grouped file as "Household setup with gas boiler and solar thermal system for DHW." 14 components are shared by every configuration, and the grouped file declares no variant group. One of the shared components is an override, which means the grouped file states the baseline's value for it and a consumer sets that value to something else.
+Recorded from `system_setups/household_gas_solar_thermal.py`, described in the grouped file as "Household setup with gas boiler and solar thermal system for DHW." 15 components are shared by every configuration, and the grouped file declares no variant group. One of the shared components is an override, which means the grouped file states the baseline's value for it and a consumer sets that value to something else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["household_gas_solar_thermal"]
-    fixed["fixed in every configuration (13)<br/>UTSPConnector<br/>Weather<br/>HeatDistributionSystem<br/>HeatDistributionController<br/>HeatingCurveController<br/>DHWStorage<br/>SimpleHotWaterStorage<br/>ElectricityMeter<br/>CondensingGasBoiler<br/>ModulatingBoilerController<br/>GasMeter<br/>SolarThermalSystem<br/>SolarThermalSystemController"]
+    fixed["fixed in every configuration (14)<br/>UTSPConnector<br/>Weather<br/>HeatDistributionSystem<br/>HeatDistributionController<br/>RoomThermostat<br/>HeatingCurveController<br/>DHWStorage<br/>SimpleHotWaterStorage<br/>ElectricityMeter<br/>CondensingGasBoiler<br/>ModulatingBoilerController<br/>GasMeter<br/>SolarThermalSystem<br/>SolarThermalSystemController"]
     knobs["knobs, stated at the baseline value (1)<br/>Building"]
 
     setup --> fixed
     setup --> knobs
 ```
 
-The first two boxes together are the grouped file's shared `components:` section — 14 components, of which the one knobs are the ones whose committed value a consumer replaces — and the setup has no variant group, so that is every component it has.
+The first two boxes together are the grouped file's shared `components:` section — 15 components, of which the one knobs are the ones whose committed value a consumer replaces — and the setup has no variant group, so that is every component it has.
 
 ### Assignments
 
@@ -244,17 +247,17 @@ The `What it varies` column is the probe's `module_config` overlay, one `field =
 
 ## `household_gas_solar_thermal_building_sizer`
 
-Recorded from `system_setups/household_gas_solar_thermal_building_sizer.py`, described in the grouped file as "Basic household system setup. Shows how to set up a standard system." 14 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
+Recorded from `system_setups/household_gas_solar_thermal_building_sizer.py`, described in the grouped file as "Basic household system setup. Shows how to set up a standard system." 15 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["household_gas_solar_thermal_building_sizer"]
-    fixed["fixed in every configuration (7)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>SolarThermalSystem<br/>SolarThermalSystemController<br/>DHWStorage<br/>GasMeter"]
+    fixed["fixed in every configuration (8)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>SolarThermalSystem<br/>SolarThermalSystemController<br/>DHWStorage<br/>GasMeter"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>CondensingGasBoiler<br/>ModulatingBoilerController<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -267,7 +270,7 @@ flowchart TD
     class optA selected;
 ```
 
-`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — 14 components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
+`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — 15 components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
 
 ### Assignments
 
@@ -275,6 +278,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. The solar thermal collector's area is not on this axis: it is four square metres per dwelling and the rooftop share never reaches it. |
@@ -300,17 +304,17 @@ The `What it varies` column is the probe's `module_config` overlay, one `field =
 
 ## `household_heatpump_building_sizer`
 
-Recorded from `system_setups/household_heatpump_building_sizer.py`, described in the grouped file as "Basic household new system setup." 12 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
+Recorded from `system_setups/household_heatpump_building_sizer.py`, described in the grouped file as "Basic household new system setup." 13 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["household_heatpump_building_sizer"]
-    fixed["fixed in every configuration (5)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>HeatPumpControllerDHW<br/>DHWStorage"]
+    fixed["fixed in every configuration (6)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>HeatPumpControllerDHW<br/>DHWStorage"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>MoreAdvancedHeatPumpHPLibControllerSH<br/>MoreAdvancedHeatPumpHPLib<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -323,7 +327,7 @@ flowchart TD
     class optA selected;
 ```
 
-`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — twelve components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
+`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — 13 components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
 
 ### Assignments
 
@@ -331,6 +335,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. |
@@ -356,17 +361,17 @@ The `What it varies` column is the probe's `module_config` overlay, one `field =
 
 ## `household_heatpump_car_building_sizer`
 
-Recorded from `system_setups/household_heatpump_car_building_sizer.py`, described in the grouped file as "Basic household new system setup." 15 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
+Recorded from `system_setups/household_heatpump_car_building_sizer.py`, described in the grouped file as "Basic household new system setup." 16 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["household_heatpump_car_building_sizer"]
-    fixed["fixed in every configuration (8)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>HeatPumpControllerDHW<br/>DHWStorage<br/>Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0<br/>CarBattery_1<br/>L1EVChargeControl_1"]
+    fixed["fixed in every configuration (9)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>HeatPumpControllerDHW<br/>DHWStorage<br/>Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0<br/>CarBattery_1<br/>L1EVChargeControl_1"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>MoreAdvancedHeatPumpHPLibControllerSH<br/>MoreAdvancedHeatPumpHPLib<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -379,7 +384,7 @@ flowchart TD
     class optA selected;
 ```
 
-`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — 15 components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
+`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — 16 components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
 
 ### Assignments
 
@@ -387,6 +392,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there; the car's charge controller is read in both, until the car battery declares its ports. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. This is the stationary battery, not the car's. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. The manager takes the car controller's charging power as a controlled consumption here, and the meter takes it as an uncontrolled one in both options, so the car triple itself is identical in both and the whole difference is written on this row and the meter's. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. The car battery is not on this axis: its capacity is the car's, not the roof's. |
@@ -412,17 +418,17 @@ The `What it varies` column is the probe's `module_config` overlay, one `field =
 
 ## `household_heatpump_solar_thermal_building_sizer`
 
-Recorded from `system_setups/household_heatpump_solar_thermal_building_sizer.py`, described in the grouped file as "Basic household system setup. Shows how to set up a standard system." 14 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
+Recorded from `system_setups/household_heatpump_solar_thermal_building_sizer.py`, described in the grouped file as "Basic household system setup. Shows how to set up a standard system." 15 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["household_heatpump_solar_thermal_building_sizer"]
-    fixed["fixed in every configuration (7)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>SolarThermalSystem<br/>SolarThermalSystemController<br/>DHWStorage<br/>HeatPumpControllerDHW"]
+    fixed["fixed in every configuration (8)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>SolarThermalSystem<br/>SolarThermalSystemController<br/>DHWStorage<br/>HeatPumpControllerDHW"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>MoreAdvancedHeatPumpHPLib<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem<br/>MoreAdvancedHeatPumpHPLibControllerSH"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -435,7 +441,7 @@ flowchart TD
     class optA selected;
 ```
 
-`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — 14 components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
+`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — 15 components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
 
 ### Assignments
 
@@ -443,6 +449,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. The solar thermal collector's area is not on this axis: it is four square metres per dwelling and the rooftop share never reaches it. |
@@ -468,17 +475,17 @@ The `What it varies` column is the probe's `module_config` overlay, one `field =
 
 ## `household_hydrogen_boiler_building_sizer`
 
-Recorded from `system_setups/household_hydrogen_boiler_building_sizer.py`, described in the grouped file as "Basic household new system setup." 12 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
+Recorded from `system_setups/household_hydrogen_boiler_building_sizer.py`, described in the grouped file as "Basic household new system setup." 13 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["household_hydrogen_boiler_building_sizer"]
-    fixed["fixed in every configuration (5)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>GasMeter"]
+    fixed["fixed in every configuration (6)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>GasMeter"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>CondensingHydrogenBoiler<br/>ModulatingBoilerController<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -491,7 +498,7 @@ flowchart TD
     class optA selected;
 ```
 
-`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — twelve components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
+`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — 13 components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
 
 ### Assignments
 
@@ -499,6 +506,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. |
@@ -524,17 +532,17 @@ The `What it varies` column is the probe's `module_config` overlay, one `field =
 
 ## `household_oil_building_sizer`
 
-Recorded from `system_setups/household_oil_building_sizer.py`, described in the grouped file as "Household system setup with an oil-based heating system (building-sizer variant)." 12 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
+Recorded from `system_setups/household_oil_building_sizer.py`, described in the grouped file as "Household system setup with an oil-based heating system (building-sizer variant)." 13 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["household_oil_building_sizer"]
-    fixed["fixed in every configuration (5)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>FuelMeter"]
+    fixed["fixed in every configuration (6)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>FuelMeter"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>ConventionalOilBoiler<br/>ModulatingBoilerController<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -547,7 +555,7 @@ flowchart TD
     class optA selected;
 ```
 
-`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — twelve components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
+`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — 13 components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
 
 ### Assignments
 
@@ -555,6 +563,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. |
@@ -580,17 +589,17 @@ The `What it varies` column is the probe's `module_config` overlay, one `field =
 
 ## `household_pellets_building_sizer`
 
-Recorded from `system_setups/household_pellets_building_sizer.py`, described in the grouped file as "Basic household new system setup." 12 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
+Recorded from `system_setups/household_pellets_building_sizer.py`, described in the grouped file as "Basic household new system setup." 13 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["household_pellets_building_sizer"]
-    fixed["fixed in every configuration (5)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>FuelMeter"]
+    fixed["fixed in every configuration (6)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>FuelMeter"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>ConventionalPelletBoiler<br/>PelletBoilerController<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -603,7 +612,7 @@ flowchart TD
     class optA selected;
 ```
 
-`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — twelve components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
+`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — 13 components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
 
 ### Assignments
 
@@ -611,6 +620,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. |
@@ -636,17 +646,17 @@ The `What it varies` column is the probe's `module_config` overlay, one `field =
 
 ## `household_wood_chips_building_sizer`
 
-Recorded from `system_setups/household_wood_chips_building_sizer.py`, described in the grouped file as "Basic household new system setup." 12 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
+Recorded from `system_setups/household_wood_chips_building_sizer.py`, described in the grouped file as "Basic household new system setup." 13 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["household_wood_chips_building_sizer"]
-    fixed["fixed in every configuration (5)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>FuelMeter"]
+    fixed["fixed in every configuration (6)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>FuelMeter"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>ConventionalWoodChipBoiler<br/>WoodChipBoilerController<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
-    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>L2EMSElectricityController"]
+    optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
@@ -659,7 +669,7 @@ flowchart TD
     class optA selected;
 ```
 
-`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — twelve components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
+`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — 13 components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
 
 ### Assignments
 
@@ -667,6 +677,7 @@ flowchart TD
 | --- | --- | --- |
 | `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
 | `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
 | `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. |
@@ -692,21 +703,21 @@ The `What it varies` column is the probe's `module_config` overlay, one `field =
 
 ## `simple_air_conditioner_household_building_sizer`
 
-Recorded from `system_setups/simple_air_conditioner_household_building_sizer.py`, described in the grouped file as "Simple air-conditioner household building-sizer system setup." 7 components are shared by every configuration, and the grouped file declares no variant group. One of the shared components is an override, which means the grouped file states the baseline's value for it and a consumer sets that value to something else.
+Recorded from `system_setups/simple_air_conditioner_household_building_sizer.py`, described in the grouped file as "Simple air-conditioner household building-sizer system setup." 8 components are shared by every configuration, and the grouped file declares no variant group. One of the shared components is an override, which means the grouped file states the baseline's value for it and a consumer sets that value to something else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["simple_air_conditioner_household_building_sizer"]
-    fixed["fixed in every configuration (6)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>SimpleAirConditioner<br/>SimpleAirConditionerController<br/>ElectricityMeter"]
+    fixed["fixed in every configuration (7)<br/>UTSPConnector<br/>Weather<br/>RoomThermostat<br/>HeatingCurveController<br/>SimpleAirConditioner<br/>SimpleAirConditionerController<br/>ElectricityMeter"]
     knobs["knobs, stated at the baseline value (1)<br/>Building"]
 
     setup --> fixed
     setup --> knobs
 ```
 
-The first two boxes together are the grouped file's shared `components:` section — seven components, of which the one knobs are the ones whose committed value a consumer replaces — and the setup has no variant group, so that is every component it has.
+The first two boxes together are the grouped file's shared `components:` section — eight components, of which the one knobs are the ones whose committed value a consumer replaces — and the setup has no variant group, so that is every component it has.
 
 ### Assignments
 
@@ -727,84 +738,84 @@ The `What it varies` column is the probe's `module_config` overlay, one `field =
 
 ## `air_conditioned_house`
 
-Recorded from `system_setups/air_conditioned_house.py`, described in the recorded twin as "Air-conditioned household." Its 8 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
+Recorded from `system_setups/air_conditioned_house.py`, described in the recorded twin as "Air-conditioned household." Its 9 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["air_conditioned_house"]
-    components["components (8)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>PVSystem<br/>AirConditioner<br/>Building<br/>AirConditionerControllerConfig<br/>ElectricityMeter"]
+    components["components (9)<br/>UTSPConnector<br/>Weather<br/>RoomThermostat<br/>HeatingCurveController<br/>PVSystem<br/>AirConditioner<br/>Building<br/>AirConditionerControllerConfig<br/>ElectricityMeter"]
 
     setup --> components
 ```
 
 ## `automatic_default_connections`
 
-Recorded from `system_setups/automatic_default_connections.py`, described in the recorded twin as "Household with automatic default connections." Its 13 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
+Recorded from `system_setups/automatic_default_connections.py`, described in the recorded twin as "Household with automatic default connections." Its 14 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["automatic_default_connections"]
-    components["components (13)<br/>UTSPConnector<br/>Weather<br/>PVSystem<br/>Building<br/>MoreAdvancedHeatPumpHPLib<br/>HeatPumpControllerDHW<br/>MoreAdvancedHeatPumpHPLibControllerSH<br/>HeatDistributionSystem<br/>HeatDistributionController<br/>HeatingCurveController<br/>SimpleHotWaterStorage<br/>DHWStorage<br/>ElectricityMeter"]
+    components["components (14)<br/>UTSPConnector<br/>Weather<br/>PVSystem<br/>Building<br/>MoreAdvancedHeatPumpHPLib<br/>HeatPumpControllerDHW<br/>MoreAdvancedHeatPumpHPLibControllerSH<br/>HeatDistributionSystem<br/>HeatDistributionController<br/>RoomThermostat<br/>HeatingCurveController<br/>SimpleHotWaterStorage<br/>DHWStorage<br/>ElectricityMeter"]
 
     setup --> components
 ```
 
 ## `basic_household`
 
-Recorded from `system_setups/basic_household.py`, described in the recorded twin as "Basic household system setup. Shows how to set up a standard system." Its 8 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
+Recorded from `system_setups/basic_household.py`, described in the recorded twin as "Basic household system setup. Shows how to set up a standard system." Its 9 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["basic_household"]
-    components["components (8)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>PVSystem<br/>ElectricityMeter<br/>Building<br/>GenericHeatPumpController<br/>HeatPump"]
+    components["components (9)<br/>UTSPConnector<br/>Weather<br/>RoomThermostat<br/>HeatingCurveController<br/>PVSystem<br/>ElectricityMeter<br/>Building<br/>GenericHeatPumpController<br/>HeatPump"]
 
     setup --> components
 ```
 
 ## `basic_household_only_heating`
 
-Recorded from `system_setups/basic_household_only_heating.py`, described in the recorded twin as "Shows a single household with only heating." Its 11 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
+Recorded from `system_setups/basic_household_only_heating.py`, described in the recorded twin as "Shows a single household with only heating." Its 12 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["basic_household_only_heating"]
-    components["components (11)<br/>ModulatingBoilerController<br/>HeatDistributionController<br/>HeatingCurveController<br/>HeatDistributionSystem<br/>SimpleHotWaterStorage<br/>CondensingGasBoiler<br/>Building<br/>Weather<br/>UTSPConnector<br/>ElectricityMeter<br/>GasMeter"]
+    components["components (12)<br/>ModulatingBoilerController<br/>HeatDistributionController<br/>RoomThermostat<br/>HeatingCurveController<br/>HeatDistributionSystem<br/>SimpleHotWaterStorage<br/>CondensingGasBoiler<br/>Building<br/>Weather<br/>UTSPConnector<br/>ElectricityMeter<br/>GasMeter"]
 
     setup --> components
 ```
 
 ## `default_connections`
 
-Recorded from `system_setups/default_connections.py`, described in the recorded twin as "Default Connections Module." Its 8 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
+Recorded from `system_setups/default_connections.py`, described in the recorded twin as "Default Connections Module." Its 9 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["default_connections"]
-    components["components (8)<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>Building<br/>PVSystem<br/>GenericHeatPumpController<br/>HeatPump<br/>ElectricityMeter"]
+    components["components (9)<br/>UTSPConnector<br/>Weather<br/>RoomThermostat<br/>HeatingCurveController<br/>Building<br/>PVSystem<br/>GenericHeatPumpController<br/>HeatPump<br/>ElectricityMeter"]
 
     setup --> components
 ```
 
 ## `dynamic_components`
 
-Recorded from `system_setups/dynamic_components.py`, described in the recorded twin as "Dynamic Components Module." Its 10 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
+Recorded from `system_setups/dynamic_components.py`, described in the recorded twin as "Dynamic Components Module." Its 12 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["dynamic_components"]
-    components["components (10)<br/>Battery1<br/>Battery2<br/>CHP1<br/>CHP2<br/>L2EMSElectricityController<br/>Weather<br/>UTSPConnector<br/>PVSystem<br/>ElectricityMeter<br/>HydrogenMeter"]
+    components["components (12)<br/>BatteryController1<br/>BatteryController2<br/>Battery1<br/>Battery2<br/>CHP1<br/>CHP2<br/>L2EMSElectricityController<br/>Weather<br/>UTSPConnector<br/>PVSystem<br/>ElectricityMeter<br/>HydrogenMeter"]
 
     setup --> components
 ```

@@ -32,7 +32,7 @@ from hisim.config import SizingContext
 from hisim.sim_repository import SimRepository
 from hisim.simulator import SimulationParameters
 from hisim.setup_rules.kinds import SetupKind
-from tests.heating_season_rig import heating_season_into
+from tests.heating_season_rig import heating_season_into, room_thermostat_into
 
 pytestmark: MarkDecorator = pytest.mark.base
 
@@ -323,8 +323,11 @@ def test_household_run_publishes_the_weather_series_into_the_run_repository(
     my_sim.add_component(my_weather)
     my_sim.add_component(my_occupancy)
     my_sim.add_component(my_building)
-    # The building reads its heating season from a heating curve, which only serves that here.
-    my_sim.add_component(heating_season_into(my_building, my_weather))
+    # The building reads its room band from a room thermostat and its heating season from a heating curve, which only
+    # serve that here.
+    my_room_thermostat = room_thermostat_into(my_building)
+    my_sim.add_component(my_room_thermostat)
+    my_sim.add_component(heating_season_into(my_building, my_weather, my_room_thermostat))
     # The occupancy's electricity passes a meter: with the weather exempt, no component of this run is undeclared,
     # so the energy balance fails an electricity port no meter reads (owner decision Q-H).
     # It is wired by hand: the test prepares the run twice, and an automatic connection would be added twice.

@@ -253,15 +253,27 @@ class TestTheDocument:
             assert unrenovated["already_performed_measures"] == {}
             assert all(element["measures"] == [] for element in unrenovated["elements"].values())
 
-    def test_a_dutch_usual_refurbishment_door_says_the_simulation_counts_no_loss_through_it(self, document: RefurbishmentVariants) -> None:
-        """The NL 002 rows state a door area and door U 0 (hisim-component-physics-4g9.133): reported as simulated."""
-        doors = [band["variants"]["usual_refurb"]["elements"]["door"] for country, _, band in bands(document) if country == "NL" and band["band"] != "06"]
+    def test_a_dutch_usual_refurbishment_door_carries_the_rows_unrefurbished_door_u_value(self, document: RefurbishmentVariants) -> None:
+        """The NL 002 rows state a door area, no door measure and ``U_Actual_Door_1`` 0, so the door is the row's ``U_Door_1``.
 
-        assert len(doors) == 20
-        for door in doors:
-            assert door["u_value_in_watt_per_m2_per_kelvin"] == 0.0
+        Bead hisim-component-physics-4g9.133: the ``Building`` used to simulate these doors at U 0. Band 06 has no
+        variant 002 and falls back to the existing state, so it is not among them.
+        """
+        expected_u_values_by_typology_and_band = {
+            (typology, band): 3.5 for typology in ("SFH", "TH", "MFH", "AB") for band in ("01", "02", "03", "04")
+        }
+        expected_u_values_by_typology_and_band.update({(typology, "05"): 1.65 for typology in ("SFH", "TH", "MFH", "AB")})
+        expected_u_values_by_typology_and_band[("AB", "04")] = 2.0
+        doors = {
+            (typology, band["band"]): band["variants"]["usual_refurb"]["elements"]["door"]
+            for country, typology, band in bands(document)
+            if country == "NL" and band["band"] != "06"
+        }
+
+        assert {key: door["u_value_in_watt_per_m2_per_kelvin"] for key, door in doors.items()} == expected_u_values_by_typology_and_band
+        for door in doors.values():
             assert door["measures"] == []
-            assert door["u_value_origin"] == "TABULA row, U_Actual_Door_1" + RefurbishmentVariants.ZERO_U_VALUE_NOTE
+            assert door["u_value_origin"] == "TABULA row, U_Door_1, because U_Actual_Door_1 is 0 and the row states no door measure"
 
     def test_two_builds_are_byte_identical(self, document: RefurbishmentVariants) -> None:
         """Rule 2: a function of the image alone, with no timestamp."""

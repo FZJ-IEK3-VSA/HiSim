@@ -50,6 +50,10 @@ assignments:
     note: Exists only in the world that has an energy manager; the setup builds the
       two together and there is no battery-without-manager mode. Its capacity also
       follows the rooftop share, which stays a knob on top of the membership.
+  BatteryController:
+    assign: variant:electricity_management/ems_with_battery
+    note: The battery's L1 controller appears with the battery and the manager; it
+      passes the manager's offer to the battery and is absent in the metered world.
   L2EMSElectricityController:
     assign: variant:electricity_management/ems_with_battery
     note: The other half of that world; the meter reads none of its outputs.

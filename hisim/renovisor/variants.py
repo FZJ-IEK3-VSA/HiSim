@@ -644,7 +644,10 @@ class RefurbishmentVariants:
     OPEN_END_YEAR: ClassVar[int] = 9999
 
     #: The sentence appended to an element's origin where the row states an area and a U-value of 0, which
-    #: the ``Building`` takes as it is (every NL ``002`` row's door; bead hisim-component-physics-4g9.133).
+    #: the ``Building`` takes as it is. No element of the document carries it today: the NL ``002`` doors it
+    #: once described take the row's own ``U_Door_1`` since bead hisim-component-physics-4g9.133, and the
+    #: roof, wall and window sub-elements of that kind (bead hisim-component-physics-4g9.134) are on no IE
+    #: or NL row. It stays so that such an element is reported as the simulation uses it.
     ZERO_U_VALUE_NOTE: ClassVar[str] = (
         "; the row states an area for this element but a U-value of 0, which the Building takes as it is, so "
         "the element carries no heat loss in the simulation"

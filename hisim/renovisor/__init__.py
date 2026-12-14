@@ -85,14 +85,24 @@ the translator's own build rather than a user's request.
 #: five keys are required, no option has to be stated on the building, ``electric_vehicle`` is
 #: ``vehicles`` (every car, an array of records) with no alias, so a request naming the old id is
 #: refused, a cavity fill states its extent and no ``thickness_in_mm``, a combi boiler is no longer
-#: refused beside a heat pump or district heating, and four inputs leave ``missing_from_contract``;
-#: ``5.1.0`` the emitters' design point follows their generator (bead
+#: refused beside a heat pump or district heating, and four inputs leave ``missing_from_contract``.
+#: The backend reads no version and requires no artifact (owner decision of 2026-09-20); the step
+#: is a changelog marker, nothing keys off it.
+#: ``5.1.0`` the room heating set point is written on the house's room thermostat,
+#: ``RoomThermostat.config.set_heating_temperature_in_celsius``, instead of the ``Building``
+#: (bead hisim-component-physics-4g9.37); requests, result KPIs and their addresses are unchanged.
+#: ``6.0.0`` the contract of ``a2dc2f4`` (2026-12-14): ``roof.faces`` replaces ``roof.pv_potential``,
+#: a PV installation is one record per roof face (``faces``, every record stating its
+#: ``power_in_watt``) and ``arrays`` and ``size_in_percent_of_roof_area`` are refused with no alias,
+#: several faces are summed into one PV system oriented as the largest record that names a face, a
+#: collector is one record per face whose area is its share of the face, access levels are
+#: ``basic``/``advanced``/``expert`` and only ``basic`` options decide a measure's status, and an
+#: integer written with a decimal point (``2.0``) is refused.
+#: ``6.1.0`` the emitters' design point follows their generator (bead
 #: hisim-renovisor-kept-emitter-design-point-f080, emitter spec D11 and D12): a heat pump's own
 #: radiators and new radiators beside a heat pump are 55/45 °C instead of 70/55 °C, so its T_dd,
 #: its rating point and its electricity fall, while radiators a package keeps stay at the design
-#: point of the base case's generator; every translated file states the class as
-#: ``emitter_design_supply_class``, and the mapping report's rating and T_dd notes name the
-#: design point.
-#: The backend reads no version and requires no artifact (owner decision of 2026-09-20); the step
-#: is a changelog marker, nothing keys off it.
-TRANSLATOR_VERSION: str = "5.1.0"
+#: point of the base case's generator, also when the package replaces a heat pump by a boiler;
+#: the class every translated file states as ``emitter_design_supply_class`` follows the emitters'
+#: origin, and the mapping report's rating and T_dd notes name the design point.
+TRANSLATOR_VERSION: str = "6.1.0"

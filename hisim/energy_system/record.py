@@ -277,9 +277,9 @@ class RecordRealizer:
 
         Returns:
             The same entry with ``preset`` and ``constructor`` gone, a complete ``config`` block
-            in their place and a complete ``sizing_sources`` block.
+            of the configuration's ``record_view`` in their place and a complete ``sizing_sources`` block.
         """
-        config = self.built.configured.config_of(entry.name)
+        config = self.built.configured.config_of(entry.name).record_view()
         return entry.model_copy(
             update={
                 "preset": None,

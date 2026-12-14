@@ -16,7 +16,7 @@ catalogue.
 
 import re
 from dataclasses import dataclass
-from typing import ClassVar, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import ClassVar, Dict, Iterable, List, Mapping, Optional, Tuple, cast
 
 import pandas as pd
 
@@ -301,21 +301,7 @@ class TabulaBuildingDerivation:
 
     #: The fields of the TABULA building specification that adjust the row, in the order the ``source`` of the
     #: description names those that are set.
-    OVERRIDE_FIELDS: ClassVar[Tuple[str, ...]] = (
-        "absolute_conditioned_floor_area_in_m2",
-        "total_base_area_in_m2",
-        "number_of_apartments",
-        "floor_u_value_in_watt_per_m2_per_kelvin",
-        "floor_area_in_m2",
-        "facade_u_value_in_watt_per_m2_per_kelvin",
-        "facade_area_in_m2",
-        "roof_u_value_in_watt_per_m2_per_kelvin",
-        "roof_area_in_m2",
-        "window_u_value_in_watt_per_m2_per_kelvin",
-        "window_area_in_m2",
-        "door_u_value_in_watt_per_m2_per_kelvin",
-        "door_area_in_m2",
-    )
+    OVERRIDE_FIELDS: ClassVar[Tuple[str, ...]] = BuildingConfig.TABULA_OVERRIDE_FIELDS
 
     def __init__(self, config: BuildingConfig) -> None:
         """Derive the building description of a TABULA building as one explicit ordered pipeline.
@@ -332,8 +318,14 @@ class TabulaBuildingDerivation:
 
         Raises:
             ZeroReferenceWindowAreaError: If the row's windows cannot be distributed over the directions.
-            ValueError: If the derived description is refused by its ranges; the message names the code.
+            ValueError: If the configuration names no TABULA code, or the derived description is refused by its
+                ranges; the message names the code.
         """
+        if config.building_code is None or config.building_heat_capacity_class is None:
+            raise ValueError(
+                f"The building {config.component_id.name!r} names no TABULA code: an explicit building states its "
+                "description itself, and no TABULA building derivation replaces it."
+            )
         self.buildingconfig = config
         self.get_building_from_tabula()
         self.get_building_area_parameters()
@@ -426,7 +418,8 @@ class TabulaBuildingDerivation:
         optical reduction factors of every window are the row's. Requires
         :py:meth:`get_building_area_parameters` to have run.
         """
-        building_heat_capacity_class = self.buildingconfig.building_heat_capacity_class
+        # A TABULA building states its class (R3), and __init__ refuses a configuration without one.
+        building_heat_capacity_class = cast(str, self.buildingconfig.building_heat_capacity_class)
         # Room Capacitance [J/K] (TABULA: Internal heat capacity) Ref: ISO standard 12.3.1.2
         # labeled as C_m in the paper [1] (** Check header), before c_m
         self.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin = (
@@ -862,7 +855,8 @@ class TabulaBuildingDerivation:
         first, then the mean of all their variants, then
         :py:attr:`DEFAULT_ESTIMATED_DOOR_U_VALUE_IN_WATT_PER_M2_PER_KELVIN`.
         """
-        building_code = self.buildingconfig.building_code
+        # A TABULA building states its code (R1), and __init__ refuses a configuration without one.
+        building_code = cast(str, self.buildingconfig.building_code)
         country_match = self.COUNTRY_CODE_PATTERN.match(building_code)
         country = country_match.group("country") if country_match is not None else None
         variant_match = self.VARIANT_CODE_PATTERN.search(building_code)

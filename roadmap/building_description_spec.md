@@ -1,7 +1,7 @@
 # Spec: An explicit building computes with the unchanged Building: BuildingModelParameters takes a BuildingDescription, and TABULA is one source of it
 
-Status: draft, design agreed (owner, 2026-11-26); PR 1 built on branch `building/tabula-derivation`, PR 2 on
-`building/explicit-specification` (D18). Owner: Nicolai Gölz. Epic:
+Status: draft, design agreed (owner, 2026-11-26); PR 1 built on branch `building/tabula-derivation`, PR 2 built on
+`building/explicit-specification`, which merges into PR 1's branch (D18). Owner: Nicolai Gölz. Epic:
 hisim-building-description-eylt. Builds on: `roadmap/hisim_verification_agent_spec.md` (branch `verification_spec`,
 revision 6: FR2; D16 of revision 14 on branch `verification/step6-suite`), branch `verification/step2-building-overrides`
 (PR #1253, superseded by this spec).
@@ -320,7 +320,7 @@ What only a TABULA building has stays set by the TABULA building derivation: `bu
 | `description` | – | `Optional[BuildingDescription] = None` |
 | `building_heat_capacity_class` | `str = "medium"` | `Optional[str] = None` (D4) |
 | the ten area/U overrides, `absolute_conditioned_floor_area_in_m2`, `total_base_area_in_m2`, `number_of_apartments` | `Optional`, act on the row | unchanged, allowed with `building_code` only |
-| `max_thermal_building_demand_in_watt`, the set temperatures, `initial_internal_temperature_in_celsius`, `enable_opening_windows`, the cost fields, the three sizable fields | – | unchanged, both specifications |
+| `max_thermal_building_demand_in_watt`, `initial_internal_temperature_in_celsius`, `enable_opening_windows`, the cost fields, the three sizable fields | – | unchanged, both specifications |
 
 Constructors: `for_tabula_code` keeps its signature. New:
 
@@ -333,13 +333,12 @@ def for_description(
     description: BuildingDescription,
     technical_room_location: lt.InstallationLocation,
     initial_internal_temperature_in_celsius: float = 22.0,
-    set_heating_temperature_in_celsius: float = 20.0,
-    set_cooling_temperature_in_celsius: float = 25.0,
     enable_opening_windows: bool = False,
 ) -> "BuildingConfig"
 ```
 
-The three defaults are today's field defaults; the location has none (D2). Wire format (D1), numbers illustrative:
+The two defaults are today's field defaults; the location has none (D2). The set temperatures are the room
+thermostat's, not the building's. Wire format (D1), numbers illustrative:
 
 ```yaml
 building:

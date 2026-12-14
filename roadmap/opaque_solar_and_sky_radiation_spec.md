@@ -315,7 +315,7 @@ is one number computed with the building. The timestep loop gains two additions 
 
 | Quantity | Module, function | When | Cached |
 |---|---|---|---|
-| The sky-facing surfaces of a TABULA row (D3, D5, D7, D8, D12) | `building/tabula_derivation.py`, the TABULA building derivation (`TabulaBuildingDerivation.get_building_heat_transfer_parameters`, reached through `BuildingDescription.from_tabula`); the surface dataclass `SkyFacingSurfaceDescription` in `building/description.py`, beside `WindowDescription` and checked like it (owner, 2026-12-14: `envelope.py` imports the description's checks, so the class there would close an import cycle once the description holds the field of D4) | with the building | – |
+| The sky-facing surfaces of a TABULA row (D3, D5, D7, D8, D12) | `building/tabula_derivation.py`, the TABULA building derivation (`TabulaBuildingDerivation.get_sky_facing_surfaces`, reached through `BuildingDescription.from_tabula`); the surface dataclass `SkyFacingSurfaceDescription` in `building/description.py`, beside `WindowDescription` and checked like it (owner, 2026-12-14: `envelope.py` imports the description's checks, so the class there would close an import cycle once the description holds the field of D4) | with the building | – |
 | A_sol,k, Φ_r,k and Φ_sky,k of one surface, F_r(β) | `building/envelope.py`, pure functions of the surface and the configured values | with the building | – |
 | Φ_sky = Σ_k Φ_sky,k = Σ_k F_r,k · Φ_r,k, one number | `building/envelope.py`, pure function; kept by `Building.build` | with the building | – |
 | I_k(t) per distinct plane (tilt, azimuth) | `building/solar_gains.py`: the plane irradiance now inside `window.Window.calc_solar_heat_gains`, computed once per plane and timestep and multiplied by every F_sh · A_sol on that plane, windows and surfaces alike | before the first timestep | yes |
@@ -360,7 +360,7 @@ carrier; the "gains lost through windows" term uses the net Φ_sol. The theoreti
 - `BuildingDescription.sky_facing_surfaces` (D4): a tuple of surfaces, mandatory, may be empty; each with
   `area_in_m2`, `u_value_in_watt_per_m2_per_kelvin`, `tilt_angle_in_degrees` (0 to 90), `azimuth_angle_in_degrees`
   (`null` exactly at tilt 0), `external_shading_reduction_factor` (0 to 1) and `solar_absorptance` (0 to 1, or `null`
-  for the building's α, D13; 0 for a window or door), validated like the windows of that spec.
+  for the building's α, D13), validated like the windows of that spec.
 - Outputs of `Building`: `SolarGainThroughOpaqueElementsInWatt` (energy port `CONSUMPTION`, `SOLAR`, environment
   `SOLAR`, like the window gain) and `SkyRadiationLossInWatt` (energy port `LOSS`, `ROOM_HEAT`; positive, a loss of
   room heat, constant over the run). `SolarGainThroughWindows` keeps its name, its meaning and its KPI.

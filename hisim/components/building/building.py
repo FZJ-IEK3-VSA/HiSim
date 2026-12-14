@@ -1654,6 +1654,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         lines.append(f"Set heating temperature in celsius: {self.set_heating_temperature_in_celsius}")
         lines.append(f"Set cooling temperature in celsius: {self.set_cooling_temperature_in_celsius}")
         lines.extend(self.model_parameters.door_report_lines)
+        lines.extend(self.model_parameters.sky_radiation_report_lines)
 
         lines.append("-------------------------------------------------------------------------------------------")
         lines.append("Building Thermal Capacitances:")

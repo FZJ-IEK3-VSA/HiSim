@@ -17,7 +17,7 @@ import pandas as pd
 from hisim import loadtypes as lt
 from hisim.config import concrete
 from hisim.components.building.config import BuildingConfig
-from hisim.components.building.description import BuildingDescription
+from hisim.components.building.description import BuildingDescription, SkyFacingSurfaceDescription
 from hisim.components.building.solar_gains import WindowGeometry
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 
@@ -221,6 +221,32 @@ class BuildingModelParameters:
             f"Door U-Value [W/m2K]: {self.door_u_value_in_watt_per_m2_per_kelvin:.2f} ({self._door_u_value_origin})",
         ]
 
+    @property
+    def sky_radiation_report_lines(self) -> List[str]:
+        """The sky-facing surfaces and the sky term of ISO 13790 11.3, one line each, for the Building's report.
+
+        The heading says how the walls are oriented: in four equal quarters, also for a terraced house whose two
+        free facades TABULA does not orient (D3 of the opaque-solar spec). The sky term is computed with the defaults
+        and does not yet enter the simulation.
+        """
+        lines = [
+            f"Sky-Facing Surfaces (walls in four equal quarters south, east, north and west, also for a terraced house): "
+            f"{len(self.sky_facing_surfaces)}"
+        ]
+        for surface in self.sky_facing_surfaces:
+            azimuth = "none" if surface.azimuth_angle_in_degrees is None else f"{surface.azimuth_angle_in_degrees:g}"
+            absorptance = "the building's" if surface.solar_absorptance is None else f"{surface.solar_absorptance:.2f}"
+            lines.append(
+                f"  {surface.area_in_m2:.2f} m2, U {surface.u_value_in_watt_per_m2_per_kelvin:.3f} W/m2K, "
+                f"tilt {surface.tilt_angle_in_degrees:g} deg, azimuth {azimuth} deg, "
+                f"F_sh {surface.external_shading_reduction_factor:.2f}, solar absorptance {absorptance}"
+            )
+        lines.append(
+            f"Sky Radiation Loss of Walls, Roof, Windows and Door (Phi_sky, ISO 13790 11.3) [W]: {self.sky_radiation_loss_in_watt:.2f} "
+            "(computed, not yet part of the simulation)"
+        )
+        return lines
+
     #: The column of the TABULA rows that states the condition of the cellar (:class:`CellarCondition`).
     CELLAR_CONDITION_COLUMN: ClassVar[str] = "Code_CellarCond"
 
@@ -295,8 +321,9 @@ class BuildingModelParameters:
         """Take over the facts only a TABULA building has from its derivation, under the names other code reads.
 
         These are the row and the code, the reference floor area and the scaling factors, the per-direction window
-        areas, the lookup tables of the heat capacity class, the row's window optics and where the door's and every
-        element's values came from. None of them enters the model parameters, which read the description alone.
+        areas, the lookup tables of the heat capacity class, the row's window optics, where the door's and every
+        element's values came from, and the sky-facing surfaces with the sky term of ISO 13790 11.3, which no result
+        uses yet. None of them enters the model parameters, which read the description alone.
         """
         self.buildingdata_ref: pd.DataFrame = derivation.buildingdata_ref
         self.buildingcode = derivation.buildingcode
@@ -320,6 +347,8 @@ class BuildingModelParameters:
         self._door_area_origin = derivation.door_area_origin
         self._door_u_value_origin = derivation.door_u_value_origin
         self._element_origins: Mapping[str, TabulaBuildingDerivation.ElementOrigin] = derivation.element_origins
+        self.sky_facing_surfaces: Tuple[SkyFacingSurfaceDescription, ...] = derivation.sky_facing_surfaces
+        self.sky_radiation_loss_in_watt: float = derivation.sky_radiation_loss_in_watt
 
     def set_envelope_conductances(self) -> None:
         """Compute the area, U-value, adjustment factor and conductance of every envelope element, and their totals.

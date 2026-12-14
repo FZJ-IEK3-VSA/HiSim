@@ -440,11 +440,10 @@ The realized record states the building of every run as a description (D15):
   `verification/step2-building-overrides` never reach `main`. The realized record of a TABULA building states a
   description where it stated the code (D15, §4.8); `ConfigBase` gains the method the record writer asks; RenoVisor's
   `result.py` reads the areas from the description.
-- **Goldens and records**: the characterization golden (`tests/goldens/building_model_parameters.json`) is regenerated in PR
-  1 as a metadata change, because `description` is a new public attribute the harness cannot encode today
-  (`tests/building_golden_support.py` is extended to encode dataclasses); its numbers stay, except what D11 and D13
-  allow, and the PR lists every moved value. The one-day snapshot golden (`tests/goldens/building_one_day.json`) moves
-  where D11 moves H_ve (§7). In PR 2 the committed realized record
+- **Goldens and records**: the characterization golden (`tests/goldens/building_model_parameters.json`) leaves out
+  the new attribute `description`, from which its other attributes are computed; its numbers stay, except what D11
+  and D13 allow, and the PR lists every moved value. The one-day snapshot golden (`tests/goldens/building_one_day.json`)
+  moves where D11 moves H_ve (§7). In PR 2 the committed realized record
   (`tests/energy_systems/uc1.realized.energy_system.yaml`) is recorded again and states its building as a description
   (§4.8); the files recorded from the Python setups keep the code. The KPI goldens stay untouched unless D11 moves a
   sized value.
@@ -452,8 +451,8 @@ The realized record states the building of every run as a description (D15):
 ## 6. Verification
 
 - PR 1: the roundtrip test, for every TABULA code of the golden: the TABULA building derivation followed by the model
-  parameters equals every attribute of the old pipeline exactly; the characterization golden with the metadata
-  regeneration and the sweep report (D11, D13); the window-geometry and cache-key tests taken over from branch
+  parameters equals every attribute of the old pipeline exactly; the characterization golden and the sweep report
+  (D11, D13); the window-geometry and cache-key tests taken over from branch
   `verification/step2-building-overrides`; a test per branch of R7.
 - PR 2: a hand-written description reaching the conductances, capacities, windows and maximum demand exactly; one test
   per refusal R1 to R6, including an unknown key inside `description` and inside a window, a float for the apartments, a
@@ -502,7 +501,7 @@ Epic hisim-building-description-eylt.
 
 | Bead | Content | PR |
 |---|---|---|
-| hisim-building-description-eylt.1 (P2) | PR 1: the TABULA building derivation, `description.py`, the model parameters, the window geometries, R7, the golden's metadata regeneration, the sweeps | – |
+| hisim-building-description-eylt.1 (P2) | PR 1: the TABULA building derivation, `description.py`, the model parameters, the window geometries, R7, the golden, the sweeps | – |
 | hisim-building-description-eylt.3 (P2) | PR 2: the configuration of §4.5, R1 to R6, `for_description`, schema, the realized record of §4.8 with RenoVisor's reader, tests; closes PR #1253 as superseded | – |
 | hisim-building-description-eylt.4 (P2, the owner's question) | Q1, decided as D11 | – |
 | hisim-building-description-eylt.5 (P2, the owner's question) | Q2, decided as D13 | – |

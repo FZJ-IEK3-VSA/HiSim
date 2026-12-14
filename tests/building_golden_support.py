@@ -27,7 +27,6 @@ created on the fly, so an absent referee can never be mistaken for a passing tes
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import math
 import os
@@ -138,26 +137,23 @@ def encode_float(value: float) -> Union[float, str]:
 
 
 def encode_value(value: Any) -> Any:
-    """Encode one snapshot value (scalar, string, sequence, mapping or dataclass) for a golden file.
+    """Encode one snapshot value (scalar, string, sequence or mapping) for a golden file.
 
-    Handles the value kinds the building classes actually expose: ``None``, bools, ints,
-    floats, strings, lists and tuples of those, dictionaries keyed by strings, dataclass
-    instances (the building description and its elements, encoded as a mapping of field name
-    to encoded value), and numpy scalars (which the pandas-backed TABULA lookups produce and
-    which are unwrapped via ``item()``). Anything else raises :py:class:`TypeError` on
-    purpose: a new attribute of an unforeseen type must be a deliberate decision by whoever
-    adds it, not something the harness silently stringifies and stops guarding.
+    Handles the value kinds the building classes actually expose: bools, ints, floats,
+    strings, lists of those, dictionaries keyed by strings, and numpy scalars (which the
+    pandas-backed TABULA lookups produce and which are unwrapped via ``item()``).
+    Anything else raises :py:class:`TypeError` on purpose: a new attribute of an
+    unforeseen type must be a deliberate decision by whoever adds it, not something the
+    harness silently stringifies and stops guarding.
     """
-    if value is None or isinstance(value, (bool, int, str)):
-        return value
     if isinstance(value, float):
         return encode_float(value)
+    if isinstance(value, (bool, int, str)):
+        return value
     if isinstance(value, (list, tuple)):
         return [encode_value(item) for item in value]
     if isinstance(value, dict):
         return {str(key): encode_value(item) for key, item in sorted(value.items())}
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return encode_value({field.name: getattr(value, field.name) for field in dataclasses.fields(value)})
     if hasattr(value, "item"):  # numpy scalar types (np.int64, np.bool_, ...)
         return encode_value(value.item())
     raise TypeError(f"The golden harness has no encoding for a value of type '{type(value).__name__}'.")

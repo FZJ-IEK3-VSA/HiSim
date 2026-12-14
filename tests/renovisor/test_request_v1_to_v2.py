@@ -12,7 +12,10 @@ translator's two files for it -- the package and the baseline -- were written by
 translator, main's ``10aa67133`` (translator 3.0.0 with the emitter rating of #1339 and #1315), and are
 kept beside it, since the v1 translator no longer exists. The v2 form is the vendored mockup of renovisorissues ``d44f78b``. Two differences are allowed and
 none else: the document's ``name``, the hash of the request body, which differs because the body
-does, and the translator version its ``description`` names (3.0.0 then, 5.1.0 now).
+does, and the translator version its ``description`` names (3.0.0 then, 6.0.0 now). Since contract
+``a2dc2f4`` the package's PV is a third: the roof share is gone from the contract, and the v2 mockup
+states the array as one face record of 12 030 W, the power v1's 60 % share came to on this house
+(12 029.54 W, which HiSim's roof-area law gave at sizing), where the v1 file states the share.
 """
 
 from pathlib import Path
@@ -66,6 +69,11 @@ class TestTheMockupUnderBothSchemaVersions:
         applied = apply(request, request.measures, whitelist)
         return dict(yaml.safe_load(translate(request, applied, cls.BASE_FILES, whitelist).yaml_text))
 
+    #: The PV system's config in a translated file, and the v1 share and the v2 power that stand for one array.
+    PV_CONFIG_PATH: ClassVar[Tuple[str, str, str]] = ("components", "PVSystem", "config")
+    V1_SHARE: ClassVar[Tuple[str, float]] = ("share_of_maximum_pv_potential", 0.6)
+    V2_POWER: ClassVar[Tuple[str, float]] = ("power_in_watt", 12030.0)
+
     @classmethod
     def recorded(cls, file_name: str) -> Dict[str, Any]:
         """Return one of the v1 translator's files for the v1 mockup, as parsed YAML."""
@@ -85,6 +93,9 @@ class TestTheMockupUnderBothSchemaVersions:
         for key in self.DESIGN_SUPPLY_CLASS_PATH:
             controller_config = controller_config[key]
         assert controller_config.pop(self.DESIGN_SUPPLY_CLASS_FIELD) == "CONVENTIONAL"
+        if with_package:
+            v1_pv, v2_pv = (document[self.PV_CONFIG_PATH[0]][self.PV_CONFIG_PATH[1]][self.PV_CONFIG_PATH[2]] for document in (v1, v2))
+            assert (v1_pv.pop(self.V1_SHARE[0]), v2_pv.pop(self.V2_POWER[0])) == (self.V1_SHARE[1], self.V2_POWER[1])
         assert v2 == v1
 
     def test_the_v1_mockup_is_refused_by_its_schema_version_alone(self) -> None:

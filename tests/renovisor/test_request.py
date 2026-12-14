@@ -32,6 +32,7 @@ from hisim.renovisor.request import (
     Bounds,
     CatalogueTable,
     ContractVersion,
+    FaceRecords,
     InventoryRules,
     InventorySchema,
     Material,
@@ -768,7 +769,7 @@ class TestTheBounds:
         """An existing layer may be 1 mm thick, a planned one at least 10 mm; every installation year is 1900-2100."""
         assert Bounds.of_item("external_insulation.thickness_in_mm", stage_zero=True) == Bound(1, None, origin="the catalogue's note")
         assert Bounds.of_item("external_insulation.thickness_in_mm", stage_zero=False) == Bound(10, 500)
-        assert Bounds.of_item("photovoltaic_system.arrays.installation_year", stage_zero=False) == Bounds.YEAR
+        assert Bounds.of_item("photovoltaic_system.faces.installation_year", stage_zero=False) == Bounds.YEAR
         assert Bounds.of_item("heating_system.condition", stage_zero=True) is None
 
     def test_a_path_bound_reads_every_record_of_a_list_alike(self) -> None:
@@ -851,32 +852,41 @@ class TestTheBounds:
         assert codes_of(document) == [("package.measures[2].options.thickness_in_mm", ProblemCode.RANGE_EXCEEDED.value)]
 
     def test_a_measure_pushing_a_value_past_its_range_is_refused(self) -> None:
-        """Cars, the set point, the roof share and a declared conductivity: each option has its bound."""
+        """Cars, the set point, a face record's share and a declared conductivity: each option has its bound."""
         document = mockup()
+        face = {"azimuth_in_degree": 180, "tilt_in_degree": 30}
         document["package"]["measures"] = [
             {"id": "vehicles", "options": {"cars": [{"drivetrain": "electric", "construction_year": 1800}]}},
             {"id": "temperature_setpoints", "options": {"heating_setpoint_in_celsius": 40}},
-            {"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 0}},
+            {"id": "photovoltaic_system", "options": {"faces": [{**face, "used_area_in_percent": 0.05, "power_in_watt": 4000}]}},
             {"id": "external_insulation", "options": {"material": "eps_rigid_board", "declared_thermal_conductivity_in_w_per_m_k": 0}},
         ]
 
         assert codes_of(document) == [
             ("package.measures[0].options.cars[0].construction_year", ProblemCode.RANGE_EXCEEDED.value),
             ("package.measures[1].options.heating_setpoint_in_celsius", ProblemCode.RANGE_EXCEEDED.value),
-            ("package.measures[2].options.size_in_percent_of_roof_area", ProblemCode.RANGE_EXCEEDED.value),
+            ("package.measures[2].options.faces[0].used_area_in_percent", ProblemCode.RANGE_EXCEEDED.value),
             ("package.measures[3].options.declared_thermal_conductivity_in_w_per_m_k", ProblemCode.RANGE_EXCEEDED.value),
         ]
 
     def test_a_record_field_past_its_bound_is_refused_at_the_record(self) -> None:
-        """An array's azimuth is bounded per record, on the building and in the plan."""
+        """A face record's remaining performance and power are bounded per record, on the building and in the plan."""
         document = mockup()
-        stage_zero(document)["photovoltaic_system"] = {"arrays": [{"power_in_watt": 4000}, {"power_in_watt": 1000, "azimuth_in_degree": 400}]}
-        document["package"]["measures"][3] = {"id": "photovoltaic_system", "options": {"arrays": [{"power_in_watt": -1}]}}
+        stage_zero(document)["photovoltaic_system"] = {
+            "faces": [{"power_in_watt": 4000}, {"power_in_watt": 1000, "azimuth_in_degree": 180, "tilt_in_degree": 30, "remaining_performance_in_percent": 0}]
+        }
+        document["package"]["measures"][3] = {"id": "photovoltaic_system", "options": {"faces": [{"power_in_watt": 0}]}}
 
         assert codes_of(document) == [
-            ("home_inventory.already_performed_measures.photovoltaic_system.arrays[1].azimuth_in_degree", ProblemCode.RANGE_EXCEEDED.value),
-            ("package.measures[3].options.arrays[0].power_in_watt", ProblemCode.RANGE_EXCEEDED.value),
+            ("home_inventory.already_performed_measures.photovoltaic_system.faces[1].remaining_performance_in_percent", ProblemCode.RANGE_EXCEEDED.value),
+            ("package.measures[3].options.faces[0].power_in_watt", ProblemCode.RANGE_EXCEEDED.value),
         ]
+
+    def test_a_face_records_azimuth_of_360_is_refused_and_one_just_below_accepted(self) -> None:
+        """The catalogue's note: from 0 to below 360, so 360 itself is the same face as 0 and refused."""
+        assert Bounds.of_item("photovoltaic_system.faces.azimuth_in_degree", stage_zero=False) == Bounds.FACE_AZIMUTH
+        assert not Bounds.FACE_AZIMUTH.holds(360) and Bounds.FACE_AZIMUTH.holds(359.9) and Bounds.FACE_AZIMUTH.holds(0)
+        assert Bounds.of_item("solar_thermal_system.faces.used_area_in_percent", stage_zero=True) == Bounds.FACE_SHARE
 
     def test_any_number_of_cars_is_accepted_while_cars_are_not_simulated(self) -> None:
         """Cars are listed ``not_implemented_yet`` (owner, 2026-12-11), so no number of them is refused, electric or not.
@@ -1213,10 +1223,10 @@ class TestThePackage:
         assert codes_of(document) == [("package.measures[0].id", ProblemCode.MEASURE_UNKNOWN.value)]
 
     def test_an_option_from_before_route_e_is_refused_as_unknown(self) -> None:
-        """The array's power moved into ``arrays`` and the hot-water ``supply`` became ``type_of_system``."""
+        """The array's power moved into its records and the hot-water ``supply`` became ``type_of_system``."""
         document = mockup()
         document["package"]["measures"] = [
-            {"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 60, "power_in_watt": 4000}},
+            {"id": "photovoltaic_system", "options": {"faces": [{"power_in_watt": 4000}], "power_in_watt": 4000}},
             {"id": "hot_water_system", "options": {"supply": "together_with_heating_system"}},
         ]
 
@@ -1275,8 +1285,8 @@ class TestThePackage:
 
         assert codes_of(document) == []
 
-    def test_an_everyone_option_the_translator_does_not_need_may_be_absent(self) -> None:
-        """``everyone`` says who sees an option: a plan may leave the cooling setpoint unset."""
+    def test_a_basic_option_the_translator_does_not_need_may_be_absent(self) -> None:
+        """``basic`` says who can state an option: a plan may leave the cooling setpoint unset."""
         document = mockup()
         document["package"]["measures"] = [
             {"id": "temperature_setpoints", "options": {"heating_setpoint_in_celsius": 20.5}},
@@ -1296,58 +1306,66 @@ class TestThePackage:
 
     @pytest.mark.parametrize("measure_id", ["cavity_wall_insulation", "basement_internal_insulation", "top_floor_ceiling_insulation"])
     def test_an_insulation_measure_without_its_material_is_refused(self, measure_id: str) -> None:
-        """Every insulation measure declares ``material`` for everyone, and the translator needs it for the layer."""
+        """Every insulation measure declares ``material`` (``advanced`` since contract a2dc2f4), and the translator needs it for the layer."""
         document = mockup()
         document["package"]["measures"] = [{"id": measure_id, "options": {}}]
 
         assert (f"package.measures[0].options.{CatalogueTable.MATERIAL}", ProblemCode.MEASURE_OPTION_MISSING.value) in codes_of(document)
 
-    def test_a_planned_array_states_its_records_or_its_roof_share(self) -> None:
-        """Neither is ``measure.option.missing`` naming both; either or both together are accepted."""
+    def test_a_planned_pv_system_states_its_faces(self) -> None:
+        """Without ``faces`` the plan states no power to simulate: ``measure.option.missing`` at ``faces``."""
         document = mockup()
         document["package"]["measures"][3] = {"id": "photovoltaic_system", "options": {}}
 
         [problem] = refusal_of(document).problems
-        assert (problem.path, problem.code) == ("package.measures[3].options.arrays", ProblemCode.MEASURE_OPTION_MISSING)
-        assert "size_in_percent_of_roof_area" in problem.message
-        for options in ({"arrays": [{"power_in_watt": 4000}]}, {"arrays": [{"power_in_watt": 4000}], "size_in_percent_of_roof_area": 50}):
-            document["package"]["measures"][3] = {"id": "photovoltaic_system", "options": options}
-            assert codes_of(document) == [], options
+        assert (problem.path, problem.code) == ("package.measures[3].options.faces", ProblemCode.MEASURE_OPTION_MISSING)
+        document["package"]["measures"][3] = {"id": "photovoltaic_system", "options": {"faces": [{"power_in_watt": 4000}]}}
+        assert codes_of(document) == []
+
+    @pytest.mark.parametrize("name, value", [("arrays", [{"power_in_watt": 4000}]), ("size_in_percent_of_roof_area", 60)])
+    def test_the_options_contract_a2dc2f4_removed_are_refused_without_an_alias(self, name: str, value: Any) -> None:
+        """``arrays`` and the roof share became ``faces`` records; a request still stating them is refused, not translated."""
+        document = mockup()
+        document["package"]["measures"][3]["options"][name] = value
+
+        assert codes_of(document) == [(f"package.measures[3].options.{name}", ProblemCode.MEASURE_OPTION_UNKNOWN.value)]
 
     @pytest.mark.parametrize(
         "records, path, code",
         [
-            ("not a list", "arrays", ProblemCode.TYPE_INVALID),
-            ([{"power_in_watt": 4000, "colour": "blue"}], "arrays[0].colour", ProblemCode.MEASURE_OPTION_UNKNOWN),
-            ([{"power_in_watt": "big"}], "arrays[0].power_in_watt", ProblemCode.TYPE_INVALID),
-            ([{"power_in_watt": 4000, "condition": "broken"}], "arrays[0].condition", ProblemCode.MEASURE_OPTION_VALUE_UNKNOWN),
+            ("not a list", "faces", ProblemCode.TYPE_INVALID),
+            ([{"power_in_watt": 4000, "colour": "blue"}], "faces[0].colour", ProblemCode.MEASURE_OPTION_UNKNOWN),
+            ([{"power_in_watt": "big"}], "faces[0].power_in_watt", ProblemCode.TYPE_INVALID),
+            ([{"power_in_watt": 4000, "condition": "broken"}], "faces[0].condition", ProblemCode.MEASURE_OPTION_VALUE_UNKNOWN),
         ],
     )
-    def test_an_array_record_is_checked_field_by_field(self, records: Any, path: str, code: ProblemCode) -> None:
+    def test_a_face_record_is_checked_field_by_field(self, records: Any, path: str, code: ProblemCode) -> None:
         """A list option is a non-empty list of records, each field known, typed and in its value list."""
         document = mockup()
-        document["package"]["measures"][3] = {"id": "photovoltaic_system", "options": {"arrays": records}}
+        document["package"]["measures"][3] = {"id": "photovoltaic_system", "options": {"faces": records}}
 
         assert codes_of(document) == [(f"package.measures[3].options.{path}", code.value)]
 
-    def test_every_array_record_states_its_power_on_the_building_and_in_the_plan(self) -> None:
+    def test_every_pv_face_record_states_its_power_on_the_building_and_in_the_plan(self) -> None:
         """A record without ``power_in_watt`` is ``measure.option.missing`` at the record's power, wherever it sits.
 
-        The catalogue leaves the power optional; HiSim refuses a record without it, because the
-        records' summed power pins the simulated array (owner decision of 2026-12-05).
+        The catalogue requires the power only on the record that names no face; HiSim refuses every
+        record without it, because the records' summed power pins the simulated PV system (owner
+        decisions of 2026-12-05 and 2026-12-14).
         """
         document = mockup()
-        stage_zero(document)["photovoltaic_system"] = {"arrays": [{"azimuth_in_degree": 90}]}
+        face = {"azimuth_in_degree": 180, "tilt_in_degree": 30}
+        stage_zero(document)["photovoltaic_system"] = {"faces": [{**face, "used_area_in_percent": 20}]}
         document["package"]["measures"][3] = {
-            "id": "photovoltaic_system", "options": {"arrays": [{"power_in_watt": 4000, "azimuth_in_degree": 90}, {"azimuth_in_degree": 180}]},
+            "id": "photovoltaic_system", "options": {"faces": [{"power_in_watt": 4000}, {**face, "used_area_in_percent": 50}]},
         }
 
         assert codes_of(document) == [
-            ("home_inventory.already_performed_measures.photovoltaic_system.arrays[0].power_in_watt", ProblemCode.MEASURE_OPTION_MISSING.value),
-            ("package.measures[3].options.arrays[1].power_in_watt", ProblemCode.MEASURE_OPTION_MISSING.value),
+            ("home_inventory.already_performed_measures.photovoltaic_system.faces[0].power_in_watt", ProblemCode.MEASURE_OPTION_MISSING.value),
+            ("package.measures[3].options.faces[1].power_in_watt", ProblemCode.MEASURE_OPTION_MISSING.value),
         ]
-        stage_zero(document)["photovoltaic_system"] = {"arrays": [{"power_in_watt": 3000, "azimuth_in_degree": 90}]}
-        document["package"]["measures"][3]["options"]["arrays"][1]["power_in_watt"] = 1000
+        stage_zero(document)["photovoltaic_system"]["faces"][0]["power_in_watt"] = 3000
+        document["package"]["measures"][3]["options"]["faces"][1]["power_in_watt"] = 1000
         assert codes_of(document) == []
 
     def test_a_planned_heat_generator_that_is_no_string_is_refused_rather_than_crashing(self) -> None:
@@ -1571,7 +1589,7 @@ class TestTheFrozenCatalogue:
         """
         table = dict(CatalogueTable.BY_ID)
         table["external_insulation"] = (
-            OptionSpec("insulant", AccessLevel.EVERYONE, ValueType.MATERIAL, None),
+            OptionSpec("insulant", AccessLevel.ADVANCED, ValueType.MATERIAL, None),
             *table["external_insulation"][1:],
         )
 
@@ -1591,20 +1609,23 @@ class TestTheFrozenCatalogue:
         """A renamed option, like ``heating_setpoint_in_celsius`` in contract 12da9bb, fails here."""
         assert CatalogueTable.option(*pair) is not None
 
-    def test_every_catalogue_id_has_options_of_the_two_access_levels_only(self) -> None:
-        """``everyone`` and ``experts`` are the whole vocabulary; a third would be silent."""
+    def test_every_catalogue_id_has_options_of_the_three_access_levels_only(self) -> None:
+        """``basic``, ``advanced`` and ``expert`` are the whole vocabulary since contract a2dc2f4; a fourth would be silent."""
+        assert {level.value for level in AccessLevel} == {"basic", "advanced", "expert"}
         for measure_id in CatalogueTable.ids():
             for option in CatalogueTable.options_of(measure_id):
-                assert option.access_level in (AccessLevel.EVERYONE, AccessLevel.EXPERTS)
+                assert option.access_level in tuple(AccessLevel)
                 assert option.value_type in tuple(ValueType)
 
     def test_every_option_the_translator_requires_is_one_the_catalogue_declares(self) -> None:
-        """A renamed option in ``REQUIRED_BY_THE_TRANSLATOR`` would require nothing, silently."""
+        """A renamed option in ``REQUIRED_BY_THE_TRANSLATOR`` would require nothing, silently.
+
+        The access level says nothing about it: since contract a2dc2f4 an insulation's ``material`` and a
+        window's ``low_emissivity_coating`` are ``advanced`` options the translator still needs.
+        """
         for measure_id, names in CatalogueTable.REQUIRED_BY_THE_TRANSLATOR.items():
             for name in names:
-                spec = CatalogueTable.option(measure_id, name)
-                assert spec is not None, (measure_id, name)
-                assert spec.access_level is AccessLevel.EVERYONE, (measure_id, name)
+                assert CatalogueTable.option(measure_id, name) is not None, (measure_id, name)
 
     def test_the_required_options_are_the_catalogues_and_the_translators(self) -> None:
         """Example values: the generator's type is required by the catalogue, a window's panes by the translator."""
@@ -1754,10 +1775,6 @@ class TestTheInstallationYearsAndTheApplicant:
             ("home_inventory.already_performed_measures.windows.installation_year", None),
             ("home_inventory.already_performed_measures.external_doors.installation_year", None),
             ("home_inventory.already_performed_measures.battery_system.installation_year", ("battery_system", {"capacity_in_kwh": 8})),
-            (
-                "home_inventory.already_performed_measures.solar_thermal_system.installation_year",
-                ("solar_thermal_system", {"supplies": "dhw_only"}),
-            ),
         ],
     )
     def test_an_installation_year_is_accepted_on_every_dated_block(self, path: str, occurrence: Optional[Tuple[str, Dict[str, Any]]]) -> None:
@@ -1768,10 +1785,18 @@ class TestTheInstallationYearsAndTheApplicant:
 
         assert codes_of(set_at(document, path, 2003)) == []
 
-    def test_an_installation_year_is_accepted_on_every_array_record(self) -> None:
-        """Each array states its own year; the oldest dates the asset."""
+    def test_an_installation_year_is_accepted_on_every_face_record(self) -> None:
+        """Each PV and collector face record states its own year (contract a2dc2f4); the oldest dates the asset."""
         document = mockup()
-        stage_zero(document)["photovoltaic_system"] = {"arrays": [{"power_in_watt": 3000, "installation_year": 2010}, {"power_in_watt": 1000, "installation_year": 2020}]}
+        stage_zero(document)["photovoltaic_system"] = {
+            "faces": [
+                {"power_in_watt": 3000, "installation_year": 2010},
+                {"power_in_watt": 1000, "azimuth_in_degree": 180, "tilt_in_degree": 30, "installation_year": 2020},
+            ]
+        }
+        stage_zero(document)["solar_thermal_system"] = {
+            "supplies": "dhw_only", "faces": [{"azimuth_in_degree": 180, "tilt_in_degree": 30, "used_area_in_percent": 5, "installation_year": 2003}],
+        }
 
         assert codes_of(document) == []
 
@@ -1840,3 +1865,164 @@ class TestTheInstallationYearsAndTheApplicant:
         document["applicant"] = {"construction_year": 1975, "main_residence": True}
 
         assert codes_of(document) == [("applicant.construction_year", ProblemCode.KEY_UNKNOWN.value)]
+
+
+#: The mockup's one roof face, which its package's PV record names (contract a2dc2f4).
+SOUTH = {"azimuth_in_degree": 180, "tilt_in_degree": 30}
+
+
+@pytest.mark.base
+class TestTheFaceRecords:
+    """The face records of the PV system and the collector against the roof's faces (contract a2dc2f4, :class:`FaceRecords`)."""
+
+    def test_a_record_names_a_face_only_by_both_its_azimuth_and_its_tilt(self) -> None:
+        """``face_of`` gives the pair as floats, and ``None`` for a record naming no face or half of one."""
+        assert FaceRecords.face_of({"azimuth_in_degree": 180, "tilt_in_degree": 30, "power_in_watt": 1}) == (180.0, 30.0)
+        assert FaceRecords.face_of({"power_in_watt": 2400}) is None
+        assert FaceRecords.face_of({"azimuth_in_degree": 180}) is None
+        assert FaceRecords.face_of({"azimuth_in_degree": True, "tilt_in_degree": 30}) is None
+
+    def test_the_roof_faces_are_the_listed_objects_and_none_where_the_roof_lists_none(self) -> None:
+        """An inventory without ``roof.faces`` has no faces; an entry that is no object is skipped."""
+        inventory = mockup()["home_inventory"]
+        assert FaceRecords.roof_faces(inventory) == [{**SOUTH, "area_in_m2": 76.0}]
+        del inventory["building_config"]["envelope_details"]["roof"]["faces"]
+        assert FaceRecords.roof_faces(inventory) == []
+        inventory["building_config"]["envelope_details"]["roof"]["faces"] = ["not a face", SOUTH]
+        assert FaceRecords.roof_faces(inventory) == [SOUTH]
+
+    def test_a_record_finds_its_face_whatever_the_number_type(self) -> None:
+        """``180`` and ``180.0`` are one azimuth; a record naming no face, or an unlisted one, finds none."""
+        faces = [{"azimuth_in_degree": 90, "tilt_in_degree": 30}, SOUTH]
+        assert FaceRecords.find(faces, {"azimuth_in_degree": 180.0, "tilt_in_degree": 30}) == 1
+        assert FaceRecords.find(faces, {"azimuth_in_degree": 270, "tilt_in_degree": 30}) is None
+        assert FaceRecords.find(faces, {"power_in_watt": 2400}) is None
+
+    def test_two_roof_faces_facing_one_way_are_a_contradiction_at_the_later_one(self) -> None:
+        """Surfaces facing the same way are one face (the contract); the record naming it would be ambiguous."""
+        document = mockup()
+        document["home_inventory"]["building_config"]["envelope_details"]["roof"]["faces"].append({**SOUTH, "area_in_m2": 10.0})
+
+        assert codes_of(document) == [("home_inventory.building_config.envelope_details.roof.faces[1]", ProblemCode.INVENTORY_CONTRADICTION.value)]
+        assert FaceRecords.duplicate_faces(document["home_inventory"])[0].message.endswith("(beside home_inventory.building_config.envelope_details.roof.faces[0])")
+
+    def test_a_record_naming_half_a_face_misses_the_other_half(self) -> None:
+        """An azimuth without a tilt is ``measure.option.missing`` at the tilt, on the building and in the plan."""
+        document = mockup()
+        stage_zero(document)["photovoltaic_system"] = {"faces": [{"power_in_watt": 3000, "tilt_in_degree": 30}]}
+        document["package"]["measures"][3]["options"]["faces"] = [{"power_in_watt": 3000, "azimuth_in_degree": 180}]
+
+        assert codes_of(document) == [
+            ("home_inventory.already_performed_measures.photovoltaic_system.faces[0].azimuth_in_degree", ProblemCode.MEASURE_OPTION_MISSING.value),
+            ("package.measures[3].options.faces[0].tilt_in_degree", ProblemCode.MEASURE_OPTION_MISSING.value),
+        ]
+
+    def test_a_record_naming_a_face_the_roof_does_not_list_contradicts_the_roof(self) -> None:
+        """The face is the one the orientation and a collector's area are looked up in, so it must exist."""
+        document = mockup()
+        east = {"azimuth_in_degree": 90, "tilt_in_degree": 30}
+        stage_zero(document)["solar_thermal_system"] = {"faces": [{**east, "used_area_in_percent": 10}]}
+        document["package"]["measures"][3]["options"]["faces"] = [{**east, "power_in_watt": 3000}]
+
+        assert codes_of(document) == [
+            ("home_inventory.already_performed_measures.solar_thermal_system.faces[0]", ProblemCode.INVENTORY_CONTRADICTION.value),
+            ("package.measures[3].options.faces[0]", ProblemCode.INVENTORY_CONTRADICTION.value),
+        ]
+
+    def test_a_collectors_share_needs_a_face_that_has_an_area(self) -> None:
+        """A collector's area is its share of the face: a share naming no face, or of a face of 0 m², is refused."""
+        document = mockup()
+        document["home_inventory"]["building_config"]["envelope_details"]["roof"]["faces"][0]["area_in_m2"] = 0
+        document["package"]["measures"] = [
+            {"id": "solar_thermal_system", "options": {"faces": [{**SOUTH, "used_area_in_percent": 10}, {"used_area_in_percent": 5, "power_in_watt": 2000}]}},
+        ]
+
+        assert codes_of(document) == [
+            ("package.measures[0].options.faces[0].used_area_in_percent", ProblemCode.INVENTORY_CONTRADICTION.value),
+            ("package.measures[0].options.faces[1].azimuth_in_degree", ProblemCode.MEASURE_OPTION_MISSING.value),
+        ]
+
+    def test_a_pv_records_share_is_left_to_the_backend(self) -> None:
+        """A PV record's share has no target, so neither a share without a face nor one of a 0 m² face is HiSim's to refuse."""
+        document = mockup()
+        document["home_inventory"]["building_config"]["envelope_details"]["roof"]["faces"][0]["area_in_m2"] = 0
+        document["package"]["measures"][3]["options"]["faces"] = [
+            {**SOUTH, "used_area_in_percent": 10, "power_in_watt": 3000},
+            {"used_area_in_percent": 5, "power_in_watt": 1000},
+        ]
+
+        assert codes_of(document) == []
+
+    def test_the_problems_of_records_that_are_no_list_are_left_to_the_type_checks(self) -> None:
+        """``problems`` reads a list of objects; anything else is refused by the schema or by the option checks."""
+        inventory = mockup()["home_inventory"]
+        assert not FaceRecords.problems(inventory, "photovoltaic_system", "not a list", "x.faces")
+        assert not FaceRecords.problems(inventory, "photovoltaic_system", ["not a record"], "x.faces")
+
+
+@pytest.mark.base
+class TestIntegersWithoutADecimalPoint:
+    """Contract a2dc2f4: a value of ``type: integer`` is written ``2``, never ``2.0``; the P1 engine refuses the float, and so does HiSim."""
+
+    def test_an_integer_is_a_json_integer_and_no_boolean(self) -> None:
+        """``is_integer`` is the rule both validators type ``integer`` with."""
+        assert SchemaProblems.is_integer(2) and SchemaProblems.is_integer(0)
+        assert not SchemaProblems.is_integer(2.0)
+        assert not SchemaProblems.is_integer(True)
+        assert not SchemaProblems.is_integer("2")
+
+    def test_the_validator_class_refuses_an_integral_float_where_an_integer_is_typed(self) -> None:
+        """Draft 2020-12 would accept ``2.0`` as an integer; the class HiSim validates with does not."""
+        validator = SchemaProblems.validator_class()({"type": ["integer", "null"]})
+        assert [error.validator for error in validator.iter_errors(2.0)] == ["type"]
+        assert not list(validator.iter_errors(2)) and not list(validator.iter_errors(None))
+        assert not list(SchemaProblems.validator_class()({"type": "number"}).iter_errors(2.0))
+
+    def test_an_integer_written_with_a_decimal_point_is_named_so(self) -> None:
+        """``_integer_with_decimal_point`` picks the type errors whose message says why."""
+        assert SchemaProblems._integer_with_decimal_point(2.0, ["integer", "null"])  # pylint: disable=protected-access
+        assert SchemaProblems._integer_with_decimal_point(1975.0, "integer")  # pylint: disable=protected-access
+        assert not SchemaProblems._integer_with_decimal_point(2.5, "integer")  # pylint: disable=protected-access
+        assert not SchemaProblems._integer_with_decimal_point(2.0, "string")  # pylint: disable=protected-access
+
+    def test_the_inventorys_integers_written_as_floats_are_refused(self) -> None:
+        """A year, a count and a record's power: each is ``type.invalid`` with the contract's reason in the message."""
+        document = mockup()
+        document["home_inventory"]["occupancy_config"]["residents_count"] = 3.0
+        stage_zero(document)["heating_system"]["installation_year"] = 2008.0
+        stage_zero(document)["photovoltaic_system"] = {"faces": [{"power_in_watt": 3000.0}]}
+
+        problems = refusal_of(document).problems
+        assert [(problem.path, problem.code) for problem in problems] == [
+            ("home_inventory.already_performed_measures.heating_system.installation_year", ProblemCode.TYPE_INVALID),
+            ("home_inventory.already_performed_measures.photovoltaic_system.faces[0].power_in_watt", ProblemCode.TYPE_INVALID),
+            ("home_inventory.occupancy_config.residents_count", ProblemCode.TYPE_INVALID),
+        ]
+        assert all(problem.message.endswith(SchemaProblems.DECIMAL_POINT_REASON) for problem in problems)
+
+    def test_a_package_integer_written_as_a_float_is_refused(self) -> None:
+        """A planned layer's thickness of ``120.0`` is ``type.invalid``, a number option's ``20.0`` is not."""
+        document = mockup()
+        document["package"]["measures"][2]["options"]["thickness_in_mm"] = 120.0
+        document["package"]["measures"].append({"id": "temperature_setpoints", "options": {"heating_setpoint_in_celsius": 20.0}})
+
+        [problem] = refusal_of(document).problems
+        assert (problem.path, problem.code) == ("package.measures[2].options.thickness_in_mm", ProblemCode.TYPE_INVALID)
+        assert problem.message.endswith(SchemaProblems.DECIMAL_POINT_REASON)
+
+
+@pytest.mark.base
+class TestNobodyLivesThere:
+    """Contract a2dc2f4 admits ``residents_count: 0``; HiSim simulates an occupied dwelling and refuses it."""
+
+    def test_zero_residents_pass_the_contracts_schema_and_hit_hisims_bound(self) -> None:
+        """The inventory schema accepts 0, so the refusal is HiSim's ``range.exceeded``, which the capability document publishes as the minimum 1."""
+        document = mockup()
+        document["home_inventory"]["occupancy_config"]["residents_count"] = 0
+
+        assert not InventorySchema.problems(document["home_inventory"])
+        [problem] = refusal_of(document).problems
+        assert (problem.path, problem.code) == (InventoryPaths.RESIDENTS, ProblemCode.RANGE_EXCEEDED)
+        assert "occupied dwelling" in problem.message
+        bound = Bounds.of_path(InventoryPaths.RESIDENTS)
+        assert bound is not None and bound.published() == {"minimum": 1, "maximum": 12}

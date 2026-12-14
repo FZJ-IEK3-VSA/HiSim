@@ -268,12 +268,12 @@ are spelled as the schema spells them.
   "engine": "hisim",
   "engine_version": "hisim-<commit>",
   "translator": {
-    "version": "5.1.0",
+    "version": "6.0.0",
     "commit": "<commit>",
     "hisim_commit": "<commit>",
     "request_schema_version": 2,
     "contract": {
-      "commit": "7df3b0278069cba4ef87de151d6e0a5b7435d6fc",
+      "commit": "a2dc2f4f24c969afc6e9334e6cdb999926f87d79",
       "home_inventory_version": "sha256:…",
       "measures_version": "sha256:…",
       "materials_version": "sha256:…"

@@ -415,7 +415,11 @@ Peaks: a wall quarter under 836 W/m² gains 99 W, a 45° roof quarter under 1022
   orientation, an air-to-air U-value and the α of the case (0.1, 0.6 or 0.9 in the ASHRAE 140 series), and the
   suite's irradiance per orientation feeds the surfaces as it feeds the windows.
 - **Unchanged:** the window optics and their gain, the conductances including the thermal bridges (D9), the thermal
-  mass, the weather producer (D11), the node split and the solver.
+  mass, the weather producer (D11), the node split and the solver. The design heat load
+  (`BuildingModelParameters.get_max_thermal_building_demand`) stays transmission plus ventilation as in EN 12831,
+  without Φ_sky (owner, 2026-12-15), so every generator and heating curve sized from it is unchanged; the sized
+  generators meet the sky loss from their margin, and the heat-pump household's heating-season underheating at 900 s
+  rises from 1.25 h to 1.75 h.
 
 ## 6. Verification
 

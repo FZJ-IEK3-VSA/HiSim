@@ -245,7 +245,7 @@ class BuildingModelParameters:
 
         The heading names where the surfaces come from: the description, or for a TABULA building the rule that puts
         the walls in four equal quarters, also for a terraced house whose two free facades TABULA does not orient (D3 of
-        the opaque-solar spec). The sky term is computed with the configured values and does not yet enter the simulation.
+        the opaque-solar spec). The sky term is computed with the configured values.
         """
         lines = [
             f"Sky-Facing Surfaces: {len(self.description.sky_facing_surfaces)} ({self._sky_facing_surfaces_origin})"
@@ -259,8 +259,7 @@ class BuildingModelParameters:
                 f"F_sh {surface.external_shading_reduction_factor:.2f}, solar absorptance {absorptance}"
             )
         lines.append(
-            f"Sky Radiation Loss of Walls, Roof, Windows and Door (Phi_sky, ISO 13790 11.3) [W]: {self.sky_radiation_loss_in_watt:.2f} "
-            "(computed, not yet part of the simulation)"
+            f"Sky Radiation Loss of Walls, Roof, Windows and Door (Phi_sky, ISO 13790 11.3) [W]: {self.sky_radiation_loss_in_watt:.2f}"
         )
         return lines
 
@@ -485,8 +484,9 @@ class BuildingModelParameters:
         The fixed coefficients h_ms and h_is are exposed as instance attributes (other components read them off
         this class); C_m, A_m, A_tot, the apartment count and the windows are the description's. The opaque
         conductance is then checked against the conductance between thermal mass and internal surface, and last the
-        sky term of ISO 13790 11.3, which no result uses yet, follows from the description's surfaces, windows and
-        door with the configured radiation values. Requires :py:meth:`set_envelope_conductances` to have run.
+        sky term of ISO 13790 11.3 and the surfaces as the solar-gains producer takes them follow from the
+        description's surfaces, windows and door with the configured radiation values. Requires
+        :py:meth:`set_envelope_conductances` to have run.
 
         Raises:
             ValueError: If the opaque conductance does not lie strictly between 0 and h_ms · A_m, or R_se · U of a

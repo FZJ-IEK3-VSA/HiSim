@@ -88,7 +88,7 @@ def run_in_the_heating_season(both_set_points_every_step: bool) -> DemandDay:
     """Simulate the snapshot's scaled building (20 °C heating and cooling) through the synthetic day, all of it in the heating season.
 
     The synthetic day's raise of the heating set point is left out: against 20 °C cooling it would lift heating above
-    cooling, which the room thermostat never passes on (it caps the raise below the cooling set temperature).
+    cooling, which a building with both set points refuses (nothing upstream caps the raise).
     """
     config = dataclasses.replace(
         OneDaySnapshot.config_for(OneDaySnapshot.SCALED_VARIANT_NAME), both_set_points_every_step=both_set_points_every_step

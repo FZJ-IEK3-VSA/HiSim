@@ -190,6 +190,10 @@ components:
       heating_reference_temperature_in_celsius: -7.0 # sized from weather.heating_reference_temperature_in_celsius=-7.0
       weather_identity: Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center # sized from weather.weather_identity=Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
       technical_room_location: UNHEATED_SPACE # sized from self.building_code=DE.N.SFH.05.Gen.ReEx.001.002
+      opaque_solar_absorptance: 0.6
+      sky_temperature_difference_in_kelvin: 11.0
+      external_surface_resistance_in_m2_kelvin_per_watt: 0.04
+      external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin: 4.5
     inputs:
       - weather
       - room_thermostat

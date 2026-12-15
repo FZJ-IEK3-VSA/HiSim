@@ -365,7 +365,9 @@ carrier; the "gains lost through windows" term uses the net Φ_sol. The theoreti
   for the building's α, D13), validated like the windows of that spec.
 - Outputs of `Building`: `SolarGainThroughOpaqueElementsInWatt` (energy port `CONSUMPTION`, `SOLAR`, environment
   `SOLAR`, like the window gain) and `SkyRadiationLossInWatt` (energy port `LOSS`, `ROOM_HEAT`; positive, a loss of
-  room heat, constant over the run). `SolarGainThroughWindows` keeps its name, its meaning and its KPI.
+  room heat, constant over the run). `SolarGainThroughWindows` keeps its name, its meaning and its KPI. The two new
+  outputs get a KPI each beside it, the absorbed radiation and the sky loss of the year in kWh, which the comparison
+  of §6 reads, and `TotalThermalPowerToResidence` adds the net Φ_sol, what enters the network (owner, 2026-12-15).
 - α = 0 makes the second column zero and Δθ_er = 0 the sky term zero; Φ_sol = Φ_windows + 0.0 − 0.0 is bit-identical
   to today's gain, so a run with both reproduces today's results exactly.
 
@@ -397,7 +399,7 @@ Peaks: a wall quarter under 836 W/m² gains 99 W, a 45° roof quarter under 1022
   temperature and the cooling demand in summer. The default house gets about 185 W of sky loss and 1.5 MWh/a of
   absorbed radiation (§4.7); the KPI deltas of the twins and of every TABULA building are measured when the change is
   built (§6, §7). 60 s results are not bit-identical; with α = 0 and Δθ_er = 0 they are.
-- **Public interfaces:** two outputs and four configuration fields on `BuildingConfig`, one field on
+- **Public interfaces:** two outputs with a KPI each and four configuration fields on `BuildingConfig`, one field on
   `BuildingDescription` (D4), one more column of the TABULA row read (`F_sh_hor`, D7), a second column in the
   solar-gains cache entry, a new module `building/envelope.py`. Nothing is renamed. RenoVisor gets the heads-up for
   a result change (`system_docs/results_and_interfaces.md` §2, step 5); the building's report (`Building.__str__`)
@@ -497,5 +499,5 @@ code to the package.
 | Bead | Content | PR |
 |---|---|---|
 | hisim-opaque-solar-sky-pleq.1 (P2) | the first pull request: `envelope.py` with its tests; `sky_facing_surfaces` on `BuildingDescription` (D4), derived by the TABULA building derivation, with tests on named rows and the refusals (§6); the sky term in the model parameters; the report lines; the golden's regeneration (the sky term, the 21 refusals); the explicit building specification's examples and records with the field | – |
-| hisim-opaque-solar-sky-pleq.2 (P2) | the second pull request: the four configuration fields; the producer column and the shared planes; the composition in `i_simulate`; the outputs and ports; the energy-balance and switch-off tests; the goldens and twins; the RenoVisor heads-up; the comparison of every TABULA building before and after on the cluster (§6) | – |
+| hisim-opaque-solar-sky-pleq.2 (P2) | the second pull request: the four configuration fields; the producer column and the shared planes; the composition in `i_simulate`; the outputs and ports with their KPIs; the energy-balance and switch-off tests; the goldens and twins; the RenoVisor heads-up; the comparison of every TABULA building before and after on the cluster (§6) | – |
 | hisim-opaque-solar-sky-pleq.4 (P2) | the measurement with the weather's sky temperature against the constant (§6): the measurement script with its tests, the runs and their numbers in §7; after the second pull request | – |

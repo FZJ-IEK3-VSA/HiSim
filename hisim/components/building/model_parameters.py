@@ -17,7 +17,7 @@ import pandas as pd
 from hisim import loadtypes as lt
 from hisim.config import concrete
 from hisim.components.building.config import BuildingConfig
-from hisim.components.building.description import BuildingDescription
+from hisim.components.building.description import BuildingDescription, SkyFacingSurfaceDescription
 from hisim.components.building.envelope import EnvelopeRadiationParameters, building_sky_radiation_loss_in_watt
 from hisim.components.building.solar_gains import WindowGeometry
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
@@ -233,7 +233,7 @@ class BuildingModelParameters:
 
         The heading names where the surfaces come from: the description, or for a TABULA building the rule that puts
         the walls in four equal quarters, also for a terraced house whose two free facades TABULA does not orient (D3 of
-        the opaque-solar spec). The sky term is computed with the defaults and does not yet enter the simulation.
+        the opaque-solar spec). The sky term is computed with the configured values and does not yet enter the simulation.
         """
         lines = [
             f"Sky-Facing Surfaces: {len(self.description.sky_facing_surfaces)} ({self._sky_facing_surfaces_origin})"
@@ -471,13 +471,14 @@ class BuildingModelParameters:
         """Set the ISO 13790 network constants, the thermal mass, the window geometries, the apartment count and the sky term.
 
         The fixed coefficients h_ms and h_is are exposed as instance attributes (other components read them off
-        this class); C_m, A_m, A_tot, the apartment count and the windows are the description's, and the sky term of
-        ISO 13790 11.3, which no result uses yet, follows from its surfaces, windows and door. The opaque
-        conductance is then checked against the conductance between thermal mass and internal surface. Requires
-        :py:meth:`set_envelope_conductances` to have run.
+        this class); C_m, A_m, A_tot, the apartment count and the windows are the description's. The opaque
+        conductance is then checked against the conductance between thermal mass and internal surface, and last the
+        sky term of ISO 13790 11.3, which no result uses yet, follows from the description's surfaces, windows and
+        door with the configured radiation values. Requires :py:meth:`set_envelope_conductances` to have run.
 
         Raises:
-            ValueError: If the opaque conductance does not lie strictly between 0 and h_ms · A_m.
+            ValueError: If the opaque conductance does not lie strictly between 0 and h_ms · A_m, or R_se · U of a
+                sky-facing surface exceeds 1.
         """
         description = self.description
         # Heat transfer coefficient between nodes "m" and "s" (12.2.2 E64 P79); labeled as h_ms in paper [2] (*** Check header)
@@ -512,9 +513,6 @@ class BuildingModelParameters:
             )
             for window in description.solar_windows
         )
-        self.sky_radiation_loss_in_watt = building_sky_radiation_loss_in_watt(
-            description.sky_facing_surfaces, description.solar_windows, description.window, description.door, EnvelopeRadiationParameters()
-        )
         self.refuse_an_opaque_conductance_outside_the_network(
             opaque_conductance_in_watt_per_kelvin=(
                 self.heat_conductance_facade_in_watt_per_kelvin
@@ -527,6 +525,40 @@ class BuildingModelParameters:
             ),
             source=description.source,
         )
+        radiation = self.buildingconfig.envelope_radiation_parameters()
+        self.refuse_an_inward_share_above_one(surfaces=description.sky_facing_surfaces, radiation=radiation, source=description.source)
+        self.sky_radiation_loss_in_watt = building_sky_radiation_loss_in_watt(
+            description.sky_facing_surfaces, description.solar_windows, description.window, description.door, radiation
+        )
+
+    @staticmethod
+    def refuse_an_inward_share_above_one(
+        *, surfaces: Tuple[SkyFacingSurfaceDescription, ...], radiation: EnvelopeRadiationParameters, source: str
+    ) -> None:
+        """Refuse a sky-facing surface whose inward share R_se · U exceeds the whole (§4.6 of the opaque-solar spec).
+
+        R_se · U is the share of the radiation absorbed at the outer surface, and of the radiation to the sky, that
+        reaches the inside (ISO 13790 Eq. 46 and 47); it cannot exceed 1, which bounds U by 1 / R_se, the U-value of the
+        external surface resistance alone. For example, R_se = 0.04 m²K/W allows U up to 25 W/(m²K).
+
+        Args:
+            surfaces: The description's sky-facing surfaces.
+            radiation: The radiation values of the configuration, for R_se.
+            source: The description's source, which names the building in the message.
+
+        Raises:
+            ValueError: If R_se · U > 1 for a surface; the message states R_se, the surface and the product.
+        """
+        resistance = radiation.external_surface_resistance_in_m2_kelvin_per_watt
+        for surface in surfaces:
+            share = resistance * surface.u_value_in_watt_per_m2_per_kelvin
+            if share > 1.0:
+                raise ValueError(
+                    f"R_se * U = {share!r} of a sky-facing surface ({surface.area_in_m2!r} m2, U "
+                    f"{surface.u_value_in_watt_per_m2_per_kelvin!r} W/m2K, R_se {resistance!r} m2K/W) exceeds 1: the "
+                    "inward share of the radiation at the outer surface cannot exceed the whole, so U must not exceed "
+                    f"1 / R_se; building: {source}"
+                )
 
     @staticmethod
     def refuse_an_opaque_conductance_outside_the_network(

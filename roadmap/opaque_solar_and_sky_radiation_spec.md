@@ -105,8 +105,8 @@ derivation derives it by D3, D5, D7, D8 and D12; an explicit building, first the
 every wall at its own orientation. Consequence: the field joins `BuildingDescription` as a mandatory tuple, empty
 allowed (no absorbed radiation and no sky term for opaque elements); the sky term of the windows and the door follows
 from `solar_windows`, `window` and `door` without a new field; the derivation is a function of the row-derived
-quantities and the configuration only, so that spec's TABULA building derivation calls it unchanged; the field is the
-third pull request, after that spec's first (Q4, §9).
+quantities and the configuration only, so that spec's TABULA building derivation calls it unchanged; the field comes
+with the first pull request, which builds on that spec's first (owner, 2026-12-15; Q4, §9).
 
 **D5 — A TABULA pitched roof stands at 45° in four equal quarters, a flat roof is horizontal** (owner, 2026-11-27).
 TABULA states the pitch through `Code_RoofType` (German rows: TR pitched 415, FR flat 108, UC upper ceiling 39, unknown
@@ -317,9 +317,9 @@ is one number computed with the building. The timestep loop gains two additions 
 
 | Quantity | Module, function | When | Cached |
 |---|---|---|---|
-| The sky-facing surfaces of a TABULA row (D3, D5, D7, D8, D12) | `building/tabula_derivation.py`, the TABULA building derivation (`TabulaBuildingDerivation.get_sky_facing_surfaces`, reached through `BuildingDescription.from_tabula`); the surface dataclass `SkyFacingSurfaceDescription` in `building/description.py`, beside `WindowDescription` and checked like it (owner, 2026-12-14: `envelope.py` imports the description's checks, so the class there would close an import cycle once the description holds the field of D4) | with the building | – |
+| The sky-facing surfaces of a TABULA row (D3, D5, D7, D8, D12) | `building/tabula_derivation.py`, the TABULA building derivation (`TabulaBuildingDerivation.get_sky_facing_surfaces`, reached through `BuildingDescription.from_tabula`); the surface dataclass `SkyFacingSurfaceDescription` in `building/description.py`, beside `WindowDescription` and checked like it (owner, 2026-12-14: `envelope.py` imports the description's checks, so the class there would close an import cycle with the field of D4) | with the building | – |
 | A_sol,k, Φ_r,k and Φ_sky,k of one surface, F_r(β) | `building/envelope.py`, pure functions of the surface and the configured values | with the building | – |
-| Φ_sky = Σ_k Φ_sky,k = Σ_k F_r,k · Φ_r,k, one number | `building/envelope.py`, pure function; kept by `Building.build` | with the building | – |
+| Φ_sky = Σ_k Φ_sky,k = Σ_k F_r,k · Φ_r,k, one number | `building/envelope.py`, pure function of the description's surfaces, solar windows, window and door; called by `BuildingModelParameters.set_constants`, for a TABULA and an explicit building alike | with the building | – |
 | I_k(t) per distinct plane (tilt, azimuth) | `building/solar_gains.py`: the plane irradiance now inside `window.Window.calc_solar_heat_gains`, computed once per plane and timestep and multiplied by every F_sh · A_sol on that plane, windows and surfaces alike | before the first timestep | yes |
 | Φ_opaque(t) = Σ_k F_sh,k · A_sol,k · I_k(t) | `building/solar_gains.py`, `produce_solar_gains`: second column `solar_gain_through_opaque_elements` beside `solar_gain_through_windows`; the surfaces, each with its α_k, and R_se are key material of `SolarGainsInputs`; a surface with α_k = 0 is skipped | before the first timestep | yes, in the same entry as the window gains |
 | Φ_sol(t) = Φ_windows(t) + Φ_opaque(t) − Φ_sky | `building/building.py`, `i_simulate`, in place of today's `solar_heat_gain_through_windows[timestep]` | every timestep | – |
@@ -405,8 +405,8 @@ Peaks: a wall quarter under 836 W/m² gains 99 W, a 45° roof quarter under 1022
 - **Goldens and twins:** all KPI goldens are re-blessed through `golden-update.yml` with the deltas listed in the
   pull request; the realized twins are re-recorded because the configuration gains fields; the characterization
   golden gains the sky term and, for the 21 rows D12 refuses, a refusal in place of numbers, the one behaviour change
-  of the first pull request (§9); it leaves out the surface list as it leaves out the description, and the tests on
-  named rows check the surfaces (owner, 2026-12-15); every solar-gains cache entry is recomputed once, since the key
+  of the first pull request (§9); it leaves out the surfaces with the description that holds them, and the tests on
+  named rows check them; every solar-gains cache entry is recomputed once, since the key
   moves with the producer's code.
 - **Verification suite** (branch `verification_spec`): §3.2.9 of its spec records both terms as a model deviation;
   once this is built, the entry goes, the cases state their walls and roof as surfaces of the description with their
@@ -483,20 +483,19 @@ Q1 to Q4 are decided; nothing is open.
 
 ## 9. Beads
 
-Three pull requests, one bead each. The first builds on the description spec's first pull request, whose TABULA building
-derivation it extends, and adds no configuration field and changes no simulation result: it computes with the constants
-of D2, the KPI goldens and the twins stay, and the characterization golden gains the attributes. Its one behaviour
-change is D12's refusal: the 21 rows the golden pins with numbers today get a refusal entry in their place, listed in
-the pull request; everything else in it is verifiable as unchanged, as D9 of the description spec does it. The second
-adds the four configuration fields and carries the one result change, the whole golden gate and the comparison of every
-TABULA building before and after (§6); the third waits for `BuildingDescription` on `main` and holds neither of the
-first two. A surface carries its own α_k from the first pull request on, so the third adds a field and no rule. A fourth
+Two pull requests, one bead each. The first builds on the description spec's first pull request, whose TABULA building
+derivation and `BuildingDescription` it extends (D4), and adds no configuration field and changes no simulation result:
+it computes with the constants of D2, the KPI goldens and the twins stay, and the characterization golden gains the sky
+term. Its one behaviour change is D12's refusal: the 21 rows the golden pins with numbers today get a refusal entry in
+their place, listed in the pull request; everything else in it is verifiable as unchanged, as D9 of the description spec
+does it. The second adds the four configuration fields and carries the one result change, the whole golden gate and the
+comparison of every TABULA building before and after (§6). The explicit building specification of the description spec
+states the description in full, so its examples and recorded files gain the field in the first pull request. A third
 bead holds the measurement with the weather's sky temperature (§6), which follows the second pull request and adds no
 code to the package.
 
 | Bead | Content | PR |
 |---|---|---|
-| hisim-opaque-solar-sky-pleq.1 (P2) | the first pull request: `envelope.py` with its tests; the TABULA building derivation with the surface list and the sky term as attributes, with tests on named rows and the refusals (§6); the report lines; the golden's regeneration (new attributes, the 21 refusals) | – |
+| hisim-opaque-solar-sky-pleq.1 (P2) | the first pull request: `envelope.py` with its tests; `sky_facing_surfaces` on `BuildingDescription` (D4), derived by the TABULA building derivation, with tests on named rows and the refusals (§6); the sky term in the model parameters; the report lines; the golden's regeneration (the sky term, the 21 refusals); the explicit building specification's examples and records with the field | – |
 | hisim-opaque-solar-sky-pleq.2 (P2) | the second pull request: the four configuration fields; the producer column and the shared planes; the composition in `i_simulate`; the outputs and ports; the energy-balance and switch-off tests; the goldens and twins; the RenoVisor heads-up; the comparison of every TABULA building before and after on the cluster (§6) | – |
-| hisim-opaque-solar-sky-pleq.3 (P2) | the third pull request: `sky_facing_surfaces` on `BuildingDescription`; after the description spec's first pull request | – |
 | hisim-opaque-solar-sky-pleq.4 (P2) | the measurement with the weather's sky temperature against the constant (§6): the measurement script with its tests, the runs and their numbers in §7; after the second pull request | – |

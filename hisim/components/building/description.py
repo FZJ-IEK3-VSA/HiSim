@@ -1,9 +1,10 @@
 """The building description: every quantity the 5R1C building's model parameters need, stated in final form.
 
 A building description lists the envelope elements with their areas, U-values and adjustment factors, the windows
-that receive solar gains, the air change rates and the air volume, the ISO 13790 thermal mass and surface quantities,
-the apartment count and the thermal-bridging surcharge. ``BuildingModelParameters`` computes the conductances, capacities
-and the maximum heating demand from it and from nothing else of the building. A TABULA building gets its description
+that receive solar gains, the wall and roof planes that face the sky, the air change rates and the air volume, the
+ISO 13790 thermal mass and surface quantities, the apartment count and the thermal-bridging surcharge.
+``BuildingModelParameters`` computes the conductances, capacities and the maximum heating demand from it and from
+nothing else of the building. A TABULA building gets its description
 from the TABULA building derivation (:meth:`BuildingDescription.from_tabula`).
 
 Every class checks its own fields when it is built and refuses a wrong value by field name and value: a number must be
@@ -276,8 +277,8 @@ class BuildingDescription:
     and A_tot are the thermal capacity, the effective mass area and the total internal surface area of ISO 13790.
 
     Example: the TABULA row ``DE.N.SFH.05.Gen.ReEx.001.002`` at 121.2 m² gives a description with five solar windows
-    (south, east, north, west, horizontal) and the source ``TABULA DE.N.SFH.05.Gen.ReEx.001.002, heat capacity class
-    medium, absolute_conditioned_floor_area_in_m2 = 121.2``.
+    (south, east, north, west, horizontal), eight sky-facing surfaces (four wall and four roof quarters) and the source
+    ``TABULA DE.N.SFH.05.Gen.ReEx.001.002, heat capacity class medium, absolute_conditioned_floor_area_in_m2 = 121.2``.
     """
 
     #: Where the numbers come from, one statement for the whole description; not empty.
@@ -297,6 +298,9 @@ class BuildingDescription:
     door: ElementDescription
     #: The windows that receive solar gains, possibly none. Their areas need not add up to the window element's area.
     solar_windows: Tuple[WindowDescription, ...]
+    #: The wall and roof planes that absorb solar radiation and radiate heat to the sky, possibly none (D4 of
+    #: ``roadmap/opaque_solar_and_sky_radiation_spec.md``); the windows and the door are none of them.
+    sky_facing_surfaces: Tuple[SkyFacingSurfaceDescription, ...]
     #: The air change rate of use, in 1/h.
     use_air_change_rate_per_hour: float
     #: The air change rate of infiltration, in 1/h.
@@ -336,12 +340,13 @@ class BuildingDescription:
     }
 
     def __post_init__(self) -> None:
-        """Refuse an empty source, a wrong element, a solar window that is not one, and a number out of its range.
+        """Refuse an empty source, a wrong element, a solar window or surface that is not one, and a number out of its range.
 
         Raises:
             TypeError: If a field holds a value of the wrong type: the source not a string, an element not of its
-                class, the solar windows not a tuple of :class:`WindowDescription`, a number not an ``int`` or a
-                ``float``, the apartment count not an ``int``.
+                class, the solar windows not a tuple of :class:`WindowDescription`, the sky-facing surfaces not a tuple
+                of :class:`SkyFacingSurfaceDescription`, a number not an ``int`` or a ``float``, the apartment count not
+                an ``int``.
             ValueError: If the source is empty, or a number is not finite or outside its range.
         """
         owner = type(self).__name__
@@ -355,6 +360,9 @@ class BuildingDescription:
                 raise TypeError(f"{owner}.{field_name} must be a {element_class.__name__}, not {element!r}")
         if not isinstance(self.solar_windows, tuple) or not all(isinstance(window, WindowDescription) for window in self.solar_windows):
             raise TypeError(f"{owner}.solar_windows must be a tuple of WindowDescription, not {self.solar_windows!r}")
+        surfaces = self.sky_facing_surfaces
+        if not isinstance(surfaces, tuple) or not all(isinstance(surface, SkyFacingSurfaceDescription) for surface in surfaces):
+            raise TypeError(f"{owner}.sky_facing_surfaces must be a tuple of SkyFacingSurfaceDescription, not {surfaces!r}")
         for field_name, allowed in self.RANGES.items():
             require_a_number_in_range(owner, field_name, getattr(self, field_name), allowed)
         if isinstance(self.number_of_apartments, bool) or not isinstance(self.number_of_apartments, int):

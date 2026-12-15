@@ -17,7 +17,8 @@ import pandas as pd
 from hisim import loadtypes as lt
 from hisim.config import concrete
 from hisim.components.building.config import BuildingConfig
-from hisim.components.building.description import BuildingDescription, SkyFacingSurfaceDescription
+from hisim.components.building.description import BuildingDescription
+from hisim.components.building.envelope import EnvelopeRadiationParameters, building_sky_radiation_loss_in_watt
 from hisim.components.building.solar_gains import WindowGeometry
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 
@@ -236,9 +237,9 @@ class BuildingModelParameters:
         """
         lines = [
             f"Sky-Facing Surfaces (walls in four equal quarters south, east, north and west, also for a terraced house): "
-            f"{len(self.sky_facing_surfaces)}"
+            f"{len(self.description.sky_facing_surfaces)}"
         ]
-        for surface in self.sky_facing_surfaces:
+        for surface in self.description.sky_facing_surfaces:
             azimuth = "none" if surface.azimuth_angle_in_degrees is None else f"{surface.azimuth_angle_in_degrees:g}"
             absorptance = "the building's" if surface.solar_absorptance is None else f"{surface.solar_absorptance:.2f}"
             lines.append(
@@ -326,9 +327,8 @@ class BuildingModelParameters:
         """Take over the facts only a TABULA building has from its derivation, under the names other code reads.
 
         These are the row and the code, the reference floor area and the scaling factors, the per-direction window
-        areas, the lookup tables of the heat capacity class, the row's window optics, where the door's and every
-        element's values came from, and the sky-facing surfaces with the sky term of ISO 13790 11.3, which no result
-        uses yet. None of them enters the model parameters, which read the description alone.
+        areas, the lookup tables of the heat capacity class, the row's window optics and where the door's and every
+        element's values came from. None of them enters the model parameters, which read the description alone.
         """
         self.buildingdata_ref: pd.DataFrame = derivation.buildingdata_ref
         self.buildingcode = derivation.buildingcode
@@ -352,8 +352,6 @@ class BuildingModelParameters:
         self._door_area_origin = derivation.door_area_origin
         self._door_u_value_origin = derivation.door_u_value_origin
         self._element_origins: Mapping[str, TabulaBuildingDerivation.ElementOrigin] = derivation.element_origins
-        self.sky_facing_surfaces: Tuple[SkyFacingSurfaceDescription, ...] = derivation.sky_facing_surfaces
-        self.sky_radiation_loss_in_watt: float = derivation.sky_radiation_loss_in_watt
 
     #: Where every value of an explicit building comes from, in :meth:`element_values` and the door's report lines.
     EXPLICIT_ORIGIN: ClassVar[str] = "description"
@@ -468,10 +466,11 @@ class BuildingModelParameters:
         }
 
     def set_constants(self) -> None:
-        """Set the ISO 13790 network constants, the thermal mass, the window geometries and the apartment count.
+        """Set the ISO 13790 network constants, the thermal mass, the window geometries, the apartment count and the sky term.
 
         The fixed coefficients h_ms and h_is are exposed as instance attributes (other components read them off
-        this class); C_m, A_m, A_tot, the apartment count and the windows are the description's. The opaque
+        this class); C_m, A_m, A_tot, the apartment count and the windows are the description's, and the sky term of
+        ISO 13790 11.3, which no result uses yet, follows from its surfaces, windows and door. The opaque
         conductance is then checked against the conductance between thermal mass and internal surface. Requires
         :py:meth:`set_envelope_conductances` to have run.
 
@@ -510,6 +509,9 @@ class BuildingModelParameters:
                 external_shading_vertical_reduction_factor=window.external_shading_vertical_reduction_factor,
             )
             for window in description.solar_windows
+        )
+        self.sky_radiation_loss_in_watt = building_sky_radiation_loss_in_watt(
+            description.sky_facing_surfaces, description.solar_windows, description.window, description.door, EnvelopeRadiationParameters()
         )
         self.refuse_an_opaque_conductance_outside_the_network(
             opaque_conductance_in_watt_per_kelvin=(

@@ -29,7 +29,6 @@ from hisim.components.building.description import (
     SkyFacingSurfaceDescription,
     WindowDescription,
 )
-from hisim.components.building.envelope import EnvelopeRadiationParameters, building_sky_radiation_loss_in_watt
 
 
 class ZeroReferenceWindowAreaError(ValueError):
@@ -323,9 +322,8 @@ class TabulaBuildingDerivation:
         named attributes, and the order is the data-flow order: the TABULA row lookup
         first, then the envelope areas (which need the row and produce the scaling
         factor), then the U-values and adjustment factors (which need the areas), then the
-        constants of the heat capacity class, the optics and the apartment count, then the
-        sky-facing surfaces (which need areas, U-values and shading factors), the description,
-        and last the sky term of the surfaces, the description's solar windows and its door.
+        constants of the heat capacity class, the optics and the apartment count, and the
+        description last.
 
         Args:
             config: A building configuration that names a TABULA code.
@@ -346,17 +344,7 @@ class TabulaBuildingDerivation:
         self.get_building_area_parameters()
         self.get_building_heat_transfer_parameters()
         self.get_constants()
-        self.sky_facing_surfaces: Tuple[SkyFacingSurfaceDescription, ...] = self.get_sky_facing_surfaces()
         self.description: BuildingDescription = self.building_description()
-        #: The heat the envelope radiates to the sky, Φ_sky of ISO 13790 11.3, in W, with the defaults of D2; computed,
-        #: not yet part of the simulation.
-        self.sky_radiation_loss_in_watt: float = building_sky_radiation_loss_in_watt(
-            self.sky_facing_surfaces,
-            self.description.solar_windows,
-            self.description.window,
-            self.description.door,
-            EnvelopeRadiationParameters(),
-        )
 
     @classmethod
     def read_housing_reference_dataframe(cls) -> pd.DataFrame:
@@ -695,12 +683,15 @@ class TabulaBuildingDerivation:
         The five elements carry the derived areas, U-values and the floor's, wall's and roof's
         adjustment factors; one solar window per TABULA direction carries the rescaled
         per-direction area, the direction's tilt and azimuth and the row's four optics
-        factors, a direction without area being a window of 0 m². The air volume is the
-        row's room height times the scaled floor area.
+        factors, a direction without area being a window of 0 m². The sky-facing surfaces are
+        those of :py:meth:`get_sky_facing_surfaces`. The air volume is the row's room height
+        times the scaled floor area.
 
         Raises:
-            ValueError: If a derived value lies outside its range; the message names the code.
+            ValueError: If the row's roof faces the sky without a known tilt (D12 of the opaque-solar spec), or a
+                derived value lies outside its range; the message names the code.
         """
+        sky_facing_surfaces = self.get_sky_facing_surfaces()  # its refusals name the code already
         try:
             return BuildingDescription(
                 source=self.source(),
@@ -729,6 +720,7 @@ class TabulaBuildingDerivation:
                     u_value_in_watt_per_m2_per_kelvin=self.door_u_value_in_watt_per_m2_per_kelvin,
                 ),
                 solar_windows=self._solar_windows(),
+                sky_facing_surfaces=sky_facing_surfaces,
                 use_air_change_rate_per_hour=float(self.buildingdata_ref["n_air_use"].values[0]),
                 infiltration_air_change_rate_per_hour=float(self.buildingdata_ref["n_air_infiltration"].values[0]),
                 conditioned_air_volume_in_m3=float(self.buildingdata_ref["h_room"].values[0]) * self.scaled_conditioned_floor_area_in_m2,

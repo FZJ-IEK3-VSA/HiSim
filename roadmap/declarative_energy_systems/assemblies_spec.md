@@ -480,8 +480,9 @@ it — and a controller additionally acts on it. Ports stand in exactly three re
    assembly (§2.5); the L2 EMS observes electricity flows and actuates **only** L1 set-point modifiers (the heat
    pump L1s' `SimpleHotWaterStorageTemperatureModifier` and `DHWStorageTemperatureModifier`,
    `more_advanced_heat_pump_hplib.py:2701`, `:3230`; `BuildingTemperatureModifier` of `Building` and
-   `HeatDistributionController`, `building.py:332`, `heat_distribution_system.py:1045`) and the battery's
-   `LoadingPowerInput` (`advanced_battery_bslib.py:195`; it has no L1). Each target input is actuated exactly once.
+   `HeatDistributionController`, `building.py:332`, `heat_distribution_system.py:1045`) and the battery L1's
+   `ElectricityOfferFromEMSInWatt` (`BatteryController`, `controller_l1_battery.py`), which commands the battery's
+   `LoadingPowerInput` (D21, amended 2026-12-13). Each target input is actuated exactly once.
 
 **Meter and EMS are observers with their own selections.** HiSim deliberately has no bus and no aggregator role: the
 pattern is a dynamic component whose inputs are added as its selectors match. The `ElectricityMeter` observes one set
@@ -518,8 +519,10 @@ economics check against the observers' selections (a heat-pump tariff prices `hp
 ### 4.4 Control: devices declare, the controller decides
 
 Decided (owner, 2026-10-03, D11, D21): a device assembly states only that its provided electricity output is
-controllable and through which input; it declares no weight. A battery names its own `LoadingPowerInput` (`controllable:
-{target_input: LoadingPowerInput}`), which lowers into the EMS feed's `dispatch.target_input`, as in the twin. A heating
+controllable and through which input; it declares no weight. A battery names its L1 controller and the controller's
+offer input (`controllable: {target_input: ElectricityOfferFromEMSInWatt, target_component: BatteryController}`),
+which lowers into the EMS feed's `dispatch.target_input` and `dispatch.target_component`; the back-channel feeds the
+controller, and the controller commands the battery's `LoadingPowerInput`. A heating
 or DHW assembly's controllable input is its L1 controller's modifier, one need **`ems_modifier`** with the EMS as
 partner (`controllable: {via: ems_modifier}` on the outputs it covers), never a device input: binding `ems_modifier:
 control` lowers to the feed with an empty `dispatch: {}` plus the L1's default connections from the EMS class, the
@@ -1311,6 +1314,10 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
   `GenericBoilerConfig.boiler_type` differs between them; the translator writes that value for 976 of the 1,153
   translating probes today (197871651). The recommendation it overrules was a `boiler_type` enum parameter on the
   gas and oil assemblies, by the rule that D25 and D29 split assemblies only where the structure differs.
+  *Amendment (owner, 2026-12-13, bead hisim-component-physics-4g9.38):* the battery has an L1 controller,
+  `BatteryController`, in the battery assembly. The EMS actuates its `ElectricityOfferFromEMSInWatt` and no longer the
+  battery's `LoadingPowerInput`, which the controller commands; the EMS feed names the controller as
+  `dispatch.target_component` (§4.4). The offer input is mandatory, so a battery no EMS offers to is refused at build.
 - **D22 — Where the economics inputs live:** (i) What is about the calculation — `location.country`, `applicant.*`, plan
   start and price-basis year, the subsidy catalogue and the tariff choice — goes into a third file kind,
   `*.economics.yaml`, beside the composed files and recorded with the run (`EconomicContext` and `EconomicParameters`

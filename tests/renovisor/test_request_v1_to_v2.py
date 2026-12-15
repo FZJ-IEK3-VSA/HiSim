@@ -10,9 +10,17 @@ The worked mockup is stated in both forms. Its v1 form is the vendored mockup of
 ``git show ae07d9832:hisim/renovisor/contract/calculation-request.mockup-1.yaml``), and the v1
 translator's two files for it -- the package and the baseline -- were written by the last v1
 translator, main's ``10aa67133`` (translator 3.0.0 with the emitter rating of #1339 and #1315), and are
-kept beside it, since the v1 translator no longer exists. The v2 form is the vendored mockup of renovisorissues ``d44f78b``. Two differences are allowed and
-none else: the document's ``name``, the hash of the request body, which differs because the body
-does, and the translator version its ``description`` names (3.0.0 then, 4.0.0 now).
+kept beside it, since the v1 translator no longer exists. The v2 form is the vendored mockup of
+renovisorissues ``d44f78b``. Three differences are allowed in both files and none else: the
+document's ``name``, the hash of the request body, which differs because the body does; the
+translator version its ``description`` names (3.0.0 then, :data:`TRANSLATOR_VERSION` now); and the
+emitters' design-supply class, which every translation writes since bead
+hisim-emitter-design-point-by-generator-f3c5 and the v1 translator did not (the baseline's radiators
+``CONVENTIONAL`` for its gas boiler, the package's new floor heating ``LOW_TEMPERATURE`` for its heat
+pump since bead hisim-renovisor-kept-emitter-design-point-f080). Since contract ``a2dc2f4`` the
+package's PV is a fourth: the roof share is gone from the contract, and the v2 mockup states the
+array as one face record of 12 030 W, the power v1's 60 % share came to on this house (12 029.54 W,
+which HiSim's roof-area law gave at sizing), where the v1 file states the share.
 """
 
 from pathlib import Path
@@ -47,7 +55,8 @@ class TestTheMockupUnderBothSchemaVersions:
     V1_TRANSLATOR_VERSION: ClassVar[str] = "3.0.0"
 
     #: The heat-distribution controller's field the v1 translator predates: the emitters' design-supply class, which
-    #: every translation writes since bead hisim-emitter-design-point-by-generator-f3c5.
+    #: every translation writes since bead hisim-emitter-design-point-by-generator-f3c5 (#1369), per emitter origin
+    #: since bead hisim-renovisor-kept-emitter-design-point-f080 (owner decision 2026-12-12).
     DESIGN_SUPPLY_CLASS_PATH: ClassVar[Tuple[str, str, str]] = (
         "components",
         "HeatDistributionController",
@@ -66,6 +75,11 @@ class TestTheMockupUnderBothSchemaVersions:
         applied = apply(request, request.measures, whitelist)
         return dict(yaml.safe_load(translate(request, applied, cls.BASE_FILES, whitelist).yaml_text))
 
+    #: The PV system's config in a translated file, and the v1 share and the v2 power that stand for one array.
+    PV_CONFIG_PATH: ClassVar[Tuple[str, str, str]] = ("components", "PVSystem", "config")
+    V1_SHARE: ClassVar[Tuple[str, float]] = ("share_of_maximum_pv_potential", 0.6)
+    V2_POWER: ClassVar[Tuple[str, float]] = ("power_in_watt", 12030.0)
+
     @classmethod
     def recorded(cls, file_name: str) -> Dict[str, Any]:
         """Return one of the v1 translator's files for the v1 mockup, as parsed YAML."""
@@ -73,9 +87,10 @@ class TestTheMockupUnderBothSchemaVersions:
 
     @pytest.mark.parametrize(("with_package", "file_name"), [(True, "package.energy_system.yaml"), (False, "baseline.energy_system.yaml")])
     def test_the_energy_system_is_the_v1_translators_but_for_its_name(self, with_package: bool, file_name: str) -> None:
-        """Every key of the file is the v1 translator's, but the name, the translator version and one newer field.
+        """Every key of the file is the v1 translator's, but the name, the translator version, one newer field and the PV.
 
-        The newer field is the emitters' design-supply class, which the v1 translator did not write.
+        The newer field is the emitters' design-supply class, which the v1 translator did not write; the package's PV
+        states its power where the v1 file states a roof share.
         """
         v2 = self.translated(with_package)
         v1 = self.recorded(file_name)
@@ -84,7 +99,11 @@ class TestTheMockupUnderBothSchemaVersions:
         controller_config = v2
         for key in self.DESIGN_SUPPLY_CLASS_PATH:
             controller_config = controller_config[key]
-        assert controller_config.pop(self.DESIGN_SUPPLY_CLASS_FIELD) == "CONVENTIONAL"
+        # The package's new floor heating is designed for its heat pump, the baseline's radiators for its gas boiler.
+        assert controller_config.pop(self.DESIGN_SUPPLY_CLASS_FIELD) == ("LOW_TEMPERATURE" if with_package else "CONVENTIONAL")
+        if with_package:
+            v1_pv, v2_pv = (document[self.PV_CONFIG_PATH[0]][self.PV_CONFIG_PATH[1]][self.PV_CONFIG_PATH[2]] for document in (v1, v2))
+            assert (v1_pv.pop(self.V1_SHARE[0]), v2_pv.pop(self.V2_POWER[0])) == (self.V1_SHARE[1], self.V2_POWER[1])
         assert v2 == v1
 
     def test_the_v1_mockup_is_refused_by_its_schema_version_alone(self) -> None:

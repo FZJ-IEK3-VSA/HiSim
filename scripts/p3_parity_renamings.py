@@ -301,19 +301,20 @@ class DeclaredPortRenamings:
         # The building, which takes in the heat a device releases into its heated zone (device location, #1213):
         # the PV inverter's heat (#1247) first, as the sizers add the PV system before the tanks, then the buffer's
         # and the hot-water tank's standby heat, then the house battery's (#1233), all after the building's static
-        # inputs. The twins write these feeds as bare items, which test_p3_parity's cross-check accepts by their source.
+        # inputs, among them the four set points of the room thermostat (#1353). The twins write these feeds as bare
+        # items, which test_p3_parity's cross-check accepts by their source.
         "Building": {
-            "Input_PVSystem_HeatToHeatedZoneInWatt_16": "HeatToHeatedZoneInWattFromPVSystem",
-            # The tanks in the order a sizer adds them: the buffer first in the two solar-thermal sizers (17, 18), the
-            # hot-water tank first in the other sizers with a buffer (17, 18), the hot-water tank alone at 17 in the
+            "Input_PVSystem_HeatToHeatedZoneInWatt_19": "HeatToHeatedZoneInWattFromPVSystem",
+            # The tanks in the order a sizer adds them: the buffer first in the two solar-thermal sizers (20, 21), the
+            # hot-water tank first in the other sizers with a buffer (20, 21), the hot-water tank alone at 20 in the
             # electric-heating and the district-heating sizer, which have no buffer.
-            "Input_SimpleHotWaterStorage_HeatToHeatedZoneInWatt_17": "HeatToHeatedZoneInWattFromSimpleHotWaterStorage",
-            "Input_SimpleHotWaterStorage_HeatToHeatedZoneInWatt_18": "HeatToHeatedZoneInWattFromSimpleHotWaterStorage",
-            "Input_DHWStorage_HeatToHeatedZoneInWatt_17": "HeatToHeatedZoneInWattFromDHWStorage",
-            "Input_DHWStorage_HeatToHeatedZoneInWatt_18": "HeatToHeatedZoneInWattFromDHWStorage",
-            # The house battery's heat after the tanks': 18 in the sizers without a buffer, 19 in the others.
-            "Input_Battery_HeatToHeatedZoneInWatt_18": "HeatToHeatedZoneInWattFromBattery",
-            "Input_Battery_HeatToHeatedZoneInWatt_19": "HeatToHeatedZoneInWattFromBattery",
+            "Input_SimpleHotWaterStorage_HeatToHeatedZoneInWatt_20": "HeatToHeatedZoneInWattFromSimpleHotWaterStorage",
+            "Input_SimpleHotWaterStorage_HeatToHeatedZoneInWatt_21": "HeatToHeatedZoneInWattFromSimpleHotWaterStorage",
+            "Input_DHWStorage_HeatToHeatedZoneInWatt_20": "HeatToHeatedZoneInWattFromDHWStorage",
+            "Input_DHWStorage_HeatToHeatedZoneInWatt_21": "HeatToHeatedZoneInWattFromDHWStorage",
+            # The house battery's heat after the tanks': 21 in the sizers without a buffer, 22 in the others.
+            "Input_Battery_HeatToHeatedZoneInWatt_21": "HeatToHeatedZoneInWattFromBattery",
+            "Input_Battery_HeatToHeatedZoneInWatt_22": "HeatToHeatedZoneInWattFromBattery",
         },
         # The fuel meter, which plays the same role for the solid-fuel and district-heating
         # sizers as the gas meter does for the gas ones.
@@ -349,12 +350,12 @@ class DeclaredPortRenamings:
             # setup failed the parity comparison from the table's first day. The suffix is now
             # the weight, which no unrelated edit moves, and the canary test still asserts these
             # spellings against a live build.
-            "LoadingPowerInputForBattery_6": "DispatchToBattery_LoadingPowerInput",
+            "LoadingPowerInputForBattery_6": "DispatchToBattery_ElectricityOfferFromEMSInWatt",
             # The dynamic-components example steers four participants and names all four targets
             # 'ElectricityTarget', so what tells them apart is the weight each is dispatched on:
             # the two batteries carry 1 and 2, the two fuel cells 3 and 4.
-            "ElectricityTarget1": "DispatchToBattery1_LoadingPowerInput",
-            "ElectricityTarget2": "DispatchToBattery2_LoadingPowerInput",
+            "ElectricityTarget1": "DispatchToBattery1_ElectricityOfferFromEMSInWatt",
+            "ElectricityTarget2": "DispatchToBattery2_ElectricityOfferFromEMSInWatt",
             "ElectricityTarget3": "DispatchToCHP1_ElectricityFromCHPTarget",
             "ElectricityTarget4": "DispatchToCHP2_ElectricityFromCHPTarget",
             # The car sizer steers two participants and passes a prefix of its own for each: the
@@ -366,7 +367,7 @@ class DeclaredPortRenamings:
             "ElectricityToOrFromGridOfL1Controller_5": (
                 "DispatchToL1EVChargeControl_1_ElectricityTargetFromEMS"
             ),
-            "ChargingPowerForBattery_6": "DispatchToBattery_LoadingPowerInput",
+            "ChargingPowerForBattery_6": "DispatchToBattery_ElectricityOfferFromEMSInWatt",
             # The six participant targets below are the other kind of dispatch output: nothing
             # reads them, they exist so that the electricity the manager grants each controlled
             # load appears in the result file and in the per-participant KPIs. Both paths grow

@@ -26,7 +26,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated, Any, ClassVar, Dict, Literal, Mapping, Optional, Tuple, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from hisim.config import ComponentID
 from hisim.energy_system.imports_model import BindingVerbs, ImportEntry, PlacedPlaceholder, Port, Selection
@@ -171,15 +171,38 @@ class DispatchSpec(BaseModel):
     carries both directions of the relationship and their weights cannot drift apart.
 
     Both fields are optional and usually absent. ``target_input`` wires the dispatch output
-    straight into an input of the participant; without it the output is created and recorded
-    but read by nobody, which is normal for participants taking a differently-shaped signal.
-    ``tags`` overrides the tag set the aggregator would otherwise give that output.
+    into an input of the participant; ``target_component`` names another component whose
+    input reads it instead, for example an L1 controller of the participant. Without
+    ``target_input`` the output is created and recorded but read by nobody, which is normal
+    for participants taking a differently-shaped signal. ``tags`` overrides the tag set the
+    aggregator would otherwise give that output.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     target_input: Optional[str] = None
+    target_component: Optional[str] = None
     tags: Tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _target_component_names_an_input(self) -> "DispatchSpec":
+        """Refuses a ``target_component`` without the ``target_input`` it would be wired on.
+
+        The pair-less form names a component but no input, so no wire could be made: the resolver would silently
+        leave the signal unread. Holding the rule on the model keeps every producer, the emitter included, from
+        writing a file the reader refuses. For example, ``DispatchSpec(target_component="BatteryController")``
+        raises, and ``DispatchSpec(target_input="ElectricityOfferFromEMSInWatt", target_component="BatteryController")``
+        is valid.
+
+        Returns:
+            The specification itself.
+
+        Raises:
+            ValueError: When ``target_component`` is set and ``target_input`` is not.
+        """
+        if self.target_component is not None and self.target_input is None:
+            raise ValueError(f"dispatch.target_component '{self.target_component}' needs a target_input to name the input it wires.")
+        return self
 
 
 @dataclass(frozen=True)

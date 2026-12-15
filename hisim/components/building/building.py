@@ -377,9 +377,11 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         self.set_heating_temperature_in_celsius: float = math.nan
         self.set_cooling_temperature_in_celsius: float = math.nan
 
-        #: The produced solar-gain series, one value per timestep. ``None`` until the first
-        #: simulated timestep fetches it; see :meth:`fetch_solar_heat_gains_through_windows`.
+        #: The produced solar-gain series through the windows and through the opaque surfaces, one value
+        #: per timestep each. ``None`` until the first simulated timestep fetches them; see
+        #: :meth:`fetch_solar_heat_gains`.
         self.solar_heat_gain_through_windows: Optional[List[float]] = None
+        self.solar_heat_gain_through_opaque_elements: Optional[List[float]] = None
         #: Whether the first simulated timestep has checked the internal-heat-gain inputs yet; see
         #: :meth:`warn_about_unconnected_internal_heat_gains`.
         self.internal_heat_gain_inputs_checked: bool = False
@@ -1035,7 +1037,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         """Simulate the thermal behaviour of the building."""
 
         if self.solar_heat_gain_through_windows is None:
-            self.solar_heat_gain_through_windows = self.fetch_solar_heat_gains_through_windows()
+            self.solar_heat_gain_through_windows, self.solar_heat_gain_through_opaque_elements = self.fetch_solar_heat_gains()
         if not self.internal_heat_gain_inputs_checked:
             self.warn_about_unconnected_internal_heat_gains()
             # The wiring has grown every dynamic input by now; their order is the summation order of the channel.
@@ -1382,8 +1384,8 @@ class Building(DynamicComponent, cp.PhysicsComponent):
                 "connected. Internal heat gains from devices default to 0 W."
             )
 
-    def fetch_solar_heat_gains_through_windows(self) -> List[float]:
-        """Fetch the whole solar-gain series -- from the cache when it is there, from the producer when it is not.
+    def fetch_solar_heat_gains(self) -> Tuple[List[float], List[float]]:
+        """Fetch the whole solar-gain series -- from the cache when they are there, from the producer when they are not.
 
         Called once, from the first simulated timestep, rather than from
         :meth:`i_prepare_simulation`: sixteen of the eighteen system setups that build a Building add
@@ -1400,31 +1402,31 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         interrupted run cached nothing.
 
         Returns:
-            List[float]: the gains in watt, one value per timestep.
+            Tuple[List[float], List[float]]: the gains through the windows and through the opaque surfaces in
+            watt, one value per timestep each.
         """
         calculation_inputs = self.build_solar_gains_inputs()
         entry = self.cache_entry(calculation_inputs)
         if entry.exists:
             log.information(f"Building solar gains cache hit: {entry.path}")
-            cached_series = pd.read_csv(entry.path, sep=",", decimal=".")
-            cached_gains_in_watt: List[float] = cached_series[solar_gains.SERIES_COLUMN].tolist()
-            return cached_gains_in_watt
-        log.information(f"Building solar gains cache miss: computing them and filing them at {entry.path}")
-        produced_series = produce_solar_gains(calculation_inputs)
-        with entry.writing() as temporary_cache_filepath:
-            produced_series.to_csv(
-                temporary_cache_filepath,
-                sep=",",
-                decimal=".",
-                index=False,
-            )
-        produced_gains_in_watt: List[float] = produced_series[solar_gains.SERIES_COLUMN].tolist()
-        return produced_gains_in_watt
+            series = pd.read_csv(entry.path, sep=",", decimal=".")
+        else:
+            log.information(f"Building solar gains cache miss: computing them and filing them at {entry.path}")
+            series = produce_solar_gains(calculation_inputs)
+            with entry.writing() as temporary_cache_filepath:
+                series.to_csv(
+                    temporary_cache_filepath,
+                    sep=",",
+                    decimal=".",
+                    index=False,
+                )
+        return series[solar_gains.SERIES_COLUMN].tolist(), series[solar_gains.OPAQUE_SERIES_COLUMN].tolist()
 
     def build_solar_gains_inputs(self) -> SolarGainsInputs:
         """Build the DTO the solar-gains producer is a pure function of.
 
-        The windows enter as the plain numbers :meth:`get_windows` collected, the weather as the six
+        The windows enter as the plain numbers :meth:`get_windows` collected, the opaque surfaces as their
+        planes and shaded collecting areas from the model parameters, the weather as the six
         series it publishes plus the artifact key that says which series they are: the key is the
         material, the series are the payload that travels with it (spec §3.1). Nothing the component
         keeps to itself -- its name, its setpoints, its costs, its display settings -- is part of the
@@ -1440,6 +1442,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             timesteps=self.my_simulation_parameters.timesteps,
             window_start=self.my_simulation_parameters.start_date.isoformat(),
             windows=self.window_geometries,
+            opaque_surfaces=self.model_parameters.opaque_surface_geometries(),
             azimuth_in_degrees=self.published_weather_series(Weather.RUN_WINDOW_AZIMUTH),
             direct_normal_irradiance_in_watt_per_square_meter=self.published_weather_series(
                 Weather.RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE

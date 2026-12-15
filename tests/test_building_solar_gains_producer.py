@@ -14,7 +14,7 @@ import importlib
 import pathlib
 import sys
 from types import ModuleType
-from typing import Any, ClassVar, Dict, Tuple
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 import pytest
 
@@ -22,11 +22,14 @@ from hisim.caching import CacheKey, Fingerprints, ImportClosure, ProducerLayerin
 from hisim.components.building import solar_gains
 from hisim.components.building.solar_gains import (
     ARTIFACT_KIND,
+    OPAQUE_SERIES_COLUMN,
     SERIES_COLUMN,
+    OpaqueSurfaceGeometry,
     SolarGainsInputs,
     WindowGeometry,
     produce_solar_gains,
 )
+from hisim.components.building.window import Window
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -150,6 +153,20 @@ def window_geometry(**overrides: Any) -> WindowGeometry:
     return WindowGeometry(**baseline)
 
 
+def opaque_surface(**overrides: Any) -> OpaqueSurfaceGeometry:
+    """A south wall quarter of the default TABULA house, with any field replaced.
+
+    Args:
+        **overrides: fields to change from the baseline.
+
+    Returns:
+        OpaqueSurfaceGeometry: the surface.
+    """
+    baseline: Dict[str, Any] = {"tilt_angle_in_degrees": 90.0, "azimuth_angle_in_degrees": 180.0, "shaded_collecting_area_in_m2": 0.12}
+    baseline.update(overrides)
+    return OpaqueSurfaceGeometry(**baseline)
+
+
 def daylight_series(value: float) -> Tuple[float, ...]:
     """Two timesteps of one constant, so a DTO can be built without a weather file.
 
@@ -163,7 +180,7 @@ def daylight_series(value: float) -> Tuple[float, ...]:
 
 
 def calculation_inputs(**overrides: Any) -> SolarGainsInputs:
-    """A baseline DTO for two timesteps of one south-facing window, with any field replaced.
+    """A baseline DTO for two timesteps of one south-facing window and wall, with any field replaced.
 
     Args:
         **overrides: fields to change from the baseline.
@@ -178,6 +195,7 @@ def calculation_inputs(**overrides: Any) -> SolarGainsInputs:
         "timesteps": 2,
         "window_start": "2021-01-01T00:00:00",
         "windows": (window_geometry(),),
+        "opaque_surfaces": (opaque_surface(),),
         "azimuth_in_degrees": daylight_series(180.0),
         "direct_normal_irradiance_in_watt_per_square_meter": daylight_series(620.0),
         "diffuse_horizontal_irradiance_in_watt_per_square_meter": daylight_series(145.0),
@@ -210,7 +228,8 @@ def test_the_producer_obeys_the_layering_rule() -> None:
     mere absence of violations, so that an import which quietly drags a frequently edited module into
     the closure -- and would therefore throw every cached gains series away on every edit to it -- has
     to be justified here. ``hisim.components.building.window`` is in it on purpose: the optics are the
-    calculation. ``hisim.log`` comes with them and imports nothing further.
+    calculation; they import nothing further from HiSim. ``envelope.py`` is not: it imports the building description
+    and with it the building package, so the surfaces arrive as numbers.
 
     Catches: a producer reaching for ``Component``, ``BuildingModelParameters`` or ``loadtypes``, which
     would make it uncallable without a simulator and its key hostage to unrelated edits.
@@ -223,7 +242,6 @@ def test_the_producer_obeys_the_layering_rule() -> None:
         "hisim.components.building.solar_gains",
         "hisim.components.building.window",
         "hisim.caching.keys",
-        "hisim.log",
     }, (
         "every HiSim module in the closure is hashed into the gains' cache key, so adding one means its "
         "edits invalidate every cached gains series; pass plain values through the DTO instead"
@@ -362,6 +380,14 @@ def test_what_changes_the_series_changes_the_key() -> None:
         changed = calculation_inputs(windows=(window_geometry(**{field_name: changed_value}),))
         assert digest_of(baseline) != digest_of(changed), f"{field_name} does not reach the key"
     assert digest_of(baseline) != digest_of(calculation_inputs(windows=(window_geometry(), window_geometry())))
+    for field_name, changed_value in (
+        ("tilt_angle_in_degrees", 45.0),
+        ("azimuth_angle_in_degrees", 90.0),
+        ("shaded_collecting_area_in_m2", 0.13),
+    ):
+        changed = calculation_inputs(opaque_surfaces=(opaque_surface(**{field_name: changed_value}),))
+        assert digest_of(baseline) != digest_of(changed), f"{field_name} of a surface does not reach the key"
+    assert digest_of(baseline) != digest_of(calculation_inputs(opaque_surfaces=()))
 
 
 @pytest.mark.base
@@ -386,12 +412,76 @@ def test_the_produced_series_has_one_value_per_timestep_and_is_dark_at_night() -
 
     produced = produce_solar_gains(inputs)
 
-    assert list(produced.columns) == [SERIES_COLUMN]
-    gains = produced[SERIES_COLUMN].tolist()
-    assert len(gains) == 3
-    assert gains[1] == 0.0
-    assert gains[0] > 0.0
-    assert gains[0] == gains[2]
+    assert list(produced.columns) == [SERIES_COLUMN, OPAQUE_SERIES_COLUMN]
+    for column in (SERIES_COLUMN, OPAQUE_SERIES_COLUMN):
+        gains = produced[column].tolist()
+        assert len(gains) == 3
+        assert gains[1] == 0.0
+        assert gains[0] > 0.0
+        assert gains[0] == gains[2]
+
+
+class CountingIrradiance:
+    """A stand-in for the plane irradiance that counts its calls and returns a fixed value per plane."""
+
+    def __init__(self) -> None:
+        """Start with no calls."""
+        self.planes: List[Tuple[float, Optional[float]]] = []
+
+    def __call__(self, tilt_angle_in_degrees: float, azimuth_angle_in_degrees: Optional[float], **weather: float) -> float:
+        """Record the plane and return 100 W/m² on a vertical, 200 W/m² on any other plane."""
+        self.planes.append((tilt_angle_in_degrees, azimuth_angle_in_degrees))
+        return 100.0 if tilt_angle_in_degrees == 90.0 else 200.0
+
+
+@pytest.mark.base
+def test_a_surface_on_a_windows_plane_uses_the_windows_irradiance(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The irradiance is evaluated once per plane and timestep, and every window and surface on it multiplies it.
+
+    Catches: one evaluation per surface, which would nearly double the pvlib calls of a house whose walls lie on its
+    window planes, and a surface summed with another plane's irradiance.
+    """
+    counting = CountingIrradiance()
+    monkeypatch.setattr(Window, "irradiance_on_plane_in_watt_per_m2", staticmethod(counting))
+    roof = opaque_surface(tilt_angle_in_degrees=45.0, shaded_collecting_area_in_m2=0.3)
+    inputs = calculation_inputs(timesteps=1, opaque_surfaces=(opaque_surface(), roof))
+
+    produced = produce_solar_gains(inputs)
+
+    assert counting.planes == [(90.0, 180.0), (45.0, 180.0)]
+    assert produced[SERIES_COLUMN].tolist() == [100.0 * window_geometry().as_window().reduction_factor_with_area]
+    assert produced[OPAQUE_SERIES_COLUMN].tolist() == [100.0 * 0.12 + 200.0 * 0.3]
+
+
+@pytest.mark.base
+def test_a_surface_that_collects_nothing_adds_no_plane(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With α = 0 a surface's F_sh · A_sol is 0, and its plane is not evaluated: the opaque column is exactly zero.
+
+    Catches: a switched-off absorption that still pays a pvlib call per daylight timestep for every roof plane.
+    """
+    counting = CountingIrradiance()
+    monkeypatch.setattr(Window, "irradiance_on_plane_in_watt_per_m2", staticmethod(counting))
+    dark_roof = opaque_surface(tilt_angle_in_degrees=45.0, shaded_collecting_area_in_m2=0.0)
+    inputs = calculation_inputs(timesteps=1, opaque_surfaces=(dark_roof,))
+
+    produced = produce_solar_gains(inputs)
+
+    assert counting.planes == [(90.0, 180.0)]
+    assert produced[OPAQUE_SERIES_COLUMN].tolist() == [0.0]
+
+
+@pytest.mark.base
+def test_the_surfaces_leave_the_window_column_bit_identical() -> None:
+    """The window gains are the same floats with and without opaque surfaces, on shared and on own planes.
+
+    Catches: a plane shared with a surface that changes the order or the arithmetic of the window sum.
+    """
+    roof = opaque_surface(tilt_angle_in_degrees=45.0, azimuth_angle_in_degrees=90.0)
+    without = produce_solar_gains(calculation_inputs(opaque_surfaces=()))
+    with_surfaces = produce_solar_gains(calculation_inputs(opaque_surfaces=(opaque_surface(), roof)))
+
+    assert with_surfaces[SERIES_COLUMN].tolist() == without[SERIES_COLUMN].tolist()
+    assert without[OPAQUE_SERIES_COLUMN].tolist() == [0.0, 0.0]
 
 
 @pytest.mark.base

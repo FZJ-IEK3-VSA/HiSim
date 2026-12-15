@@ -320,8 +320,8 @@ is one number computed with the building. The timestep loop gains two additions 
 | The sky-facing surfaces of a TABULA row (D3, D5, D7, D8, D12) | `building/tabula_derivation.py`, the TABULA building derivation (`TabulaBuildingDerivation.get_sky_facing_surfaces`, reached through `BuildingDescription.from_tabula`); the surface dataclass `SkyFacingSurfaceDescription` in `building/description.py`, beside `WindowDescription` and checked like it (owner, 2026-12-14: `envelope.py` imports the description's checks, so the class there would close an import cycle with the field of D4) | with the building | – |
 | A_sol,k, Φ_r,k and Φ_sky,k of one surface, F_r(β) | `building/envelope.py`, pure functions of the surface and the configured values | with the building | – |
 | Φ_sky = Σ_k Φ_sky,k = Σ_k F_r,k · Φ_r,k, one number | `building/envelope.py`, pure function of the description's surfaces, solar windows, window and door; called by `BuildingModelParameters.set_constants`, for a TABULA and an explicit building alike | with the building | – |
-| I_k(t) per distinct plane (tilt, azimuth) | `building/solar_gains.py`: the plane irradiance now inside `window.Window.calc_solar_heat_gains`, computed once per plane and timestep and multiplied by every F_sh · A_sol on that plane, windows and surfaces alike | before the first timestep | yes |
-| Φ_opaque(t) = Σ_k F_sh,k · A_sol,k · I_k(t) | `building/solar_gains.py`, `produce_solar_gains`: second column `solar_gain_through_opaque_elements` beside `solar_gain_through_windows`; the surfaces, each with its α_k, and R_se are key material of `SolarGainsInputs`; a surface with α_k = 0 is skipped | before the first timestep | yes, in the same entry as the window gains |
+| I_k(t) per distinct plane (tilt, azimuth) | `building/solar_gains.py` with `window.Window.irradiance_on_plane_in_watt_per_m2`, which replaces the window's own `calc_solar_heat_gains`: computed once per plane and timestep and multiplied by every F_sh · A_sol on that plane, windows and surfaces alike | before the first timestep | yes |
+| Φ_opaque(t) = Σ_k F_sh,k · A_sol,k · I_k(t) | `building/solar_gains.py`, `produce_solar_gains`: second column `solar_gain_through_opaque_elements` beside `solar_gain_through_windows`; each surface's plane and shaded collecting area F_sh,k · A_sol,k, computed with the building by `envelope.py` (`BuildingModelParameters.opaque_surface_geometries`), are key material of `SolarGainsInputs`, so a changed surface, α_k, R_se or arithmetic moves the key through that number (owner, 2026-12-15); a surface with F_sh,k · A_sol,k = 0 (α_k = 0) is skipped | before the first timestep | yes, in the same entry as the window gains |
 | Φ_sol(t) = Φ_windows(t) + Φ_opaque(t) − Φ_sky | `building/building.py`, `i_simulate`, in place of today's `solar_heat_gain_through_windows[timestep]` | every timestep | – |
 | The node split C.2 and C.3, the Crank–Nicolson step, the theoretical demand C.4, the losses of the energy balance | the unchanged functions of `building.py`, called with Φ_sol instead of the window gain | every timestep | – |
 
@@ -329,8 +329,8 @@ The producer's shortcut for a dark timestep (no irradiance, no pvlib call) appli
 timestep. The sharing of planes is new: today each window is one pvlib call per daylight timestep, and with four wall
 planes that coincide with the window planes and up to four roof planes the producer evaluates at most nine planes
 instead of up to thirteen surfaces. The layering rule of `solar_gains.py` (no component, no simulator, no repository)
-holds; `envelope.py` joins its import closure as `window.py` does, so an edit to the surface arithmetic moves the
-cache key.
+holds and its import closure stays as it is: `envelope.py` cannot join it, because it imports the building description
+and with it the building package (owner, 2026-12-15).
 
 ### 4.5 How Φ_sol enters the network and the energy balance
 
@@ -434,9 +434,9 @@ Peaks: a wall quarter under 836 W/m² gains 99 W, a 45° roof quarter under 1022
 - The quarter rule: the four wall quarters sum to Σ U_i · A_i of the exposed sub-areas, the roof quarters to the
   roof's share.
 - The producer: the second column is zero in a dark timestep; a surface on a window's plane uses the window's
-  irradiance (one evaluation per plane, asserted by a counting fake); the cache key moves when a surface, α, R_se or
-  the surface arithmetic changes and stays when the building's name changes; the layering closure of
-  `tests/test_building_solar_gains_producer.py` lists `envelope.py`.
+  irradiance (one evaluation per plane, asserted by a counting fake); the cache key moves when a surface's plane or
+  F_sh · A_sol changes, α and R_se reach F_sh · A_sol and the building's name does not; the layering closure of
+  `tests/test_building_solar_gains_producer.py` stays without `envelope.py`.
 - With α = 0 and Δθ_er = 0 the one-day snapshot (`tests/test_building_one_day_snapshot.py`) and a household twin
   reproduce today's results bit for bit.
 - The heated zone's energy balance closes with the two new ports in every step (`tests/test_building_energy_ports.py`,

@@ -18,8 +18,12 @@ from hisim import loadtypes as lt
 from hisim.config import concrete
 from hisim.components.building.config import BuildingConfig
 from hisim.components.building.description import BuildingDescription, SkyFacingSurfaceDescription
-from hisim.components.building.envelope import EnvelopeRadiationParameters, building_sky_radiation_loss_in_watt
-from hisim.components.building.solar_gains import WindowGeometry
+from hisim.components.building.envelope import (
+    EnvelopeRadiationParameters,
+    building_sky_radiation_loss_in_watt,
+    solar_collecting_area_in_m2,
+)
+from hisim.components.building.solar_gains import OpaqueSurfaceGeometry, WindowGeometry
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 
 
@@ -189,6 +193,14 @@ class BuildingModelParameters:
         TABULA building these are the five directions south, east, north, west and horizontal.
         """
         return self._window_geometries
+
+    def opaque_surface_geometries(self) -> Tuple[OpaqueSurfaceGeometry, ...]:
+        """Return the sky-facing surfaces as the solar-gains producer takes them, in the description's order.
+
+        Each geometry carries the surface's plane and its shaded collecting area F_sh · A_sol, computed with the
+        configured α and R_se, the surface's own α where it states one (D13).
+        """
+        return self._opaque_surface_geometries
 
     @property
     def use_air_change_rate_per_hour(self) -> float:
@@ -529,6 +541,14 @@ class BuildingModelParameters:
         self.refuse_an_inward_share_above_one(surfaces=description.sky_facing_surfaces, radiation=radiation, source=description.source)
         self.sky_radiation_loss_in_watt = building_sky_radiation_loss_in_watt(
             description.sky_facing_surfaces, description.solar_windows, description.window, description.door, radiation
+        )
+        self._opaque_surface_geometries: Tuple[OpaqueSurfaceGeometry, ...] = tuple(
+            OpaqueSurfaceGeometry(
+                tilt_angle_in_degrees=surface.tilt_angle_in_degrees,
+                azimuth_angle_in_degrees=surface.azimuth_angle_in_degrees,
+                shaded_collecting_area_in_m2=surface.external_shading_reduction_factor * solar_collecting_area_in_m2(surface, radiation),
+            )
+            for surface in description.sky_facing_surfaces
         )
 
     @staticmethod

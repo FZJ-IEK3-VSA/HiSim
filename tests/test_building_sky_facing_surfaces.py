@@ -18,6 +18,7 @@ import pytest
 from hisim.components.building import BuildingConfig, BuildingModelParameters, SkyFacingSurfaceDescription
 from hisim.components.building.envelope import EnvelopeRadiationParameters
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
+from hisim.config import ComponentID
 
 #: The default German single-family home: TR, share 1; wall 1 141.2 m² with U 0.234, wall 2 8.7 m² with b 0; roof
 #: 168.9 m² with U 0.41; window U 1.3 with 25.0 m² per direction (27.1 m² window element); door 2.1 m² with U 1.3.
@@ -242,3 +243,27 @@ def test_the_report_states_the_surfaces_and_the_sky_term() -> None:
     )
     assert lines[1] == "  35.30 m2, U 0.234 W/m2K, tilt 90 deg, azimuth 180 deg, F_sh 0.60, solar absorptance the building's"
     assert lines[-1].endswith("[W]: 184.62 (computed, not yet part of the simulation)")
+
+
+@pytest.mark.base
+def test_the_producer_gets_each_surface_as_its_plane_and_shaded_collecting_area() -> None:
+    """Fails if a surface reaches the solar-gains producer on another plane or without F_sh · α · R_se · U · A.
+
+    α and R_se reach the cache key through this area, the building's name does not (owner, 2026-12-15).
+    """
+    model_parameters = _model_parameters(GERMAN_SINGLE_FAMILY_HOME)
+    geometries = model_parameters.opaque_surface_geometries()
+    surfaces = model_parameters.description.sky_facing_surfaces
+    assert [(geometry.tilt_angle_in_degrees, geometry.azimuth_angle_in_degrees) for geometry in geometries] == [
+        (surface.tilt_angle_in_degrees, surface.azimuth_angle_in_degrees) for surface in surfaces
+    ]
+    # South wall quarter: F_sh_vert 0.6, α 0.6, R_se 0.04, U 0.234, 141.2 m² / 4; south roof quarter: F_sh_hor 0.8, U 0.41,
+    # 168.9 m² / 4.
+    assert geometries[0].shaded_collecting_area_in_m2 == pytest.approx(0.6 * 0.6 * 0.04 * 0.234 * 35.3)
+    assert geometries[4].shaded_collecting_area_in_m2 == pytest.approx(0.8 * 0.6 * 0.04 * 0.41 * 168.9 / 4)
+    halved = _model_parameters(GERMAN_SINGLE_FAMILY_HOME, opaque_solar_absorptance=0.3).opaque_surface_geometries()
+    doubled = _model_parameters(GERMAN_SINGLE_FAMILY_HOME, external_surface_resistance_in_m2_kelvin_per_watt=0.08).opaque_surface_geometries()
+    assert halved[0].shaded_collecting_area_in_m2 == pytest.approx(geometries[0].shaded_collecting_area_in_m2 / 2)
+    assert doubled[0].shaded_collecting_area_in_m2 == pytest.approx(geometries[0].shaded_collecting_area_in_m2 * 2)
+    renamed = _model_parameters(GERMAN_SINGLE_FAMILY_HOME, component_id=ComponentID(name="AnotherHouse"))
+    assert renamed.opaque_surface_geometries() == geometries

@@ -53,7 +53,7 @@ class HotPathScan:
             ("hisim/components/generic_pv_system/calculation.py", "dc_and_ac_power_ratios"),
             ("hisim/components/generic_pv_system/calculation.py", "simulate_cec"),
             ("hisim/components/solar_thermal_system.py", "plane_of_array_irradiance_w_m2"),
-            ("hisim/components/building/window.py", "calc_solar_heat_gains"),
+            ("hisim/components/building/window.py", "irradiance_on_plane_in_watt_per_m2"),
             ("hisim/components/more_advanced_heat_pump/heat_pump.py", "minimum_thermal_output_power_in_watt_of"),
             ("hisim/components/more_advanced_heat_pump/heat_pump.py", "nominal_mass_flow_in_kg_per_second_of"),
             ("hisim/components/simple_water_storage.py", "heat_capacity_in_joule_per_kelvin_of"),

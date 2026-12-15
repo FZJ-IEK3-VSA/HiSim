@@ -114,6 +114,11 @@ class BuildingConfig(ConfigBase):
     door_u_value_in_watt_per_m2_per_kelvin: Optional[float] = None
     door_area_in_m2: Optional[float] = None
     enable_opening_windows: bool = False
+    #: Whether both set temperatures hold on every day: the room is heated below the heating set temperature and cooled
+    #: above the cooling one in every step, as ISO 13790 C.4 and ANSI/ASHRAE Standard 140 have it. Off, the heating
+    #: season decides: heated only in it, cooled only outside it. On needs a heating set temperature at or below the
+    #: cooling one.
+    both_set_points_every_step: bool = False
     #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
     #: postprocessing look the building up in the cost database instead.
     device_co2_footprint_in_kg: Optional[float] = None

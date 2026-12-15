@@ -64,6 +64,8 @@ from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, ConfiguredD
 from hisim.setup_rules.wiring import UnconsumedSource
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import (
+    ComponentTraceSettings,
+    ComponentTraceSettingsError,
     PartLoadThresholdError,
     SimulationParameters,
     SimulationWindowError,
@@ -96,6 +98,9 @@ class SimulationParametersReader:
 
     #: Key holding the post-processing options, which arrive as member names.
     OPTIONS_KEY: str = "post_processing_options"
+
+    #: Key holding the call recorder's settings, which arrive as a mapping (:class:`ComponentTraceSettings`).
+    COMPONENT_TRACE_KEY: str = "component_trace"
 
     @classmethod
     def read(cls, path: Path) -> SimulationParameters:
@@ -148,7 +153,8 @@ class SimulationParametersReader:
             EnergySystemFormatError: ``EF-07`` if a date or an option cannot be interpreted, if
                 ``PLOT_SANKEY`` comes without ``COMPUTE_KPIS``, if a key is not a parameter at all, if the window breaks the window contract
                 (:meth:`SimulationParameters.validated_window`), if ``weather_year`` is not a year in
-                range, or if ``part_load_above_seconds`` is not a step length.
+                range, if ``part_load_above_seconds`` is not a step length, or if ``component_trace`` is not a
+                valid :class:`ComponentTraceSettings` mapping.
         """
         prepared = dict(values)
         for key in cls.DATE_KEYS:
@@ -157,8 +163,10 @@ class SimulationParametersReader:
         prepared[cls.OPTIONS_KEY] = cls._options(prepared.get(cls.OPTIONS_KEY) or [], location)
         cls.refuse_sankey_without_kpis(prepared[cls.OPTIONS_KEY], location)
         try:
+            if prepared.get(cls.COMPONENT_TRACE_KEY) is not None:
+                prepared[cls.COMPONENT_TRACE_KEY] = ComponentTraceSettings.from_mapping(prepared[cls.COMPONENT_TRACE_KEY])
             return SimulationParameters(**prepared)
-        except (TypeError, SimulationWindowError, WeatherYearError, PartLoadThresholdError) as error:
+        except (TypeError, SimulationWindowError, WeatherYearError, PartLoadThresholdError, ComponentTraceSettingsError) as error:
             raise EnergySystemFormatError(
                 EnergySystemErrorId.MALFORMED_BLOCK,
                 location,

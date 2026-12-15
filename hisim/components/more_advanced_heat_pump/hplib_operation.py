@@ -128,10 +128,19 @@ class HeatPumpStepConditions:
     space_heating_return_temperature_in_celsius: float
     #: The return temperature of the hot-water circuit, the tank's step mean, in °C; 0 without hot water.
     hot_water_return_temperature_in_celsius: float
-    #: The space-heating set point, the outlet the machine holds while it heats the building, in °C.
+    #: The space-heating set point, the outlet the machine holds while it heats the building, in °C: the raised
+    #: outlet the controller asks for.
     space_heating_set_temperature_in_celsius: float
-    #: The hot-water supply temperature the hot-water controller aims at, in °C, or None without hot water.
+    #: The hot-water supply temperature the hot-water controller aims at, in °C, or None without hot water: the
+    #: raised outlet the controller asks for.
     hot_water_supply_set_temperature_in_celsius: Optional[float]
+    #: The lowest temperature a cooling circuit may be supplied at, in °C: the heating curve's condensation floor,
+    #: which the space-heating controller forwards.
+    minimal_cooling_supply_temperature_in_celsius: float
+    #: The space-heating outlet the controller would hold without the energy manager's raise, in °C.
+    space_heating_set_temperature_without_raise_in_celsius: float
+    #: The hot-water supply temperature without the raise, in °C, or None without hot water.
+    hot_water_supply_set_temperature_without_raise_in_celsius: Optional[float]
 
 
 @dataclass(frozen=True)
@@ -230,6 +239,21 @@ class HeatPumpOperation:
     def total_thermal_power_in_watt(self) -> float:
         """Return the heat of both circuits, in W."""
         return self.thermal_power_hot_water_in_watt + self.thermal_power_space_heating_in_watt
+
+    @property
+    def compressor_electrical_power_in_watt(self) -> float:
+        """Return the compressor's electricity in every mode, without the backup heating rod and the brine pump, in W.
+
+        A start owes its start-up loss only in a step where this is above 0, and a step books that loss only up to
+        the compressor's full load less this draw: passive cooling runs only the brine pump, so a step that enters
+        it is no compressor start. For example, a space-heating step drawing 1,200 W in
+        the compressor and 300 W in the rod gives 1,200 W.
+        """
+        return (
+            self.electrical_power_hot_water_in_watt
+            + self.electrical_power_space_heating_in_watt
+            + self.electrical_power_cooling_in_watt
+        )
 
     @property
     def total_electrical_power_in_watt(self) -> float:

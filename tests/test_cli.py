@@ -213,8 +213,10 @@ def test_describe_prints_the_heating_limit_as_a_plain_default(capsys) -> None:
     printed = capsys.readouterr().out
 
     assert code == ExitCodes.OK
-    assert "set_heating_threshold_outside_temperature_in_celsius (float) = 15.0" in printed
-    assert "set_heating_threshold_outside_temperature_in_celsius (Sizable[float])" not in printed
+    plain, sizable = printed.split("sizable fields", 1)
+    assert "set_heating_threshold_outside_temperature_in_celsius" in plain
+    assert "15.0" in plain
+    assert "set_heating_threshold_outside_temperature_in_celsius" not in sizable
 
 
 @pytest.mark.base

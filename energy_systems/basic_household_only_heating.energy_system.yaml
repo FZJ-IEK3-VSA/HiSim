@@ -22,6 +22,9 @@ components:
       - HeatingCurveController
       - Building
       - SimpleHotWaterStorage
+  RoomThermostat:
+    class: hisim.components.room_thermostat.RoomThermostat
+    preset: reference_band
   HeatingCurveController:
     class: hisim.components.heating_curve.HeatingCurveController
     preset: building_derived
@@ -29,6 +32,7 @@ components:
       heating_reference_temperature_in_celsius: -12.2
     inputs:
       - Weather
+      - RoomThermostat
   HeatDistributionSystem:
     class: hisim.components.heat_distribution_system.HeatDistribution
     preset: building_derived
@@ -59,6 +63,7 @@ components:
       weather_identity: Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
     inputs:
       - Weather
+      - RoomThermostat
       - HeatDistributionSystem
       - UTSPConnector
       - HeatingCurveController

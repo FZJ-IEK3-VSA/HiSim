@@ -166,11 +166,11 @@ class TestVendoredContract:
             assert versions[field_name] == f"sha256:{files[filename]['sha256']}"
         assert ContractFiles.request_mockup()["contract"] == versions
 
-    def test_the_capability_schema_is_version_0_6_0_and_no_copy_is_held(self) -> None:
-        """``measure-capabilities.openapi.yaml`` follows the specs repository again, at 0.6.0, the version the document implements."""
+    def test_the_capability_schema_is_version_0_7_0_and_no_copy_is_held(self) -> None:
+        """``measure-capabilities.openapi.yaml`` follows the specs repository, at 0.7.0 (contract a2dc2f4's access levels), the version the document implements."""
         files = ContractFiles.pinned()["files"]
         assert not any(entry.get(ContractRefresher.HELD_KEY) for entry in files.values())
-        assert ContractFiles.capabilities_schema()["info"]["version"] == "0.6.0"
+        assert ContractFiles.capabilities_schema()["info"]["version"] == "0.7.0"
 
     def test_the_request_schema_and_the_mockup_are_readable_and_agree(self) -> None:
         """The vendored mockup validates against the vendored schema, which is the whole point."""

@@ -96,7 +96,7 @@ def simulate_hds_for_a_given_theoretical_heating_demand_from_building(
     ).resolve(
         SizingContext(
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=20.0,
             generator_design_supply_class=lt.DesignSupplyClass.CONVENTIONAL,
         )
     )

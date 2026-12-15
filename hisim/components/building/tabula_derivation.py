@@ -282,6 +282,9 @@ class TabulaBuildingDerivation:
     #: roof element that faces the sky (D12).
     ESTIMATED_ROOF_AREA_COLUMN: ClassVar[str] = "A_Estim_Roof"
     ESTIMATED_UPPER_CEILING_AREA_COLUMN: ClassVar[str] = "A_Estim_UpperCeiling"
+    #: Where the sky-facing surfaces of a TABULA building come from, for the building's report: the walls in four equal
+    #: quarters also for a terraced house, whose two free facades TABULA does not orient (D3).
+    SKY_FACING_SURFACES_ORIGIN: ClassVar[str] = "TABULA, walls in four equal quarters south, east, north and west, also for a terraced house"
 
     #: TABULA column holding the typology's own estimate of the door area [m2]. It is
     #: filled in on every row whose ``A_Door_1`` is 0, and it stands in for the reference

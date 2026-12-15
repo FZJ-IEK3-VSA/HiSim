@@ -17,6 +17,7 @@ from hisim.components.building.description import (
     BuildingDescription,
     ElementDescription,
     OpaqueElementDescription,
+    SkyFacingSurfaceDescription,
     WindowDescription,
 )
 from hisim.config import ComponentID, ConfigBase, describe_config
@@ -74,6 +75,16 @@ def _hand_written() -> BuildingDescription:
                 external_shading_vertical_reduction_factor=1.0,
             ),
         ),
+        sky_facing_surfaces=(
+            SkyFacingSurfaceDescription(
+                area_in_m2=100.0,
+                u_value_in_watt_per_m2_per_kelvin=0.25,
+                tilt_angle_in_degrees=0.0,
+                azimuth_angle_in_degrees=None,
+                external_shading_reduction_factor=1.0,
+                solar_absorptance=None,
+            ),
+        ),
         use_air_change_rate_per_hour=0.4,
         infiltration_air_change_rate_per_hour=0.1,
         conditioned_air_volume_in_m3=300.0,
@@ -127,7 +138,11 @@ class TestAHandWrittenDescription:
     """A hand-written description reaches the conductances, the capacities, the windows and the maximum demand."""
 
     def test_the_model_parameters_are_the_hand_computed_ones(self) -> None:
-        """Conductances U · A · b, bridging 0.05 · 372 m², H_ve 0.34 · 0.5 · 300, demand (H_tr + H_ve) · 29 K."""
+        """Conductances U · A · b, bridging 0.05 · 372 m², H_ve 0.34 · 0.5 · 300, demand (H_tr + H_ve) · 29 K.
+
+        Sky term R_se · h_r · Δθ_er · Σ F_r · U · A = 0.04 · 4.5 · 11 · (1 · 25 + 0.5 · 10 + 0.5 · 3) W: the flat roof,
+        the south window with the window element's U-value and the door (opaque-solar spec, D2, D6).
+        """
         parameters = BuildingModelParameters(_explicit(_hand_written()))
 
         assert parameters.heat_conductance_floor_in_watt_per_kelvin == pytest.approx(15.0)
@@ -145,15 +160,17 @@ class TestAHandWrittenDescription:
         assert parameters.number_of_apartments == 1
         (window,) = parameters.window_geometries()
         assert (window.area_in_m2, window.azimuth_angle_in_degrees, window.glass_solar_transmittance) == (10.0, 180.0, 0.6)
+        assert parameters.sky_radiation_loss_in_watt == pytest.approx(1.98 * 31.5)
 
     def test_every_value_names_the_description_as_its_origin(self) -> None:
-        """§4.4: origin ``description``, the description's b, not from a row; the door's report lines say the same."""
+        """§4.4: origin ``description``, the description's b, not from a row; the door's and the surfaces' report lines say the same."""
         parameters = BuildingModelParameters(_explicit(_hand_written()))
         floor = parameters.element_values()["floor"]
 
         assert (floor.u_value_origin, floor.adjustment_factor, floor.adjustment_factor_from_tabula_row) == ("description", 0.5, False)
         assert parameters.element_values()["door"].adjustment_factor == 1
         assert all(line.endswith("(description)") for line in parameters.door_report_lines)
+        assert parameters.sky_radiation_report_lines[0] == "Sky-Facing Surfaces: 1 (description)"
         assert not hasattr(parameters, "buildingdata_ref")
 
 
@@ -167,7 +184,7 @@ def test_a_tabula_building_stated_as_its_description_has_the_same_model_paramete
     """The description of the TABULA building derivation, stated explicitly, gives every model parameter unchanged."""
     tabula = BuildingModelParameters(_tabula(**overrides))
     explicit = BuildingModelParameters(_explicit(tabula.description))
-    only_one_side = {"buildingconfig", "building_heat_capacity_class", "_element_origins", "_element_values"}
+    only_one_side = {"buildingconfig", "building_heat_capacity_class", "_element_origins", "_element_values", "_sky_facing_surfaces_origin"}
 
     for name, value in vars(explicit).items():
         if name not in only_one_side and not name.startswith("_door_"):

@@ -231,13 +231,12 @@ class BuildingModelParameters:
     def sky_radiation_report_lines(self) -> List[str]:
         """The sky-facing surfaces and the sky term of ISO 13790 11.3, one line each, for the Building's report.
 
-        The heading says how the walls are oriented: in four equal quarters, also for a terraced house whose two
-        free facades TABULA does not orient (D3 of the opaque-solar spec). The sky term is computed with the defaults
-        and does not yet enter the simulation.
+        The heading names where the surfaces come from: the description, or for a TABULA building the rule that puts
+        the walls in four equal quarters, also for a terraced house whose two free facades TABULA does not orient (D3 of
+        the opaque-solar spec). The sky term is computed with the defaults and does not yet enter the simulation.
         """
         lines = [
-            f"Sky-Facing Surfaces (walls in four equal quarters south, east, north and west, also for a terraced house): "
-            f"{len(self.description.sky_facing_surfaces)}"
+            f"Sky-Facing Surfaces: {len(self.description.sky_facing_surfaces)} ({self._sky_facing_surfaces_origin})"
         ]
         for surface in self.description.sky_facing_surfaces:
             azimuth = "none" if surface.azimuth_angle_in_degrees is None else f"{surface.azimuth_angle_in_degrees:g}"
@@ -328,7 +327,8 @@ class BuildingModelParameters:
 
         These are the row and the code, the reference floor area and the scaling factors, the per-direction window
         areas, the lookup tables of the heat capacity class, the row's window optics and where the door's and every
-        element's values came from. None of them enters the model parameters, which read the description alone.
+        element's values and the sky-facing surfaces came from. None of them enters the model parameters, which read
+        the description alone.
         """
         self.buildingdata_ref: pd.DataFrame = derivation.buildingdata_ref
         self.buildingcode = derivation.buildingcode
@@ -351,19 +351,21 @@ class BuildingModelParameters:
         )
         self._door_area_origin = derivation.door_area_origin
         self._door_u_value_origin = derivation.door_u_value_origin
+        self._sky_facing_surfaces_origin = derivation.SKY_FACING_SURFACES_ORIGIN
         self._element_origins: Mapping[str, TabulaBuildingDerivation.ElementOrigin] = derivation.element_origins
 
-    #: Where every value of an explicit building comes from, in :meth:`element_values` and the door's report lines.
+    #: Where every value of an explicit building comes from, in :meth:`element_values` and the door's and the sky-facing
+    #: surfaces' report lines.
     EXPLICIT_ORIGIN: ClassVar[str] = "description"
 
     def _name_the_description_as_the_origin(self) -> None:
-        """Name the description as the origin of every element's values and of the door's, for an explicit building.
+        """Name the description as the origin of an explicit building's element values, door and sky-facing surfaces.
 
         An explicit building has no row: each element's U-value comes from the description, and its adjustment factor
         is the description's b, for window and door 1 (spec §4.4).
         """
         description = self.description
-        self._door_area_origin = self._door_u_value_origin = self.EXPLICIT_ORIGIN
+        self._door_area_origin = self._door_u_value_origin = self._sky_facing_surfaces_origin = self.EXPLICIT_ORIGIN
         self._element_origins = {
             element_name: TabulaBuildingDerivation.ElementOrigin(
                 u_value_origin=self.EXPLICIT_ORIGIN,

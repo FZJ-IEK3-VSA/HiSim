@@ -185,6 +185,8 @@ def test_the_report_states_the_surfaces_and_the_sky_term() -> None:
     model_parameters = _model_parameters(GERMAN_SINGLE_FAMILY_HOME)
     lines = model_parameters.sky_radiation_report_lines
     assert len(lines) == 10
-    assert "also for a terraced house): 8" in lines[0]
+    assert lines[0] == (
+        "Sky-Facing Surfaces: 8 (TABULA, walls in four equal quarters south, east, north and west, also for a terraced house)"
+    )
     assert lines[1] == "  35.30 m2, U 0.234 W/m2K, tilt 90 deg, azimuth 180 deg, F_sh 0.60, solar absorptance the building's"
     assert lines[-1].endswith("[W]: 184.62 (computed, not yet part of the simulation)")

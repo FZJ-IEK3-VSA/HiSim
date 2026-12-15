@@ -10,7 +10,9 @@ The worked mockup is stated in both forms. Its v1 form is the vendored mockup of
 ``git show ae07d9832:hisim/renovisor/contract/calculation-request.mockup-1.yaml``), and the v1
 translator's two files for it -- the package and the baseline -- were written by the last v1
 translator, main's ``10aa67133`` (translator 3.0.0 with the emitter rating of #1339 and #1315), and are
-kept beside it, since the v1 translator no longer exists. The v2 form is the vendored mockup of
+kept beside it, since the v1 translator no longer exists (structural base-twin updates such as new components or
+variant options are mirrored into ``package.energy_system.yaml`` so the comparison stays focused on translator
+differences). The v2 form is the vendored mockup of
 renovisorissues ``d44f78b``. Three differences are allowed in both files and none else: the
 document's ``name``, the hash of the request body, which differs because the body does; the
 translator version its ``description`` names (3.0.0 then, :data:`TRANSLATOR_VERSION` now); and the

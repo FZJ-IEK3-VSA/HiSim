@@ -218,22 +218,7 @@ class RelativeCapacityLaw:
 
         Returns:
             The relative capacity.
-
-        Raises:
-            ValueError: If any temperature is not finite.
         """
-        if not (
-            math.isfinite(source_temperature_in_celsius)
-            and math.isfinite(outlet_temperature_in_celsius)
-            and math.isfinite(rating_source_temperature_in_celsius)
-            and math.isfinite(rating_outlet_temperature_in_celsius)
-        ):
-            raise ValueError(
-                "RelativeCapacityLaw requires finite temperatures, got "
-                f"source={source_temperature_in_celsius!r}, outlet={outlet_temperature_in_celsius!r}, "
-                f"rating_source={rating_source_temperature_in_celsius!r}, "
-                f"rating_outlet={rating_outlet_temperature_in_celsius!r}."
-            )
         return 1.0 + cls.SOURCE_SLOPE_PER_KELVIN[source_type] * (
             source_temperature_in_celsius - rating_source_temperature_in_celsius
         ) + cls.OUTLET_SLOPE_PER_KELVIN[source_type] * (
@@ -284,13 +269,8 @@ class CarnotEfficiencyEer:
             The energy efficiency ratio, dimensionless, above 0.
 
         Raises:
-            ValueError: If either temperature is not finite or the outlet temperature is not above 0 K.
+            ValueError: If the chilled-water outlet temperature is not above 0 K.
         """
-        if not (math.isfinite(outdoor_temperature_in_celsius) and math.isfinite(outlet_temperature_in_celsius)):
-            raise ValueError(
-                "CarnotEfficiencyEer requires finite temperatures, got "
-                f"outdoor={outdoor_temperature_in_celsius!r} °C, outlet={outlet_temperature_in_celsius!r} °C."
-            )
         outlet_in_kelvin = outlet_temperature_in_celsius + CarnotEfficiencyCop.ZERO_CELSIUS_IN_KELVIN
         if outlet_in_kelvin <= 0.0:
             raise ValueError(
@@ -421,7 +401,7 @@ class CarnotCopHeatPump(Subcomponent):
             The typed heating operating point.
 
         Raises:
-            ValueError: If the temperatures are non-finite or drive the relative capacity to 0 or below.
+            ValueError: If the temperatures drive the relative capacity to 0 or below.
         """
         relative_capacity = RelativeCapacityLaw.relative_capacity(
             self.source_type,

@@ -359,15 +359,13 @@ class TestTheMachine:
         assert abs(eer / interim_hplib_median - 1.0) <= 0.23
 
     def test_the_eer_minimal_lift_guard_and_domain_refusals(self) -> None:
-        """Catches a missing 5 K lift floor or missing non-finite / sub-0 K guard in CarnotEfficiencyEer."""
+        """Catches a missing 5 K lift floor or missing sub-0 K guard in CarnotEfficiencyEer."""
         at_floor = CarnotEfficiencyEer.eer(outdoor_temperature_in_celsius=23.0, outlet_temperature_in_celsius=18.0)
         below_floor = CarnotEfficiencyEer.eer(outdoor_temperature_in_celsius=10.0, outlet_temperature_in_celsius=18.0)
         assert below_floor == pytest.approx(at_floor)
         assert at_floor == pytest.approx(0.601 * (18.0 + 273.15) / (5.0 + 21.66))
         with pytest.raises(ValueError, match="above 0 K"):
             CarnotEfficiencyEer.eer(outdoor_temperature_in_celsius=30.0, outlet_temperature_in_celsius=-280.0)
-        with pytest.raises(ValueError, match="finite temperatures"):
-            CarnotEfficiencyEer.eer(outdoor_temperature_in_celsius=math.nan, outlet_temperature_in_celsius=18.0)
 
     def test_the_cooling_answer_closes_its_balance_at_the_carnot_eer(self) -> None:
         """Catches a cooling answer whose heat, electricity and flow do not belong to one operating point."""

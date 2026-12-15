@@ -6,13 +6,14 @@ from then on every space-heating step modulated below the configured minimum as 
 minimum of 0 W of its own.
 """
 
-from typing import Dict, List
+from typing import Callable, Dict, List
+from unittest.mock import patch
 
 import numpy as np
 import pytest
 
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import (
-    CompressorControl,
     MoreAdvancedHeatPumpHPLib,
     MoreAdvancedHeatPumpHPLibConfig,
     PositionHotWaterStorageInSystemSetup,
@@ -22,16 +23,17 @@ from hisim.components.more_advanced_heat_pump.heat_pump_operation import (
     HeatPumpRunTimers,
     HeatPumpStepConditions,
 )
+from hisim.subcomponents.pumps import ConstantFlowPump, PumpOperatingPoint
 from hisim.simulationparameters import SimulationParameters
 
 pytestmark = pytest.mark.base
 
 
 class MinimumRecordingHeatPump(MoreAdvancedHeatPumpHPLib):
-    """A heat pump that records its one minimum thermal output on every space-heating and hot-water step.
+    """A heat pump that records the minimal thermal power actually passed to ``nominal_flow_operating_point``.
 
-    The recording shows that both circuits read the same configured minimum and that a hot-water step changes
-    neither it nor the space-heating steps after it.
+    The recording intercepts the operating-point call for each circuit, so a circuit that hardcodes 0 W or
+    drops the configured minimum fails the test instead of passing by reading the attribute on ``self``.
     """
 
     def __init__(self, *args, **kwargs) -> None:  # type: ignore[no-untyped-def]
@@ -39,17 +41,41 @@ class MinimumRecordingHeatPump(MoreAdvancedHeatPumpHPLib):
         super().__init__(*args, **kwargs)
         self.minimal_thermal_powers_in_watt: Dict[str, List[float]] = {}
 
-    def space_heating(self, conditions: HeatPumpStepConditions, timers: HeatPumpRunTimers, *, part_load_ratio: float) -> "HeatPumpOperation":
-        """Record the minimum the space-heating outlet control uses, then answer the step."""
-        self.minimal_thermal_powers_in_watt.setdefault("heating_building", []).append(
-            self.minimum_thermal_output_power_in_watt
-        )
-        return super().space_heating(conditions, timers, part_load_ratio=part_load_ratio)
+    def _record_circuit_step(self, circuit: str, call_step: Callable[[], HeatPumpOperation]) -> HeatPumpOperation:
+        """Run one circuit step while recording every minimal thermal power passed to ``nominal_flow_operating_point``."""
+        original = MoreAdvancedHeatPumpHPLib.nominal_flow_operating_point
 
-    def hot_water(self, conditions: HeatPumpStepConditions, timers: HeatPumpRunTimers, *, part_load_ratio: float) -> "HeatPumpOperation":
-        """Record the minimum the hot-water charge uses, then answer the step."""
-        self.minimal_thermal_powers_in_watt.setdefault("heating_dhw", []).append(self.minimum_thermal_output_power_in_watt)
-        return super().hot_water(conditions, timers, part_load_ratio=part_load_ratio)
+        def recording_operating_point(
+            *,
+            pump: ConstantFlowPump,
+            return_temperature_in_celsius: float,
+            lift_in_kelvin: float,
+            minimal_thermal_power_in_watt: float,
+            time_on_heating_in_seconds: float,
+            seconds_per_timestep: float,
+        ) -> PumpOperatingPoint:
+            self.minimal_thermal_powers_in_watt.setdefault(circuit, []).append(float(minimal_thermal_power_in_watt))
+            return original(
+                pump=pump,
+                return_temperature_in_celsius=return_temperature_in_celsius,
+                lift_in_kelvin=lift_in_kelvin,
+                minimal_thermal_power_in_watt=minimal_thermal_power_in_watt,
+                time_on_heating_in_seconds=time_on_heating_in_seconds,
+                seconds_per_timestep=seconds_per_timestep,
+            )
+
+        with patch.object(self, "nominal_flow_operating_point", side_effect=recording_operating_point):
+            return call_step()
+
+    def space_heating(self, conditions: HeatPumpStepConditions, timers: HeatPumpRunTimers, *, part_load_ratio: float) -> HeatPumpOperation:
+        """Tag the active circuit as space heating, then answer the step."""
+        parent = super().space_heating
+        return self._record_circuit_step("heating_building", lambda: parent(conditions, timers, part_load_ratio=part_load_ratio))
+
+    def hot_water(self, conditions: HeatPumpStepConditions, timers: HeatPumpRunTimers, *, part_load_ratio: float) -> HeatPumpOperation:
+        """Tag the active circuit as hot water, then answer the step."""
+        parent = super().hot_water
+        return self._record_circuit_step("heating_dhw", lambda: parent(conditions, timers, part_load_ratio=part_load_ratio))
 
 
 def heat_pump_with_hot_water(position: PositionHotWaterStorageInSystemSetup) -> MinimumRecordingHeatPump:
@@ -87,6 +113,9 @@ def mild_day_conditions() -> HeatPumpStepConditions:
         hot_water_return_temperature_in_celsius=45.0,
         space_heating_set_temperature_in_celsius=30.5,
         hot_water_supply_set_temperature_in_celsius=55.0,
+        minimal_cooling_supply_temperature_in_celsius=19.0,  # a heating step: the cooling floor is unused
+        space_heating_set_temperature_without_raise_in_celsius=30.5,
+        hot_water_supply_set_temperature_without_raise_in_celsius=55.0,
     )
 
 

@@ -9,12 +9,13 @@ certificates at the bivalent point, the EER fit's points, and that a calibrated 
 certificate at A-7/W52 and A7/W55 where the former COP plane missed by -34 % and +31 %.
 """
 
+import math
 from typing import Any, Optional
 
 import pytest
 
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import (
-    CompressorControl,
     MoreAdvancedHeatPumpHPLib,
     MoreAdvancedHeatPumpHPLibConfig,
 )
@@ -22,11 +23,13 @@ from hisim.components.more_advanced_heat_pump.carnot_cop import (
     CarnotCopHeatPump,
     CarnotEfficiencyCop,
     CarnotEfficiencyEer,
+    CompressorResult,
     HeatSourceType,
     RelativeCapacityLaw,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump_operation import CompressorResult, HeatPumpStepConditions, HeatPumpRunTimers
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions, HeatPumpRunTimers
 from hisim.simulationparameters import SimulationParameters
+from scripts.fit_heat_pump_laws import HeatPumpLawFit
 
 pytestmark = pytest.mark.base
 
@@ -233,8 +236,21 @@ class TestCapacityLaw:
         assert abs(modelled_kilowatt / certified_kilowatt - 1.0) <= self.DATASHEET_FIT_ERROR
 
     def test_water_water_takes_brines_capacity_law(self) -> None:
-        """Catches a water/water machine silently getting the air coefficients (decision 10)."""
-        assert CarnotEfficiencyCop.source_type_of(3) is HeatSourceType.BRINE
+        """Catches a water/water machine silently getting the air capacity slopes (decision 10)."""
+        brine = machine(group_id=2)
+        water = CarnotCopHeatPump(
+            group_id=3,
+            rated_thermal_power_in_watt=8000.0,
+            rating_source_temperature_in_celsius=0.0,
+            rating_outlet_temperature_in_celsius=52.0,
+        )
+        assert water.heating(source_temperature_in_celsius=10.0, outlet_temperature_in_celsius=35.0) == brine.heating(
+            source_temperature_in_celsius=10.0, outlet_temperature_in_celsius=35.0
+        )
+
+    def test_committed_coefficients_match_the_fit_script(self) -> None:
+        """Catches committed law constants drifting away from ``scripts/fit_heat_pump_laws.py``."""
+        HeatPumpLawFit.check_committed(HeatPumpLawFit.fitted_coefficients())
 
     def test_a_named_manufacturer_model_is_refused_by_name(self) -> None:
         """Catches a named model silently falling back to the pooled unit (decision 11).
@@ -260,9 +276,30 @@ class TestCapacityLaw:
             flow_temperature_in_celsius=35.0,
             rated_thermal_power_in_watt=9000.0,
         )
-        answer = compressor.simulate(t_in_primary=-10.0, t_in_secondary=30.0, t_amb=-10.0, mode=1)
-        assert answer["P_th"] == pytest.approx(9000.0)
+        answer = compressor.heating(source_temperature_in_celsius=-10.0, outlet_temperature_in_celsius=35.0)
+        assert answer.thermal_power_in_watt == pytest.approx(9000.0)
         assert compressor.maximal_outlet_temperature_in_celsius(-10.0, -10.0) == pytest.approx(75.0)
+
+    @pytest.mark.parametrize(
+        ("rating_source", "rating_outlet", "message"),
+        [
+            (math.nan, 52.0, "rating temperatures must be finite"),
+            (-7.0, math.inf, "rating temperatures must be finite"),
+            (52.0, 52.0, "rating outlet temperature must exceed"),
+            (55.0, 52.0, "rating outlet temperature must exceed"),
+        ],
+    )
+    def test_impossible_rating_temperatures_are_refused(
+        self, rating_source: float, rating_outlet: float, message: str
+    ) -> None:
+        """Catches non-finite or inverted rating temperatures silently building an unphysical machine."""
+        with pytest.raises(ValueError, match=message):
+            CarnotCopHeatPump(
+                group_id=1,
+                rated_thermal_power_in_watt=8000.0,
+                rating_source_temperature_in_celsius=rating_source,
+                rating_outlet_temperature_in_celsius=rating_outlet,
+            )
 
 
 class TestTheMachine:
@@ -271,46 +308,38 @@ class TestTheMachine:
     def test_the_capacity_and_electricity_follow_the_laws(self) -> None:
         """At A2/W30 the machine gives the law's capacity and COP, and draws the capacity over the COP."""
         heat_pump = machine()
-        answer = heat_pump.simulate(t_in_primary=2.0, t_in_secondary=25.0, t_amb=2.0, mode=1)
-        relative = RelativeCapacityLaw.relative_capacity(
-            HeatSourceType.AIR,
-            source_temperature_in_celsius=2.0,
-            outlet_temperature_in_celsius=30.0,
-            rating_source_temperature_in_celsius=-7.0,
-            rating_outlet_temperature_in_celsius=52.0,
-        )
-        cop = CarnotEfficiencyCop.cop(HeatSourceType.AIR, 2.0, 30.0)
-        assert answer["T_out"] == pytest.approx(30.0)
-        assert answer["P_th"] == pytest.approx(8000.0 * relative)
-        assert answer["COP"] == pytest.approx(cop)
-        assert answer["COP"] == pytest.approx(4.21, abs=0.01)
-        assert answer["P_el"] == pytest.approx(answer["P_th"] / answer["COP"])
-        assert answer["m_dot"] == pytest.approx(heat_pump.nominal_mass_flow_in_kg_per_second)
+        answer = heat_pump.heating(source_temperature_in_celsius=2.0, outlet_temperature_in_celsius=30.0)
+        expected_capacity = 8000.0 * (1.0 + 0.01517 * 9.0 - 0.00376 * -22.0)
+        assert answer.outlet_temperature_in_celsius == pytest.approx(30.0)
+        assert answer.thermal_power_in_watt == pytest.approx(expected_capacity, rel=1e-6)
+        assert answer.cop == pytest.approx(4.21, abs=0.01)
+        assert answer.electrical_power_in_watt == pytest.approx(answer.thermal_power_in_watt / answer.cop)
+        assert answer.mass_flow_in_kg_per_second == pytest.approx(8000.0 / (4180.0 * 5.0))
 
-    @pytest.mark.parametrize(("outdoor", "outlet"), [(-7.0, 65.0), (0.0, 70.0), (-15.0, 75.0)])
-    def test_the_compressor_runs_on_above_the_former_rod_switch(self, outdoor: float, outlet: float) -> None:
+    @pytest.mark.parametrize(("outdoor", "outlet", "expected_cop"), [(-7.0, 65.0, 1.99), (0.0, 70.0, 2.08), (-15.0, 75.0, 1.66)])
+    def test_the_compressor_runs_on_above_the_former_rod_switch(
+        self, outdoor: float, outlet: float, expected_cop: float
+    ) -> None:
         """Catches a COP-1 rod switch coming back: real units keep a COP above 1.6 at a hot outlet."""
         heat_pump = machine()
-        answer = heat_pump.simulate(t_in_primary=outdoor, t_in_secondary=outlet - 5.0, t_amb=outdoor, mode=1)
-        assert answer["COP"] == pytest.approx(CarnotEfficiencyCop.cop(HeatSourceType.AIR, outdoor, outlet))
-        assert answer["COP"] > 1.6
-        assert answer["P_el"] < answer["P_th"]
+        answer = heat_pump.heating(source_temperature_in_celsius=outdoor, outlet_temperature_in_celsius=outlet)
+        assert answer.cop == pytest.approx(expected_cop, abs=0.01)
+        assert answer.electrical_power_in_watt < answer.thermal_power_in_watt
 
     def test_the_capacity_is_continuous_across_outlets(self) -> None:
-        """Catches the 3.3 kW jump of the former rod switch (0 °C, returns 64.0 to 64.1 °C) coming back."""
+        """Catches the 3.3 kW jump of the former rod switch (0 °C, outlets 69.0 to 69.1 °C) coming back."""
         heat_pump = machine()
-        below = heat_pump.simulate(t_in_primary=0.0, t_in_secondary=64.0, t_amb=0.0, mode=1)
-        above = heat_pump.simulate(t_in_primary=0.0, t_in_secondary=64.1, t_amb=0.0, mode=1)
-        assert below["P_th"] > 0.0
-        assert abs(above["P_th"] - below["P_th"]) < 50.0
+        below = heat_pump.heating(source_temperature_in_celsius=0.0, outlet_temperature_in_celsius=69.0)
+        above = heat_pump.heating(source_temperature_in_celsius=0.0, outlet_temperature_in_celsius=69.1)
+        expected_below = 8000.0 * (1.0 + 0.01517 * 7.0 - 0.00376 * 17.0)
+        assert below.thermal_power_in_watt == pytest.approx(expected_below, rel=1e-6)
+        assert abs(above.thermal_power_in_watt - below.thermal_power_in_watt) < 5.0
 
-    def test_the_minimum_output_is_no_property_of_the_compressors_capacity(self) -> None:
-        """Catches a minimum output raising the compressor's capacity, as the former library did."""
-        heat_pump = machine(thermal_power_in_watt=2000.0)
-        plain = heat_pump.simulate(t_in_primary=7.0, t_in_secondary=22.0, t_amb=7.0, mode=1)
-        with_minimum = heat_pump.simulate(t_in_primary=7.0, t_in_secondary=22.0, t_amb=7.0, mode=1, p_th_min=1800.0)
-        assert with_minimum == plain
-        assert plain["P_th"] > 1800.0
+    def test_unphysical_cold_temperatures_refuse_non_positive_capacity(self) -> None:
+        """Catches a silent clamp to 0 W hiding an unphysical temperature where the linear law crosses zero."""
+        heat_pump = machine()
+        with pytest.raises(ValueError, match="relative capacity law fell to 0 or below"):
+            heat_pump.heating(source_temperature_in_celsius=-90.0, outlet_temperature_in_celsius=75.0)
 
     def test_the_maximal_outlet_is_the_machines_own_limit_at_minus_ten(self) -> None:
         """Catches a rating at -10 °C being refused: the capacity law has no such limit."""
@@ -319,26 +348,49 @@ class TestTheMachine:
         assert heat_pump.maximal_outlet_temperature_in_celsius(7.0, 20.0) == pytest.approx(75.0)
 
     @pytest.mark.parametrize(
-        ("outdoor", "outlet", "certified"),
+        ("outdoor", "outlet", "interim_hplib_median"),
         [(27.0, 7.0, 5.244), (27.0, 18.0, 5.819), (35.0, 7.0, 3.278), (35.0, 18.0, 3.968)],
     )
-    def test_the_eer_law_meets_the_cooling_population_within_its_fit_error(
-        self, outdoor: float, outlet: float, certified: float
+    def test_the_eer_law_meets_the_interim_cooling_medians_within_its_fit_error(
+        self, outdoor: float, outlet: float, interim_hplib_median: float
     ) -> None:
-        """Catches a wrong eta or d: the Carnot EER would leave the cooling population's middle at a rating point."""
+        """Catches a wrong eta or d: the Carnot EER stays within 23 % of the interim hplib-1.9 medians."""
         eer = CarnotEfficiencyEer.eer(outdoor_temperature_in_celsius=outdoor, outlet_temperature_in_celsius=outlet)
-        assert abs(eer / certified - 1.0) <= 0.23
+        assert abs(eer / interim_hplib_median - 1.0) <= 0.23
+
+    def test_the_eer_minimal_lift_guard_and_domain_refusals(self) -> None:
+        """Catches a missing 5 K lift floor or missing non-finite / sub-0 K guard in CarnotEfficiencyEer."""
+        at_floor = CarnotEfficiencyEer.eer(outdoor_temperature_in_celsius=23.0, outlet_temperature_in_celsius=18.0)
+        below_floor = CarnotEfficiencyEer.eer(outdoor_temperature_in_celsius=10.0, outlet_temperature_in_celsius=18.0)
+        assert below_floor == pytest.approx(at_floor)
+        assert at_floor == pytest.approx(0.601 * (18.0 + 273.15) / (5.0 + 21.66))
+        with pytest.raises(ValueError, match="above 0 K"):
+            CarnotEfficiencyEer.eer(outdoor_temperature_in_celsius=30.0, outlet_temperature_in_celsius=-280.0)
+        with pytest.raises(ValueError, match="finite temperatures"):
+            CarnotEfficiencyEer.eer(outdoor_temperature_in_celsius=math.nan, outlet_temperature_in_celsius=18.0)
 
     def test_the_cooling_answer_closes_its_balance_at_the_carnot_eer(self) -> None:
         """Catches a cooling answer whose heat, electricity and flow do not belong to one operating point."""
         heat_pump = machine()
-        answer = heat_pump.simulate(t_in_primary=30.0, t_in_secondary=22.0, t_amb=30.0, mode=2)
+        answer = heat_pump.cooling(outdoor_temperature_in_celsius=30.0, outlet_temperature_in_celsius=17.0)
         eer = CarnotEfficiencyEer.eer(outdoor_temperature_in_celsius=30.0, outlet_temperature_in_celsius=17.0)
-        assert answer["T_out"] == pytest.approx(17.0)
-        assert answer["EER"] == pytest.approx(eer)
-        assert answer["P_th"] == pytest.approx(-8000.0)
-        assert answer["P_el"] == pytest.approx(-answer["P_th"] / answer["EER"])
-        assert answer["m_dot"] == pytest.approx(heat_pump.nominal_mass_flow_in_kg_per_second)
+        assert answer.outlet_temperature_in_celsius == pytest.approx(17.0)
+        assert answer.eer == pytest.approx(eer)
+        assert answer.thermal_power_in_watt == pytest.approx(-8000.0)
+        assert answer.electrical_power_in_watt == pytest.approx(-answer.thermal_power_in_watt / answer.eer)
+        assert answer.mass_flow_in_kg_per_second == pytest.approx(8000.0 / (4180.0 * 5.0))
+
+    @pytest.mark.parametrize("group_id", [2, 3, 5, 6])
+    def test_active_cooling_is_refused_for_non_air_groups(self, group_id: int) -> None:
+        """Catches brine or water groups silently running the air-only active-cooling EER law."""
+        non_air = CarnotCopHeatPump(
+            group_id=group_id,
+            rated_thermal_power_in_watt=8000.0,
+            rating_source_temperature_in_celsius=0.0,
+            rating_outlet_temperature_in_celsius=52.0,
+        )
+        with pytest.raises(ValueError, match="Active cooling is only supported for air/water"):
+            non_air.cooling(outdoor_temperature_in_celsius=30.0, outlet_temperature_in_celsius=18.0)
 
 
 def heat_pump_component(
@@ -385,6 +437,9 @@ def heating_answer(heat_pump: MoreAdvancedHeatPumpHPLib, outdoor: float, outlet:
         hot_water_return_temperature_in_celsius=0.0,
         space_heating_set_temperature_in_celsius=outlet,
         hot_water_supply_set_temperature_in_celsius=None,
+        minimal_cooling_supply_temperature_in_celsius=19.0,
+        space_heating_set_temperature_without_raise_in_celsius=outlet,
+        hot_water_supply_set_temperature_without_raise_in_celsius=None,
     )
     return heat_pump.compressor_result(conditions, outlet_temperature_in_celsius=outlet, mode=1)
 
@@ -417,8 +472,45 @@ class TestHotWater:
     def test_hot_water_and_space_heating_share_the_cop_at_one_outlet(self, scops: Any) -> None:
         """Catches a separate hot-water model: at A7/W55 both circuits get the same (calibrated) COP."""
         heat_pump = heat_pump_component(*scops, with_hot_water=True)
-        answer = heating_answer(heat_pump, 7.0, 55.0)
-        assert answer.cop == pytest.approx(CarnotEfficiencyCop.cop(HeatSourceType.AIR, 7.0, 55.0) * heat_pump.scop_calibration.factor(55.0))
+        conditions = HeatPumpStepConditions(
+            source_temperature_in_celsius=7.0,
+            ambient_temperature_in_celsius=7.0,
+            space_heating_return_temperature_in_celsius=50.0,
+            hot_water_return_temperature_in_celsius=50.0,
+            space_heating_set_temperature_in_celsius=55.0,
+            hot_water_supply_set_temperature_in_celsius=55.0,
+            minimal_cooling_supply_temperature_in_celsius=19.0,
+            space_heating_set_temperature_without_raise_in_celsius=55.0,
+            hot_water_supply_set_temperature_without_raise_in_celsius=55.0,
+        )
+        timers = HeatPumpRunTimers(time_on_heating_in_seconds=3600, time_on_cooling_in_seconds=0, time_off_in_seconds=0)
+        space_heating_op = heat_pump.space_heating(conditions, timers, part_load_ratio=1.0)
+        hot_water_op = heat_pump.hot_water(conditions, timers, part_load_ratio=1.0)
+        assert hot_water_op.outlet_temperature_hot_water_in_celsius == pytest.approx(55.0, abs=0.01)
+        assert hot_water_op.cop == pytest.approx(space_heating_op.cop, rel=1e-4)
+        assert hot_water_op.cop == pytest.approx(
+            CarnotEfficiencyCop.cop(HeatSourceType.AIR, 7.0, 55.0) * heat_pump.scop_calibration.factor(55.0),
+            rel=1e-4,
+        )
+
+    def test_hot_water_evaluates_cop_at_the_capped_outlet(self) -> None:
+        """Catches a hot-water charge that evaluates COP at return + 5 K when the set point caps the outlet lower."""
+        heat_pump = heat_pump_component(with_hot_water=True)
+        conditions = HeatPumpStepConditions(
+            source_temperature_in_celsius=7.0,
+            ambient_temperature_in_celsius=7.0,
+            space_heating_return_temperature_in_celsius=30.0,
+            hot_water_return_temperature_in_celsius=58.0,
+            space_heating_set_temperature_in_celsius=35.0,
+            hot_water_supply_set_temperature_in_celsius=60.0,
+            minimal_cooling_supply_temperature_in_celsius=19.0,
+            space_heating_set_temperature_without_raise_in_celsius=35.0,
+            hot_water_supply_set_temperature_without_raise_in_celsius=60.0,
+        )
+        timers = HeatPumpRunTimers(time_on_heating_in_seconds=3600, time_on_cooling_in_seconds=0, time_off_in_seconds=0)
+        operation = heat_pump.hot_water(conditions, timers, part_load_ratio=1.0)
+        assert operation.outlet_temperature_hot_water_in_celsius == pytest.approx(60.0)
+        assert operation.cop == pytest.approx(CarnotEfficiencyCop.cop(HeatSourceType.AIR, 7.0, 60.0))
 
     def test_hot_water_charges_on_the_sized_nominal_flow(self) -> None:
         """Catches a hot-water charge on the former library's own flow instead of the machine's nominal flow."""
@@ -430,8 +522,31 @@ class TestHotWater:
             hot_water_return_temperature_in_celsius=45.0,
             space_heating_set_temperature_in_celsius=35.0,
             hot_water_supply_set_temperature_in_celsius=55.0,
+            minimal_cooling_supply_temperature_in_celsius=19.0,
+            space_heating_set_temperature_without_raise_in_celsius=35.0,
+            hot_water_supply_set_temperature_without_raise_in_celsius=55.0,
         )
         timers = HeatPumpRunTimers(time_on_heating_in_seconds=3600, time_on_cooling_in_seconds=0, time_off_in_seconds=0)
         operation = heat_pump.hot_water(conditions, timers, part_load_ratio=0.4)
         assert operation.mass_flow_hot_water_in_kg_per_second == pytest.approx(0.4 * heat_pump.m_dot_ref)
         assert operation.outlet_temperature_hot_water_in_celsius <= 55.0
+
+    def test_active_cooling_evaluates_eer_at_the_guarded_outlet(self) -> None:
+        """Catches active cooling evaluating EER at return - 5 K when the condensation floor raises the outlet."""
+        heat_pump = heat_pump_component(with_hot_water=False)
+        conditions = HeatPumpStepConditions(
+            source_temperature_in_celsius=30.0,
+            ambient_temperature_in_celsius=30.0,
+            space_heating_return_temperature_in_celsius=21.0,
+            hot_water_return_temperature_in_celsius=0.0,
+            space_heating_set_temperature_in_celsius=18.0,
+            hot_water_supply_set_temperature_in_celsius=None,
+            minimal_cooling_supply_temperature_in_celsius=19.0,
+            space_heating_set_temperature_without_raise_in_celsius=18.0,
+            hot_water_supply_set_temperature_without_raise_in_celsius=None,
+        )
+        operation = heat_pump.active_cooling(conditions, part_load_ratio=1.0)
+        assert operation.outlet_temperature_space_heating_in_celsius == pytest.approx(19.0)
+        assert operation.eer == pytest.approx(
+            CarnotEfficiencyEer.eer(outdoor_temperature_in_celsius=30.0, outlet_temperature_in_celsius=19.0)
+        )

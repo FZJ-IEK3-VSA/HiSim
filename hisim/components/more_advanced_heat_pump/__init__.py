@@ -9,17 +9,22 @@ an electric backup rod inside the machine adds only the lift above the compresso
 The package's modules:
 
 - ``heat_pump.py`` -- the component, its configuration, its state and its step's bookkeeping.
-- ``carnot_cop.py`` -- the three closed-form laws and the compressor that combines them into one operating point.
-- ``heat_pump_operation.py`` -- the compressor's typed answer and the frozen values one step passes between the
-  component's functions.
-- ``seasonal_cop.py`` -- the EN 14825 seasonal rating and the calibration to a datasheet SCOP pair.
-- ``backup_rod.py`` -- the rod's rated power and the pure function that shares a heating step between it and the
-  compressor.
+- ``carnot_cop.py`` -- the three closed-form laws, the typed compressor answer (:class:`~.carnot_cop.CompressorResult`)
+  and the compressor that combines them into one operating point (:class:`~.carnot_cop.CarnotCopHeatPump`).
+- ``heat_pump_operation.py`` -- the frozen values one step passes between the component's functions.
+- ``seasonal_cop.py`` -- the EN 14825 seasonal rating (:class:`~.seasonal_cop.StandardizedSeasonalCop`) and the
+  calibration to a datasheet SCOP pair (:class:`~.seasonal_cop.ScopCalibration`).
+- ``cycling.py`` -- the compressor control (:class:`~.cycling.CompressorControl`), EN 14825's cycling term of a rating
+  (:class:`~.cycling.PartLoadRating`) and the start-up loss one Cdh test cycle implies (:class:`~.cycling.En14825Cycling`).
+- ``backup_rod.py`` -- the backup heating rod (:class:`~.backup_rod.BackupHeatingRod`), one heating circuit's request
+  with raised and unraised outlets (:class:`~.backup_rod.RodHeatingCircuit`), and the resulting shared step
+  (:class:`~.backup_rod.RodAssistedHeating`).
 - ``controller_space_heating.py``, ``controller_dhw.py`` -- the two L1 controllers.
 
-The physics imports each other in one direction only: ``backup_rod`` <- ``heat_pump_operation``, ``carnot_cop`` <-
-``seasonal_cop`` <- ``heat_pump``, which also imports both controllers. The one way back, the space-heating
-controller's default connection to the heat pump, imports ``heat_pump`` inside the method that needs it.
+The modules import each other in one direction only: ``backup_rod`` <- ``heat_pump_operation``, ``carnot_cop`` and
+``cycling`` <- ``seasonal_cop``, ``controller_space_heating`` <- ``controller_dhw``, and ``heat_pump`` imports all of
+them; the two ways back, the two controllers' default connections to the heat pump, import ``heat_pump`` inside the
+method that needs it.
 
 This ``__init__`` re-exports nothing: every name is imported from the module that defines it, and an energy-system
 file names a class by that module, for example

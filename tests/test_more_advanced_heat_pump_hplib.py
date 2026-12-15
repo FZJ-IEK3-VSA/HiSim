@@ -5,8 +5,8 @@ import pandas as pd
 import pytest
 from tests import functions_for_testing as fft
 from hisim import component as cp
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import (
-    CompressorControl,
     PositionHotWaterStorageInSystemSetup,
     MoreAdvancedHeatPumpHPLib,
     MoreAdvancedHeatPumpHPLibConfig,
@@ -106,7 +106,7 @@ def test_a_heat_pump_is_built_at_its_stated_power(thermal_power_in_watt: float, 
     heat_pump = MoreAdvancedHeatPumpHPLib(
         config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 60)
     )
-    assert heat_pump.p_th_set == set_power_in_watt
+    assert heat_pump.heatpump.rated_thermal_power_in_watt == set_power_in_watt
 
 
 @pytest.mark.base
@@ -215,6 +215,7 @@ def test_heat_pump_new() -> None:
         time_on_cooling=0,
         on_off_previous=1,
         published_time_on_heating=3600,
+        published_time_on_cooling=0,
         published_time_off=0,
         published_on_off_previous=1,
         cumulative_electrical_energy_tot_in_watt_hour=0,
@@ -253,6 +254,9 @@ def test_heat_pump_new() -> None:
     heatpump.t_in_secondary_dhw.source_output = t_in_secondary_dhw
     heatpump.t_amb.source_output = t_amb
     heatpump.set_temperature_hp_space_heating.source_output = set_point_space_heating
+    # no energy manager's raise: each unraised set point reads the same fake as its raised one
+    heatpump.set_temperature_without_raise_hp_space_heating.source_output = set_point_space_heating
+    heatpump.supply_temperature_set_without_raise_in_celsius_channel.source_output = supply_temperature_set_for_dhw
 
     # Add Global Index and set values for fake Inputs
     fft.add_global_index_of_components(

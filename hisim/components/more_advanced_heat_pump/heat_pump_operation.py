@@ -1,62 +1,18 @@
 """The typed values one step of the heat pump passes between its functions.
 
-:class:`CompressorResult` is the compressor's answer at one operating point. :class:`HeatPumpOperation` and its
-companions (:class:`HeatPumpStepConditions`, :class:`HeatPumpRunTimers`, :class:`HeatPumpModeTrack`,
-:class:`HeatPumpSwitchCounters`, :class:`HeatPumpEnergyTotals`) carry one step's inputs, timers, counters and
-running totals, so the component's step is a chain of pure functions over them. Nothing here needs the component
+:class:`HeatPumpOperation` and its companions (:class:`SpaceHeatingPowerRange`, :class:`HeatPumpStepConditions`,
+:class:`HeatPumpRunTimers`, :class:`HeatPumpModeTrack`, :class:`HeatPumpSwitchCounters`,
+:class:`HeatPumpEnergyTotals`) carry one step's inputs, timers, counters and running totals, so the component's
+step is a chain of pure functions over them. Nothing here needs the component
 (:mod:`hisim.components.more_advanced_heat_pump.heat_pump`).
 """
 
 from dataclasses import dataclass
-from typing import Any, Mapping, NamedTuple, Optional
+from typing import NamedTuple, Optional
 
 from hisim.components.more_advanced_heat_pump.backup_rod import (
     RodAssistedHeating,
 )
-
-
-class CompressorResult(NamedTuple):
-    """The compressor's answer at one operating point, the numbers the heat pump computes with.
-
-    A ``NamedTuple`` because one is built on every pass of every step: the heat pump reads typed fields instead
-    of the rating's dictionary keys, and every field is a plain float with its unit in its name.
-    """
-
-    #: The water temperature leaving the heat pump's secondary side, in °C.
-    outlet_temperature_in_celsius: float
-    #: The secondary side's nominal mass flow, in kg/s.
-    mass_flow_in_kg_per_second: float
-    #: The machine's full-load thermal capacity, in W.
-    thermal_power_in_watt: float
-    #: The machine's electrical power at full load, in W.
-    electrical_power_in_watt: float
-    #: The coefficient of performance of heating, dimensionless.
-    cop: float
-    #: The energy efficiency ratio of cooling, dimensionless.
-    eer: float
-
-    @staticmethod
-    def from_result(results: Mapping[str, Any]) -> "CompressorResult":
-        """Return the fields of a compressor's result dictionary as floats.
-
-        For example, ``{"T_out": 35.0, "m_dot": 0.38, "P_th": 7900.0, "P_el": 1880.0, "COP": 4.2, "EER": 0.0}``
-        gives a result with an outlet of 35 °C and a COP of 4.2.
-
-        Args:
-            results: The compressor's answer, calibrated or not, with the keys ``T_out``, ``m_dot``, ``P_th``,
-                ``P_el``, ``COP`` and ``EER``.
-
-        Returns:
-            The typed result.
-        """
-        return CompressorResult(
-            outlet_temperature_in_celsius=float(results["T_out"]),
-            mass_flow_in_kg_per_second=float(results["m_dot"]),
-            thermal_power_in_watt=float(results["P_th"]),
-            electrical_power_in_watt=float(results["P_el"]),
-            cop=float(results["COP"]),
-            eer=float(results["EER"]),
-        )
 
 
 class SpaceHeatingPowerRange(NamedTuple):
@@ -90,10 +46,19 @@ class HeatPumpStepConditions:
     space_heating_return_temperature_in_celsius: float
     #: The return temperature of the hot-water circuit, the tank's step mean, in °C; 0 without hot water.
     hot_water_return_temperature_in_celsius: float
-    #: The space-heating set point, the outlet the machine holds while it heats the building, in °C.
+    #: The space-heating set point, the outlet the machine holds while it heats the building, in °C: the raised
+    #: outlet the controller asks for.
     space_heating_set_temperature_in_celsius: float
-    #: The hot-water supply temperature the hot-water controller aims at, in °C, or None without hot water.
+    #: The hot-water supply temperature the hot-water controller aims at, in °C, or None without hot water: the
+    #: raised outlet the controller asks for.
     hot_water_supply_set_temperature_in_celsius: Optional[float]
+    #: The lowest temperature a cooling circuit may be supplied at, in °C: the heating curve's condensation floor,
+    #: which the space-heating controller forwards.
+    minimal_cooling_supply_temperature_in_celsius: float
+    #: The space-heating outlet the controller would hold without the energy manager's raise, in °C.
+    space_heating_set_temperature_without_raise_in_celsius: float
+    #: The hot-water supply temperature without the raise, in °C, or None without hot water.
+    hot_water_supply_set_temperature_without_raise_in_celsius: Optional[float]
 
 
 @dataclass(frozen=True)
@@ -192,6 +157,21 @@ class HeatPumpOperation:
     def total_thermal_power_in_watt(self) -> float:
         """Return the heat of both circuits, in W."""
         return self.thermal_power_hot_water_in_watt + self.thermal_power_space_heating_in_watt
+
+    @property
+    def compressor_electrical_power_in_watt(self) -> float:
+        """Return the compressor's electricity in every mode, without the backup heating rod and the brine pump, in W.
+
+        A start owes its start-up loss only in a step where this is above 0, and a step books that loss only up to
+        the compressor's full load less this draw: passive cooling runs only the brine pump, so a step that enters
+        it is no compressor start. For example, a space-heating step drawing 1,200 W in
+        the compressor and 300 W in the rod gives 1,200 W.
+        """
+        return (
+            self.electrical_power_hot_water_in_watt
+            + self.electrical_power_space_heating_in_watt
+            + self.electrical_power_cooling_in_watt
+        )
 
     @property
     def total_electrical_power_in_watt(self) -> float:

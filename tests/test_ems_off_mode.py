@@ -53,7 +53,9 @@ class OffWeek:
             One column per component output, in W, K or another port's own unit.
         """
         source = cls.ROOT / "energy_systems" / f"{cls.TWIN}.grouped.energy_system.yaml"
-        text = source.read_text(encoding="utf-8").replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE")
+        raw_text = source.read_text(encoding="utf-8")
+        assert "USE_LOCAL_LPG" in raw_text
+        text = raw_text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE")
         model = select_option(parse_energy_system(text), cls.VARIANT, cls.OPTION)
         energy_system = work / f"{cls.TWIN}.off.energy_system.yaml"
         energy_system.write_text(dump_energy_system(model), encoding="utf-8")
@@ -117,6 +119,10 @@ def test_the_off_variant_is_the_battery_variant_with_only_the_switch_changed() -
 @pytest.mark.base
 def test_the_car_twin_wires_the_off_signal_through_the_declared_default() -> None:
     """Catches a declarative car house leaving the L1 controller without the energy manager's off signal."""
+    from hisim.components import controller_l1_generic_ev_charge  # pylint: disable=import-outside-toplevel
+    from hisim.simulationparameters import SimulationParameters  # pylint: disable=import-outside-toplevel
+    from utspclient.helpers.lpgdata import ChargingStationSets  # pylint: disable=import-outside-toplevel
+
     twin = parse_energy_system(
         OffWeek.ROOT / "energy_systems" / "household_heatpump_car_building_sizer.energy_system.yaml"
     )
@@ -125,24 +131,45 @@ def test_the_car_twin_wires_the_off_signal_through_the_declared_default() -> Non
     default_sources = [item.source for item in charge_controller.inputs if isinstance(item, DefaultInputs)]
     assert "L2EMSElectricityController" in default_sources
 
+    built_controller = controller_l1_generic_ev_charge.L1Controller(
+        my_simulation_parameters=SimulationParameters.one_day_only(2021, 900),
+        config=controller_l1_generic_ev_charge.ChargingStationConfig.for_charging_station_set(
+            "L1EVChargeControl_1", ChargingStationSets.Charging_At_Home_with_11_kW
+        ),
+    )
+    defaults = built_controller.default_connections.get(L2GenericEnergyManagementSystem.get_classname())
+    assert defaults is not None
+    assert any(conn.source_output_name == L2GenericEnergyManagementSystem.SurplusControlIsOff for conn in defaults)
 
-@pytest.mark.system_setups
+
+@pytest.mark.extendedbase
 def test_the_off_variant_never_raises_the_building_and_still_charges_the_battery(tmp_path: Path) -> None:
-    """Catches an off variant that still raises the building set temperature or leaves the battery idle.
+    """Catches an off variant that still sends incentives or leaves the battery idle.
 
-    Every step of a week with PV surplus has to publish a zero building modifier. The battery's
-    charging power over the same steps has to add up to a positive charged energy, in kWh.
+    Every step of a spring week with PV surplus has to publish zero building, buffer and hot-water modifiers,
+    a zero heat-pump power target, and 1 on ``SurplusControlIsOff``. The battery's charging power over the same
+    steps has to add up to substantial charged energy (measured ~90 kWh in the spring week; floor 50 kWh).
     """
     results = OffWeek.run(tmp_path)
-    building_modifier_in_kelvin = OffWeek.column(
-        results, "L2EMSElectricityController", L2GenericEnergyManagementSystem.BuildingTemperatureModifierInKelvin
+    for incentive_field in (
+        L2GenericEnergyManagementSystem.BuildingTemperatureModifierInKelvin,
+        L2GenericEnergyManagementSystem.SpaceHeatingWaterStorageTemperatureModifier,
+        L2GenericEnergyManagementSystem.DomesticHotWaterStorageTemperatureModifier,
+        L2GenericEnergyManagementSystem.HeatPumpElectricalPowerTargetInWatt,
+    ):
+        values = OffWeek.column(results, "L2EMSElectricityController", incentive_field)
+        assert len(values) > 0
+        assert np.array_equal(values, np.zeros_like(values)), incentive_field
+
+    off_signal = OffWeek.column(
+        results, "L2EMSElectricityController", L2GenericEnergyManagementSystem.SurplusControlIsOff
     )
+    assert np.array_equal(off_signal, np.ones_like(off_signal))
+
     battery_charging_power_in_watt = OffWeek.column(
         results, "Battery", advanced_battery_bslib.Battery.ChargingPower
     )
-
-    assert len(building_modifier_in_kelvin) > 0
-    assert len(battery_charging_power_in_watt) == len(building_modifier_in_kelvin)
-    assert np.array_equal(building_modifier_in_kelvin, np.zeros_like(building_modifier_in_kelvin))
+    assert len(battery_charging_power_in_watt) == len(off_signal)
     charged_energy_in_kwh = battery_charging_power_in_watt.sum() * OffWeek.SECONDS_PER_TIMESTEP / 3.6e6
-    assert charged_energy_in_kwh > 0.0
+    # Measured ~90 kWh in the 2021-04-12..19 spring week; 50 kWh discriminates active dispatch from a trickle.
+    assert charged_energy_in_kwh > 50.0

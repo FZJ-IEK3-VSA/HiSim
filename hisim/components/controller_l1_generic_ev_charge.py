@@ -43,8 +43,9 @@ class ChargingStationConfig(ConfigBase):
     state of charge is below :attr:`battery_set_soc`. At or above the set point it charges only
     with the surplus the energy manager offers, and only when that offer exceeds
     :attr:`lower_threshold_charging_power_in_watt`, below which the station's efficiency collapses.
-    While the energy manager's ``SurplusControlIsOff`` signal is 1, the car charges at full station
-    power until its battery is full, whatever its set point or the surplus offered.
+    While the energy manager's ``SurplusControlIsOff`` signal is 1, the controller commands full station
+    power until the battery's state of charge reaches 1.0, whatever its set point or the surplus offered;
+    the car battery enforces its own physical cutoff once remaining headroom falls below its minimum charging power.
     """
 
     MAIN_CLASS = "hisim.components.controller_l1_generic_ev_charge.L1Controller"
@@ -167,7 +168,9 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
     * the car drives: the battery gives the car's consumption;
     * the car is parked away from its charging station: nothing;
     * the car is parked at its station and the energy manager says surplus control is off: full station power until
-      the state of charge is 1.0, whatever the set point or the surplus the energy manager offers;
+      the state of charge reaches 1.0 (the battery enforces its own physical minimum-power cutoff near 1.0,
+      stopping actual charging at 0 W, as with ``battery_set_soc = 1.0``), whatever the set point or the surplus
+      the energy manager offers;
     * the car is parked at its station and the battery's state of charge at the start of the step is below
       :attr:`ChargingStationConfig.battery_set_soc`: full station power, whatever surplus the energy manager offers;
     * the car is parked at its station at or above its set point: the surplus the energy manager offers the car, up
@@ -386,16 +389,18 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
         soc: float,
         electricity_target_in_watt: float,
         *,
-        surplus_control_is_off: float = 0.0,
+        surplus_control_is_off: float,
     ) -> float:
         """Return the charging power of a car parked at its charging station, in W.
 
-        With surplus control off the car charges at full station power until its battery is full. Below its set
+        With surplus control off the controller commands full station power until the state of charge reaches
+        :attr:`FULL_STATE_OF_CHARGE` (1.0); the car battery enforces its own physical minimum-power cutoff near
+        1.0 so actual charging power drops to 0 W when full, matching ``battery_set_soc = 1.0``. Below its set
         point the car charges at full station power, whatever surplus it is offered. At or above its set point it
         charges with the offered surplus, up to the station power, when the offer exceeds the lower charging
         threshold, and does not charge otherwise. For example, with an 11 kW station, a set point of 0.4 and a
         threshold of 1,100 W: at 0.6 offered 500 W the car does not charge, but with surplus control off it charges
-        at 11,000 W; a full car does not charge in either case.
+        at 11,000 W; at 1.0 it commands 0 W in either case.
 
         Why the set point comes first: the set point is there to have the car charged before it drives, so a
         surplus never slows the charging below it.

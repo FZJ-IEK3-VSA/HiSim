@@ -93,8 +93,11 @@ class Assignment:
     #: Separator between the kind and the name a group or variant assignment carries.
     KIND_SEPARATOR: ClassVar[str] = ":"
 
-    #: Separator between a variant's name and the one option a component belongs to.
+    #: Separator between a variant's name and the option(s) a component belongs to.
     OPTION_SEPARATOR: ClassVar[str] = "/"
+
+    #: Separator between multiple options a component belongs to inside one variant.
+    OPTION_LIST_SEPARATOR: ClassVar[str] = ","
 
     component: str
     kind: AssignmentKind = AssignmentKind.ORDINARY
@@ -102,17 +105,25 @@ class Assignment:
     option: Optional[str] = None
     note: str = ""
 
+    @property
+    def options(self) -> Tuple[str, ...]:
+        """Return the variant options this assignment names, or an empty tuple when it spans every option."""
+        if not self.option:
+            return ()
+        return tuple(self.option.split(self.OPTION_LIST_SEPARATOR))
+
     def __post_init__(self) -> None:
         """Refuses a combination :meth:`parse` would never produce.
 
-        The written form uses ``:`` and ``/`` as separators with no escaping, so a name or an
+        The written form uses ``:``, ``/`` and ``,`` as separators with no escaping, so a name or an
         option carrying one would not round-trip through :attr:`text` and :meth:`parse` — it would
         come back as a different assignment. Constructing such a value directly is a programming
         error rather than a malformed file, so the refusal is a plain :class:`ValueError`.
 
         Raises:
-            ValueError: For a separator inside a name or option, a switch assignment without a
-                name, an ordinary or override assignment carrying one, or a group with an option.
+            ValueError: For a separator inside a name or option, an empty or duplicate option, a
+                switch assignment without a name, an ordinary or override assignment carrying one,
+                or a group with an option.
         """
         named = self.kind in (AssignmentKind.GROUP, AssignmentKind.VARIANT)
         if named and not self.name:
@@ -121,12 +132,27 @@ class Assignment:
             raise ValueError(f"an assignment of kind {self.kind!r} carries no name or option.")
         if self.kind is AssignmentKind.GROUP and self.option:
             raise ValueError("a group assignment carries no option; only a variant does.")
-        for part in (self.name, self.option or ""):
-            if self.KIND_SEPARATOR in part or self.OPTION_SEPARATOR in part:
+        for separator in (self.KIND_SEPARATOR, self.OPTION_SEPARATOR, self.OPTION_LIST_SEPARATOR):
+            if separator in self.name:
                 raise ValueError(
-                    f"'{part}' cannot be a switch name or option: ':' and '/' are the separators "
+                    f"'{self.name}' cannot be a switch name: ':', '/' and ',' are the separators "
                     "of the written form and would not survive the round trip."
                 )
+        if self.option is not None:
+            parts = self.option.split(self.OPTION_LIST_SEPARATOR)
+            seen = set()
+            for part in parts:
+                if not part or part != part.strip():
+                    raise ValueError(f"'{self.option}' contains an empty or padded option name.")
+                for separator in (self.KIND_SEPARATOR, self.OPTION_SEPARATOR):
+                    if separator in part:
+                        raise ValueError(
+                            f"'{part}' cannot be an option name: ':' and '/' are the separators "
+                            "of the written form and would not survive the round trip."
+                        )
+                if part in seen:
+                    raise ValueError(f"'{self.option}' names option '{part}' more than once.")
+                seen.add(part)
 
     @property
     def text(self) -> str:
@@ -167,16 +193,25 @@ class Assignment:
         kinds = {AssignmentKind.GROUP.value: AssignmentKind.GROUP, AssignmentKind.VARIANT.value: AssignmentKind.VARIANT}
         if not separator or head not in kinds or not tail.strip():
             raise cls._error(component, written, origin)
-        name, _, option = tail.strip().partition(cls.OPTION_SEPARATOR)
-        if not name.strip() or (kinds[head] is AssignmentKind.GROUP and option):
+        name, option_separator, raw_option = tail.strip().partition(cls.OPTION_SEPARATOR)
+        if not name.strip() or (kinds[head] is AssignmentKind.GROUP and option_separator):
             raise cls._error(component, written, origin)
-        return cls(
-            component=component,
-            kind=kinds[head],
-            name=name.strip(),
-            option=option.strip() or None,
-            note=note,
-        )
+        parsed_option: Optional[str] = None
+        if option_separator:
+            parts = [part.strip() for part in raw_option.split(cls.OPTION_LIST_SEPARATOR)]
+            if not parts or any(not part for part in parts) or len(set(parts)) != len(parts):
+                raise cls._error(component, written, origin)
+            parsed_option = cls.OPTION_LIST_SEPARATOR.join(parts)
+        try:
+            return cls(
+                component=component,
+                kind=kinds[head],
+                name=name.strip(),
+                option=parsed_option,
+                note=note,
+            )
+        except ValueError as exc:
+            raise cls._error(component, written, origin) from exc
 
     @classmethod
     def _error(cls, component: str, written: str, origin: str) -> EnergySystemRecordingError:
@@ -319,8 +354,8 @@ class Grouping:
         for assignment in self.assignments:
             if assignment.kind is AssignmentKind.VARIANT:
                 options.setdefault(assignment.name, {})
-                if assignment.option:
-                    options[assignment.name].setdefault(assignment.option, None)
+                for option_name in assignment.options:
+                    options[assignment.name].setdefault(option_name, None)
         for configuration in self.configurations:
             for variant, option in configuration.variants.items():
                 options.setdefault(variant, {}).setdefault(option, None)
@@ -343,5 +378,5 @@ class Grouping:
             for assignment in self.assignments
             if assignment.kind is kind
             and assignment.name == name
-            and (option is None or assignment.option is None or assignment.option == option)
+            and (option is None or not assignment.options or option in assignment.options)
         )

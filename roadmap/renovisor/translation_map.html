@@ -451,41 +451,6 @@ variants:
                   - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
                 weight: 1
                 dispatch: {}
-      metered_directly:
-        components:
-          ElectricityMeter:
-            class: hisim.components.electricity_meter.ElectricityMeter
-            preset: standard
-            inputs:
-              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump
-                tags:
-                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
-                weight: 999
-              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW
-                tags:
-                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
-                weight: 999
-              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling
-                tags:
-                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
-                weight: 999
-              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod
-                tags:
-                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
-                weight: 999
-              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH
-                tags:
-                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
-                weight: 999
-              - from: PVSystem.ElectricityOutput
-                component_type: PV
-                tags:
-                  - ELECTRICITY_PRODUCTION
-                weight: 999
-              - from: UTSPConnector.ElectricalPowerConsumption
-                tags:
-                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
-                weight: 999
       ems_off_with_battery:
         components:
           ElectricityMeter:
@@ -532,6 +497,11 @@ variants:
           Battery:
             class: hisim.components.advanced_battery_bslib.Battery
             preset: sized_to_pv
+            inputs:
+              - BatteryController
+          BatteryController:
+            class: hisim.components.controller_l1_battery.BatteryController
+            preset: pass_through
           L2EMSElectricityController:
             class: hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem
             preset: optimize_own_consumption
@@ -544,7 +514,8 @@ variants:
                   - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
                 weight: 6
                 dispatch:
-                  target_input: LoadingPowerInput
+                  target_input: ElectricityOfferFromEMSInWatt
+                  target_component: BatteryController
               - from: Battery.MaximumChargingPowerInWatt
                 component_type: BATTERY
                 tags:
@@ -598,6 +569,41 @@ variants:
                   - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
                 weight: 1
                 dispatch: {}
+      metered_directly:
+        components:
+          ElectricityMeter:
+            class: hisim.components.electricity_meter.ElectricityMeter
+            preset: standard
+            inputs:
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: PVSystem.ElectricityOutput
+                component_type: PV
+                tags:
+                  - ELECTRICITY_PRODUCTION
+                weight: 999
+              - from: UTSPConnector.ElectricalPowerConsumption
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
 </pre><h3>The mapping report</h3><pre>{
   &quot;translator&quot;: {
     &quot;version&quot;: &quot;6.1.0&quot;,

@@ -44,19 +44,22 @@ assignments:
       port by its role, so beside the energy manager it also reads the battery''s
       charging and discharging, which exist only there. A group can add and remove
       a component but cannot rewire one that survives, so this is the row that forces
-      a variant. Written out in full in both options.'
+      a variant. Written out in full in every option.'
   Battery:
-    assign: variant:electricity_management/ems_with_battery
-    note: Exists only in the world that has an energy manager; the setup builds the
-      two together and there is no battery-without-manager mode. Its capacity also
-      follows the rooftop share, which stays a knob on top of the membership.
+    assign: variant:electricity_management/ems_with_battery,ems_off_with_battery
+    note: Exists in both worlds that have an energy manager (incentives on or off);
+      the setup builds the two together and there is no battery-without-manager mode.
+      Its capacity also follows the rooftop share, which stays a knob on top of the
+      membership.
   BatteryController:
-    assign: variant:electricity_management/ems_with_battery
-    note: The battery's L1 controller appears with the battery and the manager; it
-      passes the manager's offer to the battery and is absent in the metered world.
+    assign: variant:electricity_management/ems_with_battery,ems_off_with_battery
+    note: The battery's L1 controller appears with the battery and the manager in
+      both battery options; it passes the manager's offer to the battery and is
+      absent in the metered world.
   L2EMSElectricityController:
-    assign: variant:electricity_management/ems_with_battery
-    note: The other half of that world; the meter reads none of its outputs.
+    assign: variant:electricity_management/ems_with_battery,ems_off_with_battery
+    note: The other half of the battery worlds (with incentives on in ems_with_battery
+      and off in ems_off_with_battery); the meter reads none of its outputs.
 configurations:
   baseline:
     variants:

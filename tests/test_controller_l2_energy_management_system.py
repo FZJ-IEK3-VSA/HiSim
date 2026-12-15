@@ -1654,28 +1654,20 @@ class TestHoldUnderForcedConvergence:
         """Catches an off switch that still raises set temperatures, targets the heat pump, or decides in a forced pass.
 
         The same large surplus raises all three modifiers and sends the heat pump 3,000 W with the switch on. With
-        the switch off every incentive stays at zero, even in the forced pass whose deficit would end a raise, and
-        the car's charge controller is told that surplus control is off.
+        the switch off every incentive stays at zero after both the unforced pass and the forced pass whose deficit
+        would end a raise, and the car's charge controller is told that surplus control is off.
         """
         off_house = self.house(incentive_signals_are_on=False)
         on_house = self.house()
-        assert controller_l2_energy_management_system.EMSConfig.preset_optimize_own_consumption("Default").incentive_signals_are_on
+        assert controller_l2_energy_management_system.EMSConfig.preset_optimize_own_consumption(
+            "Default"
+        ).incentive_signals_are_on
 
-        for house, incentives_are_on in ((off_house, False), (on_house, True)):
-            house.one_pass(
-                pv_production_in_watt=self.UNFORCED_PV_PRODUCTION_IN_WATT,
-                car_draw_in_watt=0.0,
-                battery_power_in_watt=0.0,
-                forced=False,
-            )
-            house.one_pass(
-                pv_production_in_watt=self.FORCED_PV_PRODUCTION_IN_WATT,
-                car_draw_in_watt=1000.0,
-                battery_power_in_watt=-200.0,
-                forced=True,
-            )
+        def assert_incentives(house: "TestHoldUnderForcedConvergence.House", incentives_are_on: bool) -> None:
             manager = house.manager
-            expected_building_modifier = manager.building_indoor_temperature_offset_in_kelvin if incentives_are_on else 0.0
+            expected_building_modifier = (
+                manager.building_indoor_temperature_offset_in_kelvin if incentives_are_on else 0.0
+            )
             expected_storage_modifier = (
                 manager.space_heating_water_storage_temperature_offset_value if incentives_are_on else 0.0
             )
@@ -1690,36 +1682,103 @@ class TestHoldUnderForcedConvergence:
             assert house.value(manager.surplus_control_is_off_channel) == (0.0 if incentives_are_on else 1.0)
             assert manager.state.set_temperatures_are_raised is incentives_are_on
 
-    @pytest.mark.base
-    def test_off_mode_keeps_offers_grid_balance_and_consumers_grid_shares(self) -> None:
-        """Catches the off switch also turning off self-consumption dispatch, metering or the consumers' grid shares.
-
-        A deficit step decides no raise with the switch on, so every other output has to be identical with it off:
-        the car's and the battery's offers, the grid balance, the total consumption, the district pass-through and
-        the heat pumps' grid-share signals.
-        """
-        off_house = self.house(incentive_signals_are_on=False)
-        on_house = self.house()
-        for house in (off_house, on_house):
+        for house, incentives_are_on in ((off_house, False), (on_house, True)):
+            house.one_pass(
+                pv_production_in_watt=self.UNFORCED_PV_PRODUCTION_IN_WATT,
+                car_draw_in_watt=0.0,
+                battery_power_in_watt=0.0,
+                forced=False,
+            )
+            assert_incentives(house, incentives_are_on)
             house.one_pass(
                 pv_production_in_watt=self.FORCED_PV_PRODUCTION_IN_WATT,
                 car_draw_in_watt=1000.0,
                 battery_power_in_watt=-200.0,
+                forced=True,
+            )
+            assert_incentives(house, incentives_are_on)
+
+    @pytest.mark.base
+    @pytest.mark.parametrize(
+        ("pv_production_in_watt", "car_draw_in_watt", "battery_power_in_watt", "district_in_watt"),
+        [
+            # Deficit step: battery covers part of the shortfall, no raise decided.
+            (500.0, 1000.0, -200.0, 400.0),
+            # Moderate surplus step: positive battery offer (500 W) below PV-mode switch-on threshold, no raise.
+            (2100.0, 0.0, 500.0, 400.0),
+        ],
+    )
+    def test_off_mode_keeps_offers_grid_balance_and_consumers_grid_shares(
+        self,
+        pv_production_in_watt: float,
+        car_draw_in_watt: float,
+        battery_power_in_watt: float,
+        district_in_watt: float,
+    ) -> None:
+        """Catches the off switch also turning off self-consumption dispatch, metering or the consumers' grid shares.
+
+        Both a deficit step and a below-threshold surplus step decide no raise with the switch on, so every other
+        output has to be identical with it off: the car's and the battery's offers, the grid balance, the total
+        consumption, the non-zero district pass-through and the heat pumps' grid-share signals.
+        """
+        off_house = self.house(incentive_signals_are_on=False)
+        on_house = self.house()
+        for house in (off_house, on_house):
+            district_output = cp.ComponentOutput(
+                "DistrictEMS",
+                "UnusedElectricity",
+                lt.LoadTypes.ELECTRICITY,
+                lt.Units.WATT,
+                component_id=ComponentID("DistrictEMS"),
+            )
+            district_output.global_index = len(house.stsv.values)
+            house.stsv.values.append(district_in_watt)
+            house.manager.electricity_to_building_from_district.source_output = district_output
+            house.one_pass(
+                pv_production_in_watt=pv_production_in_watt,
+                car_draw_in_watt=car_draw_in_watt,
+                battery_power_in_watt=battery_power_in_watt,
                 forced=False,
             )
         assert on_house.value(on_house.manager.building_indoor_temperature_modifier) == 0.0
+        assert off_house.value(off_house.manager.electricity_to_building_from_district_output) == pytest.approx(
+            district_in_watt, abs=1e-9
+        )
 
         # Both houses read the same inputs and the dispatch is pure arithmetic; 1e-9 W only absorbs float noise.
-        for output in (
-            off_house.battery_offer,
-            off_house.car_offer,
-            off_house.space_heating_signal,
-            off_house.hot_water_signal,
-            off_house.manager.total_electricity_to_or_from_grid,
-            off_house.manager.total_electricity_consumption_channel,
-            off_house.manager.electricity_to_building_from_district_output,
-        ):
-            assert off_house.value(output) == pytest.approx(on_house.value(output), abs=1e-9)
+        pairs = (
+            (off_house.battery_offer, on_house.battery_offer),
+            (off_house.car_offer, on_house.car_offer),
+            (off_house.space_heating_signal, on_house.space_heating_signal),
+            (off_house.hot_water_signal, on_house.hot_water_signal),
+            (off_house.manager.total_electricity_to_or_from_grid, on_house.manager.total_electricity_to_or_from_grid),
+            (
+                off_house.manager.total_electricity_consumption_channel,
+                on_house.manager.total_electricity_consumption_channel,
+            ),
+            (
+                off_house.manager.electricity_to_building_from_district_output,
+                on_house.manager.electricity_to_building_from_district_output,
+            ),
+        )
+        for off_output, on_output in pairs:
+            assert off_house.value(off_output) == pytest.approx(on_house.value(on_output), abs=1e-9)
+
+    @pytest.mark.base
+    @pytest.mark.parametrize("bad_value", [None, "false", 1])
+    def test_ems_config_refuses_non_bool_incentive_switch_and_keeps_positional_order(self, bad_value: Any) -> None:
+        """Catches a non-bool incentive switch silently flipping mode or a shifted positional EMSConfig field."""
+        with pytest.raises(ValueError, match="incentive_signals_are_on"):
+            controller_l2_energy_management_system.EMSConfig(
+                component_id=ComponentID("EMS"),
+                incentive_signals_are_on=bad_value,
+            )
+        positional = controller_l2_energy_management_system.EMSConfig(
+            ComponentID("EMS"), "optimize_own_consumption", 0
+        )
+        assert positional.strategy == "optimize_own_consumption"
+        assert positional.limit_to_shave == 0
+        assert positional.incentive_signals_are_on is True
 
     @pytest.mark.base
     def test_off_mode_still_reports_component_kpis(self) -> None:

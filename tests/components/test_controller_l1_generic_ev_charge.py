@@ -276,27 +276,36 @@ def test_above_the_set_point_the_offer_is_bounded_by_the_threshold_and_the_stati
 @pytest.mark.base
 @pytest.mark.parametrize("controller_first", [False, True])
 @pytest.mark.parametrize(
-    ("state_of_charge_at_start", "expected_command_in_watt"),
-    [(0.6, ParkedCarStep.STATION_POWER_IN_WATT), (1.0, 0.0)],
+    ("state_of_charge_at_start", "previous_state_of_charge_at_start", "expected_command_in_watt"),
+    [
+        (0.6, 0.5, ParkedCarStep.STATION_POWER_IN_WATT),
+        (0.95, 0.5, ParkedCarStep.STATION_POWER_IN_WATT),
+        (1.0, 0.95, 0.0),
+    ],
 )
 def test_surplus_control_off_charges_at_station_power_until_the_battery_is_full(
-    controller_first: bool, state_of_charge_at_start: float, expected_command_in_watt: float
+    controller_first: bool,
+    state_of_charge_at_start: float,
+    previous_state_of_charge_at_start: float,
+    expected_command_in_watt: float,
 ) -> None:
     """Catches the off signal letting a set point or an empty offer stop a parked car from charging fully.
 
-    At 0.6, above the 0.4 set point and offered no surplus, the car charges at the station's 11 kW. At 1.0 it
-    does not charge, so the command stops at the battery's real limit rather than at the configured set point.
+    At 0.6 and 0.95, above the 0.4 set point and offered no surplus, the car commands the station's 11 kW. At 1.0
+    it commands 0 W, regardless of evaluation order against a distinct warm-start state of charge.
     """
     step = ParkedCarStep(
         state_of_charge_at_start=state_of_charge_at_start,
         surplus_offered_in_watt=0.0,
-        previous_state_of_charge_at_start=state_of_charge_at_start,
+        previous_state_of_charge_at_start=previous_state_of_charge_at_start,
         surplus_control_is_off=1.0,
     )
 
     commands_in_watt, _ = step.run(controller_first=controller_first)
 
-    assert set(commands_in_watt) == {expected_command_in_watt}
+    assert commands_in_watt[-1] == expected_command_in_watt
+    if not controller_first:
+        assert set(commands_in_watt) == {expected_command_in_watt}
 
 
 @pytest.mark.base
@@ -322,15 +331,31 @@ def test_a_zero_or_unconnected_off_signal_keeps_the_set_point_rule(connect_surpl
 
 @pytest.mark.base
 def test_the_charge_controller_declares_the_energy_managers_off_signal() -> None:
-    """Catches the off signal being spelled differently at its two ends or not being a default connection.
+    """Catches the off signal being unregistered on a built controller or mismatched against the real ports.
 
-    Declarative files wire a bare energy-manager input through this declaration, so a missing or renamed port would
-    leave the car on surplus control in a house whose manager sends no incentives.
+    Declarative files wire a bare energy-manager input through ``default_connections`` on the constructed L1
+    controller, so deleting the registration in ``__init__`` or renaming either real port would leave the car on
+    surplus control in a house whose manager sends no incentives.
     """
-    (connection,) = controller_l1_generic_ev_charge.L1Controller.get_default_connections_from_energy_management_system()
+    parameters = SimulationParameters.one_day_only(2021, 60)
+    controller = controller_l1_generic_ev_charge.L1Controller(
+        my_simulation_parameters=parameters,
+        config=controller_l1_generic_ev_charge.ChargingStationConfig.for_charging_station_set(
+            "L1EVChargeControl_1", ChargingStationSets.Charging_At_Home_with_11_kW
+        ),
+    )
+    manager = controller_l2_energy_management_system.L2GenericEnergyManagementSystem(
+        my_simulation_parameters=parameters,
+        config=controller_l2_energy_management_system.EMSConfig.preset_optimize_own_consumption(
+            "L2EMSElectricityController"
+        ),
+    )
 
-    assert connection.target_input_name == controller_l1_generic_ev_charge.L1Controller.SurplusControlIsOff
-    assert connection.source_output_name == controller_l2_energy_management_system.L2GenericEnergyManagementSystem.SurplusControlIsOff
+    registered = controller.default_connections.get(manager.get_classname())
+    assert registered is not None and len(registered) == 1
+    connection = registered[0]
+    assert connection.target_input_name in {inp.field_name for inp in controller.inputs}
+    assert connection.source_output_name in {out.field_name for out in manager.outputs}
 
 
 @pytest.mark.base

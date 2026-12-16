@@ -52,6 +52,7 @@ CONSTANTS = LayoutConstants()
 #: Every synthetic system with something to draw.
 SYSTEMS: List[Callable[[], SankeyInputs]] = [
     SankeySystems.heat_pump_house,
+    SankeySystems.heat_pump_with_defrost_and_solar_thermal,
     SankeySystems.boiler_fed_twice,
     SankeySystems.storage_without_discharge,
     SankeySystems.no_building,
@@ -544,6 +545,20 @@ def test_the_second_link_is_an_arrow_of_its_own() -> None:
     meter = layout.parameters.diagram("G")
     assert meter.flow("G|B.EnergyDemandDhw").orientation == -1 and meter.flow("G|B.EnergyDemandSh").orientation == 0
     assert any(c["parallel"] for c in json.loads(LayoutFile.dumps(layout))["connectors"])
+
+
+def test_antiparallel_chain_return_routes_below_without_blocking_north_tree() -> None:
+    """An antiparallel defrost link between chain nodes routes below the chain without crossing forward links or blocking solar DHW."""
+    layout = PlacementSearch.run(SankeySystems.heat_pump_with_defrost_and_solar_thermal())
+    assert layout.drawing is not None and not layout.faults and not layout.overlaps
+    defrost = next(c for c in layout.parameters.connectors if c.label == "HeatPump.loop_defrost")
+    assert defrost.parallel
+    assert defrost.link_id in Orientation.antiparallel_seconds(layout.graph)
+    assert layout.drawing.routes[defrost.link_id].shape not in ("straight", "failed")
+    hp = layout.parameters.diagram("HeatPump")
+    buf = layout.parameters.diagram("Buffer")
+    assert hp.flow("HeatPump|HeatPump.loop_defrost").orientation == -1
+    assert buf.flow("Buffer|HeatPump.loop_defrost").orientation == -1
 
 
 # acceptance: §9.2 and §9.3 on the synthetic systems

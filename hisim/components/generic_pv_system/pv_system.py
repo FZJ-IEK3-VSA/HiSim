@@ -82,27 +82,19 @@ def write_pv_series(pv_series: pd.DataFrame, cache_filepath: str) -> None:
     """Write the three PV ratio series to a cache entry as one structured NumPy array.
 
     A structured ``.npy`` array keeps every float64 bit, the column names, their order and each
-    column's dtype, with no dependency beyond NumPy. A text round trip cannot promise that: its
-    reader may parse a decimal into a neighbouring double and rewrites every NaN payload as the
-    reader's canonical NaN. The path is the temporary one a cache entry yields, so the entry still
-    lands atomically.
+    column's dtype, with no dependency beyond NumPy. Validation runs before opening the file so an
+    invalid frame never creates or truncates the target path.
 
     Args:
         pv_series: The produced frame, one row per timestep and the columns of :class:`PvSeriesColumn`.
         cache_filepath: The temporary file to write into.
 
     Raises:
-        ValueError: If a column is not numeric. Object arrays would need pickle on load, which
-            executes code and ties the entry to a Python version.
+        ValueError: If columns do not match :class:`PvSeriesColumn` or any column is not numeric.
     """
-    records = pv_series.to_records(index=False)
-    if records.dtype.hasobject:
-        raise ValueError(
-            f"The PV series has columns {list(pv_series.columns)} with dtypes {list(pv_series.dtypes)}; "
-            "object columns cannot be cached without pickle, which would execute code on load."
-        )
+    calculation.validate_pv_series_frame(pv_series, context=cache_filepath)
     with open(cache_filepath, "wb") as cache_file:
-        np.save(cache_file, records)
+        calculation.serialize_pv_series(pv_series, cache_file, context=cache_filepath)
 
 
 def read_pv_series(cache_filepath: str) -> pd.DataFrame:
@@ -110,8 +102,8 @@ def read_pv_series(cache_filepath: str) -> pd.DataFrame:
 
     ``np.load`` with ``allow_pickle=False`` restores the structured array exactly as it was written,
     including the bits of NaNs; :meth:`pandas.DataFrame.from_records` gives each field back as a
-    column with its stored dtype. An entry of the retired CSV format fails here rather than being
-    interpreted as numbers.
+    column with its stored dtype. An entry of the retired CSV format or a corrupt file fails loud
+    with a :class:`ValueError` naming ``cache_filepath``.
 
     Args:
         cache_filepath: The path of a validated cache entry.
@@ -120,22 +112,11 @@ def read_pv_series(cache_filepath: str) -> pd.DataFrame:
         The frame with the producer's column names, order and dtypes, one row per timestep.
 
     Raises:
-        ValueError: If the entry does not hold a structured array with exactly the PV columns.
+        ValueError: If the entry is corrupt or does not hold a numeric structured array with
+            exactly the :class:`PvSeriesColumn` columns.
     """
     with open(cache_filepath, "rb") as cache_file:
-        records = np.load(cache_file, allow_pickle=False)
-    expected_columns = tuple(column.value for column in PvSeriesColumn)
-    found_columns = records.dtype.names
-    if found_columns != expected_columns:
-        raise ValueError(
-            f"The PV cache entry {cache_filepath!r} holds the columns {found_columns!r}, expected {expected_columns!r}. "
-            "Only a structured array of the three PV series can be read."
-        )
-    if records.dtype.hasobject:
-        raise ValueError(
-            f"The PV cache entry {cache_filepath!r} holds an object column; loading it without pickle is not safe."
-        )
-    return pd.DataFrame.from_records(records)
+        return calculation.deserialize_pv_series(cache_file, source=cache_filepath)
 
 
 class PVSystem(cp.PhysicsComponent):
@@ -676,7 +657,7 @@ class PVSystem(cp.PhysicsComponent):
         entry = self.cache_entry(calculation_inputs)
 
         if entry.exists:
-            log.information("Get PV results from cache.")
+            log.information(f"Get PV results from cache: {entry.path}")
             cached_frame = read_pv_series(entry.path)
             self.ac_power_ratios_for_all_timesteps_output = cached_frame[PvSeriesColumn.AC_POWER_RATIO.value].tolist()
             self.dc_power_ratios_for_all_timesteps = cached_frame[PvSeriesColumn.DC_POWER_RATIO.value].tolist()
@@ -853,11 +834,10 @@ class PVSystem(cp.PhysicsComponent):
 
         The key is ``sha256(artifact kind : code fingerprint : third-party fingerprint : DTO JSON)``
         (``roadmap/cache_service_spec.md`` §3). The two fingerprints are read from the producer
-        module's import closure, so an edit to the calculation invalidates the entry by itself, and
-        the DTO carries the weather's own key, so an edit to the weather invalidates it too. The
-        artifact kind also versions the binary on-disk format: this component's writer is outside
-        the producer's closure, so without that version an unversioned CSV entry could be read as
-        binary data after the format changed.
+        module's import closure, which includes the binary ``.npy`` serializer and deserializer, so
+        an edit to the calculation or its on-disk format invalidates the entry by itself without
+        manual version suffixes, and the DTO carries the weather's own key, so an edit to the
+        weather invalidates it too.
 
         Args:
             calculation_inputs: the DTO from :meth:`build_calculation_inputs`.

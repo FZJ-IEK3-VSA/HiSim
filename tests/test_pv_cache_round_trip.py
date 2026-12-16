@@ -3,7 +3,7 @@
 The PV producer returns three float64 columns. The component files them in the shared cache and reads
 them back at the start of the next run, so the on-disk representation is part of the run: a cached
 run that differs in the last bit from a cold one makes any A/B comparison of two HiSim runs depend on
-which of the two happened to fill the cache first (``roadmap/pylpg_flakiness.md`` §13, F-32).
+which of the two happened to fill the cache first (``roadmap/p3_random_findings.md``, F-32).
 """
 
 from __future__ import annotations
@@ -22,12 +22,12 @@ from hisim.caching import CacheClient, CacheKey, CacheSettings
 from hisim.components import generic_pv_system
 from hisim.components import weather
 from hisim.components.generic_pv_system import calculation as pv_calculation
-from hisim.components.generic_pv_system.pv_system import read_pv_series, write_pv_series
+from hisim.components.generic_pv_system import read_pv_series, write_pv_series
 from hisim.energy_system.executor import run_energy_system
 from hisim.simulationparameters import SimulationParameters
 
 __authors__ = "Noah Pflugradt"
-__copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
+__copyright__ = "Copyright 2021-2026, FZJ-IEK3 "
 __license__ = "MIT"
 __version__ = "1"
 __maintainer__ = "Noah Pflugradt"
@@ -44,17 +44,12 @@ class OneDayPv:
     def __init__(self, directory: pathlib.Path) -> None:
         """Publish a synthetic weather window and point every cache lookup at a fresh directory.
 
-        The weather series stand in for the ones :class:`hisim.components.weather.Weather` publishes.
-        Publishing them directly keeps this a unit-scale test: producing a whole reference year is
-        not what the PV cache round trip is about.
-
         Args:
             directory: The test's temporary directory; the cache is created below it.
         """
         self.cache_directory = directory / "cache"
         self.cache_directory.mkdir()
         self.parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=self.SECONDS_PER_TIMESTEP)
-        self.parameters.cache_dir_path = str(self.cache_directory)
         self.parameters.cache_directories = [str(self.cache_directory)]
         self.repository = sim_repository.SimRepository()
         self.repository.set_entry(weather.Weather.SERIES_ARTIFACT_KEY, "a" * 64)
@@ -99,12 +94,7 @@ class AwkwardPvFrame:
 
     @classmethod
     def build(cls) -> pd.DataFrame:
-        """Return three columns of denormals, decimal sums, extreme magnitudes, signed zero and NaNs.
-
-        Returns:
-            A frame with the producer's column names and order, each column holding the same eight
-            awkward values in a different rotation so a swapped column is visible.
-        """
+        """Return three columns of denormals, decimal sums, extreme magnitudes, signed zero and NaNs."""
         nan_with_payload = np.array([cls.NAN_PAYLOAD_BITS], dtype=np.uint64).view(np.float64)[0]
         values = np.array(
             [
@@ -123,28 +113,15 @@ class AwkwardPvFrame:
         return pd.DataFrame({name: np.roll(values, index) for index, name in enumerate(columns)}, columns=columns)
 
 
-class OldPvCache:
-    """The unversioned artifact kind and CSV format the binary PV entry replaces."""
-
-    ARTIFACT_KIND: ClassVar[str] = "pv_series"
-
-
 class OneDayTwin:
-    """The recorded PV household run twice over one June day at 15-minute resolution."""
+    """The recorded PV household run twice over one June day at 1-hour resolution."""
 
     ROOT: ClassVar[pathlib.Path] = pathlib.Path(__file__).resolve().parents[1]
     ENERGY_SYSTEM: ClassVar[pathlib.Path] = ROOT / "energy_systems" / "basic_household.energy_system.yaml"
 
 
 def series_frame(pv_system: generic_pv_system.PVSystem) -> pd.DataFrame:
-    """Return the three ratio series a prepared PV component holds, in the producer's column order.
-
-    Args:
-        pv_system: The prepared component.
-
-    Returns:
-        The AC, DC and solar-power ratios, one row per timestep.
-    """
+    """Return the three ratio series a prepared PV component holds, in the producer's column order."""
     return pd.DataFrame(
         {
             generic_pv_system.PvSeriesColumn.AC_POWER_RATIO.value: pv_system.ac_power_ratios_for_all_timesteps_output,
@@ -156,18 +133,7 @@ def series_frame(pv_system: generic_pv_system.PVSystem) -> pd.DataFrame:
 
 
 def assert_frames_are_bit_identical(expected: pd.DataFrame, actual: pd.DataFrame) -> None:
-    """Assert that two frames hold the same columns, order, dtypes and float64 bit patterns.
-
-    NaNs are compared by their raw bits too, not by position alone: a text round trip turns any NaN
-    payload into the quiet NaN of the reader, which is a different double.
-
-    Args:
-        expected: The frame computed cold.
-        actual: The frame read back from the cache.
-
-    Raises:
-        AssertionError: If one column, dtype, name, order or bit differs.
-    """
+    """Assert that two frames hold the same columns, order, dtypes and float64 bit patterns."""
     assert list(expected.columns) == list(actual.columns)
     assert expected.dtypes.equals(actual.dtypes)
     for column in expected.columns:
@@ -182,12 +148,10 @@ def assert_frames_are_bit_identical(expected: pd.DataFrame, actual: pd.DataFrame
 
 
 @pytest.mark.base
-def test_a_cold_pv_series_and_its_cached_read_agree_bit_for_bit(tmp_path: pathlib.Path) -> None:
-    """A second PV preparation reads the first one's series back without changing one float64 bit.
-
-    Catches: a text cache format whose writer or reader changes a value, a NaN, a column name, the
-    column order or a dtype, so that two identical runs on one machine disagree.
-    """
+def test_a_cold_pv_series_and_its_cached_read_agree_bit_for_bit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second PV preparation takes the cache-hit branch and reads every float64 bit back unchanged."""
     harness = OneDayPv(tmp_path)
     cold = harness.prepared()
     cold_frame = series_frame(cold)
@@ -195,6 +159,10 @@ def test_a_cold_pv_series_and_its_cached_read_agree_bit_for_bit(tmp_path: pathli
     entry = cold.cache_entry(cold.build_calculation_inputs())
     assert entry.exists, "the cold run must file its PV series in the cache"
 
+    def _must_not_recompute(_inputs: pv_calculation.PvSeriesInputs) -> pd.DataFrame:
+        raise AssertionError("warm run recomputed PV series instead of taking the cache hit")
+
+    monkeypatch.setattr(pv_calculation, "produce_pv_series", _must_not_recompute)
     cached = harness.prepared()
 
     assert_frames_are_bit_identical(cold_frame, series_frame(cached))
@@ -202,12 +170,7 @@ def test_a_cold_pv_series_and_its_cached_read_agree_bit_for_bit(tmp_path: pathli
 
 @pytest.mark.base
 def test_awkward_float64_bits_survive_the_binary_cache_entry(tmp_path: pathlib.Path) -> None:
-    """Denormals, decimal sums, extreme magnitudes, signed zero and NaN payloads survive the cache entry.
-
-    Catches: a text writer, a reader with a lossy float parser, or any conversion that turns a
-    non-canonical NaN into another double. With the old CSV round trip three cells change from
-    ``0x7ff8000000000001`` to ``0x7ff8000000000000``.
-    """
+    """Denormals, decimal sums, extreme magnitudes, signed zero and NaN payloads survive the binary entry."""
     frame = AwkwardPvFrame.build()
     entry = CacheClient.from_environment().lookup("pv_series_bit_pattern", "awkward float64 values", str(tmp_path))
     assert not entry.exists
@@ -221,26 +184,79 @@ def test_awkward_float64_bits_survive_the_binary_cache_entry(tmp_path: pathlib.P
 
 
 @pytest.mark.base
-def test_the_binary_cache_entry_refuses_object_columns(tmp_path: pathlib.Path) -> None:
-    """A frame that would need pickle to be stored is refused instead of written.
+@pytest.mark.parametrize(
+    "bad_frame",
+    [
+        pd.DataFrame(
+            {
+                generic_pv_system.PvSeriesColumn.AC_POWER_RATIO.value: np.array(["not a float"], dtype=object),
+                generic_pv_system.PvSeriesColumn.DC_POWER_RATIO.value: np.array([0.0], dtype=np.float64),
+                generic_pv_system.PvSeriesColumn.SOLAR_POWER_ON_MODULES_RATIO.value: np.array([0.0], dtype=np.float64),
+            }
+        ),
+        pd.DataFrame(
+            {
+                generic_pv_system.PvSeriesColumn.AC_POWER_RATIO.value: np.array([True], dtype=bool),
+                generic_pv_system.PvSeriesColumn.DC_POWER_RATIO.value: np.array([0.0], dtype=np.float64),
+                generic_pv_system.PvSeriesColumn.SOLAR_POWER_ON_MODULES_RATIO.value: np.array([0.0], dtype=np.float64),
+            }
+        ),
+        pd.DataFrame(
+            {
+                generic_pv_system.PvSeriesColumn.AC_POWER_RATIO.value: np.array(["2021-01-01"], dtype="datetime64[ns]"),
+                generic_pv_system.PvSeriesColumn.DC_POWER_RATIO.value: np.array([0.0], dtype=np.float64),
+                generic_pv_system.PvSeriesColumn.SOLAR_POWER_ON_MODULES_RATIO.value: np.array([0.0], dtype=np.float64),
+            }
+        ),
+        pd.DataFrame({"wrong_column": np.array([1.0], dtype=np.float64)}),
+        pd.DataFrame(
+            {
+                generic_pv_system.PvSeriesColumn.DC_POWER_RATIO.value: np.array([0.0], dtype=np.float64),
+                generic_pv_system.PvSeriesColumn.AC_POWER_RATIO.value: np.array([0.0], dtype=np.float64),
+                generic_pv_system.PvSeriesColumn.SOLAR_POWER_ON_MODULES_RATIO.value: np.array([0.0], dtype=np.float64),
+            }
+        ),
+    ],
+)
+def test_write_pv_series_refuses_non_numeric_or_wrong_schema_frames(
+    tmp_path: pathlib.Path, bad_frame: pd.DataFrame
+) -> None:
+    """Object, bool, datetime64, missing or reordered columns are refused before creating the file."""
+    target = tmp_path / "refused.cache"
+    with pytest.raises(ValueError):
+        write_pv_series(bad_frame, str(target))
+    assert not target.exists()
 
-    Catches: an object-valued column slipping into the entry, which would make loading the cache
-    execute code and tie the entry to a Python version.
-    """
-    frame = pd.DataFrame({generic_pv_system.PvSeriesColumn.AC_POWER_RATIO.value: np.array(["not a float"], dtype=object)})
 
-    with pytest.raises(ValueError, match="object"):
-        write_pv_series(frame, str(tmp_path / "refused.cache"))
-    assert not (tmp_path / "refused.cache").exists()
+@pytest.mark.base
+def test_read_pv_series_fails_loud_with_path_on_corrupt_or_csv_files(tmp_path: pathlib.Path) -> None:
+    """CSV text, empty bytes, an .npz archive and wrong columns all fail with ValueError naming the path."""
+    csv_path = tmp_path / "retired.cache"
+    AwkwardPvFrame.build().to_csv(csv_path, sep=",", decimal=".", index=False)
+    with pytest.raises(ValueError, match=csv_path.name):
+        read_pv_series(str(csv_path))
+
+    empty_path = tmp_path / "empty.cache"
+    empty_path.write_bytes(b"")
+    with pytest.raises(ValueError, match=empty_path.name):
+        read_pv_series(str(empty_path))
+
+    npz_path = tmp_path / "archive.cache"
+    with open(npz_path, "wb") as handle:
+        np.savez(handle, a=np.array([1.0]))
+    with pytest.raises(ValueError, match=npz_path.name):
+        read_pv_series(str(npz_path))
+
+    wrong_cols_path = tmp_path / "wrong_cols.cache"
+    with open(wrong_cols_path, "wb") as handle:
+        np.save(handle, np.zeros(2, dtype=[("a", np.float64)]))
+    with pytest.raises(ValueError, match=wrong_cols_path.name):
+        read_pv_series(str(wrong_cols_path))
 
 
 @pytest.mark.base
 def test_the_binary_cache_entry_keeps_column_names_order_and_dtypes(tmp_path: pathlib.Path) -> None:
-    """A frame with float32, int64 and float64 columns reads back with every dtype in its place.
-
-    Catches: a format that names columns after their position or silently promotes every column to
-    float64.
-    """
+    """A frame with float32, int64 and float64 columns reads back with every dtype in its place."""
     columns = [column.value for column in generic_pv_system.PvSeriesColumn]
     frame = pd.DataFrame(
         {
@@ -259,17 +275,23 @@ def test_the_binary_cache_entry_keeps_column_names_order_and_dtypes(tmp_path: pa
 
 
 @pytest.mark.base
-def test_a_csv_entry_written_under_the_old_key_is_not_found_under_the_new_key(tmp_path: pathlib.Path) -> None:
-    """An entry of the retired CSV format is not read as a binary entry under the versioned key.
-
-    Catches: a format change that reuses the old cache key, so a reader would try to parse a CSV file
-    as binary data. Old entries are left where they are; nothing is migrated.
-    """
+def test_a_csv_entry_from_an_older_producer_fingerprint_is_not_found_under_the_new_key(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Because the binary codec lives in ``calculation.py``, an older CSV entry's fingerprint misses cleanly."""
     harness = OneDayPv(tmp_path)
     pv_system = harness.component()
     inputs = pv_system.build_calculation_inputs()
     client = CacheClient.from_environment()
-    old_key = CacheKey.for_producer(OldPvCache.ARTIFACT_KIND, pv_calculation, inputs)
+    new_key = CacheKey.for_producer(generic_pv_system.ARTIFACT_KIND, pv_calculation, inputs)
+    assert generic_pv_system.ARTIFACT_KIND == "pv_series"
+    # A retired CSV entry filed before the codec entered calculation.py had a different code_fingerprint.
+    old_key = CacheKey(
+        artifact_kind=new_key.artifact_kind,
+        code_fingerprint="0" * 64,
+        third_party_fingerprint=new_key.third_party_fingerprint,
+        dto_json=new_key.dto_json,
+    )
     old_entry = client.lookup_producer(old_key, str(harness.cache_directory))
     with old_entry.writing() as temporary_path:
         AwkwardPvFrame.build().to_csv(temporary_path, sep=",", decimal=".", index=False)
@@ -287,18 +309,12 @@ def test_a_csv_entry_written_under_the_old_key_is_not_found_under_the_new_key(tm
 def test_a_one_day_pv_twin_cold_and_cached_have_identical_result_columns(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Every result column of one PV twin's one-day run is identical when the PV cache is warm.
-
-    Catches: the PV series' cache changing a value, column or dtype in a way the component-level
-    tests miss, and a second run that computes a different entry instead of reading the first one.
-    """
+    """Every result column of one PV twin's one-day run is identical when the PV cache is warm."""
     work = tmp_path / "twin"
     work.mkdir()
     cache_directory = work / "cache"
     cache_directory.mkdir()
     monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(cache_directory))
-    for retired in CacheSettings.Variables.RETIRED:
-        monkeypatch.delenv(retired, raising=False)
     parameters = work / "june_day.simulation.yaml"
     parameters.write_text(
         yaml.safe_dump(
@@ -319,9 +335,6 @@ def test_a_one_day_pv_twin_cold_and_cached_have_identical_result_columns(
         built = run_energy_system(OneDayTwin.ENERGY_SYSTEM, parameters, result_directory=str(work / label / "results"))
         results[label] = built.simulator.results_data_frame
 
-    cold = results["cold"]
-    cached = results["cached"]
-    assert cold.equals(cached)
-    assert_frames_are_bit_identical(cold, cached)
+    assert_frames_are_bit_identical(results["cold"], results["cached"])
     entries = list(cache_directory.glob(f"{generic_pv_system.ARTIFACT_KIND}_*.cache"))
     assert len(entries) == 1, "both runs must file the PV series under the same key"

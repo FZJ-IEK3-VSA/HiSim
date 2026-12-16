@@ -492,7 +492,7 @@ class Bands:
         array = [np.array(p, dtype=float) for p in points]
 
         def unit(vector: np.ndarray) -> np.ndarray:
-            return vector / float(np.hypot(*vector))
+            return np.asarray(vector / float(np.hypot(*vector)), dtype=float)
 
         line, tangents = [array[0]], [unit(array[1] - array[0])]
         for k in range(1, len(array) - 1):

@@ -54,7 +54,7 @@ import hashlib
 import os
 from dataclasses import dataclass, field
 from enum import Enum, unique
-from typing import Any, ClassVar, Dict, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
+from typing import Any, BinaryIO, ClassVar, Dict, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -90,13 +90,17 @@ https://github.com/NREL/SAM/tree/patch/deploy/libraries
 
 #: The name this producer files its artifact under: the ``{component}`` half of the cache key and the
 #: prefix of the entry's filename. It names the calculation, not the component instance, so two
-#: differently named PV components with the same geometry and weather share one entry.
+#: differently named PV components with the same geometry and weather share one entry. The binary
+#: ``.npy`` serialization (:func:`serialize_pv_series` / :func:`deserialize_pv_series`) lives in this
+#: producer module, so ``CacheKey.for_producer`` hashes it into the code fingerprint automatically:
+#: retired CSV entries filed before this codec landed have a different key and cannot be read back
+#: as binary data, and any future byte-format edit invalidates old entries without manual versioning.
 ARTIFACT_KIND: str = "pv_series"
 
 
 @unique
 class PvSeriesColumn(str, Enum):
-    """The columns of the produced frame, which the cached CSV is read back by; one row per simulated timestep.
+    """The columns of the produced frame and of its binary cache entry; one row per simulated timestep.
 
     ``AC_POWER_RATIO`` is the AC power of the array divided by its peak power. ``DC_POWER_RATIO`` is the DC power
     of the modules at their maximum power point, the power the inverter receives, divided by the same peak power;
@@ -110,6 +114,110 @@ class PvSeriesColumn(str, Enum):
     AC_POWER_RATIO = "output_power"
     DC_POWER_RATIO = "dc_power_ratio"
     SOLAR_POWER_ON_MODULES_RATIO = "solar_power_on_modules_ratio"
+
+
+#: NumPy dtype kinds allowed in cached PV series columns (float, signed int, unsigned int).
+#: Rejects object, bool, datetime64, timedelta64, string and void dtypes on both write and read.
+_NUMERIC_DTYPE_KINDS: Tuple[str, ...] = ("f", "i", "u")
+
+
+def _validate_pv_series_records(records: np.ndarray, context: str) -> None:
+    """Validate that a structured NumPy array carries the exact PV columns with numeric dtypes.
+
+    Args:
+        records: Structured array about to be written or just loaded from a binary cache entry.
+        context: File path or description quoted in error messages.
+
+    Raises:
+        ValueError: If column names/order do not match :class:`PvSeriesColumn` or any field dtype
+            is not a numeric float/integer kind.
+    """
+    expected_columns = tuple(column.value for column in PvSeriesColumn)
+    found_columns = records.dtype.names
+    if found_columns != expected_columns:
+        raise ValueError(
+            f"The PV cache entry {context!r} holds the columns {found_columns!r}, expected {expected_columns!r}. "
+            "Only a structured array of the three PV series can be cached."
+        )
+    fields = records.dtype.fields
+    assert fields is not None
+    bad_dtypes = [
+        (name, fields[name][0]) for name in expected_columns if fields[name][0].kind not in _NUMERIC_DTYPE_KINDS
+    ]
+    if bad_dtypes:
+        raise ValueError(
+            f"The PV cache entry {context!r} has non-numeric column dtypes {bad_dtypes!r}; "
+            "only float/integer numeric columns can be cached without pickle."
+        )
+
+
+def validate_pv_series_frame(pv_series: pd.DataFrame, context: str = "pv_series") -> np.ndarray:
+    """Convert a PV series DataFrame into a validated structured NumPy array ready for binary caching.
+
+    Args:
+        pv_series: The produced frame, one row per timestep and the columns of :class:`PvSeriesColumn`.
+        context: File path or description quoted in error messages.
+
+    Returns:
+        Structured NumPy array with exact column names, order and numeric dtypes.
+
+    Raises:
+        ValueError: If columns/order do not match :class:`PvSeriesColumn` or any column is non-numeric.
+    """
+    expected_columns = tuple(column.value for column in PvSeriesColumn)
+    found_columns = tuple(pv_series.columns)
+    if found_columns != expected_columns:
+        raise ValueError(
+            f"The PV series for {context!r} has columns {found_columns!r}, expected {expected_columns!r}."
+        )
+    records: np.ndarray = np.asarray(pv_series.to_records(index=False))
+    _validate_pv_series_records(records, context)
+    return records
+
+
+def serialize_pv_series(pv_series: pd.DataFrame, stream: BinaryIO, context: str = "<stream>") -> None:
+    """Write the three PV ratio series into a binary stream as one structured ``.npy`` array.
+
+    Args:
+        pv_series: The produced frame, one row per timestep and the columns of :class:`PvSeriesColumn`.
+        stream: Writable binary stream (owned by the caller).
+        context: File path or description quoted in error messages.
+
+    Raises:
+        ValueError: If columns/order do not match :class:`PvSeriesColumn` or any column is non-numeric.
+    """
+    records = validate_pv_series_frame(pv_series, context=context)
+    np.lib.format.write_array(stream, records, allow_pickle=False)
+
+
+def deserialize_pv_series(stream: BinaryIO, source: str = "<stream>") -> pd.DataFrame:
+    """Read the three PV ratio series from a binary ``.npy`` stream with ``allow_pickle=False``.
+
+    Args:
+        stream: Readable binary stream (owned by the caller).
+        source: File path or description quoted in error messages.
+
+    Returns:
+        DataFrame with exact column names, order, dtypes and float64 bit patterns.
+
+    Raises:
+        ValueError: If the stream is corrupt, empty, not an ``ndarray`` (e.g. ``.npz``), CSV text,
+            or does not carry the exact numeric :class:`PvSeriesColumn` schema.
+    """
+    try:
+        loaded = np.load(stream, allow_pickle=False)
+    except (ValueError, EOFError, OSError) as err:
+        raise ValueError(
+            f"The PV cache entry {source!r} is not a valid binary NumPy PV series: {err}"
+        ) from err
+    if not isinstance(loaded, np.ndarray):
+        if hasattr(loaded, "close"):
+            loaded.close()
+        raise ValueError(
+            f"The PV cache entry {source!r} holds {type(loaded).__name__}, expected a single structured NumPy array."
+        )
+    _validate_pv_series_records(loaded, source)
+    return pd.DataFrame.from_records(loaded)
 
 
 class ArrayPowerRatios(NamedTuple):

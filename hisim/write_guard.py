@@ -101,7 +101,9 @@ import threading
 import urllib.parse
 from contextvars import ContextVar
 from types import FrameType
-from typing import Any, ClassVar, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple, Union
+from typing import Any, ClassVar, Dict, Hashable, Iterable, Iterator, List, Optional, Sequence, Set, Tuple, Union
+
+from hisim import log
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -553,6 +555,35 @@ class WriteGuard:
         self.mode = GuardMode(mode)
         #: Every stray write, once per ``(event, path)``, in the order they were first made.
         self._recorded: Dict[Tuple[str, str], StrayWrite] = {}
+        #: Per-calculation warn-once keys owned by this guard's lifetime (dies when the scope exits).
+        self._seen_warnings: Set[Hashable] = set()
+
+    def record_warning(self, key: Hashable) -> bool:
+        """Record a warn-once key for this calculation; return True only the first time it is seen."""
+        if key in self._seen_warnings:
+            return False
+        self._seen_warnings.add(key)
+        return True
+
+    @classmethod
+    def warn_once_in_calculation(cls, key: Hashable, message: str) -> bool:
+        """Log *message* at most once within the active calculation, scoped to its guard's lifetime.
+
+        Outside an active :class:`WriteGuard` calculation scope, logs directly without keeping
+        process-global state.
+
+        Args:
+            key: Deduplication key for the warning within the active calculation.
+            message: Warning message to emit via :func:`hisim.log.warning`.
+
+        Returns:
+            True if the warning was logged, False if *key* was already logged in this calculation.
+        """
+        guard = cls.active()
+        if guard is not None and not guard.record_warning(key):
+            return False
+        log.warning(message)
+        return True
 
     @property
     def stray_writes(self) -> List[StrayWrite]:

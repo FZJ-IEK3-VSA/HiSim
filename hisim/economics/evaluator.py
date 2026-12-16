@@ -15,8 +15,8 @@ from types import MappingProxyType
 from typing import ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
 from hisim import log
-from hisim.calculation_state import COST_WARNINGS_RESET, register_per_calculation_reset
 from hisim.contracts.port_energies import PortEnergies
+from hisim.write_guard import WriteGuard
 from hisim.economics.actors import (
     AllocationContext,
     ModernizationLevyOutcome,
@@ -133,29 +133,13 @@ class UnresolvedSubject:
     reason: str
 
 
-class _PriceBasisYearWarnings:
-    """Warn-once bookkeeping for `effective_price_basis_year` within one calculation.
-
-    The seen keys are class-level so deduplication holds across separately constructed evaluators
-    in the same calculation, and cleared at the start of every calculation in a reused worker.
-    """
-
-    WARNED: set = set()
-
-
-def _reset_price_basis_year_warnings() -> None:
-    """Clear the warn-once keys, so each calculation in a reused process logs its own price-basis warnings."""
-    _PriceBasisYearWarnings.WARNED.clear()
-
-
-register_per_calculation_reset(COST_WARNINGS_RESET, _reset_price_basis_year_warnings)
-
-
 def effective_price_basis_year(
     parameters: EconomicParameters,
     database: CostDatabase,
     simulation_year: int,
     plan_start_year: Optional[int] = None,
+    *,
+    warned: Optional[Set[Tuple[str, str, int, int]]] = None,
 ) -> int:
     """Return the price basis year used for every database lookup.
 
@@ -171,6 +155,10 @@ def effective_price_basis_year(
         simulation_year: The `simulation_year` of the evaluated inputs.
         plan_start_year: The calendar year a staged plan starts in, or None outside a staged plan or when the plan
             names none.
+        warned: Optional caller-owned set of ``(country, anchor_kind, anchor_year, earliest_year)``
+            keys for warn-once deduplication outside an active calculation scope. When omitted,
+            deduplication follows the active :class:`~hisim.write_guard.WriteGuard` calculation
+            object's natural lifetime.
 
     Returns:
         The price basis year.
@@ -185,13 +173,17 @@ def effective_price_basis_year(
     # The anchor's kind is part of the key: a plan start year and a simulation year that happen to
     # be equal are two different statements, and silencing one with the other would hide which.
     key = (parameters.country, which, anchor, earliest)
-    if key not in _PriceBasisYearWarnings.WARNED:
-        _PriceBasisYearWarnings.WARNED.add(key)
-        log.warning(
-            f"No device cost data valid at {which} {anchor} for {parameters.country}; "
-            f"using price basis year {earliest} (earliest available). Set "
-            "EconomicParameters.price_basis_year to override."
-        )
+    message = (
+        f"No device cost data valid at {which} {anchor} for {parameters.country}; "
+        f"using price basis year {earliest} (earliest available). Set "
+        "EconomicParameters.price_basis_year to override."
+    )
+    if warned is not None:
+        if key not in warned:
+            warned.add(key)
+            log.warning(message)
+    else:
+        WriteGuard.warn_once_in_calculation(("price_basis_year", key), message)
     return earliest
 
 

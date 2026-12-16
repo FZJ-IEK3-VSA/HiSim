@@ -2,10 +2,8 @@
 
 import gc
 import inspect
-import itertools
 import json
 import os
-from dataclasses import dataclass
 from functools import lru_cache
 from functools import reduce as freduce
 from functools import wraps
@@ -16,7 +14,6 @@ import copy
 import psutil
 
 from hisim import log
-from hisim.calculation_state import UTILS_RESET, register_per_calculation_reset
 from hisim.caching import CacheClient, CacheEntry
 from hisim.simulationparameters import CacheLocations, SimulationParameters
 
@@ -584,34 +581,3 @@ def get_environment_variable(key: str, default: Optional[str] = None) -> str:
                          or somewhere within your system environment."""
         )
     return value
-
-
-class InstanceCounterMeta(type):
-    """Metaclass to make instance counter not share count with descendants."""
-
-    ids: itertools.count = itertools.count(1)
-
-
-@dataclass
-class InstanceCounter(metaclass=InstanceCounterMeta):
-    """Mixin to add automatic ID generation."""
-
-    def __post_init__(self, reset=False):
-        """Runs after initialization of the dataclass."""
-        if reset:
-            self.instance_id = 0
-        else:
-            self.instance_id = next(self.__class__.ids)
-        if self.instance_id > 1e3:
-            raise RuntimeError(
-                f"""Too many instances of {self.__class__}.
-                Consider using a more performant or simpler type (e.g. int, float)."""
-            )
-
-
-def _reset_instance_counter() -> None:
-    """Restart the shared ``InstanceCounter`` id counter (used by ``hisim.units.Quantity``) per calculation."""
-    InstanceCounterMeta.ids = itertools.count(1)
-
-
-register_per_calculation_reset(UTILS_RESET, _reset_instance_counter)

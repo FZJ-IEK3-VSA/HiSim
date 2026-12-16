@@ -230,9 +230,6 @@ def test_every_reset_is_registered_by_its_owner_module() -> None:
     for owner in (
         "hisim.log",
         "hisim.result_path_provider",
-        "hisim.utils",
-        "hisim.components.pylpg_workspace",
-        "hisim.economics.evaluator",
     ):
         importlib.import_module(owner)
 
@@ -267,30 +264,27 @@ def test_the_scan_catches_caches_in_if_blocks_and_warning_filters() -> None:
 
 
 def test_calculation_scope_resets_every_registered_state_and_preserves_pre_scope_logger(tmp_path: Path) -> None:
-    """Opening a top-level scope resets all 5 registered items while preserving pre-scope logger buffers and level."""
+    """Opening a top-level scope resets the registered legacy singletons and scopes warn-once keys naturally."""
     from hisim import log  # pylint: disable=import-outside-toplevel
-    from hisim.components.pylpg_workspace import PylpgWorkspace  # pylint: disable=import-outside-toplevel
-    from hisim.economics.evaluator import _PriceBasisYearWarnings  # pylint: disable=import-outside-toplevel
     from hisim.result_path_provider import ResultPathProviderSingleton  # pylint: disable=import-outside-toplevel
-    from hisim.utils import InstanceCounterMeta  # pylint: disable=import-outside-toplevel
+    from hisim.write_guard import WriteGuard  # pylint: disable=import-outside-toplevel
 
-    # Seed warn-once sets, instance counter, and a stale provider; leave logger before_result_dir_created=True with a buffer.
-    _PriceBasisYearWarnings.WARNED.add(("IE", "simulation year", 2019, 2026))
-    PylpgWorkspace._reported_preinstallation_problems.add("a problem of the previous calculation")  # pylint: disable=protected-access
-    for _ in range(5):
-        next(InstanceCounterMeta.ids)
     log.logger.reset()
     log.logger.logging_level = 4
     log.logger.log_buffer = "pre-scope line\n"
     try:
-        with CalculationScope.open("unit-test", run_directory=tmp_path / "run", mode=GuardMode.ENFORCE):
-            assert not _PriceBasisYearWarnings.WARNED
-            assert not PylpgWorkspace._reported_preinstallation_problems  # pylint: disable=protected-access
-            assert next(InstanceCounterMeta.ids) == 1
+        with CalculationScope.open("unit-test-1", run_directory=tmp_path / "run1", mode=GuardMode.ENFORCE):
             assert log.logger.logging_level == 4
             assert log.logger.log_buffer == "pre-scope line\n"
             result_dir = ResultPathProviderSingleton().get_result_directory_name()
-            assert result_dir is not None and Path(result_dir) == tmp_path / "run"
+            assert result_dir is not None and Path(result_dir) == tmp_path / "run1"
+            assert WriteGuard.warn_once_in_calculation(("unit-test", "key"), "first calculation warning") is True
+            assert WriteGuard.warn_once_in_calculation(("unit-test", "key"), "duplicate in same calculation") is False
+
+        # A second calculation scope gets a brand-new WriteGuard instance, so the same warning key fires again
+        # naturally via object lifetime with no global set or reset hook.
+        with CalculationScope.open("unit-test-2", run_directory=tmp_path / "run2", mode=GuardMode.ENFORCE):
+            assert WriteGuard.warn_once_in_calculation(("unit-test", "key"), "second calculation warning") is True
 
         # If a previous run left logger already set up (before_result_dir_created=False), reset_per_calculation_state clears it.
         log.logger.before_result_dir_created = False
@@ -299,8 +293,6 @@ def test_calculation_scope_resets_every_registered_state_and_preserves_pre_scope
         assert log.logger.before_result_dir_created
         assert log.logger.log_buffer == ""
     finally:
-        _PriceBasisYearWarnings.WARNED.clear()
-        PylpgWorkspace._reported_preinstallation_problems.clear()  # pylint: disable=protected-access
         ResultPathProviderSingleton.reset()
         log.logger.reset()
 

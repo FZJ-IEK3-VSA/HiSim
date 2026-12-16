@@ -46,13 +46,11 @@ class StateKind(Enum):
     LEAK = "leak"
 
 
-#: The five per-calculation states cleared by registered resets at the start of a top-level scope,
-#: in deterministic call order.
+#: The two remaining legacy per-calculation globals cleared by registered resets at the start of a
+#: top-level scope, in deterministic call order (tracked for retirement to natural object lifetimes
+#: in bead ``hisim-retire-global-logger-and-path-provider-9d4e``).
 LOGGER_RESET = "hisim.log:logger"
 PROVIDER_RESET = "hisim.result_path_provider:SingletonMeta._instances"
-UTILS_RESET = "hisim.utils:InstanceCounterMeta.ids"
-COST_WARNINGS_RESET = "hisim.economics.evaluator:_PriceBasisYearWarnings.WARNED"
-LPG_WARNINGS_RESET = "hisim.components.pylpg_workspace:PylpgWorkspace._reported_preinstallation_problems"
 
 #: Marker for per-calculation state restored by ``try/finally`` in :meth:`hisim.write_guard.WriteGuard.calculation`
 #: rather than by :func:`reset_per_calculation_state`.
@@ -62,9 +60,6 @@ SCOPED_BY_WRITE_GUARD = "scoped_by:WriteGuard.calculation"
 RESET_NAMES: Tuple[str, ...] = (
     LOGGER_RESET,
     PROVIDER_RESET,
-    UTILS_RESET,
-    COST_WARNINGS_RESET,
-    LPG_WARNINGS_RESET,
 )
 
 #: Bead tracking the process-wide legacy cost-table leak in ``PlaceholderCountryFactors.register``.
@@ -142,13 +137,6 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     SurveyEntry("hisim.project_code_overview_generator:BUILT_IN_ATTRIBUTES", "the attribute names of the code overview", "nothing", StateKind.PURE),
     SurveyEntry("hisim.units:UnitType._types_registered", "the unit types registered at import", "the unit symbol", StateKind.PURE),
     SurveyEntry("hisim.utils:HISIMPATH", "the paths of the shipped input files", "nothing, read-only after import", StateKind.PURE),
-    SurveyEntry(
-        "hisim.utils:InstanceCounterMeta.ids",
-        "the next instance id shared by InstanceCounter subclasses (such as hisim.units.Quantity)",
-        "nothing, a monotonic counter",
-        StateKind.PER_CALCULATION,
-        reset_name=UTILS_RESET,
-    ),
     SurveyEntry("hisim.utils:_load_smart_appliances_file", "the parsed smart-appliances JSON", "nothing, a bundled file", StateKind.PURE),
     # -- infrastructure: result paths, write guard, caches ----------------------------------------
     SurveyEntry(
@@ -248,13 +236,6 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     ),
     SurveyEntry("hisim.components.generic_pv_system.calculation:DATABASE_FILE_KEYS", "pvlib database keys per enum member", "the enum member", StateKind.PURE),
     SurveyEntry("hisim.components.pylpg_workspace:PylpgWorkspace._release", "the pylpg release read from its source", "nothing, fixed for the process", StateKind.PURE),
-    SurveyEntry(
-        "hisim.components.pylpg_workspace:PylpgWorkspace._reported_preinstallation_problems",
-        "the preinstallation problems already logged",
-        "the problem text",
-        StateKind.PER_CALCULATION,
-        reset_name=LPG_WARNINGS_RESET,
-    ),
     SurveyEntry("hisim.components.simple_heat_source:SimpleHeatSourceConfig.from_dict", "the legacy-field alias reader", "nothing", StateKind.PURE),
     SurveyEntry("hisim.components.simple_heat_source:_LEGACY_CONFIG_FIELD_ALIASES", "the legacy config-field aliases", "the legacy field name", StateKind.PURE),
     SurveyEntry("hisim.components.weather:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
@@ -266,13 +247,6 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     ),
     # -- economics --------------------------------------------------------------------------------
     SurveyEntry("hisim.economics.carriers:_REVENUE_SUBJECT_BY_CARRIER", "the revenue subject per energy carrier", "the carrier", StateKind.PURE),
-    SurveyEntry(
-        "hisim.economics.evaluator:_PriceBasisYearWarnings.WARNED",
-        "the price-basis-year warnings already logged in the running calculation",
-        "country, anchor kind, anchor year and earliest year",
-        StateKind.PER_CALCULATION,
-        reset_name=COST_WARNINGS_RESET,
-    ),
     SurveyEntry("hisim.economics.reporting.summary:_ASSUMPTION_VALUE_FORMATS", "the display format per assumption kind", "the assumption kind", StateKind.PURE),
     SurveyEntry("hisim.economics.uncertainty:UncertainValue.ZERO", "the shared exact-zero band", "nothing", StateKind.PURE),
     # -- energy system ----------------------------------------------------------------------------

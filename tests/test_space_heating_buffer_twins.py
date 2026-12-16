@@ -435,6 +435,10 @@ def test_at_the_threshold_every_part_load_ratio_is_0_or_1_and_1_while_the_genera
     generator = device_on_column.split(" - ", 1)[0]
     actual_ratio = BufferTwins.column(results, f"{generator} - ActualPartLoadRatioSh")
     charging = BufferTwins.column(results, device_on_column) > 0.0
+    if generator == "MoreAdvancedHeatPumpHPLib":
+        # Reverse-cycle defrost during a DHW step also flows on MassFlowOutputSH with negative thermal power;
+        # only steps delivering positive heat to the buffer are space-heating charges.
+        charging = charging & (BufferTwins.column(results, f"{generator} - ThermalOutputPowerSH") > 0.0)
     assert np.any(charging), "the generator never charged the buffer in the window"
     assert np.all(actual_ratio[charging] == 1.0)
     if generator == "MoreAdvancedHeatPumpHPLib":

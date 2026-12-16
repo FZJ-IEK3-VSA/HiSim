@@ -9,6 +9,7 @@ turns the physics off.
 
 from typing import Dict, List, Tuple
 
+import pandas as pd
 import pytest
 
 from hisim import component as cp
@@ -26,8 +27,6 @@ from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPum
 from hisim.config import ComponentID, SizingContext
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
-
-import pandas as pd
 
 pytestmark = pytest.mark.base
 

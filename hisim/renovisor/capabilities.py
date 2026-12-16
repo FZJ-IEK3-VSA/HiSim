@@ -785,6 +785,30 @@ class ProbeSet:
              "already_performed_measures.heat_distribution_system.type_of_system": "conventional_radiator"},
             None,
         ),
+        # The building's emitters stated as {} beside direct electric heating or a storage heater are
+        # not used either; the list's measure-level entry says so, which only these pairs reach.
+        **{
+            f"pair:empty_emitters_on_{generator}": (
+                {"already_performed_measures.heating_system.type_of_system": generator,
+                 "already_performed_measures.heat_distribution_system": {}},
+                None,
+            )
+            for generator in SemanticChecks.WITHOUT_WATER_CIRCUIT
+        },
+        # A plan cannot install emitters that no water circuit feeds (heat_distribution.no_water_circuit,
+        # owner decision D15 of 2026-12-14): one refused pair per planned generator without a water circuit
+        # and emitter value, so every value is announced unsupported beside each such generator. Route 3
+        # (the emitter measure alone in a house that already heats so) is refused too and not announced
+        # (see Conditions).
+        **{
+            f"pair:{emitter}_measure_on_planned_{generator}": (
+                {},
+                [{"id": "heating_system", "options": {"type_of_system": generator}},
+                 {"id": "heat_distribution_system", "options": {"type_of_system": emitter}}],
+            )
+            for generator in SemanticChecks.WITHOUT_WATER_CIRCUIT
+            for emitter in SemanticChecks.catalogue_emitters()
+        },
         # Single glazing has a row in the translator's U-value table without a coating only
         # (constants.OpeningUValues); the probe of glazing_panes 1 sends the coating every windows
         # probe carries and so writes the row as a stand-in, and this pair is the one that reaches
@@ -948,14 +972,20 @@ class ProbeSet:
         probes.extend(cls._measure_probes())
         probes.extend(cls._field_probes())
         for name, (inventory, measures) in cls.PAIRS.items():
+            setup: Dict[str, Any] = {}
+            for key, value in inventory.items():
+                if isinstance(value, (str, int, float, bool)):
+                    setup.update(cls.VALUE_PRELUDE.get((key, value), {}))
+            extra = tuple(key for key in setup if key not in inventory)
             probes.append(
                 Probe(
                     name=name,
                     kind=ProbeKind.PAIR,
-                    inventory=dict(inventory),
+                    inventory={**setup, **inventory},
                     measures=None if measures is None else [
                         entry if "options" in entry else cls.package(str(entry["id"])) for entry in measures
                     ],
+                    setup=extra,
                 )
             )
         probes.extend(cls.prelude_pairs())
@@ -2032,7 +2062,14 @@ class Conditions:
     one, are refused whatever the two numbers are, and a room set point not below the design return of the emitters
     (``heating.set_point.not_below_emitter_return``) is refused at 28 °C beside floor heating and
     low-temperature radiators, while 27 °C passes. Such a request comes back with the problem in
-    ``problems.json``; announcing them is bead hisim-capability-relational-rules-9ba5.
+    ``problems.json``; announcing them is bead hisim-capability-relational-rules-9ba5. A fourth
+    unannounced case depends on a value and an absence: the emitter measure in a house that already
+    heats directly with electricity is refused (``heat_distribution.no_water_circuit``) both when
+    the package installs another generator without a water circuit and when the package holds no
+    ``heating_system`` measure. Only the planned generators are announced (:attr:`ProbeSet.PAIRS`);
+    a term cannot state the absence of a ``heating_system`` measure, and a condition on the
+    building's generator alone would announce the heat pump that brings the house its first water
+    circuit as refused.
     """
 
     #: The prefix of a term that names an option of a package entry.

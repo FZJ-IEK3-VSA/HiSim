@@ -104,6 +104,12 @@ def setup_function(
             "built the metered household instead of the one it asked for. Set use_battery_and_ems to false to "
             "build the metered household explicitly, or give share_of_maximum_pv_potential a value above zero."
         )
+    if not energy_system_config_.use_battery_and_ems and not energy_system_config_.incentive_signals_are_on:
+        raise ValueError(
+            "incentive_signals_are_on is false while use_battery_and_ems is false: switching off the energy "
+            "manager's incentive signals requires an energy manager. Set use_battery_and_ems to true for "
+            "the off-mode battery household, or leave incentive_signals_are_on true for the metered household."
+        )
 
     # Set Simulation Parameters
     default_year = 2021
@@ -426,7 +432,7 @@ def setup_function(
         my_simulation_parameters=my_simulation_parameters,
     )
     # Verknüpfung mit Luft als Umgebungswärmeqzuelle
-    if my_heatpump.parameters["Group"].iloc[0] == 1.0 or my_heatpump.parameters["Group"].iloc[0] == 4.0:
+    if my_heatpump.group_id in (1, 4):
         my_heatpump.connect_input(
             my_heatpump.TemperatureInputPrimary,
             my_weather.component_name,
@@ -502,6 +508,7 @@ def setup_function(
                 "L2EMSElectricityController"
             )
         )
+        my_electricity_controller_config.incentive_signals_are_on = energy_system_config_.incentive_signals_are_on
 
         my_electricity_controller = controller_l2_energy_management_system.L2GenericEnergyManagementSystem(
             my_simulation_parameters=my_simulation_parameters,

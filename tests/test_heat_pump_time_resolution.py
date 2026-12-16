@@ -1,4 +1,4 @@
-"""The hplib heat pump's space heating gives the same energies at 60, 900 and 3600 s, and plausible starts.
+"""The heat pump's space heating gives the same energies at 60, 900 and 3600 s, and plausible starts.
 
 Since the heat pump holds its outlet at its controller's set point and modulates down to its minimum output, its 900 s
 part-load mode runs the same law as its 60 s steps: the outlet is the set point whenever the needed power lies in the
@@ -113,12 +113,14 @@ class HeatPumpResolutionRuns:
             return float(column(component, field).sum()) * hours_per_step / 1000.0
 
         heat_pump = "MoreAdvancedHeatPumpHPLib"
+        starts_counter = column(heat_pump, MoreAdvancedHeatPumpHPLib.CounterOnOff)
         return {
             "delivered_heat_in_kwh": energy_in_kwh("HeatDistributionSystem", HeatDistribution.ThermalPowerDelivered),
             "space_heating_electricity_in_kwh": energy_in_kwh(heat_pump, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH),
             "hot_water_electricity_in_kwh": energy_in_kwh(heat_pump, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW),
             "backup_rod_electricity_in_kwh": energy_in_kwh(heat_pump, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod),
             "start_up_loss_electricity_in_kwh": energy_in_kwh(heat_pump, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss),
+            "starts": float(starts_counter.iloc[-1] - starts_counter.iloc[0]),
             "lowest_room_temperature_in_celsius": float(column("Building", "TemperatureIndoorAir").min()),
         }
 
@@ -173,9 +175,22 @@ def test_the_start_up_loss_at_900_s_lies_within_the_starts_band_of_60_s(tmp_path
     reference = HeatPumpResolutionRuns.energies(HeatPumpResolutionRuns.REFERENCE_SECONDS, tmp_path_factory)
     compared = HeatPumpResolutionRuns.energies(900, tmp_path_factory)
     name = "start_up_loss_electricity_in_kwh"
-    print(f"{name}: 60 s {reference[name]:.3f}, 900 s {compared[name]:.3f}")
+    print(
+        f"{name}: 60 s {reference[name]:.3f} ({reference['starts']:.0f} starts), "
+        f"900 s {compared[name]:.3f} ({compared['starts']:.0f} starts)"
+    )
     assert reference[name] > 0.0
-    assert compared[name] == pytest.approx(reference[name], rel=HeatPumpResolutionRuns.START_UP_LOSS_RELATIVE_TOLERANCE)
+    assert reference["starts"] > 0.0 and compared["starts"] > 0.0
+    # The 900 s cycle estimator emits only whole starts and carries a remainder below 1 start; in a core-winter window
+    # where the modulating inverter starts only a few times (e.g. 3 at 60 s vs 2 + 0.61 carried at 900 s), that single
+    # whole-start quantization step exceeds 25 % of total loss even though the loss per start agrees tightly.
+    one_start_in_kwh = reference[name] / reference["starts"]
+    assert compared[name] / compared["starts"] == pytest.approx(
+        one_start_in_kwh, rel=HeatPumpResolutionRuns.START_UP_LOSS_RELATIVE_TOLERANCE
+    )
+    assert compared[name] == pytest.approx(
+        reference[name], rel=HeatPumpResolutionRuns.START_UP_LOSS_RELATIVE_TOLERANCE, abs=one_start_in_kwh
+    )
     for energies in (reference, compared):
         compressor_in_kwh = energies["space_heating_electricity_in_kwh"] + energies["hot_water_electricity_in_kwh"]
         assert energies[name] < 0.02 * compressor_in_kwh

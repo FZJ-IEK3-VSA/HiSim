@@ -25,7 +25,7 @@ from hisim.renovisor.apply import MeasureRegistry, SelectsNothing, apply
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import BuildingDefaults, DesignTemperatures, RoofDefaults, StorageDefaults
 from hisim.renovisor.contract import ContractFiles
-from hisim.renovisor.economics import RealizedTwin
+from hisim.renovisor.economics import EconomicsStageRecords, RealizedTwin
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import SimulatedEnvelope
 from hisim.renovisor.report import MappingReport, ReportError
@@ -1387,6 +1387,80 @@ class TestTheEmitterOnDirectElectricHeating:
 
         line = system.report.line("home_inventory.already_performed_measures.heat_distribution_system.type_of_system")
         assert line is not None and (line.status, line.value) == (ReportStatus.USED, member)
+
+
+@pytest.mark.base
+class TestAnEmitterMeasureOnDirectElectricHeating:
+    """Emitters beside direct electric heating: a plan installing them is refused, so the translator sees only the rest.
+
+    The refusal itself (``heat_distribution.no_water_circuit``) is tested in ``test_request.py``. Here: the heat pump
+    that brings the first water circuit keeps the measure used, and the building's emitters stated as ``{}`` are not used.
+    """
+
+    @pytest.mark.parametrize("generator", ["electric_heating", "electric_storage_heater"])
+    def test_the_buildings_empty_emitters_are_not_used(self, generator: str) -> None:
+        """``{}`` states emitters of no type; beside direct electric heating or a storage heater they carry nothing."""
+        document = baseline(
+            {
+                "already_performed_measures.heating_system": {"type_of_system": generator},
+                "already_performed_measures.hot_water_system": {"type_of_system": "electric_storage_water_heater"},
+                "already_performed_measures.heat_distribution_system": {},
+            }
+        )
+        system = translate(document)
+        system.report.assert_complete(document)
+
+        line = system.report.line("home_inventory.already_performed_measures.heat_distribution_system")
+        assert line is not None
+        assert (line.status, line.value, line.note) == (
+            ReportStatus.NOT_IMPLEMENTED_YET, {}, "The emitters are not used because direct electric heating has no water circuit."
+        )
+        assert not config_of(system, Targets.HEAT_DISTRIBUTION_CONTROLLER)
+
+    def test_the_buildings_empty_emitters_beside_a_boiler_are_the_default_radiators(self) -> None:
+        """The list's entry is conditioned on electric heating, so a gas house's ``{}`` keeps the default emitters."""
+        document = baseline({"already_performed_measures.heat_distribution_system": {}})
+        system = translate(document)
+
+        line = system.report.line("home_inventory.already_performed_measures.heat_distribution_system")
+        assert line is not None
+        assert (line.status, line.value) == (ReportStatus.DEFAULTED, {"type_of_system": "conventional_radiator"})
+
+    def test_the_lists_emitter_conditions_name_the_generators_without_a_water_circuit(self) -> None:
+        """Each conditioned emitter entry spells ``electric_heating``; it must be exactly what ``without_water_circuit`` names.
+
+        A generator added there without these entries would leave its emitters ``used`` beside a twin without them.
+        """
+        without = {generator.value for generator in HeatGenerator.without_water_circuit()}
+        conditioned = {
+            entry.item: entry.when for entry in Whitelist.load().entries() if entry.item.startswith("heat_distribution_system") and entry.when is not None
+        }
+
+        assert set(conditioned) == {
+            "heat_distribution_system", "heat_distribution_system.type_of_system", "heat_distribution_system.type_of_system=low_temperature_radiator"
+        }
+        assert {(when.field, frozenset(when.values)) for when in conditioned.values()} == {("heating.type_of_system", frozenset(without))}
+
+    def test_a_heat_pump_bringing_the_first_water_circuit_still_uses_the_measure(self) -> None:
+        """A wet generator in the package must keep the emitter measure used and priced, not listed."""
+        document = baseline(
+            {"already_performed_measures.heating_system": {"type_of_system": "electric_heating"}}
+        )
+        document["package"]["measures"] = [
+            {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}},
+            {"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating"}},
+        ]
+        system = translate(document)
+        system.report.assert_complete(document)
+
+        line = next(row for row in system.report.measures() if row["id"] == "heat_distribution_system")
+        assert line["status"] == ReportStatus.USED.value
+        assert config_of(system, Targets.HEAT_DISTRIBUTION_CONTROLLER)
+
+        record = EconomicsStageRecords.of_report(system.report.to_json())
+        assert record.measures == ("heating_system", "heat_distribution_system")
+        assert record.subjects.get("HeatDistributionSystem") == "heat_distribution_system"
+        assert record.subjects.get("MoreAdvancedHeatPumpHPLib") == "heating_system"
 
 
 @pytest.mark.base

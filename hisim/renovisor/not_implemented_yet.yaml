@@ -357,6 +357,15 @@
 
 # --- heat_distribution_system (heating_installation before contract 12da9bb)
 
+# Direct electric heating has no water circuit, so emitters beside it carry nothing. A plan that
+# installs them is refused (heat_distribution.no_water_circuit, owner decision 2026-12-14), so this
+# entry is reached by the building alone: its occurrence stated as {}, which the translator asks
+# the list about by the bare measure id (translate._empty_occurrences).
+- measure: heat_distribution_system
+  when: heating.type_of_system == electric_heating
+  note: The emitters are not used because direct electric heating has no water circuit.
+  tracked: hisim-mgsn
+
 - measure: heat_distribution_system.type_of_system
   when: heating.type_of_system == electric_heating
   note: The emitter is not used because direct electric heating has no water circuit.

@@ -408,14 +408,17 @@ class UnpricedMeasures:
     def applies(cls, scheme: SubsidyScheme, measure: MeasureForSubsidy) -> bool:
         """Whether the measure's price is unknown and the scheme's amount is bounded by the eligible cost.
 
-        Bounded means a kind in :attr:`COST_BOUND_KINDS`, or a soft loan with a non-zero repayment grant, in a scheme
-        that counts cost categories.
+        Bounded means a kind in :attr:`COST_BOUND_KINDS` in a scheme that counts cost categories, or a soft loan with
+        a non-zero repayment grant (whose principal is sized from the measure's year-0 cost).
         """
         benefit = scheme.benefit
-        grants_a_share = scheme.benefit_kind in cls.COST_BOUND_KINDS or (
-            isinstance(benefit, LoanTermsBenefit) and bool(benefit.repayment_grant_rate)
+        if isinstance(benefit, LoanTermsBenefit) and bool(benefit.repayment_grant_rate):
+            return measure.facts.is_unpriced()
+        return (
+            scheme.benefit_kind in cls.COST_BOUND_KINDS
+            and bool(scheme.eligible_cost.categories)
+            and measure.facts.is_unpriced()
         )
-        return grants_a_share and bool(scheme.eligible_cost.categories) and measure.facts.is_unpriced()
 
     @classmethod
     def assessed(cls, assessment: SchemeAssessment, measure: MeasureForSubsidy) -> SchemeAssessment:
@@ -464,8 +467,9 @@ def scheme_maximum(
     - SHARE_OF_ELIGIBLE_COST and BONUS_SHARE: the rate times the eligible cost, capped by the scheme's basis cap
       (:meth:`EligibleCostSpec.cap_for_units`). A rate that depends on an open question takes the larger value.
     - TAX_CREDIT: the whole credit, every instalment.
-    - SOFT_LOAN: the repayment grant as a share of the loan principal (the financed share of the measure's year-0
-      gross cost); ``None`` when there is no grant.
+    - SOFT_LOAN: the repayment grant as a share of the standalone loan principal (the financed share of the measure's
+      year-0 gross cost, since the scheme is valued on its own before other schemes' upfront grants); ``None`` when
+      there is no grant.
     - OPERATIONAL: the rate times the measure's annual energy times the duration.
     - REDUCED_VAT: ``None``, since the catalog states a rate, not an amount.
 
@@ -537,11 +541,13 @@ def _support_value(
         The discounted support in euro, positive; larger is better for the applicant.
     """
     value = 0.0
-    gross = UncertainValue.sum(measure.cost_by_category.values())
-    upfront_grants = UncertainValue.sum(
-        award.upfront_amount.as_revenue() for award in awards if award.payout_kind == PayoutKind.UPFRONT_GRANT
-    )
-    principal = loan_principal_in_euro(gross + upfront_grants, financed_share)
+    principal: Optional[UncertainValue] = None
+    if any(award.loan_repayment_grant_share for award in awards):
+        gross = UncertainValue.sum(measure.cost_by_category.values())
+        upfront_grants = UncertainValue.sum(
+            award.upfront_amount.as_revenue() for award in awards if award.payout_kind == PayoutKind.UPFRONT_GRANT
+        )
+        principal = loan_principal_in_euro(gross + upfront_grants, financed_share)
     for award in awards:
         value += slot_getter(award.upfront_amount)
         for offset, amount in enumerate(award.schedule_amounts, start=1):
@@ -553,6 +559,7 @@ def _support_value(
             for year in range(1, award.operational_duration_years + 1):
                 value += award.operational_rate_per_kwh * energy * discount(year)
         if award.loan_repayment_grant_share:
+            assert principal is not None
             value += slot_getter(principal.scale(award.loan_repayment_grant_share))
     return value
 
@@ -674,12 +681,14 @@ def solve_cumulation(
         if not admissible(combination):
             continue
         awards = _combination_awards(combination, measure, context, catalog.overall_cap_share)
+        key = "|".join(sorted(scheme.id for scheme in combination)) or "<none>"
+        best_estimate_value = 0.0
         for slot_name, getter in slot_getters.items():
             slot_value = _support_value(awards, measure, discount, getter, financed_share)
-            key = "|".join(sorted(scheme.id for scheme in combination)) or "<none>"
+            if slot_name == "best_estimate":
+                best_estimate_value = slot_value
             if slot_name not in best_by_slot or slot_value > best_by_slot[slot_name][0] + 1e-9:
                 best_by_slot[slot_name] = (slot_value, key)
-        best_estimate_value = _support_value(awards, measure, discount, slot_getters["best_estimate"], financed_share)
         if best_estimate_value > best_value + 1e-9:
             best_value, best_combination, best_awards = best_estimate_value, combination, awards
     if best_value == float("-inf"):

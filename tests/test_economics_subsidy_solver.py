@@ -901,3 +901,47 @@ class TestTheRepaymentGrantFollowsTheLoanPrincipal:
             booked = self._booked_grant(decision, measure, financed_share)
             assert booked.best_estimate == pytest.approx(gross_in_euro * financed_share * grant_share)
             assert self._grant_value_of_choice(decision) == pytest.approx(booked.best_estimate)
+
+    def test_undetermined_soft_loan_upper_bound_uses_the_financed_share(self):
+        """An undetermined soft loan's optimistic upper bound uses financed_share, not 100 % gross cost."""
+        measure = make_measure(cost=self.GROSS_IN_EURO)
+        undetermined_loan = make_scheme(
+            self.SOFT_LOAN_ID,
+            NEEDS_HOUSEHOLD_SIZE,
+            benefit_kind=BenefitKind.SOFT_LOAN,
+            benefit=LoanTermsBenefit(interest_rate=0.01, term=20, repayment_grant_rate=self.GRANT_SHARE),
+            payout_kind=PayoutKind.LOAN_TERMS,
+        )
+        catalog = make_catalog([undetermined_loan])
+        decision = solve_cumulation(
+            catalog, measure, full_context(), 2024, DISCOUNT, financed_share=self.FINANCED_SHARE
+        )
+        assert decision.applied == []
+        assert decision.undetermined_upper_bound_in_euro == pytest.approx(3600.0)
+
+    def test_unpriced_soft_loan_with_repayment_grant_is_undetermined_without_eligible_categories(self):
+        """A soft loan with a repayment grant depends on measure cost even when eligible_cost.categories is empty."""
+        from hisim.economics.subsidies.solver import UnpricedMeasures
+
+        unpriced_measure = MeasureForSubsidy(
+            subject="UnpricedMeasure",
+            facts=ComponentCostFacts(
+                asset_class=ComponentType.HEAT_PUMP,
+                size=10.0,
+                size_unit=Units.KILOWATT,
+                price_is_unknown=True,
+            ),
+            cost_by_category={},
+            measure_kind="INSTALL",
+            vat_rate=0.19,
+        )
+        loan = make_scheme(
+            self.SOFT_LOAN_ID,
+            ALWAYS_ELIGIBLE,
+            benefit_kind=BenefitKind.SOFT_LOAN,
+            benefit=LoanTermsBenefit(interest_rate=0.01, term=20, repayment_grant_rate=self.GRANT_SHARE),
+            eligible_cost=EligibleCostSpec(categories=[]),
+            payout_kind=PayoutKind.LOAN_TERMS,
+        )
+        assert unpriced_measure.facts.is_unpriced() is True
+        assert UnpricedMeasures.applies(loan, unpriced_measure) is True

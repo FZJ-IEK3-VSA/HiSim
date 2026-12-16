@@ -1203,6 +1203,11 @@ class TestSupportIsStatedOnce:
         StagedDocument.assert_subsidies_reconciled(document)
         plan = document["plan"]
         principals = {loan["stage"]: loan["principal_in_euro"]["best"] for loan in plan["financing"]["loans"]}
+        stage_gross = {
+            item["stage"]: item["investment_in_euro"]["best"]
+            for subject_row in plan["by_subject"]
+            for item in subject_row["investment_by_stage"]
+        }
         loan_rows = [
             row
             for row in plan["subsidies"]
@@ -1212,8 +1217,11 @@ class TestSupportIsStatedOnce:
         ]
         assert len(loan_rows) == 2
         for row in loan_rows:
-            assert row["stage"] in principals
-            assert row["amount_in_euro"]["best"] == pytest.approx(-0.2 * principals[row["stage"]], abs=0.01)
+            stage = row["stage"]
+            assert stage in principals
+            assert row["amount_in_euro"]["best"] == pytest.approx(-0.2 * principals[stage], abs=0.01)
+            # Standalone maximum comes from solver.scheme_maximum at financed_share=0.6 (fails if solver uses gross).
+            assert row["max_amount_in_euro"]["best"] == pytest.approx(-0.2 * 0.6 * stage_gross[stage], abs=0.01)
 
     def test_a_soft_loan_awarded_for_two_measures_is_stated_on_the_first_row(
         self, database, parameters, tmp_path

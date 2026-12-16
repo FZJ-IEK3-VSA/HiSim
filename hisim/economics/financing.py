@@ -75,8 +75,9 @@ def loan_principal_in_euro(year0_net_investment: UncertainValue, financed_share:
     The net investment is the signed sum of the year-0 INVESTMENT, PLANNING, REMOVAL and SUBSIDY entries, so a slot
     whose grants exceed its investment finances nothing. Clamping per slot keeps the band ordered. For example,
     30,000 EUR with a 10,000 EUR upfront grant and a 60 % financed share give a 12,000 EUR principal; a 20 %
-    repayment grant on it is 2,400 EUR. The financing application and the subsidy solver both call this function,
-    so the grant the solver values is the grant financing books.
+    repayment grant on it is 2,400 EUR. Both financing application and the subsidy solver call this function, so for a
+    single-measure financed perspective using that loan scheme the grant the solver values matches what financing
+    books.
 
     Args:
         year0_net_investment: Signed year-0 investment net of upfront support as a band in euro; a negative slot
@@ -87,8 +88,10 @@ def loan_principal_in_euro(year0_net_investment: UncertainValue, financed_share:
         The principal as a cost-positive, non-negative band in euro.
 
     Raises:
-        ValueError: If `financed_share` is negative, since scaling would invert the band.
+        ValueError: If `financed_share` is outside [0, 1] (including NaN).
     """
+    if not 0.0 <= financed_share <= 1.0:
+        raise ValueError(f"financed_share must be within [0, 1], got {financed_share!r}.")
     financed_basis = UncertainValue(
         best_estimate=max(0.0, year0_net_investment.best_estimate),
         minimum=max(0.0, year0_net_investment.minimum),

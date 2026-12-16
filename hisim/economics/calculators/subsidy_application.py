@@ -76,8 +76,9 @@ def build_subsidy_flows(
     sold), runs the cumulation solver over the schemes the perspective admits and lays each award out by payout kind.
     The costs are gross, before any other support, so eligible-cost caps bind on the figure the legal texts mean.
     Scheme validity is tested against `price_basis_year`, the economic "today", not the simulated weather year. The
-    perspective's financed share is handed to the solver, so a soft loan's repayment grant is valued on the loan
-    principal financing will book, not on the gross measure cost.
+    perspective's financed share is handed to the solver, so a soft loan's repayment grant is valued on the measure's
+    financed net investment (matching what financing books for a single-measure financed perspective using that loan
+    scheme), rather than on the gross measure cost.
 
     Args:
         costing: The measure's resolved costing: cost blocks, facts for the eligibility conditions, VAT

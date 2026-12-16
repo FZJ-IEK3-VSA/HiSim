@@ -149,10 +149,11 @@ class TestLoanPrincipalRule:
         principal = loan_principal_in_euro(net, 0.6)
         assert (principal.minimum, principal.best_estimate, principal.maximum) == pytest.approx((0.0, 600.0, 2880.0))
 
-    def test_a_negative_financed_share_is_refused(self):
-        """A share below zero would invert the band, so scaling refuses it."""
-        with pytest.raises(ValueError, match="non-negative factors"):
-            loan_principal_in_euro(UncertainValue.exact(1000.0), -0.1)
+    @pytest.mark.parametrize("bad_share", [-0.1, 1.2, float("nan")])
+    def test_an_out_of_range_financed_share_is_refused(self, bad_share: float):
+        """A financed share outside [0, 1] (negative, above one, or NaN) is refused."""
+        with pytest.raises(ValueError, match="financed_share must be within"):
+            loan_principal_in_euro(UncertainValue.exact(1000.0), bad_share)
 
 
 class TestFinancing:

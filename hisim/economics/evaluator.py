@@ -889,7 +889,8 @@ class EconomicEvaluator:
         context = perspective.installation_context
         include_investment = context != InstallationContext.OPERATING_ONLY
         macro = perspective.accounting == Accounting.MACROECONOMIC
-        # The solver values a soft loan's repayment grant on the same principal financing will book.
+        # The solver values a soft loan's repayment grant on the financed share of the measure's net
+        # investment (1.0 for a cash perspective without a FinancingPlan).
         financed_share = perspective.financing.financed_share if perspective.financing is not None else 1.0
 
         replacement_flows_for_reserve: List[Tuple[int, UncertainValue]] = []

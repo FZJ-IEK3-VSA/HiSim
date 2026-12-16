@@ -5,8 +5,8 @@ upfront grants), applies a soft-loan scheme's terms to the plan, and emits a LOA
 year-0 outflow, the optional repayment grant, and the interest and principal schedule truncated at the horizon.
 
 A repayment grant (Tilgungszuschuss) is a share of the loan principal, not of the measure's gross cost. The subsidy
-solver values it with `financing.loan_principal_in_euro`, the same rule this module uses to size the loan: the
-financed share of the year-0 investment net of upfront grants, clamped to zero per band slot.
+solver values each measure's repayment grant with `financing.loan_principal_in_euro`, the same per-slot clamping rule
+this module uses to size the plan-wide loan (the financed share of the year-0 investment net of upfront grants).
 """
 
 from __future__ import annotations
@@ -52,21 +52,6 @@ class Year0NetInvestment:
         there a loan" one decision for all three slots and finances whenever any world has something left.
         """
         return self.amount.maximum > 0
-
-    @property
-    def financed_basis(self) -> UncertainValue:
-        """The amount a loan can be taken out on: the net investment, clamped to zero per slot.
-
-        Example: upfront grants of EUR 11,500 against EUR 7,600 of investment in the cheap world give a net of EUR
-        -3,900, so that slot's basis is 0. This happens because grants are revenue-mirrored, so the cheap slot pairs
-        the largest grant with the cheapest investment. Clamping each slot keeps the band ordered and leaves
-        non-negative slots unchanged.
-
-        Returns:
-            A cost-positive band whose three slots are each ``max(0, net)``.
-        """
-        # A loan financing the whole net investment is the basis itself.
-        return loan_principal_in_euro(self.amount, 1.0)
 
 
 def compute_year0_net_investment(timeline: CashFlowTimeline) -> Year0NetInvestment:

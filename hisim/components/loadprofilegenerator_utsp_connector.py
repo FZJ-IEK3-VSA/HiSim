@@ -90,7 +90,6 @@ class UtspLpgConnectorConfig(ConfigBase):
     #: Where the result file is written. Not part of the cache key; see
     #: :meth:`_clear_non_key_fields`.
     result_dir_path: str
-    cache_dir_path: Optional[str] = None
     name_of_predefined_loadprofile: Optional[str] = "CHR01 Couple both at Work"
     predefined_loadprofile_filepaths: Optional[str] = None
     guid: str = ""
@@ -295,18 +294,17 @@ class UtspLpgConnectorConfig(ConfigBase):
     def _clear_non_key_fields(self, view: "UtspLpgConnectorConfig") -> None:
         """Clear the fields that only place the run from the copy hashed into the occupancy cache key.
 
-        ``result_dir_path`` (where the result file is written), ``cache_dir_path`` (where the entry goes) and
-        ``calculation_index_for_local_lpg`` (which working directory the generator used) do not change the
-        profile. The first is an absolute path that differs between machines, which is why an occupancy entry
-        computed on one machine was never found on another. Every other field stays key material, including
-        ``predefined_loadprofile_filepaths``: an external profile directory decides the result, and it is
-        machine-specific by nature, so an entry computed from one is not portable.
+        ``result_dir_path`` (where the result file is written) and ``calculation_index_for_local_lpg``
+        (which working directory the generator used) do not change the profile. The first is an absolute path that
+        differs between machines, which is why an occupancy entry computed on one machine was never found on another.
+        Every other field stays key material, including ``predefined_loadprofile_filepaths``: an external profile
+        directory decides the result, and it is machine-specific by nature, so an entry computed from one is not
+        portable.
 
         Args:
             view: the copy to adjust.
         """
         view.result_dir_path = ""
-        view.cache_dir_path = None
         view.calculation_index_for_local_lpg = None
 
     @constructor(note="the household catalogue of the LoadProfileGenerator")
@@ -1086,9 +1084,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
             self.profile_loaded = True
             return
 
-        self.minute_profile_cache_entries, household_configs = self.minute_profile_cache_entries_of_households(
-            cache_dir_path=self.utsp_config.cache_dir_path
-        )
+        self.minute_profile_cache_entries, household_configs = self.minute_profile_cache_entries_of_households()
         value_dict: Dict[str, List[List[float]]] = {
             "electricity_consumption": [],
             "water_consumption": [],
@@ -1288,7 +1284,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
         return self.utsp_config.get_string_dict()
 
     def minute_profile_cache_entries_of_households(
-        self, cache_dir_path: Optional[str]
+        self,
     ) -> Tuple[List[CacheEntry], List[UtspLpgConnectorConfig]]:
         """Return the cache entry of every request this occupancy makes, and the configuration of each request.
 
@@ -1296,10 +1292,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
         guid of its own so that duplicates get different profiles
         (:meth:`vary_guids_for_lpg_utsp_requests_if_config_household_is_a_list_and_contains_duplicated_household_types`).
         Any other configuration is one request. Each entry is named after its request's configuration
-        (:meth:`minute_profile_key_material`).
-
-        Args:
-            cache_dir_path: a directory that overrides the run's cache locations, or ``None``.
+        (:meth:`minute_profile_key_material`) and located through ``my_simulation_parameters.cache_locations()``.
 
         Returns:
             Tuple[List[CacheEntry], List[UtspLpgConnectorConfig]]: the entries and the configurations, in the same
@@ -1323,7 +1316,6 @@ class UtspLpgConnector(cp.DataSourceComponent):
                 component_key=self.config.component_id.name,
                 key_material=self.minute_profile_key_material(household_config, self.my_simulation_parameters),
                 my_simulation_parameters=self.my_simulation_parameters,
-                cache_dir_path=cache_dir_path,
             )
             for household_config in household_configs
         ]

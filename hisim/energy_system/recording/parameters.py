@@ -11,10 +11,11 @@ than getting a twin each.
 The comparison is semantic, not textual. Two files agree when their period, resolution, sorted
 option set, logging level, country and year agree, whatever order their keys happen to be in and
 whatever they say about anything else. What "anything else" means matters more than what is kept:
-``cache_dir_path`` above all, which eleven setups point at a cluster directory behind an
-``os.path.exists`` probe. Keeping it would make the answer depend on which machine the recorder
-ran on, which defeats the sharing and breaks the promise that recording is byte-identical
-everywhere. It is therefore absent from the comparison and from anything written.
+``cache_dir_path`` and ``cache_directories`` above all, which a caller may point at machine-specific
+directories. Keeping them would make the answer depend on which machine the recorder ran on, which
+defeats the sharing and breaks the promise that recording is byte-identical everywhere. They are
+therefore absent from the comparison and from anything written; a run resolves its cache directories
+from ``cache_directories``, else ``HISIM_CACHE_DIRECTORIES``, else ``cache_dir_path``.
 
 A file this module writes is named for its content — the horizon, the resolution and what its
 option set is for — and never for the setup that first needed it, because it is shared from the

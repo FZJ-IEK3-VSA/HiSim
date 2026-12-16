@@ -4839,16 +4839,6 @@
                   "result_dir_path": {
                     "type": "string"
                   },
-                  "cache_dir_path": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "name_of_predefined_loadprofile": {
                     "anyOf": [
                       {

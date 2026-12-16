@@ -36,7 +36,6 @@ components:
       profile_with_washing_machine_and_dishwasher: true
       predictive_control: false
       result_dir_path: ${utsp_results}
-      cache_dir_path: null
       name_of_predefined_loadprofile: CHR01 Couple both at Work
       predefined_loadprofile_filepaths: null
       guid: ''

@@ -38,14 +38,26 @@ were resolved with a documented default to keep the implementation moving; they 
 
 ## New issues found during implementation
 
-1. **Legacy capex dict has meter "maintenance rates" > 1** (`ELECTRICITY_METER: 2.4`, → hisim-cost-data-l07.1
-   `GAS_METER: 1.8` in DE/2024, i.e. 240 %/180 % of investment per year — these encode absolute
-   yearly fees, not rates). Migrated 1:1 into `devices_DE.json` for parity, but they violate the
-   sanity range a maintenance *rate* should have. The new schema has
-   `fixed_operation_cost_in_euro_per_year` for exactly this; a data PR should move
-   240 €/a resp. 360 €/a there and zero the rate — that would be a deliberate, visible KPI delta.
-   The AT entries (0.2 / 0.15) look like the same confusion with different magnitudes (20 €/month
-   comment vs 0.2 rate).
+1. **Legacy capex dict has meter "maintenance rates" > 1 — RESOLVED in cost database** (2026-12-12,
+   bead `hisim-cost-data-l07.1`; legacy `configuration.py` unchanged until cutover): DE/2024 had
+   `ELECTRICITY_METER: 2.4` and `GAS_METER: 1.8`, i.e. 240 %/180 % of investment per year, encoding absolute fees as
+   rates. The two `devices_DE.json` rows now carry 240 EUR/a and 360 EUR/a in
+   `fixed_operation_cost_in_euro_per_year` with rate 0; `configuration.py` stays unchanged until the cutover
+   (owner, 2026-12-10). A DE 2024 gas twin (reproduce: `tests/test_economics_meter_fees.py`) keeps its total
+   equivalent annual cost of 4,050.64 EUR/a and its total NPV of 60,263.32 EUR: the 10,636.02 EUR `MAINTENANCE` NPV
+   becomes a 10,636.02 EUR `FIXED_OPERATION` NPV. Both categories escalate with the general price rate and fold into
+   the same "Maintenance & operation" display group, so system KPIs, the plausibility ratio, grouped charts and
+   `cost_parity_report.csv` (which compares only investment and investment for the simulated period) do not move. The
+   raw category tables, cash-flow detail table, `component_costs.csv`, `cash_flow_timeline.csv`, `staged_document`
+   `by_subject[].fixed_operation_in_euro` (schema version 13) and the ledger heatmap expose the `FIXED_OPERATION`
+   booking separately. The German rented allocation is a deliberate, visible KPI delta: `MAINTENANCE` is 50 %
+   apportionable to the tenant while `FIXED_OPERATION` is fully the tenant's, so in the checked gas twin landlord EAC
+   moves 353.62 -> -3.84 EUR/a and tenant EAC 3,697.02 -> 4,054.48 EUR/a; actor-scoped KPIs, statements, payer pivots
+   and PNGs move accordingly. For AT (`devices_AT.json`), `ELECTRICITY_METER@2025` (0.2 on 111 EUR = 22.20 EUR/a vs
+   comment "assume 20 EUR per month") is contradicted by ~10x, while `GAS_METER@2025` (0.15 on 222 EUR = 33.30 EUR/a vs
+   comment "assume around 30 EUR per year") matches in magnitude but is still booked as a maintenance rate; both are
+   tracked in `hisim-cost-data-l07.19`. The opt-in `DE_DYNAMIC_SYNTHETIC_2024` 140 EUR/a standing-charge overlap
+   question is tracked in `hisim-cost-data-l07.20`.
 2. **Legacy `ENERGY_MANAGEMENT_SYSTEM` investment comment says "EUR/kW" but the key is absolute EUR** → hisim-cost-data-l07.2
    (`investment_costs_in_euro: 3500`). Migrated as absolute (per_unit = null); needs review.
 3. **`opex_techno_economic_parameters` mixes carriers and units** (oil in €/l, pellets in €/t, → hisim-cost-data-l07.3

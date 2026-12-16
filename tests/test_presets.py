@@ -439,6 +439,8 @@ def test_describe_config_reports_fields_presets_laws_and_facts_of_the_pilots():
         "energy_carrier",
         "heating_value_of_fuel_in_kwh_per_liter",
         "fuel_density_in_kg_per_m3",
+        # the column of the emitters' design point, which the heat-distribution controller reads (D13)
+        "generator_design_supply_class",
     )
     maximal = next(f for f in description.sizable_fields if f.name == "maximal_thermal_power_in_watt")
     assert maximal.kind is SizableFieldKind.LAW
@@ -588,7 +590,7 @@ def test_describe_config_covers_the_other_pilots_and_rejects_a_non_dataclass():
     heat_distribution = describe_config(HeatDistributionConfig)
     assert [preset.name for preset in heat_distribution.presets] == ["building_derived"]
     assert heat_distribution.presets[0].pinned == ()
-    assert len(heat_distribution.sizable_fields) == 5
+    assert len(heat_distribution.sizable_fields) == 7
     assert not heat_distribution.facts_provided
 
     assert not describe_config(HeatDistributionConfig).constructors

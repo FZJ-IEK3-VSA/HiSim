@@ -138,7 +138,11 @@ class HeatedZoneDay:
             # The balance finds an input port's column by the source the wiring recorded, as a run's connection does.
             channel: cp.ComponentInput = getattr(self.building, channel_name)
             channel.src_object_name, channel.src_field_name = source_output.component_name, source_output.field_name
-        self.input_vectors = {**SyntheticDayProfiles.input_vectors(), **self.NO_HEATING, **replaced_inputs}
+        self.input_vectors = {
+            **OneDaySnapshot.input_vectors_for(OneDaySnapshot.DEFAULT_VARIANT_NAME),
+            **self.NO_HEATING,
+            **replaced_inputs,
+        }
         self.heater = RoomHeater(parameters, RoomHeaterConfig(component_id=ComponentID("RoomHeater")))
         self.components: List[cp.Component] = [self.building]
         if with_heater:

@@ -89,7 +89,7 @@ from hisim.config.laws import (
     Sum,
     law,
 )
-from hisim.config.context import Size, SizingContext
+from hisim.config.context import ContributionContext, Size, SizingContext
 from hisim.config.sizing import (
     AUTO,
     OwnFields,
@@ -162,6 +162,7 @@ __all__ = [
     "SizableFieldKind",
     "Size",
     "SizingContext",
+    "ContributionContext",
     "SizingError",
     "SizingFactEngine",
     "SizingLaw",

@@ -460,6 +460,27 @@ class InstallationLocation(str, enum.Enum):
 
 
 @enum.unique
+class DesignSupplyClass(str, enum.Enum):
+
+    """The supply temperatures a heat generator with a water circuit is built for, which set its emitters' design point.
+
+    The class picks the column of the design point table (``EmitterDesign.for_type_and_class``): a ``CONVENTIONAL``
+    generator -- a boiler, district heating, every generator with a water circuit that is no heat pump -- feeds
+    radiators at 70/55 °C and low-temperature radiators at 55/45 °C; a ``LOW_TEMPERATURE`` generator, a heat pump
+    (air-source, ground-source, hybrid), feeds them at 55/45 °C and 45/35 °C. Floor heating is 35/28 °C under both.
+    For example, a gas boiler's config contributes ``CONVENTIONAL`` as the sizing fact
+    ``generator_design_supply_class``, and the heat-distribution controller beside it sizes its radiators at 70/55 °C.
+
+    The class is a property of the generator, published at configuration time, so the emitter circuit never learns
+    which device feeds it. It has no unit: it is a class, not a temperature. Source: owner decisions D11 and D13 of
+    2026-12-10 (``roadmap/emitters_and_room_temperature_spec.md``; SEAI DEAP heat-pump defaults; German practice).
+    """
+
+    CONVENTIONAL = "conventional"
+    LOW_TEMPERATURE = "low_temperature"
+
+
+@enum.unique
 class EnvironmentNode(str, enum.Enum):
 
     """The boundary nodes of the balance and the Sankey: where energy comes from or goes to outside the house.

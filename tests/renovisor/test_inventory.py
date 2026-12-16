@@ -112,7 +112,7 @@ class TestTheMissingInputs:
         if variant == "heat pump house":
             stated = document["home_inventory"]["already_performed_measures"]
             stated["heating_system"] = {"type_of_system": "air_source_heat_pump", "scop_en14825_w35": 4.5}
-            stated["photovoltaic_system"] = {"arrays": [{"power_in_watt": 3000}]}
+            stated["photovoltaic_system"] = {"faces": [{"power_in_watt": 3000}]}
         return document
 
     @staticmethod

@@ -463,7 +463,9 @@ Beyond needs, four kinds of port cross an assembly's boundary (`assemblies_spec.
   below weight 999 — ranks at its class's own weights (`DEFAULT_WEIGHTS`), a second device of one type
   at the next weight (a derived weight that reaches another type's weight is refused, `EF-7V`: pin the
   weight on the feed); a provided output names what it actuates, `controllable: {target_input:
-  LoadingPowerInput}` or `{via: ems_modifier}`, and is ranked by exactly the one controller it binds.
+  ElectricityOfferFromEMSInWatt, target_component: BatteryController}` (the input of the device's L1 controller;
+  without `target_component` the input is on the device itself) or `{via: ems_modifier}`, and is ranked by exactly
+  the one controller it binds.
   A meter reading the energy manager's balance and a flow the manager observes counts it twice and is
   refused, in every file.
 

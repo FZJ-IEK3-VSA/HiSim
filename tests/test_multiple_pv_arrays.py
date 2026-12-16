@@ -135,6 +135,7 @@ class TwoArrays:
     RESIDENTS: ClassVar[str] = "UTSPConnector"
     METER: ClassVar[str] = "ElectricityMeter"
     BATTERY: ClassVar[str] = "Battery"
+    BATTERY_CONTROLLER: ClassVar[str] = "BatteryController"
     MANAGER: ClassVar[str] = "L2EMSElectricityController"
 
     #: The peak power of each array in W, as the fixture states it.
@@ -146,6 +147,7 @@ class TwoArrays:
         "pv-west-PVSystem": WEST,
         "grid-ElectricityMeter": METER,
         "battery-Battery": BATTERY,
+        "battery-BatteryController": BATTERY_CONTROLLER,
         "control-EMS": MANAGER,
     }
 
@@ -218,6 +220,7 @@ class TwoArrays:
         document = cls.document()
         del document["components"][cls.MANAGER]
         del document["components"][cls.BATTERY]
+        del document["components"][cls.BATTERY_CONTROLLER]
         production: List[Dict[str, Any]] = [
             {"from": f"{array}.ElectricityOutput", "component_type": "PV", "tags": ["ELECTRICITY_PRODUCTION"],
              "weight": 999}
@@ -266,8 +269,8 @@ class TwoArrays:
         """Renames one result column of the composed run to the flat fixture's name of the same output.
 
         It renames as the twin gates do (``rename_column``): the component, and every port name derived from a
-        member's name, so the manager's ``DispatchTobattery_Battery_LoadingPowerInput`` becomes
-        ``DispatchToBattery_LoadingPowerInput``.
+        member's name, so the manager's ``DispatchTobattery_Battery_ElectricityOfferFromEMSInWatt`` becomes
+        ``DispatchToBattery_ElectricityOfferFromEMSInWatt``.
 
         Example: ``"pv-south-PVSystem - ElectricityOutput [Electricity - W]"`` becomes
         ``"PVSouth - ElectricityOutput [Electricity - W]"``.

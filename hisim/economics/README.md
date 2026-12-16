@@ -699,8 +699,8 @@ sweepable, and neither is the retired `legacy_flat_subsidy_share` shim field (§
 the engine reproduces today's numbers. Known warts are preserved on purpose and tracked in
 `roadmap/cost_module_issues.md`: VAT status undocumented (`price_basis: "AS_LEGACY"` = "use as-is",
 issue Q5/#4), CO2 price embedded in the fuel prices (exposure 0), meter "maintenance rates"
-that are really absolute fees (#1), per-kWh emission factors on per-ton fuels (#24), a diesel
-price typo (#3). Fix these in explicit data-review PRs, not silently.
+that are really absolute fees (#1), per-kWh emission factors on per-ton fuels (#24). The DE/2018
+diesel price typo (#3) is resolved; fix the remaining warts in explicit data-review PRs, not silently.
 
 **AI-estimate entries (DE + IE, 2026 and 2035; source id `src_ai_estimates`).** Placeholder
 values *for testing only*, created 2026-07-07 (issue #25). They are honest guesses with real

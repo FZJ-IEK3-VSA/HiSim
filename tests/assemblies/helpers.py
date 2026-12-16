@@ -45,11 +45,11 @@ class Real:
     Example: ``site(Real.WEATHER, Real.OCCUPANCY) + imports(Real.PV)`` is a house with one real PV
     array; :func:`expand_text` and :func:`build_text` resolve it against both libraries.
 
-    ``WEATHER``, ``OCCUPANCY``, ``BUILDING`` and ``HEATING_CURVE_BESIDE_BUILDING`` are written as the composed files
-    and ``energy_systems/assemblies/test_partners.yaml`` write them, so a build constructs what a composed
-    file constructs; a test holds them equal to the partners. A built building reads its heating season, so a site
-    that builds one holds ``HEATING_CURVE_BESIDE_BUILDING`` too: the curve of a house without a water circuit, as
-    every built site here is. ``BUILDING_FOR_EXPANSION``,
+    ``WEATHER``, ``OCCUPANCY``, ``BUILDING``, ``ROOM_THERMOSTAT`` and ``HEATING_CURVE_BESIDE_BUILDING`` are written as
+    the composed files and ``energy_systems/assemblies/test_partners.yaml`` write them, so a build constructs what a
+    composed file constructs; a test holds them equal to the partners. A built building reads its room band and its
+    heating season, so a site that builds one holds ``ROOM_THERMOSTAT`` and ``HEATING_CURVE_BESIDE_BUILDING`` too: the
+    curve of a house without a water circuit, as every built site here is. ``BUILDING_FOR_EXPANSION``,
     ``HEAT_DISTRIBUTION_CONTROLLER`` and ``HEAT_DISTRIBUTION`` are reduced for expansion only: they read no other
     site entry, so a site of them expands but does not build. A build of
     a PV array states its power: at its default the array is sized from the building's roof, which needs
@@ -79,21 +79,26 @@ class Real:
         "Building: {class: hisim.components.building.building.Building, preset: german_single_family_home, "
         "config: {number_of_apartments: 1.0, enable_opening_windows: true, weather_identity: "
         "Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center}, "
-        "inputs: [Weather, UTSPConnector, HeatingCurveController, {$port: heating}, {$port: battery_heat}, {$port: pv_heat}, "
-        "{$port: buffer_heat}, {$port: cylinder_heat}], "
+        "inputs: [Weather, RoomThermostat, UTSPConnector, HeatingCurveController, {$port: heating}, {$port: battery_heat}, "
+        "{$port: pv_heat}, {$port: buffer_heat}, {$port: cylinder_heat}], "
         "ports: {heating: {partner: [HeatDistribution, ElectricHeating], optional: true}, "
         "battery_heat: {partner: Battery, optional: true}, "
         "pv_heat: {partner: PVSystem, optional: true}, "
         "buffer_heat: {partner: SimpleHotWaterStorage, optional: true}, "
         "cylinder_heat: {partner: SimpleDHWStorage, optional: true}}}"
     )
+    #: The room thermostat beside a built building, the source of its room band and of the heating set point the
+    #: heating curve is sized for, written as the partner ``RoomThermostat`` writes it.
+    ROOM_THERMOSTAT: ClassVar[str] = (
+        "RoomThermostat: {class: hisim.components.room_thermostat.RoomThermostat, preset: reference_band}"
+    )
     #: The heating curve beside a built building without a water circuit, its heating-season source, written as the
     #: partner ``HeatingCurveController`` writes it where no heat distribution controller stands: the preset
     #: ``direct_room_heating`` pins the emitter type and sizes the emitters' rating from the building, since no heat
-    #: distribution controller states them.
+    #: distribution controller states them. It reads the room thermostat's effective heating set point.
     HEATING_CURVE_BESIDE_BUILDING: ClassVar[str] = (
         "HeatingCurveController: {class: hisim.components.heating_curve.HeatingCurveController, "
-        "preset: direct_room_heating, inputs: [Weather]}"
+        "preset: direct_room_heating, inputs: [Weather, RoomThermostat]}"
     )
     #: The building reduced for expansion only, the partner of every tank's ``surroundings`` need: it reads no other
     #: site entry, so it binds no port of its own.
@@ -158,7 +163,8 @@ class Real:
             "Building: {class: hisim.components.building.building.Building, preset: german_single_family_home, "
             "config: {number_of_apartments: 1.0, weather_identity: "
             "Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center}, "
-            f"inputs: [Weather, UTSPConnector, HeatingCurveController, {', '.join(f'{{$port: {port}}}' for port in ports)}], "
+            f"inputs: [Weather, RoomThermostat, UTSPConnector, HeatingCurveController, "
+            f"{', '.join(f'{{$port: {port}}}' for port in ports)}], "
             f"ports: {{{', '.join(f'{port}: {{partner: Battery, optional: true}}' for port in ports)}}}, "
             f"optional-bind: {{{', '.join(f'{port}: {battery}' for port, battery in zip(ports, batteries))}}}}}"
         )

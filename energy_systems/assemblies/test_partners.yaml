@@ -41,10 +41,11 @@ partners:
     # the heated zone the same way, and its `pv_heat` port the heat a PV array's inverter releases there, 0 here too,
     # where the inverter follows the technical room.
     # It reads the heating season of the heating curve, as every building does: its demand heats only in the heating
-    # season and cools only outside it, and its occupants open the windows only outside it.
+    # season and cools only outside it, and its occupants open the windows only outside it. It reads its room band from
+    # the room thermostat, as every building does.
     serves: [{partner: Building}, {fact: heating_load_in_watt}, {fact: number_of_apartments}, {fact: roof_area_in_m2},
-             {fact: set_heating_temperature_in_celsius}, {fact: technical_room_location}]
-    requires: [Weather, UTSPConnector, HeatingCurveController]
+             {fact: technical_room_location}]
+    requires: [Weather, UTSPConnector, RoomThermostat, HeatingCurveController]
     component:
       class: hisim.components.building.building.Building
       preset: german_single_family_home
@@ -52,14 +53,22 @@ partners:
         number_of_apartments: 1.0
         enable_opening_windows: true
         weather_identity: Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
-      inputs: [Weather, UTSPConnector, HeatingCurveController, {$port: heating}, {$port: battery_heat}, {$port: pv_heat}, {$port: buffer_heat},
-               {$port: cylinder_heat}]
+      inputs: [Weather, RoomThermostat, UTSPConnector, HeatingCurveController, {$port: heating}, {$port: battery_heat}, {$port: pv_heat},
+               {$port: buffer_heat}, {$port: cylinder_heat}]
       ports:
         heating: {partner: [HeatDistribution, ElectricHeating], optional: true}   # ThermalPowerDelivered
         battery_heat: {partner: Battery, optional: true}                          # HeatToHeatedZoneInWatt
         pv_heat: {partner: PVSystem, optional: true}                              # HeatToHeatedZoneInWatt
         buffer_heat: {partner: SimpleHotWaterStorage, optional: true}             # HeatToHeatedZoneInWatt
         cylinder_heat: {partner: SimpleDHWStorage, optional: true}                # HeatToHeatedZoneInWatt
+  RoomThermostat:
+    # The room thermostat: the house's room band, 20 °C heating and 25 °C cooling, which the building and the heating
+    # curve read, and the heating set point every member sized for the room reads as a fact. It reads no energy
+    # manager here: the energy manager's raise reaches it only in a composed file.
+    serves: [{partner: RoomThermostat}, {fact: set_heating_temperature_in_celsius}]
+    component:
+      class: hisim.components.room_thermostat.RoomThermostat
+      preset: reference_band
   HeatingCurveController:
     # The heating curve: the supply temperature set point and the heating season every space-heating L1 controller
     # reads. It is drawn for the emitters of the system it stands in (partners.py, `beside`): beside the heat
@@ -73,16 +82,16 @@ partners:
     # Building as well, as that requirement, as the provider of the heating load the members of a heating assembly
     # read, or as a requirement of the heat distribution controller.
     serves: [{partner: HeatingCurveController}]
-    requires: [Weather]
+    requires: [Weather, RoomThermostat]
     component:
       class: hisim.components.heating_curve.HeatingCurveController
       preset: direct_room_heating
-      inputs: [Weather]
+      inputs: [Weather, RoomThermostat]
     beside:
       HeatDistributionController:
         class: hisim.components.heating_curve.HeatingCurveController
         preset: building_derived
-        inputs: [Weather]
+        inputs: [Weather, RoomThermostat]
   HeatDistributionController:
     serves: [{partner: HeatDistributionController}, {fact: heat_distribution_system_type}]
     requires: [Building, HeatingCurveController]

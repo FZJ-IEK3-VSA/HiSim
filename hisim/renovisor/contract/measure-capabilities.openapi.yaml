@@ -18,7 +18,7 @@
 openapi: 3.1.0
 info:
   title: RenoVisor simulation backend — implemented measures (proposal)
-  version: 0.6.0
+  version: 0.7.0
   description: |
     The measure capabilities of one registered engine version.
 
@@ -71,6 +71,19 @@ info:
     that ignores them reads as before, except that such a consumer now sees a
     refused value where it saw none: it must not offer a value whose status it
     does not know.
+
+    THE CONTRACT'S THREE ACCESS LEVELS SINCE 0.7.0 (2026-12-14). Contract
+    `a2dc2f4` replaced the access levels `everyone` and `experts` of measures.yaml
+    by `basic` (an average non-technical user knows it), `advanced` (such a user
+    can look it up: an invoice, a label, the energy certificate, a plan) and
+    `expert` (it takes a specialist on site). An option's `access_level` carries
+    the new word verbatim, and a measure's status follows its `basic` options, the
+    role `everyone` had; `advanced` and `expert` options never change it (owner
+    decision of 2026-12-14). Whether a request must state an option is `required`,
+    not the level. A 0.6.0 document therefore does not validate as a 0.7.0 one,
+    and a consumer reading documents of older engine versions maps `everyone` to
+    `basic` and `experts` to `advanced` only for display: what decides a status
+    is the document's own rule.
 servers:
   - url: https://host.example/renosfh-backend/api/v1/hisim
     description: The backend; {version} below is resolved from GET /versions → channels.<track>.
@@ -206,14 +219,14 @@ components:
           enum: [supported, approximated, not_implemented_yet]
           description: |
             Derived from the probes, never declared:
-            supported           — the measure is mapped and every `everyone` option is `used`.
-            approximated        — mapped, but an `everyone` option is `approximated` or
-                                  `not_implemented_yet` (the measure acts, a detail does not).
+            supported           — the measure is mapped and every `basic` option is `used`.
+            approximated        — mapped, but a `basic` option is `defaulted`, `approximated`
+                                  or `not_implemented_yet` (the measure acts, a detail does not).
             not_implemented_yet — the measure itself is listed: accepted, no effect on
                                   the simulation, its note carried here.
-            `experts` options and individual values carry their own status and never
-            change the measure's. This is the unconditional status: the one that holds
-            when none of `conditions` applies.
+            `advanced` and `expert` options and individual values carry their own status
+            and never change the measure's. This is the unconditional status: the one
+            that holds when none of `conditions` applies.
         conditions:
           type: array
           description: |
@@ -256,22 +269,25 @@ components:
             is here so that the option, field and value levels share one vocabulary.
         access_level:
           type: string
-          enum: [everyone, experts]
+          enum: [basic, advanced, expert]
           description: |
-            The option's `access_level` in measures.yaml, verbatim: `everyone` is an
-            option the fine-tuning page always asks for, `experts` one it may leave to
-            the translator's default (then reported `defaulted`).
+            The option's `access_level` in measures.yaml, verbatim: `basic` an average
+            non-technical user knows, `advanced` such a user can look up (an invoice,
+            a label, the energy certificate, a plan), `expert` it takes a specialist on
+            site. Only `basic` options decide the measure's status; whether a request
+            must state the option is `required`, not the level.
         required:
           type: boolean
           description: |
             Whether a request that holds the measure has to state the option. It is
-            derived, `true` exactly for an `everyone` option, and is what the request
+            derived from what the translator needs to act (calculation-request.md §3.4:
+            a generator's type, an insulation's material, a planned PV system's face
+            records, ...), not from the access level, and is what the request
             validation enforces: a measure without one of its `required` options is
-            refused with `measure.option.missing` (calculation-request.md, "an
-            `everyone` option must be present"). It is independent of `status`: an
+            refused with `measure.option.missing`. It is independent of `status`: an
             option can be `required` and `not_implemented_yet` at once
-            (`window_replacement.frame_material`), because the contract requires it
-            and the translator does not act on it; such an option's note says so. A
+            (`windows.frame_material`), because the translator requires it
+            and does not act on it yet; such an option's note says so. A
             client checks a request against `required` before sending it, and reads
             `status` to tell the user what the engine does with the value.
         problem_code:

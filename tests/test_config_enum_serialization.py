@@ -32,8 +32,8 @@ from hisim.config import ConfigBase, SizingContext
 from hisim.components import generic_boiler
 from hisim.components import generic_pv_system
 from hisim.components import heat_distribution_system
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import (
-    CompressorControl,
     MoreAdvancedHeatPumpHPLibConfig,
     PositionHotWaterStorageInSystemSetup,
 )
@@ -111,6 +111,8 @@ class ConfigEnumSerializationCases:
                     emitter_design_load_in_watt=8558.8,
                     conditioned_floor_area_in_m2=120.0,
                     heat_distribution_system_type=heat_distribution_system.HeatDistributionSystemType.RADIATOR,
+                    emitter_design_supply_temperature_in_celsius=70.0,
+                    emitter_design_return_temperature_in_celsius=55.0,
                     heat_distribution_cooling_enabled=False,
                 )
             )
@@ -124,7 +126,7 @@ class ConfigEnumSerializationCases:
                     conditioned_floor_area_in_m2=120.0,
                     heating_reference_temperature_in_celsius=-7.0,
                     set_heating_temperature_in_celsius=20.0,
-                    set_cooling_temperature_in_celsius=25.0,
+                    generator_design_supply_class=generic_boiler.GenericBoilerConfig.DESIGN_SUPPLY_CLASS,
                 )
             )
         ),

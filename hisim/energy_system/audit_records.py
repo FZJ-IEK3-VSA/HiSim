@@ -174,6 +174,7 @@ class FeedAudit:
     aggregator_input: str
     dispatch_output: Optional[str]
     dispatch_target_input: Optional[str]
+    dispatch_target_component: Optional[str]
     origin: str
 
     def to_document(self) -> Dict[str, Any]:
@@ -192,6 +193,7 @@ class FeedAudit:
             "aggregator_input": self.aggregator_input,
             "dispatch_output": self.dispatch_output,
             "dispatch_target_input": self.dispatch_target_input,
+            "dispatch_target_component": self.dispatch_target_component,
             "origin": self.origin,
         }
 

@@ -3,7 +3,7 @@
   "engine": "hisim",
   "engine_version": "hisim-0000000",
   "translator": {
-    "version": "6.1.0",
+    "version": "6.2.0",
     "commit": "0000000",
     "hisim_commit": "0000000",
     "request_schema_version": 2,

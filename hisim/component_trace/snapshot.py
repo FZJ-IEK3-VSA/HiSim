@@ -1,11 +1,11 @@
 """A component's mutable state as flat dotted keys, and the way back.
 
 A replay, and later a Rust twin, must reproduce everything a component's ``i_simulate`` depends on, which is more than its declared state:
-the heat pump also carries the lift ``heatpump.hplib_heat_pump.delta_t`` from call to call on its hplib object. The
+the heat pump also carries the rated lift ``heatpump.delta_t_in_kelvin`` on its compressor object. The
 snapshot therefore walks the component's attributes, the plain objects and dataclasses below them up to
 :attr:`StateSnapshot.MAXIMUM_DEPTH` levels, and keeps every scalar as ``dotted.path: value``. For example, a heat pump's
 snapshot holds ``state.time_on_heating: 600``, ``previous_state.time_on_heating: 600`` and
-``heatpump.hplib_heat_pump.delta_t: 5.0``.
+``heatpump.delta_t_in_kelvin: 5.0``.
 
 What it keeps, each restored to its type:
 
@@ -51,7 +51,8 @@ def _is_immutable_record(value: Any) -> bool:
 class StateSnapshot:
     """Take and restore the flat scalar state of a component (module docstring)."""
 
-    #: How many levels below the component the walk descends: component → heatpump → hplib_heat_pump → delta_t.
+    #: How many levels below the component the walk descends: a component's state, its nested records and the
+    #: scalars in them (for example a heat pump's ``heatpump.delta_t_in_kelvin``).
     MAXIMUM_DEPTH: ClassVar[int] = 3
 
     #: Attributes of every component that hold wiring, configuration or bookkeeping, never state.
@@ -68,7 +69,6 @@ class StateSnapshot:
             "default_connections",
             "simulation_repository",
             "my_simulation_repository",
-            "calculation_cache",
         }
     )
 

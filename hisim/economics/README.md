@@ -454,8 +454,8 @@ rather than editing an old one — old basis years keep reproducing their publis
   "fixed_installation_cost_in_euro": 0,
   "planning_cost_in_euro": 0,                // energy consultant, permits — subsidy-eligible
   "removal_cost_in_euro": 0,                 // disposal of THIS device type when it gets replaced
-  "maintenance_rate_per_year": {"min": 0.01, "best_estimate": 0.015, "max": 0.025},   // share of gross investment
-  "fixed_operation_cost_in_euro_per_year": 0,  // chimney sweep, metering fee — NOT a rate
+  "maintenance_rate_per_year": {"min": 0.01, "best_estimate": 0.015, "max": 0.025},   // share of gross investment in [0, 1]
+  "fixed_operation_cost_in_euro_per_year": 0,  // chimney sweep, metering fee — NOT a rate (scaled by facts.count)
   "service_life_in_years": 18,
   "embodied_co2": {"value": 165.0, "per_unit": "kW"},
   "vat_rate": 0.19,
@@ -468,6 +468,12 @@ rather than editing an old one — old basis years keep reproducing their publis
   "notes": "..."
 }
 ```
+
+`maintenance_rate_per_year` and `energy_related_cost_share` are dimensionless shares and must lie in
+`[0, 1]` in every band slot; the loader, scenario overlays, and (for maintenance rates)
+`ComponentCostFacts.maintenance_rate_override` refuse any negative slot or slot above `1.0`. An
+absolute yearly fee (a metering fee, a chimney sweep) belongs in
+`fixed_operation_cost_in_euro_per_year` instead.
 
 #### 3.2a Retired shim field: `legacy_flat_subsidy_share` (§10.1, W2.6)
 
@@ -698,9 +704,10 @@ sweepable, and neither is the retired `legacy_flat_subsidy_share` shim field (§
 `configuration.py` dicts as degenerate bands (min = best_estimate = max) so the parity harness can prove
 the engine reproduces today's numbers. Known warts are preserved on purpose and tracked in
 `roadmap/cost_module_issues.md`: VAT status undocumented (`price_basis: "AS_LEGACY"` = "use as-is",
-issue Q5/#4), CO2 price embedded in the fuel prices (exposure 0), meter "maintenance rates"
-that are really absolute fees (#1), per-kWh emission factors on per-ton fuels (#24), a diesel
-price typo (#3). Fix these in explicit data-review PRs, not silently.
+issue Q5/#4), CO2 price embedded in the fuel prices (exposure 0), per-kWh emission factors on
+per-ton fuels (#24), a diesel price typo (#3). The DE/2024 meter fees now use
+`fixed_operation_cost_in_euro_per_year` (#1, resolved); the legacy table keeps its rates until cutover.
+Fix the remaining warts in explicit data-review PRs, not silently.
 
 **AI-estimate entries (DE + IE, 2026 and 2035; source id `src_ai_estimates`).** Placeholder
 values *for testing only*, created 2026-07-07 (issue #25). They are honest guesses with real

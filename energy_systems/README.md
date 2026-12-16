@@ -229,11 +229,11 @@ restating that default in order to annotate it would add nothing a loader or a r
 entry re-sizes: point the same file at a different building and the array follows it. The preset
 also names the generic PVWatts V5 inverter, sized from the array's peak power at a DC/AC ratio of
 1.1, so no `inverter_name:` line appears; the yield per kWp is the same for every array size. A run
-logs the inverter's AC rating. A database row named under `config:` instead is a microinverter, one
-per module (for example the Sandia setup of `air_conditioned_house.energy_system.yaml`); a row rated
-at more than twice one module's peak power is refused, because a string inverter is the generic one.
-A roof-mounted microinverter also pins `installation_location: OUTDOORS`, or its loss is booked in
-the technical room. That is what makes a recorded sizer usable as somebody else's base file rather
+logs the inverter's AC rating. A database row named under `config:` instead is a microinverter, one per module (for example the
+Sandia setup of `air_conditioned_house.energy_system.yaml`, which explicitly pins `HEATED_ZONE`); a
+row rated at more than twice one module's peak power is refused, because a string inverter is the
+generic one. For roof-mounted microinverters pin `installation_location: OUTDOORS`, or their loss is
+booked in the technical room. That is what makes a recorded sizer usable as somebody else's base file rather
 than as one archetype's frozen numbers.
 
 The number that run produced is not lost, it just lives where it belongs: in the **realized

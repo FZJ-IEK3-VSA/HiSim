@@ -402,13 +402,11 @@ class FloorHeatingRuns:
     YEAR: ClassVar[Tuple[str, str]] = ("2021-01-01T00:00:00", "2022-01-01T00:00:00")
     JULY_WEEK: ClassVar[Tuple[str, str]] = ("2021-07-12T00:00:00", "2021-07-19T00:00:00")
     #: The Building's heating-season underheating KPI (hours more than 0.5 K below its heating set temperature) of the
-    #: twin over 2021 at 900 s, with the local occupancy profile, in h. Source: 1.25 h measured on 2026-12-13 on the
-    #: merge of main 902f36aa1 into bead/hisim-floor-heating-50c-supply-a325 (it equalled main's committed golden of
-    #: that pair, so the mixing costs no comfort); 2.75 h since PR #1378 (2026-12-14), measured by this test in CI on
-    #: the merge of that PR with main: the generic PVWatts inverter yields 0.94 % less PV, so the energy manager raises
-    #: the heat pump on slightly fewer surplus steps. The degree-hours more than 0.5 K below the set temperature stay
-    #: 0.125 K h, so the extra 1.5 h are steps just past the 0.5 K line.
-    UNDERHEATING_HOURS_AT_900_SECONDS: ClassVar[float] = 2.75
+    #: twin over 2021 at 900 s, with the local occupancy profile, in h. Source: measured on 2026-12-13 on the merge of
+    #: main 902f36aa1 into bead/hisim-floor-heating-50c-supply-a325, with the owner decisions of that day applied, by
+    #: this test's run and by ``scripts/golden_check.py --pairs household_heatpump_building_sizer:full_year_900s``; it
+    #: equals main's committed golden of that pair, so the mixing costs no comfort.
+    UNDERHEATING_HOURS_AT_900_SECONDS: ClassVar[float] = 1.25
     #: The comfort the mixing may cost, as a factor on the recorded hours: 1 % (the bead's acceptance criterion).
     COMFORT_TOLERANCE: ClassVar[float] = 1.01
 

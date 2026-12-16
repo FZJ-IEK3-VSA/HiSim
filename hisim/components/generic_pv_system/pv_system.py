@@ -318,8 +318,8 @@ class PVSystem(cp.PhysicsComponent):
         )
         inverter_loss = (
             f"The inverter's loss, in W: the modules' {self.DcPowerInWatt} minus the {self.ElectricityOutput}, which ends "
-            "as heat where the inverter stands; at dawn and dusk its standby draw, by which the electricity output is "
-            f"below zero. The inverter's loss is the sum of {self.HeatToHeatedZoneInWatt} and {self.HeatLossInWatt}."
+            "as heat where the inverter stands (including any night standby draw for a named microinverter row with "
+            f"non-zero Pnt). The inverter's loss is the sum of {self.HeatToHeatedZoneInWatt} and {self.HeatLossInWatt}."
         )
         self.heat_to_heated_zone_channel: cp.ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -543,8 +543,9 @@ class PVSystem(cp.PhysicsComponent):
             last_forecast_timestep = int(
                 timestep + self.pvconfig.prediction_horizon / self.my_simulation_parameters.seconds_per_timestep
             )
-            if last_forecast_timestep > len(self.ac_power_ratios_for_all_timesteps_output):
-                last_forecast_timestep = len(self.ac_power_ratios_for_all_timesteps_output)
+            last_forecast_timestep = min(
+                last_forecast_timestep, len(self.ac_power_ratios_for_all_timesteps_output)
+            )
             pvforecast = [
                 self.ac_power_ratios_for_all_timesteps_output[t] * self.peak_power_in_watt
                 for t in range(timestep, last_forecast_timestep)
@@ -708,7 +709,15 @@ class PVSystem(cp.PhysicsComponent):
             PvSeriesInputs: the producer's single argument.
         """
         module_database_path = self.database_path(self.pvconfig.module_database)
-        inverter_database_path = self.database_path(self.pvconfig.inverter_database)
+        uses_inverter_database = self.pvconfig.integrate_inverter and not calculation.is_generic_inverter(
+            self.pvconfig.inverter_name
+        )
+        inverter_database_path = (
+            self.database_path(self.pvconfig.inverter_database) if uses_inverter_database else None
+        )
+        inverter_database_content_hash = (
+            calculation.content_hash(inverter_database_path) if uses_inverter_database else None
+        )
         return PvSeriesInputs(
             weather_artifact_key=self.weather_artifact_key(),
             module_database=self.pvconfig.module_database,
@@ -718,7 +727,7 @@ class PVSystem(cp.PhysicsComponent):
             integrate_inverter=self.pvconfig.integrate_inverter,
             load_module_data=self.pvconfig.load_module_data,
             module_database_content_hash=calculation.content_hash(module_database_path),
-            inverter_database_content_hash=calculation.content_hash(inverter_database_path),
+            inverter_database_content_hash=inverter_database_content_hash,
             # float() rather than the field as it stands: the geometry is declared as a float, but a
             # Python setup writing ``tilt=30`` hands over an int, while the same system read from a
             # YAML file arrives as 30.0. Canonical JSON renders the two differently, so without this

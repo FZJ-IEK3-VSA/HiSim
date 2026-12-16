@@ -212,19 +212,22 @@ class PVSystemConfig(ConfigBase):
     )
 
     def __post_init__(self) -> None:
-        """Refuses a share of the rooftop maximum that is not a share.
+        """Normalize ``GenericInverter`` to its string value and refuse a share outside ``[0, 1]``.
 
-        The field is a fraction in ``[0, 1]``: the rooftop law multiplies the array's maximum by
+        The share is a fraction in ``[0, 1]``: the rooftop law multiplies the array's maximum by
         it, so a percentage typed as ``50`` sizes a fifty-fold rooftop and a negative share sizes a
         generator that consumes -- each producing a run that finishes and reports plausible
         numbers for a question nobody asked. It is also the provenance a record carries beside the
         power it explains, so a value outside the range is a record that cannot be read back as
         one. Only the share is checked here: ``power_in_watt`` is a sizable field and may still
-        hold ``AUTO`` or a law at construction time.
+        hold ``AUTO`` or a law at construction time. A :class:`GenericInverter` enum member passed
+        as ``inverter_name`` is normalized to its plain string value so recorded YAML round-trips.
 
         Raises:
             ValueError: If ``share_of_maximum_pv_potential`` lies outside ``[0, 1]``.
         """
+        if isinstance(self.inverter_name, GenericInverter):
+            self.inverter_name = self.inverter_name.value
         if not 0.0 <= self.share_of_maximum_pv_potential <= 1.0:
             raise ValueError(
                 "The share of the maximum PV potential is a fraction between 0 and 1, not "

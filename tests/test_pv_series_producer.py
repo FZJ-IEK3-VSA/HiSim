@@ -729,7 +729,8 @@ def test_the_pvwatts_inverter_clips_at_its_rating_and_gives_nothing_at_night() -
     below 0. Catches: clipping at the DC peak power instead of the AC rating, and a night-time consumption.
     """
     ac = pv_calculation.pvwatts_ac_power_ratios(np.array([0.95, 1.0, 1.2, 0.0, 0.003]))
-    np.testing.assert_allclose(ac, [1 / 1.1, 1 / 1.1, 1 / 1.1, 0.0, 0.0], rtol=1e-12, atol=0.0)
+    pac0 = 1.0 / pv_calculation.PvWattsInverter.DC_AC_RATIO
+    np.testing.assert_allclose(ac, [pac0, pac0, pac0, 0.0, 0.0], rtol=1e-12, atol=0.0)
 
 
 @pytest.mark.base
@@ -743,10 +744,12 @@ def test_doubling_the_array_doubles_the_pvwatts_ac_power() -> None:
     import pvlib  # pylint: disable=import-outside-toplevel
 
     dc_ratios = np.array([0.0, 0.003, 0.1, 0.5, 0.9, 1.2])
+    dc_ac_ratio = pv_calculation.PvWattsInverter.DC_AC_RATIO
+    eta_nom = pv_calculation.PvWattsInverter.NOMINAL_EFFICIENCY
     for peak_power_in_watt in (1000.0, 4747.2, 10000.0, 22272.28):
-        dc_input_limit_in_watt = peak_power_in_watt / 1.1 / 0.968
-        once = pvlib.inverter.pvwatts(dc_ratios * peak_power_in_watt, dc_input_limit_in_watt, eta_inv_nom=0.968)
-        twice = pvlib.inverter.pvwatts(2 * dc_ratios * peak_power_in_watt, 2 * dc_input_limit_in_watt, eta_inv_nom=0.968)
+        dc_input_limit_in_watt = peak_power_in_watt / dc_ac_ratio / eta_nom
+        once = pvlib.inverter.pvwatts(dc_ratios * peak_power_in_watt, dc_input_limit_in_watt, eta_inv_nom=eta_nom)
+        twice = pvlib.inverter.pvwatts(2 * dc_ratios * peak_power_in_watt, 2 * dc_input_limit_in_watt, eta_inv_nom=eta_nom)
         np.testing.assert_allclose(twice, 2 * once, rtol=1e-12, atol=1e-9)
         np.testing.assert_allclose(once, pv_calculation.pvwatts_ac_power_ratios(dc_ratios) * peak_power_in_watt, rtol=1e-12, atol=1e-9)
 
@@ -764,8 +767,10 @@ def test_the_clear_sky_yield_per_kwp_does_not_step_with_the_array_size() -> None
     frame = pv_calculation.produce_pv_series(ClearSkyDay.inputs())
     dc_ratios = frame[pv_calculation.PvSeriesColumn.DC_POWER_RATIO.value].to_numpy()
     sizes_in_watt = np.arange(1000.0, 30000.0 + 1.0, 5.0)
+    dc_ac_ratio = pv_calculation.PvWattsInverter.DC_AC_RATIO
+    eta_nom = pv_calculation.PvWattsInverter.NOMINAL_EFFICIENCY
     ac_in_watt = pvlib.inverter.pvwatts(
-        np.outer(sizes_in_watt, dc_ratios), (sizes_in_watt / 1.1 / 0.968)[:, None], eta_inv_nom=0.968
+        np.outer(sizes_in_watt, dc_ratios), (sizes_in_watt / dc_ac_ratio / eta_nom)[:, None], eta_inv_nom=eta_nom
     )
     yield_per_kwp = ac_in_watt.sum(axis=1) * 0.25 / sizes_in_watt
     assert yield_per_kwp[0] == pytest.approx(7.187242, abs=1e-6)
@@ -823,7 +828,7 @@ def test_without_an_inverter_no_row_is_read() -> None:
 
 
 @pytest.mark.base
-def test_a_misspelt_or_blank_inverter_row_is_refused_by_name() -> None:
+def test_a_misspelt_or_blank_inverter_row_is_refused_by_name(tmp_path: pathlib.Path) -> None:
     """A row that is not in the file is a KeyError, and a row with a blank model column a ValueError naming it.
 
     Catches: a missing row read as an empty frame, and a blank ``Pnt`` that would become a year of 0 W AC.
@@ -831,7 +836,18 @@ def test_a_misspelt_or_blank_inverter_row_is_refused_by_name() -> None:
     inputs = dataclasses.replace(ClearSkyDay.inputs(), inverter_name="no such inverter")
     with pytest.raises(KeyError, match="0 times"):
         pv_calculation.read_inverter(inputs)
+
+    blank_csv = tmp_path / "blank_pnt.csv"
+    blank_csv.write_text(
+        "Name,Paco,Pdco,Vdco,Pso,C0,C1,C2,C3,Pnt\n"
+        "BlankPntRow,400.0,420.0,40.0,5.0,0.0,0.0,0.0,0.0,\n",
+        encoding="utf-8",
+    )
+    blank_inputs = dataclasses.replace(
+        ClearSkyDay.inputs(),
+        inverter_name="BlankPntRow",
+        inverter_database=PVLibModuleAndInverterEnum.CEC_INVERTER_DATABASE,
+        inverter_database_path=str(blank_csv),
+    )
     with pytest.raises(ValueError, match=r"\['Pnt'\]"):
-        pv_calculation.refuse_blank_inverter_parameters(
-            "row", {"Paco": 1.0, "Pdco": 1.0, "Vdco": 1.0, "Pso": 1.0, "C0": 0.0, "C1": 0.0, "C2": 0.0, "C3": 0.0, "Pnt": float("nan")}
-        )
+        pv_calculation.read_inverter(blank_inputs)

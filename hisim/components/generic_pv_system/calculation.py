@@ -732,11 +732,18 @@ def refuse_blank_inverter_parameters(name: str, parameters: Mapping[str, Any]) -
     Raises:
         ValueError: if a column of :attr:`NamedInverterRow.MODEL_COLUMNS` is missing, blank or not finite.
     """
-    blank = [
-        column
-        for column in NamedInverterRow.MODEL_COLUMNS
-        if column not in parameters or not np.isfinite(float(parameters[column]))
-    ]
+    blank: list[str] = []
+    for column in NamedInverterRow.MODEL_COLUMNS:
+        if column not in parameters:
+            blank.append(column)
+            continue
+        try:
+            value = float(parameters[column])
+        except (TypeError, ValueError):
+            blank.append(column)
+            continue
+        if not np.isfinite(value):
+            blank.append(column)
     if blank:
         raise ValueError(f"The inverter row {name!r} has no finite value in {blank}; the inverter model needs every one of them.")
 
@@ -773,7 +780,12 @@ def refuse_a_named_row_larger_than_a_microinverter(inputs: PvSeriesInputs, modul
             module's peak power.
     """
     _, module_peak_power_in_watt = module_area_and_peak_power(inputs, module)
+    if not np.isfinite(module_peak_power_in_watt) or module_peak_power_in_watt <= 0.0:
+        raise ValueError(
+            f"The module {inputs.module_name!r} has non-positive or non-finite peak power {module_peak_power_in_watt!r} W."
+        )
     rated_ac_power_in_watt = float(inverter["Paco"])
+    # Guard for 1-module microinverters compared against the database module peak power (Impo * Vmpo).
     limit = NamedInverterRow.MAX_PACO_PER_MODULE_PEAK_POWER
     if rated_ac_power_in_watt > limit * module_peak_power_in_watt:
         raise ValueError(

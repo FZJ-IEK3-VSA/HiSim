@@ -86,8 +86,8 @@ class SizingContext:
     household_electricity_consumption_in_kwh_per_year: FactValue = None
     maximal_thermal_power_in_watt: FactValue = None
     minimal_thermal_power_in_watt: FactValue = None
+    #: The room temperature the house is heated to, in °C, before any L2 shift: the room thermostat contributes it.
     set_heating_temperature_in_celsius: FactValue = None
-    set_cooling_temperature_in_celsius: FactValue = None
     roof_area_in_m2: FactValue = None
     pv_peak_power_in_watt: FactValue = None
     #: The heat a water store takes per kelvin it warms, its water mass times water's specific heat, in J/K. The
@@ -168,8 +168,9 @@ class SizingContext:
 
         The outside design temperature is not among the facts returned: it is a property of
         the place and ``WeatherConfig`` contributes it, the building itself being one of its
-        readers (D-21). A caller that needs it in the same context adds it with
-        :meth:`with_facts`, taking the number from the weather.
+        readers (D-21). Neither is the heating set point: the room thermostat contributes it,
+        so a config that reads it sizes from the thermostat rather than from the building.
+        A caller that needs a fact the seed omits adds it with :meth:`with_facts`.
 
         Args:
             building_config: The building whose derived facts the returned context carries.
@@ -186,8 +187,6 @@ class SizingContext:
             heating_load_in_watt=information.max_thermal_building_demand_in_watt,
             number_of_apartments=information.number_of_apartments,
             conditioned_floor_area_in_m2=information.scaled_conditioned_floor_area_in_m2,
-            set_heating_temperature_in_celsius=building_config.set_heating_temperature_in_celsius,
-            set_cooling_temperature_in_celsius=building_config.set_cooling_temperature_in_celsius,
         )
 
 
@@ -239,7 +238,6 @@ class Size:
     MAXIMAL_THERMAL_POWER_IN_WATT: ClassVar[_FactTerm] = _FactTerm("maximal_thermal_power_in_watt")
     MINIMAL_THERMAL_POWER_IN_WATT: ClassVar[_FactTerm] = _FactTerm("minimal_thermal_power_in_watt")
     SET_HEATING_TEMPERATURE_IN_CELSIUS: ClassVar[_FactTerm] = _FactTerm("set_heating_temperature_in_celsius")
-    SET_COOLING_TEMPERATURE_IN_CELSIUS: ClassVar[_FactTerm] = _FactTerm("set_cooling_temperature_in_celsius")
     ROOF_AREA_IN_M2: ClassVar[_FactTerm] = _FactTerm("roof_area_in_m2")
     PV_PEAK_POWER_IN_WATT: ClassVar[_FactTerm] = _FactTerm("pv_peak_power_in_watt")
     STORAGE_HEAT_CAPACITY_IN_JOULE_PER_KELVIN: ClassVar[_FactTerm] = _FactTerm(

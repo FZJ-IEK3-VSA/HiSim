@@ -31,14 +31,14 @@ The document's shape is ``measure-capabilities.openapi.yaml``'s
 before writing against that vendored schema with the changes :class:`CapabilitySchema` makes. The
 schema is strict since 0.3.0 (2026-09-23): no key it does not declare is admitted, so a key this
 module starts to emit fails the build until the shared spec declares it or :class:`CapabilitySchema`
-patches it in. Today the document validates only with two of those patches: a condition term spells
-a v2 request path, and a measure may carry ``required_one_of``; the third admits a ``problem_code``
-with digits, which no entry carries at present, and the fourth only extends two descriptions (a term
-may name a sibling option). 0.4.0 (2026-09-24) added a numeric field's
+patches it in. Today the document validates only with one of those patches: a condition term spells
+a v2 request path; the second admits a ``problem_code`` with digits, which no entry carries at present,
+and the third only extends two descriptions (a term may name a sibling option). 0.4.0 (2026-09-24) added a numeric field's
 ``exclusiveMinimum``/``exclusiveMaximum``, 0.5.0 (2026-09-26) the optional ``conditions``, 0.6.0
 (2026-11-25) the status ``unsupported`` for what the request validation refuses -- a value, a field,
 a combination, each with its ``problem_code`` (:class:`Refusals`) -- and every option's
-``access_level`` and ``required``.
+``access_level`` and ``required``, and 0.7.0 (2026-12-14) contract ``a2dc2f4``'s access levels ``basic``,
+``advanced`` and ``expert``, of which only ``basic`` options decide a measure's status.
 
 One section is not aggregated from probes at all. ``results`` (:class:`ResultsSection`) says what
 the *answer* will look like -- every field ``result.json`` can carry, its source and its
@@ -69,6 +69,7 @@ from hisim.renovisor.request import (
     Bound,
     Bounds,
     CatalogueTable,
+    FaceRecords,
     InventoryRules,
     InventorySchema,
     Material,
@@ -420,8 +421,8 @@ class SchemaLeaves:
         An inventory leaf is looked up in the resolved inventory document, an ``applicant`` leaf and
         a cost leaf in the wrapper schema; a path step ending in ``[]`` steps into every record of
         a list. Example: ``declared_bounds("applicant.household_size")`` is ``{"minimum": 1}``,
-        ``declared_bounds("home_inventory.building_config.envelope_details.roof.pv_potential[].azimuth_in_degree")``
-        is ``{"minimum": 0, "maximum": 360}``.
+        ``declared_bounds("home_inventory.building_config.envelope_details.roof.faces[].azimuth_in_degree")``
+        is ``{"minimum": 0, "exclusiveMaximum": 360}``.
 
         Args:
             path: The request path, ``home_inventory.``, ``applicant.`` or ``package.measures[id=…].cost.``
@@ -668,6 +669,8 @@ class ProbeSet:
         "heating_system.power_in_watt": (2000, 40000),
         "heating_system.power_w35_in_watt": (1, 40000),
         "heating_system.power_w55_in_watt": (1, 40000),
+        # A collector field of about 40 m2 gross at the median flat plate's 0.73 kW/m2 (the catalogue's note).
+        "solar_thermal_system.faces.power_in_watt": (1, 30000),
         "temperature_setpoints.cooling_setpoint_in_celsius": (22, 28),
         "other_electricity_generation.rated_power_wind_in_watt": (500, 10000),
         "other_electricity_generation.rated_power_hydro_in_watt": (500, 10000),
@@ -689,8 +692,9 @@ class ProbeSet:
     #: The values the list leaves are probed with, by full request path: one list each, the smallest
     #: the contract accepts, or one list per enum value of a list of enums.
     LIST_VALUES: ClassVar[Dict[str, Tuple[Any, ...]]] = {
-        f"{InventoryPaths.ENVELOPE}.roof.pv_potential": (
-            [{"power_in_watt": 8000, "azimuth_in_degree": 180, "tilt_in_degree": 35}],
+        # A face the anchor's roof does not list, so the probe changes the leaf (the mockup lists its south face).
+        InventoryPaths.ROOF_FACES: (
+            [{"azimuth_in_degree": 90, "tilt_in_degree": 45, "area_in_m2": 20.0, "shading_losses_in_percent": 5}],
         ),
         "home_inventory.occupancy_config.residents_type": (["adult"], ["kid"]),
         "home_inventory.occupancy_config.residents_employment_status": (
@@ -781,6 +785,30 @@ class ProbeSet:
              "already_performed_measures.heat_distribution_system.type_of_system": "conventional_radiator"},
             None,
         ),
+        # The building's emitters stated as {} beside direct electric heating or a storage heater are
+        # not used either; the list's measure-level entry says so, which only these pairs reach.
+        **{
+            f"pair:empty_emitters_on_{generator}": (
+                {"already_performed_measures.heating_system.type_of_system": generator,
+                 "already_performed_measures.heat_distribution_system": {}},
+                None,
+            )
+            for generator in SemanticChecks.WITHOUT_WATER_CIRCUIT
+        },
+        # A plan cannot install emitters that no water circuit feeds (heat_distribution.no_water_circuit,
+        # owner decision D15 of 2026-12-14): one refused pair per planned generator without a water circuit
+        # and emitter value, so every value is announced unsupported beside each such generator. Route 3
+        # (the emitter measure alone in a house that already heats so) is refused too and not announced
+        # (see Conditions).
+        **{
+            f"pair:{emitter}_measure_on_planned_{generator}": (
+                {},
+                [{"id": "heating_system", "options": {"type_of_system": generator}},
+                 {"id": "heat_distribution_system", "options": {"type_of_system": emitter}}],
+            )
+            for generator in SemanticChecks.WITHOUT_WATER_CIRCUIT
+            for emitter in SemanticChecks.catalogue_emitters()
+        },
         # Single glazing has a row in the translator's U-value table without a coating only
         # (constants.OpeningUValues); the probe of glazing_panes 1 sends the coating every windows
         # probe carries and so writes the row as a stand-in, and this pair is the one that reaches
@@ -944,14 +972,20 @@ class ProbeSet:
         probes.extend(cls._measure_probes())
         probes.extend(cls._field_probes())
         for name, (inventory, measures) in cls.PAIRS.items():
+            setup: Dict[str, Any] = {}
+            for key, value in inventory.items():
+                if isinstance(value, (str, int, float, bool)):
+                    setup.update(cls.VALUE_PRELUDE.get((key, value), {}))
+            extra = tuple(key for key in setup if key not in inventory)
             probes.append(
                 Probe(
                     name=name,
                     kind=ProbeKind.PAIR,
-                    inventory=dict(inventory),
+                    inventory={**setup, **inventory},
                     measures=None if measures is None else [
                         entry if "options" in entry else cls.package(str(entry["id"])) for entry in measures
                     ],
+                    setup=extra,
                 )
             )
         probes.extend(cls.prelude_pairs())
@@ -1395,12 +1429,9 @@ class ProbeSet:
 
         Returns:
             ``{"id": ..., "options": {...}}`` with every required option (:meth:`CatalogueTable.required`)
-            filled with its first accepted value, or its :attr:`BASE_VALUES` entry, and of each group of
-            :meth:`CatalogueTable.required_one_of` its last option: an array states its roof share,
-            which needs no record.
+            filled with its first accepted value, or its :attr:`BASE_VALUES` entry.
         """
         required = set(CatalogueTable.required(measure_id))
-        required.update(group[-1] for group in CatalogueTable.required_one_of(measure_id))
         options: Dict[str, Any] = {}
         for option in CatalogueTable.options_of(measure_id):
             if option.name in required:
@@ -1424,15 +1455,38 @@ class ProbeSet:
 
     @classmethod
     def record(cls, measure_id: str, option: OptionSpec) -> Dict[str, Any]:
-        """Return one record of an array option: every field it declares at its first value or low point."""
+        """Return one record of an array option: every field it declares at its first value or low point.
+
+        A face record names a face the anchor's roof lists (:meth:`anchor_face`), since a record naming
+        a face the roof does not list is refused (:class:`FaceRecords`): its azimuth and tilt are that
+        face's. Example: ``record("photovoltaic_system", faces)`` names the mockup's south face, azimuth
+        180 and tilt 30, and states every other field at its low point.
+        """
+        named = cls.anchor_face() if measure_id in Bounds.FACE_MEASURES and option.name == "faces" else {}
         return {
             field_spec.name: (
+                named[field_spec.name] if field_spec.name in named else
                 field_spec.values[0] if field_spec.values else
                 True if field_spec.value_type is ValueType.BOOLEAN else
                 cls.option_points(measure_id, f"{option.name}.{field_spec.name}", stage_zero=False)[0]
             )
             for field_spec in option.fields or ()
         }
+
+    @classmethod
+    def anchor_face(cls) -> Dict[str, Any]:
+        """Return the azimuth and tilt of the first face the anchor's roof lists, which every face-record probe names.
+
+        Raises:
+            ValueError: If the vendored mockup lists no roof face, so that no face record could be probed.
+        """
+        faces = FaceRecords.roof_faces(cls.anchor()[InventoryPaths.ROOT])
+        if not faces or FaceRecords.face_of(faces[0]) is None:
+            raise ValueError(
+                f"{ContractFiles.REQUEST_MOCKUP_FILENAME} lists no roof face with an azimuth and a tilt, and a face record "
+                "the capability probes send has to name a face the roof lists"
+            )
+        return {name: faces[0][name] for name in FaceRecords.ORIENTATION}
 
     @classmethod
     def option_points(cls, measure_id: str, name: str, stage_zero: bool) -> Tuple[Any, Any]:
@@ -1462,7 +1516,9 @@ class ProbeSet:
         same row again would be that request a second time. A measure not requiring it, and the
         building's occurrence (*stage_zero*), which requires nothing, are probed with the row, which
         their base leaves out. An ``ARRAY`` option is probed with one record of every field
-        (:meth:`record`).
+        (:meth:`record`), except in a plan where the measure requires it (``photovoltaic_system.faces``
+        since contract ``a2dc2f4``): ``measure:<id>`` already sends that record, and the probe would be
+        the same request again.
         """
         if option.value_type is ValueType.MATERIAL:
             base = cls.material_for(measure_id)
@@ -1471,7 +1527,8 @@ class ProbeSet:
                 return ()
             return (alternative or base,)
         if option.value_type is ValueType.ARRAY:
-            return ([cls.record(measure_id, option)],)
+            sent_by_the_measure_probe = not stage_zero and option.name in CatalogueTable.required(measure_id)
+            return () if sent_by_the_measure_probe else ([cls.record(measure_id, option)],)
         if option.values:
             return tuple(option.values)
         if option.value_type is ValueType.BOOLEAN:
@@ -1482,7 +1539,7 @@ class ProbeSet:
 class CapabilitySchema:
     """The vendored ``measure-capabilities.openapi.yaml``, with the changes HiSim's document needs before the shared schema has them.
 
-    The document is checked against the vendored schema (0.6.0, renovisorissues ``d44f78b``) with
+    The document is checked against the vendored schema (0.7.0, renovisorissues ``558e1bb``) with
     these keys changed, every other key standing as vendored and the vendored file itself not edited.
     Until HiSim's own interface specs move into its interface bundle (bead
     hisim-renovisor-translator-epc.31, owner decision 2026-12-05), whose schema carries all of them:
@@ -1491,11 +1548,6 @@ class CapabilitySchema:
       spells the v1 request's (``house.…``, ``location.…``, ``measures[id=…]``). A v2 request's paths
       are ``home_inventory.…`` and ``package.measures[id=…]`` (calculation-request.md §9, change 2),
       so the pattern is :attr:`TERM_PATTERN` (bead hisim-capability-term-paths-5d1a).
-    * ``ImplementedMeasure.required_one_of`` (:attr:`REQUIRED_ONE_OF`): the groups of a measure's
-      options of which a request holding it states at least one, none of them ``required`` on its
-      own. Example: ``photovoltaic_system`` carries ``[["arrays", "size_in_percent_of_roof_area"]]``;
-      a measure without a group carries no key. A client checks a request against ``required`` and
-      ``required_one_of`` together (owner decision 2026-12-05 on renovisorissues #98).
     * ``ProblemCode``: the shared pattern admits letters and underscores only, and one of HiSim's
       codes carries digits, ``heating.scop.w55_above_w35``; :attr:`PROBLEM_CODE_PATTERN` admits them.
     * ``ImplementedOption.conditions`` and ``ConditionTerm`` (:attr:`SIBLING_OPTION_TERM`, appended to
@@ -1513,21 +1565,6 @@ class CapabilitySchema:
     #: The pattern of a ``problem_code``: dotted words of lower-case letters, digits and underscores.
     PROBLEM_CODE_PATTERN: ClassVar[str] = r"^[a-z0-9_]+(\.[a-z0-9_]+)+$"
 
-    #: The key of a measure entry naming its either-or groups of options.
-    REQUIRED_ONE_OF: ClassVar[str] = "required_one_of"
-
-    #: The schema of :attr:`REQUIRED_ONE_OF`: a list of groups, each two or more distinct option names.
-    REQUIRED_ONE_OF_SCHEMA: ClassVar[Dict[str, Any]] = {
-        "type": "array",
-        "minItems": 1,
-        "items": {"type": "array", "minItems": 2, "uniqueItems": True, "items": {"type": "string"}},
-        "description": (
-            "Groups of the measure's options of which a request that holds the measure states at least one; "
-            "no option of a group is `required` on its own. A request stating none of a group is refused with "
-            "`measure.option.missing`. Absent when the measure has no such group."
-        ),
-    }
-
     #: The sentence appended to the descriptions of an option's ``conditions`` and of a term.
     SIBLING_OPTION_TERM: ClassVar[str] = (
         "A condition on a measure option may name another option of the same package entry, a sibling: "
@@ -1540,14 +1577,12 @@ class CapabilitySchema:
     def loaded(cls) -> Dict[str, Any]:
         """Return the vendored schema with HiSim's changes.
 
-        They are :attr:`TERM_PATTERN`, :attr:`REQUIRED_ONE_OF`, :attr:`PROBLEM_CODE_PATTERN`, and
-        :attr:`SIBLING_OPTION_TERM` appended to the descriptions of an option's ``conditions`` and of
-        ``ConditionTerm``.
+        They are :attr:`TERM_PATTERN`, :attr:`PROBLEM_CODE_PATTERN`, and :attr:`SIBLING_OPTION_TERM`
+        appended to the descriptions of an option's ``conditions`` and of ``ConditionTerm``.
         """
         schema = copy.deepcopy(ContractFiles.capabilities_schema())
         schemas = schema["components"]["schemas"]
         schemas["ConditionTerm"]["properties"]["path"]["pattern"] = cls.TERM_PATTERN
-        schemas["ImplementedMeasure"]["properties"][cls.REQUIRED_ONE_OF] = copy.deepcopy(cls.REQUIRED_ONE_OF_SCHEMA)
         schemas["ProblemCode"]["pattern"] = cls.PROBLEM_CODE_PATTERN
         for described in (schemas["ImplementedOption"]["properties"]["conditions"], schemas["ConditionTerm"]):
             described["description"] = f"{str(described.get('description', '')).rstrip()}\n\n{cls.SIBLING_OPTION_TERM}"
@@ -2027,7 +2062,14 @@ class Conditions:
     one, are refused whatever the two numbers are, and a room set point not below the design return of the emitters
     (``heating.set_point.not_below_emitter_return``) is refused at 28 °C beside floor heating and
     low-temperature radiators, while 27 °C passes. Such a request comes back with the problem in
-    ``problems.json``; announcing them is bead hisim-capability-relational-rules-9ba5.
+    ``problems.json``; announcing them is bead hisim-capability-relational-rules-9ba5. A fourth
+    unannounced case depends on a value and an absence: the emitter measure in a house that already
+    heats directly with electricity is refused (``heat_distribution.no_water_circuit``) both when
+    the package installs another generator without a water circuit and when the package holds no
+    ``heating_system`` measure. Only the planned generators are announced (:attr:`ProbeSet.PAIRS`);
+    a term cannot state the absence of a ``heating_system`` measure, and a condition on the
+    building's generator alone would announce the heat pump that brings the house its first water
+    circuit as refused.
     """
 
     #: The prefix of a term that names an option of a package entry.
@@ -2510,9 +2552,6 @@ class Aggregation:
                 "hisim_targets": sorted(set(targets)),
                 "substitution": cls.is_substitution(note),
             }
-            groups = CatalogueTable.required_one_of(measure_id)
-            if groups:
-                entry[CapabilitySchema.REQUIRED_ONE_OF] = [list(group) for group in groups]
             if note is not None:
                 entry["note"] = note
             entries.append(entry)
@@ -2603,10 +2642,9 @@ class Aggregation:
 
         It is :meth:`CatalogueTable.required`: the options the translator reads to act (the catalogue
         marks none since contract ``7df3b02``). Since route E (contract ``12da9bb``) that is no longer
-        every ``everyone`` option, which measure-capabilities 0.6.0's description assumes (bead
-        hisim-request-v2-spec-gaps-9c42); the document publishes what a request is refused without.
-        A planned array states its records or its roof share, either one, so neither alone is required;
-        the measure's ``required_one_of`` names the pair (:meth:`CatalogueTable.required_one_of`).
+        every ``everyone`` option, which measure-capabilities 0.6.0's description assumed (bead
+        hisim-request-v2-spec-gaps-9c42; 0.7.0 derives it from what the translator needs); the document
+        publishes what a request is refused without. A planned PV system states its ``faces``.
         """
         return name in CatalogueTable.required(measure_id)
 
@@ -3041,7 +3079,7 @@ def _declared_shape(option: Mapping[str, Any]) -> Tuple[Any, ...]:
 
     The shape is ``(name, access level, value type, values, fields)``, where ``fields`` is the same
     shape for every field of an array option's records and ``None`` for any other option. Example:
-    ``windows.glazing_panes`` is ``("glazing_panes", "everyone", "integer", (1, 2, 3), None)``. A
+    ``windows.glazing_panes`` is ``("glazing_panes", "basic", "integer", (1, 2, 3), None)``. A
     key the comparison does not read, such as a ``required_when_stated`` or a ``plan_only`` the
     catalogue dropped with contract ``7df3b02``, fails it (:attr:`CatalogueTable.DECLARED_OPTION_KEYS`).
 

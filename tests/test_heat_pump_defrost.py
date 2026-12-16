@@ -22,10 +22,12 @@ from hisim.components.more_advanced_heat_pump.defrost import (
     operation_with_defrost,
 )
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
-from hisim.components.more_advanced_heat_pump.hplib_operation import HeatPumpOperation, HeatPumpStepConditions
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpStepConditions
 from hisim.config import ComponentID, SizingContext
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
+
+import pandas as pd
 
 pytestmark = pytest.mark.base
 
@@ -47,12 +49,13 @@ class SteadyAir:
         relative_humidity_in_percent: float,
         outdoor_temperature_in_celsius: float = 2.0,
         brine: bool = False,
+        rated_thermal_power_in_watt: float = 8000.0,
     ) -> None:
-        """Build an 8 kW machine at the given resolution and weather, with a 30 °C return and a 35 °C set point."""
+        """Build an air- or brine-source machine at the given resolution and weather, with a 30 °C return and 35 °C set point."""
         config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump").resolve(
-            SizingContext(heating_load_in_watt=8000.0, heating_reference_temperature_in_celsius=-7.0)
+            SizingContext(heating_load_in_watt=rated_thermal_power_in_watt, heating_reference_temperature_in_celsius=-7.0)
         )
-        config.heating_rod_rated_electrical_power_in_watt = 8000.0
+        config.heating_rod_rated_electrical_power_in_watt = rated_thermal_power_in_watt
         config.with_domestic_hot_water_preparation = False
         if brine:
             config.group_id = 2
@@ -71,10 +74,13 @@ class SteadyAir:
             MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1.0,
             MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: outdoor_temperature_in_celsius,
             MoreAdvancedHeatPumpHPLib.TemperatureAmbient: outdoor_temperature_in_celsius,
+            MoreAdvancedHeatPumpHPLib.TemperatureOutsideInCelsius: outdoor_temperature_in_celsius,
             MoreAdvancedHeatPumpHPLib.RelativeHumidityOutsideInPercent: relative_humidity_in_percent,
             MoreAdvancedHeatPumpHPLib.PressureOutsideInPascal: 101325.0,
             MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: 30.0,
             MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: 35.0,
+            MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius: 35.0,
+            MoreAdvancedHeatPumpHPLib.CoolingSupplyTemperatureFloorInCelsius: 19.0,
             MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh: 1.0,
             MoreAdvancedHeatPumpHPLib.SpaceHeatingStorageTemperatureAtStartOfStepInCelsius: 30.0,
         }
@@ -101,10 +107,19 @@ class SteadyAir:
         return {output.field_name: self.stsv.values[output.global_index] for output in self.heat_pump.outputs}
 
 
-def run_hours(hours: float, seconds_per_timestep: int, relative_humidity_in_percent: float, brine: bool = False) -> Tuple[float, float, float, int]:
+def run_hours(
+    hours: float,
+    seconds_per_timestep: int,
+    relative_humidity_in_percent: float,
+    brine: bool = False,
+    rated_thermal_power_in_watt: float = 8000.0,
+) -> Tuple[float, float, float, int]:
     """Return the heat, electricity, defrost heat and defrost events of a steady run, in kWh, kWh, kWh and events."""
     steady = SteadyAir(
-        seconds_per_timestep=seconds_per_timestep, relative_humidity_in_percent=relative_humidity_in_percent, brine=brine
+        seconds_per_timestep=seconds_per_timestep,
+        relative_humidity_in_percent=relative_humidity_in_percent,
+        brine=brine,
+        rated_thermal_power_in_watt=rated_thermal_power_in_watt,
     )
     steps = round(hours * 3600 / seconds_per_timestep)
     heat_in_watt = electricity_in_watt = defrost_in_watt = 0.0
@@ -238,6 +253,9 @@ def test_a_reverse_cycle_event_books_its_melt_heat_electricity_and_ambient_rejec
         hot_water_return_temperature_in_celsius=0.0,
         space_heating_set_temperature_in_celsius=35.0,
         hot_water_supply_set_temperature_in_celsius=None,
+        minimal_cooling_supply_temperature_in_celsius=19.0,
+        space_heating_set_temperature_without_raise_in_celsius=35.0,
+        hot_water_supply_set_temperature_without_raise_in_celsius=None,
     )
     whole_event = DefrostContribution(
         share_of_step=1.0,
@@ -245,6 +263,7 @@ def test_a_reverse_cycle_event_books_its_melt_heat_electricity_and_ambient_rejec
         electrical_power_in_watt=electrical_in_watt,
         duration_in_seconds=60.0,
         events=0,
+        heating_scale=0.0,
     )
     operation = operation_with_defrost(
         operation=HeatPumpOperation.idle(conditions),
@@ -264,7 +283,8 @@ def test_a_reverse_cycle_event_books_its_melt_heat_electricity_and_ambient_rejec
     assert operation.electrical_power_cooling_in_watt == 0.0
     assert operation.total_electrical_power_in_watt == pytest.approx(electrical_in_watt)
     assert operation.cop == 0.0
-    assert operation.eer == pytest.approx(heat_in_watt / electrical_in_watt)
+    assert operation.eer == 0.0
+    assert not operation.cools
     assert operation.defrost_heat_to_ambient_in_watt == pytest.approx(heat_in_watt + electrical_in_watt)
     assert operation.heat_to_ambient_in_watt == 0.0
     assert operation.heat_from_ambient_in_watt == 0.0
@@ -339,3 +359,180 @@ def test_the_scop_calibration_is_defrost_free() -> None:
     assert humid.heat_pump.scop_calibration.factors == dry.heat_pump.scop_calibration.factors
     humid.step()
     assert humid.heat_pump.scop_calibration.factors == dry.heat_pump.scop_calibration.factors
+
+
+def test_negative_relative_humidity_is_refused() -> None:
+    """Negative humidity must raise rather than silently pretending the air is dry."""
+    with pytest.raises(ValueError, match="relative humidity"):
+        AirSourceDefrost.humidity_ratio_difference_in_kg_per_kg(DefrostAir(2.0, -5.0, 101325.0))
+
+
+@pytest.mark.parametrize("rated_thermal_power_in_watt", [4000.0, 8000.0, 16000.0, 24000.0])
+@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
+def test_a2_defrost_cop_and_share_are_invariant_across_machine_sizes(
+    rated_thermal_power_in_watt: float, seconds_per_timestep: int
+) -> None:
+    """Scaling the frost threshold linearly with rated power keeps A2 COP ratio and defrost share size-invariant."""
+    dry_heat, dry_el, _, _ = run_hours(24.0, seconds_per_timestep, 0.0, rated_thermal_power_in_watt=rated_thermal_power_in_watt)
+    humid_heat, humid_el, defrost_heat, _ = run_hours(
+        24.0, seconds_per_timestep, 84.0, rated_thermal_power_in_watt=rated_thermal_power_in_watt
+    )
+    ratio = (humid_heat / humid_el) / (dry_heat / dry_el)
+    assert 0.88 <= ratio <= 0.92
+    assert 100.0 * defrost_heat / humid_heat == pytest.approx(5.5, abs=1.5)
+
+
+def test_coarse_part_load_blending_does_not_double_scale_heating() -> None:
+    """At part-load ratio r and defrost fraction f, heating runs (1-f)*r and defrost runs f*r (total active share r)."""
+    part_load_ratio = 0.5
+    nominal_flow = 0.333
+    base_op = HeatPumpOperation(
+        thermal_power_space_heating_in_watt=part_load_ratio * 8000.0,
+        thermal_power_hot_water_in_watt=0.0,
+        electrical_power_space_heating_in_watt=part_load_ratio * 2000.0,
+        electrical_power_hot_water_in_watt=0.0,
+        electrical_power_cooling_in_watt=0.0,
+        electrical_power_brine_pump_in_watt=0.0,
+        electrical_power_heating_rod_in_watt=0.0,
+        cop=4.0,
+        eer=0.0,
+        outlet_temperature_space_heating_in_celsius=35.0,
+        outlet_temperature_hot_water_in_celsius=45.0,
+        mass_flow_space_heating_in_kg_per_second=part_load_ratio * nominal_flow,
+        mass_flow_hot_water_in_kg_per_second=0.0,
+    )
+    diff = AirSourceDefrost.humidity_ratio_difference_in_kg_per_kg(A2_AIR)
+    fraction = AirSourceDefrost.defrost_time_fraction(
+        humidity_ratio_difference_in_kg_per_kg=diff, outdoor_temperature_in_celsius=2.0
+    )
+    contrib = AirSourceDefrost.coarse_step(
+        humidity_ratio_difference_in_kg_per_kg=diff,
+        outdoor_temperature_in_celsius=2.0,
+        coil_temperature_in_celsius=AirSourceDefrost.coil_temperature_in_celsius(2.0),
+        running_share=part_load_ratio,
+        duration_in_seconds=900.0,
+    )
+    assert contrib.share_of_step == pytest.approx(fraction * part_load_ratio)
+    assert contrib.heating_scale == pytest.approx(1.0 - fraction)
+    blended = operation_with_defrost(
+        operation=base_op,
+        contribution=contrib,
+        nominal_mass_flow_in_kg_per_second=nominal_flow,
+        space_heating_return_temperature_in_celsius=30.0,
+        hot_water_return_temperature_in_celsius=45.0,
+    )
+    # Total active pump share equals part_load_ratio: (1 - f) * r * m + (f * r) * m = r * m
+    assert blended.mass_flow_space_heating_in_kg_per_second == pytest.approx(part_load_ratio * nominal_flow)
+    # Exact energy balance closure
+    assert blended.heat_from_ambient_in_watt - blended.heat_to_ambient_in_watt - blended.electricity_lost_in_watt == pytest.approx(
+        blended.thermal_power_from_environment_in_watt
+    )
+    assert blended.thermal_power_from_environment_in_watt == pytest.approx((1.0 - fraction) * base_op.thermal_power_from_environment_in_watt)
+
+
+def test_dhw_defrost_books_electricity_on_sh_loop_and_keeps_positive_coarse_cop() -> None:
+    """During DHW + defrost, defrost electricity sits on SH (matching the SH melt loop) and coarse COP stays positive."""
+    dhw_op = HeatPumpOperation(
+        thermal_power_space_heating_in_watt=0.0,
+        thermal_power_hot_water_in_watt=8000.0,
+        electrical_power_space_heating_in_watt=0.0,
+        electrical_power_hot_water_in_watt=2500.0,
+        electrical_power_cooling_in_watt=0.0,
+        electrical_power_brine_pump_in_watt=0.0,
+        electrical_power_heating_rod_in_watt=0.0,
+        cop=3.2,
+        eer=0.0,
+        outlet_temperature_space_heating_in_celsius=30.0,
+        outlet_temperature_hot_water_in_celsius=50.75,
+        mass_flow_space_heating_in_kg_per_second=0.0,
+        mass_flow_hot_water_in_kg_per_second=0.333,
+    )
+    # Fine full defrost step: DHW flow & DHW electricity both 0, SH carries melt heat & defrost electricity
+    full_defrost = DefrostContribution(
+        share_of_step=1.0,
+        heat_drawn_from_circuit_in_watt=4000.0,
+        electrical_power_in_watt=1333.33,
+        duration_in_seconds=60.0,
+        events=0,
+        heating_scale=0.0,
+    )
+    fine_op = operation_with_defrost(
+        operation=dhw_op,
+        contribution=full_defrost,
+        nominal_mass_flow_in_kg_per_second=0.333,
+        space_heating_return_temperature_in_celsius=30.0,
+        hot_water_return_temperature_in_celsius=45.0,
+    )
+    assert fine_op.mass_flow_hot_water_in_kg_per_second == 0.0
+    assert fine_op.electrical_power_hot_water_in_watt == 0.0
+    assert fine_op.mass_flow_space_heating_in_kg_per_second == 0.333
+    assert fine_op.electrical_power_space_heating_in_watt == pytest.approx(1333.33)
+    assert fine_op.cop == 0.0
+
+    # Coarse DHW + defrost step: DHW heats while SH draws melt heat; COP is positive net heating COP
+    diff = AirSourceDefrost.humidity_ratio_difference_in_kg_per_kg(A2_AIR)
+    coarse_contrib = AirSourceDefrost.coarse_step(
+        humidity_ratio_difference_in_kg_per_kg=diff,
+        outdoor_temperature_in_celsius=2.0,
+        coil_temperature_in_celsius=AirSourceDefrost.coil_temperature_in_celsius(2.0),
+        running_share=1.0,
+        duration_in_seconds=900.0,
+    )
+    coarse_op = operation_with_defrost(
+        operation=dhw_op,
+        contribution=coarse_contrib,
+        nominal_mass_flow_in_kg_per_second=0.333,
+        space_heating_return_temperature_in_celsius=30.0,
+        hot_water_return_temperature_in_celsius=45.0,
+    )
+    assert coarse_op.electrical_power_space_heating_in_watt == pytest.approx(coarse_contrib.electrical_power_in_watt)
+    assert coarse_op.electrical_power_hot_water_in_watt == pytest.approx(
+        coarse_contrib.heating_scale * dhw_op.electrical_power_hot_water_in_watt
+    )
+    assert coarse_op.cop > 0.0
+    assert coarse_op.total_thermal_power_in_watt / coarse_op.cop == pytest.approx(
+        coarse_op.electrical_power_space_heating_in_watt + coarse_op.electrical_power_hot_water_in_watt
+    )
+
+
+def test_warm_weather_melts_partial_ice_and_idle_cold_pauses_it() -> None:
+    """Partial ice stays while idle in cold air, and clears once the weather warms above the frosting window."""
+    steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0, outdoor_temperature_in_celsius=2.0)
+    steady.heat_pump.state.defrost = DefrostState(ice_mass_in_kilogram=1.5)
+    # Idle in cold weather: ice mass stays unchanged
+    steady.values[MoreAdvancedHeatPumpHPLib.OnOffSwitchSH] = 0.0
+    steady.publish_values()
+    steady.step()
+    assert steady.heat_pump.state.defrost.ice_mass_in_kilogram == 1.5
+    # Warm weather while idle (>= 5 °C): partial ice melts cleanly
+    steady.values[MoreAdvancedHeatPumpHPLib.TemperatureOutsideInCelsius] = 8.0
+    steady.publish_values()
+    steady.step()
+    assert steady.heat_pump.state.defrost == DefrostState.idle()
+    # Direct fine_step with warm coil (>= 0 °C) also melts partial ice
+    next_state, contrib = AirSourceDefrost.fine_step(
+        state=DefrostState(ice_mass_in_kilogram=1.2),
+        humidity_ratio_difference_in_kg_per_kg=0.0,
+        coil_temperature_in_celsius=1.0,
+        evaporator_heat_in_watt=5000.0,
+        duration_in_seconds=60.0,
+    )
+    assert next_state == DefrostState.idle()
+    assert contrib == DefrostContribution.none()
+
+
+def test_defrost_is_not_counted_as_cooling_in_outputs_or_kpis() -> None:
+    """Heating-only defrost must publish 0 on ThermalPowerDrawnForCooling and 0 kWh cooling KPI, with net heating SPF."""
+    steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0)
+    rows = []
+    for _ in range(120):
+        outputs = steady.step()
+        assert outputs[MoreAdvancedHeatPumpHPLib.ThermalPowerDrawnForCooling] == 0.0
+        rows.append([outputs[out.field_name] for out in steady.heat_pump.outputs])
+    df = pd.DataFrame(rows, columns=[out.get_pretty_name() for out in steady.heat_pump.outputs])
+    kpis = {entry.name: entry.value for entry in steady.heat_pump.get_component_kpi_entries(steady.heat_pump.outputs, df)}
+    assert kpis["Cooling output energy of SH heat pump"] == 0.0
+    defrost_kpi = kpis[MoreAdvancedHeatPumpHPLib.DEFROST_HEAT_KPI]
+    assert isinstance(defrost_kpi, (int, float)) and defrost_kpi > 0.0
+    net_sh_kwh = float(df[steady.heat_pump.p_th_space_heating.get_pretty_name()].sum()) * 60.0 / 3.6e6
+    assert kpis["Heating output energy of SH heat pump"] == pytest.approx(net_sh_kwh, rel=1e-9)

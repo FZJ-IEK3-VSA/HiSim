@@ -33,6 +33,7 @@ from hisim.components import weather
 from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnector
+from hisim.components.room_thermostat import RoomThermostat
 from hisim.config import SizingContext
 from hisim.components.simple_air_conditioner import (
     SimpleAirConditioner,
@@ -144,13 +145,13 @@ def test_building_simulates_without_occupancy_connections() -> None:
 
 @pytest.mark.base
 def test_setup_function_builds_correct_component_graph(tmp_path: Any) -> None:
-    """The setup function creates 6 components and wires them correctly.
+    """The setup function creates eight components and wires them correctly.
 
     Uses :func:`hisim_main.initialize_from_python` to load the setup module (which
     handles the ``system_setups`` import path) with a short one-day simulation, then
     verifies:
-    - exactly six components (Building, UTSPConnector, Weather, SimpleAirConditioner,
-      SimpleAirConditionerController, ElectricityMeter);
+    - exactly eight components (Building, RoomThermostat, UTSPConnector, Weather, HeatingCurveController,
+      SimpleAirConditioner, SimpleAirConditionerController, ElectricityMeter);
     - the manual AC → Building ThermalPowerDelivered and HeatRemovedByCoolingInWatt
       connections are set;
     - ``prepare_calculation`` and ``connect_all_components`` succeed (all
@@ -173,7 +174,7 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any) -> None:
         my_module_config=None,
     )
 
-    # ---- Verify the seven expected components are present ---------------
+    # ---- Verify the eight expected components are present ---------------
     component_types = {
         type(wrapped.my_component) for wrapped in my_sim.wrapped_components
     }
@@ -181,10 +182,11 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any) -> None:
     assert UtspLpgConnector in component_types
     assert weather.Weather in component_types
     assert HeatingCurveController in component_types
+    assert RoomThermostat in component_types
     assert SimpleAirConditioner in component_types
     assert SimpleAirConditionerController in component_types
     assert ElectricityMeter in component_types
-    assert len(my_sim.wrapped_components) == 7
+    assert len(my_sim.wrapped_components) == 8
 
     # ---- Verify the manual AC → Building ThermalPowerDelivered connection --
     my_building = next(
@@ -240,10 +242,10 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any) -> None:
 
 @pytest.mark.base
 def test_recorded_twin_structure() -> None:
-    """The recorded twin declares 7 components, the two manual connections and the meter's feeds.
+    """The recorded twin declares 8 components, the two manual connections and the meter's feeds.
 
     Verifies that ``energy_systems/<setup>.energy_system.yaml`` is valid YAML, names the
-    seven expected component classes, that the electricity meter reads the air conditioner's
+    eight expected component classes, that the electricity meter reads the air conditioner's
     and the residents' electricity, that the building reads the residents, and that it
     declares the manual
     SimpleAirConditioner.ThermalPowerDelivered -> Building.ThermalPowerDelivered and
@@ -255,17 +257,18 @@ def test_recorded_twin_structure() -> None:
     twin = yaml.safe_load(_ENERGY_SYSTEM_YAML.read_text(encoding="utf-8"))
     components = twin["components"]
 
-    # Seven components with the expected class names
+    # Eight components with the expected class names
     assert {entry["class"] for entry in components.values()} == {
         "hisim.components.building.building.Building",
         "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector",
         "hisim.components.weather.Weather",
         "hisim.components.heating_curve.HeatingCurveController",
+        "hisim.components.room_thermostat.RoomThermostat",
         "hisim.components.simple_air_conditioner.SimpleAirConditioner",
         "hisim.components.simple_air_conditioner.SimpleAirConditionerController",
         "hisim.components.electricity_meter.ElectricityMeter",
     }
-    assert len(components) == 7
+    assert len(components) == 8
     assert components["ElectricityMeter"]["inputs"] == [
         {
             "from": "SimpleAirConditioner.ElectricalPowerConsumption",

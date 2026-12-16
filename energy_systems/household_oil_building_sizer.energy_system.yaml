@@ -14,7 +14,7 @@ components:
       weather_identity: Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
     inputs:
       - Weather
-      - L2EMSElectricityController
+      - RoomThermostat
       - HeatDistributionSystem
       - UTSPConnector
       - HeatingCurveController
@@ -22,6 +22,11 @@ components:
       - DHWStorage
       - PVSystem
       - SimpleHotWaterStorage
+  RoomThermostat:
+    class: hisim.components.room_thermostat.RoomThermostat
+    preset: reference_band
+    inputs:
+      - L2EMSElectricityController
   UTSPConnector:
     class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
     preset: couple_both_at_work
@@ -54,8 +59,8 @@ components:
     class: hisim.components.heating_curve.HeatingCurveController
     preset: building_derived
     inputs:
-      - L2EMSElectricityController
       - Weather
+      - RoomThermostat
   ConventionalOilBoiler:
     class: hisim.components.generic_boiler.GenericBoiler
     preset: oil
@@ -129,9 +134,14 @@ components:
         tags:
           - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999
+  BatteryController:
+    class: hisim.components.controller_l1_battery.BatteryController
+    preset: pass_through
   Battery:
     class: hisim.components.advanced_battery_bslib.Battery
     preset: sized_to_pv
+    inputs:
+      - BatteryController
   L2EMSElectricityController:
     class: hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem
     preset: optimize_own_consumption
@@ -142,7 +152,8 @@ components:
           - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
         weight: 6
         dispatch:
-          target_input: LoadingPowerInput
+          target_input: ElectricityOfferFromEMSInWatt
+          target_component: BatteryController
       - from: Battery.MaximumChargingPowerInWatt
         component_type: BATTERY
         tags:

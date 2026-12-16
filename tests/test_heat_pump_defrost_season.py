@@ -62,7 +62,12 @@ def test_a_full_year_of_the_try_meets_the_defrost_and_step_length_targets(tmp_pa
             frame, MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH, seconds_per_timestep
         ) + heat_pump_energy_in_kilowatt_hour(frame, MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW, seconds_per_timestep)
         assert 4.0 <= 100.0 * defrost_heat_in_kilowatt_hour / heat_in_kilowatt_hour <= 7.0
+        cooling_draw_in_kilowatt_hour = heat_pump_energy_in_kilowatt_hour(
+            frame, MoreAdvancedHeatPumpHPLib.ThermalPowerDrawnForCooling, seconds_per_timestep
+        )
+        assert cooling_draw_in_kilowatt_hour == 0.0
         electricity[seconds_per_timestep] = heat_pump_energy_in_kilowatt_hour(
             frame, MoreAdvancedHeatPumpHPLib.ElectricalInputPowerTotal, seconds_per_timestep
         )
+        del built, frame
     assert abs(electricity[900] / electricity[60] - 1.0) <= 0.01

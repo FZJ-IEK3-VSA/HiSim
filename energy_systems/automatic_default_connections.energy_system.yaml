@@ -23,6 +23,7 @@ components:
       weather_identity: Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
     inputs:
       - Weather
+      - RoomThermostat
       - HeatDistributionSystem
       - UTSPConnector
       - HeatingCurveController
@@ -47,6 +48,8 @@ components:
         from: Weather.DailyAverageOutsideTemperatures
       - input: TemperatureInputPrimary
         from: Weather.DailyAverageOutsideTemperatures
+      - input: TemperatureOutsideInCelsius
+        from: Weather.TemperatureOutside
   HeatPumpControllerDHW:
     class: hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW
     preset: standard
@@ -59,8 +62,8 @@ components:
     preset: standard
     inputs:
       - MoreAdvancedHeatPumpHPLib
-      - Weather
       - HeatingCurveController
+      - Weather
       - SimpleHotWaterStorage
   HeatDistributionSystem:
     class: hisim.components.heat_distribution_system.HeatDistribution
@@ -77,11 +80,15 @@ components:
       - HeatingCurveController
       - Building
       - SimpleHotWaterStorage
+  RoomThermostat:
+    class: hisim.components.room_thermostat.RoomThermostat
+    preset: reference_band
   HeatingCurveController:
     class: hisim.components.heating_curve.HeatingCurveController
     preset: building_derived
     inputs:
       - Weather
+      - RoomThermostat
   SimpleHotWaterStorage:
     class: hisim.components.simple_water_storage.SimpleHotWaterStorage
     preset: buffer

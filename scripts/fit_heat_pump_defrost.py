@@ -55,7 +55,7 @@ class Fit:
     RATED_THERMAL_POWER_IN_WATT: ClassVar[float] = 8000.0
     HEATING_REFERENCE_TEMPERATURE_IN_CELSIUS: ClassVar[float] = -7.0
 
-    #: The owner's target (decision 3 of 2026-10-21) and the tolerance of the A2 multiplier.
+    #: The owner's target (decision 3 of 2026-10-21): 0.90 +/- 0.02 at A2/84 % and 4 to 7 % seasonal defrost heat.
     TARGET_COP_MULTIPLIER: ClassVar[float] = 0.89
     TARGET_DEFROST_HEAT_SHARE_IN_PERCENT: ClassVar[Tuple[float, float]] = (4.0, 7.0)
 
@@ -87,7 +87,13 @@ class Fit:
 
 
 def duty_for_cop_ratio(
-    *, thermal_power_in_watt: float, cop: float, defrost_heat_in_watt: float, defrost_electrical_power_in_watt: float, target: float
+    *,
+    thermal_power_in_watt: float,
+    cop: float,
+    defrost_heat_in_watt: float,
+    defrost_electrical_power_in_watt: float,
+    target: float,
+    frost_factor: float = 1.0,
 ) -> float:
     """Return the defrost duty that gives a target COP multiplier at one operating point, dimensionless.
 
@@ -97,11 +103,13 @@ def duty_for_cop_ratio(
         defrost_heat_in_watt: Heat drawn from the water circuit by a whole defrost step, in W.
         defrost_electrical_power_in_watt: Compressor electricity of a whole defrost step, in W.
         target: The COP multiplier the defrosting machine is to reach.
+        frost_factor: Average capacity/COP retention during the frosting phase (1.0 in coarse mode,
+            ``1 - MAXIMUM_FROST_DERATE_DIMENSIONLESS / 2`` in fine mode).
 
     Returns:
         The share of the time the machine defrosts, from 0 to 1.
     """
-    lost_heat_in_watt = (1.0 - target) * thermal_power_in_watt
+    lost_heat_in_watt = (frost_factor - target) * thermal_power_in_watt
     penalty_in_watt = defrost_heat_in_watt + target * cop * defrost_electrical_power_in_watt
     return lost_heat_in_watt / (lost_heat_in_watt + penalty_in_watt)
 
@@ -115,8 +123,9 @@ def fit() -> Tuple[float, float]:
     )
     difference_in_kg_per_kg = AirSourceDefrost.humidity_ratio_difference_in_kg_per_kg(air)
     coil_temperature_in_celsius = AirSourceDefrost.coil_temperature_in_celsius(air.outdoor_temperature_in_celsius)
+    threshold_kg = AirSourceDefrost.ice_mass_threshold_in_kilogram(Fit.RATED_THERMAL_POWER_IN_WATT)
     coil_heat_in_joule = AirSourceDefrost.melt_heat_in_joule(
-        ice_mass_in_kilogram=AirSourceDefrost.ICE_MASS_THRESHOLD_IN_KILOGRAM,
+        ice_mass_in_kilogram=threshold_kg,
         coil_temperature_in_celsius=coil_temperature_in_celsius,
     )
     defrost_heat_in_watt, defrost_electrical_power_in_watt = AirSourceDefrost.defrost_rates_in_watt(coil_heat_in_joule=coil_heat_in_joule)
@@ -127,24 +136,24 @@ def fit() -> Tuple[float, float]:
         defrost_heat_in_watt=defrost_heat_in_watt,
         defrost_electrical_power_in_watt=defrost_electrical_power_in_watt,
         target=Fit.TARGET_COP_MULTIPLIER,
+        frost_factor=1.0,
     )
     raw_fraction = 1.0 / (1.0 + AirSourceDefrost.ENERGY_PLUS_DEFROST_CONSTANT_IN_KG_PER_KG / difference_in_kg_per_kg)
     scale = duty / raw_fraction
     evaporator_heat_in_watt = Fit.RATED_THERMAL_POWER_IN_WATT * AirSourceDefrost.RATED_EVAPORATOR_HEAT_SHARE_OF_THERMAL_POWER
-    frost_factor = 1.0 - AirSourceDefrost.MAXIMUM_FROST_DERATE_DIMENSIONLESS / 2.0
     cycle_in_seconds = AirSourceDefrost.DEFROST_DURATION_IN_SECONDS / duty
     growing_time_in_seconds = cycle_in_seconds - AirSourceDefrost.DEFROST_DURATION_IN_SECONDS
-    growth_coefficient = AirSourceDefrost.ICE_MASS_THRESHOLD_IN_KILOGRAM / (
-        difference_in_kg_per_kg * evaporator_heat_in_watt * frost_factor * growing_time_in_seconds
+    growth_coefficient = threshold_kg / (
+        difference_in_kg_per_kg * evaporator_heat_in_watt * growing_time_in_seconds
     )
     print("A2/84 % operating point")
     print(f"  defrost-free COP at A2/W35            {cop:.4f}")
     print(f"  coil temperature                      {coil_temperature_in_celsius:.3f} °C")
     print(f"  humidity-ratio difference             {difference_in_kg_per_kg:.8f} kg/kg")
-    print(f"  melt heat of {AirSourceDefrost.ICE_MASS_THRESHOLD_IN_KILOGRAM:.1f} kg of ice   {coil_heat_in_joule / 1000:.1f} kJ")
+    print(f"  melt heat of {threshold_kg:.1f} kg of ice   {coil_heat_in_joule / 1000:.1f} kJ")
     print(f"  defrost heat from the circuit         {defrost_heat_in_watt:.1f} W")
     print(f"  defrost compressor electricity        {defrost_electrical_power_in_watt:.1f} W")
-    print(f"  duty for a COP multiplier of {Fit.TARGET_COP_MULTIPLIER:.2f}       {duty:.4f}")
+    print(f"  duty for COP x{Fit.TARGET_COP_MULTIPLIER:.2f}                    {duty:.4f}")
     print(f"  defrost heat share at A2              {100 * duty * defrost_heat_in_watt / ((1 - duty) * Fit.RATED_THERMAL_POWER_IN_WATT):.2f} %")
     print("Fitted constants")
     print(f"  DEFROST_TIME_FRACTION_SCALE           {scale:.4f}  (in code: {AirSourceDefrost.DEFROST_TIME_FRACTION_SCALE})")
@@ -161,6 +170,7 @@ def seasonal_share(scale: float) -> float:
     load = np.maximum(0.0, Fit.HEATING_BALANCE_TEMPERATURE_IN_CELSIUS - temperature_in_celsius)
     defrost_heat_in_watt = np.zeros(len(raw))
     delivered_heat_in_watt = np.zeros(len(raw))
+    threshold_kg = AirSourceDefrost.ice_mass_threshold_in_kilogram(Fit.RATED_THERMAL_POWER_IN_WATT)
     for index, (temperature, humidity, pressure, weight) in enumerate(
         zip(temperature_in_celsius, humidity_in_percent, pressure_in_pascal, load)
     ):
@@ -169,34 +179,39 @@ def seasonal_share(scale: float) -> float:
         air = DefrostAir(temperature, humidity, pressure)
         difference_in_kg_per_kg = AirSourceDefrost.humidity_ratio_difference_in_kg_per_kg(air)
         if difference_in_kg_per_kg <= 0.0:
-            delivered_heat_in_watt[index] = weight
+            delivered_heat_in_watt[index] = weight * Fit.RATED_THERMAL_POWER_IN_WATT
             continue
-        fraction = min(
-            scale / (1.0 + AirSourceDefrost.ENERGY_PLUS_DEFROST_CONSTANT_IN_KG_PER_KG / difference_in_kg_per_kg), 1.0
+        raw_fraction = AirSourceDefrost.defrost_time_fraction(
+            humidity_ratio_difference_in_kg_per_kg=difference_in_kg_per_kg,
+            outdoor_temperature_in_celsius=temperature,
         )
+        fraction = min(raw_fraction * (scale / AirSourceDefrost.DEFROST_TIME_FRACTION_SCALE), 1.0)
         coil_temperature_in_celsius = AirSourceDefrost.coil_temperature_in_celsius(temperature)
         coil_heat_in_joule = AirSourceDefrost.melt_heat_in_joule(
-            ice_mass_in_kilogram=AirSourceDefrost.ICE_MASS_THRESHOLD_IN_KILOGRAM,
+            ice_mass_in_kilogram=threshold_kg,
             coil_temperature_in_celsius=coil_temperature_in_celsius,
         )
         heat_from_circuit_in_watt, _ = AirSourceDefrost.defrost_rates_in_watt(coil_heat_in_joule=coil_heat_in_joule)
         defrost_heat_in_watt[index] = weight * fraction * heat_from_circuit_in_watt
         delivered_heat_in_watt[index] = weight * (1.0 - fraction) * Fit.RATED_THERMAL_POWER_IN_WATT
-    share = 100.0 * defrost_heat_in_watt.sum() / delivered_heat_in_watt.sum()
-    print("Seasonal estimate on the Aachen TRY (hourly, load-weighted)")
+    share = 100.0 * defrost_heat_in_watt.sum() / (delivered_heat_in_watt.sum() - defrost_heat_in_watt.sum())
+    print("Seasonal proxy on the Aachen TRY (hourly, linear 15 °C balance-point proxy, constant rated capacity)")
     lower, upper = Fit.TARGET_DEFROST_HEAT_SHARE_IN_PERCENT
-    print(f"  defrost heat share                    {share:.2f} %  (target {lower:.0f} to {upper:.0f} %)")
+    print(
+        f"  proxy defrost heat share              {share:.2f} %  "
+        f"(full-year simulation target {lower:.0f} to {upper:.0f} %; verified by tests/test_heat_pump_defrost_season.py)"
+    )
     return share
 
 
 def main() -> None:
-    """Print the A2 fit and the seasonal estimate; refuse a fit that leaves the target band."""
+    """Print the A2 fit and the seasonal proxy estimate; refuse non-positive constants."""
     scale, growth_coefficient = fit()
     share = seasonal_share(scale)
     if not math.isfinite(scale) or not math.isfinite(growth_coefficient) or scale <= 0.0 or growth_coefficient <= 0.0:
         raise ValueError("The fit produced a non-positive constant.")
-    if not Fit.TARGET_DEFROST_HEAT_SHARE_IN_PERCENT[0] <= share <= Fit.TARGET_DEFROST_HEAT_SHARE_IN_PERCENT[1]:
-        raise ValueError(f"The fitted constants give {share:.2f} % defrost heat, outside the target band.")
+    if not 0.0 < share < 100.0:
+        raise ValueError(f"The seasonal proxy share {share:.2f} % is out of bounds.")
 
 
 if __name__ == "__main__":

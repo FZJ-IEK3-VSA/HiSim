@@ -23,13 +23,14 @@
         "COMPUTE_CAPEX",
         "COMPUTE_KPIS",
         "PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION",
-        "MAKE_RESULT_JSON_FOR_WEBTOOL",
         "WRITE_KPIS_TO_JSON_FOR_BUILDING_SIZER",
         "WRITE_KPIS_TO_JSON",
-        "MAKE_OPERATION_RESULTS_FOR_WEBTOOL",
         "EXPORT_TO_PKL",
         "EXPORT_MONTHLY_RESULTS",
-        "EXPORT_RESULTS_IN_ONE_FILE"
+        "EXPORT_RESULTS_IN_ONE_FILE",
+        "COMPUTE_LIFECYCLE_COSTS",
+        "LIFECYCLE_COST_REPORT",
+        "EXPORT_ENERGY_BALANCE"
     ],
     "logging_level": 3,
     "skip_finished_results": false,

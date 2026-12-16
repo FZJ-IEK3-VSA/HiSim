@@ -28,6 +28,7 @@ import yaml
 from hisim.calculation_scope import CalculationScope
 from hisim.components.building.building import Building
 from hisim.components.heat_distribution_system import EmitterDesign, HeatDistribution
+from hisim.components.room_thermostat import RoomThermostat
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
 
 
@@ -114,7 +115,17 @@ class EmitterTwin:
             (building,) = [component for component in components_built if isinstance(component, Building)]
             (distribution,) = [component for component in components_built if isinstance(component, HeatDistribution)]
             assert building.my_building_information.max_thermal_building_demand_in_watt == pytest.approx(cls.HEATING_LOAD_IN_WATT)
-            assert building.set_heating_temperature_in_celsius == cls.SET_HEATING_TEMPERATURE_IN_CELSIUS
+            (thermostat,) = [component for component in components_built if isinstance(component, RoomThermostat)]
+            assert thermostat.config.set_heating_temperature_in_celsius == cls.SET_HEATING_TEMPERATURE_IN_CELSIUS
+            assert {
+                channel.src_object_name
+                for channel in (
+                    building.set_heating_temperature_channel,
+                    building.set_cooling_temperature_channel,
+                    building.effective_set_heating_temperature_channel,
+                    building.effective_set_cooling_temperature_channel,
+                )
+            } == {thermostat.component_name}
             names = (building.component_name, distribution.component_name)
             simulator.run_all_timesteps()
             results = simulator.results_data_frame

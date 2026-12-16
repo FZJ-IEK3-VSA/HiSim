@@ -17,25 +17,23 @@ defrost-free reference.
 """
 
 import math
-from dataclasses import dataclass
 from typing import ClassVar, NamedTuple, Tuple
 
 from hisim import hydronics
-from hisim.components.more_advanced_heat_pump.hplib_operation import HeatPumpOperation
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation
 from hisim.subcomponents.base import Subcomponent
 
 
-@dataclass(frozen=True)
-class DefrostState:
+class DefrostState(NamedTuple):
     """The ice on the evaporator and the reverse-cycle event that is melting it, at the start of a step.
 
     ``ice_mass_in_kilogram`` grows while the coil frosts and is 0 again when the event ends. An ongoing event carries
     the remaining defrost time in s and the heat in J its outdoor coil needs over the whole event, so a step that
-    covers only part of an event draws only that part. For example, an event of 300 s with 995 kJ of coil heat left
-    for 60 s draws 199 kJ of it in that step.
+    covers only part of an event draws only that part. For example, an event of 180 s with 994.6 kJ of coil heat left
+    for 60 s draws 331.5 kJ of it in that step.
     """
 
-    #: Ice on the evaporator, in kg, from 0 to :attr:`AirSourceDefrost.ICE_MASS_THRESHOLD_IN_KILOGRAM`.
+    #: Ice on the evaporator, in kg, from 0 to the machine's threshold ice mass.
     ice_mass_in_kilogram: float = 0.0
     #: Time left of the running reverse-cycle defrost, in s; 0 while the machine is not defrosting.
     remaining_defrost_time_in_seconds: float = 0.0
@@ -45,7 +43,7 @@ class DefrostState:
     @classmethod
     def idle(cls) -> "DefrostState":
         """Return a clean coil that is not defrosting."""
-        return cls()
+        return _IDLE_DEFROST_STATE
 
     @property
     def defrosts(self) -> bool:
@@ -53,12 +51,16 @@ class DefrostState:
         return self.remaining_defrost_time_in_seconds > 0.0
 
 
+_IDLE_DEFROST_STATE: DefrostState = DefrostState()
+
+
 class DefrostContribution(NamedTuple):
     """What one step of defrosting adds to the heat pump's ports and state.
 
-    ``share_of_step`` is the fraction of the step the reverse cycle runs in; the heating operation is scaled by its
-    complement. The three powers are averages over the whole step in W. ``duration_in_seconds`` is the defrost time
-    inside this step, and ``events`` counts the events that started in it.
+    ``share_of_step`` is the fraction of the step the reverse cycle runs in, and ``heating_scale`` is the factor that
+    scales the defrost-free heating operation (``1 - share_of_step`` in fine mode, ``1 - fraction`` in coarse mode so
+    a part-load operation is not scaled twice). The two powers are averages over the whole step in W.
+    ``duration_in_seconds`` is the defrost time inside this step, and ``events`` counts the events that started in it.
     """
 
     share_of_step: float
@@ -66,11 +68,22 @@ class DefrostContribution(NamedTuple):
     electrical_power_in_watt: float
     duration_in_seconds: float
     events: int
+    heating_scale: float
 
     @classmethod
     def none(cls) -> "DefrostContribution":
         """Return a step that does not defrost."""
-        return cls(share_of_step=0.0, heat_drawn_from_circuit_in_watt=0.0, electrical_power_in_watt=0.0, duration_in_seconds=0.0, events=0)
+        return _NO_DEFROST
+
+
+_NO_DEFROST: DefrostContribution = DefrostContribution(
+    share_of_step=0.0,
+    heat_drawn_from_circuit_in_watt=0.0,
+    electrical_power_in_watt=0.0,
+    duration_in_seconds=0.0,
+    events=0,
+    heating_scale=1.0,
+)
 
 
 class DefrostAir(NamedTuple):
@@ -127,8 +140,13 @@ class AirSourceDefrost(Subcomponent):
     #: 4 to 7 % seasonal defrost heat share on the German TRY of Aachen (``scripts/fit_heat_pump_defrost.py``).
     DEFROST_TIME_FRACTION_SCALE: ClassVar[float] = 1.0275
 
-    #: Ice mass at which a fine-step machine starts a reverse cycle, in kg. Residential evaporators of an 8 kW unit
-    #: hold about 0.5 to 2 kg of frost at defrost initiation (Zanetti et al. 2025; AixLib's ice-mass model).
+    #: Ice mass per kW of rated thermal power at which an air/water machine starts a reverse cycle, in kg/kW.
+    #: Scaling the evaporator's frost threshold linearly with rated capacity keeps defrost duty, COP loss and
+    #: 60 s / 900 s agreement invariant across machine sizes (0.25 kg/kW gives 2.0 kg for an 8 kW unit; residential
+    #: evaporators hold about 0.5 to 2 kg of frost at defrost initiation, Zanetti et al. 2025; AixLib).
+    ICE_MASS_THRESHOLD_PER_KILOWATT_IN_KILOGRAM: ClassVar[float] = 0.25
+
+    #: Threshold ice mass of the 8 kW reference machine, in kg (``0.25 kg/kW * 8 kW = 2.0 kg``).
     ICE_MASS_THRESHOLD_IN_KILOGRAM: ClassVar[float] = 2.0
 
     #: Capacity and COP loss at the threshold ice mass, as a share of the defrost-free values, dimensionless.
@@ -136,9 +154,9 @@ class AirSourceDefrost(Subcomponent):
     MAXIMUM_FROST_DERATE_DIMENSIONLESS: ClassVar[float] = 0.02
 
     #: Ice grown per joule of evaporator heat and per kg/kg of humidity-ratio difference, in kg/J. Fitted to the A2/84 %
-    #: COP multiplier of 0.90 and the 4 to 7 % seasonal defrost heat share on the German TRY of Aachen
+    #: COP multiplier of 0.90 +/- 0.02 and the 4 to 7 % seasonal defrost heat share on the German TRY of Aachen
     #: (``scripts/fit_heat_pump_defrost.py``).
-    ICE_GROWTH_COEFFICIENT_IN_KILOGRAM_PER_JOULE: ClassVar[float] = 1.3683e-4
+    ICE_GROWTH_COEFFICIENT_IN_KILOGRAM_PER_JOULE: ClassVar[float] = 1.3556e-4
 
     #: The machine's rated evaporator heat flow as a share of its rated thermal power, dimensionless. The Carnot-
     #: efficiency COP of 3.71 at the A2/W35 calibration point gives ``1 - 1/3.71 = 0.73``. The air-side frost growth
@@ -162,9 +180,31 @@ class AirSourceDefrost(Subcomponent):
 
     #: Coefficient of performance of the reversed cycle heating the outdoor coil from the water circuit,
     #: dimensionless. The coil gets ``Q_water + W``, so the water gives ``Q_coil (1 - 1/COP)`` and the compressor
-    #: ``Q_coil / COP``. The reversed cycle lifts heat from about 35 °C water to a coil a few degrees below 0 °C, a
-    #: lift of about 35 K at which EN 14511 cooling EER tables give 3 to 5; 4 is their middle.
+    #: ``Q_coil / COP``. The reversed cycle lifts heat from about 35 °C water to a coil around -7 °C, a
+    #: lift of about 42 K at which EN 14511 cooling EER tables give 3 to 5; 4 is their middle.
     DEFROST_REVERSE_CYCLE_COP: ClassVar[float] = 4.0
+
+    @classmethod
+    def ice_mass_threshold_in_kilogram(cls, rated_thermal_power_in_watt: float) -> float:
+        """Return the evaporator frost threshold of a machine of a given rated thermal power, in kg.
+
+        Scales linearly with rated capacity (:attr:`ICE_MASS_THRESHOLD_PER_KILOWATT_IN_KILOGRAM`), so an 8 kW unit
+        defrosts at 2.0 kg and a 16 kW unit at 4.0 kg.
+
+        Args:
+            rated_thermal_power_in_watt: The machine's rated thermal output, in W, above 0.
+
+        Returns:
+            The threshold ice mass, in kg, above 0.
+
+        Raises:
+            ValueError: If the rated thermal power is not positive.
+        """
+        if not rated_thermal_power_in_watt > 0.0:
+            raise ValueError(
+                f"A heat pump's rated thermal power is above 0 W, got {rated_thermal_power_in_watt!r} W."
+            )
+        return cls.ICE_MASS_THRESHOLD_PER_KILOWATT_IN_KILOGRAM * rated_thermal_power_in_watt / 1000.0
 
     @classmethod
     def coil_temperature_in_celsius(cls, outdoor_temperature_in_celsius: float) -> float:
@@ -244,7 +284,7 @@ class AirSourceDefrost(Subcomponent):
         """Return the dew point of moist air, the temperature at which its vapour saturates, in °C.
 
         The inverse of Magnus's formula. For example, air at 2 °C and 84 % relative humidity has a dew point of
-        -0.51 °C. Dry air has no dew point and is refused.
+        -0.42 °C. Dry air has no dew point and is refused.
 
         Args:
             relative_humidity_in_percent: Relative humidity in %, above 0 and at most 100.
@@ -269,16 +309,21 @@ class AirSourceDefrost(Subcomponent):
 
         Frost grows only below 5 °C outdoor, with a coil below 0 °C and below the air's dew point; every other step
         gives 0. The difference is at least 0. For example, 2 °C at 84 % relative humidity and 101325 Pa gives
-        about 0.00137 kg/kg; dry air gives 0.
+        about 0.00142 kg/kg; dry air gives 0.
 
         Args:
             air: The outdoor air state.
 
         Returns:
             The humidity-ratio difference, in kg/kg, 0 or more.
+
+        Raises:
+            ValueError: If the relative humidity lies outside 0 to 100 %.
         """
+        if not 0.0 <= air.relative_humidity_in_percent <= 100.0:
+            raise ValueError(f"A relative humidity lies from 0 to 100 %, got {air.relative_humidity_in_percent!r} %.")
         coil_temperature_in_celsius = cls.coil_temperature_in_celsius(air.outdoor_temperature_in_celsius)
-        if air.relative_humidity_in_percent <= 0.0 or air.outdoor_temperature_in_celsius >= cls.MAXIMUM_DEFROST_OUTDOOR_TEMPERATURE_IN_CELSIUS:
+        if air.relative_humidity_in_percent == 0.0 or air.outdoor_temperature_in_celsius >= cls.MAXIMUM_DEFROST_OUTDOOR_TEMPERATURE_IN_CELSIUS:
             return 0.0
         if coil_temperature_in_celsius >= 0.0:
             return 0.0
@@ -300,24 +345,34 @@ class AirSourceDefrost(Subcomponent):
         return max(air_ratio - saturated_at_coil, 0.0)
 
     @classmethod
-    def capacity_and_cop_factor(cls, ice_mass_in_kilogram: float) -> float:
+    def capacity_and_cop_factor(
+        cls,
+        ice_mass_in_kilogram: float,
+        *,
+        ice_mass_threshold_in_kilogram: float = ICE_MASS_THRESHOLD_IN_KILOGRAM,
+    ) -> float:
         """Return the share of defrost-free capacity and COP the frosted evaporator still has, dimensionless.
 
         The loss grows linearly with the ice mass, to :attr:`MAXIMUM_FROST_DERATE_DIMENSIONLESS` at the threshold.
-        For example, one quarter of the threshold ice gives 0.9625.
+        For example, one quarter of the threshold ice gives 0.995.
 
         Args:
             ice_mass_in_kilogram: Ice on the coil, in kg, 0 or more.
+            ice_mass_threshold_in_kilogram: Ice mass at defrost initiation, in kg, above 0.
 
         Returns:
-            The factor, from 0.85 to 1.
+            The factor, from 0.98 to 1.
 
         Raises:
-            ValueError: If the ice mass is negative or not finite.
+            ValueError: If the ice mass is negative or the threshold is not positive.
         """
         if ice_mass_in_kilogram < 0.0:
             raise ValueError(f"An ice mass is a mass of 0 kg or more, got {ice_mass_in_kilogram!r} kg.")
-        share_of_threshold = min(ice_mass_in_kilogram / cls.ICE_MASS_THRESHOLD_IN_KILOGRAM, 1.0)
+        if ice_mass_threshold_in_kilogram <= 0.0:
+            raise ValueError(
+                f"An ice-mass threshold is above 0 kg, got {ice_mass_threshold_in_kilogram!r} kg."
+            )
+        share_of_threshold = min(ice_mass_in_kilogram / ice_mass_threshold_in_kilogram, 1.0)
         return 1.0 - cls.MAXIMUM_FROST_DERATE_DIMENSIONLESS * share_of_threshold
 
     @classmethod
@@ -327,8 +382,8 @@ class AirSourceDefrost(Subcomponent):
         """Return the ice grown on the evaporator in one step, in kg.
 
         The mass is proportional to the humidity-ratio difference between the air and saturation at the coil, and to
-        the heat the evaporator takes from the air, ``k dw Q_evap dt``. For example, 0.00137 kg/kg, 5333 W of
-        evaporator heat and 60 s grow 0.062 kg at the fitted coefficient.
+        the heat the evaporator takes from the air, ``k dw Q_evap dt``. For example, 0.00142 kg/kg, 5840 W of
+        evaporator heat and 60 s grow 0.067 kg at the fitted coefficient.
 
         Args:
             humidity_ratio_difference_in_kg_per_kg: The air's humidity ratio minus saturation at the coil, in kg/kg.
@@ -356,7 +411,7 @@ class AirSourceDefrost(Subcomponent):
 
         The EnergyPlus/DOE-2 fraction is ``1 / (1 + 0.01446 / dw)``, scaled by the fitted
         :attr:`DEFROST_TIME_FRACTION_SCALE`; at or above 5 °C outdoor, or with no humidity-ratio difference, it is 0.
-        For example, dw = 0.00137 kg/kg at 2 °C gives 0.1335, and dw = 0.01446 kg/kg gives 0.771.
+        For example, dw = 0.00142 kg/kg at 2 °C gives 0.0918, and dw = 0.01446 kg/kg gives 0.5138.
 
         Args:
             humidity_ratio_difference_in_kg_per_kg: The air's humidity ratio minus saturation at the coil, in kg/kg.
@@ -436,14 +491,16 @@ class AirSourceDefrost(Subcomponent):
         coil_temperature_in_celsius: float,
         evaporator_heat_in_watt: float,
         duration_in_seconds: float,
+        ice_mass_threshold_in_kilogram: float = ICE_MASS_THRESHOLD_IN_KILOGRAM,
     ) -> Tuple[DefrostState, DefrostContribution]:
         """Return the defrost state and the step's defrost contribution of one fine step, in kg, s, W and events.
 
         A running event uses its share of the step at the rates of :meth:`defrost_rates_in_watt` and ends when its
-        time is up. Otherwise ice grows by :meth:`ice_growth_in_kilogram`; reaching the threshold starts an event at
-        the end of the step, with the coil heat of :meth:`melt_heat_in_joule`. The evaporator heat is the machine's
-        rated air-side heat flow, a constant of its size, not its instantaneous compressor load; the caller stops
-        growth and events while the machine is off.
+        time is up. Otherwise a warm coil (0 °C or above) melts any remaining partial ice; below 0 °C ice grows by
+        :meth:`ice_growth_in_kilogram`, and reaching the threshold starts an event at the end of the step, with the
+        coil heat of :meth:`melt_heat_in_joule`. The evaporator heat is the machine's rated air-side heat flow, a
+        constant of its size, not its instantaneous compressor load; the caller stops growth and events while the
+        machine is off.
 
         Args:
             state: The ice and the running event at the start of the step.
@@ -451,27 +508,37 @@ class AirSourceDefrost(Subcomponent):
             coil_temperature_in_celsius: The coil temperature, in °C.
             evaporator_heat_in_watt: The machine's rated evaporator heat flow, in W, 0 or more.
             duration_in_seconds: The step length, in s, above 0.
+            ice_mass_threshold_in_kilogram: Ice mass at defrost initiation, in kg, above 0.
 
         Returns:
             The state at the end of the step and what this step defrosted.
 
         Raises:
-            ValueError: If the step length is not positive or the evaporator heat is negative.
+            ValueError: If the step length or threshold is not positive, the evaporator heat or humidity-ratio
+                difference is negative, or a defrost starts on a coil at or above 0 °C.
         """
         if not duration_in_seconds > 0.0 or evaporator_heat_in_watt < 0.0:
             raise ValueError(
                 f"A fine defrost step needs a positive length and an evaporator heat of 0 W or more, got "
                 f"{duration_in_seconds!r} s and {evaporator_heat_in_watt!r} W."
             )
+        if ice_mass_threshold_in_kilogram <= 0.0:
+            raise ValueError(
+                f"An ice-mass threshold is above 0 kg, got {ice_mass_threshold_in_kilogram!r} kg."
+            )
         if state.defrosts:
             event_seconds = min(state.remaining_defrost_time_in_seconds, duration_in_seconds)
             heat_in_watt, electrical_in_watt = cls.defrost_rates_in_watt(coil_heat_in_joule=state.event_coil_heat_in_joule)
             share = event_seconds / duration_in_seconds
             remaining = state.remaining_defrost_time_in_seconds - event_seconds
-            next_state = DefrostState(
-                ice_mass_in_kilogram=0.0 if remaining <= 0.0 else state.ice_mass_in_kilogram,
-                remaining_defrost_time_in_seconds=max(remaining, 0.0),
-                event_coil_heat_in_joule=state.event_coil_heat_in_joule if remaining > 0.0 else 0.0,
+            next_state = (
+                DefrostState.idle()
+                if remaining <= 0.0
+                else DefrostState(
+                    ice_mass_in_kilogram=state.ice_mass_in_kilogram,
+                    remaining_defrost_time_in_seconds=remaining,
+                    event_coil_heat_in_joule=state.event_coil_heat_in_joule,
+                )
             )
             return next_state, DefrostContribution(
                 share_of_step=share,
@@ -479,13 +546,16 @@ class AirSourceDefrost(Subcomponent):
                 electrical_power_in_watt=share * electrical_in_watt,
                 duration_in_seconds=event_seconds,
                 events=0,
+                heating_scale=1.0 - share,
             )
+        if coil_temperature_in_celsius >= 0.0:
+            return DefrostState.idle(), DefrostContribution.none()
         ice_mass_in_kilogram = state.ice_mass_in_kilogram + cls.ice_growth_in_kilogram(
             humidity_ratio_difference_in_kg_per_kg=humidity_ratio_difference_in_kg_per_kg,
             evaporator_heat_in_watt=evaporator_heat_in_watt,
             duration_in_seconds=duration_in_seconds,
         )
-        if ice_mass_in_kilogram >= cls.ICE_MASS_THRESHOLD_IN_KILOGRAM and evaporator_heat_in_watt > 0.0:
+        if ice_mass_in_kilogram >= ice_mass_threshold_in_kilogram and evaporator_heat_in_watt > 0.0:
             coil_heat_in_joule = cls.melt_heat_in_joule(
                 ice_mass_in_kilogram=ice_mass_in_kilogram, coil_temperature_in_celsius=coil_temperature_in_celsius
             )
@@ -500,9 +570,12 @@ class AirSourceDefrost(Subcomponent):
                 electrical_power_in_watt=0.0,
                 duration_in_seconds=0.0,
                 events=1,
+                heating_scale=1.0,
             )
+        if ice_mass_in_kilogram == 0.0:
+            return DefrostState.idle(), DefrostContribution.none()
         return (
-            DefrostState(ice_mass_in_kilogram=min(ice_mass_in_kilogram, cls.ICE_MASS_THRESHOLD_IN_KILOGRAM)),
+            DefrostState(ice_mass_in_kilogram=min(ice_mass_in_kilogram, ice_mass_threshold_in_kilogram)),
             DefrostContribution.none(),
         )
 
@@ -515,12 +588,15 @@ class AirSourceDefrost(Subcomponent):
         coil_temperature_in_celsius: float,
         running_share: float,
         duration_in_seconds: float,
+        ice_mass_threshold_in_kilogram: float = ICE_MASS_THRESHOLD_IN_KILOGRAM,
     ) -> DefrostContribution:
         """Return the defrost contribution of one coarse step, as an EnergyPlus time fraction of the running share.
 
         The fraction of :meth:`defrost_time_fraction` applies only to the share of the step the machine runs: a
-        machine that is off does not defrost. Its heat and electricity use the same rates as a fine-step event
-        (:meth:`defrost_rates_in_watt` with the threshold ice mass), so the two modes agree over a year.
+        machine that is off does not defrost, and a machine running at part load ``r`` spends ``(1 - fraction) * r``
+        heating (``heating_scale = 1 - fraction``) and ``fraction * r`` defrosting. Its heat and electricity use the
+        same rates as a fine-step event (:meth:`defrost_rates_in_watt` with the threshold ice mass), so the two modes
+        agree over a year across machine sizes.
 
         Args:
             humidity_ratio_difference_in_kg_per_kg: The air's humidity ratio minus saturation at the coil, in kg/kg.
@@ -528,17 +604,22 @@ class AirSourceDefrost(Subcomponent):
             coil_temperature_in_celsius: The coil temperature, in °C.
             running_share: The fraction of the step the machine runs, from 0 to 1.
             duration_in_seconds: The step length, in s, above 0.
+            ice_mass_threshold_in_kilogram: Ice mass at defrost initiation, in kg, above 0.
 
         Returns:
             The step's defrost contribution.
 
         Raises:
-            ValueError: If the running share is outside 0 to 1 or the step length is not positive.
+            ValueError: If the running share is outside 0 to 1 or the step length or threshold is not positive.
         """
         if not 0.0 <= running_share <= 1.0:
             raise ValueError(f"A running share lies from 0 to 1, got {running_share!r}.")
         if not duration_in_seconds > 0.0:
             raise ValueError(f"A coarse defrost step needs a positive length, got {duration_in_seconds!r} s.")
+        if ice_mass_threshold_in_kilogram <= 0.0:
+            raise ValueError(
+                f"An ice-mass threshold is above 0 kg, got {ice_mass_threshold_in_kilogram!r} kg."
+            )
         fraction = cls.defrost_time_fraction(
             humidity_ratio_difference_in_kg_per_kg=humidity_ratio_difference_in_kg_per_kg,
             outdoor_temperature_in_celsius=outdoor_temperature_in_celsius,
@@ -547,7 +628,7 @@ class AirSourceDefrost(Subcomponent):
         if share <= 0.0:
             return DefrostContribution.none()
         coil_heat_in_joule = cls.melt_heat_in_joule(
-            ice_mass_in_kilogram=cls.ICE_MASS_THRESHOLD_IN_KILOGRAM, coil_temperature_in_celsius=coil_temperature_in_celsius
+            ice_mass_in_kilogram=ice_mass_threshold_in_kilogram, coil_temperature_in_celsius=coil_temperature_in_celsius
         )
         heat_in_watt, electrical_in_watt = cls.defrost_rates_in_watt(coil_heat_in_joule=coil_heat_in_joule)
         return DefrostContribution(
@@ -556,6 +637,7 @@ class AirSourceDefrost(Subcomponent):
             electrical_power_in_watt=share * electrical_in_watt,
             duration_in_seconds=share * duration_in_seconds,
             events=0,
+            heating_scale=1.0 - fraction,
         )
 
 
@@ -570,11 +652,13 @@ def operation_with_defrost(
     """Return a heat pump step with its defrost share blended into its circuits, powers and outlets.
 
     A defrost share of the step runs the reversed cycle: its space-heating loop carries the melt heat out of the water
-    at the nominal flow, its compressor electricity sits on the mode's own electricity output, and no heat is delivered
-    to either circuit. The heating share is the operation as computed. Every field is the weighted mean of the two, and
-    each outlet follows from the heat and the flow of its circuit, so the loop still books exactly the heat its water
-    carries. For example, a whole 60 s step of defrost at 4144 W and 0.333 kg/s publishes an outlet 2.98 K below the
-    space-heating return, 1381 W of compressor electricity and a COP of 0.
+    at the nominal flow, its compressor electricity sits on the space-heating electricity output (matching the loop
+    that carries the defrost flow and melt heat), and no heat is delivered to either circuit during that share. The
+    heating operation is scaled by ``contribution.heating_scale`` (``1 - share`` in fine mode, ``1 - fraction`` in
+    coarse mode so part-load operations are not scaled twice). Each outlet follows from the heat and the flow of its
+    circuit, so the loop still books exactly the heat its water carries. For example, a whole 60 s step of defrost at
+    4144 W and 0.333 kg/s publishes an outlet 2.98 K below the space-heating return, 1381 W of compressor electricity
+    and a COP of 0.
 
     Args:
         operation: The defrost-free step at the frost-derated capacity and COP.
@@ -587,42 +671,41 @@ def operation_with_defrost(
         The blended step.
 
     Raises:
-        ValueError: If the nominal flow is not positive or the share lies outside 0 to 1.
+        ValueError: If the nominal flow is not positive or the defrost share or heating scale lies outside 0 to 1.
     """
     share = contribution.share_of_step
+    heating_scale = contribution.heating_scale
     if not 0.0 <= share <= 1.0:
         raise ValueError(f"A defrost share of a step lies from 0 to 1, got {share!r}.")
+    if not 0.0 <= heating_scale <= 1.0:
+        raise ValueError(f"A defrost heating scale lies from 0 to 1, got {heating_scale!r}.")
     if not nominal_mass_flow_in_kg_per_second > 0.0:
         raise ValueError(f"A defrost needs a nominal flow above 0 kg/s, got {nominal_mass_flow_in_kg_per_second!r} kg/s.")
-    if share == 0.0:
+    if share == 0.0 and heating_scale == 1.0:
         return operation
-    heat_in_watt = contribution.heat_drawn_from_circuit_in_watt / share
-    electrical_in_watt = contribution.electrical_power_in_watt / share
-    heating_share = 1.0 - share
+    heat_in_watt = contribution.heat_drawn_from_circuit_in_watt / share if share > 0.0 else 0.0
+    electrical_in_watt = contribution.electrical_power_in_watt / share if share > 0.0 else 0.0
 
-    def blend(heating_value: float, defrost_value: float) -> float:
-        """Return a field's mean over the step, the heating share and the defrost share."""
-        return heating_share * heating_value + share * defrost_value
-
-    thermal_space_heating_in_watt = blend(operation.thermal_power_space_heating_in_watt, -heat_in_watt)
-    thermal_hot_water_in_watt = heating_share * operation.thermal_power_hot_water_in_watt
-    mass_flow_space_heating = blend(operation.mass_flow_space_heating_in_kg_per_second, nominal_mass_flow_in_kg_per_second)
-    mass_flow_hot_water = heating_share * operation.mass_flow_hot_water_in_kg_per_second
-    electrical_space_heating = heating_share * operation.electrical_power_space_heating_in_watt
-    electrical_hot_water = heating_share * operation.electrical_power_hot_water_in_watt
-    electrical_heating_rod = heating_share * operation.electrical_power_heating_rod_in_watt
-    electrical_cooling = heating_share * operation.electrical_power_cooling_in_watt
-    electrical_brine_pump = heating_share * operation.electrical_power_brine_pump_in_watt
-    # A reverse cycle is still the compressor running in the mode the machine is in: its electricity belongs on the
-    # space-heating or hot-water output the energy manager and the KPIs read, not on the active-cooling output.
-    if operation.mass_flow_hot_water_in_kg_per_second > 0.0:
-        electrical_hot_water += share * electrical_in_watt
-    else:
-        electrical_space_heating += share * electrical_in_watt
+    thermal_space_heating_in_watt = heating_scale * operation.thermal_power_space_heating_in_watt - share * heat_in_watt
+    thermal_hot_water_in_watt = heating_scale * operation.thermal_power_hot_water_in_watt
+    mass_flow_space_heating = (
+        heating_scale * operation.mass_flow_space_heating_in_kg_per_second + share * nominal_mass_flow_in_kg_per_second
+    )
+    mass_flow_hot_water = heating_scale * operation.mass_flow_hot_water_in_kg_per_second
+    # Reverse-cycle defrost always runs on the space-heating loop (drawing melt heat from the SH buffer, never from the
+    # potable DHW tank), so its compressor electricity sits on ElectricalInputPowerSH alongside that flow.
+    electrical_space_heating = (
+        heating_scale * operation.electrical_power_space_heating_in_watt + share * electrical_in_watt
+    )
+    electrical_hot_water = heating_scale * operation.electrical_power_hot_water_in_watt
+    electrical_heating_rod = heating_scale * operation.electrical_power_heating_rod_in_watt
+    electrical_cooling = heating_scale * operation.electrical_power_cooling_in_watt
+    electrical_brine_pump = heating_scale * operation.electrical_power_brine_pump_in_watt
+    net_thermal_in_watt = thermal_space_heating_in_watt + thermal_hot_water_in_watt
     heating_electricity_in_watt = electrical_space_heating + electrical_hot_water + electrical_heating_rod
     cop = (
-        (thermal_space_heating_in_watt + thermal_hot_water_in_watt) / heating_electricity_in_watt
-        if heating_electricity_in_watt > 0.0 and thermal_space_heating_in_watt >= 0.0 and thermal_hot_water_in_watt >= 0.0
+        net_thermal_in_watt / heating_electricity_in_watt
+        if heating_electricity_in_watt > 0.0 and net_thermal_in_watt > 0.0
         else 0.0
     )
     return HeatPumpOperation(
@@ -634,7 +717,7 @@ def operation_with_defrost(
         electrical_power_brine_pump_in_watt=electrical_brine_pump,
         electrical_power_heating_rod_in_watt=electrical_heating_rod,
         cop=cop,
-        eer=heat_in_watt / electrical_in_watt if electrical_in_watt > 0.0 else operation.eer,
+        eer=operation.eer,
         outlet_temperature_space_heating_in_celsius=_outlet_temperature_in_celsius(
             thermal_power_in_watt=thermal_space_heating_in_watt,
             mass_flow_in_kg_per_second=mass_flow_space_heating,

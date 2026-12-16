@@ -536,7 +536,7 @@ class GroupedSetup:
             for assignment in self.grouping.assignments
             if assignment.kind is AssignmentKind.VARIANT
             and assignment.name == group
-            and assignment.option is None
+            and not assignment.options
         )
 
     def assignment_rows(self) -> Tuple[Assignment, ...]:
@@ -570,7 +570,7 @@ class GroupedSetup:
                 take(component)
             for option in self.options(group):
                 for component in self.option_members(group, option):
-                    if self.grouping.assignment(component).option == option:
+                    if option in self.grouping.assignment(component).options:
                         take(component)
         for name, group_block in self.system.groups.items():
             for component in group_block.components:

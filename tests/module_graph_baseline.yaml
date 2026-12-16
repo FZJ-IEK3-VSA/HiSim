@@ -137,6 +137,7 @@ imports:
 - {importer: "hisim.components.night_setback_controller", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.night_setback_controller", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiEntry", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.random_numbers", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}
+- {importer: "hisim.components.room_thermostat", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.simple_air_conditioner", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.simple_air_conditioner", imported: "hisim.postprocessing.cost_and_emission_computation.capex_computation", name: "prorate_to_simulated_period", count: 1, bead: "hisim-legacy-cost-cutover-7300"}
 - {importer: "hisim.components.simple_air_conditioner", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiEntry", count: 1, bead: "hisim-seam-contracts-3f1a"}
@@ -319,7 +320,6 @@ type_checking_imports:
 - {importer: "hisim.setup_rules.wiring", imported: "hisim.energy_system.wiring", name: "WiredSystem", count: 1, bead: "hisim-seam-setup-rules-b4e9"}
 string_imports:
 - {importer: "hisim.components.advanced_ev_battery_bslib", imported: "hisim.components.controller_l1_generic_ev_charge", name: "*", count: 1, bead: "hisim-repo-cleanup-o6a.15"}
-- {importer: "hisim.components.building.building", imported: "hisim.components.controller_l2_energy_management_system", name: "*", count: 1, bead: "hisim-repo-cleanup-o6a.15"}
 - {importer: "hisim.components.building.building", imported: "hisim.components.generic_electric_heating", name: "*", count: 1, bead: "hisim-repo-cleanup-o6a.15"}
 - {importer: "hisim.components.building.building", imported: "hisim.components.heat_distribution_system", name: "*", count: 1, bead: "hisim-repo-cleanup-o6a.15"}
 - {importer: "hisim.components.generic_chp.controller", imported: "hisim.components.building", name: "*", count: 1, bead: "hisim-repo-cleanup-o6a.15"}

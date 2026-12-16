@@ -108,9 +108,8 @@ the translator's own build rather than a user's request.
 #: ``6.2.0`` a plan that installs the ``heat_distribution_system`` measure in a house no water circuit
 #: heats after the package -- beside a planned ``electric_heating`` or ``electric_storage_heater``, or
 #: alone in a house that states one -- is refused with ``heat_distribution.no_water_circuit`` (exit 2)
-#: instead of ending at exit 3 (bead hisim-renovisor-translator-epc.32, owner decision of 2026-12-14),
+#: instead of ending at exit 3 (bead hisim-renovisor-translator-epc.32, owner decision D15 of 2026-12-14),
 #: and the capability document announces every emitter value ``unsupported`` beside each planned such
-#: generator; the building's emitters stated as ``{}`` beside direct electric heating are
-#: ``not_implemented_yet`` instead of ``used``; a measure the list names at measure level reports no
-#: target, so a listed ``solar_thermal_system`` no longer names ``groups.solar_thermal.enabled``.
+#: generator; the building's emitters stated as ``{}`` beside ``electric_heating`` or
+#: ``electric_storage_heater`` are ``not_implemented_yet`` instead of ``used``.
 TRANSLATOR_VERSION: str = "6.2.0"

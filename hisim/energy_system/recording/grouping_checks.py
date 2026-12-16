@@ -113,8 +113,8 @@ class GroupingCheck:
         return tuple(
             column
             for column in matrix.columns
-            if assignment.option is None
-            or grouping.selection(column).variants.get(assignment.name) == assignment.option
+            if not assignment.options
+            or grouping.selection(column).variants.get(assignment.name) in assignment.options
         )
 
     @classmethod

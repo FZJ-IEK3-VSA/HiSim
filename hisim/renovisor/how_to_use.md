@@ -25,7 +25,8 @@ nothing. `capabilities` writes the document the backend serves as `GET /measures
 image; where a pair probe (two changes at once) reports a leaf differently from its unconditional
 status, the leaf carries a `conditions` entry (measure-capabilities 0.6.0) whose terms are the pair's
 other change — an emitter is `not_implemented_yet` where the building heats with `electric_heating`,
-which has no water circuit, and so are the building's emitters stated as `{}`. The probe set varies every leaf of the
+which has no water circuit, and the building's emitters stated as `{}` are `not_implemented_yet` beside
+`electric_heating` or `electric_storage_heater`. The probe set varies every leaf of the
 inventory, including every key of `already_performed_measures` (`none`, null), every option of its
 occurrence, and null wherever a field's schema enum declares it (`climate_type`, `attic`,
 `roof.shape`, ...), so every declared value is listed with its status. A numeric field or option
@@ -517,13 +518,10 @@ band whose cheap end is above its expensive end or whose prices are negative, an
 no water circuit heats after the package (`heat_distribution.no_water_circuit`): each is a refusal
 (exit 2) naming every problem at once. A feature the translator has not implemented is a **note**
 in the mapping report and the calculation runs — but only if it is an entry of
-`hisim/renovisor/not_implemented_yet.yaml`. A measure listed at measure level is acted on by
-nothing, so its report line names no HiSim target (a listed `solar_thermal_system` beside a generator
-without collector wiring reports `targets: []` since 6.2.0).
-Anything the translator cannot map that is not in that file fails the translator's own build (exit 3),
-never the user's request — an insulation build-up position with no cost-database asset class and a
-building whose archetype or design temperature the existing generator cannot be sized from are both
-of that kind.
+`hisim/renovisor/not_implemented_yet.yaml`. Anything the translator cannot map that is not in
+that file fails the translator's own build (exit 3), never the user's request — an insulation
+build-up position with no cost-database asset class and a building whose archetype or design
+temperature the existing generator cannot be sized from are both of that kind.
 
 `biomass_heating` is not refused: it runs on the pellet twin, and its logs are priced and their CO2
 counted as wood pellets, which the mapping report notes.

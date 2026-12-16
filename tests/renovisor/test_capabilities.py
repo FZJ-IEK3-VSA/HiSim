@@ -766,19 +766,26 @@ class TestTheDocument:
                 "note": "The emitter is not used because direct electric heating has no water circuit.",
             }]
         assert "conditions" not in emitters["low_temperature_radiator"]
-        # The building's emitters stated as {} beside direct electric heating are not used either.
+        # The building's emitters stated as {} beside direct electric heating or a storage heater are not used either.
+        storage_heater = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["electric_storage_heater"]}]
         occurrence = fields["home_inventory.already_performed_measures.heat_distribution_system"]
-        assert occurrence["conditions"] == [{
-            "when": electric, "status": "not_implemented_yet",
-            "note": "The emitters are not used because direct electric heating has no water circuit.",
-        }]
+        assert occurrence["conditions"] == [
+            {
+                "when": electric, "status": "not_implemented_yet",
+                "note": "The emitters are not used because direct electric heating has no water circuit.",
+            },
+            {
+                "when": storage_heater, "status": "not_implemented_yet",
+                "note": "The emitters are not used because direct electric heating has no water circuit.",
+            },
+        ]
         # A plan installing emitters beside a planned generator without a water circuit is refused
-        # (owner decision 2026-12-14): the measure keeps its status, each emitter value is unsupported.
+        # (owner decision D15 of 2026-12-14): the measure keeps its status, each emitter value is unsupported.
         assert "conditions" not in measures["heat_distribution_system"]
 
     @pytest.mark.renovisor_probes
     def test_emitters_without_a_water_circuit_are_announced_beside_each_planned_generator(self, document: CapabilityDocument) -> None:
-        """Owner decision 2026-12-14: every emitter value is unsupported beside a planned electric heater, and nowhere else.
+        """Owner decision D15 of 2026-12-14: every emitter value is unsupported beside a planned electric heater, and nowhere else.
 
         Routes 1, 2 and 4 of bead hisim-renovisor-translator-epc.32 are announced: the package installs
         ``electric_heating`` or ``electric_storage_heater`` beside any emitter value. Route 3, the emitter measure alone
@@ -807,7 +814,7 @@ class TestTheDocument:
         assert announced == {
             ("heat_distribution_system.type_of_system", emitter, f"package.measures[id=heating_system].options.type_of_system={generator}")
             for emitter in emitter_values.values
-            for generator in SemanticChecks.WITHOUT_WATER_CIRCUIT
+            for generator in ("electric_heating", "electric_storage_heater")
         }
 
     @pytest.mark.renovisor_probes
@@ -858,10 +865,10 @@ class TestTheDocument:
         building = 2 * (14 + 2) + 6 + 3 + 2 * 3
         plan = 6 + 2 * (14 + 2) + 2 * (14 + 2) + 3 + 2 * 14
         # And the single-glazing pair's condition on windows.low_emissivity_coating (the uncoated row),
-        # the building's emitters stated as {} beside direct electric heating, and every emitter value
-        # of the plan unsupported beside each planned generator without a water circuit (owner decision
-        # 2026-12-14): four values beside electric_heating and electric_storage_heater.
-        assert len(found) == 11 + 2 * (15 + 2) + building + plan + 1 + 1 + 4 * 2 == 203
+        # the building's emitters stated as {} beside direct electric heating or a storage heater, and
+        # every emitter value of the plan unsupported beside each planned generator without a water circuit
+        # (owner decision D15 of 2026-12-14): four values beside electric_heating and electric_storage_heater.
+        assert len(found) == 11 + 2 * (15 + 2) + building + plan + 1 + 2 + 4 * 2 == 204
 
     @pytest.mark.base
     def test_a_pair_with_the_entrys_status_but_its_own_note_is_a_condition(self) -> None:
@@ -2061,14 +2068,16 @@ class TestEveryConditionHolds:
             )
 
         cases: List[Any] = []
+        occurrence_prefix = f"{InventoryPaths.MEASURES}."
         for entry in document.body["fields"]:
             path = str(entry["path"])
+            is_occurrence = path.startswith(occurrence_prefix) and "." not in path[len(occurrence_prefix):]
             for condition in entry.get("conditions", []):
                 probe = field_probe(path)
-                if entry.get("values"):
-                    # A condition on a field that lists values holds for a value without an entry of its own; the
-                    # probe set states an occurrence key only as none and null, both listed, so the occurrence is {},
-                    # on the anchor (none's probe states electric heating first, which would be a term).
+                if is_occurrence and entry.get("values"):
+                    # A condition on an occurrence key holds for {} (which has no value entry of its own; the
+                    # probe set states an occurrence key only as none and null, both listed), on the anchor
+                    # (none's probe states electric heating first, which would be a term).
                     key = path[len(ProbeSet.INVENTORY_PREFIX):]
                     probe = dataclasses.replace(probe, name=f"field:{key}={{}}", inventory={key: {}}, setup=())
                 cases.append((probe, ConditionLevel.OPTION, (path, None), condition))
@@ -2140,7 +2149,7 @@ class TestEveryConditionHolds:
         return bool(word == condition["status"] and (note or f"{word} when the request also states {Conditions.describe(condition['when'])}") == condition["note"])
 
     def test_every_condition_holds_for_its_terms_and_needs_each_of_them(self, document: CapabilityDocument) -> None:
-        """All 203 conditions hold on the probe they qualify plus their terms, and none holds with a term left out."""
+        """All 204 conditions hold on the probe they qualify plus their terms, and none holds with a term left out."""
         runner = ProbeRunner()
         measured = {result.probe.name: result for result in document.results}
         failures = []
@@ -2152,9 +2161,14 @@ class TestEveryConditionHolds:
                 failures.append(("does not hold", probe.name, condition))
             for index, term in enumerate(terms):
                 rest = terms[:index] + terms[index + 1:]
-                [without] = [measured[probe.name]] if not rest and probe.name in measured else runner.run([self._with_terms(probe, rest)])
+                # Recorded probes must be looked up in measured (so a missing/renamed probe raises KeyError);
+                # only the synthetic {} occurrence probe has no recorded entry and runs fresh.
+                if not rest and not probe.name.endswith("={}"):
+                    [without] = [measured[probe.name]]
+                else:
+                    [without] = runner.run([self._with_terms(probe, rest)])
                 if self._holds(without, level, leaf, condition):
                     failures.append((f"holds without {term}", probe.name, condition))
 
-        assert len(cases) == 203
+        assert len(cases) == 204
         assert not failures

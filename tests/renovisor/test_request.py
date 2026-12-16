@@ -1574,7 +1574,7 @@ class TestTheEmittersWithoutAWaterCircuit:
     }
 
     #: Every emitter value of the catalogue; each is refused, warm air included.
-    EMITTERS: ClassVar[Tuple[str, ...]] = ("conventional_radiator", "low_temperature_radiator", "surface_heating", "warm_air_heating")
+    EMITTERS: ClassVar[Tuple[str, ...]] = SemanticChecks.catalogue_emitters()
 
     @pytest.mark.parametrize("emitter", EMITTERS)
     @pytest.mark.parametrize("generator", ["electric_heating", "electric_storage_heater"])
@@ -1586,15 +1586,26 @@ class TestTheEmittersWithoutAWaterCircuit:
         message = refused_message(document)
         assert f"the heat_distribution_system measure installs {emitter} emitters, but no water circuit feeds them" in message
         assert f"the package installs {generator}" in message
+        assert "replace the heating_system measure's generator with one that heats water" in message
 
+    @pytest.mark.parametrize("building_generator", ["electric_heating", "electric_storage_heater"])
     @pytest.mark.parametrize("emitters", [{"type_of_system": "conventional_radiator"}, "none", {}], ids=["radiators", "none", "{}"])
     @pytest.mark.parametrize("emitter", EMITTERS)
-    def test_the_emitter_measure_alone_in_an_electrically_heated_house_is_refused(self, emitter: str, emitters: Any) -> None:
+    def test_the_emitter_measure_alone_in_an_electrically_heated_house_is_refused(
+        self, building_generator: str, emitter: str, emitters: Any
+    ) -> None:
         """Route 3: the building heats directly with electricity and the package keeps it, whatever emitters it states."""
-        document = emitter_plan(None, emitter, {**self.ELECTRIC_HOUSE, "heat_distribution_system": emitters})
+        building = {
+            **self.ELECTRIC_HOUSE,
+            "heating_system": {"type_of_system": building_generator},
+            "heat_distribution_system": emitters,
+        }
+        document = emitter_plan(None, emitter, building)
 
         assert codes_of(document) == [("package.measures[0].options.type_of_system", ProblemCode.HEAT_DISTRIBUTION_NO_WATER_CIRCUIT.value)]
-        assert "the building states, and the package keeps, electric_heating" in refused_message(document)
+        message = refused_message(document)
+        assert f"the building states, and the package keeps, {building_generator}" in message
+        assert "add a heating_system measure whose generator heats water" in message
 
     @pytest.mark.parametrize(
         "generator, building",
@@ -1630,7 +1641,14 @@ class TestTheEmittersWithoutAWaterCircuit:
         document = emitter_plan(None, "conventional_radiator", self.ELECTRIC_HOUSE)
         document["package"]["measures"].insert(0, {"id": "heating_system", "options": {}})
 
-        assert ProblemCode.HEAT_DISTRIBUTION_NO_WATER_CIRCUIT.value not in [code for _path, code in codes_of(document)]
+        assert codes_of(document) == [("package.measures[0].options.type_of_system", ProblemCode.MEASURE_OPTION_MISSING.value)]
+
+    @pytest.mark.parametrize("unknown_emitter", ["none", "conventional_radiators"])
+    def test_an_unknown_emitter_value_is_left_to_its_own_check(self, unknown_emitter: str) -> None:
+        """An emitter string outside the catalogue is refused by the option check alone, not a second time here."""
+        document = emitter_plan("electric_heating", unknown_emitter)
+
+        assert codes_of(document) == [("package.measures[1].options.type_of_system", ProblemCode.MEASURE_OPTION_VALUE_UNKNOWN.value)]
 
     def test_the_generators_without_a_water_circuit_are_the_vocabularys_and_their_stand_ins(self) -> None:
         """The spelled tuple is :meth:`HeatGenerator.without_water_circuit` plus every stand-in written as one of them."""

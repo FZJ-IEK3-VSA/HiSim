@@ -2853,7 +2853,7 @@ class SemanticChecks:
             One problem on the emitter measure's ``type_of_system``, or none.
         """
         emitter = cls._measure_option(measures, cls.EMITTER_MEASURE)
-        if emitter is None or not isinstance(emitter[1], str):
+        if emitter is None or not isinstance(emitter[1], str) or emitter[1] not in cls.catalogue_emitters():
             return []
         planned = cls._measure_option(measures, cls.HEATING_MEASURE)
         if planned is None and any(str(entry.get("id")) == cls.HEATING_MEASURE[0] for entry in measures):
@@ -2862,15 +2862,20 @@ class SemanticChecks:
         generator = planned[1] if planned is not None else cls._occurrence_option(occurrences, cls.HEATING_MEASURE)[1]
         if generator not in cls.WITHOUT_WATER_CIRCUIT:
             return []
-        source = "the package installs" if planned is not None else "the building states, and the package keeps,"
+        if planned is not None:
+            source = "the package installs"
+            remedy = "replace the heating_system measure's generator with one that heats water"
+        else:
+            source = "the building states, and the package keeps,"
+            remedy = "add a heating_system measure whose generator heats water"
         return [
             Problem(
                 path=emitter[0],
                 code=ProblemCode.HEAT_DISTRIBUTION_NO_WATER_CIRCUIT,
                 message=(
                     f"the heat_distribution_system measure installs {emitter[1]} emitters, but no water circuit feeds them: "
-                    f"{source} {generator}, which heats the room air directly; add a heating_system measure whose generator "
-                    "heats water, such as a heat pump or a boiler, or leave the emitter measure out"
+                    f"{source} {generator}, which heats the room air directly; {remedy}, "
+                    "such as a heat pump or a boiler, or leave the emitter measure out"
                 ),
             )
         ]
@@ -3105,6 +3110,15 @@ class SemanticChecks:
         ``air_source_heat_pmp`` is not.
         """
         spec = CatalogueTable.option("heating_system", "type_of_system")
+        return tuple(str(value) for value in (spec.values if spec is not None and spec.values else ()))
+
+    @classmethod
+    def catalogue_emitters(cls) -> Tuple[str, ...]:
+        """Return every catalogue value of ``heat_distribution_system.type_of_system``, warm air included.
+
+        Example: ``conventional_radiator`` and ``warm_air_heating`` are among them, ``none`` is not.
+        """
+        spec = CatalogueTable.option(*cls.EMITTER_MEASURE)
         return tuple(str(value) for value in (spec.values if spec is not None and spec.values else ()))
 
     @classmethod

@@ -731,7 +731,7 @@ did not, and those 27 measures showed one differing field. The realized configur
 under both. The class of a catalogue generator is the method `HeatGenerator.design_supply_class()`
 (`hisim/renovisor/vocabulary.py`), not a method of `DesignSupplyClass` as first planned, since `hisim/loadtypes.py` may
 not import the RenoVisor vocabulary; `RealizedDesignDay` reads the design supply and return the realized
-`HeatingCurveController` resolved; the translator version is 6.1.0. Both files of the worked mockup keep the field,
+`HeatingCurveController` resolved; this arrived in translator 6.1.0. Both files of the worked mockup keep the field,
 which they have carried since 5.0.0: the baseline's stays `CONVENTIONAL`, the package's becomes `LOW_TEMPERATURE`; its
 emitters are floor heating, 35/28 °C under both, so neither file's numbers change.
 

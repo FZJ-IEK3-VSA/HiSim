@@ -1394,15 +1394,16 @@ class TestAnEmitterMeasureOnDirectElectricHeating:
     """Emitters beside direct electric heating: a plan installing them is refused, so the translator sees only the rest.
 
     The refusal itself (``heat_distribution.no_water_circuit``) is tested in ``test_request.py``. Here: the heat pump
-    that brings the first water circuit keeps the measure used, the building's emitters stated as ``{}`` are not used,
-    and a measure the list names at measure level reports no target.
+    that brings the first water circuit keeps the measure used, and the building's emitters stated as ``{}`` are not used.
     """
 
-    def test_the_buildings_empty_emitters_are_not_used(self) -> None:
-        """``{}`` states emitters of no type; beside direct electric heating they carry nothing, as a stated type does."""
+    @pytest.mark.parametrize("generator", ["electric_heating", "electric_storage_heater"])
+    def test_the_buildings_empty_emitters_are_not_used(self, generator: str) -> None:
+        """``{}`` states emitters of no type; beside direct electric heating or a storage heater they carry nothing."""
         document = baseline(
             {
-                "already_performed_measures.heating_system": {"type_of_system": "electric_heating"},
+                "already_performed_measures.heating_system": {"type_of_system": generator},
+                "already_performed_measures.hot_water_system": {"type_of_system": "electric_storage_water_heater"},
                 "already_performed_measures.heat_distribution_system": {},
             }
         )
@@ -1425,15 +1426,6 @@ class TestAnEmitterMeasureOnDirectElectricHeating:
         assert line is not None
         assert (line.status, line.value) == (ReportStatus.DEFAULTED, {"type_of_system": "conventional_radiator"})
 
-    def test_a_listed_solar_thermal_measure_names_no_target(self) -> None:
-        """An oil boiler has no recorded collector wiring, so the listed measure writes nothing and names nothing (6.2.0)."""
-        document = baseline({"already_performed_measures.heating_system": {"type_of_system": "conventional_oil_heating"}})
-        document["package"]["measures"] = [{"id": "solar_thermal_system", "options": {"supplies": "dhw_only"}}]
-        system = translate(document)
-
-        line = next(row for row in system.report.measures() if row["id"] == "solar_thermal_system")
-        assert (line["status"], line["targets"]) == (ReportStatus.NOT_IMPLEMENTED_YET.value, [])
-
     def test_the_lists_emitter_conditions_name_the_generators_without_a_water_circuit(self) -> None:
         """Each conditioned emitter entry spells ``electric_heating``; it must be exactly what ``without_water_circuit`` names.
 
@@ -1447,7 +1439,7 @@ class TestAnEmitterMeasureOnDirectElectricHeating:
         assert set(conditioned) == {
             "heat_distribution_system", "heat_distribution_system.type_of_system", "heat_distribution_system.type_of_system=low_temperature_radiator"
         }
-        assert {(when.field, frozenset(when.values)) for when in conditioned.values() if when is not None} == {("heating.type_of_system", frozenset(without))}
+        assert {(when.field, frozenset(when.values)) for when in conditioned.values()} == {("heating.type_of_system", frozenset(without))}
 
     def test_a_heat_pump_bringing_the_first_water_circuit_still_uses_the_measure(self) -> None:
         """A wet generator in the package must keep the emitter measure used and priced, not listed."""

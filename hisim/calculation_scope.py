@@ -25,17 +25,11 @@ scope does four things (bead hisim-renovisor-translator-epc.23, owner decisions 
 
 3. **The write guard.** :class:`~hisim.write_guard.WriteGuard` refuses every write outside the
    registry's directories for the length of the scope; see that module for the rules.
-4. **The in-memory state.** Files are not the only thing a calculation leaves behind: a logger
-   target, a result path, a warn-once flag, a guard's context and a counter live in modules and
-   survive the calculation that set them. :mod:`hisim.calculation_state` surveys every such piece
-   of process-wide state, classifies it and holds the registry of resets. Each owner module
-   registers its own reset there at import time (the logger's is recorded by the registry module,
-   for the reason stated there); :func:`~hisim.calculation_state.reset_per_calculation_state`
-   is the single call at the start of this scope that runs them all. The registry is a ``leaves``
-   module because this scope's group may not import the components, the postprocessing, the
-   economics or the RenoVisor translator that own most of that state. The end-of-calculation reset
-   of the result path provider and the logger stays in the ``finally`` below, so a calculation also
-   leaves nothing behind when a caller keeps the process alive without opening another scope.
+4. **The in-memory state.** :mod:`hisim.calculation_state` surveys process-wide mutable state and
+   holds the per-calculation reset registry; :func:`~hisim.calculation_state.reset_per_calculation_state`
+   runs every registered reset once at the start of a top-level scope, while the end-of-scope
+   ``finally`` keeps resetting the result path provider and logger. :class:`~hisim.write_guard.WriteGuard`
+   and its library redirects are scoped by ``try/finally`` inside :meth:`~hisim.write_guard.WriteGuard.calculation`.
 
 A scope opened inside another is the same calculation: it registers its directory with the running
 calculation's registry and changes nothing else -- no in-memory state is reset.
@@ -103,9 +97,7 @@ class CalculationScope:
             running.directories.add_cache_directories(cache_directories)
             yield running
             return
-        # One reset point for every per-calculation item of the survey: the logger, the result path
-        # provider, the guard, the instance counter and the warn-once flags. Each owner registered
-        # its own reset when its module was imported, so the scope reaches into no other module.
+        # One reset point for every registered per-calculation item (see hisim.calculation_state).
         reset_per_calculation_state()
         directories = CalculationDirectories()
         try:
@@ -121,4 +113,4 @@ class CalculationScope:
         finally:
             # The existing end-of-calculation reset stays: a process may never open another scope.
             ResultPathProviderSingleton.reset()
-            log.reset_for_calculation()
+            log.logger.reset()

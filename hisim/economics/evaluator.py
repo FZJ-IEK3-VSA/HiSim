@@ -15,7 +15,7 @@ from types import MappingProxyType
 from typing import ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
 from hisim import log
-from hisim.calculation_state import register_per_calculation_reset
+from hisim.calculation_state import COST_WARNINGS_RESET, register_per_calculation_reset
 from hisim.contracts.port_energies import PortEnergies
 from hisim.economics.actors import (
     AllocationContext,
@@ -134,20 +134,21 @@ class UnresolvedSubject:
 
 
 class _PriceBasisYearWarnings:
-    """Warn-once bookkeeping for `effective_price_basis_year`, so a scenario sweep logs each warning only once.
+    """Warn-once bookkeeping for `effective_price_basis_year` within one calculation.
 
-    The seen keys are class-level, so deduplication holds across separately constructed evaluators.
+    The seen keys are class-level so deduplication holds across separately constructed evaluators
+    in the same calculation, and cleared at the start of every calculation in a reused worker.
     """
 
     WARNED: set = set()
 
 
-def reset_for_calculation() -> None:
+def _reset_price_basis_year_warnings() -> None:
     """Clear the warn-once keys, so each calculation in a reused process logs its own price-basis warnings."""
     _PriceBasisYearWarnings.WARNED.clear()
 
 
-register_per_calculation_reset("hisim.economics.evaluator:_PriceBasisYearWarnings.WARNED", reset_for_calculation)
+register_per_calculation_reset(COST_WARNINGS_RESET, _reset_price_basis_year_warnings)
 
 
 def effective_price_basis_year(

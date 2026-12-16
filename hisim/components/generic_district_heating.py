@@ -19,6 +19,7 @@ from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWa
 from hisim import hydronics
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.loadtypes import (
+    DesignSupplyClass,
     EnergyBalanceCarrier,
     EnergyRole,
     LoadTypes,
@@ -99,6 +100,11 @@ class DistrictHeatingConfig(ConfigBase):
     #: Density of the fuel, ``None`` for the same reason as the heating value above.
     FUEL_DENSITY_IN_KG_PER_M3: ClassVar[Optional[float]] = None
 
+    #: The supply temperatures the connection is built for, contributed as the sizing fact
+    #: ``generator_design_supply_class``: a district heating substation is ``CONVENTIONAL``, so the radiators
+    #: beside it are designed for 70/55 °C (owner decision D11 of 2026-12-10).
+    DESIGN_SUPPLY_CLASS: ClassVar[DesignSupplyClass] = DesignSupplyClass.CONVENTIONAL
+
     component_id: ComponentID
     #: Whether the connection also prepares domestic hot water, in which case it declares the DHW
     #: inputs and outputs and prioritises that demand over space heating.
@@ -125,20 +131,21 @@ class DistrictHeatingConfig(ConfigBase):
 
     @staticmethod
     def sizing_facts(config: "DistrictHeatingConfig", ctx: SizingContext) -> dict:
-        """Contributes the connection's resolved power and its carrier for the components around it.
+        """Contributes the connection's resolved power, its carrier and its design-supply class for the components around it.
 
         Runs after the connection itself resolved, so the power is the final concrete number
         whether it came from the law, from the preset or from an override. The fuel half is the
         three class constants: the meter accounting the heat taken from the network copies them
         instead of stating a carrier and two constants of its own, exactly as it copies a
-        boiler's.
+        boiler's. The design-supply class, :attr:`DESIGN_SUPPLY_CLASS`, is what the
+        heat-distribution controller designs its emitters for.
 
         Args:
             config: this district heating configuration, fully resolved.
             ctx: the sizing context; unused, every value is this config's own.
 
         Returns:
-            dict: the four facts named in :attr:`SIZING_CONTRIBUTIONS`.
+            dict: the five facts named in :attr:`SIZING_CONTRIBUTIONS`.
         """
         del ctx
         return {
@@ -146,11 +153,12 @@ class DistrictHeatingConfig(ConfigBase):
             "energy_carrier": DistrictHeatingConfig.ENERGY_CARRIER,
             "heating_value_of_fuel_in_kwh_per_liter": DistrictHeatingConfig.HEATING_VALUE_IN_KWH_PER_LITER,
             "fuel_density_in_kg_per_m3": DistrictHeatingConfig.FUEL_DENSITY_IN_KG_PER_M3,
+            "generator_design_supply_class": DistrictHeatingConfig.DESIGN_SUPPLY_CLASS,
         }
 
     #: Sizing facts this config contributes: its resolved power, under the name the
-    #: heating-generator family shares, and its carrier plus the two fuel constants, for the meter
-    #: that accounts what it delivers. With two generators in one scenario each is addressable as
+    #: heating-generator family shares, its carrier plus the two fuel constants, for the meter
+    #: that accounts what it delivers, and its design-supply class for the heat-distribution controller. With two generators in one scenario each is addressable as
     #: "<its name>.maximal_thermal_power_in_watt" and a consumer must say which one it means.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
         FactContribution(
@@ -159,6 +167,7 @@ class DistrictHeatingConfig(ConfigBase):
                 "energy_carrier",
                 "heating_value_of_fuel_in_kwh_per_liter",
                 "fuel_density_in_kg_per_m3",
+                "generator_design_supply_class",
             ),
             compute=sizing_facts,
         ),

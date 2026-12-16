@@ -103,8 +103,6 @@ from contextvars import ContextVar
 from types import FrameType
 from typing import Any, ClassVar, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple, Union
 
-from hisim.calculation_state import register_per_calculation_reset
-
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
 __license__ = "MIT"
@@ -795,8 +793,8 @@ class WriteGuard:
         # interpreter's, it leaves nothing behind, and it happens here, before the guard is on.
         tempfile.gettempdir()
         token = cls._active.set(guard)
-        directories.activate()
         try:
+            directories.activate()
             yield guard
         except BaseException as error:
             if guard.stray_writes and not isinstance(error, StrayWriteError):
@@ -854,14 +852,3 @@ class _LibraryRedirects:
             os.environ.pop(cls.MATPLOTLIB_VARIABLE, None)
         else:
             os.environ[cls.MATPLOTLIB_VARIABLE] = previous
-
-
-def reset_for_calculation() -> None:
-    """Clear a guard left active by an interrupted calculation, restoring that guard's own redirects."""
-    active = WriteGuard._active.get()  # pylint: disable=protected-access
-    if active is not None:
-        active.directories.deactivate()
-    WriteGuard._active.set(None)  # pylint: disable=protected-access
-
-
-register_per_calculation_reset("hisim.write_guard:WriteGuard._active", reset_for_calculation)

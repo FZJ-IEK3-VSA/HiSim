@@ -49,7 +49,7 @@ from typing import ClassVar, Dict, Iterator, List, Mapping, Optional, Sequence, 
 from pylpg import lpg_execution
 
 from hisim import log
-from hisim.calculation_state import register_per_calculation_reset
+from hisim.calculation_state import LPG_WARNINGS_RESET, register_per_calculation_reset
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -917,11 +917,4 @@ class LpgBaseIndexPool:
         return child
 
 
-def reset_for_calculation() -> None:
-    """Reset the warn-once bookkeeping of the LoadProfileGenerator workspace."""
-    PylpgWorkspace.reset_for_calculation()
-
-
-register_per_calculation_reset(
-    "hisim.components.pylpg_workspace:PylpgWorkspace._reported_preinstallation_problems", reset_for_calculation
-)
+register_per_calculation_reset(LPG_WARNINGS_RESET, PylpgWorkspace.reset_for_calculation)

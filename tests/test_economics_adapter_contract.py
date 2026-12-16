@@ -37,7 +37,7 @@ import pytest
 
 from hisim.component import Component
 from hisim.components.heat_distribution_system import HeatDistributionConfig, HeatDistributionSystemType
-from hisim.components.more_advanced_heat_pump.heat_pump import CompressorControl
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.solar_thermal_system import SolarThermalSystemConfig
 from hisim.config import auto_fields, presets_of
 from hisim.dynamic_component import DynamicComponent
@@ -137,6 +137,10 @@ class AdapterContractScan:
         # sweep resolves the whole configuration.
         "HeatDistributionConfig.emitter_design_load_in_watt": 8558.825,
         "HeatDistributionConfig.absolute_conditioned_floor_area_in_m2": 120.0,
+        # The design point of radiators under a boiler, the controller's facts for the reference house. The extractor
+        # does not read it, but the sweep resolves the whole configuration.
+        "HeatDistributionConfig.emitter_design_supply_temperature_in_celsius": 70.0,
+        "HeatDistributionConfig.emitter_design_return_temperature_in_celsius": 55.0,
         # The heat distribution controller's choice, off in its preset. The extractor does not read it.
         "HeatDistributionConfig.cooling_enabled": False,
         # What the area law gives the single apartment of a single-family house.

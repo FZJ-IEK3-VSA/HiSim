@@ -113,9 +113,6 @@ class BuildingConfig(ConfigBase):
     window_area_in_m2: Optional[float] = None
     door_u_value_in_watt_per_m2_per_kelvin: Optional[float] = None
     door_area_in_m2: Optional[float] = None
-    #: Indoor temperatures the residents set, which bound the heating and the cooling season.
-    set_heating_temperature_in_celsius: float = 20.0
-    set_cooling_temperature_in_celsius: float = 25.0
     enable_opening_windows: bool = False
     #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
     #: postprocessing look the building up in the cost database instead.
@@ -175,8 +172,8 @@ class BuildingConfig(ConfigBase):
 
         Runs the TABULA/EPISCOPE lookup once, through :class:`BuildingInformation`, and
         snapshots the quantities derived from it — the heating load, the apartment count, the
-        conditioned floor area and the roof area — beside the two indoor temperatures the
-        configuration states itself. Doing it here rather than per consumer is what keeps the
+        conditioned floor area and the roof area. The room set points belong to the L1 thermostat,
+        not to the building. Doing it here rather than per consumer is what keeps the
         lookup to one run per resolution, and it needs no constructed component.
 
         The outside design temperature is not among them: it belongs to the place rather than to
@@ -187,7 +184,7 @@ class BuildingConfig(ConfigBase):
             ctx: the sizing context; unused, the building is the root of the fact graph.
 
         Returns:
-            dict: the seven facts named in :attr:`SIZING_CONTRIBUTIONS`.
+            dict: the five facts named in :attr:`SIZING_CONTRIBUTIONS`.
         """
         del ctx
         # Imported here because information.py imports this module; the call is long after both
@@ -202,13 +199,11 @@ class BuildingConfig(ConfigBase):
             "number_of_apartments": information.number_of_apartments,
             "conditioned_floor_area_in_m2": information.scaled_conditioned_floor_area_in_m2,
             "roof_area_in_m2": information.roof_area_in_m2,
-            "set_heating_temperature_in_celsius": config.set_heating_temperature_in_celsius,
-            "set_cooling_temperature_in_celsius": config.set_cooling_temperature_in_celsius,
             "technical_room_location": config.technical_room_location,
         }
 
     #: Sizing facts this config contributes to the scenario-wide fact pool: the building is the
-    #: root of the fact graph, and these seven are what everything else sizes against.
+    #: root of the envelope fact graph, and these five are what the heaters and meters size against.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
         FactContribution(
             facts=(
@@ -216,8 +211,6 @@ class BuildingConfig(ConfigBase):
                 "number_of_apartments",
                 "conditioned_floor_area_in_m2",
                 "roof_area_in_m2",
-                "set_heating_temperature_in_celsius",
-                "set_cooling_temperature_in_celsius",
                 "technical_room_location",
             ),
             compute=sizing_facts,

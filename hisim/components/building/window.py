@@ -7,57 +7,57 @@ verbatim from the former single-module ``building.py``.
 
 import math
 from functools import lru_cache
-from typing import ClassVar, NamedTuple
+from typing import ClassVar
 
 import pvlib
 
 from hisim import log
 
 
-class WindowSolarCache:
-    """The size of the pure memo of plane-of-array irradiances, shared by every window in the process."""
+@lru_cache(maxsize=16)
+def _plane_of_array_global_irradiance_in_watt_per_m2(  # pylint: disable=too-many-arguments
+    *,
+    sun_azimuth_in_degree: float,
+    direct_normal_irradiance_in_watt_per_m2: float,
+    diffuse_horizontal_irradiance_in_watt_per_m2: float,
+    global_horizontal_irradiance_in_watt_per_m2: float,
+    direct_normal_irradiance_extra_in_watt_per_m2: float,
+    apparent_zenith_in_degree: float,
+    window_tilt_angle_in_degree: float,
+    window_azimuth_angle_in_degree: float,
+    albedo: float,
+) -> float:
+    """Return the global irradiance on a window's plane, in W/m², from weather, geometry and albedo.
 
-    MAXIMUM_ENTRIES: ClassVar[int] = 16
-
-
-class WindowIrradiance(NamedTuple):
-    """Every input of the irradiance on a window's plane, in degrees and watts per square metre."""
-
-    sun_azimuth_in_degree: float
-    direct_normal_irradiance_in_watt_per_m2: float
-    diffuse_horizontal_irradiance_in_watt_per_m2: float
-    global_horizontal_irradiance_in_watt_per_m2: float
-    direct_normal_irradiance_extra_in_watt_per_m2: float
-    apparent_zenith_in_degree: float
-    window_tilt_angle_in_degree: float
-    window_azimuth_angle_in_degree: float
-    albedo: float
-
-
-@lru_cache(maxsize=WindowSolarCache.MAXIMUM_ENTRIES)
-def _plane_of_array_global_irradiance_in_watt_per_m2(irradiance: WindowIrradiance) -> float:
-    """Return the global irradiance on a window's plane, in W/m², from the weather and the window's geometry.
-
-    pvlib sums beam, sky-diffuse and ground-reflected irradiance under an isotropic sky. The whole
-    input is the cache key, so a window of a later calculation can never read another window's
-    answer: previously the memo hung on the instance method and was keyed by the object's identity.
+    pvlib sums beam, sky-diffuse and ground-reflected irradiance under an isotropic sky. Keeping the
+    memo at module level rather than on ``Window.calc_solar_heat_gains`` avoids holding strong
+    references to ``Window`` instances across calculations and keeps the missing-azimuth warning
+    outside the cache.
 
     Args:
-        irradiance: The nine weather, geometry and ground-reflectivity inputs, in degrees and W/m².
+        sun_azimuth_in_degree: Sun azimuth angle, in degrees.
+        direct_normal_irradiance_in_watt_per_m2: Direct normal irradiance, in W/m².
+        diffuse_horizontal_irradiance_in_watt_per_m2: Diffuse horizontal irradiance, in W/m².
+        global_horizontal_irradiance_in_watt_per_m2: Global horizontal irradiance, in W/m².
+        direct_normal_irradiance_extra_in_watt_per_m2: Extraterrestrial direct normal irradiance, in W/m².
+        apparent_zenith_in_degree: Apparent solar zenith angle, in degrees.
+        window_tilt_angle_in_degree: Window tilt angle from horizontal, in degrees.
+        window_azimuth_angle_in_degree: Window azimuth angle, in degrees.
+        albedo: Dimensionless ground reflectance (0 to 1).
 
     Returns:
         The plane-of-array global irradiance, in W/m².
     """
     poa_irrad = pvlib.irradiance.get_total_irradiance(
-        irradiance.window_tilt_angle_in_degree,
-        irradiance.window_azimuth_angle_in_degree,
-        irradiance.apparent_zenith_in_degree,
-        irradiance.sun_azimuth_in_degree,
-        irradiance.direct_normal_irradiance_in_watt_per_m2,
-        irradiance.global_horizontal_irradiance_in_watt_per_m2,
-        irradiance.diffuse_horizontal_irradiance_in_watt_per_m2,
-        irradiance.direct_normal_irradiance_extra_in_watt_per_m2,
-        albedo=irradiance.albedo,
+        window_tilt_angle_in_degree,
+        window_azimuth_angle_in_degree,
+        apparent_zenith_in_degree,
+        sun_azimuth_in_degree,
+        direct_normal_irradiance_in_watt_per_m2,
+        global_horizontal_irradiance_in_watt_per_m2,
+        diffuse_horizontal_irradiance_in_watt_per_m2,
+        direct_normal_irradiance_extra_in_watt_per_m2,
+        albedo=albedo,
     )
     return float(poa_irrad["poa_global"])
 
@@ -197,17 +197,15 @@ class Window:
                 self.warning_message_already_shown = True
 
         poa_global_in_watt_per_m2 = _plane_of_array_global_irradiance_in_watt_per_m2(
-            WindowIrradiance(
-                sun_azimuth_in_degree=sun_azimuth,
-                direct_normal_irradiance_in_watt_per_m2=direct_normal_irradiance,
-                diffuse_horizontal_irradiance_in_watt_per_m2=diffuse_horizontal_irradiance,
-                global_horizontal_irradiance_in_watt_per_m2=global_horizontal_irradiance,
-                direct_normal_irradiance_extra_in_watt_per_m2=direct_normal_irradiance_extra,
-                apparent_zenith_in_degree=apparent_zenith,
-                window_tilt_angle_in_degree=window_tilt_angle,
-                window_azimuth_angle_in_degree=window_azimuth_angle,
-                albedo=self.ALBEDO,
-            )
+            sun_azimuth_in_degree=sun_azimuth,
+            direct_normal_irradiance_in_watt_per_m2=direct_normal_irradiance,
+            diffuse_horizontal_irradiance_in_watt_per_m2=diffuse_horizontal_irradiance,
+            global_horizontal_irradiance_in_watt_per_m2=global_horizontal_irradiance,
+            direct_normal_irradiance_extra_in_watt_per_m2=direct_normal_irradiance_extra,
+            apparent_zenith_in_degree=apparent_zenith,
+            window_tilt_angle_in_degree=window_tilt_angle,
+            window_azimuth_angle_in_degree=window_azimuth_angle,
+            albedo=self.ALBEDO,
         )
 
         if not math.isfinite(poa_global_in_watt_per_m2):

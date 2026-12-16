@@ -292,6 +292,7 @@ def test_the_distribution_controller_cuts_the_draw_at_the_room_temperature() -> 
             heating_load_of_building_in_watt=8000.0,
             set_heating_temperature_for_building_in_celsius=20.0,
             emitter_design_load_in_watt=8800.0,
+            emitter_design_supply_class=lt.DesignSupplyClass.CONVENTIONAL,
         ),
     )
     outputs = ControllerPass.outputs(
@@ -324,6 +325,7 @@ def test_a_forced_distribution_pass_cuts_the_draw_from_its_held_state() -> None:
             heating_load_of_building_in_watt=8000.0,
             set_heating_temperature_for_building_in_celsius=20.0,
             emitter_design_load_in_watt=8800.0,
+            emitter_design_supply_class=lt.DesignSupplyClass.CONVENTIONAL,
         ),
     )
     buffer = {

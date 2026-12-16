@@ -4,24 +4,26 @@ A reused container runs several RenoVisor calculations in one Python process. Fo
 differ where the module caches are keyed -- country (two weather files and two TABULA rows),
 generator (three recorded twins), with and without PV (pvlib), with and without a battery -- are
 run in one process in the order A B C D, in the reverse order D C B A and in one shuffled order.
-Each order runs once with a cold cache directory and once with a warm one. Per request, the payload,
-the KPIs, the mapping report, the realized energy system and the simulation log (normalized only
-for cold/warm cache lines, paths and measured times) have to be identical in every order.
+The two fixed orders run once with a cold cache directory and once with a warm one; the shuffled
+order runs warm. Per request, the payload, the KPIs, the mapping report, the realized energy
+system and the simulation log (normalized only for cold/warm cache lines, paths and measured
+times) have to be identical in every order.
 
 The log is compared because a warn-once flag that survives a calculation changes what the next
 calculation logs: with the reset of ``_PriceBasisYearWarnings.WARNED`` removed, request A of the
 reverse order loses the line "No device cost data valid at simulation year 2019 for IE" and this
 test fails. The four contract files alone carry no warn-once line, so they cannot detect that leak.
 
-Known gaps, both outside this bead and recorded as new beads in /out/NEW_BEADS.md:
+Known gaps, both outside this bead and tracked in ``.beads/issues.jsonl``:
 
-* ``A Dutch RenoVisor calculation cannot finish because NL ships no cost database rows and no
-  legacy emission factors``. ``NL`` has a weather station and a TABULA typology, but a finished run
-  is impossible with the shipped data. The test supplies an ``NL`` copy of the shipped ``IE`` cost
+* ``hisim-wec7`` (*The Netherlands has no cost database: NL requests translate but cannot be
+  priced*): ``NL`` has a weather station and a TABULA typology, but ships no cost database rows
+  and no legacy emission factors. The test supplies an ``NL`` copy of the shipped ``IE`` cost
   rows in a temporary cost database and registers ``NL`` as a legacy placeholder country for the
   duration of the test; neither is production data and both are restored afterwards.
-* ``A caller that registers a placeholder country at run time leaks its legacy cost tables into
-  later calculations``. ``PlaceholderCountryFactors.register`` mutates two module-level tables and
+* ``hisim-placeholder-country-factors-leak-6f2b`` (*A runtime call to
+  PlaceholderCountryFactors.register leaks into process-wide legacy cost tables across
+  calculations*): ``PlaceholderCountryFactors.register`` mutates two module-level tables and
   a class registry; the test restores them with ``monkeypatch`` rather than calling that production
   registration, so this test does not add the state it is checking for.
 
@@ -39,8 +41,10 @@ from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Mapping, Tuple
 
 import pytest
+import yaml
 
 from hisim.caching import CacheSettings
+from hisim.components import configuration
 from hisim.energy_system.audit import AuditWriter
 from hisim.energy_system.comments import AnnotatedEmitter
 from hisim.energy_system.executor import PARAMETERS_FILENAME, run_energy_system
@@ -74,12 +78,13 @@ CONTRACT_FILES: Tuple[str, ...] = (
     f"{Outputs.RESULTS_DIRECTORY}/{ALL_KPIS_FILE_NAME}",
     AnnotatedEmitter.RECORD_FILENAME,
 )
-#: The records a plain energy-system run writes with no post-processing options.
+#: The records and numeric KPIs a plain energy-system run writes.
 PLAIN_FILES: Tuple[str, ...] = (
     AuditWriter.CONNECTIONS_FILENAME,
     AuditWriter.AUDIT_FILENAME,
     AnnotatedEmitter.RECORD_FILENAME,
     PARAMETERS_FILENAME,
+    ALL_KPIS_FILE_NAME,
 )
 
 #: Fields that describe the machine and the moment of a run, not the calculation. Timestamps, the
@@ -118,7 +123,21 @@ def request_document(country: str, generator: str | None, with_pv: bool, with_ba
     if generator is not None:
         measures.append({"id": "heating_system", "options": {"type_of_system": generator}})
     if with_pv:
-        measures.append({"id": "photovoltaic_system", "options": {"size_in_percent_of_roof_area": 60}})
+        measures.append(
+            {
+                "id": "photovoltaic_system",
+                "options": {
+                    "faces": [
+                        {
+                            "azimuth_in_degree": 180,
+                            "tilt_in_degree": 30,
+                            "used_area_in_percent": 72.0,
+                            "power_in_watt": 12030,
+                        }
+                    ]
+                },
+            }
+        )
     if with_battery:
         measures.append({"id": "battery_system", "options": {"capacity_in_kwh": 8}})
     document["package"]["measures"] = measures
@@ -175,8 +194,6 @@ def cost_database_with_nl(directory: Path) -> Path:
 
 def enable_nl_legacy_factors(monkeypatch: pytest.MonkeyPatch) -> None:
     """Register NL as a legacy placeholder country for this test only; monkeypatch restores the tables."""
-    from hisim.components import configuration
-
     factors = configuration.PlaceholderCountryFactors
     monkeypatch.setitem(configuration.opex_techno_economic_parameters, "NL", factors.like(configuration.opex_techno_economic_parameters["DE"]))
     monkeypatch.setitem(configuration.capex_techno_economic_parameters, "NL", factors.like(configuration.capex_techno_economic_parameters["DE"]))
@@ -266,14 +283,21 @@ def test_the_same_renovisor_calculations_are_identical_in_every_order(tmp_path: 
     reference = {name: results[f"cold_forward:{name}"] for name in REQUEST_NAMES}
     for label, files in sorted(results.items()):
         name = label.split(":", 1)[1]
+        if label == f"cold_forward:{name}":
+            continue
         for relative, expected in reference[name].items():
             assert files[relative] == expected, f"{label} differs from cold_forward:{name} in {relative}"
 
 
 @pytest.mark.system_setups
 def test_two_plain_energy_systems_are_identical_in_both_orders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The scope is not RenoVisor's alone: two energy-system files run twice in each order in one process."""
+    """The scope is not RenoVisor's alone: two energy-system files run twice in each order in one process, comparing KPIs too."""
     monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(tmp_path / "plain_cache"))
+    params = yaml.safe_load(PLAIN_PARAMETERS.read_text(encoding="utf-8"))
+    params["post_processing_options"] = ["COMPUTE_KPIS", "WRITE_KPIS_TO_JSON"]
+    plain_with_kpis = tmp_path / "one_day_15min_kpis.simulation.yaml"
+    plain_with_kpis.write_text(yaml.safe_dump(params, sort_keys=False), encoding="utf-8")
+
     outputs: Dict[str, Dict[str, bytes]] = {}
     for label, order in (("forward", (0, 1, 0, 1)), ("reverse", (1, 0, 1, 0))):
         occurrence: Dict[int, int] = {}
@@ -281,12 +305,14 @@ def test_two_plain_energy_systems_are_identical_in_both_orders(tmp_path: Path, m
             run_number = occurrence.get(system_index, 0)
             occurrence[system_index] = run_number + 1
             directory = tmp_path / label / str(position)
-            run_energy_system(PLAIN_SYSTEMS[system_index], PLAIN_PARAMETERS, result_directory=str(directory))
+            run_energy_system(PLAIN_SYSTEMS[system_index], plain_with_kpis, result_directory=str(directory))
             assert (directory / "finished.flag").is_file(), f"{label}/{position} did not finish"
             outputs[f"{label}:{system_index}:{run_number}"] = {
                 relative: canonical_bytes(directory / relative, tmp_path, directory) for relative in PLAIN_FILES
             }
     for key, files in outputs.items():
         system_text = key.split(":", 2)[1]
+        if key == f"forward:{system_text}:0":
+            continue
         reference = outputs[f"forward:{system_text}:0"]
         assert files == reference, f"{key} differs from the first run of the same energy system"

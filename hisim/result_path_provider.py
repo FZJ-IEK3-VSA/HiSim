@@ -22,7 +22,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Any, Dict, Optional, Union
 
-from hisim.calculation_state import register_per_calculation_reset
+from hisim.calculation_state import PROVIDER_RESET, register_per_calculation_reset
 from hisim.write_guard import CalculationDirectories
 
 
@@ -529,9 +529,4 @@ def check_path_length(path: str) -> None:
         )
 
 
-def reset_for_calculation() -> None:
-    """Drop the previous calculation's result directory, keeping a configuration made for this one."""
-    ResultPathProviderSingleton.reset_if_stale()
-
-
-register_per_calculation_reset("hisim.result_path_provider:SingletonMeta._instances", reset_for_calculation)
+register_per_calculation_reset(PROVIDER_RESET, ResultPathProviderSingleton.reset_if_stale)

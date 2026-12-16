@@ -16,7 +16,7 @@ import copy
 import psutil
 
 from hisim import log
-from hisim.calculation_state import register_per_calculation_reset
+from hisim.calculation_state import UTILS_RESET, register_per_calculation_reset
 from hisim.caching import CacheClient, CacheEntry
 from hisim.simulationparameters import CacheLocations, SimulationParameters
 
@@ -591,11 +591,6 @@ class InstanceCounterMeta(type):
 
     ids: itertools.count = itertools.count(1)
 
-    @classmethod
-    def reset_for_calculation(cls) -> None:
-        """Restart the instance ids, so a long-lived process cannot exhaust the counter across calculations."""
-        cls.ids = itertools.count(1)
-
 
 @dataclass
 class InstanceCounter(metaclass=InstanceCounterMeta):
@@ -614,9 +609,9 @@ class InstanceCounter(metaclass=InstanceCounterMeta):
             )
 
 
-def reset_for_calculation() -> None:
-    """Reset the instance counter of the module's Quantity objects for the calculation about to start."""
-    InstanceCounterMeta.reset_for_calculation()
+def _reset_instance_counter() -> None:
+    """Restart the shared ``InstanceCounter`` id counter (used by ``hisim.units.Quantity``) per calculation."""
+    InstanceCounterMeta.ids = itertools.count(1)
 
 
-register_per_calculation_reset("hisim.utils:InstanceCounterMeta.ids", reset_for_calculation)
+register_per_calculation_reset(UTILS_RESET, _reset_instance_counter)

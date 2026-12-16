@@ -208,7 +208,7 @@ def _consumer(name: str) -> _ConsumerConfig:
 
 @pytest.mark.base
 def test_the_pilot_chain_resolves_without_any_sources_mapping():
-    """Building → HDS controller → HDS / boiler resolves seedlessly and keeps its numbers.
+    """Building → room thermostat → HDS controller → HDS / boiler resolves seedlessly and keeps its numbers.
 
     Failure mode caught: the binding rule demanding a ``sources`` entry for a scenario in
     which every fact has exactly one provider — the unambiguous case must stay free of
@@ -221,6 +221,7 @@ def test_the_pilot_chain_resolves_without_any_sources_mapping():
         HeatDistributionControllerConfig,
         HeatDistributionSystemType,
     )
+    from hisim.components.room_thermostat import RoomThermostatConfig
 
     building = BuildingConfig.preset_german_single_family_home("Building")
     # The design temperature is the weather's (D-21); the chain below seeds it as a fact, and the
@@ -231,11 +232,13 @@ def test_the_pilot_chain_resolves_without_any_sources_mapping():
     controller = HeatDistributionControllerConfig.preset_building_derived("HeatDistributionController")
     hds = HeatDistributionConfig.preset_building_derived("HeatDistributionSystem")
     boiler = GenericBoilerConfig.preset_condensing_gas("CondensingGasBoiler")
+    # The room thermostat owns the room band and is the one provider of the heating set point the controller reads.
+    thermostat = RoomThermostatConfig.preset_reference_band("RoomThermostat")
     # The chain has no weather, and the building now reads two facts the weather provides -- which
     # weather it is computed against and the design temperature it is computed for -- so both are
     # seeded: the seed is the surrounding system, and here the system is the test.
     resolved = resolve_all(
-        [hds, boiler, building, controller],
+        [hds, boiler, building, controller, thermostat],
         seed=SizingContext(
             weather_identity="pilot weather", heating_reference_temperature_in_celsius=-7.0
         ),

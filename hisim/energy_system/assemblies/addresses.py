@@ -27,7 +27,7 @@ from hisim.energy_system.classes import ClassBinder
 from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemErrorId, ImportRefusal
 from hisim.energy_system.imports_model import BindingVerbs, ParameterReference, PortPlaceholder
-from hisim.energy_system.model import AnyInputItem, ComponentEntry, SourceReference
+from hisim.energy_system.model import AggregatorFeed, AnyInputItem, ComponentEntry, SourceReference
 from hisim.energy_system.source_lines import LineIndex, SourceLocation
 
 
@@ -275,9 +275,9 @@ def _origin_of(name: str, entry: ComponentEntry) -> Tuple[Dict[str, Any], Config
 def final_entry(unit: Unit, source_map: SourceMap) -> ComponentEntry:
     """The unit's entry as the flat file writes it, with its source-map entries.
 
-    A member's references to other members are rewritten to their serialized names; a reference to
-    a member its selected variants leave out is dropped with it, as a disabled group's are. Every
-    placeholder is replaced by the items its port lowered to, at its written position.
+    A member's references to other members, a feed's ``dispatch.target_component`` among them, are rewritten to
+    their serialized names; a reference to a member its selected variants leave out is dropped with it, as a
+    disabled group's are. Every placeholder is replaced by the items its port lowered to, at its written position.
 
     Raises:
         EnergySystemAssemblyError: ``EF-42`` for a sizing source naming a member the variants left out.
@@ -299,6 +299,10 @@ def final_entry(unit: Unit, source_map: SourceMap) -> ComponentEntry:
                 continue
             source_map.add(unit.name, f"inputs[{len(inputs)}]", unit.source(("inputs", position)))
             item = item.model_copy(update={"source": unit.local_names[item.source]})
+            if isinstance(item, AggregatorFeed) and item.dispatch is not None and item.dispatch.target_component is not None:
+                # A name the assembly does not hold stays as written, so the wiring refuses it as an unknown target.
+                target = unit.local_names.get(item.dispatch.target_component, item.dispatch.target_component)
+                item = item.model_copy(update={"dispatch": item.dispatch.model_copy(update={"target_component": target})})
         inputs.append(item)
     sizing: Dict[str, Any] = dict(entry.sizing_sources)
     if unit.identity is not None:

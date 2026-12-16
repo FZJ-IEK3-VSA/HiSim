@@ -300,9 +300,7 @@ class CostDatabase:
             )
             if entry.per_unit not in DeviceEntry.PER_UNIT_TO_SIZE_UNIT:
                 raise CostDataError(f"{context}: unknown per_unit {entry.per_unit!r}.")
-            share = entry.energy_related_cost_share
-            if share.minimum < 0.0 or share.maximum > 1.0:
-                raise CostDataError(f"{context}: energy_related_cost_share must lie within [0, 1] in every slot.")
+            DeviceEntry.check_energy_related_cost_share(entry.energy_related_cost_share, context)
             entries.append(entry)
         return entries
 
@@ -829,8 +827,8 @@ class CostDatabase:
         SCENARIO_OVERLAY record is added per path, not per entry.
 
         Raises:
-            CostDataError: If an entry lacks the field, the field may not be overlaid, or a maintenance-rate overlay
-                exceeds one in any band slot.
+            CostDataError: If an entry lacks the field, the field may not be overlaid, or a maintenance-rate or
+                energy-related-cost-share overlay leaves [0, 1] in any band slot.
         """
         band_fields_device = {
             "specific_investment",
@@ -865,6 +863,8 @@ class CostDatabase:
                 new_value: Any = UncertainValue.from_json(value, context=path)
                 if field_name == "maintenance_rate_per_year":
                     DeviceEntry.check_maintenance_rate_per_year(new_value, path)
+                elif field_name == "energy_related_cost_share":
+                    DeviceEntry.check_energy_related_cost_share(new_value, path)
             elif field_name in scalar_fields:
                 new_value = float(value)
                 if field_name == "service_life_in_years":

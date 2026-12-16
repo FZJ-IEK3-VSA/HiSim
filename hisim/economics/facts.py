@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
 
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.catalog_entries import CostDataError
+from hisim.economics.catalog_entries import CostDataError, DeviceEntry
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
@@ -204,9 +204,9 @@ class ComponentCostFacts:
 
         Raises:
             ValueError: If the asset class is not a `ComponentType`, the size is negative or not finite, the size unit
-                is not priceable, `count` is below 1, the maintenance-rate override is negative in any slot, a lifetime
-                override is not positive, the share of energy sold is outside (0, 1], or the technical attributes are
-                not JSON-serializable.
+                is not priceable, `count` is below 1, the maintenance-rate override leaves [0, 1] in any slot, a
+                purchase-cost override is negative in any slot, a lifetime override is not positive, the share of
+                energy sold is outside (0, 1], or the technical attributes are not JSON-serializable.
         """
         self.investment_cost_override_in_euro = _coerce_uncertain(self.investment_cost_override_in_euro)
         self.installation_cost_override_in_euro = _coerce_uncertain(self.installation_cost_override_in_euro)
@@ -229,10 +229,12 @@ class ComponentCostFacts:
             )
         if self.count < 1:
             raise ValueError("count must be >= 1.")
-        for band_name in ("maintenance_rate_override", "purchase_cost_override_in_euro"):
-            band = getattr(self, band_name)
-            if band is not None and band.minimum < 0:
-                raise ValueError(f"{band_name} must be non-negative in every slot.")
+        if self.maintenance_rate_override is not None:
+            DeviceEntry.check_maintenance_rate_per_year(
+                self.maintenance_rate_override, "ComponentCostFacts.maintenance_rate_override"
+            )
+        if self.purchase_cost_override_in_euro is not None and self.purchase_cost_override_in_euro.minimum < 0:
+            raise ValueError("purchase_cost_override_in_euro must be non-negative in every slot.")
         if self.lifetime_override_in_years is not None and self.lifetime_override_in_years <= 0:
             raise ValueError("lifetime_override_in_years must be > 0.")
         if self.lifetime_of_asset_class is not None and not isinstance(self.lifetime_of_asset_class, ComponentType):

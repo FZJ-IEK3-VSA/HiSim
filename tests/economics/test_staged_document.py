@@ -534,9 +534,9 @@ class TestTheDocumentShape:
         """
         import jsonschema
 
-        assert document["schema_version"] == 12
+        assert document["schema_version"] == 13
         StagedDocument.validate(document)
-        for older in (1, 2, 3, 4, 5, 6, 7):
+        for older in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12):
             with pytest.raises(jsonschema.ValidationError):
                 StagedDocument.validate({**document, "schema_version": older})
 

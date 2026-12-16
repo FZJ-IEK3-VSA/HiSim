@@ -685,25 +685,28 @@ class TestMaintenanceRateRange:
     """A maintenance rate is a share of gross investment, never an absolute yearly fee.
 
     The shipped DE/2024 meter rows used to state 2.4 and 1.8, i.e. 240 % and 180 % of the investment per year. The
-    shipped-data check below would have failed on those rows; the loader and overlay checks keep them from returning.
+    shipped-data check below inspects the raw JSON directly against literal 1.0, and the loader, overlay and
+    `ComponentCostFacts` checks keep out-of-range rates and cost shares from returning.
     """
 
-    @staticmethod
-    def _meter_row_path(directory: str) -> str:
-        """Return the path of the writable copy of the German device file."""
-        return os.path.join(directory, "devices_DE.json")
-
-    def test_every_shipped_rate_is_a_share_of_the_investment(self, database):
-        """The old 2.4 and 1.8 meter rates would fail this data-file check."""
-        maximum = catalog_entries.DeviceEntry.MAX_MAINTENANCE_RATE_PER_YEAR
-        for country, entries in database.devices.items():
-            for entry in entries:
-                rate = entry.maintenance_rate_per_year
-                assert 0.0 <= rate.minimum <= rate.best_estimate <= rate.maximum <= maximum, (
-                    country,
-                    entry.entry_key,
+    def test_every_shipped_rate_is_a_share_of_the_investment(self):
+        """Read the shipped device JSON files directly so this check does not rely on the loader's own bound."""
+        inspected = 0
+        for name in sorted(os.listdir(CostDatabase.DEFAULT_PATH)):
+            if not (name.startswith("devices_") and name.endswith(".json")):
+                continue
+            with open(os.path.join(CostDatabase.DEFAULT_PATH, name), encoding="utf-8") as file:
+                raw = json.load(file)
+            for item in raw["entries"]:
+                rate = UncertainValue.from_json(item.get("maintenance_rate_per_year", 0.0), context=name)
+                assert 0.0 <= rate.minimum <= rate.best_estimate <= rate.maximum <= 1.0, (
+                    name,
+                    item["component_type"],
+                    item["valid_from_year"],
                     rate,
                 )
+                inspected += 1
+        assert inspected > 0
 
     @pytest.mark.parametrize(
         "rate",
@@ -711,10 +714,11 @@ class TestMaintenanceRateRange:
             UncertainValue.exact(2.4),
             UncertainValue(best_estimate=0.8, minimum=0.5, maximum=1.2),
             UncertainValue(best_estimate=-0.1, minimum=-0.2, maximum=0.0),
+            UncertainValue(best_estimate=0.02, minimum=-0.01, maximum=0.03),
         ],
     )
     def test_an_out_of_range_band_is_refused(self, rate: UncertainValue):
-        """A rate above one in the best estimate or the band, or a negative rate, is not a share."""
+        """A rate above one or below zero in any band slot (including negative min with positive best) is refused."""
         with pytest.raises(CostDataError, match="maintenance_rate_per_year must lie within"):
             catalog_entries.DeviceEntry.check_maintenance_rate_per_year(rate, "devices_XX.json:METER@2024")
 
@@ -726,7 +730,7 @@ class TestMaintenanceRateRange:
     def test_the_loader_refuses_an_old_meter_rate(self, tmp_path, rate: object):
         """Both a scalar and a banded rate above one fail at the data-file boundary."""
         directory = _clone_database(tmp_path)
-        path = self._meter_row_path(directory)
+        path = os.path.join(directory, "devices_DE.json")
         with open(path, encoding="utf-8") as file:
             data = json.load(file)
         meter_row = next(
@@ -740,9 +744,40 @@ class TestMaintenanceRateRange:
         with pytest.raises(CostDataError, match="maintenance_rate_per_year must lie within"):
             CostDatabase(directory)
 
-    def test_a_scenario_overlay_cannot_reintroduce_the_old_rate(self, database):
-        """A sweep cannot bypass the same data-file range through an overlay."""
+    @pytest.mark.parametrize("rate", [2.4, {"min": -0.01, "best_estimate": 0.02, "max": 0.03}])
+    def test_a_scenario_overlay_cannot_reintroduce_an_out_of_range_rate(self, database, rate: object):
+        """A sweep cannot bypass the [0, 1] maintenance-rate range through an overlay."""
         with pytest.raises(CostDataError, match="maintenance_rate_per_year must lie within"):
             database.with_overlays(
-                {"devices_DE.ELECTRICITY_METER@2024.maintenance_rate_per_year": 2.4}, scenario_id="test"
+                {"devices_DE.ELECTRICITY_METER@2024.maintenance_rate_per_year": rate}, scenario_id="test"
+            )
+
+    @pytest.mark.parametrize("share", [-0.5, 1.5, {"min": 0.5, "best_estimate": 0.8, "max": 1.2}])
+    def test_a_scenario_overlay_cannot_set_energy_related_cost_share_outside_unit_interval(
+        self, database, share: object
+    ):
+        """Overlays enforce the same [0, 1] energy_related_cost_share bound as the device loader."""
+        with pytest.raises(CostDataError, match="energy_related_cost_share must lie within"):
+            database.with_overlays(
+                {"devices_DE.ELECTRICITY_METER@2024.energy_related_cost_share": share}, scenario_id="test"
+            )
+
+    @pytest.mark.parametrize(
+        "rate",
+        [
+            UncertainValue.exact(2.4),
+            UncertainValue(best_estimate=0.8, minimum=0.5, maximum=1.2),
+            UncertainValue(best_estimate=0.02, minimum=-0.01, maximum=0.03),
+        ],
+    )
+    def test_component_cost_facts_override_enforces_the_same_rate_bound(self, rate: UncertainValue):
+        """ComponentCostFacts.maintenance_rate_override enforces [0, 1] just like the loader and overlays."""
+        from hisim.economics.facts import ComponentCostFacts
+
+        with pytest.raises(CostDataError, match="maintenance_rate_override"):
+            ComponentCostFacts(
+                asset_class=ComponentType.ELECTRICITY_METER,
+                size=1.0,
+                size_unit=lt.Units.ANY,
+                maintenance_rate_override=rate,
             )

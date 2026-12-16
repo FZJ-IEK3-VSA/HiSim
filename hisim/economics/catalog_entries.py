@@ -152,6 +152,25 @@ class DeviceEntry:
                 "fee belongs in fixed_operation_cost_in_euro_per_year."
             )
 
+    @staticmethod
+    def check_energy_related_cost_share(share: UncertainValue, context: str) -> None:
+        """Refuse an energy-related cost share outside the dimensionless interval [0, 1] in every band slot.
+
+        The coupled-cost anyway credit multiplies gross investment by ``1 - energy_related_cost_share``, so any slot
+        below 0 or above 1 would fabricate a credit exceeding 100 % or a negative credit.
+
+        Args:
+            share: The parsed share band, from a data row or a scenario overlay.
+            context: The file, row and field location quoted in the error.
+
+        Raises:
+            CostDataError: If any slot is negative or above 1.
+        """
+        if share.minimum < 0.0 or share.maximum > 1.0:
+            raise CostDataError(
+                f"{context}: energy_related_cost_share must lie within [0, 1] in every slot, got {share!r}."
+            )
+
     @property
     def size_unit(self) -> Units:
         """The `Units` member this entry prices against, from the data file's `per_unit` string.

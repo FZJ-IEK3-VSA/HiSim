@@ -436,9 +436,7 @@ Every monetary field accepts either form:
 ```
 
 Use exact values only for genuinely certain numbers (statutory amounts, contracted tariffs).
-Loaders enforce `min <= best_estimate <= max`. A device's `maintenance_rate_per_year` is a dimensionless share and
-must lie in [0, 1] in every band slot; the loader and scenario overlays refuse a larger rate. An absolute annual fee
-(a metering fee, a chimney sweep) belongs in `fixed_operation_cost_in_euro_per_year` instead.
+Loaders enforce `min <= best_estimate <= max`.
 
 ### 3.2 `devices_<COUNTRY>.json` — device costs
 
@@ -456,8 +454,8 @@ rather than editing an old one — old basis years keep reproducing their publis
   "fixed_installation_cost_in_euro": 0,
   "planning_cost_in_euro": 0,                // energy consultant, permits — subsidy-eligible
   "removal_cost_in_euro": 0,                 // disposal of THIS device type when it gets replaced
-  "maintenance_rate_per_year": {"min": 0.01, "best_estimate": 0.015, "max": 0.025},   // share of gross investment
-  "fixed_operation_cost_in_euro_per_year": 0,  // chimney sweep, metering fee — NOT a rate
+  "maintenance_rate_per_year": {"min": 0.01, "best_estimate": 0.015, "max": 0.025},   // share of gross investment in [0, 1]
+  "fixed_operation_cost_in_euro_per_year": 0,  // chimney sweep, metering fee — NOT a rate (scaled by facts.count)
   "service_life_in_years": 18,
   "embodied_co2": {"value": 165.0, "per_unit": "kW"},
   "vat_rate": 0.19,
@@ -470,6 +468,12 @@ rather than editing an old one — old basis years keep reproducing their publis
   "notes": "..."
 }
 ```
+
+`maintenance_rate_per_year` and `energy_related_cost_share` are dimensionless shares and must lie in
+`[0, 1]` in every band slot; the loader, scenario overlays, and (for maintenance rates)
+`ComponentCostFacts.maintenance_rate_override` refuse any negative slot or slot above `1.0`. An
+absolute yearly fee (a metering fee, a chimney sweep) belongs in
+`fixed_operation_cost_in_euro_per_year` instead.
 
 #### 3.2a Retired shim field: `legacy_flat_subsidy_share` (§10.1, W2.6)
 

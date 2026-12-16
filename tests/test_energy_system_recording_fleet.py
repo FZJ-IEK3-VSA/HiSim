@@ -248,9 +248,9 @@ def test_two_setups_needing_the_same_new_parameters_share_one_file(tmp_path: Pat
 
     first = library.reference(Fleet.unshipped())
     second = library.reference(Fleet.unshipped())
-    on_the_cluster = Fleet.unshipped()
-    on_the_cluster.cache_dir_path = "/another-machine/hisim_inputs_cache/"
-    third = library.reference(on_the_cluster)
+    on_another_machine = Fleet.unshipped()
+    on_another_machine.cache_dir_path = "/another-machine/hisim_inputs_cache/"
+    third = library.reference(on_another_machine)
 
     assert first.written is True
     assert second.written is False and second.path == first.path

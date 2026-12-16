@@ -45,11 +45,12 @@ sbatch hpc_harness/slurm/worker.sbatch            # one exclusive node each
 
 The building-sizer setups no longer probe for or name a cache path; every run takes its cache
 directories from `SimulationParameters.cache_locations()`, which reads the parameters' own
-`cache_directories` or, when they name none, `HISIM_CACHE_DIRECTORIES`. On the FZJ cluster the
+`cache_directories`, else `HISIM_CACHE_DIRECTORIES`, else `cache_dir_path`. On the FZJ cluster the
 setting replacing the two old hard-coded directories is
 `HISIM_CACHE_DIRECTORIES=/benchtop/2024-k-rieck-hisim/hisim_inputs_cache/:/benchtop/2024-k-rieck-hisim/lpg-utsp-cache`
-(inputs cache first, LPG/UTSP cache second): entries are read from both in that order and new
-entries are written to the first writable one, and `CacheLocations` declares both directories
+(inputs cache first, LPG/UTSP cache second): entries are read from both in that order, existing LPG
+entries in `lpg-utsp-cache` remain readable, and new entries (including new LPG entries) are written
+to the first writable directory (`hisim_inputs_cache/`). `CacheLocations` declares both directories
 to the calculation's write guard. Set it in the environment of the server and every worker.
 
 ## Systematic test: all declarative energy systems

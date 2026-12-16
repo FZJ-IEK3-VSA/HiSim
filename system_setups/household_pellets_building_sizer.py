@@ -242,7 +242,7 @@ def setup_function(
     my_sim.add_component(my_room_thermostat)
 
     # Build Occupancy
-    # Mode, households and cache directory stay explicit fields rather than for_household()
+    # Mode and households stay explicit fields rather than for_household()
     # arguments: the constructor also clears name_of_predefined_loadprofile once the generator
     # computes the household, and that name is part of the recorded occupancy identity.
     my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")

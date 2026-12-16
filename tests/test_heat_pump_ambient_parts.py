@@ -1,7 +1,7 @@
-"""The hplib heat pump books the heat of its source in three parts, so its cooling rejection lands on the sink.
+"""The heat pump books the heat of its source in three parts, so its cooling rejection lands on the sink.
 
 ``ThermalPowerInputFromEnvironment`` is signed: the heat delivered minus the electricity. The energy balance reads its
-three non-negative parts instead (bead hisim-hplib-cooling-rejection-node-q4m7, owner decision Q-M of
+three non-negative parts instead (the cooling-rejection-node bead, owner decision Q-M of
 ``roadmap/complete_energy_sankeys_spec.md``): ``HeatFromAmbientInWatt``, the heat taken from the source while the
 machine does not cool, to "ambient heat source"; ``HeatToAmbientInWatt``, the drawn heat plus the electricity it
 rejects while cooling, to "ambient heat sink"; and ``ElectricityLostInWatt``, the electricity beyond the heat in a step
@@ -13,7 +13,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
-from hisim.components.more_advanced_heat_pump.hplib_operation import HeatPumpOperation
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation
 from hisim.energy_port import EnergyPort
 from tests.test_heat_pump_flow_booking import SingleStep
 from tests.test_heat_pump_space_heating_part_load import HeatPumpStep

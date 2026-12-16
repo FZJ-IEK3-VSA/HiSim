@@ -104,7 +104,8 @@ class EmitterDesign(Subcomponent):
         """Return the exponent of an emitter type's heat output over its temperature difference to the room.
 
         The exponent is the type's, whatever generator feeds the emitter (owner decision D11 of 2026-12-10): floor
-        heating 1.1, low-temperature radiators 1.2, radiators 1.3, the values of the hplib heating-system table.
+        heating 1.1, low-temperature radiators 1.2, radiators 1.3, the values of the heating-system table this
+        repository has always used (floor heating 35/28 °C, low-temperature radiators 55/45 °C, radiators 70/55 °C).
 
         Args:
             heat_distribution_system_type: The emitter type.

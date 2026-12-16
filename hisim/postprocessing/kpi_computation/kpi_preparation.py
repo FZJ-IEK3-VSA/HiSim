@@ -178,14 +178,19 @@ class KpiPreparation:
 
         result_dataframe = pd.DataFrame()
         production_in_watt = in_watt(total_production_ids)
+        building_production_in_watt = in_watt(buildings_production_ids)
         # A producer's negative output is electricity it draws, such as a PV inverter's consumption at night; the meter
         # nets it against the production, so the KPIs count it as consumption rather than drop it.
         result_dataframe["total_consumption"] = (
-            in_watt(total_consumption_ids).clip(lower=0).sum(axis=1) + (-production_in_watt).clip(lower=0).sum(axis=1)
+            in_watt(total_consumption_ids).clip(lower=0).sum(axis=1)
+            - production_in_watt.clip(upper=0).sum(axis=1)
         )
-        result_dataframe["building_consumption"] = in_watt(buildings_consumption_ids).clip(lower=0).sum(axis=1)
+        result_dataframe["building_consumption"] = (
+            in_watt(buildings_consumption_ids).clip(lower=0).sum(axis=1)
+            - building_production_in_watt.clip(upper=0).sum(axis=1)
+        )
         result_dataframe["total_production"] = production_in_watt.clip(lower=0).sum(axis=1)
-        result_dataframe["building_production"] = in_watt(buildings_production_ids).clip(lower=0).sum(axis=1)
+        result_dataframe["building_production"] = building_production_in_watt.clip(lower=0).sum(axis=1)
         result_dataframe["pv_production"] = in_watt(pv_production_ids).clip(lower=0).sum(axis=1)
         result_dataframe["windturbine_production"] = in_watt(windturbine_production_ids).clip(lower=0).sum(axis=1)
         result_dataframe["battery_charge"] = in_watt(battery_charge_discharge_ids).clip(lower=0).sum(axis=1)

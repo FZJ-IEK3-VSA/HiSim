@@ -25,16 +25,19 @@ nothing. `capabilities` writes the document the backend serves as `GET /measures
 image; where a pair probe (two changes at once) reports a leaf differently from its unconditional
 status, the leaf carries a `conditions` entry (measure-capabilities 0.6.0) whose terms are the pair's
 other change — an emitter is `not_implemented_yet` where the building heats with `electric_heating`,
-which has no water circuit. The probe set varies every leaf of the inventory, including every key of
-`already_performed_measures` (`none`, null), every option of its occurrence, and null wherever a field's schema
-enum declares it (`climate_type`, `attic`, `roof.shape`, ...), so every declared value is listed with its status. A numeric field or option
+which has no water circuit, and the building's emitters stated as `{}` are `not_implemented_yet` beside
+`electric_heating` or `electric_storage_heater`. The probe set varies every leaf of the
+inventory, including every key of `already_performed_measures` (`none`, null), every option of its
+occurrence, and null wherever a field's schema enum declares it (`climate_type`, `attic`,
+`roof.shape`, ...), so every declared value is listed with its status. A numeric field or option
 publishes HiSim's own bound (`request.Bounds`, the table the validation enforces), or, where that table
 has no entry, the bound the schemas declare and steps 1 and 2 enforce (the applicant's household size and
 income, the facade's cavity width). What the validation refuses in every request is listed `unsupported` with the
 `problem_code` its refusal carries and its sentence as note (0.6.0): a value (`ES`, a house's `micro_chp`,
 `warm_air_heating` and the `none` states HiSim has no model for, a planned `micro_chp`), and a combination as a
 `conditions` entry (a rated SCOP beside each generator that is no heat pump, on the building and in a plan,
-`heating.scop.not_a_heat_pump`). Every rating option of `heating_system` carries one condition per generator
+`heating.scop.not_a_heat_pump`; every emitter value of the `heat_distribution_system` measure beside a planned
+`electric_heating` or `electric_storage_heater`, `heat_distribution.no_water_circuit`). Every rating option of `heating_system` carries one condition per generator
 whose line differs from the generator it was probed on, in status or note, each condition naming that generator
 alone, on the building's occurrence and in a plan (`capabilities.ProbeSet.prelude_pairs`, `rating_pairs`).
 Some refusals depend on two values together; the document does not announce them, and they come back as
@@ -43,7 +46,10 @@ problems: a W55 SCOP or rated output above the W35 one beside it, on the buildin
 below the design return of the emitters (`heating.set_point.not_below_emitter_return`: floor heating and
 low-temperature radiators return at 28 °C, so 28 °C is refused beside them and 27 °C passes). A condition's term
 states one value, so neither a field's bound nor a refused pair can say "below the other leaf's value"; a
-relational rule in HiSim's capability schema is bead hisim-capability-relational-rules-9ba5. A value refused only beside
+relational rule in HiSim's capability schema is bead hisim-capability-relational-rules-9ba5. Nor can a term state an
+absence: the emitter measure alone in a house that already heats directly with electricity is refused
+(`heat_distribution.no_water_circuit`) and not announced, because a condition on the building's generator alone
+would also refuse the heat pump that brings the house its first water circuit. A value refused only beside
 another leaf's value -- `MFH` on an Irish house, a house without emitters unless direct electric heating needs none --
 is listed as accepted, and `problems.json` states the dependency; the build stops on such a refusal until the
 value's probe states what it is accepted beside (`capabilities.Refusals.assert_unconditional`). A refused value stays
@@ -302,7 +308,7 @@ line names.
 
 ## The emitters and the heat pump's rating
 
-`roadmap/emitters_and_room_temperature_spec.md` D2, D3, D6, §4.5 and §4.6 (`hisim/renovisor/emitters.py`):
+`roadmap/emitters_and_room_temperature_spec.md` D2, D3, D6, D11, D12, §4.5, §4.6 and §4.8.4 (`hisim/renovisor/emitters.py`):
 
 - **A package without `heat_distribution_system.type_of_system` keeps the emitters** of the house before
   any measure. The translator computes that house's heating load through the same building sizing
@@ -315,17 +321,38 @@ line names.
   report it; T_dd comes from the run's heating curve the same way). So does a package that
   gives a house without a water circuit its first one (a heat pump in a directly electrically heated
   house), with or without the measure (owner decision 2026-12-05).
+- **A plan cannot install emitters that no water circuit feeds** (owner decision 2026-12-14, bead
+  hisim-renovisor-translator-epc.32): the `heat_distribution_system` measure is refused with
+  `heat_distribution.no_water_circuit` (exit 2, at the measure's `type_of_system`) where the house heats
+  directly with electricity after the package — a package that installs `electric_heating` or
+  `electric_storage_heater`, or a building that states one and a package with no `heating_system`
+  measure — for every emitter value, warm air included. The electric-heating twin has no
+  `HeatDistributionController`, so such emitters could be neither simulated nor priced; before 6.2.0
+  the request ended at exit 3. A package that brings a water circuit instead (a heat pump, a boiler,
+  district heating) keeps the measure `used` and priced. The building's own emitters beside direct
+  electric heating are no request problem: a stated type, and emitters stated as `{}`, are
+  `not_implemented_yet` ("not used because direct electric heating has no water circuit").
+- **The emitters' design point follows the generator they were built for** (D11, D12,
+  `EmitterDesignPoint`): radiators are 70/55 °C designed for a boiler or district heating and
+  55/45 °C for a heat pump; floor heating is 35/28 °C under both. Every translated file states the
+  class as `HeatDistributionController.config.emitter_design_supply_class` (`CONVENTIONAL` or
+  `LOW_TEMPERATURE`). The house's own emitters and new ones take the class of the generator the
+  house has after the package; kept emitters keep the class of the house's original generator,
+  since the contract states no design temperature. So a gas house's radiators stay 70/55 °C beside a
+  planned heat pump, a heat-pump house's stay 55/45 °C beside a new gas boiler, and only the emitter
+  measure gives new emitters the new generator's design point. A low-temperature radiator is still
+  written as floor heating (D9), so it runs at 35/28 °C.
 - The mapping report states the rating under the derived path
-  `house.heat_distribution.emitter_design_load_in_watt` (`defaulted`, with the rule that gave it).
+  `house.heat_distribution.emitter_design_load_in_watt` (`defaulted`, with the rule that gave it, the
+  design point and where its class comes from).
 - A room set point not below the design return of the emitters that heat the room, in the house as
   stated or after the package, is refused (`heating.set_point.not_below_emitter_return`, exit 2):
   floor heating, and the low-temperature radiator written as it, return at 28 °C.
 - **A heat pump is rated at the supply its emitters need on the design day**, T_dd, the heating
   curve at the design temperature, but not below the twins' 52 °C: the translator writes
-  max(T_dd, 52 °C) as its `flow_temperature_in_celsius` (owner decision 2026-12-01, interim until
-  hplib's capacity surface is replaced, hisim-heat-pump-model-rework-fpqz.5; rated at W35 hplib's
-  machine is 23.5 % smaller than at W52 for the same house at −3 °C, and left floor-heating houses
-  underheated). T_dd is reported under
+  max(T_dd, 52 °C) as its `flow_temperature_in_celsius` (owner decision 2026-12-01, kept so that the
+  recorded twins' rating point does not move with the sourced capacity law; the former capacity surface
+  rated a machine at W35 23.5 % smaller than at W52 and left floor-heating houses underheated). T_dd is reported under
   `house.heating.design_day_supply_temperature_in_celsius`, without a target, its note naming the
   heat pump's field and the rating written there (a derived line, in v1's spelling). A stated
   `heat_distribution_system.design_flow_temperature_in_celsius` is not used, for any generator: on a
@@ -335,13 +362,14 @@ line names.
 - **A stated rating reaches the generator** (`apply.GeneratorRatings`, `translate._generator_ratings`), on
   the building's generator and a planned one: `power_in_watt` pins the boiler's, the substation's or the
   electric heater's sized power; a heat pump's `power_w35_in_watt` or `power_w55_in_watt` (of two, the one
-  nearer the flow temperature it is rated at) pins hplib's `set_thermal_output_power_in_watt`, reported
-  `approximated` since hplib rates it at the design temperature, not at -10 °C; the SCOPs calibrate hplib;
+  nearer the flow temperature it is rated at) pins `set_thermal_output_power_in_watt`, reported
+  `approximated` since the machine is rated at the design temperature, not at -10 °C; the SCOPs
+  calibrate the Carnot-efficiency COP law;
   `storage_volume_in_liter` pins the buffer; `electric_backup_heater: false` removes the heat pump's rod.
   An output below the heating load runs and its line says so, the building's and a plan's. What a generator of
   the stated kind does not take is listed with a condition in `not_implemented_yet.yaml`, and a plan does not
   write it to the house. A rating stated as null is `defaulted` with the value the run uses (the size the
-  generator's sizing law gives, the output a rating beside it pinned, the SCOP of hplib's fit, or `none` where
+  generator's sizing law gives, the output a rating beside it pinned, the SCOP of the pooled law, or `none` where
   the generator has no such quantity, such as a boiler's W35 output), also beside a plan that replaces the
   generator; a stated one a planned generator replaced is `approximated`, its line naming what the new generator
   runs with. A W55 output or SCOP above the W35 one is refused (`heating.power.w55_above_w35`,
@@ -356,10 +384,10 @@ line names.
   (b) the hours the supply stayed 2 K below the curve, (c) the hours and energy the emitters fell
   short of the demand, and (d) the backup rod's electricity and its share of the heat pump's heat
   (space heating and hot water together). A generator that cannot reach T_dd runs anyway (D6).
-- **A Dutch heat-pump request fails at the run** (exit 5): hplib cannot rate the generic
-  air/water machine below -7 °C ("COP too low!"), and NL sizes at -10 °C. The translation and the
-  capability document are unaffected; bead hisim-component-physics-4g9.136 tracks it. (Every NL
-  run also stops at exit 5 today for the missing NL cost data.)
+- **A Dutch heat pump builds at -10 °C**: the sourced capacity law rates the pooled air/water
+  machine at NL's -10 °C design temperature like any other, so the former "COP too low!" refusal
+  is gone (bead hisim-component-physics-4g9.136). Every NL run still stops at exit 5 today for
+  the missing NL cost data.
 
 ## Path verification, tier 1
 
@@ -486,7 +514,8 @@ of range — including a `conditioned_floor_area_in_m2` outside the 20–1,000 m
 typology (`range.exceeded`) —, a heat generator HiSim cannot simulate yet
 (`heating.type_of_system.unsupported`: `micro_chp`), a measure named twice, a country with no TABULA
 typology, a contradiction between two statements of the inventory, a `package.measures[i].cost` price
-band whose cheap end is above its expensive end or whose prices are negative: each is a refusal
+band whose cheap end is above its expensive end or whose prices are negative, an emitter measure in a house
+no water circuit heats after the package (`heat_distribution.no_water_circuit`): each is a refusal
 (exit 2) naming every problem at once. A feature the translator has not implemented is a **note**
 in the mapping report and the calculation runs — but only if it is an entry of
 `hisim/renovisor/not_implemented_yet.yaml`. Anything the translator cannot map that is not in

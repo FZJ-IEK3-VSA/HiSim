@@ -25,6 +25,14 @@ probes:
     module_config:
       energy_system_config_.use_battery_and_ems: false
 
+  - column: ems_off_with_battery
+    description: >-
+      The energy manager switched off while the battery keeps working: the same four components as
+      baseline, with the manager's incentive_signals_are_on set to false so it dispatches the
+      battery for self-consumption without sending set-temperature raises or PV-mode targets.
+    module_config:
+      energy_system_config_.incentive_signals_are_on: false
+
   - column: half_pv
     description: >-
       Half the rooftop potential. The array and the battery that is sized from it both change,

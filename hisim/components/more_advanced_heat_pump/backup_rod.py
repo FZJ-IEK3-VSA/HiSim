@@ -1,4 +1,4 @@
-"""The electric backup heating rod inside the hplib heat pump, which lifts the water beyond the compressor's maximal outlet.
+"""The electric backup heating rod inside the heat pump, which lifts the water beyond the compressor's maximal outlet.
 
 :class:`BackupHeatingRod` holds the rod's rated electrical power and decides, per step, how much heat it adds at a COP
 of 1: only where the outlet the circuit needs without the energy manager's raise exceeds the compressor's maximal

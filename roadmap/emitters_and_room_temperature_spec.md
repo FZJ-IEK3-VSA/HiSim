@@ -6,8 +6,10 @@ effect), amended 2026-11-30 and 2026-12-01 with PR 2 (flag (a) compares against 
 is no rod-only switch any more; the heat pump is rated at max(T_dd, 52 °C); the country's design temperature reaches
 the sizing; KPI (d) as built; the result.json names; §4.5, §4.6, §6), amended 2026-12-05 (D3: the rating reads the
 controller's own heating load), amended 2026-12-10 (D11 to D14: the design point of a base-case emitter follows the
-emitter type and the heat generator, kept emitters keep theirs; §4.8, Appendix B; nothing of it built). PR 1 (#1310)
-and PR 2 (#1315) are merged, the rating at the set temperature (#1339) too. The step-length dependence of
+emitter type and the heat generator, kept emitters keep theirs; §4.8, Appendix B), amended 2026-12-12 (D12 and
+§4.8.4: the translator writes the class for every origin, not for kept emitters alone) and 2026-12-14 (D12: kept
+emitters keep their design point also when the package replaces a heat pump by a boiler or district heating). PR 1 (#1310)
+and PR 2 (#1315) are merged, the rating at the set temperature (#1339) too, and PR 3 (#1369) and PR 4 of §6 build D11 to D14. The step-length dependence of
 case B (§7, Appendix A.7) is understood and does not block this spec (owner, 2026-11-07). Owner: Noah. Epics:
 hisim-hydronics-fxix (beads hisim-s9h7, hisim-emitter-design-point-by-generator-f3c5),
 hisim-renovisor-translator-epc (hisim-renovisor-base-emitters-dwm9, hisim-renovisor-translator-epc.1,
@@ -73,6 +75,7 @@ Today the emitters have no size and the heating curve ignores how big they are.
 | D12 | Kept emitters keep the design point they were rated at; the translator writes it explicitly beside their rating | Noah | 2026-12-10 |
 | D13 | The heat generator publishes its design-supply class as a sizing fact; the heat-distribution controller resolves the design point from it (candidate A of the measurement of Appendix B) | Noah | 2026-12-10 |
 | D14 | What stays: the heating curve follows the emitters (D5), the heat pump is rated at max(T_dd, 52 °C), floor heating is 35/28 °C under every generator, a stated `design_flow_temperature_in_celsius` is not read (Q2 of §9) | Noah | 2026-12-10 |
+| D15 | A RenoVisor plan cannot install emitters that no water circuit feeds: the `heat_distribution_system` measure in a house that heats directly with electricity after the package (`electric_heating`, `electric_storage_heater`) is a request problem, `heat_distribution.no_water_circuit` (exit 2), not a listed measure; with a heat pump, a boiler or district heating it stays used and priced (§4.6) | Noah | 2026-12-14 |
 
 **D0 — whether the distribution circuit flows is decided by the room thermostat in the heat-distribution L1
 controller; the generator decides only how hot** (owner, 2026-10-20, bead hisim-pnw7). A prototype that let the boiler
@@ -242,6 +245,15 @@ lower" — that is already modelled, since the heating curve follows the kept em
 writes the design point explicitly for kept emitters (§4.8.4). Without that, a rule keyed to the package's generator
 would reinterpret a gas house's kept radiators at 55/45 °C: the rating in W is stated at the design point, so 16,781 W
 at 55/45 °C is a 1.57× larger radiator than 16,781 W at 70/55 °C, and the number would not show the change.
+*Amended 2026-12-12 (owner):* the translator writes the class for every origin, not for kept emitters alone: the
+house's own and new emitters get the class of the generator beside them, the one the field's rule would resolve, so
+no translated file leaves it `AUTO` (§4.8, the note on what PR 4 built).
+*Amended 2026-12-14 (owner):* radiators stay unless a measure explicitly replaces them. Kept emitters keep the design
+point they were built for, derived from the house's original generator, since the contract states no design
+temperature, also when the package replaces that generator. A heat-pump house whose package installs a gas boiler or
+district heating and keeps its radiators keeps them at 55/45 °C, and the boiler runs a cooler curve (on the mockup's
+house 47,093 → 45,882 kWh/a of gas, −2.6 %, measured 2026-12-14 against main a0e760c82). Only the emitter measure gives
+new emitters the new generator's design point.
 
 **D13 — the heat generator publishes its design-supply class as a sizing fact, and the heat-distribution controller
 resolves the design point from it with a sized field** (owner, 2026-12-10, candidate A of the measurement of
@@ -595,6 +607,15 @@ occurred.
   is direct electric heating, the package brings a heat pump without the emitter measure) gets new emitters, rated
   at 1.1 × the package's own load as under D3, not "kept" emitters at the base case's load: the base case ran no
   emitters. For the mockup's house of 16,781 W: Q_n = 18,459 W, T_dd = 70 °C. The mapping report says so.
+- *D15 (owner, 2026-12-14, bead hisim-renovisor-translator-epc.32):* the emitter measure in a house that still heats
+  directly with electricity after the package -- a package installing `electric_heating` or `electric_storage_heater`
+  beside it, or the measure alone in a house that states one -- is refused with `heat_distribution.no_water_circuit`
+  at the measure's `type_of_system` (`SemanticChecks._emitters_without_water_circuit`), for every emitter value. The
+  electric-heating twin has no heat distribution controller, so the emitters could be neither simulated nor priced;
+  the request used to end at exit 3. This replaces the decision of 2026-12-10 recorded in the bead's design (list the
+  whole measure `not_implemented_yet`, unpriced), which PR #1382 first implemented. The capability document announces
+  every emitter value `unsupported` beside each planned generator; the measure alone in an electrically heated house
+  is refused but not announced, since a condition cannot state that the package holds no `heating_system` measure.
 - The mapping report carries two derived lines: `house.heat_distribution.emitter_design_load_in_watt` (Q_n, with the
   rule or the base-case load that gave it) and `house.heating.design_day_supply_temperature_in_celsius` (T_dd, its note
   naming the rating and the heat pump's rating point). *Amended 2026-12-05:* the T_dd line has no target, because the
@@ -697,10 +718,22 @@ Replaced parts of the old spec, one line each:
 
 Decided 2026-12-10; code cited against main at b8f352d14. Measured in Appendix B. *Built 2026-12-11 (PR 3 of §6,
 hisim-emitter-design-point-by-generator-f3c5):* §4.8.1 to §4.8.3 for HiSim; `DesignSupplyClass` lives in
-`hisim/loadtypes.py`, where both `hisim.config` and the components may import it. Until PR 4 the translator writes
-`emitter_design_supply_class: CONVENTIONAL` into every translated file and its three sites of §4.8.3 keep the
-`CONVENTIONAL` column (owner decision of 2026-12-12), so no RenoVisor result moves; PR 4 replaces the stopgap with the
-class per origin.
+`hisim/loadtypes.py`, where both `hisim.config` and the components may import it. *Built 2026-12-12 (PR 4 of §6,
+hisim-renovisor-kept-emitter-design-point-f080):* §4.8.4 and the three RenoVisor sites of §4.8.3. The class per origin
+is `EmitterDesignPoint` (`hisim/renovisor/emitters.py`), and every translated file states it in
+`emitter_design_supply_class`: kept emitters the base case's generator's, the house's own and new emitters the class
+of the generator beside them (owner decision of 2026-12-12, amending the table above and D12). The owner chose this
+over writing it for kept emitters alone, after both were measured on the path verification's tier 1: written for every
+origin, 31 probes change their diff against main, the field appears only where the class changes, and the 27 listed
+measures that change no field (`dehumidifier`, `chimney_removal`, ...) keep "no field differs"; written for kept
+emitters alone, 124 probes change, since every package keeping the gas anchor's emitters carried a field the anchor
+did not, and those 27 measures showed one differing field. The realized configuration of every probe is identical
+under both. The class of a catalogue generator is the method `HeatGenerator.design_supply_class()`
+(`hisim/renovisor/vocabulary.py`), not a method of `DesignSupplyClass` as first planned, since `hisim/loadtypes.py` may
+not import the RenoVisor vocabulary; `RealizedDesignDay` reads the design supply and return the realized
+`HeatingCurveController` resolved; this arrived in translator 6.1.0. Both files of the worked mockup keep the field,
+which they have carried since 5.0.0: the baseline's stays `CONVENTIONAL`, the package's becomes `LOW_TEMPERATURE`; its
+emitters are floor heating, 35/28 °C under both, so neither file's numbers change.
 
 #### 4.8.1 The generator's fact
 
@@ -776,16 +809,16 @@ stays flagged (D12).
 
 | origin | class the translator uses for T_dd and the request check | written to the file |
 |---|---|---|
-| `OWN` | the house's own generator's | nothing, `AUTO` |
-| `NEW_BY_MEASURE`, `FIRST_WATER_CIRCUIT` | the package's generator's (the generator the package installs, or the house's if it installs none) | nothing, `AUTO` |
+| `OWN` | the house's own generator's | nothing, `AUTO`; *amended 2026-12-12:* the class, explicitly |
+| `NEW_BY_MEASURE`, `FIRST_WATER_CIRCUIT` | the package's generator's (the generator the package installs, or the house's if it installs none) | nothing, `AUTO`; *amended 2026-12-12:* the class, explicitly |
 | `KEPT` | the base case's generator's | the class, explicitly, beside `emitter_design_load_in_watt` |
 
-The class of a catalogue generator is one function, `DesignSupplyClass.of_generator(HeatGenerator)` beside
+The class of a catalogue generator is one function, `HeatGenerator.design_supply_class()` beside
 `HeatGenerator.heat_pumps()` (`hisim/renovisor/vocabulary.py`): a heat pump is `LOW_TEMPERATURE`, every other
 water-circuit generator `CONVENTIONAL`. A test pins it against the components: for every `HeatGenerator` with a twin,
 the class the function gives equals the one the twin's generator config declares (detect, not prevent). The mapping
-report's rating line names the design point beside the rating ("16,781 W at 70/55 °C, kept from the gas boiler's base
-case"); the T_dd line names the class. The translator version is bumped (`TRANSLATOR_VERSION`); heads-up on
+report's rating line names the design point beside the rating ("16781 W at 70/55 °C, the CONVENTIONAL column, kept
+from the base case's conventional_gas_heating"); the T_dd line names the class. The translator version is bumped (`TRANSLATOR_VERSION`); heads-up on
 renovisorissues: every building heat pump on radiators and every heat-pump package with new radiators changes its
 electricity (§5, Appendix B).
 
@@ -842,16 +875,22 @@ With D11 to D14 (2026-12-10, §4.8; measured in Appendix B):
 
 - **Results.** Only a heat pump on `RADIATOR` or `LOW_TEMPERATURE_RADIATOR` moves. No recorded twin does: the three
   heat-pump twins use floor heating, the one radiator twin (`basic_household_only_heating`) has a boiler. Boilers,
-  district heating and floor heating keep today's numbers to the last digit.
+  district heating and floor heating keep today's numbers to the last digit, except in RenoVisor a boiler or district
+  heating that replaces a heat pump and keeps its radiators (D12 amended 2026-12-14: 55/45 °C, gas −2.6 % on the
+  mockup's house).
 - **Goldens.** 0 of 115 golden files (23 setups × 5 periods) need a bless; the goldens hold KPIs only.
-- **RenoVisor.** 33 capability probes change their tier-1 verify diff (T_dd and the heat pump's
-  `flow_temperature_in_celsius`): the 32 `field:already_performed_measures.heating_system.*` probes that put a heat
-  pump on the anchor's radiators (origin `OWN`), and `pair:heat_pump_and_external_insulation_with_new_emitters`. The 35
-  `KEPT` probes (`measure:heating_system`, `option:heating_system.*`) do not change. Capability statuses carry no
+- **RenoVisor.** 31 capability probes change their tier-1 verify record (estimated 33 when this was written; measured
+  31 on PR 4): 27 gain `HeatDistributionController.config.emitter_design_supply_class` in their energy-system diff,
+  the probes that put a heat pump on the anchor's radiators (origin `OWN`) and
+  `pair:heat_pump_and_external_insulation_with_new_emitters`; the others change only a mapping-report note (T_dd in
+  the `power_w35_in_watt` and `power_w55_in_watt` probes). No verify cell changes. The 38 probes of
+  `measure:heating_system` and `option:heating_system.*` stand on the gas anchor, so their kept radiators do not
+  change. Capability statuses carry no
   numbers and do not change. `roadmap/renovisor/translation_map.html` quotes "75.0 °C" for a building heat pump on
   radiators eight times and is regenerated (`python -m hisim.renovisor map`), else `tests/renovisor/test_map.py` fails.
-  The worked mockup does not change: its low-temperature radiator is written as floor heating until
-  hisim-renovisor-translator-epc.1 lands (D9); from then on it is 45/35 °C.
+  The worked mockup's numbers do not change (its package's file states `LOW_TEMPERATURE` instead of `CONVENTIONAL`):
+  its low-temperature radiator is written as floor heating until hisim-renovisor-translator-epc.1 lands (D9); from then
+  on it is 45/35 °C.
 - **Public interfaces.** New configuration field `emitter_design_supply_class`; three new sizing facts; the mapping
   report's rating and T_dd notes; the translator version.
 - **Unchanged.** `emitter_design_load_in_watt` and its rule; the kept emitters' rating; the heating curve's scale; the
@@ -874,7 +913,7 @@ not 5 K below it).
 | 1 | hisim-s9h7 (components, P1) | the emitter design load sized field and its fact (§4.1), its rule `EMITTER_SIZING_MARGIN * Size.HEATING_LOAD_IN_WATT` on `EmitterDesign` (amended 2026-11-07; amended 2026-12-05: `EMITTER_SIZING_MARGIN * Self("heating_load_of_building_in_watt")`, the controller's own load); the EN 442 capped delivery in `HeatDistribution` (§4.2); the derived heating curve with the 1.1 margin (§4.3); the underheating KPIs and KPIs (b), (c) (§4.5) | an undersized emitter gives a colder room; the oversized case gives the derived supply; the law against a bracketed reference root (error < 1e-12, the dead zone, the return between room and supply, the design point reproduces Q_n); the table-generated tests of the curve's scale; an emitter left `AUTO` is sized at 1.1 · L and its curve gives exactly the type's design supply on the design day (amended 2026-11-07) | goldens re-blessed once |
 | 2 | hisim-renovisor-base-emitters-dwm9 (renovisor, P1) | the base-case heating load in the translator; `_flow_temperature` writes T_dd; result.json fields, flag (a) and KPI (d); probes and the translation map (§4.6). *As built (#1315, owner decisions 2026-11-30 and 2026-12-01):* the heat pump rated at max(T_dd, 52 °C); flag (a) against the compressor's maximal outlet; KPI (d) over space heating and hot water together; the design-temperature fix (hisim-renovisor-design-temperature-8e0f); translator 2.2.0 | the probe pair with and without the emitter measure; the flag set for a heat pump on base-case 70/55 °C radiators in an unrenovated house; T-CAP, the mapping report and the map agree; the translator's T_dd and the realized record's agree | RenoVisor results change; heads-up |
 | 3 | hisim-emitter-design-point-by-generator-f3c5 (components, P2) | D11, D13 (§4.8.1 to §4.8.3): `DesignSupplyClass`; the generators' fact; the controller's sized field; `for_type_and_class` and `EmitterDesign.at`; the two temperature facts read by the curve and `HeatDistribution`; the four HiSim sites of §4.8.3; the schema | §7, "the fact" and "the resolution" | none: 0 of 115 goldens, no twin moves |
-| 4 | hisim-renovisor-kept-emitter-design-point-f080 (renovisor, P2) | D12 (§4.8.4): the translator's class per origin, written for `KEPT`; the three RenoVisor sites of §4.8.3; the report notes; `of_generator`; the translation map; the translator version; heads-up | §7, "the translator" | 33 probes change their tier-1 diff; heads-up |
+| 4 | hisim-renovisor-kept-emitter-design-point-f080 (renovisor, P2) | D12 (§4.8.4): the translator's class per origin, written for every origin (amended 2026-12-12); the three RenoVisor sites of §4.8.3; the report notes; `HeatGenerator.design_supply_class()`; the translation map; the translator version; heads-up | §7, "the translator" | 31 probes change their tier-1 record; heads-up |
 | independent | hisim-ems-raise-within-step-er89 (components, P2) | D10 in one PR, all three steps (owner decision), independent of PR 1 and 2, built on main: the heat pump publishes its electrical power in W at full and at minimum load from the step's start temperatures; the space-heating controller publishes its own need in W and the hot-water controller whether its charge would run without the raise; the energy manager's budget, the PV-mode enable with the 100 W margin and hysteresis, and the electrical power target; the L1 space-heating controller combines the target with its own ratio | a surplus smaller than the raise's extra draw gives one converged decision (the limit cycle is gone); the own need is the same with and without the raise; PV mode stays off below P_min + 100 W and holds with hysteresis across steps; the target is clamped to [P_min, P_max] and the ratio to the raised buffer limit; a PV run cut short continues until the heat pump's minimum run time ends | the heat-pump twins with PV and the energy manager move; goldens re-blessed |
 | later | hisim-renovisor-translator-epc.1 (P2) | the low-temperature radiator's cost row; the substitution goes (D9); from then on the 45/35 °C row of D11 reaches the mockup | the blocker test turns into the positive case | |
 | open | hisim-stated-design-flow-overrides-table-d25b (renovisor, P3, `owner-decision`) | Q2 of §9 | – | |
@@ -931,7 +970,8 @@ For D11 to D14 (§4.8):
   pump's own radiators are 55/45 °C (T_dd 58.9 °C, not flagged); a heat-pump package with new radiators sizes them at
   55/45 °C (19,308 W, T_dd 55.0 °C); new low-temperature radiators beside a heat pump are 45/35 °C (once epc.1 writes
   them as themselves; until then the test states floor heating's 35/28 °C); floor heating is 35/28 °C under a boiler
-  and a heat pump; `DesignSupplyClass.of_generator` agrees with every twin's generator declaration. The three tests
+  and a heat pump; a heat-pump house whose package installs a gas boiler keeps its radiators at 55/45 °C (D12 amended
+  2026-12-14); `HeatGenerator.design_supply_class()` agrees with every twin's generator declaration. The three tests
   whose numbers change: `test_a_heat_pump_on_new_70_55_radiators_is_flagged` (55 °C, no longer flagged; rename it),
   `test_a_heat_pump_bringing_the_first_water_circuit_gets_new_emitters` (19,052 → 19,308 W, 70 → 55 °C),
   `test_a_package_with_the_emitter_measure_sizes_new_emitters_to_its_own_load` (13,155 W grows about 1.3 %).
@@ -1052,7 +1092,7 @@ hisim-heat-pump-outlet-limit-2vq7 (a configured outlet limit and a rod power of 
 | hisim-floor-heating-60s-underheats-so91 (P3, components) | the floor-heating house underheats at 60 s with ideal delivery (Appendix A.9) | – |
 | hisim-pnw7 (P3) | the generator's cue without a buffer; takes the old spec's Q7 | – |
 | hisim-emitter-design-point-by-generator-f3c5 (P2, components) | PR 3 of §6: D11 and D13, the generator's design-supply class fact and the controller's design point from it (§4.8.1 to §4.8.3) | – |
-| hisim-renovisor-kept-emitter-design-point-f080 (P2, renovisor) | PR 4 of §6: D12, the translator writes the kept emitters' design point (§4.8.4) | – |
+| hisim-renovisor-kept-emitter-design-point-f080 (P2, renovisor) | PR 4 of §6: D12, the translator writes the emitters' design point for every origin (§4.8.4) | – |
 | hisim-stated-design-flow-overrides-table-d25b (P3, renovisor, `owner-decision`) | Q2 of §9: whether a stated `design_flow_temperature_in_celsius` overrides the table of D11 | – |
 | hisim-legacy-capex-no-lt-radiator-row-5ccb (P2, data) | the legacy CAPEX table has no low-temperature radiator row for DE, so CAPEX post-processing raises `KeyError` (found while measuring Appendix B; independent of this spec) | – |
 

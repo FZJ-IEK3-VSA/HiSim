@@ -17,7 +17,11 @@ from typing import Callable, ClassVar, Dict
 
 import pytest
 
-from hisim.building_sizer_utils.interface_configs.archetype_config import ArcheTypeConfig, StationCoordinates
+from hisim.building_sizer_utils.interface_configs.archetype_config import (
+    ArcheTypeConfig,
+    ResolvedArcheTypeConfig,
+    StationCoordinates,
+)
 from hisim.building_sizer_utils.interface_configs.modular_household_config import ModularHouseholdConfig, read_in_configs
 from hisim.components.weather.calculation import WeatherDataSourceEnum
 from hisim.components.weather.config import LocationEnum
@@ -119,10 +123,23 @@ def test_a_dutch_archetype_without_site_fields_resolves_to_amsterdam_and_no_try_
 def test_a_german_archetype_without_site_fields_resolves_to_exactly_mains_defaults() -> None:
     """A German run must be bit-identical: every field keeps the value the old class default gave."""
     derived = ArcheTypeConfig(building_code=ArcheTypeConfig.GERMAN_REFERENCE_BUILDING_CODE).resolved()
-    preset = ArcheTypeConfig.preset_german_reference_house()
+    preset = ArcheTypeConfig.german_reference_house()
 
+    assert isinstance(derived, ResolvedArcheTypeConfig)
+    assert isinstance(preset, ResolvedArcheTypeConfig)
     assert derived.to_dict() == PinnedMainDefaults.VALUES  # type: ignore[attr-defined]
     assert preset.to_dict() == PinnedMainDefaults.VALUES  # type: ignore[attr-defined]
+    plain = ArcheTypeConfig(**preset.to_dict())  # type: ignore[attr-defined]
+    assert preset == plain
+    assert plain == preset
+
+
+def test_resolved_archetype_config_refuses_direct_construction_with_unset_fields() -> None:
+    """Direct construction of ``ResolvedArcheTypeConfig`` without required identifying fields fails loudly."""
+    with pytest.raises(ValueError, match="building_code"):
+        ResolvedArcheTypeConfig()
+    with pytest.raises(ValueError, match="weather_location"):
+        ResolvedArcheTypeConfig(building_code=Sites.IRISH_CODE)
 
 
 def test_the_default_household_config_of_a_building_sizer_setup_is_unchanged() -> None:
@@ -172,8 +189,8 @@ def test_a_german_region_with_a_non_try_source_is_refused() -> None:
         ).resolved()
 
 
-def test_a_config_without_a_building_code_is_refused_when_it_is_built() -> None:
-    """No class default may decide the country: a config that names none is refused by name."""
+def test_a_config_without_a_building_code_is_refused_when_resolved() -> None:
+    """No class default may decide the country: a config that names none is refused by ``resolved()``."""
     with pytest.raises(ValueError, match="building_code"):
         ArcheTypeConfig().resolved()
 
@@ -182,7 +199,7 @@ def test_a_config_without_a_building_code_is_refused_when_it_is_built() -> None:
 
 
 def test_a_module_config_file_without_site_fields_resolves_from_its_building_code(tmp_path: Path) -> None:
-    """A non-German config read from JSON gets its own weather before a setup builds components."""
+    """A non-German config read from JSON resolves to its own country's weather via ``resolved_archetype_config()``."""
     path = tmp_path / "irish_house.json"
     household = ModularHouseholdConfig.get_default_config_for_household_gas()
     assert household.archetype_config_ is not None
@@ -217,6 +234,9 @@ def test_a_module_config_file_without_site_fields_resolves_from_its_building_cod
         (lambda: ArcheTypeConfig.postal_code_for_station(LocationEnum.AACHEN), Sites.GERMAN_POSTAL_CODE),
         (lambda: ArcheTypeConfig.postal_code_for_station(LocationEnum.IE), None),
         (lambda: ArcheTypeConfig.building_location_for_station(LocationEnum.AACHEN), Sites.GERMAN_CITY),
+        (lambda: ArcheTypeConfig.building_location_for_station(LocationEnum.BREMERHAVEN), "Bremerhaven"),
+        (lambda: ArcheTypeConfig.building_location_for_station(LocationEnum.MANNHEIM), "Mannheim"),
+        (lambda: ArcheTypeConfig.building_location_for_station(LocationEnum.GARMISCH_PARTENKIRCHEN), "Garmisch Partenkirchen"),
         (lambda: ArcheTypeConfig.building_location_for_station(LocationEnum.NL), Sites.DUTCH_CITY),
         (lambda: ArcheTypeConfig.latitude_for_station(LocationEnum.AACHEN), Sites.GERMAN_LATITUDE),
         (lambda: ArcheTypeConfig.latitude_for_station(LocationEnum.IE), Sites.IRISH_LATITUDE),
@@ -241,6 +261,9 @@ def test_a_module_config_file_without_site_fields_resolves_from_its_building_cod
         "postal_code_of_aachen",
         "postal_code_of_dublin",
         "building_location_of_aachen",
+        "building_location_of_bremerhaven",
+        "building_location_of_mannheim",
+        "building_location_of_garmisch_partenkirchen",
         "building_location_of_amsterdam",
         "latitude_of_aachen",
         "latitude_of_dublin",
@@ -284,5 +307,98 @@ def test_resolution_logs_every_derived_field_and_its_source_once(capsys: pytest.
     assert Sites.IRISH_CODE in output
     assert output.count("IFO:") == 1
 
-    resolved.resolved()
-    assert "derived" not in capsys.readouterr().out
+    resolved_again = resolved.resolved()
+    assert resolved_again == resolved
+    assert capsys.readouterr().out == ""
+
+
+def test_caller_stated_site_fields_are_preserved_by_resolved() -> None:
+    """Caller-supplied local site fields (for example Cork under IE weather) are never overwritten."""
+    resolved = ArcheTypeConfig(
+        building_code=Sites.IRISH_CODE,
+        building_postal_code="T12",
+        building_location="Cork",
+        coordinates_latitude=51.8985,
+        coordinates_longitude=-8.4756,
+    ).resolved()
+
+    assert resolved.weather_location == "IE"
+    assert resolved.building_postal_code == "T12"
+    assert resolved.building_location == "Cork"
+    assert resolved.coordinates_latitude == pytest.approx(51.8985)
+    assert resolved.coordinates_longitude == pytest.approx(-8.4756)
+
+
+def test_a_regional_german_try_station_resolves_clean_location_and_none_postal_code() -> None:
+    """A regional German TRY station derives its TRY region and clean city name without borrowing Aachen's postal code."""
+    resolved = ArcheTypeConfig(
+        building_code="DE.N.SFH.09.Gen.ReEx.001.001",
+        weather_location="MANNHEIM",
+    ).resolved()
+
+    assert resolved.weather_location == "MANNHEIM"
+    assert resolved.weather_try_region == 12
+    assert resolved.building_location == "Mannheim"
+    assert resolved.building_postal_code is None
+    assert resolved.coordinates_latitude is None
+    assert resolved.coordinates_longitude is None
+
+
+def test_whitespace_padded_weather_location_is_stripped_on_resolution() -> None:
+    """Surrounding whitespace in ``weather_location`` is stripped so setups indexing ``LocationEnum[...]`` succeed."""
+    resolved = ArcheTypeConfig(building_code=Sites.IRISH_CODE, weather_location=" IE ").resolved()
+
+    assert resolved.weather_location == "IE"
+    assert LocationEnum[resolved.weather_location] is LocationEnum.IE
+    assert resolved.building_location == Sites.IRISH_CITY
+
+
+def test_custom_weather_file_works_with_unsupported_or_supported_country_without_overriding_file() -> None:
+    """A custom weather file keeps a non-catalogue label instead of failing or deriving a station that hides the file."""
+    unsupported = ArcheTypeConfig(
+        building_code="XX.N.SFH.05.Gen.ReEx.001.001",
+        weather_filepath="/tmp/custom_site.epw",
+        weather_datasource=WeatherDataSourceEnum.EPW.name,
+    ).resolved()
+    assert unsupported.weather_location == ArcheTypeConfig.CUSTOM_WEATHER_LOCATION_LABEL
+    assert ArcheTypeConfig.station_for_location_name(unsupported.weather_location) is None
+    assert unsupported.weather_try_region is None
+
+    supported = ArcheTypeConfig(
+        building_code=Sites.IRISH_CODE,
+        weather_filepath="/tmp/custom_ireland.epw",
+        weather_datasource=WeatherDataSourceEnum.EPW.name,
+    ).resolved()
+    assert supported.weather_location == ArcheTypeConfig.CUSTOM_WEATHER_LOCATION_LABEL
+    assert ArcheTypeConfig.station_for_location_name(supported.weather_location) is None
+
+    labelled = ArcheTypeConfig(
+        building_code="XX.N.SFH.05.Gen.ReEx.001.001",
+        weather_location="  CorkAirport  ",
+        weather_filepath="/tmp/cork.epw",
+        weather_datasource=WeatherDataSourceEnum.EPW.name,
+    ).resolved()
+    assert labelled.weather_location == "CorkAirport"
+
+
+def test_invalid_or_half_specified_custom_weather_is_refused() -> None:
+    """Unknown ``weather_datasource`` names and half-specified custom weather configurations fail at ``resolved()``."""
+    with pytest.raises(ValueError, match="Unknown weather_datasource 'BOGUS'"):
+        ArcheTypeConfig(
+            building_code=Sites.IRISH_CODE,
+            weather_location="custom",
+            weather_filepath="/tmp/x.csv",
+            weather_datasource="BOGUS",
+        ).resolved()
+
+    with pytest.raises(ValueError, match="both 'weather_filepath' and 'weather_datasource'"):
+        ArcheTypeConfig(
+            building_code=Sites.IRISH_CODE,
+            weather_filepath="/tmp/x.epw",
+        ).resolved()
+
+    with pytest.raises(ValueError, match="both 'weather_filepath' and 'weather_datasource'"):
+        ArcheTypeConfig(
+            building_code=Sites.IRISH_CODE,
+            weather_datasource=WeatherDataSourceEnum.EPW.name,
+        ).resolved()

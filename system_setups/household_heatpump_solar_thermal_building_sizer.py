@@ -92,7 +92,6 @@ def setup_function(
         log.warning(
             "No modular household config was given. Using the heatpump and solar thermal household default config instead."
         )
-    assert my_config.archetype_config_ is not None
     assert my_config.energy_system_config_ is not None
     arche_type_config_ = my_config.resolved_archetype_config()
     energy_system_config_ = my_config.energy_system_config_

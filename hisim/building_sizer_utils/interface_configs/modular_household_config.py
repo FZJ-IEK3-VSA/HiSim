@@ -138,7 +138,7 @@ class ModularHouseholdConfig(SystemSetupConfigBase):
             ModularHouseholdConfig: Default modular household configuration with a gas heating system.
         """
         energy_system_config_ = system_config.EnergySystemConfig.get_default_config(HeatingSystems.GAS_HEATING)
-        archetype_config_ = archetype_config.ArcheTypeConfig.preset_german_reference_house()
+        archetype_config_ = archetype_config.ArcheTypeConfig.german_reference_house()
         household_config = ModularHouseholdConfig(
             energy_system_config_=energy_system_config_, archetype_config_=archetype_config_
         )
@@ -159,7 +159,7 @@ class ModularHouseholdConfig(SystemSetupConfigBase):
             ModularHouseholdConfig: Default modular household configuration with an oil heating system.
         """
         energy_system_config_ = system_config.EnergySystemConfig.get_default_config(HeatingSystems.OIL_HEATING)
-        archetype_config_ = archetype_config.ArcheTypeConfig.preset_german_reference_house()
+        archetype_config_ = archetype_config.ArcheTypeConfig.german_reference_house()
         household_config = ModularHouseholdConfig(
             energy_system_config_=energy_system_config_, archetype_config_=archetype_config_
         )
@@ -180,7 +180,7 @@ class ModularHouseholdConfig(SystemSetupConfigBase):
             ModularHouseholdConfig: Default modular household configuration with a heat pump heating system.
         """
         energy_system_config_ = system_config.EnergySystemConfig.get_default_config(HeatingSystems.HEAT_PUMP)
-        archetype_config_ = archetype_config.ArcheTypeConfig.preset_german_reference_house()
+        archetype_config_ = archetype_config.ArcheTypeConfig.german_reference_house()
         household_config = ModularHouseholdConfig(
             energy_system_config_=energy_system_config_, archetype_config_=archetype_config_
         )
@@ -201,7 +201,7 @@ class ModularHouseholdConfig(SystemSetupConfigBase):
             ModularHouseholdConfig: Default modular household configuration with a district heating system.
         """
         energy_system_config_ = system_config.EnergySystemConfig.get_default_config(HeatingSystems.DISTRICT_HEATING)
-        archetype_config_ = archetype_config.ArcheTypeConfig.preset_german_reference_house()
+        archetype_config_ = archetype_config.ArcheTypeConfig.german_reference_house()
         household_config = ModularHouseholdConfig(
             energy_system_config_=energy_system_config_, archetype_config_=archetype_config_
         )
@@ -222,7 +222,7 @@ class ModularHouseholdConfig(SystemSetupConfigBase):
             ModularHouseholdConfig: Default modular household configuration with a pellet heating system.
         """
         energy_system_config_ = system_config.EnergySystemConfig.get_default_config(HeatingSystems.PELLET_HEATING)
-        archetype_config_ = archetype_config.ArcheTypeConfig.preset_german_reference_house()
+        archetype_config_ = archetype_config.ArcheTypeConfig.german_reference_house()
         household_config = ModularHouseholdConfig(
             energy_system_config_=energy_system_config_, archetype_config_=archetype_config_
         )
@@ -243,7 +243,7 @@ class ModularHouseholdConfig(SystemSetupConfigBase):
             ModularHouseholdConfig: Default modular household configuration with a wood chip heating system.
         """
         energy_system_config_ = system_config.EnergySystemConfig.get_default_config(HeatingSystems.WOOD_CHIP_HEATING)
-        archetype_config_ = archetype_config.ArcheTypeConfig.preset_german_reference_house()
+        archetype_config_ = archetype_config.ArcheTypeConfig.german_reference_house()
         household_config = ModularHouseholdConfig(
             energy_system_config_=energy_system_config_, archetype_config_=archetype_config_
         )
@@ -264,7 +264,7 @@ class ModularHouseholdConfig(SystemSetupConfigBase):
             ModularHouseholdConfig: Default modular household configuration with a hydrogen heating system.
         """
         energy_system_config_ = system_config.EnergySystemConfig.get_default_config(HeatingSystems.HYDROGEN_HEATING)
-        archetype_config_ = archetype_config.ArcheTypeConfig.preset_german_reference_house()
+        archetype_config_ = archetype_config.ArcheTypeConfig.german_reference_house()
         household_config = ModularHouseholdConfig(
             energy_system_config_=energy_system_config_, archetype_config_=archetype_config_
         )
@@ -285,7 +285,7 @@ class ModularHouseholdConfig(SystemSetupConfigBase):
             ModularHouseholdConfig: Default modular household configuration with an electric heating system.
         """
         energy_system_config_ = system_config.EnergySystemConfig.get_default_config(HeatingSystems.ELECTRIC_HEATING)
-        archetype_config_ = archetype_config.ArcheTypeConfig.preset_german_reference_house()
+        archetype_config_ = archetype_config.ArcheTypeConfig.german_reference_house()
         household_config = ModularHouseholdConfig(
             energy_system_config_=energy_system_config_, archetype_config_=archetype_config_
         )
@@ -307,7 +307,7 @@ class ModularHouseholdConfig(SystemSetupConfigBase):
             ModularHouseholdConfig: Default modular household configuration with a gas and solar thermal heating system.
         """
         energy_system_config_ = system_config.EnergySystemConfig.get_default_config(HeatingSystems.GAS_SOLAR_THERMAL)
-        archetype_config_ = archetype_config.ArcheTypeConfig.preset_german_reference_house()
+        archetype_config_ = archetype_config.ArcheTypeConfig.german_reference_house()
         household_config = ModularHouseholdConfig(
             energy_system_config_=energy_system_config_, archetype_config_=archetype_config_
         )
@@ -331,7 +331,7 @@ class ModularHouseholdConfig(SystemSetupConfigBase):
         energy_system_config_ = system_config.EnergySystemConfig.get_default_config(
             HeatingSystems.HEAT_PUMP_SOLAR_THERMAL
         )
-        archetype_config_ = archetype_config.ArcheTypeConfig.preset_german_reference_house()
+        archetype_config_ = archetype_config.ArcheTypeConfig.german_reference_house()
         household_config = ModularHouseholdConfig(
             energy_system_config_=energy_system_config_, archetype_config_=archetype_config_
         )

@@ -25,11 +25,12 @@ Supported archetypes
 - ``<variant>`` -- refurbishment level: ``.001`` existing / unrenovated,
   ``.002`` usual refurbishment, ``.003`` advanced refurbishment.
 
-The named preset :meth:`ArcheTypeConfig.preset_german_reference_house` builds the
+The named German reference factory :meth:`ArcheTypeConfig.german_reference_house` builds the
 German single-family house ``DE.N.SFH.05.Gen.ReEx.001.002``, age band ``05``
 (construction years 1958-1968), in the usual-refurbishment variant. The bare
-``building_code`` field has no default: it is refused when the configuration is
-built, because every country-specific field is derived from it.
+``building_code`` field defaults to ``None``: it is refused when
+:meth:`ArcheTypeConfig.resolved` is called, because every country-specific field
+is derived from it.
 
 Country-specific fields
 -----------------------
@@ -40,9 +41,12 @@ are left unset by the class. :meth:`ArcheTypeConfig.resolved` derives them from
 the country prefix of ``building_code`` and from the station's entry in
 :class:`~hisim.components.weather.config.LocationEnum`, and logs each derived
 field with its source. A TRY region exists only for a German DWD test-reference-year
-station; every other country keeps ``None``. The former Aachen site values live
-as pinned class constants that the named German preset and the derivation read,
-not as class field defaults.
+station; every other country keeps ``None``. A postal code is pinned only for
+``LocationEnum.AACHEN``, and coordinates are derived only for
+``LocationEnum.AACHEN`` and ``NSRDB_15MIN`` stations; all other stations (including
+the fifteen regional German DWD TRY stations) keep ``None`` by design. The former
+Aachen site values live as pinned class constants that the named German reference
+factory and the derivation read, not as class field defaults.
 
 Parameter units
 ---------------
@@ -62,7 +66,8 @@ Parameter units
 - ``construction_year`` -- calendar year of construction (CE).
 - ``coordinates_latitude``, ``coordinates_longitude`` -- geographic
   coordinates in decimal degrees.
-- ``weather_location`` -- a member name of ``LocationEnum`` (dimensionless).
+- ``weather_location`` -- a member name of ``LocationEnum``, or a free label
+  when ``weather_filepath`` and ``weather_datasource`` are stated (dimensionless).
 - ``weather_try_region`` -- the dimensionless index of a German DWD TRY region,
   or ``None`` for every other weather source.
 
@@ -90,7 +95,7 @@ thermal model follows EN ISO 13790 (implemented in
 
 import difflib
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from typing import ClassVar, Dict, List, Optional, Tuple, Union, cast
 
 from dataclasses_json import dataclass_json
@@ -132,8 +137,8 @@ class ArcheTypeConfig:
     default: :meth:`resolved` derives them from ``building_code`` and the
     weather station's :class:`~hisim.components.weather.config.LocationEnum`
     entry, and refuses a configuration that names no ``building_code``. The
-    German reference house is built by the named preset
-    :meth:`preset_german_reference_house`, which keeps the former Aachen values
+    German reference house is built by the named factory
+    :meth:`german_reference_house`, which keeps the former Aachen values
     identical but never makes them a class default.
 
     - ``building_code`` (required): TABULA archetype code selecting country,
@@ -148,7 +153,10 @@ class ArcheTypeConfig:
     - ``weather_location``, ``weather_try_region``, ``building_postal_code``,
       ``building_location``, ``coordinates_latitude`` and
       ``coordinates_longitude`` (all default ``None``): derived by
-      :meth:`resolved`. A TRY region exists only for a German DWD TRY station.
+      :meth:`resolved`. A TRY region exists only for a German DWD TRY station;
+      postal code is pinned only for ``LocationEnum.AACHEN`` and coordinates
+      only for ``LocationEnum.AACHEN`` and ``NSRDB_15MIN`` stations (all other
+      stations keep ``None``).
     - ``lpg_households`` (default ``["CHR01_Couple_both_at_Work"]``): LPG
       household profile names; listing several stacks distinct households in one
       building for multi-family modelling.
@@ -174,10 +182,12 @@ class ArcheTypeConfig:
         >>> from hisim.building_sizer_utils.interface_configs.archetype_config import (
         ...     ArcheTypeConfig,
         ... )
-        >>> archetype = ArcheTypeConfig.preset_german_reference_house()
+        >>> archetype = ArcheTypeConfig.german_reference_house()  # doctest: +ELLIPSIS
+        IFO:ArcheTypeConfig for 'DE.N.SFH.05.Gen.ReEx.001.002': derived ...
         >>> archetype = ArcheTypeConfig(  # an Irish house: Dublin weather, no TRY region
         ...     building_code="IE.N.SFH.05.Gen.ReEx.001.001",
-        ... ).resolved()
+        ... ).resolved()  # doctest: +ELLIPSIS
+        IFO:ArcheTypeConfig for 'IE.N.SFH.05.Gen.ReEx.001.001': derived ...
 
     """
 
@@ -243,14 +253,31 @@ class ArcheTypeConfig:
     NSRDB_FILE_NAME_PATTERN: ClassVar["re.Pattern[str]"] = re.compile(
         r"^[^_]+_(?P<latitude>-?\d+(?:\.\d+)?)_(?P<longitude>-?\d+(?:\.\d+)?)_\d{4}\.csv$"
     )
-    #: The fifteen German DWD TRY stations name their region ``weather_region_<NN>``.
+    #: The fifteen regional German DWD TRY stations name their region ``weather_region_<NN>``.
     TRY_REGION_FILE_STEM_PATTERN: ClassVar["re.Pattern[str]"] = re.compile(r"^weather_region_(?P<region>\d{2})$")
+    #: Leading numeric folder prefix carried by the fifteen regional DWD TRY display names
+    #: (for example ``"01_Bremerhaven"`` or ``"12Mannheim"``).
+    TRY_DISPLAY_NAME_PREFIX_PATTERN: ClassVar["re.Pattern[str]"] = re.compile(r"^\d+_?")
+    #: Fallback ``weather_location`` label used when a custom weather file is stated without one.
+    CUSTOM_WEATHER_LOCATION_LABEL: ClassVar[str] = "custom"
+
+    def __post_init__(self) -> None:
+        """Hook for subclasses to validate resolved invariants."""
+
+    def __eq__(self, other: object) -> bool:
+        """Compare by field values across :class:`ArcheTypeConfig` and :class:`ResolvedArcheTypeConfig`."""
+        if not isinstance(other, ArcheTypeConfig):
+            return NotImplemented
+        return all(
+            getattr(self, field_info.name) == getattr(other, field_info.name)
+            for field_info in fields(ArcheTypeConfig)
+        )
 
     @classmethod
-    def preset_german_reference_house(cls) -> "ResolvedArcheTypeConfig":
+    def german_reference_house(cls) -> "ResolvedArcheTypeConfig":
         """Build the German reference single-family house with every country-specific field resolved.
 
-        This is the one named German preset. It states only the TABULA code; :meth:`resolved`
+        This is the one named German reference factory. It states only the TABULA code; :meth:`resolved`
         derives the Aachen weather location, TRY region, postal code and coordinates from the
         pinned constants above, so the values a caller gets are the former defaults without
         any German value being a class default.
@@ -265,7 +292,7 @@ class ArcheTypeConfig:
         """Return the stated TABULA building code, refusing a configuration that names none.
 
         The country of every site field comes from this code, so a configuration without one
-        cannot be built. The named German preset states it for callers who want the reference house.
+        cannot be resolved. :meth:`german_reference_house` states it for callers who want the reference house.
 
         Args:
             building_code: The configured TABULA code, or ``None`` when the caller omitted it.
@@ -274,13 +301,13 @@ class ArcheTypeConfig:
             str: The TABULA code, unchanged.
 
         Raises:
-            ValueError: If no code was stated. The refusal names the field and the preset.
+            ValueError: If no code was stated. The refusal names the field and the German reference factory.
         """
         if building_code is None:
             raise ValueError(
                 "'building_code' is required: every country-specific ArcheTypeConfig field is derived from it. "
                 "State the TABULA code of the house, or ask for "
-                "ArcheTypeConfig.preset_german_reference_house() explicitly."
+                "ArcheTypeConfig.german_reference_house() explicitly."
             )
         return building_code
 
@@ -405,8 +432,9 @@ class ArcheTypeConfig:
     def postal_code_for_station(station: LocationEnum) -> Optional[str]:
         """Return the postal code a station's site states, or ``None`` when no table holds one.
 
-        Only the German reference site carries a postal code in HiSim's tables; other countries
-        answer ``None`` rather than inheriting Aachen's ``52062``.
+        Only ``LocationEnum.AACHEN`` carries a pinned postal code in HiSim's tables; every other
+        station (both non-German stations and the fifteen regional German DWD TRY stations) answers
+        ``None`` rather than inheriting Aachen's ``52062``.
 
         Args:
             station: The catalogue station to read.
@@ -418,20 +446,30 @@ class ArcheTypeConfig:
 
     @staticmethod
     def building_location_for_station(station: LocationEnum) -> str:
-        """Return the display name a station's catalogue entry gives its location.
+        """Return the human-readable place name a station's catalogue entry gives its location.
+
+        The fifteen regional German DWD TRY entries store directory prefixes such as
+        ``"01_Bremerhaven"`` or ``"12Mannheim"`` in ``station.value[0]``; those leading numeric
+        prefixes are stripped so callers receive the place name (``"Bremerhaven"``, ``"Mannheim"``).
 
         Args:
             station: The catalogue station to read.
 
         Returns:
-            str: The location's name, for example ``"Dublin"``.
+            str: The location's name, for example ``"Dublin"`` or ``"Mannheim"``.
         """
         display_name: str = station.value[0]
+        if ArcheTypeConfig.data_source_of(station) is WeatherDataSourceEnum.DWD_TRY:
+            return ArcheTypeConfig.TRY_DISPLAY_NAME_PREFIX_PATTERN.sub("", display_name)
         return display_name
 
     @staticmethod
     def latitude_for_station(station: LocationEnum) -> Optional[float]:
         """Return a station's latitude in decimal degrees, or ``None`` when its entry states none.
+
+        ``LocationEnum.AACHEN`` returns its pinned reference latitude; ``NSRDB_15MIN`` stations
+        parse theirs from the catalogue file name; all other stations (including the fifteen
+        regional German DWD TRY stations) return ``None``.
 
         Args:
             station: The catalogue station to read.
@@ -447,6 +485,10 @@ class ArcheTypeConfig:
     @staticmethod
     def longitude_for_station(station: LocationEnum) -> Optional[float]:
         """Return a station's longitude in decimal degrees, or ``None`` when its entry states none.
+
+        ``LocationEnum.AACHEN`` returns its pinned reference longitude; ``NSRDB_15MIN`` stations
+        parse theirs from the catalogue file name; all other stations (including the fifteen
+        regional German DWD TRY stations) return ``None``.
 
         Args:
             station: The catalogue station to read.
@@ -468,6 +510,14 @@ class ArcheTypeConfig:
         derived_region: Optional[int],
     ) -> None:
         """Refuse a German TRY region or station on a foreign house, or a region disagreeing with its station.
+
+        This validation is intentionally asymmetric: German DWD test-reference-year stations and
+        TRY region indices are refused on non-German houses (preventing silent Aachen/TRY leakage
+        onto foreign archetypes), whereas other cross-country station combinations (for example a
+        German TABULA envelope simulated under Irish climate, or an Irish envelope under Dutch
+        climate) are intentionally permitted for climate-swap studies. Caller-stated local site
+        fields (postal code, location name, coordinates) are likewise left unrestricted so a house
+        near a regional station can state its own town.
 
         Args:
             country: The country code from ``building_code``.
@@ -508,30 +558,55 @@ class ArcheTypeConfig:
     def resolved(self) -> "ResolvedArcheTypeConfig":
         """Return a copy whose country-specific fields are derived from ``building_code`` and its weather station.
 
-        Every derivation is a pure static method above, so it can be tested on its own. The
-        fields a country's tables do not hold -- a postal code outside Germany, a TRY region
-        outside the German DWD data set -- stay ``None`` by design instead of borrowing a German
-        value. One log line names every field that was derived and the source it came from.
+        Every derivation is a pure static method above, so it can be tested on its own. Fields
+        without a catalogue value -- postal codes outside ``LocationEnum.AACHEN``, coordinates
+        outside ``AACHEN`` and ``NSRDB_15MIN``, and TRY regions outside the German DWD data set --
+        stay ``None`` by design instead of borrowing a German value. One log line names every field
+        that was derived and the source it came from.
 
         Returns:
             ResolvedArcheTypeConfig: The configuration with its identifying fields concrete.
 
         Raises:
-            ValueError: If ``building_code`` was omitted, if the country has no weather station
-                and no custom weather file was named, or if a stated TRY region is inconsistent
-                with the house's country or weather station.
+            ValueError: If ``building_code`` was omitted, if a custom weather file is only
+                half-specified or names an unknown ``WeatherDataSourceEnum``, if the country has no
+                weather station and no custom weather file was named, or if a stated TRY region or
+                German TRY station is inconsistent with the house's country or weather station.
         """
         building_code = self.required_building_code(self.building_code)
         country = self.country_from_building_code(building_code)
+        if (self.weather_filepath is None) != (self.weather_datasource is None):
+            raise ValueError(
+                "Custom weather requires both 'weather_filepath' and 'weather_datasource' to be stated together."
+            )
+        if self.weather_datasource is not None and self.weather_datasource not in WeatherDataSourceEnum.__members__:
+            valid_sources = ", ".join(sorted(WeatherDataSourceEnum.__members__))
+            raise ValueError(
+                f"Unknown weather_datasource '{self.weather_datasource}'. "
+                f"Legal values are members of WeatherDataSourceEnum: {valid_sources}."
+            )
+        has_custom_weather_file = self.weather_filepath is not None and self.weather_datasource is not None
         changes: Dict[str, object] = {}
         sources: Dict[str, str] = {}
-        weather_location = self.weather_location
-        if weather_location is None:
-            weather_location = self.weather_location_for_country(country)
-            changes["weather_location"] = weather_location
-            sources["weather_location"] = f"country '{country}' of building_code '{building_code}'"
+        raw_weather_location = self.weather_location
+        if raw_weather_location is None:
+            if has_custom_weather_file:
+                weather_location = self.CUSTOM_WEATHER_LOCATION_LABEL
+                changes["weather_location"] = weather_location
+                sources["weather_location"] = f"custom weather file '{self.weather_filepath}'"
+            else:
+                weather_location = self.weather_location_for_country(country)
+                changes["weather_location"] = weather_location
+                sources["weather_location"] = f"country '{country}' of building_code '{building_code}'"
+        else:
+            weather_location = raw_weather_location.strip()
+            if not weather_location and has_custom_weather_file:
+                weather_location = self.CUSTOM_WEATHER_LOCATION_LABEL
+                changes["weather_location"] = weather_location
+                sources["weather_location"] = f"custom weather file '{self.weather_filepath}'"
+            elif weather_location != raw_weather_location:
+                changes["weather_location"] = weather_location
         station = self.station_for_location_name(weather_location)
-        has_custom_weather_file = self.weather_filepath is not None and self.weather_datasource is not None
         if station is None and not has_custom_weather_file:
             raise ValueError(
                 f"Weather location '{weather_location}' is no station of LocationEnum, and the archetype names no "
@@ -584,7 +659,8 @@ class ArcheTypeConfig:
             >>> from hisim.building_sizer_utils.interface_configs.archetype_config import (
             ...     ArcheTypeConfig,
             ... )
-            >>> ArcheTypeConfig.preset_german_reference_house().resolve_lpg_households()  # doctest: +ELLIPSIS
+            >>> ArcheTypeConfig.german_reference_house().resolve_lpg_households()  # doctest: +ELLIPSIS
+            IFO:ArcheTypeConfig for 'DE.N.SFH.05.Gen.ReEx.001.002': derived ...
             JsonReference(...)
 
         Returns:
@@ -667,12 +743,24 @@ class ArcheTypeConfig:
 class ResolvedArcheTypeConfig(ArcheTypeConfig):
     """An :class:`ArcheTypeConfig` whose identifying country-specific fields have been derived.
 
-    :meth:`ArcheTypeConfig.resolved` returns this type. It adds no fields and no behaviour:
-    the two identifying fields the system setups hand to typed component configurations are
-    narrowed from ``Optional[str]`` to ``str``, so an unresolved config cannot reach a component
-    unnoticed. Fields whose tables hold no value for a country -- a postal code outside Germany,
-    a TRY region outside the German DWD data set -- remain ``None`` by design.
+    :meth:`ArcheTypeConfig.resolved` returns this type. It adds no fields, compares equal by
+    value with an :class:`ArcheTypeConfig` carrying the same fields, and refuses construction
+    when ``building_code`` or ``weather_location`` is unset. The two identifying fields the
+    system setups hand to typed component configurations are narrowed from ``Optional[str]`` to
+    ``str``, so an unresolved config cannot reach a component unnoticed. Fields without a
+    catalogue value -- postal codes outside ``LocationEnum.AACHEN``, coordinates outside
+    ``AACHEN`` and ``NSRDB_15MIN``, and TRY regions outside the German DWD data set -- remain
+    ``None`` by design.
     """
 
     building_code: str
     weather_location: str
+
+    def __post_init__(self) -> None:
+        """Refuse direct construction with unset ``building_code`` or ``weather_location``."""
+        super().__post_init__()
+        if not self.building_code or not self.weather_location:
+            raise ValueError(
+                "ResolvedArcheTypeConfig requires non-empty 'building_code' and 'weather_location'; "
+                "call ArcheTypeConfig(...).resolved() instead of constructing it with unset fields."
+            )

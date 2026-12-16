@@ -7,6 +7,7 @@ gas boiler with solar thermal as the primary DHW heat source.
 """
 
 from typing import Optional, Any
+from hisim.building_sizer_utils.interface_configs import archetype_config
 from hisim.building_sizer_utils.interface_configs.modular_household_config import (
     ModularHouseholdConfig,
     read_in_configs,
@@ -77,9 +78,18 @@ def setup_function(
         log.warning(
             "No modular household config was given. Using the gas and solar thermal household default config instead."
         )
-    assert my_config.archetype_config_ is not None
     assert my_config.energy_system_config_ is not None
     arche_type_config_ = my_config.resolved_archetype_config()
+    if (
+        arche_type_config_.weather_location != weather.LocationEnum.AACHEN.name
+        or arche_type_config_.building_code != archetype_config.ArcheTypeConfig.GERMAN_REFERENCE_BUILDING_CODE
+    ):
+        raise ValueError(
+            "household_gas_solar_thermal hardcodes Aachen weather and the German reference single-family house "
+            f"({archetype_config.ArcheTypeConfig.GERMAN_REFERENCE_BUILDING_CODE}); got weather_location="
+            f"{arche_type_config_.weather_location!r} and building_code={arche_type_config_.building_code!r}. "
+            "Use household_gas_solar_thermal_building_sizer for other locations or archetypes."
+        )
 
     # Set Simulation Parameters
     if my_simulation_parameters is None:

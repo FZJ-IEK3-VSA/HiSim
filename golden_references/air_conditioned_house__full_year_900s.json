@@ -186,7 +186,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 19.87566947485162
+    "value": 19.862664434466854
   },
   "BUI1.Building.Building heating load (Building)": {
     "building": "BUI1",
@@ -456,7 +456,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 12056.20441784873
+    "value": 11028.490827031876
   },
   "BUI1.Costs.Costs of grid electricity for simulated period": {
     "building": "BUI1",

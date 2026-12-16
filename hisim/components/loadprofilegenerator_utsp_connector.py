@@ -7,7 +7,7 @@ import os
 import contextlib
 from dataclasses import astuple, dataclass
 from pathlib import Path
-from typing import Any, Callable, ClassVar, Dict, List, NamedTuple, Optional, Tuple, Union, Set
+from typing import Any, Callable, ClassVar, Dict, List, NamedTuple, Optional, Tuple, Union, Set, cast
 import copy
 import enum
 import functools
@@ -2262,8 +2262,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
             content: Union[Dict[str, Any], List[Any]] = json.loads(json_acceptable_string)
             return content
         with open(json_acceptable_string, encoding="utf-8") as json_file:
-            content = json.load(json_file)
-        return content
+            return cast(Union[Dict[str, Any], List[Any]], json.load(json_file))
 
     def get_component_kpi_entries(
         self,

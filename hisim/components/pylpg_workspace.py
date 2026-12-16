@@ -257,8 +257,9 @@ class PylpgWorkspace:
                 f"LoadProfileGenerator release, but its URLs name {sorted(releases) or 'none'}; "
                 "PylpgWorkspace.RELEASE_IN_DOWNLOAD_URL no longer matches the pylpg installed."
             )
-        cls._release = releases.pop()
-        return cls._release
+        release = str(releases.pop())
+        cls._release = release
+        return release
 
     #: The environment variable naming a preinstalled, read-only LoadProfileGenerator installation:
     #: a directory holding ``<release>/LPG_linux/simengine2``, the layout of :meth:`binary_root`. The

@@ -16,7 +16,6 @@ cost and KPI declarations and the predictive forecast.
 import datetime
 from typing import Any, List, Optional, Tuple
 
-import numpy as np
 import pandas as pd
 
 # Owned

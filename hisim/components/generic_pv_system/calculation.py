@@ -187,7 +187,7 @@ def serialize_pv_series(pv_series: pd.DataFrame, stream: BinaryIO, context: str 
         ValueError: If columns/order do not match :class:`PvSeriesColumn` or any column is non-numeric.
     """
     records = validate_pv_series_frame(pv_series, context=context)
-    np.save(stream, records)
+    np.lib.format.write_array(stream, records, allow_pickle=False)
 
 
 def deserialize_pv_series(stream: BinaryIO, source: str = "<stream>") -> pd.DataFrame:

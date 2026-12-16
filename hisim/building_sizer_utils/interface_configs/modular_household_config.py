@@ -446,14 +446,18 @@ def _decode_module_config(household_config_dict: Any, source: str) -> ModularHou
         ValueError: If the payload does not decode into a :class:`ModularHouseholdConfig`, or the
             decoded configuration is missing its energy system config, its archetype config or both.
     """
-    household_config: ModularHouseholdConfig
     try:
-        household_config = ModularHouseholdConfig.from_dict(household_config_dict)  # type: ignore[attr-defined]
+        decoded = ModularHouseholdConfig.from_dict(household_config_dict)  # type: ignore[attr-defined]
     except Exception as error:  # dataclasses_json raises assorted types for a mismatched payload
         raise ValueError(
             f"Could not decode {source} into a ModularHouseholdConfig: {error}. A module config was named, so "
             "the run refuses instead of silently simulating the setup's default household."
         ) from error
+    if not isinstance(decoded, ModularHouseholdConfig):
+        raise ValueError(
+            f"Could not decode {source} into a ModularHouseholdConfig (got {type(decoded).__name__})."
+        )
+    household_config: ModularHouseholdConfig = decoded
 
     missing_halves = [
         field_name

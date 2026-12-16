@@ -3773,7 +3773,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             raise ValueError(f"A compressor's minimum thermal output is 0 W or more, got {minimum_thermal_power_in_watt!r} W.")
         if minimum_thermal_power_in_watt == 0.0:
             return np.ones_like(delivered_thermal_power_in_watt, dtype=float)
-        return np.clip(delivered_thermal_power_in_watt / minimum_thermal_power_in_watt, 0.0, 1.0)
+        return np.asarray(np.clip(delivered_thermal_power_in_watt / minimum_thermal_power_in_watt, 0.0, 1.0), dtype=float)
 
     def heating_running_time_in_hours(
         self, *, on_off_state: np.ndarray, space_heating_thermal_power_in_watt: np.ndarray

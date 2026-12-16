@@ -20,7 +20,7 @@ from hisim.economics.calculators.financing_application import (
     build_financing_flows,
     compute_year0_net_investment,
 )
-from hisim.economics.financing import FinancingPlan, loan_flows
+from hisim.economics.financing import FinancingPlan, loan_flows, loan_principal_in_euro
 from hisim.economics.staged import StagedEvaluator, _StageCharges
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
 from hisim.economics.uncertainty import UncertainValue
@@ -108,7 +108,7 @@ class TestGrantsExceedingTheInvestmentInOneSlot:
     def test_the_financed_basis_is_the_net_clamped_per_slot(self) -> None:
         """``max(0, x)`` per slot; a non-negative slot keeps its value, a signed zero included."""
         net = Year0NetInvestment(UncertainValue(best_estimate=-0.0, minimum=-3900.0, maximum=4800.0))
-        basis = net.financed_basis
+        basis = loan_principal_in_euro(net.amount, 1.0)
         assert (basis.minimum, basis.best_estimate, basis.maximum) == (0.0, 0.0, 4800.0)
 
 

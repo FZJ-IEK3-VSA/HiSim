@@ -66,11 +66,11 @@ tests:
     - {output: Battery.ChargingPower, unit: WATT, min: 0, max: 20000}
     - {output: Battery.DischargingPower, unit: WATT, min: -20000, max: 0}
     - {output: Battery.StandbyPowerInWatt, unit: WATT, min: 0, max: 20}
-      # the standby draw while it idles, 16 W for the generic system, else 0
+      # the standby draw while it idles: 16 W empty / 4 W charged for the generic system; lab values for tested systems
     - {output: Battery.MaximumChargingPowerInWatt, unit: WATT, min: 0, max: 20000}
       # the largest power it can take in the step: zero when full, at most the box's 15 kW inverter
     - {output: Battery.MinimumChargingPowerInWatt, unit: WATT, min: 0, max: 1000}
-      # the minimum charging power, the battery's fixed 30 W idle loss at any inverter power
+      # the minimum charging power: fixed 30 W idle loss for the generic system; lab value for tested systems
     - {output: Battery.StoredEnergyIncreaseInWattHour, unit: WATT_HOUR, min: -5000, max: 5000}
       # the cells' energy change in one 900 s step at the box's 15 kW: charging, the cells gain less than the 3750 Wh
       # taken in (3470 Wh measured); discharging, they give up the 3750 Wh delivered plus the inverter losses

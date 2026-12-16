@@ -859,9 +859,11 @@ class TestANegativeProductionIsConsumption:
     def test_the_night_draw_of_a_pv_system_counts_as_consumption_and_not_as_injection(self) -> None:
         """Catches the KPI filter clipping a producer's negative output away, which the meter nets and the KPIs dropped.
 
-        Two steps of one hour: a PV system producing 1,000 W and then drawing 10 W at night, a household of 200 W
-        and a battery discharging 210 W at night. The meter sees no export at night: the battery covers the household
-        and the inverter. The KPIs must count the 10 W as consumption, so that the night shows no grid injection.
+        Two steps of one hour: a PV system producing 10,000 W and then drawing 100 W at night, a wind turbine drawing
+        50 W at night, a household of 2,000 W, and a battery discharging 2,150 W at night (stored energy drops
+        2,150 Wh, zero loss). The meter sees 8.0 kWh export in step 1 and 0 kWh at night because the battery covers
+        the household and both producer draws. The real KPI methods must book 4.2 kWh total consumption (4.15 rounded
+        to 1 decimal, vs 4.0 if producer draws were clipped) and 8.0 kWh grid injection (vs 8.15 -> 8.2 if clipped).
         """
         pv = ComponentOutput(
             object_name="PVSystem",
@@ -871,6 +873,14 @@ class TestANegativeProductionIsConsumption:
             postprocessing_flag=[InandOutputType.ELECTRICITY_PRODUCTION, ComponentType.PV],
             component_id=ComponentID(name="PVSystem"),
         )
+        wind = ComponentOutput(
+            object_name="WindTurbine",
+            field_name="ElectricityOutput",
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT,
+            postprocessing_flag=[InandOutputType.ELECTRICITY_PRODUCTION, ComponentType.WINDTURBINE],
+            component_id=ComponentID(name="WindTurbine"),
+        )
         household = ComponentOutput(
             object_name="UTSPConnector",
             field_name="ElectricalPowerConsumption",
@@ -879,18 +889,150 @@ class TestANegativeProductionIsConsumption:
             postprocessing_flag=[InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
             component_id=ComponentID(name="UTSPConnector"),
         )
+        battery_power = ComponentOutput(
+            object_name="Battery",
+            field_name="AcBatteryPowerUsed",
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT,
+            postprocessing_flag=[InandOutputType.CHARGE_DISCHARGE, ComponentType.BATTERY],
+            component_id=ComponentID(name="Battery"),
+        )
+        battery_stored = ComponentOutput(
+            object_name="Battery",
+            field_name="StoredEnergyIncrease",
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT_HOUR,
+            postprocessing_flag=[InandOutputType.STORED_ENERGY_INCREASE, ComponentType.BATTERY],
+            component_id=ComponentID(name="Battery"),
+        )
         building = pv.building_label
         preparation = _bare_preparation(building)
         preparation.simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-        frame = pd.DataFrame({0: [1000.0, -10.0], 1: [200.0, 200.0]})
+        frame = pd.DataFrame(
+            {
+                0: [10000.0, -100.0],
+                1: [0.0, -50.0],
+                2: [2000.0, 2000.0],
+                3: [0.0, -2150.0],
+                4: [0.0, -2150.0],
+            }
+        )
 
         filtered = preparation.filter_results_according_to_postprocessing_flags(
-            all_outputs=[pv, household], results=frame, building_objects_in_district=building
+            all_outputs=[pv, wind, household, battery_power, battery_stored],
+            results=frame,
+            building_objects_in_district=building,
         )
-        filtered["battery_discharge"] = [0.0, 210.0]
 
-        assert list(filtered["total_production"]) == [1000.0, 0.0]
-        assert list(filtered["pv_production"]) == [1000.0, 0.0]
-        assert list(filtered["total_consumption"]) == [200.0, 210.0]
-        injection_in_watt = filtered["total_production"] + filtered["battery_discharge"] - filtered["total_consumption"]
-        assert list(injection_in_watt) == [800.0, 0.0]
+        assert list(filtered["total_production"]) == [10000.0, 0.0]
+        assert list(filtered["pv_production"]) == [10000.0, 0.0]
+        assert list(filtered["total_consumption"]) == [2000.0, 2150.0]
+        assert list(filtered["battery_discharge"]) == [0.0, 2150.0]
+
+        (
+            total_consumption_kwh,
+            _building_consumption_kwh,
+            total_production_kwh,
+            _battery_charge_kwh,
+            _battery_discharge_kwh,
+        ) = preparation.compute_electricity_consumption_and_production_and_battery_kpis(
+            result_dataframe=filtered,
+            building_objects_in_district=building,
+            kpi_tag=KpiTagEnumClass.GENERAL,
+        )
+        preparation.compute_self_consumption_injection_self_sufficiency(
+            result_dataframe=filtered,
+            electricity_production_in_kilowatt_hour=total_production_kwh,
+            electricity_consumption_in_kilowatt_hour=total_consumption_kwh,
+            building_objects_in_district=building,
+            kpi_tag=KpiTagEnumClass.GENERAL,
+        )
+
+        collected = preparation.kpi_collection_dict_unsorted[building]
+        assert collected["Total electricity consumption"]["value"] == pytest.approx(4.2, abs=1e-9)
+        assert collected["Grid injection of electricity"]["value"] == pytest.approx(8.0, abs=1e-9)
+
+    @pytest.mark.base
+    def test_negative_building_production_also_counts_in_building_consumption(self) -> None:
+        """Catches district-level building_consumption dropping negative BUILDINGS production while total_consumption adds it."""
+        building_surplus = ComponentOutput(
+            object_name="DistrictMeter",
+            field_name="SurplusUnusedFromBuildingEMSOutput",
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT,
+            postprocessing_flag=[InandOutputType.ELECTRICITY_PRODUCTION, ComponentType.BUILDINGS],
+            component_id=ComponentID(name="DistrictMeter"),
+        )
+        building_load = ComponentOutput(
+            object_name="DistrictMeter",
+            field_name="BuildingLoad",
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT,
+            postprocessing_flag=[InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED, ComponentType.BUILDINGS],
+            component_id=ComponentID(name="DistrictMeter"),
+        )
+        building = building_surplus.building_label
+        preparation = _bare_preparation(building)
+        preparation.simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
+        frame = pd.DataFrame({0: [500.0, -25.0], 1: [100.0, 100.0]})
+
+        filtered = preparation.filter_results_according_to_postprocessing_flags(
+            all_outputs=[building_surplus, building_load],
+            results=frame,
+            building_objects_in_district=building,
+        )
+
+        assert list(filtered["building_production"]) == [500.0, 0.0]
+        assert list(filtered["building_consumption"]) == [100.0, 125.0]
+
+    @pytest.mark.base
+    def test_unpaired_battery_standby_is_refused_and_battery_charge_never_goes_negative(self) -> None:
+        """Catches STANDBY_CONSUMPTION without CHARGE_DISCHARGE, or standby exceeding positive charging power."""
+        standby_only = ComponentOutput(
+            object_name="OrphanBattery",
+            field_name="StandbyPowerInWatt",
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT,
+            postprocessing_flag=[InandOutputType.STANDBY_CONSUMPTION, ComponentType.BATTERY],
+            component_id=ComponentID(name="OrphanBattery"),
+        )
+        building = standby_only.building_label
+        preparation = _bare_preparation(building)
+        preparation.simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
+        with pytest.raises(ValueError, match="OrphanBattery"):
+            preparation.filter_results_according_to_postprocessing_flags(
+                all_outputs=[standby_only],
+                results=pd.DataFrame({0: [16.0]}),
+                building_objects_in_district=building,
+            )
+
+        charge = ComponentOutput(
+            object_name="Battery",
+            field_name="AcBatteryPowerUsed",
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT,
+            postprocessing_flag=[InandOutputType.CHARGE_DISCHARGE, ComponentType.BATTERY],
+            component_id=ComponentID(name="Battery"),
+        )
+        stored = ComponentOutput(
+            object_name="Battery",
+            field_name="StoredEnergyIncrease",
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT_HOUR,
+            postprocessing_flag=[InandOutputType.STORED_ENERGY_INCREASE, ComponentType.BATTERY],
+            component_id=ComponentID(name="Battery"),
+        )
+        standby = ComponentOutput(
+            object_name="Battery",
+            field_name="StandbyPowerInWatt",
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT,
+            postprocessing_flag=[InandOutputType.STANDBY_CONSUMPTION, ComponentType.BATTERY],
+            component_id=ComponentID(name="Battery"),
+        )
+        filtered = preparation.filter_results_according_to_postprocessing_flags(
+            all_outputs=[charge, stored, standby],
+            results=pd.DataFrame({0: [10.0], 1: [0.0], 2: [16.0]}),
+            building_objects_in_district=building,
+        )
+        assert list(filtered["battery_charge"]) == [0.0]

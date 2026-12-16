@@ -48,7 +48,7 @@ from hisim.energy_system.model import (
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, MeasureRegistry, OptionLine, RatingLine, SelectsNothing, apply
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
-from hisim.renovisor.emitters import DesignDay, EmitterRating, HouseDesignCondition
+from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, HouseDesignCondition
 from hisim.renovisor.constants import (
     BatteryLaw,
     BuildingDefaults,
@@ -826,7 +826,6 @@ class Targets:
 
     #: Config fields, by their HiSim names.
     HEATING_SYSTEM: ClassVar[str] = "heating_system"
-    EMITTER_DESIGN_SUPPLY_CLASS: ClassVar[str] = "emitter_design_supply_class"
     SET_HEATING_TEMPERATURE: ClassVar[str] = "set_heating_temperature_in_celsius"
     POWER_IN_WATT: ClassVar[str] = "power_in_watt"
     AZIMUTH: ClassVar[str] = "azimuth"
@@ -1029,7 +1028,8 @@ class Translator:
 
         Returns:
             The recorded twin, the editor holding the written house, the report, the edit log, the
-            house's heating load and whether the twin has a water circuit (``has_water_circuit``).
+            house's heating load, whether the twin has a water circuit (``has_water_circuit``) and the
+            house's heat generator.
         """
         house = House.from_dict(applied.house)
         raw = applied.house
@@ -1082,17 +1082,20 @@ class Translator:
             edits=edits,
             heating_load_in_watt=state.design_condition.heating_load_in_watt,
             has_water_circuit=editor.has(Targets.HEAT_DISTRIBUTION_CONTROLLER),
+            generator=generator,
         )
 
     def _base_case_stages(self, request: Request, code: BuildingCode) -> "_Stages":
         """The twin of the request's house as it stands, before any measure of its package.
 
-        Three things read it. Its heating load rates the emitters a package without the emitter
+        Four things read it. Its heating load rates the emitters a package without the emitter
         measure keeps (emitter spec D2): they were sized for this house, through the same building
-        sizing as the package. Whether it has a water circuit decides whether such a package keeps
-        the base case's emitters or gets new ones: a directly electrically heated house has no
-        emitters to keep, so a package that brings its first water circuit gets new emitters (owner
-        decision 2026-12-05, ``EmitterOrigin.FIRST_WATER_CIRCUIT``). And the equipment the house
+        sizing as the package. Its generator's design-supply class is the design point those kept
+        emitters keep (D12): a gas house's radiators stay 70/55 °C beside a planned heat pump.
+        Whether it has a water circuit decides whether such a package keeps the base case's emitters
+        or gets new ones: a directly electrically heated house has no emitters to keep, so a package
+        that brings its first water circuit gets new emitters (owner decision 2026-12-05,
+        ``EmitterOrigin.FIRST_WATER_CIRCUIT``). And the equipment the house
         already has -- its buffer, its cylinder, its emitters, its meters -- is registered at the
         size this twin gives it, which is not the plan twin's: a heat pump's twin buffers at fifty
         litres per kilowatt, an oil boiler's at twenty, and insulation shrinks the load every
@@ -1105,8 +1108,8 @@ class Translator:
             code: The TABULA code the translation already selected for *request*.
 
         Returns:
-            The stages of the unrenovated house: its edited twin, its heating load and whether it
-            has a water circuit.
+            The stages of the unrenovated house: its edited twin, its heating load, whether it
+            has a water circuit and its generator.
         """
         original = apply(request, (), self._whitelist, code=code)
         return self._run_stages(request, original)
@@ -1252,6 +1255,8 @@ class _Stages:
         heating_load_in_watt: The heating load of the house written, in W, as its building sizes it.
         has_water_circuit: Whether the twin has a heat distribution controller, which a directly
             electrically heated house's twin has not.
+        generator: The heat generator of the house written, whose design-supply class the emitters
+            a package keeps from it are designed for (emitter spec D12).
     """
 
     base: EnergySystemFile
@@ -1261,6 +1266,7 @@ class _Stages:
     edits: List[Edit]
     heating_load_in_watt: float
     has_water_circuit: bool
+    generator: HeatGenerator
 
 
 @dataclass
@@ -1964,7 +1970,7 @@ def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> No
         if state.present(path) or _writes(state, HousePaths.EMITTER_TYPE):
             state.listed(path, word)
         return
-    _emitter_rating(state, member)
+    _emitter_rating(state, member, generator)
     if EmitterSubstitution.is_substituted(requested) and (state.present(path) or _writes(state, HousePaths.EMITTER_TYPE)):
         state.listed(path, word)
         return
@@ -1972,8 +1978,8 @@ def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> No
         state.report.used(path, target, value=member.name)
 
 
-def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSystemType) -> None:
-    """Rate the emitters of the package and remember them on the design day (emitter spec D2, D3).
+def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSystemType, generator: HeatGenerator) -> None:
+    """Rate the emitters of the package, state their design point and remember them on the design day (emitter spec D2, D3, D12).
 
     A package without the emitter measure keeps the emitters of the house before any measure: the
     translator writes that house's heating load as their rating, ``emitter_design_load_in_watt``. A
@@ -1986,11 +1992,20 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
     rating under :attr:`~hisim.renovisor.emitters.EmitterRating.REPORT_PATH` and says which rule
     gave it (:class:`~hisim.renovisor.emitters.EmitterOrigin`).
 
+    The emitters' design point is their type's under the design-supply class of the generator they
+    were designed for (:class:`~hisim.renovisor.emitters.EmitterDesignPoint`). Kept emitters keep
+    the base case's generator's, so a gas house's radiators stay 70/55 °C beside a planned heat
+    pump; the house's own and new emitters take the class of the generator beside them, so a heat
+    pump's radiators are 55/45 °C. The class of every origin is written as
+    ``emitter_design_supply_class`` (owner decision of 2026-12-12), so no translated file leaves it
+    ``AUTO``. The rating's line in the report names the design point and its source.
+
     Args:
         state: The translation, its envelope and weather written and the emitter type written onto
             the twin's heat distribution controller.
         emitter_type: The emitter type written, after the substitution of
             :class:`EmitterSubstitution`.
+        generator: The heat generator of the house after the package.
 
     Raises:
         TranslateError: When the stages have not computed the house's design condition, which
@@ -2008,6 +2023,9 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
         emitter_measure=HousePaths.EMITTER_TYPE in state.applied.written_paths,
         base_case_has_water_circuit=base_case is not None and base_case.has_water_circuit,
     )
+    design_point = EmitterDesignPoint.of(
+        origin, house_generator=generator, base_case_generator=base_case.generator if base_case is not None else None
+    )
     rating = EmitterRating.in_watt(
         origin=origin,
         package_heating_load_in_watt=condition.heating_load_in_watt,
@@ -2016,6 +2034,7 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
         ),
         room_set_temperature_in_celsius=condition.room_set_temperature_in_celsius,
         emitter_type=emitter_type,
+        design_supply_class=design_point.design_supply_class,
     )
     if not origin.is_new():
         state.write(
@@ -2025,19 +2044,22 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
             source="the heating load of the request's house before any measure",
             note="the emitters the house keeps, rated at the heating load of the house they were sized for",
         )
-    # Stopgap until bead hisim-renovisor-kept-emitter-design-point-f080 writes the class per emitter origin.
     state.write(
         Targets.HEAT_DISTRIBUTION_CONTROLLER,
-        Targets.EMITTER_DESIGN_SUPPLY_CLASS,
-        lt.DesignSupplyClass.CONVENTIONAL.name,
-        source="the translator's design point of every emitter until the class per emitter origin is written",
-        note="the emitters' design point is the conventional column: radiators 70/55 °C, whatever the generator",
+        EmitterDesignPoint.FIELD,
+        design_point.design_supply_class.name,
+        source=f"the design-supply class of the emitters, {design_point.source()}",
+        note=design_point.note(),
     )
     state.report.defaulted(
         EmitterRating.REPORT_PATH,
         rating,
         note=EmitterRating.note(
-            origin, rating, condition.heating_load_in_watt, condition.room_set_temperature_in_celsius
+            origin,
+            rating,
+            condition.heating_load_in_watt,
+            condition.room_set_temperature_in_celsius,
+            design_point.describe(emitter_type),
         ),
         target=Targets.describe(Targets.HEAT_DISTRIBUTION_CONTROLLER, EmitterRating.FIELD),
     )
@@ -2046,15 +2068,16 @@ def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSyst
         emitter_design_load_in_watt=rating,
         room_set_temperature_in_celsius=condition.room_set_temperature_in_celsius,
         emitter_type=emitter_type,
+        design_supply_class=design_point.design_supply_class,
     )
 
 
 def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heating: Any) -> None:
     """Rate a heat pump at the supply its emitters need on the design day, and report the stated flow temperature.
 
-    The heat pump's ``flow_temperature_in_celsius`` is the outlet hplib rates the machine at: the
+    The heat pump's ``flow_temperature_in_celsius`` is the outlet the translator rates the machine at: the
     translator writes the design-day supply of the emitters, T_dd (emitter spec §4.3, §4.6), but
-    not below the twins' 52 °C until hisim-heat-pump-model-rework-fpqz.5
+    not below the twins' 52 °C until hisim-renovisor-drop-52c-rating-floor-3c7r
     (:meth:`~hisim.renovisor.emitters.DesignDay.heat_pump_rating_flow_temperature_in_celsius`), so
     the machine delivers the house's heating load at least at the supply the run's heating curve
     asks for on the design day. A flow temperature the request states describes how the old circuit was run;
@@ -2153,8 +2176,8 @@ def _write_rating(state: _TranslationState, option: str, value: Any, line: Ratin
     """Write one rating the generator takes, and return the report's target and note for it.
 
     ``power_in_watt`` pins the generator's rated-power field (:attr:`Targets.RATED_POWER_BY_CLASS`); a heat
-    pump's output pins hplib's ``set_thermal_output_power_in_watt`` (:func:`_heat_pump_output`); a SCOP
-    calibrates hplib; the buffer volume pins ``SimpleHotWaterStorage``; ``electric_backup_heater: false``
+    pump's output pins ``set_thermal_output_power_in_watt`` (:func:`_heat_pump_output`); a SCOP
+    calibrates its COP law; the buffer volume pins ``SimpleHotWaterStorage``; ``electric_backup_heater: false``
     on a heat pump sets its rod to 0 W, and every other backup value agrees with the twin and writes
     nothing (its line has no target).
 
@@ -2182,7 +2205,7 @@ def _write_rating(state: _TranslationState, option: str, value: Any, line: Ratin
         return Targets.describe(component, field_name), _join(line.note, _short_of_load(state, float(value)))
     if option in GeneratorRatings.SCOPS:
         field_name = _scop_field(option)
-        _write_or_fail(state, component, field_name, value, option, "calibrates hplib's fit to the stated SCOP")
+        _write_or_fail(state, component, field_name, value, option, "calibrates the pooled COP law to the stated SCOP")
         return Targets.describe(component, field_name), line.note
     if option == "storage_volume_in_liter":
         _write_or_fail(state, Targets.BUFFER_STORAGE, Targets.STORAGE_VOLUME, value, option, "the stated buffer volume pins the field HiSim would otherwise size")
@@ -2196,9 +2219,9 @@ def _write_rating(state: _TranslationState, option: str, value: Any, line: Ratin
 
 
 def _heat_pump_output(state: _TranslationState, component: str, option: str, value_in_watt: float) -> Tuple[Optional[str], Optional[str]]:
-    """Write a heat pump's stated rated output as hplib's, or say why the other stated output is not written.
+    """Write a heat pump's stated rated output as its rated capacity, or say why the other output is not written.
 
-    hplib rates the machine with one output, at the house's design temperature and the flow temperature
+    The machine is rated with one output, at the house's design temperature and the flow temperature
     :func:`_flow_temperature` wrote; of two stated outputs the one whose water temperature lies nearer that
     flow temperature is written (:meth:`GeneratorRatings.written_output`). For example, W35 = 9 kW and
     W55 = 8 kW on a heat pump rated at 52 °C write 8000 W, and the W35 line says why it is not written.
@@ -2220,7 +2243,7 @@ def _heat_pump_output(state: _TranslationState, component: str, option: str, val
     air = GeneratorRatings.air_machine_note(state.house.heating.type_of_system)
     if option != written:
         return None, _join(
-            f"not written: hplib is rated with one output, the {application:g} °C rating, whose water temperature lies "
+            f"not written: the machine is rated with one output, the {application:g} °C rating, whose water temperature lies "
             f"nearer the {rating_flow_in_celsius:.1f} °C the heat pump is rated at",
             air,
         )
@@ -2229,9 +2252,9 @@ def _heat_pump_output(state: _TranslationState, component: str, option: str, val
     design_temperature = _design_temperature_of(state.editor.entry(Targets.WEATHER))
     note = (
         f"the {application:g} °C rating, {value_in_watt:g} W at {GeneratorRatings.RATED_OUTDOOR_TEMPERATURE_IN_CELSIUS:g} °C "
-        f"outside, is written as hplib's rated output at the design temperature {design_temperature:g} °C and the flow "
-        f"temperature {rating_flow_in_celsius:.1f} °C; hplib's fit gives the output elsewhere (until "
-        "hisim-heat-pump-model-rework-fpqz.5)"
+        f"outside, is written as the rated output at the design temperature {design_temperature:g} °C and the flow "
+        f"temperature {rating_flow_in_celsius:.1f} °C; the relative capacity law gives the output elsewhere (interim "
+        "fit tracked in hisim-heat-pump-keymark-raw-laws-9k4m)"
     )
     return Targets.describe(component, field_name), _join(_join(note, air), _short_of_load(state, value_in_watt))
 
@@ -2278,7 +2301,7 @@ def _join(first: Optional[str], second: Optional[str]) -> Optional[str]:
 class _StandingRating:
     """What the run's generator has for one rating option, read from the twin as the run builds it.
 
-    Example: on a heat pump whose twin sizes hplib at 9200 W, ``power_w55_in_watt`` stands at
+    Example: on a heat pump whose twin rates 9200 W, ``power_w55_in_watt`` stands at
     ``value=9200.0``, ``target="MoreAdvancedHeatPumpHPLib.config.set_thermal_output_power_in_watt"`` and
     ``sentence="a rated power of 9200 W, which HiSim sizes from the heating load"``.
 
@@ -2300,7 +2323,7 @@ def _standing_ratings(state: _TranslationState) -> None:
     """Report the building's ratings stated as null or replaced by a planned generator, with the value the run uses.
 
     Such a line has no value of the request's to name, so it names the twin's: the size the
-    generator's sizing law gives in this run, the output a rating beside it pinned, the SCOP hplib's
+    generator's sizing law gives in this run, the output a rating beside it pinned, the SCOP the
     fit has, read from the twin realized as the run builds it (:class:`~hisim.renovisor.economics.RealizedTwin`,
     so it runs after every stage that writes the twin). A null is ``defaulted`` with that value, or
     with ``none`` where the generator has no such quantity, as a key stated as null is; every default
@@ -2388,7 +2411,7 @@ def _standing_scop(state: _TranslationState, config: Any, option: str, origin: s
     component = BaseFiles.generator_component(state.base_file_name)
     written = [name for name in GeneratorRatings.SCOPS if _rating_written_by(state, component, _scop_field(name)) is not None]
     scop = round(_heat_pump_scop_of(config, option), 2)
-    source = f"hplib's fit calibrated to {origin} {' and '.join(written)}" if written else "hplib's generic fit"
+    source = f"the pooled law calibrated to {origin} {' and '.join(written)}" if written else "the pooled heat pump law"
     return _StandingRating(scop, None, f"an EN 14825 {option[-3:].upper()} SCOP of {scop:g}, {source}")
 
 
@@ -2435,18 +2458,17 @@ def _rating_written_by(state: _TranslationState, component: str, field_name: str
 
 
 def _scop_field(option: str) -> str:
-    """Return the hplib field one rated-SCOP option calibrates."""
+    """Return the heat pump field one rated-SCOP option calibrates."""
     return Targets.STANDARDIZED_SCOP_W35 if option.endswith("w35") else Targets.STANDARDIZED_SCOP_W55
 
 
 def _heat_pump_scop_of(config: Any, option: str) -> float:
     """Return the EN 14825 SCOP the run's heat pump has for the application one rated-SCOP option names.
 
-    The machine is built as ``MoreAdvancedHeatPumpHPLib`` builds it -- hplib's parameters at the
-    whole-degree reference temperature, flow temperature and power, the Carnot-efficiency COP, the
-    calibration to the SCOPs its configuration states -- and rated by the component's own bin method
-    (:class:`~hisim.components.more_advanced_heat_pump.seasonal_cop.StandardizedSeasonalCop`). For the
-    generic air/water machine uncalibrated it is about 3.3 at W55.
+    The machine is built as ``MoreAdvancedHeatPumpHPLib`` builds it -- its sourced capacity law rated at the
+    reference temperature, flow temperature and power, the Carnot-efficiency COP, the calibration to the SCOPs
+    its configuration states -- and rated by the component's own bin method
+    (:class:`~hisim.components.more_advanced_heat_pump.seasonal_cop.StandardizedSeasonalCop`).
 
     Args:
         config: The heat pump's realized configuration.
@@ -2455,26 +2477,22 @@ def _heat_pump_scop_of(config: Any, option: str) -> float:
     Returns:
         The seasonal COP, heat over electricity across the EN 14825 average heating season.
     """
-    # Function-local: hplib reads its database when imported, and most translations need none of it.
+    # Function-local: the machine's module imports the component model, which most translations need none of.
     # pylint: disable=import-outside-toplevel
-    import hplib.hplib as hpl
-
-    from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump
+    from hisim.components.more_advanced_heat_pump.cycling import PartLoadRating
     from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
     from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, StandardizedSeasonalCop
 
-    parameters = hpl.get_parameters(
-        config.model,
-        config.group_id,
-        int(concrete(config.heating_reference_temperature_in_celsius)),
-        int(config.flow_temperature_in_celsius),
-        int(MoreAdvancedHeatPumpHPLib.refuse_an_impossible_thermal_power(config)),
+    machine = MoreAdvancedHeatPumpHPLib.compressor_of(
+        model=config.model,
+        group_id=config.group_id,
+        heating_reference_temperature_in_celsius=float(concrete(config.heating_reference_temperature_in_celsius)),
+        flow_temperature_in_celsius=float(config.flow_temperature_in_celsius),
+        rated_thermal_power_in_watt=MoreAdvancedHeatPumpHPLib.refuse_an_impossible_thermal_power(config),
     )
-    machine = CarnotCopHeatPump(hpl.HeatPump(parameters))
-    machine.delta_t = 5
     calibration = MoreAdvancedHeatPumpHPLib.calibration_of(config, machine)
     application = ScopApplication.W35 if option.endswith("w35") else ScopApplication.W55
-    return StandardizedSeasonalCop.of(machine, application, calibration)
+    return StandardizedSeasonalCop.of(machine, application, calibration, part_load=PartLoadRating.of_config(config))
 
 
 def _boiler_installation_year(state: _TranslationState, generator: HeatGenerator) -> None:

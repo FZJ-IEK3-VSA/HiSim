@@ -4,7 +4,8 @@ Bead hisim-battery-sizing-plausible-c0e1, owner decision 2026-12-14. The round t
 discharges over the year divided by the AC energy it charges, without its standby draw, which HTW Berlin keeps as a
 loss category of its own. The band's lower end is HTW Berlin's computed round trip of a very efficient system that
 discharges at 200 W at night (Stromspeicher-Inspektion 2026, 78 %, the Fronius GEN24 10 with the Reserva 12.6), which
-bslib's tested AC system S2 (Siemens Junelight 9.9) also gives on the twins' profiles (78 % to 80 %); the upper end is
+bslib's tested AC system S2 (Siemens Junelight 9.9) also gives on the local-LPG twins' profiles (78 % to 80 %;
+76.6 % to 80.7 % on the predefined profile); the upper end is
 the product of the best mean path efficiencies HTW measures in the lab (charging, cells and discharging, about 88 %),
 which weight high powers more than a house's night load does. The owner widened that sourced 78-88 % to 78-90 % on
 2026-12-14, so that the heat-pump twin passes with today's oversized battery (22.27 kWh, 11.1 kW: 88 %); the sizing
@@ -59,9 +60,10 @@ def battery_column(frame: Any, field_name: str) -> np.ndarray:
 def test_the_yearly_round_trip_of_a_sizer_twin_lies_in_the_field_band(setup: str, tmp_path: Path) -> None:
     """Catches a battery loss model that loses far more or far less than measured home storage over a year.
 
-    The twin runs the year 2021 at 900 s, offline on the shipped load profile. Its battery's discharged over its
-    charged AC energy, without standby, must lie in 78 % to 90 %: measured 84.1 % (gas) and 88.1 % (heat pump).
-    bslib's generic system with its idle loss scaled to the 11.1 kW inverter returned 72 % in both, below the band.
+    The twin runs the year 2021 at 900 s, offline on the shipped predefined load profile. Its battery's discharged
+    over its charged AC energy, without standby, must lie in 78 % to 90 %: measured 84.1 % (gas) and 88.1 % (heat
+    pump) on the predefined profile (vs 63.7 % / 68.7 % before the fix; on local LPG the twins move from 72 % to
+    86.8 % / 88.5 %).
     """
     twin_text = (RoundTripBand.ROOT / "energy_systems" / f"{setup}.energy_system.yaml").read_text(encoding="utf-8")
     twin = tmp_path / "household.energy_system.yaml"

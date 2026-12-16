@@ -98,4 +98,18 @@ the translator's own build rather than a user's request.
 #: collector is one record per face whose area is its share of the face, access levels are
 #: ``basic``/``advanced``/``expert`` and only ``basic`` options decide a measure's status, and an
 #: integer written with a decimal point (``2.0``) is refused.
-TRANSLATOR_VERSION: str = "6.0.0"
+#: ``6.1.0`` the emitters' design point follows their generator (bead
+#: hisim-renovisor-kept-emitter-design-point-f080, emitter spec D11 and D12): a heat pump's own
+#: radiators and new radiators beside a heat pump are 55/45 °C instead of 70/55 °C, so its T_dd,
+#: its rating point and its electricity fall, while radiators a package keeps stay at the design
+#: point of the base case's generator, also when the package replaces a heat pump by a boiler;
+#: the class every translated file states as ``emitter_design_supply_class`` follows the emitters'
+#: origin, and the mapping report's rating and T_dd notes name the design point.
+#: ``6.2.0`` a plan that installs the ``heat_distribution_system`` measure in a house no water circuit
+#: heats after the package -- beside a planned ``electric_heating`` or ``electric_storage_heater``, or
+#: alone in a house that states one -- is refused with ``heat_distribution.no_water_circuit`` (exit 2)
+#: instead of ending at exit 3 (bead hisim-renovisor-translator-epc.32, owner decision D15 of 2026-12-14),
+#: and the capability document announces every emitter value ``unsupported`` beside each planned such
+#: generator; the building's emitters stated as ``{}`` beside ``electric_heating`` or
+#: ``electric_storage_heater`` are ``not_implemented_yet`` instead of ``used``.
+TRANSLATOR_VERSION: str = "6.2.0"

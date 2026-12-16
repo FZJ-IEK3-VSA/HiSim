@@ -176,7 +176,8 @@ class BslibMeasuredIdleLosses:
     twins, and it has no standby draw. Measured inverters lose 16 to 52 W at idle whatever their rating. So this
     adapter keeps SG1's curve (its ``a`` and ``b`` terms, scaled with the rating, and its 95 % cell efficiency) and
     replaces the scaled idle loss by :attr:`IDLE_LOSS_IN_WATT`, sets both minimum powers to that idle loss and adds
-    :attr:`STANDBY_POWER_IN_WATT` whenever the battery idles. For example, a 10 kW inverter discharging 100 W takes
+    :attr:`STANDBY_POWER_EMPTY_IN_WATT` (empty) and :attr:`STANDBY_POWER_CHARGED_IN_WATT` (charged) whenever the
+    battery idles. For example, a 10 kW inverter discharging 100 W takes
     about 129.7 W from the cells (77 %), where SG1 at 10 kW cannot discharge 100 W at all (its minimum is 193 W).
 
     How: bslib reads its parameters only from its own database by system id and takes no parameter row, so
@@ -196,16 +197,31 @@ class BslibMeasuredIdleLosses:
     #: that range; owner decision 2026-12-14.
     IDLE_LOSS_IN_WATT: ClassVar[float] = 30.0
 
-    #: The AC power the system draws while it idles, in W, whether it is empty, full or in between. HTW Berlin,
+    #: The AC power the generic system draws while idling when empty (``_P_SYS_SOC0_AC``), in W. HTW Berlin,
     #: Stromspeicher-Inspektion 2025, section 2.6, pp. 37-39,
     #: https://solar.htw-berlin.de/wp-content/uploads/HTW-Stromspeicher-Inspektion-2025.pdf: empty systems draw 2 to
-    #: 64 W, on average about four times the 4 W measured when full, about 16 W. Owner decision 2026-12-14 to apply it
-    #: in every idle state, which is high for a full battery.
-    STANDBY_POWER_IN_WATT: ClassVar[float] = 16.0
+    #: 64 W, on average about four times the 4 W measured when full, about 16 W. Owner decision 2026-12-16 to split
+    #: empty (16 W) from charged/full (4 W) per HTW 2025 §2.6.
+    STANDBY_POWER_EMPTY_IN_WATT: ClassVar[float] = 16.0
+
+    #: The AC power the generic system draws while idling when non-empty/charged (``_P_SYS_SOC1_AC``), in W.
+    #: HTW Berlin, Stromspeicher-Inspektion 2025, section 2.6, pp. 37-39 (~4 W mean when full); owner decision
+    #: 2026-12-16.
+    STANDBY_POWER_CHARGED_IN_WATT: ClassVar[float] = 4.0
 
     #: The value of bslib's ``Manufacturer (PE)`` column that marks a generic system, whose parameters scale with the
-    #: rating (bslib 0.6, ``ACBatMod.__init__``).
+    #: rating (bslib 0.7, ``ACBatMod.__init__``).
     GENERIC_MANUFACTURER: ClassVar[str] = "Generic"
+
+    #: The six private attributes of bslib's ``ACBatMod`` overwritten for a generic system.
+    GENERIC_OVERRIDE_ATTRIBUTES: ClassVar[Tuple[str, ...]] = (
+        "_AC2BAT_C_IN",
+        "_BAT2AC_C_OUT",
+        "_P_AC2BAT_MIN",
+        "_P_BAT2AC_MIN",
+        "_P_SYS_SOC0_AC",
+        "_P_SYS_SOC1_AC",
+    )
 
     @classmethod
     def system_is_generic(cls, system_id: str) -> bool:
@@ -213,13 +229,48 @@ class BslibMeasuredIdleLosses:
         return bool(bsl.load_parameters(system_id)["Manufacturer (PE)"] == cls.GENERIC_MANUFACTURER)
 
     @classmethod
+    def ac_battery_with_genericity(
+        cls, *, system_id: str, inverter_power_in_watt: float, capacity_in_kilowatt_hour: float
+    ) -> Tuple[bsl.ACBatMod, bool]:
+        """Return ``(battery, is_generic)`` so callers do not re-parse bslib's CSV database."""
+        is_generic = cls.system_is_generic(system_id)
+        if is_generic and not inverter_power_in_watt > 0.0:
+            raise ValueError(
+                f"Generic bslib system {system_id!r} requires a finite positive inverter_power_in_watt, "
+                f"got {inverter_power_in_watt!r}."
+            )
+        battery = bsl.ACBatMod(
+            system_id=system_id, p_inv_custom=inverter_power_in_watt, e_bat_custom=capacity_in_kilowatt_hour
+        )
+        if not is_generic:
+            return battery, False
+        missing = [attr for attr in cls.GENERIC_OVERRIDE_ATTRIBUTES if not hasattr(battery, attr)]
+        if missing:
+            raise RuntimeError(
+                f"bslib ACBatMod is missing expected private attribute(s) {missing}; "
+                "refusing silent no-op override."
+            )
+        idle_loss_in_watt_per_kilowatt_of_rating = cls.IDLE_LOSS_IN_WATT / (inverter_power_in_watt / 1000.0)
+        # bslib keeps its parameters only as private attributes and takes no parameter row of its own.
+        # pylint: disable=protected-access
+        battery._AC2BAT_C_IN = idle_loss_in_watt_per_kilowatt_of_rating
+        battery._BAT2AC_C_OUT = idle_loss_in_watt_per_kilowatt_of_rating
+        battery._P_AC2BAT_MIN = cls.IDLE_LOSS_IN_WATT
+        battery._P_BAT2AC_MIN = cls.IDLE_LOSS_IN_WATT
+        battery._P_SYS_SOC0_AC = cls.STANDBY_POWER_EMPTY_IN_WATT
+        battery._P_SYS_SOC1_AC = cls.STANDBY_POWER_CHARGED_IN_WATT
+        # pylint: enable=protected-access
+        return battery, True
+
+    @classmethod
     def ac_battery(cls, *, system_id: str, inverter_power_in_watt: float, capacity_in_kilowatt_hour: float) -> bsl.ACBatMod:
         """Return bslib's AC battery model for a system, with the measured idle loss and standby draw if it is generic.
 
         For a generic system the constant loss coefficients become the idle loss divided by the rating in kW, so that
-        bslib's own scaling gives :attr:`IDLE_LOSS_IN_WATT`; the minimum powers become that idle loss and both AC
-        standby powers :attr:`STANDBY_POWER_IN_WATT`. For example, SG1 with 10 kWh and 5 kW gets a constant
-        coefficient of 6 W per kW, a minimum charging power of 30 W instead of 91.15 W, and a 16 W standby draw.
+        bslib's own scaling gives :attr:`IDLE_LOSS_IN_WATT`; the minimum powers become that idle loss and the AC
+        standby powers become :attr:`STANDBY_POWER_EMPTY_IN_WATT` (empty) and :attr:`STANDBY_POWER_CHARGED_IN_WATT`
+        (charged). For example, SG1 with 10 kWh and 5 kW gets a constant coefficient of 6 W per kW, a minimum charging
+        power of 30 W instead of 91.15 W, and a 16 W (empty) / 4 W (charged) standby draw.
 
         Args:
             system_id: The bslib system, e.g. ``"SG1"``.
@@ -229,21 +280,11 @@ class BslibMeasuredIdleLosses:
         Returns:
             The bslib model, ready to simulate.
         """
-        battery = bsl.ACBatMod(
-            system_id=system_id, p_inv_custom=inverter_power_in_watt, e_bat_custom=capacity_in_kilowatt_hour
+        battery, _ = cls.ac_battery_with_genericity(
+            system_id=system_id,
+            inverter_power_in_watt=inverter_power_in_watt,
+            capacity_in_kilowatt_hour=capacity_in_kilowatt_hour,
         )
-        if not cls.system_is_generic(system_id):
-            return battery
-        idle_loss_in_watt_per_kilowatt_of_rating = cls.IDLE_LOSS_IN_WATT / (inverter_power_in_watt / 1000.0)
-        # bslib keeps its parameters only as private attributes and takes no parameter row of its own.
-        # pylint: disable=protected-access
-        battery._AC2BAT_C_IN = idle_loss_in_watt_per_kilowatt_of_rating
-        battery._BAT2AC_C_OUT = idle_loss_in_watt_per_kilowatt_of_rating
-        battery._P_AC2BAT_MIN = cls.IDLE_LOSS_IN_WATT
-        battery._P_BAT2AC_MIN = cls.IDLE_LOSS_IN_WATT
-        battery._P_SYS_SOC0_AC = cls.STANDBY_POWER_IN_WATT
-        battery._P_SYS_SOC1_AC = cls.STANDBY_POWER_IN_WATT
-        # pylint: enable=protected-access
         return battery
 
 
@@ -253,7 +294,7 @@ class BslibChargingParameters:
 
     Adapter for the bslib library: bslib publishes no accessor for its capacity, its rated and minimum charging
     powers or its recharge threshold, so :meth:`of_battery` reads them from the private attributes of its
-    ``ACBatMod``, in this one place. For example, the generic system ``SG1`` with 11.1 kWh and an 11.1 kW inverter,
+    ``ACBatMod`` alongside :class:`BslibDischargingParameters`. For example, the generic system ``SG1`` with 11.1 kWh and an 11.1 kW inverter,
     built by :meth:`BslibMeasuredIdleLosses.ac_battery`, gives a capacity of 11,100 Wh, a rated charging power of
     11,100 W, a minimum charging power of 30 W (the idle loss) and a recharge threshold of 0.98.
 
@@ -287,8 +328,12 @@ class BslibChargingParameters:
         Raises:
             ValueError: If any field is not finite or is below 0, or the recharge threshold is above 1.
         """
+        if not math.isfinite(self.capacity_in_watt_hour) or self.capacity_in_watt_hour <= 0.0:
+            raise ValueError(
+                "The bslib battery's capacity_in_watt_hour must be a finite number above 0, got "
+                f"{self.capacity_in_watt_hour!r}: the battery's charging limits are computed from it."
+            )
         for field_name, value in (
-            ("capacity_in_watt_hour", self.capacity_in_watt_hour),
             ("rated_charging_power_in_watt", self.rated_charging_power_in_watt),
             ("minimum_charging_power_in_watt", self.minimum_charging_power_in_watt),
             ("recharge_threshold_state_of_charge", self.recharge_threshold_state_of_charge),
@@ -532,7 +577,6 @@ class Battery(PhysicsComponent):
             my_config=config,
             my_display_config=my_display_config,
         )
-        self.negative_soa_warning: bool = True
 
         self.source_weight = self.battery_config.source_weight
 
@@ -550,7 +594,7 @@ class Battery(PhysicsComponent):
         self.previous_state = self.state.clone()
 
         # bslib's model of the system, with the measured idle loss and standby draw for the generic system
-        self.ac_coupled_battery_object = BslibMeasuredIdleLosses.ac_battery(
+        self.ac_coupled_battery_object, is_generic = BslibMeasuredIdleLosses.ac_battery_with_genericity(
             system_id=self.system_id,
             inverter_power_in_watt=self.custom_pv_inverter_power_generic_in_watt,
             capacity_in_kilowatt_hour=self.custom_battery_capacity_generic_in_kilowatt_hour,
@@ -559,7 +603,7 @@ class Battery(PhysicsComponent):
             self.ac_coupled_battery_object, system_id=self.system_id
         )
         self.discharging_parameters = BslibDischargingParameters.of_battery(
-            self.ac_coupled_battery_object, is_generic=BslibMeasuredIdleLosses.system_is_generic(self.system_id)
+            self.ac_coupled_battery_object, is_generic=is_generic
         )
 
         # Define component inputs
@@ -582,7 +626,8 @@ class Battery(PhysicsComponent):
             output_description=(
                 "The whole AC power at the battery's connection, in W: positive while it charges or idles, negative "
                 f"while it discharges; its {self.StandbyPowerInWatt} included. The energy manager reads it as the "
-                f"battery's realized power, and the battery KPIs read it less the {self.StandbyPowerInWatt}."
+                f"battery's realized power; the battery KPIs, economics energy balance, and cycle aging read it "
+                f"less {self.StandbyPowerInWatt}, while OPEX loss pricing includes standby."
             ),
         )
         self.dc_battery_power_channel: ComponentOutput = self.add_output(
@@ -801,9 +846,27 @@ class Battery(PhysicsComponent):
             dt=time_increment_in_seconds,
         )
 
-        if state_of_charge < 0 and self.negative_soa_warning:
-            log.warning("SOC of Battery cannot be negative. Check your configuration.")
-            self.negative_soa_warning = False  # make sure that the warning comes only once, otherwise too much logging
+        if state_of_charge < 0.0:
+            # Tested systems with a non-zero DC standby draw (_P_SYS_SOC1_DC, e.g. S2 at 0.1 W) can drain
+            # a tiny residual cell charge past 0 while idling. Clamp that standby micro-drain at empty so
+            # SOC stays non-negative and energy closes; refuse any genuine discharge below empty.
+            if (
+                dc_battery_power_used_for_charging_or_discharging_in_watt
+                < 0.0
+                < ac_battery_power_used_for_charging_or_discharging_in_watt
+            ):
+                state_of_charge = 0.0
+                dc_battery_power_used_for_charging_or_discharging_in_watt = -(
+                    self.state.state_of_charge
+                    * self.charging_parameters.capacity_in_watt_hour
+                    * math.sqrt(self.discharging_parameters.cell_round_trip_efficiency)
+                    * self.SECONDS_PER_HOUR
+                    / time_increment_in_seconds
+                )
+            else:
+                raise ValueError(
+                    f"Battery {self.component_name} discharged below empty: state_of_charge={state_of_charge}."
+                )
 
         # bslib returns the standby draw as AC power in a step in which it neither charges nor discharges
         standby_power_in_watt = self.standby_power_in_watt(
@@ -1082,13 +1145,15 @@ class Battery(PhysicsComponent):
         unit = Units.KWH
         size_of_energy_system = concrete(config.custom_battery_capacity_generic_in_kilowatt_hour) * 1e-3
 
-        capex_cost_data_class = CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
-            simulation_parameters=simulation_parameters,
-            component_type=component_type,
-            unit=unit,
-            size_of_energy_system=size_of_energy_system,
-            config=config,
-            kpi_tag=kpi_tag,
+        capex_cost_data_class = (
+            CapexComputationHelperFunctions.compute_capex_costs_and_emissions(
+                simulation_parameters=simulation_parameters,
+                component_type=component_type,
+                unit=unit,
+                size_of_energy_system=size_of_energy_system,
+                config=config,
+                kpi_tag=kpi_tag
+            )
         )
 
         # Todo: think about livetime in cycles not in years
@@ -1168,9 +1233,9 @@ class Battery(PhysicsComponent):
         lost electricity includes it as well: the battery uses it up as surely as its conversion losses. The KPI
         "Battery losses" leaves the standby out, so the OPEX exceeds it by the KPI "Battery standby energy".
 
-        The charged and the discharged energy are also stored on the config, rounded to 0.1 kWh, as
-        ``charge_in_kwh`` and ``discharge_in_kwh``; :meth:`get_battery_aging_information` counts the charge cycles from
-        them.
+        The charged energy without standby and the discharged energy are also stored on the config, rounded to 0.1 kWh,
+        as ``charge_in_kwh`` and ``discharge_in_kwh``; :meth:`get_battery_aging_information` counts the charge cycles
+        from them so idle standby does not inflate cell cycling.
 
         Raises:
             ValueError: If ``all_outputs`` holds no stored-energy output of this battery, which would book the energy
@@ -1179,10 +1244,17 @@ class Battery(PhysicsComponent):
         stored_energy_increase_in_kwh: Optional[float] = None
         charged_energy_in_kwh = 0.0
         discharged_energy_in_kwh = 0.0
+        standby_energy_in_kwh = 0.0
         for index, output in enumerate(all_outputs):
             if output.postprocessing_flag is not None and output.component_name == self.component_name:
                 if InandOutputType.STORED_ENERGY_INCREASE in output.postprocessing_flag:
                     stored_energy_increase_in_kwh = float(postprocessing_results.iloc[:, index].sum()) / 1e3
+                if InandOutputType.STANDBY_CONSUMPTION in output.postprocessing_flag:
+                    standby_energy_in_kwh += float(
+                        postprocessing_results.iloc[:, index].clip(lower=0).sum()
+                        * self.my_simulation_parameters.seconds_per_timestep
+                        / 3.6e6
+                    )
                 if InandOutputType.CHARGE_DISCHARGE in output.postprocessing_flag:
                     charged_energy_in_kwh = float(
                         postprocessing_results.iloc[:, index].clip(lower=0).sum()
@@ -1194,8 +1266,8 @@ class Battery(PhysicsComponent):
                         * self.my_simulation_parameters.seconds_per_timestep
                         / 3.6e6
                     ) * (-1)
-                    self.battery_config.charge_in_kwh = round(charged_energy_in_kwh, 1)
-                    self.battery_config.discharge_in_kwh = round(discharged_energy_in_kwh, 1)
+        self.battery_config.charge_in_kwh = round(max(charged_energy_in_kwh - standby_energy_in_kwh, 0.0), 1)
+        self.battery_config.discharge_in_kwh = round(discharged_energy_in_kwh, 1)
         if stored_energy_increase_in_kwh is None:
             raise ValueError(
                 f"The outputs passed to the OPEX of battery {self.component_name} hold no output flagged "
@@ -1240,21 +1312,38 @@ class Battery(PhysicsComponent):
 
         Args:
             all_outputs: Every output of the run, in column order.
-            postprocessing_results: The per-step values of every output of the run, in W.
+            postprocessing_results: The per-step values of every output of the run, each in its declared unit.
 
         Returns:
             The standby energy entry, rounded to 0.1 kWh.
+
+        Raises:
+            ValueError: If ``all_outputs`` holds no ``StandbyPowerInWatt`` output in W for this battery.
         """
-        standby_power_in_watt = sum(
-            float(postprocessing_results.iloc[:, index].sum())
+        standby_indices = [
+            index
             for index, output in enumerate(all_outputs)
-            if output.component_name == self.component_name and output.field_name == self.StandbyPowerInWatt
+            if output.component_name == self.component_name
+            and output.field_name == self.StandbyPowerInWatt
+            and output.unit == Units.WATT
+        ]
+        if not standby_indices:
+            raise ValueError(
+                f"The outputs passed to get_component_kpi_entries of battery {self.component_name} hold no "
+                f"{self.StandbyPowerInWatt} output in {Units.WATT.value}."
+            )
+        standby_energy_in_kwh = sum(
+            KpiHelperClass.compute_total_energy_from_power_timeseries(
+                power_timeseries_in_watt=postprocessing_results.iloc[:, index],
+                time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
+            )
+            for index in standby_indices
         )
         return [
             KpiEntry(
                 name=self.STANDBY_ENERGY_KPI,
                 unit="kWh",
-                value=round(standby_power_in_watt * self.my_simulation_parameters.seconds_per_timestep / 3.6e6, 1),
+                value=round(standby_energy_in_kwh, 1),
                 tag=KpiTagEnumClass.BATTERY,
                 description=self.component_name,
             )

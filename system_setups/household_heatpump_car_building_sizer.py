@@ -418,7 +418,7 @@ def setup_function(
         my_simulation_parameters=my_simulation_parameters,
     )
     # Verknüpfung mit Luft als Umgebungswärmeqzuelle
-    if my_heatpump.parameters["Group"].iloc[0] in (1.0, 4.0):
+    if my_heatpump.group_id in (1, 4):
         my_heatpump.connect_input(
             my_heatpump.TemperatureInputPrimary,
             my_weather.component_name,
@@ -580,6 +580,7 @@ def setup_function(
         # -----------------------------------------------------------------------------------------------------------------
         # connect Electric Vehicle
         for car, car_battery, car_battery_controller in zip(my_cars, my_car_batteries, my_car_battery_controllers):
+            car_battery_controller.connect_only_predefined_connections(my_electricity_controller)
             if car_surplus_charging:
                 my_electricity_controller.add_component_input_and_connect(
                     source_object_name=car_battery_controller.component_name,

@@ -1492,6 +1492,9 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "incentive_signals_are_on": {
+                    "type": "boolean"
                   }
                 }
               },

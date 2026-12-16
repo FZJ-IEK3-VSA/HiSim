@@ -39,7 +39,7 @@ an explicit ``unit`` field. The KPIs, grouped by their physical domain, are:
   - ``Total electricity consumption`` -- sum of all EMS-controlled and
     uncontrolled electricity consumption, plus what producers draw (the
     negative part of a production output, such as a PV inverter's draw at
-    night), plus battery round-trip losses.
+    night), plus battery standby draw, plus battery round-trip losses.
   - ``Total electricity production`` -- sum of the positive part of all
     electricity production.
   - ``PV production`` / ``Windturbine production`` / ``Building production``

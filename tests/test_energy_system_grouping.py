@@ -41,7 +41,7 @@ from hisim.energy_system.recording.grouping_checks import check_grouping
 from hisim.energy_system.recording.grouping_io import dump_grouping, read_grouping
 from hisim.energy_system.recording.grouping_report import CombinationSpace, GroupingReport
 from hisim.energy_system.recording.matrix import CellState, EntryComparison, ProbeMatrix, ProbeRecording
-from hisim.energy_system.recording.probes import ModuleConfigMaterialiser, ProbeList
+from hisim.energy_system.recording.probes import ModuleConfigMaterialiser, ProbeConfiguration, ProbeList
 from hisim.energy_system.recording.regrouping import ColumnRealizer, GroupedSystemBuilder
 from hisim.energy_system.recording.workbook import write_workbook
 from hisim.energy_system.recording.workbook_import import read_workbook
@@ -404,6 +404,68 @@ def test_the_grouped_file_has_the_shape_the_assignments_describe() -> None:
     variant = grouped.variants["electricity_management"]
     assert variant.selected == "with_battery"
     assert list(variant.options["with_battery"].components) == ["meter", "battery"]
+    assert list(variant.options["metered_directly"].components) == ["meter"]
+
+
+@pytest.mark.base
+def test_a_component_assigned_to_two_of_three_variant_options_round_trips_and_populates_both(tmp_path: Path) -> None:
+    """Catches multi-option variant assignments failing check_grouping, workbook round-trip, or builder population.
+
+    When a variant has three options (e.g. ``with_battery``, ``off_with_battery``, ``metered_directly``) and a
+    component lives in two of them, ``variant:<name>/<opt1>,<opt2>`` has to parse, validate against the probe
+    matrix, survive ``yaml -> workbook -> yaml``, and write the component into both named options only.
+    """
+    base_recordings = Fork.recordings()
+    baseline_model = base_recordings["baseline"].model
+    off_model = baseline_model.model_copy(
+        update={
+            "components": {
+                **baseline_model.components,
+                "battery": baseline_model.components["battery"].model_copy(update={"config": {"off_mode": True}}),
+            }
+        }
+    )
+    probe_list = dataclasses.replace(
+        Fork.probe_list(),
+        probes=(
+            *Fork.probe_list().probes,
+            ProbeConfiguration(column="off_battery", module_config={"off": True}),
+        ),
+    )
+    matrix = ProbeMatrix.of(
+        probe_list,
+        {
+            **base_recordings,
+            "off_battery": ProbeRecording(text=dump_energy_system(off_model), model=off_model),
+        },
+    )
+    parsed_battery = Assignment.parse(
+        "battery", "variant:electricity_management/with_battery,off_with_battery", "in both battery options", "test"
+    )
+    assert parsed_battery.options == ("with_battery", "off_with_battery")
+    assert parsed_battery.text == "variant:electricity_management/with_battery,off_with_battery"
+    decision = Grouping(
+        setup=Fork.decision().setup,
+        probes=Fork.decision().probes,
+        assignments=(
+            Fork.decision().assignments[0],
+            Fork.decision().assignments[1],
+            parsed_battery,
+        ),
+        configurations=(
+            *Fork.decision().configurations,
+            ConfigurationSelection("off_battery", variants={"electricity_management": "off_with_battery"}),
+        ),
+    )
+    check_grouping(decision, matrix)
+    workbook_path = write_workbook(tmp_path / "three_way.grouping.xlsx", matrix, probe_list, decision)
+    assert dump_grouping(read_workbook(workbook_path)) == dump_grouping(decision)
+
+    grouped = GroupedSystemBuilder(decision, matrix).build()
+    variant = grouped.variants["electricity_management"]
+    assert list(variant.options["with_battery"].components) == ["meter", "battery"]
+    assert list(variant.options["off_with_battery"].components) == ["meter", "battery"]
+    assert variant.options["off_with_battery"].components["battery"].config == {"off_mode": True}
     assert list(variant.options["metered_directly"].components) == ["meter"]
 
 

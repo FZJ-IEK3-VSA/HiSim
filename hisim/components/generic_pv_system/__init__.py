@@ -42,10 +42,12 @@ from hisim.components.generic_pv_system.calculation import (
     PvSeriesInputs,
     PvWeatherSeries,
     content_hash,
+    deserialize_pv_series,
     produce_pv_series,
+    serialize_pv_series,
 )
 from hisim.components.generic_pv_system.config import PVSystemConfig
-from hisim.components.generic_pv_system.pv_system import PVSystem
+from hisim.components.generic_pv_system.pv_system import PVSystem, read_pv_series, write_pv_series
 
 __authors__ = "Vitor Hugo Bellotto Zago, Kristina Dabrock"
 __copyright__ = "Copyright 2021, the House Infrastructure Project"
@@ -66,5 +68,9 @@ __all__ = [
     "PvSeriesInputs",
     "PvWeatherSeries",
     "content_hash",
+    "deserialize_pv_series",
     "produce_pv_series",
+    "read_pv_series",
+    "serialize_pv_series",
+    "write_pv_series",
 ]

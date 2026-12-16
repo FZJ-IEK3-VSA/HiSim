@@ -315,6 +315,7 @@ def resolve_device(
         for field_name, is_overridden in (
             ("specific_investment", facts.investment_cost_override_in_euro is not None),
             ("maintenance_rate_per_year", facts.maintenance_rate_override is not None),
+            ("fixed_operation_cost_in_euro_per_year", facts.fixed_operation_cost_override_in_euro_per_year is not None),
             (
                 "service_life_in_years",
                 facts.lifetime_override_in_years is not None or facts.lifetime_of_asset_class is not None,
@@ -367,10 +368,11 @@ def resolve_device(
     else:
         maintenance_rate = UncertainValue.exact(0.0)
     if facts.fixed_operation_cost_override_in_euro_per_year is not None:
-        fixed_operation = facts.fixed_operation_cost_override_in_euro_per_year
+        fixed_operation = facts.fixed_operation_cost_override_in_euro_per_year.scale(float(facts.count))
         provenance_ids.append(override_record("fixed_operation_cost_override_in_euro_per_year", fixed_operation))
-    elif entry is not None:
-        fixed_operation = entry.fixed_operation_cost_in_euro_per_year
+    elif resolved is not None:
+        fixed_operation = resolved.entry.fixed_operation_cost_in_euro_per_year.scale(float(facts.count))
+        provenance_ids.append(resolved.provenance_id("fixed_operation_cost_in_euro_per_year"))
     else:
         fixed_operation = UncertainValue.exact(0.0)
     if facts.lifetime_override_in_years is not None:

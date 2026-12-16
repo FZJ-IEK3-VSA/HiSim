@@ -762,10 +762,24 @@ class Simulator:
             f"finished connecting all components. A total of {len(self.wrapped_components)} "
             f"components were defined. They have a total of {len(self.all_outputs)} outputs."
         )
-        log.information(f"Starting simulation for year {self._simulation_parameters.year}")
-        log.information(f"Starting simulation for {self._simulation_parameters.timesteps} timesteps")
-        self._notify_progress(ProgressEvent.LOOP_START, 0, None)
-        all_result_lines, self.pass_counts = self.run_timestep_loop()
+        # The call recorder, only when the parameters ask for it (SimulationParameters.component_trace); an untraced run
+        # never imports it. The traces are closed also when the loop raises, so the run that fails, the one most worth
+        # tracing, leaves readable traces, marked as ending early.
+        traces = None
+        if self._simulation_parameters.component_trace is not None:
+            from hisim.component_trace import ComponentTrace  # pylint: disable=import-outside-toplevel
+
+            traces = ComponentTrace.install(self, self._simulation_parameters.component_trace)
+        loop_completed = False
+        try:
+            log.information(f"Starting simulation for year {self._simulation_parameters.year}")
+            log.information(f"Starting simulation for {self._simulation_parameters.timesteps} timesteps")
+            self._notify_progress(ProgressEvent.LOOP_START, 0, None)
+            all_result_lines, self.pass_counts = self.run_timestep_loop()
+            loop_completed = True
+        finally:
+            if traces is not None:
+                traces.close(complete=loop_completed)
         self.log_pass_count_summary(
             sum(1 for passes in self.pass_counts if passes > self.MAXIMUM_PASSES_PER_60_S_OF_STEP_LENGTH),
             max(self.pass_counts, default=0),

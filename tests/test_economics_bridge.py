@@ -70,7 +70,7 @@ from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulator import SimulationParameters
 from hisim.setup_rules.kinds import SetupKind
 from tests.fake_component_source import NamedComponentSource
-from tests.heating_season_rig import heating_season_into
+from tests.heating_season_rig import heating_season_into, room_thermostat_into
 from tests.idealized_heater_rig import controller_between, heat_into
 
 # PATH needed to build simulator, PATH is fake
@@ -177,8 +177,11 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
     my_sim.add_component(my_photovoltaic_system)
     my_sim.add_component(my_occupancy)
     my_sim.add_component(my_building)
-    # The building reads its heating season from a heating curve, which only serves that here.
-    my_sim.add_component(heating_season_into(my_building, my_weather))
+    # The building reads its room band from a room thermostat and its heating season from a heating curve, which only
+    # serve that here.
+    my_room_thermostat = room_thermostat_into(my_building)
+    my_sim.add_component(my_room_thermostat)
+    my_sim.add_component(heating_season_into(my_building, my_weather, my_room_thermostat))
     my_sim.add_component(controller_between(my_building, my_idealized_electric_heater))
     my_sim.add_component(my_idealized_electric_heater)
     my_sim.add_component(my_electricity_meter)

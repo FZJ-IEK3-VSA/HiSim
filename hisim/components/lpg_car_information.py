@@ -39,7 +39,7 @@ __status__ = "development"
 
 
 class CarDataProvider(Protocol):
-    """The single attribute :class:`GenericCarInformation` needs from an occupancy component.
+    """The single member :class:`GenericCarInformation` needs from an occupancy component.
 
     Typing the source structurally rather than as ``UtspLpgConnector`` is what keeps this module a
     leaf: the occupancy imports it in order to publish, so a nominal dependency the other way
@@ -47,9 +47,14 @@ class CarDataProvider(Protocol):
     dictionary of LPG result frames, nothing else.
     """
 
-    #: The occupancy's raw LPG car report: ``car_states``, ``car_locations`` and
-    #: ``driving_distances``, each a list with one entry per car of the simulated households.
-    car_data_dict: Dict[str, Any]
+    @property
+    def car_data_dict(self) -> Dict[str, Any]:
+        """The occupancy's raw LPG car report: ``car_states``, ``car_locations`` and ``driving_distances``.
+
+        Each is a list with one entry per car of the simulated households. It is read-only, and reading it may load
+        the occupancy's profile first: the occupancy loads it for the first reader, which is the run's preparation or
+        a setup that counts its cars before the run.
+        """
 
 
 @dataclass(frozen=True)

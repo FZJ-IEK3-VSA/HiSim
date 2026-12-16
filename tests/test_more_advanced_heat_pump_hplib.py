@@ -1,18 +1,18 @@
-"""Test for advanced heat pump hplib."""
+"""Test for the advanced heat pump component."""
 
 import numpy as np
 import pandas as pd
 import pytest
 from tests import functions_for_testing as fft
 from hisim import component as cp
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import (
-    CompressorControl,
     PositionHotWaterStorageInSystemSetup,
     MoreAdvancedHeatPumpHPLib,
     MoreAdvancedHeatPumpHPLibConfig,
     MoreAdvancedHeatPumpHPLibState,
 )
-from hisim.components.more_advanced_heat_pump.hplib_operation import HeatPumpRunTimers
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpRunTimers
 from hisim import loadtypes as lt
 from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID, SizingContext
@@ -48,11 +48,11 @@ def _eight_kilowatt_heat_pump_config() -> MoreAdvancedHeatPumpHPLibConfig:
 def test_a_thermal_power_that_is_not_finite_or_below_1_watt_is_refused_when_the_heat_pump_is_built(
     thermal_power_in_watt: float,
 ) -> None:
-    """Catches a stated power that builds: hplib would scale its fit to it and the buffer would follow it.
+    """Catches a stated power that builds: the capacity law and the buffer would both follow it.
 
     A power stated in the configuration replaces the heating-load law, so the heat pump checks it when it is built.
     Without the check, 0 and -8000 W give the buffer beside the machine a volume of 0 l or a negative volume, NaN
-    gives it NaN, and 0.5 W reaches hplib's fit as 0 W, because hplib takes the power in whole watts.
+    gives it NaN, and 0.5 W gives the machine a vanishing rated capacity.
     """
     config = _eight_kilowatt_heat_pump_config()
     config.set_thermal_output_power_in_watt = thermal_power_in_watt
@@ -83,9 +83,20 @@ def test_a_thermal_power_that_is_not_finite_or_below_1_watt_is_refused_before_th
 
 
 @pytest.mark.base
+def test_the_heat_pump_contributes_the_low_temperature_design_supply_class() -> None:
+    """Catches a heat pump whose radiators would be designed for a boiler's 70/55 °C instead of 55/45 °C.
+
+    The heat-distribution controller reads the class as the sizing fact ``generator_design_supply_class``; every heat
+    pump is ``LOW_TEMPERATURE`` (owner decision D11 of 2026-12-10).
+    """
+    facts = MoreAdvancedHeatPumpHPLibConfig.sizing_facts(_eight_kilowatt_heat_pump_config(), SizingContext())
+    assert facts["generator_design_supply_class"] is lt.DesignSupplyClass.LOW_TEMPERATURE
+
+
+@pytest.mark.base
 @pytest.mark.parametrize(("thermal_power_in_watt", "set_power_in_watt"), [(8000.0, 8000), (1.0, 1)])
 def test_a_heat_pump_is_built_at_its_stated_power(thermal_power_in_watt: float, set_power_in_watt: int) -> None:
-    """Catches a guard that refuses a valid power or changes it: the power is passed to hplib's fit as stated.
+    """Catches a guard that refuses a valid power or changes it: the rated capacity is exactly what was stated.
 
     1 W is the smallest power accepted, so a bound moved above it fails here.
     """
@@ -95,12 +106,12 @@ def test_a_heat_pump_is_built_at_its_stated_power(thermal_power_in_watt: float, 
     heat_pump = MoreAdvancedHeatPumpHPLib(
         config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 60)
     )
-    assert heat_pump.p_th_set == set_power_in_watt
+    assert heat_pump.heatpump.rated_thermal_power_in_watt == set_power_in_watt
 
 
 @pytest.mark.base
-def test_heat_pump_hplib_new() -> None:
-    """Test MoreAdvancedHeatPumpHPLib with a generic model in heating mode.
+def test_heat_pump_new() -> None:
+    """Test MoreAdvancedHeatPumpHPLib with the pooled machine in heating mode.
 
     Verifies that the heat pump correctly computes thermal power output,
     electrical power consumption, COP, flow temperature, mass flow rate,
@@ -204,6 +215,7 @@ def test_heat_pump_hplib_new() -> None:
         time_on_cooling=0,
         on_off_previous=1,
         published_time_on_heating=3600,
+        published_time_on_cooling=0,
         published_time_off=0,
         published_on_off_previous=1,
         cumulative_electrical_energy_tot_in_watt_hour=0,
@@ -242,6 +254,9 @@ def test_heat_pump_hplib_new() -> None:
     heatpump.t_in_secondary_dhw.source_output = t_in_secondary_dhw
     heatpump.t_amb.source_output = t_amb
     heatpump.set_temperature_hp_space_heating.source_output = set_point_space_heating
+    # no energy manager's raise: each unraised set point reads the same fake as its raised one
+    heatpump.set_temperature_without_raise_hp_space_heating.source_output = set_point_space_heating
+    heatpump.supply_temperature_set_without_raise_in_celsius_channel.source_output = supply_temperature_set_for_dhw
 
     # Add Global Index and set values for fake Inputs
     fft.add_global_index_of_components(

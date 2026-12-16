@@ -810,6 +810,18 @@ class PortBinder:
                     continue
                 via = port.controllable.get("via")
                 need = next((item for item in records[owner.reference] if item.port == via), None)
+                local_target = port.controllable.get("target_component")
+                target_unit = owner.units.get(local_target) if local_target is not None else None
+                if local_target is not None and target_unit is None:
+                    self.refusals.append(
+                        self.error(
+                            EnergySystemErrorId.PORT_CONTRACT,
+                            owner,
+                            f"the controllable output '{name}' names '{local_target}' as its target component, "
+                            "which is not present with these parameters; name a member of this assembly.",
+                        ).refusal
+                    )
+                    continue
                 self.record.selection.controllables.append(
                     Controllable(
                         component=unit.name,
@@ -818,6 +830,7 @@ class PortBinder:
                         via_partner=need.partner if need is not None and need.decision == "bound" else None,
                         optional=bool(port.controllable.get("optional", False)),
                         label=f"{owner.reference}.{name}",
+                        target_component=target_unit.name if target_unit is not None else None,
                     )
                 )
 

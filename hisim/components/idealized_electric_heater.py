@@ -33,33 +33,24 @@ class IdealizedHeaterConfig(ConfigBase):
     building's indoor temperature at a setpoint so that the building's own heating demand can
     be measured, which is why it has no size, no efficiency and no cost.
 
-    The named default is :meth:`preset_standard`; the two setpoints are the whole
-    configuration::
+    The named default is :meth:`preset_standard`::
 
         IdealizedHeaterConfig.preset_standard("IdealizedHeater")
 
-    The two setpoints are deliberately not copied from the building's own
-    ``set_heating_temperature_in_celsius`` / ``set_cooling_temperature_in_celsius``: this band
-    is the narrower one (19.5/23.5 against the building's 20/25), so making the heater follow
-    the building would change every result this component appears in.
+    The appliance has no configuration beyond its identity: the room band belongs to the house's room thermostat
+    (:class:`hisim.components.room_thermostat.RoomThermostat`).
     """
 
     MAIN_CLASS = "hisim.components.idealized_electric_heater.IdealizedElectricHeater"
 
     component_id: ComponentID
-    #: Indoor temperature below which the heater delivers heat.
-    set_heating_temperature_for_building_in_celsius: float = 19.5
-    #: Indoor temperature above which the heater removes heat.
-    set_cooling_temperature_for_building_in_celsius: float = 23.5
 
     @preset
     @classmethod
     def preset_standard(cls, name: str) -> "IdealizedHeaterConfig":
         """The heater the building tests hold their indoor temperature with.
 
-        The field defaults are the whole appliance: a heating setpoint of 19.5 °C and a
-        cooling setpoint of 23.5 °C. Nothing else describes it, since an idealized heater has
-        neither a size nor a fuel.
+        Nothing beyond the identity describes it, since an idealized heater has neither a size nor a fuel.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.

@@ -1,4 +1,4 @@
-"""The hplib heat pump holds its outlet at the set point its controller gives it, modulating down to its minimum output.
+"""The heat pump holds its outlet at the set point its controller gives it, modulating down to its minimum output.
 
 In space heating the machine's secondary pump runs the nominal flow ``m`` and the compressor aims at ``P = max(m c
 (T_set - T_ret), P_min)``, up to its capacity at the outlet that power gives; the backup rod adds only the lift beyond
@@ -12,20 +12,31 @@ from typing import ClassVar, Dict, List, Tuple
 
 import pytest
 
+from hisim.components.more_advanced_heat_pump.controller_dhw import (
+    MoreAdvancedHeatPumpHPLibControllerDHW,
+    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
+)
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
 )
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import (
-    CompressorControl,
     MoreAdvancedHeatPumpHPLib,
     MoreAdvancedHeatPumpHPLibConfig,
     PositionHotWaterStorageInSystemSetup,
 )
-from hisim.components.more_advanced_heat_pump.hplib_operation import HeatPumpStepConditions
-from hisim.component import ComponentConnection
-from hisim.config import SizingContext
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
+from hisim import component as cp
+from hisim.component import Component, ComponentConnection
+from hisim.component_wrapper import ComponentWrapper
+from hisim.config import ComponentID, SizingContext
+from hisim.setup_rules.components import MandatoryInputConnected
+from hisim.setup_rules.kinds import SetupKind
+from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
+from hisim.setup_rules.subjects import BuiltSystem
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ConstantFlowPump
+from tests import functions_for_testing as fft
 from tests.test_heat_pump_flow_booking import SingleStep
 
 pytestmark = pytest.mark.base
@@ -132,6 +143,9 @@ class OutletControlCase:
             hot_water_return_temperature_in_celsius=45.0,
             space_heating_set_temperature_in_celsius=return_in_celsius,
             hot_water_supply_set_temperature_in_celsius=None,
+            minimal_cooling_supply_temperature_in_celsius=19.0,  # a heating step: the cooling floor is unused
+            space_heating_set_temperature_without_raise_in_celsius=return_in_celsius,
+            hot_water_supply_set_temperature_without_raise_in_celsius=None,
         )
 
 
@@ -141,7 +155,7 @@ class TestTheOutletControlLaw:
     def test_inside_the_modulation_range_the_outlet_is_the_set_point(self) -> None:
         """A 31 °C return held at 33 °C: 2783.9 W, the outlet exactly 33 °C, the electricity at the COP of 33 °C.
 
-        Catches a law that still holds hplib's 5 K lift, or that draws the electricity at another outlet's COP.
+        Catches a law that still holds the rated 5 K lift, or that draws the electricity at another outlet's COP.
         """
         heat_pump = OutletControlCase.heat_pump()
         outputs = OutletControlCase.step(heat_pump, source_in_celsius=2.0, return_in_celsius=31.0, set_point_in_celsius=33.0)
@@ -175,7 +189,7 @@ class TestTheOutletControlLaw:
         """At -7 °C a 20 °C return asked for 45 °C gets the compressor's capacity, an outlet below 45 °C and no rod.
 
         Catches a rod that fills a cold return's request above the capacity (it runs only above the compressor's
-        maximal outlet, 56.7 °C here) and a capacity taken anywhere but at the outlet the step asks for.
+        maximal outlet, 75 °C here) and a capacity taken anywhere but at the outlet the step asks for.
         """
         heat_pump = OutletControlCase.heat_pump()
         outputs = OutletControlCase.step(heat_pump, source_in_celsius=-7.0, return_in_celsius=20.0, set_point_in_celsius=45.0)
@@ -221,7 +235,7 @@ class TestTheOutletControlLaw:
 
 
 class TestTheCapacityAtTheOutlet:
-    """:meth:`MoreAdvancedHeatPumpHPLib.capacity_at_outlet`: hplib's capacity cached per outlet, not per return."""
+    """:meth:`MoreAdvancedHeatPumpHPLib.capacity_at_outlet`: the capacity law evaluated per outlet, not per return."""
 
     def test_two_lifts_at_one_return_get_two_capacities(self) -> None:
         """A 30 °C return asked for 35 °C and for 40 °C: two outlets, two capacities and two COPs.
@@ -235,16 +249,16 @@ class TestTheCapacityAtTheOutlet:
         assert at_35.thermal_power_in_watt != pytest.approx(at_40.thermal_power_in_watt, rel=1e-3)
         assert at_35.cop > at_40.cop
 
-    def test_the_capacity_at_an_outlet_is_hplib_s_answer_five_kelvin_below_it(self) -> None:
-        """The capacity at a 40 °C outlet is hplib's answer at a 35 °C return and its 5 K lift, whatever the return."""
+    def test_the_capacity_at_an_outlet_is_the_same_whatever_the_return(self) -> None:
+        """The capacity at a 40 °C outlet is the capacity law at A2/W40, whatever the circuit's return.
+
+        Catches a grid or a cache keyed on the return: the law is closed-form in the outlet itself.
+        """
         heat_pump = OutletControlCase.heat_pump()
-        expected = heat_pump.get_cached_results_or_run_hplib_simulation(
-            source_temperature_in_celsius=2.0,
-            return_temperature_in_celsius=35.0,
-            ambient_temperature_in_celsius=2.0,
+        expected = heat_pump.compressor_result(
+            OutletControlCase.conditions(source_in_celsius=2.0, return_in_celsius=35.0),
+            outlet_temperature_in_celsius=40.0,
             mode=1,
-            operation_mode="heating_building",
-            minimal_thermal_power_in_watt=1500.0,
         )
         for return_in_celsius in (25.0, 38.0):
             at_40 = heat_pump.capacity_at_outlet(
@@ -277,11 +291,111 @@ class TestTheSetPointWiring:
         assert set_point.field_name == MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH
         assert set_point.is_mandatory
 
+    @pytest.mark.parametrize("position", list(PositionHotWaterStorageInSystemSetup))
+    def test_every_arrangement_reads_both_unraised_set_points_from_their_controllers(
+        self, position: PositionHotWaterStorageInSystemSetup
+    ) -> None:
+        """Catches a heat pump that would have to read the energy manager's modifier to know its rod's shortfall.
+
+        Both inputs are mandatory, so a system that leaves one unwired is refused at build instead of running the rod
+        on the raise again.
+        """
+        heat_pump = SingleStep.heat_pump(position)
+        space_heating_controller = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.get_classname()
+        hot_water_controller = MoreAdvancedHeatPumpHPLibControllerDHW.get_classname()
+        assert (
+            ComponentConnection(
+                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius,
+                space_heating_controller,
+                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.TargetTemperatureWithoutRaiseInCelsius,
+            )
+            in heat_pump.default_connections[space_heating_controller]
+        )
+        assert (
+            ComponentConnection(
+                MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetWithoutRaiseInCelsius,
+                hot_water_controller,
+                MoreAdvancedHeatPumpHPLibControllerDHW.SupplyTemperatureSetWithoutRaiseInCelsius,
+            )
+            in heat_pump.default_connections[hot_water_controller]
+        )
+        assert heat_pump.set_temperature_without_raise_hp_space_heating.is_mandatory
+        assert heat_pump.supply_temperature_set_without_raise_in_celsius_channel.is_mandatory
+
+
+class WiredBuild:
+    """A component wired to fake sources on every input but the ones a test leaves out, then judged by CB-06, a namespace."""
+
+    #: The name of the fake component every wired input reads from.
+    SOURCE_NAME: ClassVar[str] = "FakeSource"
+
+    @classmethod
+    def build(cls, component: Component, *, left_out: Tuple[str, ...] = ()) -> None:
+        """Wire ``component`` to fakes less ``left_out``, prepare and connect it, and run the setup rule CB-06.
+
+        Args:
+            component: The component under test, not yet wired.
+            left_out: The inputs that stay unconnected.
+
+        Raises:
+            SetupRuleViolation: If a mandatory input stays unconnected (``MandatoryInputConnected``, CB-06).
+        """
+        fakes: List[cp.ComponentOutput] = []
+        for component_input in component.inputs:
+            if component_input.field_name in left_out:
+                continue
+            fakes.append(
+                cp.ComponentOutput(
+                    cls.SOURCE_NAME,
+                    component_input.field_name,
+                    component_input.loadtype,
+                    component_input.unit,
+                    component_id=ComponentID(cls.SOURCE_NAME),
+                )
+            )
+            component.connect_input(component_input.field_name, cls.SOURCE_NAME, component_input.field_name)
+        wrapper = ComponentWrapper(component, is_cachable=False, connect_automatically=False)
+        wrapper.prepare_calculation()
+        wrapper.connect_inputs(fakes)
+        fft.ComponentRules.registry([MandatoryInputConnected]).run(
+            RuleStage.BUILD, BuiltSystem(components=(component,), outputs=tuple(fakes)), SetupKind.RESIDENTIAL
+        )
+
+
+class TestAnUnwiredSetPointIsRefused:
+    """The unraised set points and the hot-water limit are mandatory: a system without one does not build."""
+
+    @pytest.mark.parametrize(
+        "unwired_input",
+        [
+            MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius,
+            MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetWithoutRaiseInCelsius,
+        ],
+    )
+    def test_a_heat_pump_without_an_unraised_set_point_is_refused(self, unwired_input: str) -> None:
+        """Catches an optional unraised set point: unwired, it reads 0 °C and the rod silently stops covering a shortfall."""
+        with pytest.raises(SetupRuleViolation, match=f"{unwired_input} .*is not connected"):
+            WiredBuild.build(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL), left_out=(unwired_input,))
+
+    def test_a_hot_water_controller_without_the_heat_pumps_limit_is_refused(self) -> None:
+        """Catches an optional limit: unwired, it reads 0 °C and every raised charge silently ends at the unraised 58 °C."""
+        controller = MoreAdvancedHeatPumpHPLibControllerDHW(
+            my_simulation_parameters=SimulationParameters.one_day_only(2021, 60),
+            config=MoreAdvancedHeatPumpHPLibControllerDHWConfig.preset_standard("HeatPumpControllerDHW"),
+        )
+        unwired_input = MoreAdvancedHeatPumpHPLibControllerDHW.MaximalOutletTemperatureForDHWInCelsius
+        with pytest.raises(SetupRuleViolation, match=f"{unwired_input} .*is not connected"):
+            WiredBuild.build(controller, left_out=(unwired_input,))
+
+    def test_a_heat_pump_wired_on_every_input_builds(self) -> None:
+        """Catches a refusal that comes from the harness, not from the input left out."""
+        WiredBuild.build(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL))
+
 
 class TestTheSizedFields:
     """The compressor control, the minimum output and the nominal flow, sized from the machine's own fields."""
 
-    #: hplib groups and the compressor control each has by default.
+    #: Device groups and the compressor control each has by default.
     GROUPS: ClassVar[List[Tuple[int, CompressorControl]]] = [
         (1, CompressorControl.INVERTER),
         (2, CompressorControl.ON_OFF),
@@ -299,8 +413,8 @@ class TestTheSizedFields:
         assert MoreAdvancedHeatPumpHPLibConfig.compressor_control_of_group(group_id) == compressor_control
 
     @pytest.mark.parametrize("group_id", [0, 7])
-    def test_a_group_hplib_does_not_know_is_refused(self, group_id: int) -> None:
-        """Catches a group outside hplib's 1 to 6 that would silently be sized as on/off."""
+    def test_a_group_the_laws_do_not_know_is_refused(self, group_id: int) -> None:
+        """Catches a group outside 1 to 6 that would silently be sized as on/off."""
         with pytest.raises(ValueError, match="group is 1 to 6"):
             MoreAdvancedHeatPumpHPLibConfig.compressor_control_of_group(group_id)
 
@@ -370,18 +484,29 @@ class TestTheSizedFields:
         on_off = self.resolved(compressor_control=CompressorControl.ON_OFF)
         assert on_off.minimum_thermal_output_power_in_watt == pytest.approx(7780.75, rel=1e-12)
 
-    @pytest.mark.parametrize(
-        ("compressor_control", "hplib_minimal_thermal_power_in_watt"),
-        [(CompressorControl.INVERTER, 1500.0), (CompressorControl.ON_OFF, 0.0)],
-    )
-    def test_only_an_inverter_lets_hplib_raise_its_capacity_to_the_minimum_output(
-        self, compressor_control: CompressorControl, hplib_minimal_thermal_power_in_watt: float
-    ) -> None:
-        """Catches an on/off machine whose capacity hplib would raise to its whole rated power by speeding it up."""
-        config = OutletControlCase.config()
-        config.compressor_control = compressor_control
-        heat_pump = MoreAdvancedHeatPumpHPLib(config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 60))
-        assert heat_pump.hplib_minimal_thermal_power_in_watt == hplib_minimal_thermal_power_in_watt
+    def test_the_compressor_control_does_not_change_the_capacity_law(self) -> None:
+        """Catches a compressor control that raises the capacity to its minimum output, as the old library did.
+
+        The minimum output belongs to the component's outlet control, not to the compressor's full-load capacity:
+        an inverter and an on/off unit of the same rated power have identical full-load capacity at A2/W35.
+        """
+        inverter_config = OutletControlCase.config()
+        inverter_config.compressor_control = CompressorControl.INVERTER
+        on_off_config = OutletControlCase.config()
+        on_off_config.compressor_control = CompressorControl.ON_OFF
+        inverter = MoreAdvancedHeatPumpHPLib(
+            config=inverter_config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 60)
+        )
+        on_off = MoreAdvancedHeatPumpHPLib(
+            config=on_off_config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 60)
+        )
+        conditions = OutletControlCase.conditions(source_in_celsius=2.0, return_in_celsius=30.0)
+        inverter_cap = inverter.capacity_at_outlet(conditions, outlet_temperature_in_celsius=35.0).thermal_power_in_watt
+        on_off_cap = on_off.capacity_at_outlet(conditions, outlet_temperature_in_celsius=35.0).thermal_power_in_watt
+        assert inverter_cap == pytest.approx(on_off_cap)
+        assert inverter_cap == pytest.approx(
+            10000.0 * (1.0 + 0.01517 * (2.0 - (-7.0)) - 0.00376 * (35.0 - 52.0)), rel=1e-4
+        )
 
     @pytest.mark.parametrize("minimum_output_in_watt", [-1.0, math.nan, math.inf])
     def test_a_minimum_output_that_is_negative_or_not_finite_is_refused_when_the_heat_pump_is_built(

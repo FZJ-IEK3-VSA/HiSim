@@ -10,12 +10,14 @@ from utspclient.helpers.lpgdata import (
 from hisim.simulator import SimulationParameters
 from hisim.config import SizingContext, concrete
 from hisim.components import heating_curve
+from hisim.components import room_thermostat
 from hisim.components import loadprofilegenerator_utsp_connector
 from hisim.components import weather
 from hisim.components import generic_pv_system
 from hisim.components import building
 from hisim.components import (
     advanced_battery_bslib,
+    controller_l1_battery,
     controller_l2_energy_management_system,
     simple_water_storage,
     heat_distribution_system,
@@ -116,7 +118,6 @@ def setup_function(
 
     # Set Simulation Parameters
     default_year = 2021
-    simu_params_year = default_year
     if my_simulation_parameters is None:
         seconds_per_timestep = 60 * 15
         my_simulation_parameters = SimulationParameters.full_year(
@@ -137,8 +138,6 @@ def setup_function(
         # my_simulation_parameters.post_processing_options.append(PostProcessingOptions.PLOT_CARPET)
         # my_simulation_parameters.post_processing_options.append(PostProcessingOptions.EXPORT_TO_CSV)
         my_simulation_parameters.logging_level = 3
-    else:
-        pass  # simu_params_year already initialized with default_year
     my_sim.set_simulation_parameters(my_simulation_parameters)
 
     # =================================================================================================================================
@@ -149,8 +148,8 @@ def setup_function(
     if heating_system != HeatingSystems.HEAT_PUMP:
         raise ValueError("Heating system needs to be heat pump for this system setup.")
     heating_reference_temperature_in_celsius = -7.0
-    building_set_heating_temperature_in_celsius = 20.0
-    building_set_cooling_temperature_in_celsius = 25.0
+    set_heating_temperature_in_celsius = 20.0
+    set_cooling_temperature_in_celsius = 25.0
     hp_controller_mode = 1  # hp controller mode 1 for only heating and off (2 would be heating, cooling, off)
 
     # Set heat distribution system
@@ -201,8 +200,6 @@ def setup_function(
 
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
     my_building_config.max_thermal_building_demand_in_watt = max_thermal_building_demand_in_watt
-    my_building_config.set_heating_temperature_in_celsius = building_set_heating_temperature_in_celsius
-    my_building_config.set_cooling_temperature_in_celsius = building_set_cooling_temperature_in_celsius
     my_building_config.building_code = building_code
     my_building_config.total_base_area_in_m2 = total_base_area_in_m2
     my_building_config.absolute_conditioned_floor_area_in_m2 = absolute_conditioned_floor_area_in_m2
@@ -236,6 +233,16 @@ def setup_function(
     # Add to simulator
     my_sim.add_component(my_building, connect_automatically=True)
 
+    # Build the room thermostat, the L2 controller that owns the room band: the building, the heating curve and the
+    # emitters read the set points from it
+    my_room_thermostat_config = room_thermostat.RoomThermostatConfig.preset_reference_band("RoomThermostat")
+    my_room_thermostat_config.set_heating_temperature_in_celsius = set_heating_temperature_in_celsius
+    my_room_thermostat_config.set_cooling_temperature_in_celsius = set_cooling_temperature_in_celsius
+    my_room_thermostat = room_thermostat.RoomThermostat(
+        my_simulation_parameters=my_simulation_parameters, config=my_room_thermostat_config
+    )
+    my_sim.add_component(my_room_thermostat)
+
     # Build Occupancy
     # Mode, households and cache directory stay explicit fields rather than for_household()
     # arguments: the constructor also clears name_of_predefined_loadprofile once the generator
@@ -244,21 +251,9 @@ def setup_function(
     my_occupancy_config.data_acquisition_mode = loadprofilegenerator_utsp_connector.LpgDataAcquisitionMode.USE_LOCAL_LPG
     my_occupancy_config.household = lpg_households
 
-    if my_simulation_parameters.year > 2025:
-
-        my_occ_simulation_parameters = my_simulation_parameters
-        my_occ_simulation_parameters.year = default_year
-        my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
-            config=my_occupancy_config, my_simulation_parameters=my_occ_simulation_parameters
-        )
-        print(
-            f"Use lpg profiles from standard year {my_occ_simulation_parameters.year} because future years cause error during utc conversion."
-        )
-        my_simulation_parameters.year = simu_params_year
-    else:
-        my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
-            config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
-        )
+    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+        config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
+    )
 
     # Add to simulator
     my_sim.add_component(my_occupancy)
@@ -299,11 +294,11 @@ def setup_function(
         "HeatDistributionController"
     ).resolve(
         SizingContext(
+            generator_design_supply_class=MoreAdvancedHeatPumpHPLibConfig.DESIGN_SUPPLY_CLASS,
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
-            set_cooling_temperature_in_celsius=my_building_information.set_cooling_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=set_heating_temperature_in_celsius,
         )
     )
     # The emitter is the author's choice, not a property of the building, so it stays a plain field.
@@ -327,9 +322,15 @@ def setup_function(
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=set_heating_temperature_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
             emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+            emitter_design_supply_temperature_in_celsius=(
+                my_hds_controller_information.emitter_design_supply_temperature_in_celsius
+            ),
+            emitter_design_return_temperature_in_celsius=(
+                my_hds_controller_information.emitter_design_return_temperature_in_celsius
+            ),
         )
     )
     my_heating_curve = heating_curve.HeatingCurveController(
@@ -374,9 +375,7 @@ def setup_function(
                 **simple_water_storage.SimpleHotWaterStorageConfig.sizing_facts(
                     my_simple_heat_water_storage_config, SizingContext()
                 ),
-                set_heating_temperature_in_celsius=concrete(
-                    my_building_information.set_heating_temperature_for_building_in_celsius
-                ),
+                set_heating_temperature_in_celsius=set_heating_temperature_in_celsius,
                 heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
             )
         )
@@ -406,7 +405,7 @@ def setup_function(
         my_simulation_parameters=my_simulation_parameters,
     )
     # Verknüpfung mit Luft als Umgebungswärmeqzuelle
-    if my_heatpump.parameters["Group"].iloc[0] in (1.0, 4.0):
+    if my_heatpump.group_id in (1, 4):
         my_heatpump.connect_input(
             my_heatpump.TemperatureInputPrimary,
             my_weather.component_name,
@@ -447,6 +446,12 @@ def setup_function(
             SizingContext(
                 water_mass_flow_rate_in_kg_per_second=my_hds_controller_information.water_mass_flow_rate_in_kg_per_second,
                 emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+                emitter_design_supply_temperature_in_celsius=(
+                    my_hds_controller_information.emitter_design_supply_temperature_in_celsius
+                ),
+                emitter_design_return_temperature_in_celsius=(
+                    my_hds_controller_information.emitter_design_return_temperature_in_celsius
+                ),
                 conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
                 heat_distribution_system_type=my_hds_controller_information.hds_controller_config.heating_system,
                 heat_distribution_cooling_enabled=my_hds_controller_information.hds_controller_config.cooling_enabled,
@@ -562,6 +567,7 @@ def setup_function(
         # -----------------------------------------------------------------------------------------------------------------
         # connect Electric Vehicle
         for car, car_battery, car_battery_controller in zip(my_cars, my_car_batteries, my_car_battery_controllers):
+            car_battery_controller.connect_only_predefined_connections(my_electricity_controller)
             if car_surplus_charging:
                 my_electricity_controller.add_component_input_and_connect(
                     source_object_name=car_battery_controller.component_name,
@@ -604,8 +610,8 @@ def setup_function(
                 )
 
         # -----------------------------------------------------------------------------------------------------------------
-        # Add outputs to EMS
-        loading_power_input_for_battery_in_watt = my_electricity_controller.add_component_output(
+        # Offer the surplus to the battery's L1 controller, which commands the battery
+        electricity_offer_to_battery_in_watt = my_electricity_controller.add_component_output(
             source_output_name="ChargingPowerForBattery_",
             source_tags=[lt.ComponentType.BATTERY, lt.InandOutputType.ELECTRICITY_TARGET],
             source_weight=6,
@@ -613,12 +619,17 @@ def setup_function(
             source_unit=lt.Units.WATT,
             output_description="Target electricity for Battery Control. ",
         )
-
-        # -----------------------------------------------------------------------------------------------------------------
-        # Connect Battery
+        my_battery_controller = controller_l1_battery.BatteryController(
+            my_simulation_parameters=my_simulation_parameters,
+            config=controller_l1_battery.BatteryControllerConfig.preset_pass_through("BatteryController"),
+        )
+        my_battery_controller.connect_dynamic_input(
+            input_fieldname=controller_l1_battery.BatteryController.ElectricityOfferFromEMSInWatt,
+            src_object=electricity_offer_to_battery_in_watt,
+        )
         my_advanced_battery.connect_dynamic_input(
             input_fieldname=advanced_battery_bslib.Battery.LoadingPowerInput,
-            src_object=loading_power_input_for_battery_in_watt,
+            src_object=my_battery_controller.loading_power_setpoint_channel,
         )
 
         # =================================================================================================================================
@@ -632,7 +643,10 @@ def setup_function(
 
         # the meter reads every electricity port by its role, the battery's too, never the energy manager's balance
         my_sim.add_component(my_electricity_meter, connect_automatically=True)
+        my_sim.add_component(my_battery_controller)
         my_sim.add_component(my_advanced_battery)
+        # The energy manager raises the room thermostat's heating set point on a PV surplus.
+        my_room_thermostat.connect_only_predefined_connections(my_electricity_controller)
         my_sim.add_component(my_electricity_controller, connect_automatically=True)
 
     # without an energy manager the meter reads every electricity port all the same

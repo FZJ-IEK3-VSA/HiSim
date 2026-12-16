@@ -17,9 +17,11 @@
 #   spelling, this file, the P1 repository's `option_grids.yaml` and rule guards agree on sight.
 # - `options` is always a list, `[]` where there is nothing to specify (a bare `options:`
 #   would parse as null).
-# - access_level is one of `everyone`, `experts` (yaml_types::ACCESS_LEVELS).
+# - access_level is one of `basic` (an average non-technical user knows it), `advanced` (such a
+#   user can look it up: an invoice, a label, the energy certificate, a plan) and `expert` (it
+#   takes a specialist on site) (yaml_types::ACCESS_LEVELS; the owner's scale of 2026-12-11).
 # - `value_type: array` is a list of records: several of one thing within one installation,
-#   such as the arrays of a PV installation. `items:` declares each field of a record, with
+#   such as the faces of a PV installation. `items:` declares each field of a record, with
 #   its own `access_level` and a scalar `value_type` (no list inside a list). A plan and a
 #   stage-0 occurrence give it as a list of mappings; an empty list, and a field `items` does
 #   not declare, are refused. The records are unordered: two lists holding the same records
@@ -28,7 +30,10 @@
 #   (`yaml_types::VALUE_TYPES`) does not admit until the engine, the contract form and the
 #   binding schema all handle it. No rule may guard on an array option or a field of its
 #   records (the engine refuses one at load): which record a guard would match has no answer
-#   yet; add one when a rule needs it, with the quantifier it needs.
+#   yet; add one when a rule needs it, with the quantifier it needs. The one quantifier there
+#   is: a rule of type `face_records_share_capacity` in the P1 repository's `dependencies.yaml`
+#   sums, per roof face, the shares the records of several measures' face options state, so
+#   PV modules and solar thermal collectors on one face take at most all of its area together.
 # - A `material` option is hand-written as `- name: material` with its `access_level`, and
 #   nothing more. Its values are the `asp_id`s, spelled exactly, of the rows of
 #   `materials.yaml` whose `measures` name the measure, in the collection's order; the
@@ -116,19 +121,19 @@ measures:
     envelope_element: facade
     options:
       - name: material
-        access_level: everyone
+        access_level: advanced
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
         # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
           with a conductivity, for the U-value the layer leaves.
 
       - name: declared_thermal_conductivity_in_w_per_m_k
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
@@ -136,7 +141,7 @@ measures:
           materials.yaml, stands in.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the insulation went on, not before the building's construction year where
@@ -154,19 +159,19 @@ measures:
       # The rigid boards (pir, xps, eps) often as thermal laminate drylining board; stone
       # wool as Staenderbauwerk.
       - name: material
-        access_level: everyone
+        access_level: advanced
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
         # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
           with a conductivity, for the U-value the layer leaves.
 
       - name: declared_thermal_conductivity_in_w_per_m_k
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
@@ -174,7 +179,7 @@ measures:
           materials.yaml, stands in.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the insulation went on, not before the building's construction year where
@@ -188,19 +193,19 @@ measures:
     envelope_element: facade
     options:
       - name: material
-        access_level: everyone
+        access_level: advanced
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
         # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
           with a conductivity, for the U-value the layer leaves.
 
       - name: declared_thermal_conductivity_in_w_per_m_k
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
@@ -208,7 +213,7 @@ measures:
           materials.yaml, stands in.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the insulation went on, not before the building's construction year where
@@ -246,12 +251,12 @@ measures:
       made: a partly filled cavity of which nobody can say how far it is filled.
     options:
       - name: material
-        access_level: everyone
+        access_level: advanced
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
         # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: fill_extent_in_percent
-        access_level: everyone
+        access_level: expert
         value_type: number
         note: |
           How far the cavity is filled: the share of the cavity's width the fill takes up, in
@@ -261,7 +266,7 @@ measures:
           the extent after the measure; a plan that leaves it unset fills the cavity.
 
       - name: declared_thermal_conductivity_in_w_per_m_k
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
@@ -269,7 +274,7 @@ measures:
           materials.yaml, stands in.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the fill went into the cavity, not before the building's construction year
@@ -290,7 +295,8 @@ measures:
       out; `glazing_panes` is the fewest panes of any window (1 single, 2 double, 3 triple),
       and left out, the typology's classification stands in where it has one.
     options:
-      # Directly comparable with the building's worst_window_glazing_panes. `1`, single
+      # On the windows in place the fewest panes of any window, which the P1 repository's
+      # rule against replacing triple glazing reads there. `1`, single
       # glazing, is a state of windows in place, not something anyone installs today. A
       # rule against planning it is a TODO in the P1 repository's `dependencies.yaml`; until
       # it exists, the P1 repository's `option_policy.yaml` never draws it. The note's table
@@ -298,7 +304,7 @@ measures:
       # the P1 repository's `thermal_targets.yaml` (the P1 repository's `PathwaySampling.md`,
       # D30).
       - name: glazing_panes
-        access_level: everyone
+        access_level: basic
         value_type: integer
         values: [1, 2, 3]
         note: |
@@ -309,14 +315,13 @@ measures:
           option_policy.yaml; pane counts whose U-value misses the country's minimum requirement
           are not offered.
 
-      # The vocabulary of the building's `existing_window_frame_material`
-      # (`constructions::FRAME_MATERIALS`, into which
-      # the P1 repository's `construction_rules.yaml` classifies the frames in place), so a
-      # rule can compare what is installed with what is there ("a protected facade keeps its
-      # wooden frames"). `composite` stays composite rather than collapsing into the material
-      # named first.
+      # The vocabulary into which the P1 repository's `construction_rules.yaml` classifies
+      # the frames in place (`constructions::FRAME_MATERIALS`), so the frames a plan installs
+      # and those in place are named alike. No rule compares the two yet ("a protected facade
+      # keeps its wooden frames" would). `composite` stays composite rather than collapsing
+      # into the material named first.
       - name: frame_material
-        access_level: everyone
+        access_level: basic
         value_type: enum
         values: [wood, plastic, metal, composite]
         note: |
@@ -336,7 +341,7 @@ measures:
       # conflicts in the P1 repository's construction_rules.yaml); a specifier chooses only
       # whether the unit is coated.
       - name: low_emissivity_coating
-        access_level: everyone
+        access_level: advanced
         value_type: boolean
         note: |
           Whether the window glazing carries a low-emissivity coating: true where the unit is
@@ -347,7 +352,7 @@ measures:
       # the P1 repository's OpenQuestions.md, Q15). A generated package derives it from
       # glazing_panes alone, never from a target level or a material (D30, as above).
       - name: u_value_in_watt_per_m2_per_kelvin
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The whole-window U-value in W/(m²·K). On the windows in place, the area-weighted
@@ -357,7 +362,7 @@ measures:
           misses the country's minimum requirement are not offered.
 
       - name: condition
-        access_level: experts
+        access_level: basic
         value_type: enum
         values: [good, medium, bad]
         note: |
@@ -371,7 +376,7 @@ measures:
           - `bad` - at the end of its service life; the replacement should be scheduled now.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the windows went in. On the windows in place, the year they were last
@@ -389,7 +394,7 @@ measures:
       Shutters, roller shutters, blinds and awnings, outside or inside.
     options:
       - name: type_of_system
-        access_level: everyone
+        access_level: basic
         value_type: enum
         values:
           - outside_automated_exterior
@@ -421,20 +426,20 @@ measures:
 
       # A fraction, so the name carries no unit suffix.
       - name: solar_transmittance
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The share of the incident solar radiation the closed device lets through, as a
           fraction from 0 (none) to 1 (all).
 
       - name: area_in_m2
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The window area the device shades, in square metres, above 0.
 
       - name: condition
-        access_level: experts
+        access_level: basic
         value_type: enum
         values: [good, medium, bad]
         note: |
@@ -444,7 +449,7 @@ measures:
           - `bad` - at the end of its service life; its replacement should be scheduled now
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the measure is carried out, not before the building's construction year where
@@ -467,7 +472,7 @@ measures:
       # planning it is a TODO, and until it exists the P1 repository's `option_policy.yaml`
       # never draws it; the package U-value as on the window, against the door minimum.
       - name: glazing_panes
-        access_level: everyone
+        access_level: basic
         value_type: integer
         values: [0, 1, 2, 3]
         note: |
@@ -479,7 +484,7 @@ measures:
 
       # The window's vocabulary, for the same reason (see there).
       - name: frame_material
-        access_level: everyone
+        access_level: basic
         value_type: enum
         values: [wood, plastic, metal, composite]
         note: |
@@ -493,7 +498,7 @@ measures:
       # As on the window: the inventory holds the doors' U-value only here, a replacement may
       # be partial (Q15), and a generated package derives it from glazing_panes alone.
       - name: u_value_in_watt_per_m2_per_kelvin
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The U-value of the external doors in W/(m²·K). On the doors in place, their U-value in
@@ -508,7 +513,7 @@ measures:
       # a source treats it as a door specification; none does today.
 
       - name: condition
-        access_level: experts
+        access_level: basic
         value_type: enum
         values: [good, medium, bad]
         note: |
@@ -521,7 +526,7 @@ measures:
           - `bad` - at the end of its service life; the replacement should be scheduled now.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The installation year of the external doors. On the doors in place, the year they were
@@ -544,7 +549,7 @@ measures:
       that sheds rain worst.
     options:
       - name: condition
-        access_level: experts
+        access_level: basic
         value_type: enum
         values: [good, medium, bad]
         note: |
@@ -560,7 +565,7 @@ measures:
       # it. They give `ventilated_facade`, which Table 4 lacks, the limits of
       # `impervious_cladding_full_height` (first author, 2026-11-24).
       - name: finish
-        access_level: experts
+        access_level: advanced
         value_type: enum
         values:
           - impervious_cladding_full_height
@@ -594,7 +599,7 @@ measures:
             for it, and the rules give it the limits of `impervious_cladding_full_height`.
 
       - name: hydrophobic_coating
-        access_level: experts
+        access_level: advanced
         value_type: boolean
         note: |
           Whether the facade has a water-repellent treatment (a silane or siloxane cream or
@@ -609,19 +614,19 @@ measures:
     envelope_element: floor
     options:
       - name: material
-        access_level: everyone
+        access_level: advanced
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
         # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
           with a conductivity, for the U-value the layer leaves.
 
       - name: declared_thermal_conductivity_in_w_per_m_k
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
@@ -629,7 +634,7 @@ measures:
           materials.yaml, stands in.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the insulation went on, not before the building's construction year where
@@ -643,19 +648,19 @@ measures:
     envelope_element: none
     options:
       - name: material
-        access_level: everyone
+        access_level: advanced
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
         # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
           with a conductivity, for the U-value the layer leaves.
 
       - name: declared_thermal_conductivity_in_w_per_m_k
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
@@ -663,7 +668,7 @@ measures:
           materials.yaml, stands in.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the insulation went on, not before the building's construction year where
@@ -680,19 +685,19 @@ measures:
     envelope_element: none
     options:
       - name: material
-        access_level: everyone
+        access_level: advanced
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
         # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
           with a conductivity, for the U-value the layer leaves.
 
       - name: declared_thermal_conductivity_in_w_per_m_k
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
@@ -700,7 +705,7 @@ measures:
           materials.yaml, stands in.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the insulation went on, not before the building's construction year where
@@ -723,19 +728,19 @@ measures:
     envelope_element: none
     options:
       - name: material
-        access_level: everyone
+        access_level: advanced
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
         # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
           with a conductivity, for the U-value the layer leaves.
 
       - name: declared_thermal_conductivity_in_w_per_m_k
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
@@ -743,7 +748,7 @@ measures:
           materials.yaml, stands in.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the insulation went on, not before the building's construction year where
@@ -758,19 +763,19 @@ measures:
     envelope_element: floor
     options:
       - name: material
-        access_level: everyone
+        access_level: advanced
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
         # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
           with a conductivity, for the U-value the layer leaves.
 
       - name: declared_thermal_conductivity_in_w_per_m_k
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
@@ -778,7 +783,7 @@ measures:
           materials.yaml, stands in.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the insulation went on, not before the building's construction year where
@@ -793,19 +798,19 @@ measures:
     envelope_element: floor
     options:
       - name: material
-        access_level: everyone
+        access_level: advanced
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
         # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
           with a conductivity, for the U-value the layer leaves.
 
       - name: declared_thermal_conductivity_in_w_per_m_k
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
@@ -813,7 +818,7 @@ measures:
           materials.yaml, stands in.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the insulation went on, not before the building's construction year where
@@ -827,19 +832,19 @@ measures:
     envelope_element: roof
     options:
       - name: material
-        access_level: everyone
+        access_level: advanced
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
         # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
           with a conductivity, for the U-value the layer leaves.
 
       - name: declared_thermal_conductivity_in_w_per_m_k
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
@@ -847,7 +852,7 @@ measures:
           materials.yaml, stands in.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the insulation went on, not before the building's construction year where
@@ -861,19 +866,19 @@ measures:
     envelope_element: roof
     options:
       - name: material
-        access_level: everyone
+        access_level: advanced
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
         # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
           with a conductivity, for the U-value the layer leaves.
 
       - name: declared_thermal_conductivity_in_w_per_m_k
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
@@ -881,7 +886,7 @@ measures:
           materials.yaml, stands in.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the insulation went on, not before the building's construction year where
@@ -899,19 +904,19 @@ measures:
     envelope_element: roof
     options:
       - name: material
-        access_level: everyone
+        access_level: advanced
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
         # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
           with a conductivity, for the U-value the layer leaves.
 
       - name: declared_thermal_conductivity_in_w_per_m_k
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
@@ -919,7 +924,7 @@ measures:
           materials.yaml, stands in.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the insulation went on, not before the building's construction year where
@@ -936,19 +941,19 @@ measures:
     envelope_element: roof
     options:
       - name: material
-        access_level: everyone
+        access_level: advanced
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
         # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
           with a conductivity, for the U-value the layer leaves.
 
       - name: declared_thermal_conductivity_in_w_per_m_k
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
@@ -956,7 +961,7 @@ measures:
           materials.yaml, stands in.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the insulation went on, not before the building's construction year where
@@ -970,19 +975,19 @@ measures:
     envelope_element: roof
     options:
       - name: material
-        access_level: everyone
+        access_level: advanced
         # Values found in materials.yaml by reverse lookup (the rows whose `measures` name this
         # measure); written by the P1 repository's GoogleSheets/materials_sync.py -- do not edit.
 
       - name: thickness_in_mm
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           Thickness of the insulation layer as installed, in millimetres, at least 1. Needed,
           with a conductivity, for the U-value the layer leaves.
 
       - name: declared_thermal_conductivity_in_w_per_m_k
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           The insulation product's declared thermal conductivity in W/(m·K), above 0. Left
@@ -990,7 +995,7 @@ measures:
           materials.yaml, stands in.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the insulation went on, not before the building's construction year where
@@ -1009,7 +1014,7 @@ measures:
       The roof covering: tiles or slates, underlay, flashings, gutters.
     options:
       - name: type_of_system
-        access_level: everyone
+        access_level: basic
         value_type: enum
         values:
           - concrete_tiles
@@ -1029,14 +1034,14 @@ measures:
           - `green_roof` - a green roof.
 
       - name: reflective_paint
-        access_level: experts
+        access_level: advanced
         value_type: boolean
         note: |
           Whether the covering carries a reflective (cool roof) coating or paint, which lowers
           the solar gain through the roof.
 
       - name: condition
-        access_level: experts
+        access_level: basic
         value_type: enum
         values: [good, medium, bad]
         note: |
@@ -1049,7 +1054,7 @@ measures:
           - `bad` - at the end of its service life; the replacement should be scheduled now.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The installation year of the roof covering.
@@ -1067,7 +1072,7 @@ measures:
       still stands.
     options:
       - name: extent
-        access_level: everyone
+        access_level: basic
         value_type: enum
         values:
           - complete
@@ -1083,7 +1088,7 @@ measures:
       with zero performance.
     options:
       - name: type_of_system
-        access_level: everyone
+        access_level: basic
         value_type: enum
         values:
           - mechanical_extract
@@ -1112,14 +1117,14 @@ measures:
             recovery. It includes `window_trickle_vent`, not the other way round.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the ventilation system was installed; it lets the backend estimate age-based
           efficiency and condition.
 
       - name: condition
-        access_level: experts
+        access_level: advanced
         value_type: enum
         values: [good, medium, bad]
         note: |
@@ -1134,7 +1139,7 @@ measures:
           - `bad` - at the end of its service life; its replacement should be scheduled now.
 
       - name: heat_recovery_efficiency_in_percent
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: >
           Share of the extract air's heat handed back to the supply air, in percent (0 to
@@ -1155,7 +1160,7 @@ measures:
     subcategory: dehumidification
     options:
       - name: type_of_system
-        access_level: everyone
+        access_level: basic
         value_type: enum
         values:
           - stand_alone_dehumidifier
@@ -1173,10 +1178,12 @@ measures:
   # Insulating the store and the pipework of the hot water system the building has. A measure,
   # not an option of `hot_water_system`, so a rule reads the insulation a plan adds as it reads
   # the insulation in place (as an option it read `false` after a plan insulated the
-  # cylinder); `tank_and_pipe_insulation_only_once` keeps it off a system that has it. A
-  # replaced system leaves the occurrence standing, which says nothing false: a new store is
-  # insulated from the factory. Nothing keeps the measure off a dwelling with no hot water
-  # system: the rule asking for one would also order the two.
+  # cylinder). A plan may insulate a system that is insulated already: more insulation can
+  # make sense. A replaced system leaves the occurrence standing, which says nothing false: a
+  # new store is insulated from the factory. Nothing keeps the measure off a dwelling with no
+  # hot water system: the rule asking for one would also order the two. Whether the store
+  # and its pipework sit inside the thermal envelope is not characterized yet (a TODO in the
+  # P1 repository's dependencies.yaml).
   - id: hot_water_tank_and_pipe_insulation
     category: shallow measures
     subcategory: domestic hot water
@@ -1195,6 +1202,11 @@ measures:
   - id: hydraulic_balancing
     category: shallow measures
     subcategory: heat distribution system
+    note: |
+      Whether the heating system the building has now was balanced recently: `{}` says it was,
+      and a plan does not balance it again; `none` that it was not, or only long ago or before
+      its generator or emitters were changed; null that nobody has said. The measure has no
+      options.
     options: []
     source: BEG TFAQ 8.29, VDI 4645 (draft 2026-03) 10.1.1, iSFP-Handbuch, EuroPHit handbook
 
@@ -1232,7 +1244,7 @@ measures:
       # the P1 repository's dependencies.yaml, not for this list: a catalogue that cannot name
       # a building's current boiler cannot express replacing it.
       - name: type_of_system
-        access_level: everyone
+        access_level: basic
         value_type: enum
         values:
           - air_source_heat_pump
@@ -1290,7 +1302,7 @@ measures:
             with it is refused as with `conventional_lpg_heating`.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the heat generator was installed; it lets the backend estimate age-based
@@ -1298,7 +1310,7 @@ measures:
           of the plan.
 
       - name: condition
-        access_level: experts
+        access_level: advanced
         value_type: enum
         values: [good, medium, bad]
         note: |
@@ -1314,7 +1326,7 @@ measures:
 
       # The buffer store's purposes as in VDI 4645 7.8 and 8.8.
       - name: storage_volume_in_liter
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The volume in litres of the space-heating buffer store between the generator and the
@@ -1326,7 +1338,7 @@ measures:
           of the measure `hot_water_system`.
 
       - name: electric_backup_heater
-        access_level: experts
+        access_level: advanced
         value_type: boolean
         note: |
           Whether an electric backup or supplementary heater stands beside the generator, as a
@@ -1335,7 +1347,7 @@ measures:
       # A nameplate output, as a boiler's. A heat pump's output depends on the temperatures it
       # works between, so it states the two figures below instead.
       - name: power_in_watt
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           Rated thermal output of the heat generator in watts. Not for the heat pump kinds, which
@@ -1349,7 +1361,7 @@ measures:
       # the label shows both. A datasheet's capacity at -7 °C is the part-load point of the
       # same declaration, 88 % of it.
       - name: power_w35_in_watt
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           Rated heat output of a heat pump in watts for the low-temperature application (water
@@ -1358,7 +1370,7 @@ measures:
           generator is sized from the building's design heat load.
 
       - name: power_w55_in_watt
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           Rated heat output of a heat pump in watts for the medium-temperature application
@@ -1376,7 +1388,7 @@ measures:
       # more. Not done: no rule may guard on an array option, and a fiche gives the SCOP, not
       # the points.
       - name: scop_en14825_w35
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           Seasonal coefficient of performance of a heat pump as rated under EN 14825 for the
@@ -1392,7 +1404,7 @@ measures:
           performance factor, which describes one installation rather than the unit.
 
       - name: scop_en14825_w55
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           Seasonal coefficient of performance of a heat pump as rated under EN 14825 for the
@@ -1413,7 +1425,7 @@ measures:
       # output per kelvin of excess temperature (W/K) would state the same from the room side
       # and is not an option (first author, 2026-12-02).
       - name: type_of_system
-        access_level: everyone
+        access_level: basic
         value_type: enum
         values:
           - surface_heating
@@ -1434,13 +1446,13 @@ measures:
             warm-air unit is this value too.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the emitters were installed.
 
       - name: condition
-        access_level: experts
+        access_level: advanced
         value_type: enum
         values: [good, medium, bad]
         note: |
@@ -1459,7 +1471,7 @@ measures:
       # hence here and not on `heating_system` (first author, 2026-12-02); a heat pump has to
       # reach it, and its efficiency falls as it rises.
       - name: design_flow_temperature_in_celsius
-        access_level: experts
+        access_level: expert
         value_type: number
         note: >
           Design flow temperature of the heating circuit in degrees Celsius: the water
@@ -1467,7 +1479,7 @@ measures:
           warm_air_heating, which delivers its heat through air.
 
       - name: duct_insulation
-        access_level: experts
+        access_level: advanced
         value_type: boolean
         note: |
           Whether the warm-air ducts are insulated, the air-side counterpart of pipe insulation;
@@ -1482,7 +1494,7 @@ measures:
       efficiency or its capacity.
     options:
       - name: type_of_system
-        access_level: everyone
+        access_level: basic
         value_type: enum
         values:
           - split
@@ -1504,7 +1516,7 @@ measures:
       # is output over electrical input in both modes (EER cooling, COP heating), so a rating
       # point has the same fields whatever the mode.
       - name: cooling_rating_points
-        access_level: experts
+        access_level: advanced
         value_type: array
         note: |
           The unit's cooling-mode rating points, one record per point at an outdoor temperature;
@@ -1515,7 +1527,7 @@ measures:
           interpolate between; a unit sold in the EU declares four (35, 30, 25 and 20 °C).
         items:
           - name: outdoor_temperature_in_celsius
-            access_level: experts
+            access_level: advanced
             value_type: number
             note: |
               The outdoor air temperature, in °C, the point is rated at. 35 °C is the standard
@@ -1523,7 +1535,7 @@ measures:
               at 35, 30, 25 and 20 °C.
 
           - name: efficiency
-            access_level: experts
+            access_level: advanced
             value_type: number
             note: |
               The unit's efficiency at the point's outdoor temperature: cooling output over
@@ -1531,14 +1543,14 @@ measures:
               gets hotter.
 
           - name: capacity_in_watt
-            access_level: experts
+            access_level: advanced
             value_type: number
             note: |
               The cooling capacity in watts at the point's outdoor temperature. The capacity at
               35 °C, the standard rating point, is the unit's nameplate size.
 
       - name: heating_rating_points
-        access_level: experts
+        access_level: advanced
         value_type: array
         note: |
           The unit's heating-mode rating points, one record per point at an outdoor temperature;
@@ -1550,7 +1562,7 @@ measures:
           season (-7, 2, 7 and 12 °C), besides its bivalent temperature and its operating limit.
         items:
           - name: outdoor_temperature_in_celsius
-            access_level: experts
+            access_level: advanced
             value_type: number
             note: |
               The outdoor air temperature, in °C, the point is rated at. 7 °C is the standard
@@ -1560,7 +1572,7 @@ measures:
               the curve.
 
           - name: efficiency
-            access_level: experts
+            access_level: advanced
             value_type: number
             note: |
               The unit's efficiency at the point's outdoor temperature: heat output over
@@ -1568,21 +1580,21 @@ measures:
               air gets colder.
 
           - name: capacity_in_watt
-            access_level: experts
+            access_level: advanced
             value_type: number
             note: |
               The heating capacity in watts at the point's outdoor temperature. The capacity at
               7 °C, the standard rating point, is the unit's size.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the unit was installed; it lets the backend estimate age-based efficiency and
           condition.
 
       - name: condition
-        access_level: experts
+        access_level: advanced
         value_type: enum
         values: [good, medium, bad]
         note: |
@@ -1631,7 +1643,7 @@ measures:
       # boiler beside a combi is not stated. Which kinds may be newly installed is a question
       # for the P1 repository's dependencies.yaml, as for the heating list.
       - name: type_of_system
-        access_level: everyone
+        access_level: basic
         value_type: enum
         values:
           - from_space_heating_combi
@@ -1684,7 +1696,7 @@ measures:
             heated from the network's heating circuit is `from_space_heating_cylinder`.
 
       - name: storage_volume_in_liter
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           Volume of the store in litres, from 5 to 500: the cylinder, the tank of a storage or
@@ -1700,7 +1712,7 @@ measures:
       # There is no off-peak timing option: It should always be possible for later steps to optimize.
 
       - name: immersion_backup
-        access_level: experts
+        access_level: advanced
         value_type: boolean
         note: |
           Whether the store has an electric element as backup or boost: the immersion in a
@@ -1715,7 +1727,7 @@ measures:
       # packages state no options at all. A list rather than a free integer, so a plan stating
       # more than 4 is refused.
       - name: electric_showers
-        access_level: everyone
+        access_level: basic
         value_type: integer
         values: [0, 1, 2, 3, 4]
         note: |
@@ -1732,7 +1744,7 @@ measures:
           - `4` - four electric showers.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           Year the store or the stand-alone heater was installed; lets the backend estimate its
@@ -1741,7 +1753,7 @@ measures:
           option `installation_year` of the measure `heating_system`.
 
       - name: condition
-        access_level: experts
+        access_level: advanced
         value_type: enum
         values: [good, medium, bad]
         note: |
@@ -1757,7 +1769,7 @@ measures:
           - `bad` - at the end of its service life; its replacement should be scheduled now.
 
       - name: shower_waste_water_heat_recovery
-        access_level: experts
+        access_level: advanced
         value_type: boolean
         note: |
           Whether there is a heat exchanger in the shower drain (a vertical drain pipe or the
@@ -1765,14 +1777,14 @@ measures:
           preheats it before it goes on to the shower mixer, the water heater, or both.
 
       - name: cylinder_thermostat
-        access_level: experts
+        access_level: advanced
         value_type: boolean
         note: |
           Whether the hot water cylinder has a thermostat that stops its heating at the set
           temperature.
 
       - name: low_flow_fixtures
-        access_level: experts
+        access_level: advanced
         value_type: boolean
         note: |
           Whether the taps and shower heads are low-flow. A water-saving dishwasher is not this
@@ -1786,7 +1798,7 @@ measures:
       # `energy_management_system` steers the dwelling's loads (heating, hot water, charging
       # the car) against the PV and the tariff, with its metering and optimisation software.
       - name: type_of_system
-        access_level: everyone
+        access_level: basic
         value_type: enum
         values:
           - traditional_thermostats
@@ -1815,107 +1827,123 @@ measures:
   - id: photovoltaic_system
     category: appliances
     subcategory: renewable energy systems
-    # One occurrence is the whole installation, however many arrays it has: the binding
+    # One occurrence is the whole installation, however many faces it covers: the binding
     # calculation request takes each measure id at most once, and the engine reads a measure
     # named twice as one done twice. On a building with PV the P1 package generator always
-    # extends (D33 of the P1 repository's `PathwaySampling.md`).
+    # extends (D33, D35, D37 of the P1 repository's `PathwaySampling.md`).
     note: |
-      The photovoltaic installation, one record of `arrays` per array: the modules that share
-      one plane and were installed together. `size_in_percent_of_roof_area` is the share of
-      the inventory's `building_config.envelope_details.roof.pv_potential` the arrays cover,
-      in whole percent.
-      Stated on a building, it has to be the arrays' summed power against that potential,
-      rounded to a whole percent, and it needs both stated; left out, it follows from the two.
+      The photovoltaic installation, one record of `faces` per roof face that carries modules.
+      A face is an entry of the inventory's `building_config.envelope_details.roof.faces`, named
+      by its azimuth and tilt; it supplies the orientation, the usable area and the shading. A
+      record states the share of the face's `area_in_m2` the modules cover and their peak power.
+      Where only the installation's total peak power is known, `faces` holds one record that
+      states that power and names no face (`faces: [{power_in_watt: 2400}]`).
     options:
-      # In percent of the summed `power_in_watt` of the inventory's
-      # `building_config.envelope_details.roof.pv_potential`. The option a homeowner answers,
-      # and the size by which the `pv_fill_area_first` derivation of
-      # the P1 repository's `option_policy.yaml` places the arrays (D26, D33 of
-      # the P1 repository's `PathwaySampling.md`).
-      - name: size_in_percent_of_roof_area
-        access_level: everyone
-        value_type: integer
-        note: |
-          The share of the building's PV potential the installation covers after the measure,
-          the arrays it keeps and those it adds together, in percent of the summed peak power
-          that every surface able to carry PV modules would hold fully covered: each such roof
-          face and any other surface on the plot, such as a garage or carport roof, those
-          already carrying modules included. On a building with PV only a share above the one
-          its arrays already cover adds anything. It does not size the generation; the power of
-          each array in the option `arrays` does. On an installation in place it is the share
-          its arrays cover, in whole percent.
-
-      # With the site (from `location`), an array's power, azimuth, tilt and shading determine
-      # its yearly yield to the accuracy any irradiance database offers: azimuth and tilt fix
-      # the plane, power the scale, and shading what the horizon takes away.
-      - name: arrays
-        access_level: everyone
+      # The share of the whole roof the P1 generator draws (D35 of the P1 repository's
+      # `PathwaySampling.md`) is not an option: the package carries it beside the occurrence.
+      - name: faces
+        access_level: basic
         value_type: array
         note: |
-          One record per array: the modules that share one plane and were installed together, so
-          the south roof face and the garage roof are two arrays, as are an original array and a
-          later extension beside it. The records are the whole installation, their order carries
-          no meaning, and an empty list is refused. On an existing installation they are its
-          arrays, and the option is left unset when nothing is known about them beyond the
-          installation being there; on a planned one they are the complete installation after
-          the measure: a record equal to an array the building has keeps that array, every other
-          record is new work, and an array no record restates is removed.
+          One record per face carrying modules, so a face holds one record however many
+          installations of different years sit on it. The records are the whole installation,
+          their order carries no meaning, and an empty list is refused, as are two records naming
+          one face, a record naming a face the inventory does not list, and one on a face whose
+          area is 0. On an existing installation they are its faces, and the option is left unset
+          when nothing is known about them beyond the installation being there. Modules whose face
+          is not known (an owner who knows only the kWp) are one record that names no face: it
+          leaves out both `azimuth_in_degree` and `tilt_in_degree`, states `power_in_watt` and
+          no `used_area_in_percent`, and may sit beside records on known faces; an occurrence
+          holds at most one such record. Where every face of `roof.faces` states its `area_in_m2`,
+          the powers of all records, this one included, sum to at most 30 % of 1000 W/m2 on the
+          summed area. On a planned occurrence a record of unknown face only ever restates the
+          installed one unchanged; new modules always name their face. On a planned one the
+          records are the complete installation after the measure, compared face by face with the
+          installed records: an equal record keeps the face, one that differs only by a higher
+          `used_area_in_percent` and, where the installed record states a power, a higher
+          `power_in_watt` extends it (the added modules are new work), any other difference
+          replaces the modules on the face, a record on a face without modules is new, and an
+          installed face no record restates is removed.
         items:
-          - name: power_in_watt
-            access_level: experts
-            value_type: number
-            note: |
-              The array's peak power in watts, above 0. It is what sizes the array's generation.
-
           - name: azimuth_in_degree
-            access_level: experts
+            access_level: basic
             value_type: number
             note: |
-              Orientation of the array's plane in degrees clockwise from north (180 = due
-              south), from 0 to 360.
+              With `tilt_in_degree`, names the face: the azimuth of an entry of the inventory's
+              `roof.faces`, in degrees clockwise from north (180 = due south), from 0 to below 360.
+              Stated together with `tilt_in_degree` or not at all: both are left out on the one
+              record whose face is unknown, and one without the other is refused.
 
           - name: tilt_in_degree
-            access_level: experts
+            access_level: basic
             value_type: number
             note: |
-              Inclination of the array's plane from horizontal in degrees, from 0 (flat) to 90.
+              With `azimuth_in_degree`, names the face: the tilt of that entry, from 0 (flat) to 90.
+              Stated together with `azimuth_in_degree` or not at all: both are left out on the
+              one record whose face is unknown, and one without the other is refused.
 
-          - name: shading_losses_in_percent
-            access_level: experts
+          - name: used_area_in_percent
+            access_level: advanced
             value_type: number
             note: |
-              Annual generation lost to shading, as a percent of what the same array would
-              produce unshaded, from 0 (free horizon) to 100. A single annual figure, not a
-              horizon profile: it covers near shading from chimneys, dormers, trees and
-              neighbouring buildings together with the far horizon.
+              The share of the face's `area_in_m2` the modules cover, from 0.1 to 100 with one
+              decimal at most. Required on a planned record that names a face. On a face a
+              `solar_thermal_system` record also names, the modules' and the collectors' shares
+              sum to at most 100, so an installed record on a face an installed
+              `solar_thermal_system` record also names states its share, as that record does:
+              without both the face's occupancy cannot be decided. Any other installed record
+              leaves it out when the covered share is not known, and the face's occupancy is then
+              unknown. The record whose face is unknown cannot state it (no face to take a share
+              of).
 
-          - name: installation_year
-            access_level: experts
+          # The bounds on the implied module efficiency (at standard test conditions) catch a
+          # typo or a power stated in the wrong unit; they are no model. New modules average
+          # about 23 % (Fraunhofer ISE, Photovoltaics Report, 2026), early thin-film above 5 %.
+          - name: power_in_watt
+            access_level: advanced
             value_type: integer
             note: |
-              The array's year of installation; it lets the backend estimate the array's
-              age-based degradation. Each array states its own, so an extension is told apart
-              from what it extends.
+              The rated peak power of the modules on the face, in whole watts, at least 1: the
+              nameplate figure at standard test conditions (1000 W/m2, 25 °C cell temperature), as
+              the datasheet or the invoice states it, not the yield on this face's azimuth, tilt
+              or shading, which stay facts of the face; degradation is
+              `remaining_performance_in_percent`. Beside `used_area_in_percent` and the face's `area_in_m2`, the power
+              against 1000 W/m2 on the covered surface lies between 5 % and 30 % (the module
+              efficiency); without `used_area_in_percent` the power is at most 30 % of 1000 W/m2 on the
+              whole face. A record restating an installed face carries its power unchanged; an
+              extended one states the installed power plus the added modules', or none where the
+              installed record states none; new work always states it. An installed record leaves
+              it out when the power is not known, and the face's power is then unknown. Required
+              on the record whose face is unknown: it is all that record says. The installation's
+              peak power is the sum over its records.
 
-          # On every new array the P1 repository's `option_policy.yaml` leaves it unset.
+          - name: installation_year
+            access_level: advanced
+            value_type: integer
+            note: |
+              The year the modules on the face were installed; it lets the backend estimate their
+              age-based degradation. Where installations of different years share the face, the
+              oldest. An extended face keeps its year.
+
+          # On every new face the P1 repository's `option_policy.yaml` leaves it unset.
           - name: remaining_performance_in_percent
-            access_level: experts
+            access_level: expert
             value_type: number
             note: |
               Current output as a percent of nameplate after degradation, above 0 and up to 100
               (100 = as new); when given, it overrides the backend's age-based estimate. A
-              record restating an existing array carries that array's figure unchanged, or it
-              would not equal that array and would read as the array removed and a new one
-              bought; new work states none, and the degradation is then estimated from the
-              array's age.
+              record restating an installed face carries that face's figure unchanged, an
+              extended one included, or it would read as the face's modules replaced; new work
+              states none, and the degradation is then estimated from the modules' age.
 
-          # Per array, as `installation_year`, so an extension is told apart from what it extends.
+          # Per face, as `installation_year`; an extended face keeps it.
           - name: condition
-            access_level: experts
+            access_level: advanced
             value_type: enum
             values: [good, medium, bad]
             note: |
-              The condition an existing array was assessed in; a new array is in good condition.
+              The condition the modules on the face were assessed in; new modules are in good
+              condition.
               - `good` - no replacement is due on condition grounds
               - `medium` - serviceable, but a candidate for bundling into a nearby phase
               - `bad` - at the end of its service life; its replacement should be scheduled now
@@ -1931,30 +1959,30 @@ measures:
       # `custom_pv_inverter_power_generic_in_watt`). Days to cover is the right question to
       # ASK and the wrong thing to store: it is a battery against one household's consumption,
       # so it cannot be compared, carried into a result or matched against an installation.
-      # The frontend asks it (at `everyone` level) and sends capacity = daily consumption times
+      # The frontend asks it (at `basic` level) and sends capacity = daily consumption times
       # the days, and power from the capacity at the usual 0.5 C, HiSim's rule for an unset
       # power.
       - name: capacity_in_kwh
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           Capacity of the battery in kilowatt-hours.
 
       - name: power_in_watt
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: |
           Power of the battery in watts. Unset, it follows from the capacity at the usual 0.5 C.
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           Year the battery was installed; lets the backend estimate its age-based capacity fade.
           Unset on a planned battery, it means installed as part of the plan.
 
       - name: condition
-        access_level: experts
+        access_level: advanced
         value_type: enum
         values: [good, medium, bad]
         note: |
@@ -1969,7 +1997,7 @@ measures:
 
       # The battery's counterpart of an array's `remaining_performance_in_percent`.
       - name: state_of_health_in_percent
-        access_level: experts
+        access_level: advanced
         value_type: number
         note: >
           Current usable capacity as a percent of the rated capacity (100 = as new).
@@ -1981,17 +2009,30 @@ measures:
     # The `default: dhw_only` on `supplies` is the honest reading of a collector stated
     # without it: most collectors do just that, and space heating would say more than the
     # input does.
+    # One occurrence is the whole collector field, however many faces it covers, and its
+    # records have the shape of the PV records: one reader holds both. The P1 package
+    # generator's planned collector replaces an installed one (D18, D36 of the P1 repository's
+    # `PathwaySampling.md`; the proposal is the P1 repository's
+    # `ContractProposals/SolarThermalFaces.md`); a plan may also keep or extend faces, as the
+    # note of `faces` says.
     note: |
-      The solar thermal collector, alongside whichever generator the dwelling has. `supplies`
-      left out or null reads as `dhw_only`, the option's `default`. Its hot water gain goes into
-      the store of the system `hot_water_system` states.
+      The solar thermal collectors, alongside whichever generator the dwelling has, one record
+      of `faces` per roof face that carries collectors. A face is an entry of the inventory's
+      `building_config.envelope_details.roof.faces`, named by its azimuth and tilt; it supplies
+      the orientation, the usable area and the shading. A record states the share of the face's
+      `area_in_m2` the collectors' gross area covers and their rated peak thermal power. Where
+      only the collectors' total power is known, `faces` holds one record that states that
+      power and names no face (`faces: [{power_in_watt: 3200}]`). The measure covers glazed
+      collectors only, flat plate and evacuated tube. `supplies` left out or null reads as
+      `dhw_only`, the option's `default`. Its hot water gain goes into the store of the system
+      `hot_water_system` states.
     options:
       # `space_heating_only` is absent on purpose (see the note), so a collector for space
       # heating alone cannot be written; no collector at all is `none` on the measure's key.
-      # Sized by `collector_area_in_m2`, not by a share of the roof as PV is: collector area
-      # is set by the hot-water demand, not by how much roof is free.
+      # `supplies` is a property of the hydraulic system, so it stays on the occurrence, while
+      # the size, the power, the year and the condition are each face's.
       - name: supplies
-        access_level: everyone
+        access_level: advanced
         value_type: enum
         values:
           - dhw_only
@@ -2007,46 +2048,117 @@ measures:
             space heating.
           - `dhw_and_space_heating` - also feeds the heating circuit.
 
-      - name: installation_year
-        access_level: experts
-        value_type: integer
+      # Sized by the share of its face each record states, as PV is. The P1 generator sizes
+      # that share from the household (D36 of the P1 repository's `PathwaySampling.md`), so
+      # the hot-water demand still decides the collector area, not how much roof is free.
+      - name: faces
+        access_level: basic
+        value_type: array
         note: |
-          Year the collector was installed; lets the backend estimate its age-based condition.
-          Unset on a planned collector, it means installed as part of the plan.
+          One record per face carrying collectors, so a face holds one record however many
+          collectors of different years sit on it. The records are the whole collector field,
+          their order carries no meaning, and an empty list is refused, as are two records
+          naming one face, a record naming a face the inventory does not list, and one on a face
+          whose area is 0. On an existing installation they are its faces, and the option is
+          left unset when nothing is known about them beyond the collectors being there.
+          Collectors whose face is not known (an owner who knows only their power) are one
+          record that names no face: it leaves out both `azimuth_in_degree` and
+          `tilt_in_degree`, states `power_in_watt` and no `used_area_in_percent`, and may sit
+          beside records on known faces; an occurrence holds at most one such record. Where
+          every face of `roof.faces` states its `area_in_m2`, the powers of all records, this one
+          included, sum to at most 90 % of 1000 W/m2 on the summed area. On a planned occurrence
+          a record of unknown face only ever restates the installed one unchanged; new
+          collectors always name their face. On a planned one the records are the complete
+          installation after the measure, compared face by face with the installed records: an
+          equal record keeps the face, one that differs only by a higher `used_area_in_percent`
+          and, where the installed record states a power, a higher `power_in_watt` extends it
+          (the added collectors are new work), any other difference replaces the collectors on
+          the face, a record on a face without collectors is new, and an installed face no record
+          restates is removed. PV modules and collectors on one face take at most all of its
+          area together: their shares sum to at most 100.
+        items:
+          - name: azimuth_in_degree
+            access_level: basic
+            value_type: number
+            note: |
+              With `tilt_in_degree`, names the face: the azimuth of an entry of the inventory's
+              `roof.faces`, in degrees clockwise from north (180 = due south), from 0 to below 360.
+              Stated together with `tilt_in_degree` or not at all: both are left out on the one
+              record whose face is unknown, and one without the other is refused.
 
-      - name: condition
-        access_level: experts
-        value_type: enum
-        values: [good, medium, bad]
-        note: |
-          The assessed condition of the collector, as reported by the user; it drives when the
-          collector needs replacing. An existing collector carries the condition it was assessed
-          in, unset meaning not assessed, in which case the backend can fall back to an
-          age-based estimate from the option `installation_year`; on a planned collector it is
-          the condition the work leaves, `good` for new work.
-          - `good` - no replacement is due on condition grounds.
-          - `medium` - serviceable, but a candidate for bundling into a nearby phase.
-          - `bad` - at the end of its service life; its replacement should be scheduled now.
+          - name: tilt_in_degree
+            access_level: basic
+            value_type: number
+            note: |
+              With `azimuth_in_degree`, names the face: the tilt of that entry, from 0 (flat) to 90.
+              Stated together with `azimuth_in_degree` or not at all: both are left out on the
+              one record whose face is unknown, and one without the other is refused.
 
-      # Size and orientation, by the conventions of a PV array's plane.
-      - name: collector_area_in_m2
-        access_level: everyone
-        value_type: number
-        note: >
-          Area of the collector field in square metres.
+          - name: used_area_in_percent
+            access_level: advanced
+            value_type: number
+            note: |
+              The share of the face's `area_in_m2` the collectors' gross area covers, from 0.1 to
+              100 with one decimal at most: a field of A m2 gross on a face of a m2 states
+              100 × A / a, rounded to one decimal. The gross area is the collectors' outer
+              dimensions, the area the Solar Keymark datasheet relates its figures to under
+              ISO 9806; a datasheet to the old EN 12975 relates them to the aperture area,
+              which converts to the gross area by the datasheet's ratio of the two. Required
+              on a planned record that names a face, as on every record P1 creates. On a face a
+              `photovoltaic_system` record also names, the collectors' and the modules' shares
+              sum to at most 100, so an installed record on a face an installed
+              `photovoltaic_system` record also names states its share, as that record does:
+              without both the face's occupancy cannot be decided. Any other installed record
+              leaves it out when the covered share is not known, and the face's occupancy is then
+              unknown. The record whose face is unknown cannot state it (no face to take a share
+              of).
 
-      - name: azimuth_in_degree
-        access_level: experts
-        value_type: number
-        note: >
-          Orientation of the collector in degrees clockwise from north (180 = due south),
-          from 0 to 360.
+          # The bounds on the implied zero-loss efficiency catch a typo or a power stated in the
+          # wrong unit; they are no model. The 2,321 flat-plate and evacuated-tube collectors of
+          # the Solar Keymark database span 29.7 to 85.2 % on the gross area, the median flat
+          # plate 72.7 % (Summ et al., Sustainable Energy Technologies and Assessments 61, 2024,
+          # 103581). Unglazed absorbers pass the band too: the note is the only guard.
+          - name: power_in_watt
+            access_level: advanced
+            value_type: integer
+            note: |
+              The rated peak thermal power of the collectors on the face, in whole watts, at least
+              1: the sum over the collectors of the Solar Keymark datasheet's power output per
+              collector at a mean-to-ambient temperature difference of 0 K (850 W/m2 beam and
+              150 W/m2 diffuse irradiance). It is the rated figure, never the yield on this
+              face's orientation or shading, which stay facts of the face. Not the ErP product
+              fiche, and not a capacity of 0.7 kW per m2 aperture used in statistics. Beside
+              `used_area_in_percent` and the face's `area_in_m2`, the power against 1000 W/m2 on
+              the covered surface lies between 25 % and 90 % (the zero-loss efficiency on the
+              gross area); without `used_area_in_percent` the power is at most 90 % of
+              1000 W/m2 on the whole face. A record restating an installed face carries its
+              power unchanged; an extended one states the installed power plus the added
+              collectors', or none where the installed record states none; new work always
+              states it. P1 states it on every record it creates. An installed record leaves it
+              out when not known. Required on the record whose face is unknown: it is all that
+              record says. The measure covers glazed collectors only, flat plate and evacuated
+              tube; an unglazed absorber is not stated here, since P1 and the calculation
+              simulate every collector with glazed heat-loss coefficients.
 
-      - name: tilt_in_degree
-        access_level: experts
-        value_type: number
-        note: >
-          Inclination of the collector from horizontal (0 = flat), from 0 to 90 degrees.
+          - name: installation_year
+            access_level: advanced
+            value_type: integer
+            note: |
+              The year the collectors on the face were installed; it lets the backend estimate
+              their age-based condition. Where installations of different years share the face,
+              the oldest. An extended face keeps its year.
+
+          # Per face, as `installation_year`; an extended face keeps it.
+          - name: condition
+            access_level: advanced
+            value_type: enum
+            values: [good, medium, bad]
+            note: |
+              The condition the collectors on the face were assessed in; new collectors are in
+              good condition.
+              - `good` - no replacement is due on condition grounds
+              - `medium` - serviceable, but a candidate for bundling into a nearby phase
+              - `bad` - at the end of its service life; its replacement should be scheduled now
 
   # On-site electricity generation other than PV: a small wind turbine (building-mounted or
   # free-standing) or a micro hydropower plant at the property, as one measure with the
@@ -2056,15 +2168,15 @@ measures:
     subcategory: renewable energy systems
     options:
       - name: rated_power_wind_in_watt
-        access_level: experts
+        access_level: advanced
         value_type: number
 
       - name: rated_power_hydro_in_watt
-        access_level: experts
+        access_level: advanced
         value_type: number
 
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
     source: PAS 2035:2023 Figure D.1 (micro wind, micro hydro); STBA Guidance Wheel
 
@@ -2081,11 +2193,11 @@ measures:
       car's. Which field applies to which `drivetrain` is said in the fields' notes.
     options:
       - name: cars
-        access_level: everyone
+        access_level: basic
         value_type: array
         items:
           - name: drivetrain
-            access_level: everyone
+            access_level: basic
             value_type: enum
             values:
               - electric
@@ -2096,25 +2208,25 @@ measures:
               `diesel` for a combustion car.
 
           - name: consumption_in_kwh_per_km
-            access_level: experts
+            access_level: advanced
             value_type: number
             note: |
               Electricity use per kilometre driven, in kWh. Electric cars only.
 
           - name: consumption_in_liter_per_km
-            access_level: experts
+            access_level: advanced
             value_type: number
             note: |
               Fuel use per kilometre driven, in litres. Combustion cars only.
 
           - name: battery_capacity_in_kwh
-            access_level: experts
+            access_level: advanced
             value_type: number
             note: |
               Capacity of the traction battery, in kWh. Electric cars only.
 
           - name: charging_location
-            access_level: everyone
+            access_level: basic
             value_type: enum
             values:
               - home
@@ -2124,7 +2236,7 @@ measures:
               Where the car is charged. Electric cars only.
 
           - name: construction_year
-            access_level: everyone
+            access_level: basic
             value_type: integer
             note: |
               The year the car was built; lets the backend estimate its condition by age.
@@ -2141,7 +2253,7 @@ measures:
       simulation's two setpoints.
     options:
       - name: heating_setpoint_in_celsius
-        access_level: everyone
+        access_level: basic
         value_type: number
         note: |
           The heating setpoint the building is run at, in degrees Celsius: on the building as it
@@ -2152,7 +2264,7 @@ measures:
       # calculation request to take a cooling setpoint (D31 of
       # the P1 repository's `PathwaySampling.md`).
       - name: cooling_setpoint_in_celsius
-        access_level: everyone
+        access_level: basic
         value_type: number
         note: |
           The cooling setpoint the building is run at, in degrees Celsius: the room temperature
@@ -2172,7 +2284,7 @@ measures:
       Thermal curtains and insulating covers for the windows.
     options:
       - name: installation_year
-        access_level: experts
+        access_level: advanced
         value_type: integer
         note: |
           The year the measure is carried out, not before the building's construction year where
@@ -2211,7 +2323,7 @@ measures:
       # model on the simulated conditions (WTA 6-4; RIBuild D2.2 warns that dynamic models
       # can underestimate it).
       - name: includes_mould_growth
-        access_level: experts
+        access_level: advanced
         value_type: boolean
     source: DIN 4108-3:2024 5.3.2.2, WTA 6-4-16 and 6-5-14
     note: >

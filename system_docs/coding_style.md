@@ -163,7 +163,7 @@ the class docstring ("Strategy for the heating curve: ..."), so readers and auto
 | **State machine** | A controller's modes (off, space heating, hot water), hysteresis and minimum run and rest times: an explicit state Enum, a transition table and a pure function that returns the next state ("Testing state machines" below). |
 | **Strategy** | An interchangeable law -- heating curve, COP model, emitter law, control rule -- is chosen once, at construction, and called through one interface, instead of `if`/`elif` over an Enum inside `i_simulate`. |
 | **Factory method and registry** | The `@preset` class methods, `MAIN_CLASS`, building a component from an energy-system file. No `if type == ...` chains to construct objects. |
-| **Value object** | Immutable dataclasses for values that belong together (`Inflow`, `CalculationRequest`), and the quantities of `hisim/units.py`. |
+| **Value object** | Immutable dataclasses or named tuples for values that belong together (`Inflow`, `CompressorResult`), and the quantities of `hisim/units.py`. |
 | **Adapter** | An external library (hplib, bslib, pvlib, pylpg) sits behind a thin adapter class. The component knows only the adapter, which can be replaced, or faked in a test. |
 | **Proxy for caching** | A cache wraps a pure computation (`hisim.caching`); the caching is not woven into the component's logic. |
 | **Dependency injection** | Collaborators -- a cache, a data source, the result path, a clock -- are passed into the constructor, not fetched from a global singleton. |

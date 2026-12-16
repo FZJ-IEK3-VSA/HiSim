@@ -557,7 +557,7 @@ class StatusLines:
         """Return the line of *path*, else the worst line below it, else that of the nearest block above it.
 
         A leaf of the request diff can be a container the report accounts for leaf by leaf: a list
-        (``residents_type``, the records of ``arrays``) is one leaf of the diff and one line per item
+        (``residents_type``, the records of ``faces``) is one leaf of the diff and one line per item
         in the report, so its lines below it stand for it, the worst of them.
         """
         if path in fields:

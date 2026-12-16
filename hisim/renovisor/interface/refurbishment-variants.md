@@ -268,12 +268,12 @@ are spelled as the schema spells them.
   "engine": "hisim",
   "engine_version": "hisim-<commit>",
   "translator": {
-    "version": "5.0.0",
+    "version": "6.2.0",
     "commit": "<commit>",
     "hisim_commit": "<commit>",
     "request_schema_version": 2,
     "contract": {
-      "commit": "7df3b0278069cba4ef87de151d6e0a5b7435d6fc",
+      "commit": "a2dc2f4f24c969afc6e9334e6cdb999926f87d79",
       "home_inventory_version": "sha256:…",
       "measures_version": "sha256:…",
       "materials_version": "sha256:…"
@@ -631,9 +631,11 @@ windows in place):
 `glazing_panes`, `condition`, `installation_year` unstated. Where a refurbished
 row states a door U-value of `0` with a door area above `0` (every NL `002`
 row; TABULA's usual refurbishment leaves the Dutch door alone and records
-nothing for it), the element's value is what HiSim simulates — today `0.0`
-from the row, see §10.4 — and the element has no `external_doors` entry,
-because the row names no door measure.
+nothing for it), the element's value is what HiSim simulates: the row's own
+unrefurbished `U_Door_1` (3.5, 1.65 or 2.0 W/(m²K)), with the origin `TABULA row,
+U_Door_1, because U_Actual_Door_1 is 0 and the row states no door measure`
+(see §10.4). The element has no `external_doors` entry, because the row names
+no door measure.
 
 ### 5.7 The mapping file, `hisim/renovisor/tabula_measures.yaml`
 
@@ -963,6 +965,10 @@ the fallback band saying so, and no Spanish entries.
   door, and the document will say `0.0` for it. HiSim tracks it as bead
   `hisim-component-physics-4g9.133`;
   the document reports what the simulation does and changes with the fix.
+  *Fixed (2026-12-12):* the `Building` now gives such a door the row's own
+  `U_Door_1` when it is positive, otherwise its estimated door U-value. Every
+  NL `002` door takes `U_Door_1`: 3.5 W/(m²K) in bands 01–04, 2.0 in
+  `NL.AB.04`, 1.65 in band 05. The document carries these values (§5.6).
 - `IE.Floor.Floor U=0.14.01` and `Floor U=0.15.01` carry a `U_Actual` (0.28,
   0.30) that is not the code's figure. The document carries `U_Actual`; the
   discrepancy is TABULA's. On `IE.N.SFH.10`'s `003` row the 0.30 is the

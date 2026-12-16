@@ -296,6 +296,63 @@ class Synthetic:
         )
 
     @classmethod
+    def two_participants_on_one_weight(cls) -> RecordedSystem:
+        """Builds an aggregator with two participants of different classes on one weight, only one of them steered.
+
+        The heat pump reads the control output grown for it; the electric heater's output is read by nobody. The
+        aggregator allows both at weight 2 because their component types differ, as its own default weights do.
+
+        Returns:
+            The observation, with the aggregator last.
+        """
+        participants = (("HeatPump", "GrownFromHeatPump"), ("ElectricHeater", "GrownFromElectricHeater"))
+        producers = tuple(
+            ObservedComponent(
+                name=name,
+                class_path=f"tests.{name}",
+                class_name=name,
+                config=cls.config(name),
+                connect_automatically=False,
+                default_connections={},
+            )
+            for name, _port in participants
+        )
+        aggregator = ObservedComponent(
+            name=cls.AGGREGATOR,
+            class_path="tests.Aggregator",
+            class_name="Aggregator",
+            config=cls.config(cls.AGGREGATOR),
+            connect_automatically=False,
+            default_connections={},
+            feeds=tuple(
+                ObservedFeed(port_label=port, source_output=cls.MEASURED_OUTPUT, tags=(), weight=2)
+                for _name, port in participants
+            ),
+            dispatches=(
+                ObservedDispatch(
+                    port_label="DispatchToHeatPump_Target", weight=2, source_component_class=None, consumer="HeatPump", target_input="Target"
+                ),
+                ObservedDispatch(
+                    port_label="DispatchToElectricHeater", weight=2, source_component_class=None, consumer=None, target_input=None
+                ),
+            ),
+        )
+        wires = [ResolvedWire(cls.AGGREGATOR, port, name, cls.MEASURED_OUTPUT) for name, port in participants]
+        wires.append(ResolvedWire("HeatPump", "Target", cls.AGGREGATOR, "DispatchToHeatPump_Target"))
+        snapshot = WiringSnapshot(
+            components=("HeatPump", "ElectricHeater", cls.AGGREGATOR),
+            wires=tuple(sorted(wires)),
+            unconnected_inputs=(),
+        )
+        return RecordedSystem(
+            setup="tests/synthetic.py",
+            components=(*producers, aggregator),
+            wiring=snapshot,
+            simulation_parameters=SimulationParameters.one_day_only(2021, 900),
+            setup_kind=SetupKind.DEMO,
+        )
+
+    @classmethod
     def items(cls, wires: Tuple[Tuple[str, str], ...], declared: Tuple[Tuple[str, str], ...]) -> Tuple[Any, ...]:
         """Builds the consumer's input items for one synthetic observation.
 
@@ -521,7 +578,9 @@ def test_an_aggregator_feed_carries_its_tags_weight_kind_and_back_channel(
     assert battery.component_type == "BATTERY"
     assert battery.tags == ("ELECTRICITY_CONSUMPTION_EMS_CONTROLLED",)
     assert battery.weight == 1
-    assert battery.dispatch is not None and battery.dispatch.target_input == "LoadingPowerInput"
+    assert battery.dispatch is not None
+    assert battery.dispatch.target_input == "ElectricityOfferFromEMSInWatt"
+    assert battery.dispatch.target_component == "BatteryController1"
 
     built = build_energy_system(result.path, Fixtures.parameters(tmp_path / "results"))
     aggregator = next(
@@ -702,6 +761,26 @@ def test_a_feed_with_no_control_output_at_all_is_recorded_as_a_measured_particip
     assert feed.source == Synthetic.SOURCE
     assert feed.weight == 1
     assert feed.dispatch is None
+
+
+@pytest.mark.base
+def test_two_participants_on_one_weight_each_keep_their_own_control_output() -> None:
+    """Catches a feed paired with another participant's control output because the two share a weight.
+
+    The heat pump reads its own output, so that output is the heat pump's; the electric heater's feed at the same
+    weight must pair with its own unread output, not take the heat pump's. Pairing by weight first would write the
+    heater a back-channel into the heat pump's input, a twin that controls the wrong device or does not reload.
+    """
+    system = Synthetic.two_participants_on_one_weight()
+    writer = InputItemWriter(system)
+
+    feeds = {item.source: item for item in writer.items(system.components[-1]) if isinstance(item, AggregatorFeed)}
+
+    assert feeds["HeatPump"].dispatch is not None
+    assert feeds["HeatPump"].dispatch.target_input == "Target"
+    assert feeds["HeatPump"].dispatch.target_component is None
+    assert feeds["ElectricHeater"].dispatch is not None
+    assert feeds["ElectricHeater"].dispatch.target_input is None
 
 
 @pytest.mark.base

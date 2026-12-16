@@ -1,5 +1,6 @@
-# A home battery (bslib). It has no L1 controller: the energy manager writes its LoadingPowerInput directly (D21),
-# which is why its controllable output names a device input and binds exactly one controller. Its preset leaves
+# A home battery (bslib) with its L1 controller. The energy manager offers the surplus to the controller and the
+# controller commands the battery's LoadingPowerInput; the controllable output names the controller input and its
+# target component, and binds exactly one controller. Its preset leaves
 # capacity and inverter power to the class laws, which sum the peak power of every array (D10, D27): the fact port
 # lists them in instance order, a one-element list beside one array (G7). The two sizes are stated together or not at
 # all (D31): the component refuses a capacity without its power and the other way round ("state both or neither", EF-4J),
@@ -33,6 +34,9 @@ constraints:
   - {all_or_none_of: [capacity_in_kwh, power_in_watt]}
 
 components:
+  BatteryController:
+    class: hisim.components.controller_l1_battery.BatteryController
+    preset: pass_through
   Battery:
     class: hisim.components.advanced_battery_bslib.Battery
     preset: sized_to_pv
@@ -40,18 +44,23 @@ components:
       custom_battery_capacity_generic_in_kilowatt_hour: {$param: capacity_in_kwh}
       custom_pv_inverter_power_generic_in_watt: {$param: power_in_watt}
       installation_location: {$param: location}
+    inputs:
+      - BatteryController
 
 interface:
   needs:
     pv_peak_power: {fact: pv_peak_power_in_watt, many: true, into: [Battery]}
                    # required, pinned or not: a battery without an array is refused, as one without an energy manager
   provides:
-    electricity:   {output: Battery.AcBatteryPowerUsed, controllable: {target_input: LoadingPowerInput}}
+    electricity:   {output: Battery.AcBatteryPowerUsed,
+                    controllable: {target_input: ElectricityOfferFromEMSInWatt, target_component: BatteryController}}
 
 tests:
   # One day at 900 s beside a PV array (the fact provider, the test building's whole roof) and the energy manager
   # charging it. AC and DC power stay within the box's 15 kW inverter, with margin; signed: charging is positive.
   bounds:
+    - {output: BatteryController.LoadingPowerSetpointInWatt, unit: WATT, min: -20000, max: 20000}
+      # the L1 passes the manager's offer through; on the test day the household surplus stays within the box
     - {output: Battery.AcBatteryPowerUsed, unit: WATT, min: -20000, max: 20000}
     - {output: Battery.DcBatteryPowerUsed, unit: WATT, min: -20000, max: 20000}
     - {output: Battery.ChargingPower, unit: WATT, min: 0, max: 20000}

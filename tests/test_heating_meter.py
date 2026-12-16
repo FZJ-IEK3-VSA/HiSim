@@ -10,6 +10,7 @@ import hisim.simulator as sim
 from hisim.simulator import SimulationParameters
 from hisim.config import SizingContext, concrete
 from hisim.components import heating_curve
+from hisim.components import room_thermostat
 from hisim.components import loadprofilegenerator_utsp_connector
 from hisim.components import weather
 from hisim.components import (
@@ -20,8 +21,8 @@ from hisim.components import (
     heat_distribution_system,
     generic_pv_system,
 )
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import (
-    CompressorControl,
     MoreAdvancedHeatPumpHPLib,
     MoreAdvancedHeatPumpHPLibConfig,
 )
@@ -127,6 +128,13 @@ def test_house(
     my_building = building.Building(config=my_building_config, my_simulation_parameters=my_simulation_parameters)
     my_building_information = building.BuildingInformation(config=my_building_config)
 
+    # Build the room thermostat, the L2 controller that owns the room band the building, the heating curve and the
+    # emitters read
+    my_room_thermostat = room_thermostat.RoomThermostat(
+        my_simulation_parameters=my_simulation_parameters,
+        config=room_thermostat.RoomThermostatConfig.preset_reference_band("RoomThermostat"),
+    )
+
     # Occupancy
     my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
     my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
@@ -139,15 +147,11 @@ def test_house(
             "HeatDistributionController"
         ).resolve(
             SizingContext(
+                generator_design_supply_class=MoreAdvancedHeatPumpHPLibConfig.DESIGN_SUPPLY_CLASS,
                 heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
                 conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
                 heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
-                set_heating_temperature_in_celsius=(
-                    my_building_information.set_heating_temperature_for_building_in_celsius
-                ),
-                set_cooling_temperature_in_celsius=(
-                    my_building_information.set_cooling_temperature_for_building_in_celsius
-                ),
+                set_heating_temperature_in_celsius=my_room_thermostat.config.set_heating_temperature_in_celsius,
             )
         )
     )
@@ -165,6 +169,8 @@ def test_house(
             SizingContext(
                 water_mass_flow_rate_in_kg_per_second=my_hds_controller_information.water_mass_flow_rate_in_kg_per_second,
                 emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+                emitter_design_supply_temperature_in_celsius=my_hds_controller_information.emitter_design_supply_temperature_in_celsius,
+                emitter_design_return_temperature_in_celsius=my_hds_controller_information.emitter_design_return_temperature_in_celsius,
                 conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
                 heat_distribution_system_type=my_hds_controller_information.hds_controller_config.heating_system,
                 heat_distribution_cooling_enabled=my_hds_controller_information.hds_controller_config.cooling_enabled,
@@ -217,9 +223,7 @@ def test_house(
             "MoreAdvancedHeatPumpHPLibControllerSH"
         ).resolve(
             SizingContext(
-                set_heating_temperature_in_celsius=concrete(
-                    my_building_information.set_heating_temperature_for_building_in_celsius
-                ),
+                set_heating_temperature_in_celsius=my_room_thermostat.config.set_heating_temperature_in_celsius,
                 heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
             )
         )
@@ -287,6 +291,7 @@ def test_house(
     my_sim.add_component(my_weather)
     my_sim.add_component(my_photovoltaic_system, connect_automatically=True)
     my_sim.add_component(my_occupancy)
+    my_sim.add_component(my_room_thermostat)
     my_sim.add_component(my_building, connect_automatically=True)
     my_sim.add_component(my_heat_distribution_controller, connect_automatically=True)
 
@@ -299,9 +304,11 @@ def test_house(
             heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
             conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=heating_reference_temperature_in_celsius,
-            set_heating_temperature_in_celsius=my_building_information.set_heating_temperature_for_building_in_celsius,
+            set_heating_temperature_in_celsius=my_room_thermostat.config.set_heating_temperature_in_celsius,
             heat_distribution_system_type=my_hds_controller_information.heat_distribution_system_type,
             emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
+            emitter_design_supply_temperature_in_celsius=my_hds_controller_information.emitter_design_supply_temperature_in_celsius,
+            emitter_design_return_temperature_in_celsius=my_hds_controller_information.emitter_design_return_temperature_in_celsius,
         )
     )
     my_heating_curve = heating_curve.HeatingCurveController(

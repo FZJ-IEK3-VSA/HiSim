@@ -208,7 +208,7 @@ class Runs:
 
     @classmethod
     def occupancy(cls, parameters: SimulationParameters, config: Optional[UtspLpgConnectorConfig] = None) -> UtspLpgConnector:
-        """Build an occupancy, which reads its series while it is built.
+        """Build an occupancy and read its series outside a run (:meth:`UtspLpgConnector.build`).
 
         Args:
             parameters: the run's parameters.
@@ -220,6 +220,7 @@ class Runs:
         occupancy: UtspLpgConnector = UtspLpgConnector(
             my_simulation_parameters=parameters, config=cls.config() if config is None else config
         )
+        occupancy.build(None)
         return occupancy
 
     @staticmethod

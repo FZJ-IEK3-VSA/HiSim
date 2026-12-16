@@ -13,7 +13,8 @@
 # position from what the other end of its circuit publishes (D25), and the enum goes. Until then this file is design.
 # † With NO_STORAGE the heat pump also needs SetHeatingTemperatureSH (more_advanced_heat_pump_hplib.py:932-948), and
 # ControllerSH has no buffer temperature to read; neither class declares default connections from
-# HeatDistributionController / HeatDistribution for these inputs yet.
+# HeatDistributionController / HeatDistribution for these inputs yet. Beside it the heat pump needs the mandatory
+# SetHeatingTemperatureWithoutRaiseInCelsius, the same set point without the energy manager's raise, from the same source.
 #
 # Evaluation order (revised D26): the members expand in the order their lines stand in this file, ControllerDHW,
 # ControllerSH, HeatPump; the importer positions the block with a flat `order:`.

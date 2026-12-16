@@ -1,22 +1,22 @@
-"""The seasonal COP of the hplib heat pump by EN 14825 and the calibration of its COP to a datasheet SCOP.
+"""The seasonal COP of the heat pump by EN 14825 and the calibration of its COP to a datasheet SCOP.
 
 :class:`StandardizedSeasonalCop` rates a machine by the bin method of EN 14825 (average climate) for the two
 applications of :class:`ScopApplication`, W35 and W55. :class:`ScopCalibration` finds the factors on the compressor's
 COP that make that rating give exactly the SCOPs a datasheet states, so a heat pump configured with a stated SCOP
-performs like it. For example, ``ScopCalibration.of(heatpump, scop_w35=4.6, scop_w55=3.4)`` returns the calibration the
-component applies to every hplib result.
+performs like it. Every bin whose demand lies below the machine's minimum output carries EN 14825's cycling
+degradation coefficient: for an on/off unit nearly the whole season, for an inverter only the bins below its minimum.
+So the factors no longer absorb a machine's cycling losses. For example,
+``ScopCalibration.of(heatpump, scop_w35=4.6, scop_w55=3.4, part_load=PartLoadRating.of_config(config))`` returns the
+calibration the component applies to every heating compressor result.
 """
 
 import math
 from enum import Enum, unique
 from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
 
-import numpy as np
-
+from hisim.components.more_advanced_heat_pump.carnot_cop import CompressorResult
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, PartLoadRating
 from hisim.subcomponents.base import Subcomponent
-from hisim.components.more_advanced_heat_pump.carnot_cop import (
-    CarnotCopHeatPump,
-)
 
 
 @unique
@@ -31,8 +31,8 @@ class StandardizedSeasonalCop(Subcomponent):
     """The seasonal COP of a heat pump by the bin method of EN 14825, average climate.
 
     What a manufacturer states on the datasheet or ErP fiche is a SCOP rated this way, so
-    computing the same figure for the simulated machine (:class:`CarnotCopHeatPump`: hplib's thermal
-    power, the Carnot-efficiency COP) is what lets it be calibrated to it (:class:`ScopCalibration`).
+    computing the same figure for the simulated machine (:class:`CarnotCopHeatPump`: the sourced capacity
+    law, the Carnot-efficiency COP) is what lets it be calibrated to it (:class:`ScopCalibration`).
     The method, in the simplified form the calibration needs:
 
     * the heating season is :attr:`BINS`, one outdoor temperature per bin with its hours;
@@ -43,18 +43,27 @@ class StandardizedSeasonalCop(Subcomponent):
       reference sizing has it);
     * the outlet temperature follows the application's line, :attr:`FLOW_LINES`, through two
       points and extended beyond them;
-    * the machine modulates at the COP it has in the bin (hplib's own 25 % electrical floor is the
-      only part-load limit it knows), and whatever the demand exceeds its output is met by an
-      electric back-up heater at COP 1, as is a bin where the machine's COP is 1 or less.
+    * the machine runs at the full-load COP it has in the bin while the demand reaches its minimum
+      output; below it the bin cycles and its COP is ``COP_full * CR / (Cdh * CR + 1 - Cdh)``
+      with ``CR = demand / minimum output`` (:meth:`cycling_cop`). The minimum output is the
+      configuration's minimum for an inverter and the machine's full output in the bin for an
+      on/off unit, whose compressor cannot modulate; Cdh is 1.0 for an inverter and 0.9 for an
+      on/off unit (:class:`PartLoadRating`). Whatever the demand exceeds the machine's output is
+      met by an electric back-up heater at COP 1, as is a bin whose COP, after the cycling term,
+      is 1 or less.
 
     Source: EN 14825:2022, average climate (bins -10 to +15 °C, 4910 h) and the variable-outlet
     lines of its low- (W35) and medium-temperature (W55) applications. For a brine/water machine
-    (hplib group 2) the brine enters at :attr:`BRINE_TEMPERATURE` in every bin, EN 14825's rating
-    condition, while the ambient term still follows the bin. Any other hplib group is refused.
+    (group 2) the brine enters at :attr:`BRINE_TEMPERATURE` in every bin, EN 14825's rating
+    condition. Any other device group is refused. The cycling term is what a datasheet's SCOP
+    contains in every bin whose demand lies below the minimum output -- for an on/off unit nearly
+    the whole season, for an inverter only the bins below its minimum -- so the calibration factor
+    :class:`ScopCalibration` solves for no longer absorbs a machine's cycling losses.
 
     Example::
 
-        StandardizedSeasonalCop.of(heatpump, ScopApplication.W55)   # 3.33 for the air/water Carnot law
+        part_load = PartLoadRating(CompressorControl.INVERTER, 2500.0)
+        StandardizedSeasonalCop.of(heatpump, ScopApplication.W55, part_load=part_load)
     """
 
     #: Outdoor bin temperature in °C and its hours in the EN 14825 average heating season.
@@ -82,10 +91,10 @@ class StandardizedSeasonalCop(Subcomponent):
     #: Brine temperature of every bin for a brine/water machine, °C.
     BRINE_TEMPERATURE: ClassVar[float] = 0.0
 
-    #: hplib's secondary-side temperature rise: the outlet is the inlet plus this, K.
-    SECONDARY_TEMPERATURE_RISE: ClassVar[float] = 5.0
+    #: The coefficient of performance of the electric back-up heater, at or below which the rating uses it alone.
+    BACKUP_HEATER_COP: ClassVar[float] = 1.0
 
-    #: The hplib groups the rating covers, by the kind of machine each is.
+    #: The device groups the rating covers, by the kind of machine each is.
     RATED_GROUPS: ClassVar[Dict[int, str]] = {1: "air/water", 2: "brine/water"}
 
     #: Outlet-temperature line per application, as two (outdoor °C, outlet °C) points.
@@ -120,43 +129,80 @@ class StandardizedSeasonalCop(Subcomponent):
         )
 
     @classmethod
+    def cycling_cop(cls, *, full_load_cop: float, capacity_ratio: float, cycling_degradation_coefficient: float) -> float:
+        """Return the COP of a bin that cycles below the machine's minimum output, dimensionless.
+
+        EN 14825:2022 degrades the full-load COP by ``CR / (Cdh * CR + 1 - Cdh)``, where the capacity ratio
+        ``CR`` is the bin's demand over the machine's minimum output and Cdh is the cycling degradation
+        coefficient. For example, a full-load COP of 4.0 cycling at CR 0.5 with Cdh 0.9 gives 3.636; with
+        the inverter's Cdh of 1.0 it gives 4.0, and at CR 1.0 it gives 4.0 for either machine.
+
+        Args:
+            full_load_cop: The machine's COP at the bin's temperatures, dimensionless, above 0.
+            capacity_ratio: Demand over minimum output, dimensionless, in (0, 1]: a bin with no demand
+                does not cycle, and at 0 the inverter's Cdh of 1.0 would divide by zero.
+            cycling_degradation_coefficient: Cdh, dimensionless, in (0, 1].
+
+        Returns:
+            The bin's COP, dimensionless.
+
+        Raises:
+            ValueError: If a COP, a capacity ratio or a degradation coefficient lies outside its range.
+        """
+        if not full_load_cop > 0.0:
+            raise ValueError(f"A bin's full-load COP is above 0, got {full_load_cop!r}.")
+        if not 0.0 < capacity_ratio <= 1.0:
+            raise ValueError(f"A cycling bin's capacity ratio lies in (0, 1], got {capacity_ratio!r}.")
+        if not 0.0 < cycling_degradation_coefficient <= 1.0:
+            raise ValueError(f"Cdh lies in (0, 1], got {cycling_degradation_coefficient!r}.")
+        return (
+            full_load_cop
+            * capacity_ratio
+            / (cycling_degradation_coefficient * capacity_ratio + 1.0 - cycling_degradation_coefficient)
+        )
+
+    @classmethod
     def of(
-        cls, heatpump: Any, application: ScopApplication, calibration: Optional["ScopCalibration"] = None
+        cls,
+        heatpump: Any,
+        application: ScopApplication,
+        calibration: Optional["ScopCalibration"] = None,
+        *,
+        part_load: PartLoadRating,
     ) -> float:
         """Return the seasonal COP of one heat pump for one application.
 
         Args:
-            heatpump: A machine of hplib group 1 (air/water) or 2 (brine/water) that answers
-                ``simulate`` as ``hplib.HeatPump`` does, in HiSim a :class:`CarnotCopHeatPump`; it is
-                only read, through pure ``simulate`` calls.
+            heatpump: A machine of device group 1 (air/water) or 2 (brine/water) that answers
+                ``heating(source_temperature_in_celsius=..., outlet_temperature_in_celsius=...)`` with a
+                :class:`CompressorResult`, in HiSim a :class:`CarnotCopHeatPump`; it is only read.
             application: The rating's application, which picks the outlet-temperature line.
             calibration: Applied to every call when given, so the calibrated machine is rated.
+            part_load: The machine's compressor control and minimum thermal output, in W; a heat
+                pump's configuration gives it through :meth:`PartLoadRating.of_config`.
 
         Returns:
             Heat delivered over electricity drawn across the season.
 
         Raises:
-            ValueError: When the machine is of any other hplib group, for which the bins' source
+            ValueError: When the machine is of any other device group, for which the bins' source
                 temperature is not defined here.
         """
         if heatpump.group_id not in cls.RATED_GROUPS:
             raise ValueError(
-                "the EN 14825 rating here covers air/water (hplib group 1) and brine/water (group 2) "
-                f"machines only, and this one is hplib group {heatpump.group_id:g}."
+                "the EN 14825 rating here covers air/water (group 1) and brine/water (group 2) "
+                f"machines only, and this one is group {heatpump.group_id:g}."
             )
 
         def run(outdoor: float, flow: float) -> Tuple[float, float]:
             source = outdoor if heatpump.group_id == 1 else cls.BRINE_TEMPERATURE
-            result = heatpump.simulate(
-                t_in_primary=source,
-                t_in_secondary=flow - cls.SECONDARY_TEMPERATURE_RISE,
-                t_amb=outdoor,
-                mode=1,
-                p_th_min=0,
+            result: CompressorResult = heatpump.heating(
+                source_temperature_in_celsius=source,
+                outlet_temperature_in_celsius=flow,
             )
             if calibration is not None:
-                result = calibration.apply(result, 1)
-            return float(result["P_th"]), float(result["COP"])
+                result = calibration.apply(result)
+            return result.thermal_power_in_watt, result.cop
 
         design_load, _cop = run(cls.SIZING_OUTDOOR_TEMPERATURE, cls.SIZING_FLOW_TEMPERATURE)
         design_load /= cls.DESIGN_SIZING_PART_LOAD
@@ -165,7 +211,23 @@ class StandardizedSeasonalCop(Subcomponent):
         for outdoor, hours in cls.BINS:
             demand = design_load * cls.part_load(outdoor)
             output, cop = run(outdoor, cls.flow_temperature(application, outdoor))
-            by_heat_pump = min(demand, output) if cop > CarnotCopHeatPump.HPLIB_HEATING_ROD_ALONE_MAXIMAL_COP else 0.0
+            by_heat_pump = min(demand, output) if cop > cls.BACKUP_HEATER_COP else 0.0
+            minimum_output = output
+            if (
+                part_load.compressor_control is CompressorControl.INVERTER
+                and part_load.minimum_thermal_output_power_in_watt is not None
+            ):
+                minimum_output = part_load.minimum_thermal_output_power_in_watt
+            if by_heat_pump and demand < minimum_output:
+                cop = cls.cycling_cop(
+                    full_load_cop=cop,
+                    capacity_ratio=demand / minimum_output,
+                    cycling_degradation_coefficient=part_load.cycling_degradation_coefficient,
+                )
+                if cop <= cls.BACKUP_HEATER_COP:
+                    # the back-up heater rule holds after the cycling term too, which keeps each rating
+                    # continuous and non-decreasing in its factor (ScopCalibration's solve rests on it)
+                    by_heat_pump = 0.0
             heat += hours * demand
             electricity += hours * ((by_heat_pump / cop if by_heat_pump else 0.0) + demand - by_heat_pump)
         return heat / electricity
@@ -189,9 +251,12 @@ class ScopCalibration(Subcomponent):
       the 55 °C factor to 0.2–0.5 for wide pairs (decision with Noah, 2026-09-23; the check against
       measured units is hisim-x2mu).
     * One stated: its factor everywhere.
-    * The machine has no heating rod (:class:`CarnotCopHeatPump`), so every heating call is the
-      compressor's and is scaled.
-    * Cooling (mode 2) is out of scope and left as hplib returns it.
+    * The compressor has no heating rod of its own (:class:`CarnotCopHeatPump`), so every heating
+      call is the compressor's and is scaled.
+    * Cooling is out of scope: the Carnot-efficiency EER is not calibrated.
+    * The bin method applies EN 14825's Cdh in the bins where the machine cycles below its minimum
+      output (:class:`PartLoadRating`), so the factor is calibrated to a datasheet SCOP that already
+      contains those losses; the simulated machine books them instead as one start-up loss per start.
 
     What the solve rests on: each rating is continuous and non-decreasing in each factor (a bin
     whose calibrated COP falls to 1 switches to the back-up heater at COP 1, which draws the same
@@ -202,8 +267,8 @@ class ScopCalibration(Subcomponent):
 
     Example::
 
-        calibration = ScopCalibration.of(heatpump, scop_w35=4.6, scop_w55=3.4)
-        calibration.apply(heatpump.simulate(...), mode=1)
+        calibration = ScopCalibration.of(heatpump, scop_w35=4.6, scop_w55=3.4, part_load=part_load)
+        calibration.apply(heatpump.heating(source_temperature_in_celsius=2.0, outlet_temperature_in_celsius=35.0))
     """
 
     #: How close the calibrated rating must come to the stated SCOP.
@@ -236,14 +301,16 @@ class ScopCalibration(Subcomponent):
         scop_w35: Optional[float],
         scop_w55: Optional[float],
         machine: str = "the Carnot-efficiency COP",
+        *,
+        part_load: PartLoadRating,
     ) -> "ScopCalibration":
         """Return the factors that bring the machine, rated by the bin method, to the stated SCOPs.
 
         One rating: its factor is the root of ``rated(factor) = stated`` (:meth:`solve`). Two
         ratings: for a given W55 factor the W35 factor that rates W35 exactly is solved, and the
         W55 rating of that pair rises with the W55 factor (the W55 factor moves the W55 line's hot
-        bins more than the W35 factor it displaces moves its mild ones; checked on hplib's Generic
-        air/water and brine/water fits for W35 ratings from 1.1 to 10 over the whole factor range,
+        bins more than the W35 factor it displaces moves its mild ones; checked on the pooled
+        air/water and brine/water laws for W35 ratings from 1.1 to 10 over the whole factor range,
         and on the Carnot-efficiency law of both source types for the pairs of the tests), so the
         W55 factor is solved on it in turn. A single ratio ``stated / rated`` is not exact:
         the back-up heater's share of the season is not scaled, and with two ratings each factor
@@ -251,10 +318,12 @@ class ScopCalibration(Subcomponent):
         of milliseconds.
 
         Args:
-            heatpump: A :class:`CarnotCopHeatPump` of hplib group 1 or 2, only read.
+            heatpump: A :class:`CarnotCopHeatPump` of device group 1 or 2, only read.
             scop_w35: The stated W35 rating, or ``None``.
             scop_w55: The stated W55 rating, or ``None``.
             machine: How a refusal names the machine, e.g. "the air/water Carnot-efficiency COP".
+            part_load: The machine's compressor control and minimum thermal output, in W, applied to
+                every rating of the solve (:meth:`PartLoadRating.of_config`).
 
         Raises:
             ValueError: When no factors between :attr:`MINIMUM_FACTOR` and :attr:`MAXIMUM_FACTOR`
@@ -276,7 +345,7 @@ class ScopCalibration(Subcomponent):
 
             def single(factor: float) -> float:
                 """Return the rating of this application with one factor."""
-                return StandardizedSeasonalCop.of(heatpump, application, cls({application: factor}))
+                return StandardizedSeasonalCop.of(heatpump, application, cls({application: factor}), part_load=part_load)
 
             at_lowest, at_highest = single(lowest), single(highest)
             if target <= at_lowest:
@@ -289,7 +358,7 @@ class ScopCalibration(Subcomponent):
 
         def rated(application: ScopApplication, factor_w35: float, factor_w55: float) -> float:
             calibration = cls({ScopApplication.W35: factor_w35, ScopApplication.W55: factor_w55})
-            return StandardizedSeasonalCop.of(heatpump, application, calibration)
+            return StandardizedSeasonalCop.of(heatpump, application, calibration, part_load=part_load)
 
         def w35_factor(factor_w55: float) -> float:
             # Solved finer than the outer solve's tolerance, so its rest does not stall that solve.
@@ -413,32 +482,39 @@ class ScopCalibration(Subcomponent):
             return 1.0
         if len(self.factors) == 1:
             return next(iter(self.factors.values()))
-        return float(
-            np.interp(
-                outlet_temperature,
-                self.ANCHORS,
-                (self.factors[ScopApplication.W35], self.factors[ScopApplication.W55]),
-            )
+        low_temperature, high_temperature = self.ANCHORS
+        low_factor = self.factors[ScopApplication.W35]
+        high_factor = self.factors[ScopApplication.W55]
+        if outlet_temperature <= low_temperature:
+            return low_factor
+        if outlet_temperature >= high_temperature:
+            return high_factor
+        return low_factor + (high_factor - low_factor) * (outlet_temperature - low_temperature) / (
+            high_temperature - low_temperature
         )
 
-    def apply(self, results: Dict[str, Any], mode: int) -> Dict[str, Any]:
-        """Return a machine's results for one call with the calibration applied (a new dictionary).
+    def apply(self, result: CompressorResult) -> CompressorResult:
+        """Return a compressor's operating point with the calibration applied.
 
-        In heating the COP is multiplied by the factor at the call's outlet and the electricity divided by it; the
-        thermal power stays. For example, a W55 factor of 0.8 turns a COP of 3.0 at 6 kW into 2.4, and 2.0 kW of
-        electricity into 2.5 kW. Without factors, and in cooling, the results are returned as they are.
+        In heating (``result.cop > 0``) the COP is multiplied by the factor at the operating point's outlet and
+        the electrical power divided by it; the thermal power stays. For example, a W55 factor of 0.8 turns a COP
+        of 3.0 at 6 kW into 2.4, and 2.0 kW of electricity into 2.5 kW. Without factors, and in cooling, the
+        operating point is returned unchanged.
 
         Args:
-            results: A :class:`CarnotCopHeatPump`'s answer, with ``COP``, ``P_th``, ``P_el`` and ``T_out``.
-            mode: 1 heating, 2 cooling.
+            result: A :class:`CarnotCopHeatPump` operating point.
 
         Returns:
-            The calibrated answer.
+            The calibrated operating point.
         """
-        if not self.factors or mode != 1:
-            return results
-        factor = self.factor(float(results["T_out"]))
-        calibrated = dict(results)
-        calibrated["P_el"] = float(results["P_el"]) / factor
-        calibrated["COP"] = float(results["COP"]) * factor
-        return calibrated
+        if not self.factors or result.cop <= 0.0:
+            return result
+        factor = self.factor(result.outlet_temperature_in_celsius)
+        return CompressorResult(
+            outlet_temperature_in_celsius=result.outlet_temperature_in_celsius,
+            mass_flow_in_kg_per_second=result.mass_flow_in_kg_per_second,
+            thermal_power_in_watt=result.thermal_power_in_watt,
+            electrical_power_in_watt=result.electrical_power_in_watt / factor,
+            cop=result.cop * factor,
+            eer=result.eer,
+        )

@@ -139,7 +139,9 @@ class InterchangeableProviders:
     #: family shares its power band because exactly one of its members is present in a
     #: scenario and every consumer of the band is indifferent to which. The fuel facts are
     #: shared for the same reason one step further on: the meter accounts whatever the one
-    #: generator delivers, be that a burnt fuel or heat off a network.
+    #: generator delivers, be that a burnt fuel or heat off a network. The design-supply class is
+    #: shared by the generators with a water circuit: the heat-distribution controller designs its
+    #: emitters for whichever one feeds it.
     ALLOWED: Dict[str, Set[str]] = {
         "maximal_thermal_power_in_watt": {
             "GenericBoilerConfig",
@@ -151,6 +153,11 @@ class InterchangeableProviders:
         "energy_carrier": {"GenericBoilerConfig", "DistrictHeatingConfig"},
         "heating_value_of_fuel_in_kwh_per_liter": {"GenericBoilerConfig", "DistrictHeatingConfig"},
         "fuel_density_in_kg_per_m3": {"GenericBoilerConfig", "DistrictHeatingConfig"},
+        "generator_design_supply_class": {
+            "GenericBoilerConfig",
+            "MoreAdvancedHeatPumpHPLibConfig",
+            "DistrictHeatingConfig",
+        },
     }
 
 
@@ -208,6 +215,7 @@ class PilotWireFormat:
         "SolarThermalSystemConfig": ("flat_plate",),
         "SolarThermalSystemControllerConfig": ("standard",),
         "NightSetbackConfig": ("standard",),
+        "RoomThermostatConfig": ("reference_band",),
         "generic_chp.CHPConfig": ("gas", "hydrogen"),
         "advanced_fuel_cell.CHPConfig": ("hydrogen",),
         "L1CHPControllerConfig": ("gas", "hydrogen", "gas_with_buffer", "hydrogen_with_buffer"),
@@ -274,6 +282,7 @@ class PilotWireFormat:
         "SolarThermalSystemConfig": (),
         "SolarThermalSystemControllerConfig": (),
         "NightSetbackConfig": (),
+        "RoomThermostatConfig": (),
         "generic_chp.CHPConfig": (),
         "advanced_fuel_cell.CHPConfig": (),
         "L1CHPControllerConfig": (),
@@ -325,25 +334,27 @@ class PilotWireFormat:
             "energy_carrier",
             "heating_value_of_fuel_in_kwh_per_liter",
             "fuel_density_in_kg_per_m3",
+            "generator_design_supply_class",
         ),
         "HeatDistributionControllerConfig": (
             "water_mass_flow_rate_in_kg_per_second",
             "emitter_design_load_in_watt",
             "heat_distribution_system_type",
             "heat_distribution_cooling_enabled",
+            "emitter_design_supply_temperature_in_celsius",
+            "emitter_design_return_temperature_in_celsius",
         ),
         "BuildingConfig": (
             "heating_load_in_watt",
             "number_of_apartments",
             "conditioned_floor_area_in_m2",
             "roof_area_in_m2",
-            "set_heating_temperature_in_celsius",
-            "set_cooling_temperature_in_celsius",
             "technical_room_location",
         ),
         "PVSystemConfig": ("pv_peak_power_in_watt",),
         "MoreAdvancedHeatPumpHPLibConfig": (
             "maximal_thermal_power_in_watt",
+            "generator_design_supply_class",
             "minimum_running_time_in_seconds",
             "minimum_idle_time_in_seconds",
         ),
@@ -353,6 +364,7 @@ class PilotWireFormat:
             "energy_carrier",
             "heating_value_of_fuel_in_kwh_per_liter",
             "fuel_density_in_kg_per_m3",
+            "generator_design_supply_class",
         ),
         "BatteryConfig": (),
         "GasMeterConfig": (),
@@ -377,6 +389,7 @@ class PilotWireFormat:
         "SolarThermalSystemConfig": (),
         "SolarThermalSystemControllerConfig": (),
         "NightSetbackConfig": (),
+        "RoomThermostatConfig": ("set_heating_temperature_in_celsius",),
         "generic_chp.CHPConfig": (),
         "advanced_fuel_cell.CHPConfig": (),
         "L1CHPControllerConfig": (),
@@ -713,6 +726,7 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
     from hisim.components.generic_chp.controller import L1CHPControllerConfig
     from hisim.components.simple_water_storage import SimpleDHWStorageConfig, SimpleHotWaterStorageConfig
     from hisim.components.night_setback_controller import NightSetbackConfig
+    from hisim.components.room_thermostat import RoomThermostatConfig
     from hisim.components.solar_thermal_system import (
         SolarThermalSystemConfig,
         SolarThermalSystemControllerConfig,
@@ -772,6 +786,7 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
         "SolarThermalSystemConfig": SolarThermalSystemConfig,
         "SolarThermalSystemControllerConfig": SolarThermalSystemControllerConfig,
         "NightSetbackConfig": NightSetbackConfig,
+        "RoomThermostatConfig": RoomThermostatConfig,
         "generic_chp.CHPConfig": GenericCHPConfig,
         "advanced_fuel_cell.CHPConfig": FuelCellCHPConfig,
         "L1CHPControllerConfig": L1CHPControllerConfig,

@@ -109,6 +109,7 @@ def test_the_minimal_mockup_builds_runs_and_writes_results(tmp_path: Path) -> No
     assert [name for name, _ in built.wired.components] == [
         "weather",
         "occupancy",
+        "room_thermostat",
         "building",
         "heating_curve",
         "hds_controller",

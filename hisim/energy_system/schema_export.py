@@ -241,8 +241,10 @@ class SchemaBuilder:
                         "additionalProperties": False,
                         "properties": {
                             "target_input": {"$ref": "#/$defs/name"},
+                            "target_component": {"$ref": "#/$defs/name"},
                             "tags": {"type": "array", "items": {"type": "string"}},
                         },
+                        "dependentRequired": {"target_component": ["target_input"]},
                     },
                 },
             },
@@ -320,10 +322,15 @@ class SchemaBuilder:
                 "additionalProperties": False,
                 "properties": {
                     "target_input": {"$ref": "#/$defs/name"},
+                    "target_component": {"$ref": "#/$defs/name"},
                     "via": {"$ref": "#/$defs/name"},
                     "optional": {"type": "boolean"},
                 },
-                "oneOf": [{"required": ["target_input"]}, {"required": ["via"], "not": {"required": ["optional"]}}],
+                "oneOf": [
+                    {"required": ["target_input"]},
+                    {"required": ["via"], "not": {"anyOf": [{"required": ["optional"]}, {"required": ["target_component"]}]}},
+                ],
+                "dependentRequired": {"target_component": ["target_input"]},
             },
             "circuit": {"$ref": "#/$defs/name"},
             "member": names,
@@ -543,7 +550,9 @@ class SchemaBuilder:
 
         Field annotations are resolved against the defining module rather than read as the
         strings the description carries, because an annotation is only a type once it is
-        resolved and the enumerations are what make a completion list worth having.
+        resolved and the enumerations are what make a completion list worth having. A field
+        whose metadata declares a ``minimum`` gets it as the JSON Schema ``minimum``, the
+        bound its configuration class refuses below.
 
         Args:
             config_class: The configuration dataclass.
@@ -557,15 +566,22 @@ class SchemaBuilder:
         except Exception:  # pylint: disable=broad-except  # an unresolvable field stays permissive
             hints = {}
         sizable = {field.name for field in description.fields if field.sizable}
+        minimums = {
+            config_field.name: config_field.metadata["minimum"]
+            for config_field in dataclasses.fields(config_class)
+            if "minimum" in config_field.metadata
+        }
+        properties = {}
+        for field in description.fields:
+            schema = JsonTypes.of(hints.get(field.name, field.type_name), sizable=field.name in sizable)
+            if field.name in minimums:
+                # JSON Schema applies a minimum to numbers only, so it may stand beside any type the field admits
+                schema = {**schema, "minimum": minimums[field.name]}
+            properties[field.name] = schema
         return {
             "type": "object",
             "additionalProperties": False,
-            "properties": {
-                field.name: JsonTypes.of(
-                    hints.get(field.name, field.type_name), sizable=field.name in sizable
-                )
-                for field in description.fields
-            },
+            "properties": properties,
         }
 
     @classmethod

@@ -166,7 +166,7 @@ class SimpleHeatSourceConfig(ConfigBase):
         """A shallow ground collector, its brine temperature following the weather.
 
         Neither a power nor a temperature is pinned: the component derives the output
-        temperature from the daily average outside temperature with the cubic fit hplib
+        temperature from the daily average outside temperature with the cubic fit the former library
         uses for soil temperature, and the thermal power follows from it and the massflow.
 
         Args:
@@ -526,7 +526,7 @@ class SimpleHeatSource(cp.PhysicsComponent):
                                      (temperature_output_in_celsius - temperature_input_in_celsius))  # type: ignore
 
         elif self.config.heat_source_type == SimpleHeatSourceType.NEAR_SURFACE_BRINE_TEMPERATURE:
-            """From hplib: Calculate the soil temperature by the average Temperature of the day.
+            """Calculate the soil temperature from the average temperature of the day.
             Source: „WP Monitor“ Feldmessung von Wärmepumpenanlagen S. 115, Frauenhofer ISE, 2014
             added 9 points at -15°C average day at 3°C soil temperature in order to prevent higher
             temperature of soil below -10°C."""

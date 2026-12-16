@@ -3,6 +3,7 @@
 import pytest
 
 from hisim.components.heat_distribution_system import HeatDistributionSystemType
+from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     HeatPumpSpaceHeatingMode,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
@@ -60,6 +61,7 @@ def after_mode_2(water: float, flow: float, state: str = "off") -> str:
         storage_temperature_modifier=0.0,
         upper_temperature_offset_for_state_conditions_in_celsius=OFFSET,
         lower_temperature_offset_for_state_conditions_in_celsius=OFFSET,
+        condensation_floor_in_celsius=HeatingCurveController.MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS,
     )
     return mode.name.lower()
 
@@ -163,6 +165,7 @@ def test_by_default_mode_2_cooling_ends_at_the_flow_temperature() -> None:
             storage_temperature_modifier=0.0,
             upper_temperature_offset_for_state_conditions_in_celsius=component.upper_temperature_offset_for_state_conditions_in_celsius,
             lower_temperature_offset_for_state_conditions_in_celsius=component.lower_temperature_offset_for_state_conditions_in_celsius,
+            condensation_floor_in_celsius=HeatingCurveController.MINIMAL_COOLING_SUPPLY_TEMPERATURE_IN_CELSIUS,
         )
 
     assert after_cooling(35.1) == HeatPumpSpaceHeatingMode.COOLING

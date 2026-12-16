@@ -1,18 +1,17 @@
-"""The hplib heat pump component: space heating and, optionally, domestic hot water from one machine.
+"""The heat pump component: space heating and, optionally, domestic hot water from one machine.
 
-See the library on https://github.com/FZJ-IEK3-VSA/HPLib/tree/main/HPLib. The heat pump has two L1 controllers, one
-for domestic hot water (:mod:`hisim.components.more_advanced_heat_pump.controller_dhw`) and one for space heating
+The heat pump has two L1 controllers, one for domestic hot water
+(:mod:`hisim.components.more_advanced_heat_pump.controller_dhw`) and one for space heating
 (:mod:`hisim.components.more_advanced_heat_pump.controller_space_heating`); hot water has priority if both ask in one
-time step. Water/water heat pumps are prepared for district heating as their source. The compressor's COP is the
-Carnot-efficiency law (:mod:`hisim.components.more_advanced_heat_pump.carnot_cop`), and an electric backup heating rod
-inside the machine adds the heat the compressor cannot (:mod:`hisim.components.more_advanced_heat_pump.backup_rod`).
+time step. Water/water heat pumps are prepared for district heating as their source. The compressor's capacity,
+heating COP and cooling EER come from closed-form laws (:mod:`hisim.components.more_advanced_heat_pump.carnot_cop`),
+and an electric backup heating rod inside the machine adds the lift above the compressor's maximal outlet
+(:mod:`hisim.components.more_advanced_heat_pump.backup_rod`).
 
 This module holds :class:`MoreAdvancedHeatPumpHPLib`, its configuration :class:`MoreAdvancedHeatPumpHPLibConfig`, the
 state it keeps between steps (:class:`MoreAdvancedHeatPumpHPLibState`) and the position of the hot-water storage in
 the system (:class:`PositionHotWaterStorageInSystemSetup`).
 """
-
-import hashlib
 
 import importlib
 import math
@@ -23,7 +22,6 @@ from typing import Any, ClassVar, List, Optional, Dict, Tuple
 import pandas as pd
 import numpy as np
 from dataclasses_json import dataclass_json
-from hplib import hplib as hpl
 
 # Import modules from HiSim
 from hisim.component import (
@@ -52,7 +50,7 @@ from hisim.config import (
     sized_field,
 )
 from hisim.components import weather, simple_water_storage
-from hisim import hydronics
+from hisim import hydronics, log
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.part_load import PartLoadCommand
 from hisim.loadtypes import (
@@ -77,22 +75,29 @@ from hisim.economics.facts import CostRelevance
 from hisim.subcomponents.pumps import ConstantFlowPump, PumpedWater, PumpOperatingPoint
 from hisim.components.more_advanced_heat_pump.backup_rod import (
     RodAssistedHeating,
+    RodHeatingCircuit,
     BackupHeatingRod,
 )
-from hisim.components.more_advanced_heat_pump.hplib_operation import (
-    HplibResult,
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import (
     HeatPumpStepConditions,
     HeatPumpRunTimers,
     HeatPumpModeTrack,
     HeatPumpSwitchCounters,
     HeatPumpOperation,
     HeatPumpEnergyTotals,
-    CalculationRequest,
     SpaceHeatingPowerRange,
 )
 from hisim.components.more_advanced_heat_pump.carnot_cop import (
     CarnotEfficiencyCop,
     CarnotCopHeatPump,
+    CompressorResult,
+)
+from hisim.components.more_advanced_heat_pump.cycling import (
+    CompressorControl,
+    En14825Cycling,
+    PartLoadRating,
+    StartUpLossEnergyByMode,
+    StartUpLossLedger,
 )
 from hisim.components.more_advanced_heat_pump.seasonal_cop import (
     StandardizedSeasonalCop,
@@ -130,36 +135,15 @@ class PositionHotWaterStorageInSystemSetup(str, Enum):
     NO_STORAGE = "NO_STORAGE"
 
 
-@unique
-class CompressorControl(str, Enum):
-    """How the heat pump's compressor follows a load below its capacity: by its speed, or by switching on and off.
-
-    INVERTER:
-    A speed-controlled compressor. It modulates its thermal power down to a minimum output, about a quarter of its
-    rated capacity, and cycles only below it. The default for an air/water machine.
-
-    ON_OFF:
-    A fixed-speed compressor. It has no modulation range: it runs at its capacity whenever it runs and cycles at every
-    load below it. The default for a brine/water and a water/water machine.
-
-    The defaults by source type follow the manufacturers' ranges: the residential air/water units of Bosch, Viessmann,
-    Vaillant and Daikin are inverter units, while brine/water units are commonly on/off (owner decision of 2026-10-21
-    for the heat-pump model rework). Every member carries its own name as its value, so a configuration spells it out.
-    """
-
-    INVERTER = "INVERTER"
-    ON_OFF = "ON_OFF"
-
-
 @dataclass_json
 @dataclass
 class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     """Configuration of the MoreAdvancedHeatPumpHPLib class.
 
-    An hplib heat pump serving space heating and, optionally, domestic hot water. The
-    named default is :meth:`preset_air_water`, the generic air/water curve fit hplib
-    ships; the two fields that depend on the building — the thermal output power and the
-    heating reference temperature the curve fit is evaluated at — are sizable, so the
+    A heat pump serving space heating and, optionally, domestic hot water. The
+    named default is :meth:`preset_air_water`, the pooled air/water unit. The
+    two fields that depend on the building — the thermal output power and the
+    heating reference temperature the capacity law is rated at — are sizable, so the
     preset leaves them ``AUTO`` and ``.resolve(ctx)`` copies them from the building's
     facts. An author who knows the machine pins the fields instead::
 
@@ -192,10 +176,6 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
         CompressorControl.ON_OFF: 1.0,
     }
 
-    #: The hplib group whose compressor is speed-controlled by default: 1, air/water. Every other group (2 brine/water,
-    #: 3 water/water and hplib's on/off groups 4 to 6) is on/off by default (:class:`CompressorControl`).
-    INVERTER_HPLIB_GROUP: ClassVar[int] = 1
-
     #: The lift across the machine at its rated point, in K, which sizes the nominal secondary flow: the 5 K spread
     #: between the 30 °C inlet and the 35 °C outlet of the EN 14511 W35 rating condition ("Spreizung 5 K" in the
     #: Viessmann Vitocal 250-A datasheet, 2023-07).
@@ -203,13 +183,13 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
 
     @staticmethod
     def compressor_control_of_group(group_id: int) -> CompressorControl:
-        """Return the compressor control a machine of an hplib group has by default.
+        """Return the compressor control a machine of a device group has by default.
 
-        Air/water machines (group 1) are inverter units; brine/water (2), water/water (3) and hplib's on/off groups
+        Air/water machines (group 1) are inverter units; brine/water (2), water/water (3) and the on/off groups
         (4 to 6) are on/off. For example, group 1 gives ``INVERTER`` and group 2 ``ON_OFF``.
 
         Args:
-            group_id: The machine's hplib group, 1 to 6.
+            group_id: The machine's device group, 1 to 6.
 
         Returns:
             The compressor control.
@@ -217,11 +197,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
         Raises:
             ValueError: If the group is not 1 to 6.
         """
-        if group_id not in range(1, 7):
-            raise ValueError(f"An hplib heat pump's group is 1 to 6, got {group_id!r}.")
-        if group_id == MoreAdvancedHeatPumpHPLibConfig.INVERTER_HPLIB_GROUP:
-            return CompressorControl.INVERTER
-        return CompressorControl.ON_OFF
+        return En14825Cycling.control_of_group(group_id)
 
     @staticmethod
     def minimum_thermal_output_power_in_watt_of(*, rated_thermal_power_in_watt: float, share_of_rated_power: float) -> float:
@@ -274,7 +250,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
         lambda ctx, own: MoreAdvancedHeatPumpHPLibConfig.compressor_control_of_group(own.value_of("group_id")),
         reads=(),
         fields=("group_id",),
-        description='INVERTER for hplib group 1 (air/water) in Self("group_id"), ON_OFF for every other group',
+        description='INVERTER for group 1 (air/water) in Self("group_id"), ON_OFF for every other group',
     )
 
     #: Sizing law of the minimum thermal output: :meth:`minimum_thermal_output_power_in_watt_of` of the siblings.
@@ -304,18 +280,17 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     )
 
     component_id: ComponentID
-    #: hplib parameter set to evaluate. ``"Generic"`` is the curve fit hplib derives from the
-    #: whole device database for the given group; a manufacturer's model name picks that one
-    #: machine instead.
+    #: Legacy model name. ``"Generic"`` is the pooled machine; any manufacturer's name is refused by name,
+    #: since the pooled laws replaced every named model's own curves.
     model: str = "Generic"
     #: Medium on the primary -- that is, the source -- side: air, brine or water. Together with
     #: ``group_id`` it says which kind of heat pump the parameters describe.
     fluid_primary_side: str = "air"
-    #: hplib device group: 1 air/water, 2 brine/water, 3 water/water, 4 air/air.
+    #: Device group: 1 air/water, 2 brine/water, 3 water/water, 4 air/air.
     group_id: int = 1
-    #: Flow temperature the curve fit is evaluated at, on the secondary (sink) side.
+    #: Outlet temperature the capacity law is rated at, on the secondary (sink) side, in °C.
     flow_temperature_in_celsius: float = 52.0
-    #: The highest supply temperature the hot-water circuit delivers, °C; hplib itself has no outlet limit. A
+    #: The highest supply temperature the hot-water circuit delivers, °C; the compressor has its own outlet limit. A
     #: charge whose outlet would exceed it is throttled to it. 75 °C is the highest
     #: flow temperature air/water heat pumps on the market reach (propane (R290) units' datasheets state 70-75 °C),
     #: and it lies above the hot-water controller's switch-off point, its 60 °C upper set temperature plus the
@@ -349,7 +324,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     #: manuals) belongs to an on/off brine/water machine, not to this air/water default. Owner decision of 2026-11-26.
     minimum_idle_time_in_seconds: Optional[int] = 600
     #: How the compressor follows a load below its capacity: by its speed (``INVERTER``) or by switching on and off
-    #: (``ON_OFF``). Sizable: left ``AUTO`` it follows the source type, inverter for air/water (hplib group 1) and
+    #: (``ON_OFF``). Sizable: left ``AUTO`` it follows the source type, inverter for air/water (group 1) and
     #: on/off for every other group (:meth:`compressor_control_of_group`).
     compressor_control: Sizable[CompressorControl] = sized_field(
         rule=COMPRESSOR_CONTROL_LAW,
@@ -408,13 +383,13 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     maintenance_costs_in_euro_per_year: Optional[float] = None
     # subsidies as percentage of investment costs
     subsidy_as_percentage_of_investment_costs: Optional[float] = None
-    #: Outside temperature the machine is rated at, ``t_in`` of the hplib curve fit. Sizable:
+    #: Outside temperature the machine is rated at, in °C. Sizable:
     #: left ``AUTO`` it is the building's own heating reference temperature, so the machine is
     #: rated at the same design condition the heating load was computed for.
     heating_reference_temperature_in_celsius: Sizable[float] = sized_field(
         rule=Size.HEATING_REFERENCE_TEMPERATURE_IN_CELSIUS
     )
-    #: Thermal output power the machine is sized to, ``p_th_set`` of the hplib curve fit.
+    #: Thermal output power the machine is sized to, in W.
     #: Sizable: left ``AUTO`` it is the building's heating load exactly, the machine covering
     #: the design load with no reserve.
     set_thermal_output_power_in_watt: Sizable[float] = sized_field(rule=Size.HEATING_LOAD_IN_WATT, unit=Units.WATT)
@@ -504,7 +479,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     def preset_air_water(cls, name: str) -> "MoreAdvancedHeatPumpHPLibConfig":
         """The fleet's air/water heat pump, scaled to the building it heats.
 
-        The field defaults are that machine: hplib's generic air/water parameter set
+        The field defaults are that machine: the pooled air/water unit
         (``model="Generic"``, ``group_id=1``), cycling with ten minutes of minimum running and
         idle time each, flowing at 52 °C into a buffer vessel parallel to it, and heating space
         only. What the preset does not fix is how large the machine is and what design condition
@@ -516,8 +491,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
         (group 1), modulating down to a quarter of the rated power, at a nominal secondary flow
         that carries the rated power over a 5 K lift.
 
-        The default parameters of hplib's air/water fit are documented at
-        https://github.com/FZJ-IEK3-VSA/HPLib/blob/main/HPLib/HPLib.py under ``fit_p_th_ref``.
+        The capacity law and its fit are in :class:`RelativeCapacityLaw` and ``scripts/fit_heat_pump_laws.py``.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
@@ -538,12 +512,15 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     Relevant simulation parameters are loaded within the init for a
     specific or generic heat pump type.
 
-    The machine is a compressor (:class:`CarnotCopHeatPump`: hplib's thermal capacity, the Carnot-efficiency COP) and a
-    backup heating rod inside it (:class:`BackupHeatingRod`). The rod runs only where the required outlet lies above the
-    compressor's maximal outlet, and adds the lift beyond it at a COP of 1, up to its rated power
-    (``heating_rod_rated_electrical_power_in_watt``), into the same circuit (:meth:`rod_assisted_heating`). Its
-    electricity is the output ``ElectricalInputPowerHeatingRod`` with its own energy port and is part of
-    ``ElectricalInputPowerTotalHeatpump``; ``ElectricalInputPowerSH`` and ``ElectricalInputPowerDHW`` are the compressor's.
+    The machine is a compressor (:class:`CarnotCopHeatPump`: the sourced capacity law, the Carnot-efficiency COP) and a
+    backup heating rod inside it (:class:`BackupHeatingRod`). The rod runs only where the outlet the circuit needs
+    without the energy manager's raise lies above the compressor's maximal outlet, and adds the lift beyond it at a COP
+    of 1, up to its rated power (``heating_rod_rated_electrical_power_in_watt``), into the same circuit
+    (:meth:`rod_assisted_heating`). Both L1 controllers send the raised outlet and the outlet they would hold without
+    the raise on separate ports; the physics component never reads the energy manager's modifier. A raise above the
+    compressor's limit is capped there, with the rod off for the raised part. The rod's electricity is the output
+    ``ElectricalInputPowerHeatingRod`` with its own energy port and is part of ``ElectricalInputPowerTotalHeatpump``;
+    ``ElectricalInputPowerSH`` and ``ElectricalInputPowerDHW`` are the compressor's.
 
     In space heating the machine controls its own outlet (:meth:`space_heating`): its secondary pump runs the nominal
     flow ``m`` (``massflow_nominal_secondary_side_in_kg_per_s``), and the compressor modulates its power so that the
@@ -557,12 +534,21 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     sends (``RequestedPartLoadRatioSh``): 1, the whole step, at and below the part-load threshold, and above it the
     fraction of the step that ends the space-heating buffer at the controller's target. Below 1 the heat pump publishes
     the averaged flow at the outlet of its power and books ``P_th = m c (T_out - T_ret)`` from that flow; the
-    compressor delivers it for as much of the step as it needs, and the rod only the heat beyond the compressor's maximal
-    outlet (:meth:`BackupHeatingRod.heating`); the brine pump draws the compressor's share of its
-    electricity. A space-heating step the
+    compressor delivers it for as much of the step as it needs at an outlet no higher than its maximal one, and the rod
+    only the heat the unraised outlet needs beyond that limit (:meth:`BackupHeatingRod.heating`); the brine pump draws
+    the compressor's share of its electricity. A space-heating step the
     heat pump keeps running against its controller (its minimum running time) runs the whole step. It reports the actual
     ratio it ran with (``ActualPartLoadRatioSh``): the requested ratio, 1 for a step it keeps running on its own, 0 in
     any other mode.
+
+    A cooling charge (``State_SH`` -1) runs the same requested part-load ratio: the space-heating controller's
+    lowering rule ends the buffer at its cooling target, so a coarse step cools only for that share of it. The machine
+    publishes the averaged flow at its guarded outlet and books the heat that flow carries, the compressor's
+    electricity at hplib's EER and the brine pump's electricity for that share. The machine cools no water below the
+    condensation floor the controller sends (``CoolingSupplyTemperatureFloorInCelsius``), and a return already below
+    it gets no lift, so a cooling step cannot heat; where hplib would supply colder water the machine delivers less
+    cooling at the floor temperature. A cooling step at ratio 0 runs nothing and is idle, as a space-heating step at
+    ratio 0 is (:meth:`published_mode`). Passive brine cooling runs the same ratio and the same floor.
 
     A hot-water charge its hot-water controller commands runs the requested part-load ratio that controller sends
     (``RequestedPartLoadRatioDhw``) the same way, through the same law (:meth:`rod_assisted_heating`): 1 at and below
@@ -579,6 +565,22 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     ``OnOffStateHeatpump`` is 0, ``TimeOff`` grows and ``TimeOnHeating`` restarts. The control track stays in space
     heating through such a step, so a ratio-0 step neither starts the minimum idle time nor ends the minimum running
     time. At and below the part-load threshold the ratio is 1 whenever the heat pump heats, and both tracks are the same.
+
+    Every compressor start has a price: a start is a step whose compressor runs after a step in which it did not, and
+    it owes ``P_el,full * t_start_loss`` of extra electricity. What a step books is added to the electricity of the
+    mode of the start it came from (``ElectricalInputPowerSH``, ``ElectricalInputPowerDHW`` or
+    ``ElectricalInputPowerForCooling``), so the energy manager, the meter, the SPF and the per-mode KPIs all see it,
+    and it leaves as the same power as a loss on ``StartUpLossPowerInWatt``, so the device's energy balance closes
+    without the electricity becoming heat in either circuit. ``ElectricalInputPowerStartUpLoss`` repeats it for
+    information, without a port. ``P_el,full`` is the compressor's full-load electricity of the step in the mode
+    the start enters (:meth:`full_load_electrical_power_of_mode_in_watt`), and the 60 s loss time comes from the whole
+    deficit of an EN 14825 Cdh cycling test (:class:`En14825Cycling`). The loss never raises the compressor's
+    electricity above the full load of the mode it runs in: a step books only the headroom between its running draw
+    and that full load, the rest carries over into the next steps the compressor runs in, and whatever is still owed
+    when the compressor stops is dropped (:class:`StartUpLossLedger`; owner decision of 2026-12-14). The rating
+    applies that Cdh only below the machine's minimum output, while the simulation applies no degradation coefficient
+    at all, because its cycles are explicit. A mode entry without the compressor, passive cooling through the brine,
+    owes no loss. The start-up ramp stays a timing effect beside this loss.
 
     Starts and running time: at and below the part-load threshold the heat pump counts a start whenever it runs after
     an off step (``CounterOnOff``, ``CounterSwitchToSH``), and a step it heats in is a step of running time. Above the
@@ -602,6 +604,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     #: (:meth:`get_component_kpi_entries`); RenoVisor's result reads them.
     HEATING_ROD_ELECTRICITY_KPI: ClassVar[str] = "Electrical input energy of the backup heating rod"
     HEATING_ROD_SHARE_OF_HEAT_KPI: ClassVar[str] = "Share of the heat pump's heat from the backup heating rod"
+    #: The name of the KPI of the compressor starts' extra electricity over the run as booked under the full-load cap,
+    #: in kWh (:meth:`get_component_kpi_entries`); the electricity totals, the per-mode electricity and the SPF
+    #: include it.
+    START_UP_LOSS_ENERGY_KPI: ClassVar[str] = "Start-up loss energy of the heat pump"
 
     # Inputs
     OnOffSwitchSH = "OnOffSwitchSH"  # 1 = on space heating,  0 = 0ff , -1 = cooling
@@ -615,10 +621,16 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     ReturningMassFlowDHW = "ReturningMassFlowDHW"
     #: The hot-water supply temperature the hot-water controller aims at: the hot-water supply never exceeds it.
     SupplyTemperatureSetForDHWInCelsius = "SupplyTemperatureSetForDHWInCelsius"
+    #: The hot-water supply temperature the same controller would aim at without the energy manager's raise, in °C.
+    SupplyTemperatureSetWithoutRaiseInCelsius = "SupplyTemperatureSetWithoutRaiseInCelsius"
     TemperatureAmbient = "TemperatureAmbient"  # °C
     #: The space-heating set point, in °C: the outlet the machine holds while it heats the building, its space-heating
     #: controller's target; passive cooling cools towards it.
     SetHeatingTemperatureSH = "SetHeatingTemperatureSH"
+    #: The lowest temperature the machine may supply while cooling, in °C: its L1 controller's condensation floor.
+    CoolingSupplyTemperatureFloorInCelsius = "CoolingSupplyTemperatureFloorInCelsius"
+    #: The space-heating set point the same controller would hold without the energy manager's raise, in °C.
+    SetHeatingTemperatureWithoutRaiseInCelsius = "SetHeatingTemperatureWithoutRaiseInCelsius"
     #: The requested part-load ratio: the fraction of the step the space-heating controller commands a space-heating
     #: charge to run.
     RequestedPartLoadRatioSh = "RequestedPartLoadRatioSh"
@@ -646,11 +658,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     ElectricalPowerAtMinimumLoadSpaceHeatingInWatt = "ElectricalPowerAtMinimumLoadSpaceHeatingInWatt"
     #: The compressor's minimum thermal output, in W: the power below which the machine cycles.
     ThermalPowerAtMinimumLoadSpaceHeatingInWatt = "ThermalPowerAtMinimumLoadSpaceHeatingInWatt"
+    #: The highest hot-water supply the heat pump reaches for a raised set temperature in this step, in °C: its
+    #: compressor's maximal outlet, at most ``maximal_dhw_supply_temperature_in_celsius``.
+    MaximalOutletTemperatureForDHWInCelsius = "MaximalOutletTemperatureForDHWInCelsius"
 
-    #: The key under which hplib's space-heating answers are cached: the published power range's and the
-    #: space-heating step's capacity (:meth:`capacity_at_outlet`). Both ask hplib at its 5 K lift, where its answer is a
-    #: function of the outlet, so they share one key.
-    SPACE_HEATING_OPERATION_MODE: ClassVar[str] = "heating_building"
     ThermalOutputPowerSH = "ThermalOutputPowerSH"  # W
     ThermalOutputPowerDHW = "ThermalOutputPowerDHW"  # W
     ThermalOutputPowerTotal = "ThermalOutputPowerTotalHeatpump"  # W
@@ -662,6 +673,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     ElectricalInputPowerBrinePump = "ElectricalInputPowerBrinePump"
     #: The backup heating rod's electricity, in space heating or hot water, part of the total (W).
     ElectricalInputPowerHeatingRod = "ElectricalInputPowerHeatingRod"
+    #: The extra electricity the compressor's starts draw in this step, part of the total (W).
+    ElectricalInputPowerStartUpLoss = "ElectricalInputPowerStartUpLoss"
+    #: That same electricity as heat lost to the outdoors, because it never becomes heat in a circuit (W).
+    StartUpLossPowerInWatt = "StartUpLossPowerInWatt"
     COP = "COP"  # -
     EER = "EER"  # -
     HeatPumpOnOffState = "OnOffStateHeatpump"
@@ -732,22 +747,12 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             my_config=config,
             my_display_config=my_display_config,
         )
-        # caching for HPLib simulation
-        self.calculation_cache: Dict[str, HplibResult] = {}
         #: The last space-heating power range computed, with the source, ambient and start-of-step store temperatures
-        #: in °C it was computed at. A cache of a pure computation: the temperatures stay the same through the passes
-        #: of a step, so hplib is asked once per step (:meth:`space_heating_power_range_in_watt`).
+        #: in °C it was computed at. A memo of a pure computation: the temperatures stay the same through the passes
+        #: of a step, so the range is computed once per step (:meth:`space_heating_power_range_in_watt`).
         self.space_heating_power_range_memo: Optional[Tuple[Tuple[float, float, float], SpaceHeatingPowerRange]] = None
 
-        self.model = config.model
-
         self.group_id = config.group_id
-
-        self.t_in = int(concrete(config.heating_reference_temperature_in_celsius))
-
-        self.t_out_val = int(config.flow_temperature_in_celsius)
-
-        self.p_th_set = int(self.refuse_an_impossible_thermal_power(config))
 
         self.cycling_mode = config.cycling_mode
 
@@ -801,16 +806,6 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 "The heat pump's minimum_thermal_output_power_in_watt must be a finite power of at least 0 W, got "
                 f"{self.minimum_thermal_output_power_in_watt!r} W: it is the lowest power the compressor holds."
             )
-        #: The minimal thermal power hplib's own rule raises the compressor's capacity to, in W
-        #: (:meth:`CarnotCopHeatPump.simulate`): the minimum output for an inverter, whose compressor can speed up to
-        #: reach it, none for an on/off machine, whose compressor has one speed and whose minimum output is its
-        #: whole rated power.
-        self.hplib_minimal_thermal_power_in_watt: float = (
-            self.minimum_thermal_output_power_in_watt
-            if CompressorControl(concrete(config.compressor_control)) == CompressorControl.INVERTER
-            else 0.0
-        )
-
         # Component has states
         self.state = MoreAdvancedHeatPumpHPLibState(
             time_on_heating=0,
@@ -818,6 +813,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             time_on_cooling=0,
             on_off_previous=0,
             published_time_on_heating=0,
+            published_time_on_cooling=0,
             published_time_off=0,
             published_on_off_previous=0,
             cumulative_thermal_energy_tot_in_watt_hour=0,
@@ -834,11 +830,17 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         )
         self.previous_state = self.state.self_copy()
 
-        # Load parameters from heat pump database
-        self.parameters = hpl.get_parameters(self.model, self.group_id, self.t_in, self.t_out_val, self.p_th_set)
-        # hplib's thermal power, outlet and flow with the Carnot-efficiency COP and without hplib's heating rod.
-        self.heatpump = CarnotCopHeatPump(hpl.HeatPump(self.parameters))
-        self.heatpump.delta_t = 5
+        # The compressor's laws: the capacity law relative to this machine's rating point, the Carnot-efficiency COP
+        # and the Carnot-efficiency EER. A configuration that names a manufacturer's model is refused by name: the
+        # pooled laws replaced every model's own curves, so only its datasheet SCOPs still describe that machine.
+        self.heatpump = self.compressor_of(
+            model=config.model,
+            group_id=self.group_id,
+            heating_reference_temperature_in_celsius=float(concrete(config.heating_reference_temperature_in_celsius)),
+            flow_temperature_in_celsius=float(config.flow_temperature_in_celsius),
+            rated_thermal_power_in_watt=float(self.refuse_an_impossible_thermal_power(config)),
+            nominal_mass_flow_in_kg_per_second=self.m_dot_ref,
+        )
         self.scop_calibration = self.calibration_of(config, self.heatpump)
         #: The backup heating rod inside the machine, which covers the compressor's shortfall at a COP of 1.
         self.backup_heating_rod = BackupHeatingRod(
@@ -846,7 +848,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         )
 
         # protect erros for Water/Water Heatpumps
-        if self.parameters["Group"].iloc[0] == 1.0 or self.parameters["Group"].iloc[0] == 4.0:
+        if self.group_id in (1, 4):
             if self.fluid_primary_side.lower() != "air":
                 raise KeyError("HP modell does not fit to heat source in config!")
             if self.passive_cooling_with_brine:
@@ -854,7 +856,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             if self.electrical_input_power_brine_pump_in_watt != 0.0:
                 raise KeyError("HP modell with air as heat source does not support electrical input power for brine pump!")
 
-        if self.parameters["Group"].iloc[0] == 2.0 or self.parameters["Group"].iloc[0] == 5.0:
+        if self.group_id in (2, 5):
             if self.fluid_primary_side.lower() != "brine":
                 raise KeyError("HP modell does not fit to heat source in config!")
             if self.specific_heat_capacity_of_primary_fluid == 0:
@@ -867,7 +869,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                     "HP modell with brine/water as heat source need config parameter electrical_input_power_brine_pump_in_watt!"
                 )
 
-        if self.parameters["Group"].iloc[0] == 3.0 or self.parameters["Group"].iloc[0] == 6.0:
+        if self.group_id in (3, 6):
             if self.fluid_primary_side.lower() != "water":
                 raise KeyError("HP modell does not fit to heat source in config!")
 
@@ -909,7 +911,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             unit=Units.WATT,
             output_description=(
                 "The space-heating electricity the heat pump's compressor would draw at full load in this step, in W, "
-                "zero or positive: the compressor's share of a whole space-heating step at hplib's operating point at "
+                "zero or positive: the compressor's share of a whole space-heating step at the machine's operating point at "
                 "the nominal lift, at the step's source and ambient temperatures and the space-heating buffer's "
                 "start-of-step temperature, so no pass of the step moves it. The backup heating rod is not part of it. "
                 "A signal for the space-heating controller and the energy manager, not a draw."
@@ -957,7 +959,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         )
 
         # The machine's water loops (complete Sankey spec §5.1): the space heat, and in cooling mode the heat drawn
-        # back, is what the space-heating loop carries, the hot-water heat what the hot-water loop carries. hplib's
+        # back, is what the space-heating loop carries, the hot-water heat what the hot-water loop carries. The
         # flow is authoritative, so the machine pumps and supplies both (D2 of the hydronic coupling spec). It cools
         # through its space-heating loop whenever its controller asks for cooling (-1); it never cools the tank.
         self.space_heating_loop = FluidLoop(
@@ -1036,6 +1038,16 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 mandatory=True,
             )
 
+            # The same controller publishes what it would ask for without the raise, which bounds the backup rod.
+            # Mandatory, like the raised set temperature: unwired, it would read 0 °C and silently switch the rod off.
+            self.supply_temperature_set_without_raise_in_celsius_channel: ComponentInput = self.add_input(
+                object_name=self.component_name,
+                field_name=self.SupplyTemperatureSetWithoutRaiseInCelsius,
+                load_type=LoadTypes.TEMPERATURE,
+                unit=Units.CELSIUS,
+                mandatory=True,
+            )
+
             self.hot_water_part_load_command = PartLoadCommand(
                 self,
                 requested_ratio_input_name=self.RequestedPartLoadRatioDhw,
@@ -1048,6 +1060,26 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         self.set_temperature_hp_space_heating: ComponentInput = self.add_input(
             self.component_name,
             self.SetHeatingTemperatureSH,
+            LoadTypes.TEMPERATURE,
+            Units.CELSIUS,
+            True,
+        )
+        # The dew-point floor is an L1 signal: the heating curve owns the condensation limit, the space-heating
+        # controller forwards it, and physics only clamps its cooling outlet at the value it is sent. Mandatory, so a
+        # heat pump without it is refused instead of cooling below the floor.
+        self.cooling_supply_temperature_floor_channel: ComponentInput = self.add_input(
+            self.component_name,
+            self.CoolingSupplyTemperatureFloorInCelsius,
+            LoadTypes.TEMPERATURE,
+            Units.CELSIUS,
+            True,
+        )
+
+        # The same controller's set point without the energy manager's raise, which bounds the backup rod. Mandatory,
+        # like the raised set point: unwired, it would read 0 °C and silently switch the rod off.
+        self.set_temperature_without_raise_hp_space_heating: ComponentInput = self.add_input(
+            self.component_name,
+            self.SetHeatingTemperatureWithoutRaiseInCelsius,
             LoadTypes.TEMPERATURE,
             Units.CELSIUS,
             True,
@@ -1068,7 +1100,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             field_name=self.ElectricalInputPowerSH,
             load_type=LoadTypes.ELECTRICITY,
             unit=Units.WATT,
-            output_description="Electricity input power for SH in Watt",
+            output_description=(
+                "Electricity of the compressor for space heating in W, with the start-up loss the step books for "
+                "space-heating starts (StartUpLossLedger)."
+            ),
             energy_port=EnergyPort(EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY),
         )
 
@@ -1078,7 +1113,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             load_type=LoadTypes.ELECTRICITY,
             unit=Units.WATT,
             postprocessing_flag=[OutputPostprocessingRules.DISPLAY_IN_WEBTOOL],
-            output_description="Electricity input power for cooling in Watt",
+            output_description=(
+                "Electricity of the compressor for active cooling in W, with the start-up loss the step books for "
+                "active-cooling starts (StartUpLossLedger)."
+            ),
             energy_port=EnergyPort(EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY),
         )
         self.p_el_brine_pump: ComponentOutput = self.add_output(
@@ -1106,6 +1144,37 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             energy_port=EnergyPort(EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY),
         )
 
+        self.p_el_start_up_loss: ComponentOutput = self.add_output(
+            object_name=self.component_name,
+            field_name=self.ElectricalInputPowerStartUpLoss,
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT,
+            output_description=(
+                "Extra electricity the compressor's starts draw in this step, in W, for information: each start owes "
+                "an energy of the compressor's full-load electricity in the mode it enters times the start-up loss "
+                "time, booked as a mean power only up to the headroom between the compressor's running draw and its "
+                "full load in the step's mode; the rest carries over into the next running steps and is dropped when "
+                "the compressor stops. 0 in a step whose compressor does not run. It is already part of "
+                "ElectricalInputPowerSH, ElectricalInputPowerDHW or ElectricalInputPowerForCooling, by the mode of "
+                "the start, and so of ElectricalInputPowerTotalHeatpump, so it carries no energy port of its own; its "
+                "loss to the outdoors is StartUpLossPowerInWatt."
+            ),
+        )
+
+        self.start_up_loss: ComponentOutput = self.add_output(
+            object_name=self.component_name,
+            field_name=self.StartUpLossPowerInWatt,
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT,
+            output_description=(
+                "Electricity of the compressor's starts that leaves the machine as heat lost to the outdoors in W, "
+                ">= 0: exactly ElectricalInputPowerStartUpLoss, which the per-mode electricity already carries in. The "
+                "energy balance books it as a loss beside the loss of a step whose COP falls below 1, "
+                "ElectricityLostInWatt."
+            ),
+            energy_port=EnergyPort(EnergyRole.LOSS, EnergyBalanceCarrier.ELECTRICITY),
+        )
+
         self.cop: ComponentOutput = self.add_output(
             object_name=self.component_name,
             field_name=self.COP,
@@ -1113,7 +1182,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             unit=Units.ANY,
             output_description=(
                 "COP of heating: the heat delivered over the electricity of the compressor and the backup heating rod; "
-                "0 while not heating."
+                "0 while not heating. A steady-state COP: it excludes the start-up loss that ElectricalInputPowerSH "
+                "and ElectricalInputPowerDHW carry (ElectricalInputPowerStartUpLoss)."
             ),
         )
         self.eer: ComponentOutput = self.add_output(
@@ -1192,14 +1262,15 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             load_type=LoadTypes.HEATING,
             unit=Units.WATT,
             output_description=(
-                "Heat taken from the source minus the electricity in W, signed: negative while cooling and at a "
-                f"coefficient of performance below 1. The energy balance books its parts {self.HeatFromAmbientInWatt}, "
-                f"{self.HeatToAmbientInWatt} and {self.ElectricityLostInWatt}."
+                "Heat taken from the source minus the electricity that becomes heat in W, signed: negative while "
+                "cooling and at a coefficient of performance below 1. The start-up loss electricity is not part of "
+                "it, because it becomes no heat. The energy balance books its parts "
+                f"{self.HeatFromAmbientInWatt}, {self.HeatToAmbientInWatt} and {self.ElectricityLostInWatt}."
             ),
         )
         # The source is the machine's source while it heats and its sink while it cools; the energy balance links the
         # one to the "ambient heat source" boundary node and the other to "ambient heat sink" (owner decision Q-M of
-        # roadmap/complete_energy_sankeys_spec.md, bead hisim-hplib-cooling-rejection-node-q4m7).
+        # roadmap/complete_energy_sankeys_spec.md, the cooling-rejection-node bead).
         self.heat_from_ambient: ComponentOutput = self.add_output(
             object_name=self.component_name,
             field_name=self.HeatFromAmbientInWatt,
@@ -1229,7 +1300,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             unit=Units.WATT,
             output_description=(
                 "Electricity beyond the heat delivered in a step that does not cool in W, >= 0: at a coefficient of "
-                f"performance below 1, minus {self.ThermalPowerFromEnvironment}, else 0. Booked to 'heat loss to outdoors'."
+                f"performance below 1, minus {self.ThermalPowerFromEnvironment}, else 0. Booked to 'heat loss to "
+                "outdoors'. A start's loss has its own port, StartUpLossPowerInWatt."
             ),
             energy_port=EnergyPort(EnergyRole.LOSS, EnergyBalanceCarrier.ELECTRICITY),
         )
@@ -1372,7 +1444,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 field_name=self.ElectricalInputPowerDHW,
                 load_type=LoadTypes.ELECTRICITY,
                 unit=Units.WATT,
-                output_description="Electricity input power for DHW in Watt",
+                output_description=(
+                    "Electricity of the compressor for hot water in W, with the start-up loss the step books for "
+                    "hot-water starts (StartUpLossLedger)."
+                ),
                 energy_port=EnergyPort(EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY),
             )
 
@@ -1382,6 +1457,22 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 load_type=LoadTypes.TEMPERATURE,
                 unit=Units.CELSIUS,
                 output_description="Temperature Input DHW in °C",
+            )
+
+            self.maximal_outlet_temperature_for_dhw_channel: ComponentOutput = self.add_output(
+                object_name=self.component_name,
+                field_name=self.MaximalOutletTemperatureForDHWInCelsius,
+                load_type=LoadTypes.TEMPERATURE,
+                unit=Units.CELSIUS,
+                output_description=(
+                    "The highest hot-water supply temperature the heat pump reaches for a raised set temperature in "
+                    "this step, in °C: its compressor's maximal outlet at the step's source and ambient temperatures "
+                    "(hplib's COP-1 line), at most maximal_dhw_supply_temperature_in_celsius (75 °C by default). The "
+                    "backup heating rod lifts only the supply the hot-water controller asks for without the energy "
+                    "manager's raise, never a raise, above it. A signal for the hot-water controller, which ends a "
+                    "raised charge where the tank can get to; it depends on the weather only, so no pass of the step "
+                    "moves it."
+                ),
             )
 
             self.t_out_dhw: ComponentOutput = self.add_output(
@@ -1454,7 +1545,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 aggregation=OutputAggregation.LAST,
             )
 
-        if self.parameters["Group"].iloc[0] in (2, 3, 5, 6):
+        if self.group_id in (2, 3, 5, 6):
             self.m_dot_water_primary: ComponentOutput = self.add_output(
                 object_name=self.component_name,
                 field_name=self.MassflowPrimarySide,
@@ -1522,11 +1613,26 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.TargetTemperatureShInCelsius,
             )
         )
+        # the same target without the energy manager's raise bounds the backup rod's shortfall
+        connections.append(
+            ComponentConnection(
+                MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius,
+                hpc_classname,
+                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.TargetTemperatureWithoutRaiseInCelsius,
+            )
+        )
         connections.append(
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLib.CompressorStartsInStep,
                 hpc_classname,
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.CompressorStartsInStep,
+            )
+        )
+        connections.append(
+            ComponentConnection(
+                MoreAdvancedHeatPumpHPLib.CoolingSupplyTemperatureFloorInCelsius,
+                hpc_classname,
+                MoreAdvancedHeatPumpHPLibControllerSpaceHeating.CoolingSupplyTemperatureFloorInCelsius,
             )
         )
         return connections
@@ -1549,6 +1655,13 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetForDHWInCelsius,
                 hpc_dhw_classname,
                 MoreAdvancedHeatPumpHPLibControllerDHW.SupplyTemperatureSetForDHWInCelsius,
+            )
+        )
+        connections.append(
+            ComponentConnection(
+                MoreAdvancedHeatPumpHPLib.SupplyTemperatureSetWithoutRaiseInCelsius,
+                hpc_dhw_classname,
+                MoreAdvancedHeatPumpHPLibControllerDHW.SupplyTemperatureSetWithoutRaiseInCelsius,
             )
         )
         connections.append(
@@ -1637,25 +1750,76 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         )
         return connections
 
-    #: The smallest set thermal output power a configuration may state. hplib is given the power in whole watts
-    #: (``p_th_set`` is truncated), so a power below 1 W would reach its fit as 0 W.
+    #: The smallest rated thermal power a configuration may state, in W. The buffer beside the machine is sized
+    #: from the power, and a rated power below 1 W would give it a vanishing volume.
     MINIMAL_SET_THERMAL_OUTPUT_POWER_IN_WATT: ClassVar[float] = 1.0
+
+    #: The only value the legacy ``model`` field may state. A named manufacturer model is refused by name: the
+    #: pooled capacity and COP laws replaced every named model's own curves, so a machine of that name is described
+    #: by the datasheet SCOPs its configuration states instead.
+    GENERIC_MODEL: ClassVar[str] = "Generic"
+
+    @staticmethod
+    def compressor_of(
+        *,
+        model: str,
+        group_id: int,
+        heating_reference_temperature_in_celsius: float,
+        flow_temperature_in_celsius: float,
+        rated_thermal_power_in_watt: float,
+        nominal_mass_flow_in_kg_per_second: Optional[float] = None,
+    ) -> CarnotCopHeatPump:
+        """Return the machine that rates a heat pump of this configuration at its design point.
+
+        The capacity law is relative to the rating point, so the machine takes both temperatures of that point and
+        the rated power. The lift is the rated 5 K, the EN 14511 W35 spread. A named manufacturer model is refused:
+        the pooled laws replaced every model's curves, and only its datasheet SCOPs still describe such a machine.
+
+        Args:
+            model: The legacy model name; only :attr:`GENERIC_MODEL` is accepted.
+            group_id: The device group, 1 to 6.
+            heating_reference_temperature_in_celsius: The source temperature of the rating point, in °C.
+            flow_temperature_in_celsius: The outlet temperature of the rating point, in °C.
+            rated_thermal_power_in_watt: The machine's rated thermal power at the rating point, in W.
+            nominal_mass_flow_in_kg_per_second: A stated constant pump flow, in kg/s, or None to size it from the
+                rated power over the rated lift.
+
+        Returns:
+            The machine with HiSim's own capacity, COP and EER laws.
+
+        Raises:
+            ValueError: If the configuration names a manufacturer's model instead of the pooled unit.
+        """
+        if model != MoreAdvancedHeatPumpHPLib.GENERIC_MODEL:
+            raise ValueError(
+                f"The heat pump model {model!r} is no longer supported: the pooled capacity and COP laws replaced "
+                "every named model's curves. State its datasheet SCOPs (standardized_scop_en14825_w35 and "
+                "standardized_scop_en14825_w55) to describe that machine."
+            )
+        return CarnotCopHeatPump(
+            group_id=group_id,
+            rated_thermal_power_in_watt=rated_thermal_power_in_watt,
+            rating_source_temperature_in_celsius=heating_reference_temperature_in_celsius,
+            rating_outlet_temperature_in_celsius=flow_temperature_in_celsius,
+            delta_t_in_kelvin=MoreAdvancedHeatPumpHPLib.NOMINAL_LIFT_IN_KELVIN,
+            stated_nominal_mass_flow_in_kg_per_second=nominal_mass_flow_in_kg_per_second,
+        )
 
     @staticmethod
     def refuse_an_impossible_thermal_power(config: MoreAdvancedHeatPumpHPLibConfig) -> float:
         """Return the machine's set thermal output power in W, refusing one that is not finite or below 1 W.
 
-        The power is ``p_th_set`` of hplib's curve fit, and the buffer vessel beside the machine is sized from it.
+        The power is the machine's rated capacity at its design point, and the buffer vessel beside it is sized from it.
         Its sizing law gives the building's heating load, but a power stated in a configuration replaces the law,
         so nothing else checks it. For example, 8000.0 is returned unchanged; 0, 0.5, -8000 and NaN are refused,
-        since hplib would scale its fit to 0 W or less and the buffer would get a volume of 0 l, a negative volume
-        or NaN. hplib takes the power in whole watts, so the smallest power accepted is
+        since the machine's capacity law is proportional to this power and the buffer would get a volume of 0 l, a
+        negative volume or NaN. The smallest power accepted is
         :attr:`MINIMAL_SET_THERMAL_OUTPUT_POWER_IN_WATT`. The heat pump calls this when it is built, and its
         sizing facts call it before the buffer is sized from the power.
 
-        There is no upper bound. hplib's device database spans 2.4 to 69.9 kW of rated thermal power, but its
-        generic fit scales linearly with the stated power, so that range is not a limit of the model, and a heat
-        pump for a building with several units may lie above it.
+        There is no upper bound. The capacity law scales linearly with the rated power, so the size of the
+        certificate population is not a limit of the model: a heat pump for a building with several units may
+        lie above it.
 
         Args:
             config: The heat pump's configuration, with its power resolved.
@@ -1671,8 +1835,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         if not (math.isfinite(thermal_power_in_watt) and thermal_power_in_watt >= minimal_power_in_watt):
             raise ValueError(
                 f"{config.component_id.name}: the heat pump's set_thermal_output_power_in_watt must be a finite "
-                f"power of at least {minimal_power_in_watt:g} W, got {thermal_power_in_watt!r} W: hplib's fit takes "
-                "it in whole watts, and the buffer beside the machine is sized from it."
+                f"power of at least {minimal_power_in_watt:g} W, got {thermal_power_in_watt!r} W: the capacity law "
+                "scales it, and the buffer beside the machine is sized from it."
             )
         return thermal_power_in_watt
 
@@ -1710,11 +1874,11 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         if heatpump.group_id not in StandardizedSeasonalCop.RATED_GROUPS:
             raise ValueError(
                 f"{config.component_id.name}: a standardised SCOP calibrates air/water (group 1) and brine/water "
-                f"(group 2) machines only, and this one is hplib group {heatpump.group_id}."
+                f"(group 2) machines only, and this one is group {heatpump.group_id}."
             )
         machine = f"the {StandardizedSeasonalCop.RATED_GROUPS[int(heatpump.group_id)]} Carnot-efficiency COP"
         try:
-            return ScopCalibration.of(heatpump, w35, w55, machine=machine)
+            return ScopCalibration.of(heatpump, w35, w55, machine=machine, part_load=PartLoadRating.of_config(config))
         except ValueError as error:
             raise ValueError(f"{config.component_id.name}: {error}") from error
 
@@ -1749,30 +1913,25 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     def rod_assisted_heating(
         self,
         conditions: "HeatPumpStepConditions",
-        results: "HplibResult",
-        *,
-        part_load_ratio: float,
-        mass_flow_in_kg_per_second: float,
-        return_temperature_in_celsius: float,
-        required_outlet_temperature_in_celsius: float,
+        results: "CompressorResult",
+        circuit: RodHeatingCircuit,
     ) -> "RodAssistedHeating":
         """Return a heating circuit's step shared between the compressor and the backup heating rod.
 
         The compressor's thermal capacity is the machine's thermal power at the step's temperatures (``results``), its
-        maximal outlet hplib's COP-1 line at the step's source (:meth:`CarnotCopHeatPump.maximal_outlet_temperature_in_celsius`),
-        and its COP the machine's at the required outlet, or, where that lies above the maximal outlet, the calibrated
+        maximal outlet (:meth:`CarnotCopHeatPump.maximal_outlet_temperature_in_celsius`),
+        and its COP the machine's at the raised outlet, or, where that lies above the maximal outlet, the calibrated
         Carnot-efficiency COP at the maximal outlet, where the compressor stops (:meth:`compressor_cop_at_outlet`).
-        :meth:`BackupHeatingRod.heating` shares the request between the two. For example, at 0 °C outside the 8 kW
-        air/water machine's compressor stops at 69.04 °C, so a space-heating return of 66 °C asking for 71 °C gets
-        3.04 K from the compressor and 1.96 K from the rod.
+        :meth:`BackupHeatingRod.heating` shares the request between the two and keeps the rod's shortfall to the
+        circuit's unraised outlet. For example, with the compressor's interim 75 °C limit, a space-heating return of
+        74 °C asking for 78 °C gets 1 K from the compressor and 3 K from the rod; a raised 80 °C outlet with the same
+        unraised 78 °C outlet gets the same rod heat.
 
         Args:
             conditions: The step's temperatures, whose source and ambient set the compressor's maximal outlet.
-            results: The machine's answer for the step, at the required outlet: its thermal capacity and its COP.
-            part_load_ratio: The fraction of the step the request asks for at full load, from 0 to 1.
-            mass_flow_in_kg_per_second: The circuit's flow at full load, in kg/s.
-            return_temperature_in_celsius: The circuit's return temperature, in °C.
-            required_outlet_temperature_in_celsius: The outlet the step asks for, in °C.
+            results: The machine's answer for the step, its thermal capacity and its COP, evaluated at the circuit's
+                target outlet.
+            circuit: The flow, the return, the ratio and the raised and unraised outlets of the heating circuit.
 
         Returns:
             The step's heat, electricity, flow and outlet.
@@ -1781,20 +1940,42 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             conditions.source_temperature_in_celsius, conditions.ambient_temperature_in_celsius
         )
         compressor_cop = results.cop
-        if required_outlet_temperature_in_celsius > maximal_outlet_in_celsius:
+        if circuit.required_outlet_temperature_in_celsius > maximal_outlet_in_celsius:
             compressor_cop = self.compressor_cop_at_outlet(
                 source_temperature_in_celsius=conditions.source_temperature_in_celsius,
                 outlet_temperature_in_celsius=maximal_outlet_in_celsius,
             )
         return self.backup_heating_rod.heating(
-            part_load_ratio=part_load_ratio,
-            mass_flow_in_kg_per_second=mass_flow_in_kg_per_second,
-            return_temperature_in_celsius=return_temperature_in_celsius,
-            required_outlet_temperature_in_celsius=required_outlet_temperature_in_celsius,
+            circuit,
             compressor_thermal_capacity_in_watt=results.thermal_power_in_watt,
             compressor_maximal_outlet_temperature_in_celsius=maximal_outlet_in_celsius,
             compressor_cop=compressor_cop,
         )
+
+    def maximal_outlet_temperature_for_dhw_in_celsius(self, conditions: "HeatPumpStepConditions") -> float:
+        """Return the highest hot-water supply the heat pump reaches for a raised set temperature, in °C.
+
+        It is the compressor's maximal outlet at the step's source and ambient temperatures
+        (:meth:`CarnotCopHeatPump.maximal_outlet_temperature_in_celsius`), at most the configured maximal hot-water
+        supply, which also keeps it finite for a machine whose COP plane has no such line. For example, the 8 kW
+        air/water machine gives 56.7 °C at -7 °C outside, 69.0 °C at 0 °C and 75 °C, the configured maximum, at 7 °C.
+
+        Why the heat pump publishes it: the backup heating rod lifts the hot-water supply only to the set temperature
+        without the energy manager's raise, so a raised charge cannot bring the tank above this limit. The hot-water
+        controller reads it to end such a charge where the tank can get to, instead of holding the machine for the
+        rest of the raise.
+
+        Args:
+            conditions: The step's temperatures, whose source and ambient set the compressor's maximal outlet.
+
+        Returns:
+            The highest hot-water supply of a raised charge, in °C.
+        """
+        compressor_maximal_outlet_in_celsius: float = self.heatpump.maximal_outlet_temperature_in_celsius(
+            conditions.source_temperature_in_celsius, conditions.ambient_temperature_in_celsius
+        )
+        maximal_supply_in_celsius: float = self.config.maximal_dhw_supply_temperature_in_celsius
+        return min(compressor_maximal_outlet_in_celsius, maximal_supply_in_celsius)
 
     def compressor_cop_at_outlet(self, *, source_temperature_in_celsius: float, outlet_temperature_in_celsius: float) -> float:
         """Return the compressor's calibrated COP of heating at a source and an outlet temperature, dimensionless.
@@ -1814,6 +1995,35 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         return CarnotEfficiencyCop.cop(
             self.heatpump.source_type, source_temperature_in_celsius, outlet_temperature_in_celsius
         ) * self.scop_calibration.factor(outlet_temperature_in_celsius)
+
+    @staticmethod
+    def cooling_outlet_temperature_in_celsius(
+        *,
+        return_temperature_in_celsius: float,
+        unguarded_outlet_temperature_in_celsius: float,
+        minimal_cooling_supply_temperature_in_celsius: float,
+    ) -> float:
+        """Return a cooling circuit's outlet temperature, in °C, guarded against condensation and against heating.
+
+        The outlet is the machine's unguarded answer raised to the dew-point floor its L1 controller sends, then
+        capped at the circuit's return: a return colder than the floor leaves no lift at all, and the circuit supplies
+        its own return without cooling. For example, a 25 °C return, an unguarded outlet of 20 °C and a 19 °C floor
+        give 20 °C; with an unguarded outlet of 10 °C they give 19 °C. An 18 °C return with the same floor gives
+        18 °C, so a cooling branch cannot heat a circuit that is already cold.
+
+        Args:
+            return_temperature_in_celsius: The water returning to the machine, in °C.
+            unguarded_outlet_temperature_in_celsius: The outlet hplib or the passive brine branch would supply
+                without the floor, in °C.
+            minimal_cooling_supply_temperature_in_celsius: The lowest supply the controller allows, in °C.
+
+        Returns:
+            The guarded outlet, in °C, between the return and the floor where the floor lies below it.
+        """
+        return min(
+            return_temperature_in_celsius,
+            max(unguarded_outlet_temperature_in_celsius, minimal_cooling_supply_temperature_in_celsius),
+        )
 
     @staticmethod
     def active_cooling_electrical_power_in_watt(*, thermal_power_in_watt: float, eer: float) -> float:
@@ -1851,14 +2061,82 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     #: compressor-protection setting, not thermal inertia, and is not modelled. Owner decision of 2026-11-26.
     START_UP_TIME_CONSTANT_IN_SECONDS: ClassVar[float] = 120.0
 
-    #: The lift hplib holds between return and outlet in every call, in K: hplib's own flow model, at the spread of the
-    #: EN 14511 W35 rating. Hot water runs hplib's flow at it, and the space-heating capacity at an outlet is hplib's
-    #: answer at a return this lift below that outlet (:meth:`capacity_at_outlet`).
+    #: The rated lift between return and outlet, in K: the 5 K spread of the EN 14511 W35 rating. It sizes the
+    #: nominal flow and the compressor's answer; the outlet control varies the actual lift around it.
     NOMINAL_LIFT_IN_KELVIN: ClassVar[float] = MoreAdvancedHeatPumpHPLibConfig.RATED_LIFT_IN_KELVIN
 
-    #: The lift that stands for zero in passive cooling, in K: a set temperature equal to the return is answered with
-    #: this vanishing lift instead of zero.
-    VANISHING_LIFT_IN_KELVIN: ClassVar[float] = 0.00000001
+    @staticmethod
+    def start_up_loss_energy_in_joule(*, number_of_starts: int, full_load_electrical_power_in_watt: float) -> float:
+        """Return the extra electricity a step's compressor starts owe, in J.
+
+        Every start owes `E_start = P_el,full * t_start_loss` of electricity that never becomes heat, where `P_el,full`
+        is the compressor's full-load electricity in the step and the mode the start enters
+        (:meth:`full_load_electrical_power_of_mode_in_watt`) and `t_start_loss` is derived from the whole deficit of an
+        EN 14825 Cdh test cycle (:class:`En14825Cycling`). It is the draw that goes with the full-load COP the
+        derivation equates, and it follows the weather and the SCOP calibration. For example, a start of a compressor
+        whose full load draws 1,237 W (t_start_loss 60 s) owes 74,220 J, 20.6 Wh, at any step length. Above the
+        part-load threshold the starts are the controller's hysteresis-cycle estimate, whose fractional counts
+        accumulate into whole commanded starts. :class:`StartUpLossLedger` books the energy, never above full load.
+
+        The existing start-up ramp is a different effect and stays: it withholds heat and electricity in the first
+        minutes of a run at the law's COP, so it delays heat without losing any. This term is electricity with no
+        heat at all, and the two are booked beside each other.
+
+        Args:
+            number_of_starts: The starts the step books, 0 or more, whole or estimated.
+            full_load_electrical_power_in_watt: The compressor's full-load electricity in the mode the starts enter,
+                in W, 0 or more.
+
+        Returns:
+            The energy the step's starts owe, in J.
+
+        Raises:
+            ValueError: If a start count is negative, or the full-load electricity is negative or not a number.
+        """
+        if number_of_starts < 0:
+            raise ValueError(f"A step books 0 or more compressor starts, got {number_of_starts!r}.")
+        if not full_load_electrical_power_in_watt >= 0.0:
+            raise ValueError(
+                f"A compressor's full-load electricity is 0 W or more, got {full_load_electrical_power_in_watt!r} W."
+            )
+        return number_of_starts * full_load_electrical_power_in_watt * En14825Cycling.START_UP_LOSS_TIME_IN_SECONDS
+
+    def full_load_electrical_power_of_mode_in_watt(
+        self, *, on_off: float, conditions: "HeatPumpStepConditions", space_heating_full_load_electrical_power_in_watt: float
+    ) -> float:
+        """Return the compressor's full-load electricity in the mode a start enters, at the step's temperatures, in W.
+
+        A start's loss is an equivalent time of this draw (:meth:`start_up_loss_energy_in_joule`), and the draw caps
+        what a step of that mode books of it (:class:`StartUpLossLedger`). Space heating (1)
+        takes the step's ``ElectricalPowerAtFullLoadSpaceHeatingInWatt``, which the heat pump publishes from the
+        buffer's start-of-step temperature (:meth:`space_heating_power_range_in_watt`); hot water (2) the same
+        quantity at the hot-water circuit's return (:meth:`full_load_heating`); active cooling (-1) the compressor's
+        electricity of a whole cooling step (:meth:`active_cooling` at ratio 1). For example, the household twin's
+        7.8 kW air/water machine draws about 1,240 W at full space-heating load on a mild April day. hplib's reference
+        electrical power ``p_el_ref`` is not used: it belongs to hplib's own COP plane, which the Carnot-efficiency COP
+        replaced, and it lies 1.3 to 5 times above any draw the simulated machine has.
+
+        Args:
+            on_off: The mode the start enters: 1 space heating, 2 hot water, -1 active cooling.
+            conditions: The step's temperatures.
+            space_heating_full_load_electrical_power_in_watt: The step's ``ElectricalPowerAtFullLoadSpaceHeatingInWatt``.
+
+        Returns:
+            The compressor's full-load electricity in that mode, in W.
+
+        Raises:
+            ValueError: If the mode runs no compressor: off (0), or cooling of a machine that cools passively.
+        """
+        if on_off == 1:
+            return space_heating_full_load_electrical_power_in_watt
+        if on_off == 2:
+            return self.full_load_heating(
+                conditions,
+                return_temperature_in_celsius=conditions.hot_water_return_temperature_in_celsius,
+            ).compressor_electrical_power_in_watt
+        if on_off == -1 and not self.passive_cooling_with_brine:
+            return self.active_cooling(conditions, part_load_ratio=1.0).electrical_power_cooling_in_watt
+        raise ValueError(f"The heat pump's compressor runs in no mode {on_off!r} start, so it has no full load there.")
 
     @staticmethod
     def nominal_flow_operating_point(
@@ -2006,6 +2284,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             ValueError: If the cycling mode lacks its minimum times or the signal is no known mode.
         """
         conditions = self.step_conditions(stsv)
+        if self.with_domestic_hot_water_preparation:
+            stsv.set_output_value(
+                self.maximal_outlet_temperature_for_dhw_channel, self.maximal_outlet_temperature_for_dhw_in_celsius(conditions)
+            )
         power_range = self.space_heating_power_range_in_watt(stsv, conditions)
         stsv.set_output_value(self.electrical_power_at_full_load_channel, power_range.full_load_electrical_power_in_watt)
         stsv.set_output_value(
@@ -2056,7 +2338,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         published_on_off = self.published_mode(on_off=on_off, actual_ratio=actual_ratio)
         published_timers = HeatPumpRunTimers(
             time_on_heating_in_seconds=self.state.published_time_on_heating,
-            time_on_cooling_in_seconds=self.state.time_on_cooling,
+            time_on_cooling_in_seconds=self.state.published_time_on_cooling,
             time_off_in_seconds=self.state.published_time_off,
         )
         self.publish_operation(
@@ -2076,6 +2358,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 ),
             ),
             commanded_starts=int(stsv.get_input_value(self.compressor_starts_channel)),
+            space_heating_full_load_electrical_power_in_watt=power_range.full_load_electrical_power_in_watt,
         )
 
     def space_heating_power_range_in_watt(
@@ -2083,7 +2366,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     ) -> SpaceHeatingPowerRange:
         """Return the compressor's space-heating electricity at full and at minimum load at the step's start temperatures, in W.
 
-        The full load is a whole space-heating step at hplib's operating point at the nominal lift (5 K), at the step's
+        The full load is a whole space-heating step at the machine's operating point at the nominal lift (5 K), at the step's
         source and ambient temperatures and with the space-heating buffer's start-of-step temperature as the return,
         shared between the compressor and the backup rod as the heat pump shares a full-load step
         (:meth:`rod_assisted_heating`); the range takes the compressor's share only: its heat over its Carnot-efficiency
@@ -2098,8 +2381,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         which the energy manager's heat-pump channels do not count either. Why the start temperatures: the energy
         manager decides on these values and the space-heating controller turns its power target into a ratio with
         them. Taken at the temperatures of each pass, they would move with the heat pump's own run within the step,
-        and the decisions with them. Since none of the three temperatures moves within a step, hplib is asked once
-        per step and the later passes take the memo (:attr:`space_heating_power_range_memo`).
+        and the decisions with them. Since none of the three temperatures moves within a step, the range is computed
+        once per step and the later passes take the memo (:attr:`space_heating_power_range_memo`).
 
         Args:
             stsv: The step's values, to read the buffer's start temperature from.
@@ -2116,23 +2399,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         memo = self.space_heating_power_range_memo
         if memo is not None and memo[0] == key:
             return memo[1]
-        # hplib_result sets hplib's lift to its 5 K; the lift published for the step is the operation's, and an idle
-        # step keeps the one published before
-        lift_of_the_step_in_kelvin = self.heatpump.delta_t
-        results = self.hplib_result(
+        full_load = self.full_load_heating(
             conditions,
             return_temperature_in_celsius=start_temperature_in_celsius,
-            mode=1,
-            operation_mode=self.SPACE_HEATING_OPERATION_MODE,
-        )
-        self.heatpump.delta_t = lift_of_the_step_in_kelvin
-        full_load = self.rod_assisted_heating(
-            conditions,
-            results,
-            part_load_ratio=1.0,
-            mass_flow_in_kg_per_second=results.mass_flow_in_kg_per_second,
-            return_temperature_in_celsius=start_temperature_in_celsius,
-            required_outlet_temperature_in_celsius=results.outlet_temperature_in_celsius,
         )
         power_range = SpaceHeatingPowerRange(
             full_load_electrical_power_in_watt=full_load.compressor_electrical_power_in_watt,
@@ -2144,6 +2413,45 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         )
         self.space_heating_power_range_memo = (key, power_range)
         return power_range
+
+    def full_load_heating(
+        self, conditions: "HeatPumpStepConditions", *, return_temperature_in_celsius: float
+    ) -> "RodAssistedHeating":
+        """Return a whole heating step at the compressor's nominal-lift operating point for one circuit's return.
+
+        The compressor is evaluated at the step's source temperature and an outlet :attr:`NOMINAL_LIFT_IN_KELVIN`
+        above ``return_temperature_in_celsius`` (:meth:`compressor_result`), and the step at part-load ratio 1 is
+        shared between the compressor and the rod (:meth:`rod_assisted_heating`). The space-heating power range takes
+        it at the buffer's start-of-step temperature, and a hot-water start's loss takes it at the tank's return.
+
+        Args:
+            conditions: The step's temperatures.
+            return_temperature_in_celsius: The circuit's return temperature, in °C.
+
+        Returns:
+            The full-load step's heat and electricity of the compressor and of the rod.
+        """
+        results = self.compressor_result(
+            conditions,
+            outlet_temperature_in_celsius=return_temperature_in_celsius + self.NOMINAL_LIFT_IN_KELVIN,
+            mode=1,
+        )
+        # Flow that carries the compressor's full-load capacity over the rated 5 K lift, so the full-load
+        # operating point reflects the compressor's actual capacity rather than capping at m_dot_ref * c * 5 K.
+        full_capacity_flow_in_kg_per_second = results.thermal_power_in_watt / (
+            hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * self.NOMINAL_LIFT_IN_KELVIN
+        )
+        return self.rod_assisted_heating(
+            conditions,
+            results,
+            RodHeatingCircuit(
+                part_load_ratio=1.0,
+                mass_flow_in_kg_per_second=full_capacity_flow_in_kg_per_second,
+                return_temperature_in_celsius=return_temperature_in_celsius,
+                required_outlet_temperature_in_celsius=results.outlet_temperature_in_celsius,
+                required_outlet_temperature_without_raise_in_celsius=results.outlet_temperature_in_celsius,
+            ),
+        )
 
     @staticmethod
     def minimum_load_electrical_power_in_watt(
@@ -2182,14 +2490,15 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     ) -> float:
         """Return the actual ratio, the fraction of the step the space-heating charge runs.
 
-        A space-heating step the controller commands runs the requested ratio; a space-heating step the heat pump keeps
+        A space-heating or a cooling step the controller commands runs the requested ratio; a step the heat pump keeps
         running against its controller (its minimum running time) runs the whole step, 1; a step in any other mode
-        runs 0. For example, a heat pump in space heating whose controller sends 0.4 runs 0.4 of the step.
+        runs 0. For example, a heat pump in space heating whose controller sends 0.4 runs 0.4 of the step, and one
+        cooling a buffer whose controller sends 0.6 cools for 0.6 of it.
 
         Args:
             stsv: The step's values, to read the requested ratio from.
-            on_off: The mode the heat pump runs after its minimum times, 1 for space heating.
-            on_off_space_heating: The space-heating controller's signal, 1 for heating.
+            on_off: The mode the heat pump runs after its minimum times, 1 for space heating, -1 for cooling.
+            on_off_space_heating: The space-heating controller's signal, 1 for heating, -1 for cooling.
 
         Returns:
             The actual ratio, from 0 to 1.
@@ -2197,9 +2506,13 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         Raises:
             ValueError: If the controller sent a ratio outside [0, 1].
         """
-        if on_off == 1 and on_off_space_heating == 1:
-            return self.space_heating_part_load_command.requested_ratio(stsv)
         if on_off == 1:
+            if on_off_space_heating == 1:
+                return self.space_heating_part_load_command.requested_ratio(stsv)
+            return 1.0
+        if on_off == -1:
+            if on_off_space_heating == -1:
+                return self.space_heating_part_load_command.requested_ratio(stsv)
             return 1.0
         return 0.0
 
@@ -2240,38 +2553,50 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         times and everything else that decides what the machine does read it, so a ratio-0 step neither locks the
         machine off for its minimum idle time nor ends its minimum running time; a real machine would not stop for
         an hour because one step needed no charge. At and below the threshold the ratio is 1 whenever the heat pump
-        heats, so both modes are the same there. For example, mode 1 at ratio 0 gives 0, mode 1 at ratio 0.3 gives 1
-        and mode 2 (hot water) at ratio 0 gives 2.
+        heats, so both modes are the same there. A cooling step (-1) follows the same rule: its ratio comes from the
+        same controller's lowering rule, and at ratio 0 it runs nothing. For example, mode 1 at ratio 0 gives 0, mode
+        1 at ratio 0.3 gives 1, mode -1 at ratio 0 gives 0 and mode 2 (hot water) at ratio 0 gives 2.
 
         Args:
             on_off: The control mode, after the minimum times: 1 space heating, 2 hot water, -1 cooling, 0 off.
-            actual_ratio: The actual space-heating part-load ratio (:meth:`space_heating_actual_ratio`).
+            actual_ratio: The actual space-heating or cooling part-load ratio (:meth:`space_heating_actual_ratio`).
 
         Returns:
             The published mode.
         """
-        if on_off == 1 and actual_ratio == 0.0:
+        if on_off in (1, -1) and actual_ratio == 0.0:
             return 0
         return on_off
 
     def step_conditions(self, stsv: SingleTimeStepValues) -> "HeatPumpStepConditions":
         """Return the temperatures the heat pump reads in this step: source, ambient, returns and set points.
 
-        Without hot-water preparation the hot-water return is 0 °C, the value its idle outputs have always carried,
-        and the hot-water set temperature is None.
+        Each set point comes twice from its controller: with the energy manager's raise and without it. Without
+        hot-water preparation the hot-water return is 0 °C, the value its idle outputs have always carried, and both
+        hot-water set temperatures are None.
         """
+        with_hot_water = self.with_domestic_hot_water_preparation
         return HeatPumpStepConditions(
             source_temperature_in_celsius=stsv.get_input_value(self.t_in_primary),
             ambient_temperature_in_celsius=stsv.get_input_value(self.t_amb),
             space_heating_return_temperature_in_celsius=stsv.get_input_value(self.t_in_secondary_space_heating),
             hot_water_return_temperature_in_celsius=(
-                stsv.get_input_value(self.t_in_secondary_dhw) if self.with_domestic_hot_water_preparation else 0
+                stsv.get_input_value(self.t_in_secondary_dhw) if with_hot_water else 0
             ),
             space_heating_set_temperature_in_celsius=stsv.get_input_value(self.set_temperature_hp_space_heating),
             hot_water_supply_set_temperature_in_celsius=(
-                stsv.get_input_value(self.supply_temperature_set_for_dhw_in_celsius_channel)
-                if self.with_domestic_hot_water_preparation
+                stsv.get_input_value(self.supply_temperature_set_for_dhw_in_celsius_channel) if with_hot_water else None
+            ),
+            space_heating_set_temperature_without_raise_in_celsius=stsv.get_input_value(
+                self.set_temperature_without_raise_hp_space_heating
+            ),
+            hot_water_supply_set_temperature_without_raise_in_celsius=(
+                stsv.get_input_value(self.supply_temperature_set_without_raise_in_celsius_channel)
+                if with_hot_water
                 else None
+            ),
+            minimal_cooling_supply_temperature_in_celsius=stsv.get_input_value(
+                self.cooling_supply_temperature_floor_channel
             ),
         )
 
@@ -2288,7 +2613,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
         1 heats the building, holding the space-heating set point for the space-heating ratio's share of the step, 2
         charges the hot water for the hot-water ratio's share of the step, -1 cools the building (passively through the
-        brine, or actively), 0 is off.
+        brine, or actively) for the space-heating ratio's share of the step and is idle at ratio 0, 0 is off.
 
         Raises:
             ValueError: If ``on_off`` is no known mode.
@@ -2298,7 +2623,12 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         if on_off == 2:
             return self.hot_water(conditions, timers, part_load_ratio=hot_water_part_load_ratio)
         if on_off == -1:
-            return self.passive_cooling(conditions) if self.passive_cooling_with_brine else self.active_cooling(conditions)
+            if space_heating_part_load_ratio == 0.0:
+                # a cooling charge that runs no share of the step is idle: no flow, its outlet its return
+                return HeatPumpOperation.idle(conditions)
+            if self.passive_cooling_with_brine:
+                return self.passive_cooling(conditions, part_load_ratio=space_heating_part_load_ratio)
+            return self.active_cooling(conditions, part_load_ratio=space_heating_part_load_ratio)
         if on_off == 0:
             return HeatPumpOperation.idle(conditions)
         raise ValueError("Unknown mode for Advanced HPLib On_Off.")
@@ -2311,21 +2641,22 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         The machine controls its own outlet, in every arrangement: from the return ``T_ret`` it reads, its set point
         ``T_set``, its nominal flow ``m`` and its minimum output ``P_min``, it aims at ``P = max(m c (T_set - T_ret),
         P_min)``, times its start-up share (:meth:`nominal_flow_operating_point`). The outlet that power gives over the
-        nominal flow is the required one. The compressor delivers it up to the smaller of its capacity at that outlet
-        (:meth:`capacity_at_outlet`) and the heat the flow carries up to the compressor's maximal outlet; the backup rod
-        adds only the lift above that maximal outlet (:meth:`rod_assisted_heating`). So the outlet is the set point
-        while the power lies between the minimum output and the capacity, above it while the minimum output overheats
-        the return, and below it where the capacity caps the compressor. The step runs the part-load ratio's share of
-        that power, at the averaged flow ``r m``, and books the heat the flow carries.
+        nominal flow is the raised one. The compressor is asked for it up to the smaller of its capacity there
+        (:meth:`capacity_at_outlet`) and its maximal outlet; the backup rod adds only the lift the unraised set point
+        needs above that outlet (:meth:`rod_assisted_heating`). So while the power lies between the minimum output and
+        the capacity, the outlet is the raised set point capped at the compressor's maximal outlet, or the unraised set
+        point where that lies above the limit and the rod lifts the water to it. It lies above the set point while the
+        minimum output overheats the return, and below it where the capacity caps the compressor. The step runs the
+        part-load ratio's share of that power, at the averaged flow ``r m``, and books the heat the flow carries.
 
         For example, 0.3723 kg/s, a 33 °C set point and a 31 °C return of a machine that has run for ten minutes ask
         for 3112 W at full start-up and run at 99.5 % of it, an outlet of 32.99 °C.
 
-        Why the set point and not hplib's 5 K lift: an inverter unit modulates its compressor so that its outlet
+        Why the set point and not the rated 5 K lift: an inverter unit modulates its compressor so that its outlet
         reaches the supply its controller asks for, down to its minimum output, and cycles only below it.
 
         Args:
-            conditions: The step's temperatures, with the return and the set point.
+            conditions: The step's temperatures, with the return and both the raised and the unraised set point.
             timers: How long the machine has been heating before this step.
             part_load_ratio: The fraction of the step the space-heating charge runs, from 0 to 1.
 
@@ -2341,16 +2672,34 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             time_on_heating_in_seconds=timers.time_on_heating_in_seconds,
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
         )
-        results = self.capacity_at_outlet(conditions, outlet_temperature_in_celsius=aimed.supply_temperature_in_celsius)
+        aimed_without_raise = self.nominal_flow_operating_point(
+            pump=self.secondary_pump,
+            return_temperature_in_celsius=return_in_celsius,
+            lift_in_kelvin=max(
+                conditions.space_heating_set_temperature_without_raise_in_celsius - return_in_celsius, 0.0
+            ),
+            minimal_thermal_power_in_watt=self.minimum_thermal_output_power_in_watt,
+            time_on_heating_in_seconds=timers.time_on_heating_in_seconds,
+            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
+        )
+        maximal_outlet_in_celsius = self.heatpump.maximal_outlet_temperature_in_celsius(
+            conditions.source_temperature_in_celsius, conditions.ambient_temperature_in_celsius
+        )
+        results = self.capacity_at_outlet(
+            conditions,
+            outlet_temperature_in_celsius=min(aimed.supply_temperature_in_celsius, maximal_outlet_in_celsius),
+        )
         heating = self.rod_assisted_heating(
             conditions,
             results,
-            part_load_ratio=part_load_ratio,
-            mass_flow_in_kg_per_second=aimed.mass_flow_in_kg_per_second,
-            return_temperature_in_celsius=return_in_celsius,
-            required_outlet_temperature_in_celsius=aimed.supply_temperature_in_celsius,
+            RodHeatingCircuit(
+                part_load_ratio=part_load_ratio,
+                mass_flow_in_kg_per_second=aimed.mass_flow_in_kg_per_second,
+                return_temperature_in_celsius=return_in_celsius,
+                required_outlet_temperature_in_celsius=aimed.supply_temperature_in_celsius,
+                required_outlet_temperature_without_raise_in_celsius=aimed_without_raise.supply_temperature_in_celsius,
+            ),
         )
-        self.heatpump.delta_t = heating.outlet_temperature_in_celsius - return_in_celsius
         return HeatPumpOperation.space_heating(
             conditions,
             heating=heating,
@@ -2361,10 +2710,11 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     def hot_water(
         self, conditions: "HeatPumpStepConditions", timers: "HeatPumpRunTimers", *, part_load_ratio: float
     ) -> "HeatPumpOperation":
-        """Return a hot-water step at a part-load ratio: at hplib's flow with a parallel storage, the nominal flow otherwise.
+        """Return a hot-water step at a part-load ratio: the nominal flow, a 5 K target lift, the outlet capped.
 
-        A hot-water charge holds the nominal 5 K lift at the machine's one minimum output: it runs at full load for the
-        part-load ratio's share of the step, and its controller ends it on the tank's temperature.
+        A hot-water charge holds the nominal 5 K lift at the machine's one minimum output, in every arrangement: it
+        runs at full load for the part-load ratio's share of the step, and its controller ends it on the tank's
+        temperature. The same sized constant nominal flow as space heating carries the heat.
 
         Args:
             conditions: The step's temperatures, with the hot-water return and set temperature.
@@ -2374,127 +2724,75 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         Returns:
             The step's powers, outlet and flow.
         """
-        self.heatpump.delta_t = self.NOMINAL_LIFT_IN_KELVIN
-        if self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL:
-            return self.hot_water_at_hplib_flow(conditions, part_load_ratio=part_load_ratio)
         return self.hot_water_at_nominal_flow(conditions, timers, part_load_ratio=part_load_ratio)
 
-    def hplib_result(
-        self,
-        conditions: "HeatPumpStepConditions",
-        *,
-        return_temperature_in_celsius: float,
-        mode: int,
-        operation_mode: str,
-    ) -> "HplibResult":
-        """Return hplib's answer at the step's source and ambient temperatures and one circuit's return, at its 5 K lift.
+    def compressor_result(
+        self, conditions: "HeatPumpStepConditions", *, outlet_temperature_in_celsius: float, mode: int
+    ) -> "CompressorResult":
+        """Return the calibrated compressor's answer at one outlet, with its capacity, COP or EER and nominal flow.
 
-        hplib is always asked at :attr:`NOMINAL_LIFT_IN_KELVIN`, so its outlet is the return plus 5 K and its answer is
-        a function of the source, the ambient and that outlet; its minimal thermal power is the machine's
-        (:attr:`hplib_minimal_thermal_power_in_watt`). The cache keys on ``operation_mode``.
+        The compressor's laws are closed-form in the source, the outdoor and the outlet temperature, so its answer
+        is computed at the outlet itself, without a grid, an interpolation or a cache. For example, a 35 °C heating
+        outlet evaluates :meth:`CarnotCopHeatPump.heating` directly at A-source/W35 and applies
+        :class:`ScopCalibration`.
 
         Args:
-            conditions: The step's temperatures.
-            return_temperature_in_celsius: The return temperature hplib is asked at, in °C.
-            mode: hplib's mode, 1 heating, 2 cooling.
-            operation_mode: The circuit hplib is evaluated for, part of the cache key.
+            conditions: The step's temperatures, with the source and the outdoor air.
+            outlet_temperature_in_celsius: The water temperature leaving the machine, in °C.
+            mode: 1 heating, 2 cooling.
 
         Returns:
-            hplib's answer.
-        """
-        self.heatpump.delta_t = self.NOMINAL_LIFT_IN_KELVIN
-        return self.get_cached_results_or_run_hplib_simulation(
-            source_temperature_in_celsius=conditions.source_temperature_in_celsius,
-            return_temperature_in_celsius=return_temperature_in_celsius,
-            ambient_temperature_in_celsius=conditions.ambient_temperature_in_celsius,
-            mode=mode,
-            operation_mode=operation_mode,
-            minimal_thermal_power_in_watt=self.hplib_minimal_thermal_power_in_watt,
-        )
+            The compressor's calibrated answer at that outlet.
 
-    def capacity_at_outlet(self, conditions: "HeatPumpStepConditions", *, outlet_temperature_in_celsius: float) -> "HplibResult":
+        Raises:
+            ValueError: If ``mode`` is neither heating (1) nor cooling (2).
+        """
+        if mode == 1:
+            return self.scop_calibration.apply(
+                self.heatpump.heating(
+                    source_temperature_in_celsius=conditions.source_temperature_in_celsius,
+                    outlet_temperature_in_celsius=outlet_temperature_in_celsius,
+                )
+            )
+        if mode == 2:
+            return self.heatpump.cooling(
+                outdoor_temperature_in_celsius=conditions.ambient_temperature_in_celsius,
+                outlet_temperature_in_celsius=outlet_temperature_in_celsius,
+            )
+        raise ValueError(f"The heat pump has a heating (1) and a cooling (2) mode, got {mode}.")
+
+    def capacity_at_outlet(
+        self, conditions: "HeatPumpStepConditions", *, outlet_temperature_in_celsius: float
+    ) -> "CompressorResult":
         """Return the compressor's thermal capacity and COP at the step's source and a space-heating outlet.
 
-        hplib's capacity and the Carnot-efficiency COP depend on the source, the ambient and the outlet only, not on
-        the return: hplib is asked at a return :attr:`NOMINAL_LIFT_IN_KELVIN` below the outlet (:meth:`hplib_result`),
-        so its cache, on a 0.1 K grid of that return, is a cache over the outlet. Two lifts at one return are two
-        outlets and get two capacities. For example, at 2 °C outside an outlet of 35 °C is hplib's answer at a 30 °C
-        return. Only the capacity and the COP of the answer are read; its flow belongs to hplib's 5 K lift.
+        The capacity law and the Carnot-efficiency COP depend on the source and the outlet only, not on the return,
+        so the answer is evaluated at the outlet itself. Two lifts at one return are two outlets and get two
+        capacities. For example, at 2 °C outside an outlet of 35 °C gives the capacity at A2/W35.
 
         Args:
             conditions: The step's temperatures.
             outlet_temperature_in_celsius: The outlet the compressor is asked for, in °C.
 
         Returns:
-            hplib's answer at that outlet.
+            The compressor's answer at that outlet.
         """
-        return self.hplib_result(
-            conditions,
-            return_temperature_in_celsius=outlet_temperature_in_celsius - self.NOMINAL_LIFT_IN_KELVIN,
-            mode=1,
-            operation_mode=self.SPACE_HEATING_OPERATION_MODE,
-        )
-
-    def hot_water_at_hplib_flow(self, conditions: "HeatPumpStepConditions", *, part_load_ratio: float) -> "HeatPumpOperation":
-        """Return a hot-water step with a parallel storage: hplib's flow, its outlet capped, the heat the flow carries.
-
-        hplib answers the tank's return. hplib has no outlet limit, so the heat pump caps its outlet at the lower of
-        ``maximal_dhw_supply_temperature_in_celsius`` and its hot-water controller's set temperature
-        (:func:`hisim.hydronics.capped_hot_water_supply_temperature_c`); the flow stays, the capped outlet is the
-        required one, and the compressor and, above its maximal outlet, the backup rod deliver the heat the flow
-        carries up to it (:meth:`rod_assisted_heating`), for the part-load ratio's share of the step: the averaged
-        flow ``r m`` at the capped outlet. For example, 0.3 kg/s from a 50 °C return capped at 55 °C carry 6270 W at
-        ratio 1 and 2508 W at ratio 0.4, at 0.12 kg/s and 55 °C.
-
-        Args:
-            conditions: The step's temperatures, with the hot-water return and set temperature.
-            part_load_ratio: The fraction of the step the charge runs at full load, from 0 to 1.
-
-        Returns:
-            The step's powers, outlet and flow.
-        """
-        return_in_celsius = conditions.hot_water_return_temperature_in_celsius
-        results = self.hplib_result(
-            conditions,
-            return_temperature_in_celsius=return_in_celsius,
-            mode=1,
-            operation_mode="heating_dhw",
-        )
-        assert conditions.hot_water_supply_set_temperature_in_celsius is not None
-        outlet_in_celsius = hydronics.capped_hot_water_supply_temperature_c(
-            unthrottled_supply_c=results.outlet_temperature_in_celsius,
-            return_c=return_in_celsius,
-            maximal_supply_c=self.config.maximal_dhw_supply_temperature_in_celsius,
-            set_supply_c=conditions.hot_water_supply_set_temperature_in_celsius,
-        )
-        heating = self.rod_assisted_heating(
-            conditions,
-            results,
-            part_load_ratio=part_load_ratio,
-            mass_flow_in_kg_per_second=results.mass_flow_in_kg_per_second,
-            return_temperature_in_celsius=return_in_celsius,
-            required_outlet_temperature_in_celsius=outlet_in_celsius,
-        )
-        return HeatPumpOperation.hot_water(
-            conditions,
-            heating=heating,
-            electrical_power_brine_pump_in_watt=self.electrical_input_power_brine_pump_in_watt,
-            eer=results.eer,
-        )
+        return self.compressor_result(conditions, outlet_temperature_in_celsius=outlet_temperature_in_celsius, mode=1)
 
     def hot_water_at_nominal_flow(
         self, conditions: "HeatPumpStepConditions", timers: "HeatPumpRunTimers", *, part_load_ratio: float
     ) -> "HeatPumpOperation":
-        """Return a hot-water step without a parallel storage: the nominal flow, a 5 K target lift, the outlet capped.
+        """Return a hot-water step in every arrangement: the nominal flow, a 5 K target lift, the outlet capped.
 
         The outlet follows from the target power at the nominal flow (:meth:`nominal_flow_operating_point`) and is
-        capped at the lower of the maximal hot-water supply and the controller's set temperature, as in
-        :meth:`hot_water_at_hplib_flow`; that outlet is the required one, which the compressor and the backup rod
-        deliver (:meth:`rod_assisted_heating`) for the part-load ratio's share of the step, and the heat pump books
-        the heat the averaged flow carries.
+        capped at the lower of the maximal hot-water supply and the controller's raised set temperature; the unraised
+        set temperature gets the same cap. The compressor's capacity and COP are evaluated at that capped outlet
+        (:meth:`compressor_result`). The compressor and the backup rod deliver the raised outlet
+        (:meth:`rod_assisted_heating`) for the part-load ratio's share of the step, the rod only for a shortfall
+        against the unraised one, and the heat pump books the heat the averaged flow carries.
 
         Args:
-            conditions: The step's temperatures, with the hot-water return and set temperature.
+            conditions: The step's temperatures, with the hot-water return and both supply set temperatures.
             timers: How long the machine has been heating before this step, for its start-up share.
             part_load_ratio: The fraction of the step the charge runs at full load, from 0 to 1.
 
@@ -2502,12 +2800,6 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             The step's powers, outlet and flow.
         """
         return_in_celsius = conditions.hot_water_return_temperature_in_celsius
-        results = self.hplib_result(
-            conditions,
-            return_temperature_in_celsius=return_in_celsius,
-            mode=1,
-            operation_mode="heating_dhw",
-        )
         pumped = self.nominal_flow_operating_point(
             pump=self.secondary_pump,
             return_temperature_in_celsius=return_in_celsius,
@@ -2517,19 +2809,34 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
         )
         assert conditions.hot_water_supply_set_temperature_in_celsius is not None
+        assert conditions.hot_water_supply_set_temperature_without_raise_in_celsius is not None
         outlet_in_celsius = hydronics.capped_hot_water_supply_temperature_c(
             unthrottled_supply_c=pumped.supply_temperature_in_celsius,
             return_c=return_in_celsius,
             maximal_supply_c=self.config.maximal_dhw_supply_temperature_in_celsius,
             set_supply_c=conditions.hot_water_supply_set_temperature_in_celsius,
         )
+        outlet_without_raise_in_celsius = hydronics.capped_hot_water_supply_temperature_c(
+            unthrottled_supply_c=pumped.supply_temperature_in_celsius,
+            return_c=return_in_celsius,
+            maximal_supply_c=self.config.maximal_dhw_supply_temperature_in_celsius,
+            set_supply_c=conditions.hot_water_supply_set_temperature_without_raise_in_celsius,
+        )
+        results = self.compressor_result(
+            conditions,
+            outlet_temperature_in_celsius=outlet_in_celsius,
+            mode=1,
+        )
         heating = self.rod_assisted_heating(
             conditions,
             results,
-            part_load_ratio=part_load_ratio,
-            mass_flow_in_kg_per_second=pumped.mass_flow_in_kg_per_second,
-            return_temperature_in_celsius=return_in_celsius,
-            required_outlet_temperature_in_celsius=outlet_in_celsius,
+            RodHeatingCircuit(
+                part_load_ratio=part_load_ratio,
+                mass_flow_in_kg_per_second=pumped.mass_flow_in_kg_per_second,
+                return_temperature_in_celsius=return_in_celsius,
+                required_outlet_temperature_in_celsius=outlet_in_celsius,
+                required_outlet_temperature_without_raise_in_celsius=outlet_without_raise_in_celsius,
+            ),
         )
         return HeatPumpOperation.hot_water(
             conditions,
@@ -2538,52 +2845,79 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             eer=results.eer,
         )
 
-    def passive_cooling(self, conditions: "HeatPumpStepConditions") -> "HeatPumpOperation":
+    def passive_cooling(self, conditions: "HeatPumpStepConditions", *, part_load_ratio: float) -> "HeatPumpOperation":
         """Return a passive cooling step through the brine: the nominal flow cooled by up to 5 K, no compressor.
 
-        The circuit is cooled towards the space-heating set temperature, by at most 5 K; only the brine pump draws
-        electricity, so the COP is 0 and the EER is reported as 1.
+        The circuit is cooled towards the space-heating set temperature, by at most 5 K and never below the
+        controller's condensation floor; a return colder than the set temperature or the floor gets no lift at all
+        instead of being heated. Only the brine pump draws electricity, so the COP is 0 and the EER is 1. The
+        step runs the part-load ratio's share of that flow, heat and pump electricity.
+
+        Args:
+            conditions: The step's temperatures, with the return, the set point and the condensation floor.
+            part_load_ratio: The fraction of the step the cooling charge runs, from 0 to 1.
+
+        Returns:
+            The step's powers, outlet and flow.
         """
         return_in_celsius = conditions.space_heating_return_temperature_in_celsius
-        mass_flow_in_kg_per_second = self.m_dot_ref
-        self.heatpump.delta_t = min(
-            return_in_celsius - conditions.space_heating_set_temperature_in_celsius, self.NOMINAL_LIFT_IN_KELVIN
+        cooling_lift_in_kelvin = max(
+            0.0,
+            min(
+                return_in_celsius - conditions.space_heating_set_temperature_in_celsius,
+                self.NOMINAL_LIFT_IN_KELVIN,
+            ),
         )
-        if self.heatpump.delta_t == 0:
-            self.heatpump.delta_t = self.VANISHING_LIFT_IN_KELVIN
-        outlet_in_celsius = return_in_celsius - self.heatpump.delta_t
-        thermal_power_in_watt = hydronics.circuit_power_w(
-            mass_flow_kg_per_s=mass_flow_in_kg_per_second, t_supply_c=outlet_in_celsius, t_return_c=return_in_celsius
+        outlet_in_celsius = self.cooling_outlet_temperature_in_celsius(
+            return_temperature_in_celsius=return_in_celsius,
+            unguarded_outlet_temperature_in_celsius=return_in_celsius - cooling_lift_in_kelvin,
+            minimal_cooling_supply_temperature_in_celsius=conditions.minimal_cooling_supply_temperature_in_celsius,
         )
-        self.heatpump.delta_t = outlet_in_celsius - return_in_celsius
+        thermal_power_in_watt = part_load_ratio * hydronics.circuit_power_w(
+            mass_flow_kg_per_s=self.m_dot_ref, t_supply_c=outlet_in_celsius, t_return_c=return_in_celsius
+        )
         return HeatPumpOperation.cooling(
             conditions,
             thermal_power_in_watt=thermal_power_in_watt,
             electrical_power_cooling_in_watt=0.0,
-            electrical_power_brine_pump_in_watt=self.electrical_input_power_brine_pump_in_watt,
+            electrical_power_brine_pump_in_watt=part_load_ratio * self.electrical_input_power_brine_pump_in_watt,
             cop=0,
             eer=1,
             outlet_temperature_in_celsius=outlet_in_celsius,
-            mass_flow_in_kg_per_second=mass_flow_in_kg_per_second,
+            mass_flow_in_kg_per_second=part_load_ratio * self.m_dot_ref,
         )
 
-    def active_cooling(self, conditions: "HeatPumpStepConditions") -> "HeatPumpOperation":
-        """Return an active cooling step: hplib's flow and outlet in cooling mode, the electricity at its EER.
+    def active_cooling(self, conditions: "HeatPumpStepConditions", *, part_load_ratio: float) -> "HeatPumpOperation":
+        """Return an active cooling step: the nominal flow and guarded outlet, at the Carnot-efficiency EER.
 
-        The circuit's water carries the heat drawn, which is negative, and the compressor's electricity is that heat
-        over hplib's EER (:meth:`active_cooling_electrical_power_in_watt`).
+        The machine aims 5 K below the circuit's return and guards that outlet against the space-heating
+        controller's condensation floor; a return at or below the floor leaves no lift. The compressor's
+        Carnot-efficiency EER is evaluated directly at that guarded outlet (:meth:`compressor_result`). The circuit's
+        water carries the heat drawn, which is negative, and the compressor's electricity is that heat over its EER
+        (:meth:`active_cooling_electrical_power_in_watt`). The step runs the part-load ratio's share of that flow,
+        heat, compressor electricity and brine pump electricity.
+
+        Args:
+            conditions: The step's temperatures, with the return and the condensation floor.
+            part_load_ratio: The fraction of the step the cooling charge runs, from 0 to 1.
+
+        Returns:
+            The step's powers, outlet and flow.
         """
-        self.heatpump.delta_t = self.NOMINAL_LIFT_IN_KELVIN
         return_in_celsius = conditions.space_heating_return_temperature_in_celsius
-        results = self.hplib_result(
-            conditions,
+        outlet_in_celsius = self.cooling_outlet_temperature_in_celsius(
             return_temperature_in_celsius=return_in_celsius,
-            mode=2,
-            operation_mode="cooling_building",
+            unguarded_outlet_temperature_in_celsius=return_in_celsius - self.NOMINAL_LIFT_IN_KELVIN,
+            minimal_cooling_supply_temperature_in_celsius=conditions.minimal_cooling_supply_temperature_in_celsius,
         )
-        thermal_power_in_watt = hydronics.circuit_power_w(
+        results = self.compressor_result(
+            conditions,
+            outlet_temperature_in_celsius=outlet_in_celsius,
+            mode=2,
+        )
+        thermal_power_in_watt = part_load_ratio * hydronics.circuit_power_w(
             mass_flow_kg_per_s=results.mass_flow_in_kg_per_second,
-            t_supply_c=results.outlet_temperature_in_celsius,
+            t_supply_c=outlet_in_celsius,
             t_return_c=return_in_celsius,
         )
         return HeatPumpOperation.cooling(
@@ -2592,11 +2926,11 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             electrical_power_cooling_in_watt=self.active_cooling_electrical_power_in_watt(
                 thermal_power_in_watt=thermal_power_in_watt, eer=results.eer
             ),
-            electrical_power_brine_pump_in_watt=self.electrical_input_power_brine_pump_in_watt,
+            electrical_power_brine_pump_in_watt=part_load_ratio * self.electrical_input_power_brine_pump_in_watt,
             cop=results.cop,
             eer=results.eer,
-            outlet_temperature_in_celsius=results.outlet_temperature_in_celsius,
-            mass_flow_in_kg_per_second=results.mass_flow_in_kg_per_second,
+            outlet_temperature_in_celsius=outlet_in_celsius,
+            mass_flow_in_kg_per_second=part_load_ratio * results.mass_flow_in_kg_per_second,
         )
 
     @staticmethod
@@ -2605,16 +2939,22 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         operation: "HeatPumpOperation",
         state: "MoreAdvancedHeatPumpHPLibState",
         seconds_per_timestep: int,
+        start_up_loss: StartUpLossEnergyByMode,
     ) -> "HeatPumpEnergyTotals":
         """Return the step's thermal and electrical energies in Wh and the running totals after the step.
 
         Each energy is its power times the step length; each running total grows by the magnitude of its step's
-        energy, so a cooling step's negative heat counts towards the thermal total.
+        energy, so a cooling step's negative heat counts towards the thermal total. The start-up loss the step books
+        enters the electrical total and the electricity of the mode of the start it came from: space-heating starts'
+        loss the space-heating energy, hot-water starts' loss the hot-water energy. For example, 1,000 W of
+        space-heating compressor electricity over 900 s and 36 kJ of a hot-water start's loss give 250 Wh of
+        space heating, 10 Wh of hot water and 260 Wh in all.
 
         Args:
-            operation: The step's powers.
+            operation: The step's powers, without the start-up loss.
             state: The heat pump's state at the start of the step, with the totals so far.
             seconds_per_timestep: The step length, in s.
+            start_up_loss: The start-up loss the step books, by the mode of the start it came from, in J.
 
         Returns:
             The step's energies and the totals after it.
@@ -2628,14 +2968,14 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             operation.thermal_power_hot_water_in_watt * seconds_per_timestep / seconds_per_hour
         )
         electrical_total_in_watt_hour = (
-            operation.total_electrical_power_in_watt * seconds_per_timestep / seconds_per_hour
-        )
+            operation.total_electrical_power_in_watt * seconds_per_timestep + start_up_loss.total_in_joule
+        ) / seconds_per_hour
         electrical_space_heating_in_watt_hour = (
-            operation.electrical_power_space_heating_in_watt * seconds_per_timestep / seconds_per_hour
-        )
+            operation.electrical_power_space_heating_in_watt * seconds_per_timestep + start_up_loss.space_heating_in_joule
+        ) / seconds_per_hour
         electrical_hot_water_in_watt_hour = (
-            operation.electrical_power_hot_water_in_watt * seconds_per_timestep / seconds_per_hour
-        )
+            operation.electrical_power_hot_water_in_watt * seconds_per_timestep + start_up_loss.hot_water_in_joule
+        ) / seconds_per_hour
         return HeatPumpEnergyTotals(
             thermal_total_in_watt_hour=thermal_total_in_watt_hour,
             thermal_space_heating_in_watt_hour=thermal_space_heating_in_watt_hour,
@@ -2675,7 +3015,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         a space-heating step at ratio 0, within one heating run of the control track, is no start of its own. Above
         the part-load threshold the machine cycles inside such steps, and its space-heating controller estimates those
         starts and commands them (``commanded_starts``); they are added to the on/off and the space-heating counters.
-        At and below the threshold the commanded starts are 0 and no step runs at ratio 0. For example, a machine that
+        At and below the threshold the commanded starts are 0 and no step runs at ratio 0. Cooling resumed after a
+        cooling step at ratio 0 counts as a start: no estimate commands cooling starts. For example, a machine that
         was off and heats the building in this step counts one more space-heating switch and one more switch on; one
         that heats again after a step at ratio 0 with 1 commanded start counts one of each as well, with 0 commanded
         starts none.
@@ -2746,14 +3087,24 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         control: "HeatPumpModeTrack",
         published: "HeatPumpModeTrack",
         commanded_starts: int,
+        space_heating_full_load_electrical_power_in_watt: float,
     ) -> None:
         """Publish the step's circuits, powers, energies, totals and counters, and store them in the state.
 
         The energies and running totals come from :meth:`stepped_energy_totals`, the counters from
-        :meth:`switch_counters`. The on/off state, ``TimeOnHeating``, ``TimeOnCooling``, ``TimeOff``, the counters and
-        the source circuit's flow come from the published track, what the machine ran; the state stores both tracks,
-        and the next step's minimum times read only the control track. For example, at 900 s a space-heating step at
-        ratio 0 publishes state 0 and a growing ``TimeOff`` while the control track keeps heating.
+        :meth:`switch_counters`. The growth of ``CounterOnOff`` in this step is the number of starts, explicit or
+        estimated; in a step whose compressor draws electricity, :meth:`start_up_loss_energy_in_joule` turns them into
+        extra electricity at the compressor's full load in the step's mode
+        (:meth:`full_load_electrical_power_of_mode_in_watt`). The state's :class:`StartUpLossLedger` books it up to that
+        full load, added to the electricity of the mode of the start it came from and so to the total, and published as
+        an equal loss on ``StartUpLossPowerInWatt`` (and, without a port, on ``ElectricalInputPowerStartUpLoss``); the
+        rest carries over and is dropped when the compressor stops. Energy left pending by a hot-water start and booked
+        while the compressor runs space heating counts as hot-water electricity. A mode entry whose compressor stays
+        off, passive cooling through the brine, counts as a start of the machine but owes no loss. The on/off state,
+        ``TimeOnHeating``, ``TimeOnCooling``, ``TimeOff``, the counters and the source circuit's flow come from the published track, what
+        the machine ran; the state stores both tracks, and the next step's minimum times read only the control track.
+        For example, at 900 s a space-heating step at ratio 0 publishes state 0 and a growing ``TimeOff`` while the
+        control track keeps heating.
 
         Args:
             stsv: The step's values, to publish to.
@@ -2762,23 +3113,57 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             control: The control mode and its timers after the step.
             published: The published mode and its timers after the step (:meth:`published_mode`).
             commanded_starts: The compressor starts the space-heating controller estimated for this step, 0 or more.
+            space_heating_full_load_electrical_power_in_watt: The step's ``ElectricalPowerAtFullLoadSpaceHeatingInWatt``,
+                the full load a space-heating start's loss is measured against.
         """
-        totals = self.stepped_energy_totals(
-            operation=operation, state=self.state, seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep
-        )
         counters = self.switch_counters(
             on_off=published.on_off, control_on_off=control.on_off, state=self.state, commanded_starts=commanded_starts
         )
-        if self.parameters["Group"].iloc[0] in (2, 3, 5, 6):
+        starts_in_step = counters.on_off - self.state.counter_onoff
+        compressor_electrical_power_in_watt = operation.compressor_electrical_power_in_watt
+        owes_start_up_loss = starts_in_step > 0 or self.state.start_up_loss.pending_energy_in_joule > 0.0
+        full_load_electrical_power_in_watt = 0.0
+        if owes_start_up_loss and compressor_electrical_power_in_watt > 0.0:
+            full_load_electrical_power_in_watt = self.full_load_electrical_power_of_mode_in_watt(
+                on_off=published.on_off,
+                conditions=conditions,
+                space_heating_full_load_electrical_power_in_watt=space_heating_full_load_electrical_power_in_watt,
+            )
+        start_up_loss, start_up_loss_ledger = self.state.start_up_loss.after_step(
+            mode=published.on_off,
+            created_energy_in_joule=self.start_up_loss_energy_in_joule(
+                number_of_starts=starts_in_step if compressor_electrical_power_in_watt > 0.0 else 0,
+                full_load_electrical_power_in_watt=full_load_electrical_power_in_watt,
+            ),
+            full_load_electrical_power_in_watt=full_load_electrical_power_in_watt,
+            compressor_electrical_power_in_watt=compressor_electrical_power_in_watt,
+            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
+        )
+        totals = self.stepped_energy_totals(
+            operation=operation,
+            state=self.state,
+            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
+            start_up_loss=start_up_loss,
+        )
+        seconds_per_timestep = self.my_simulation_parameters.seconds_per_timestep
+        if self.group_id in (2, 3, 5, 6):
             self.publish_primary_side(stsv, published.on_off, conditions, operation)
 
         stsv.set_output_value(self.p_th_space_heating, operation.thermal_power_space_heating_in_watt)
         stsv.set_output_value(self.p_th_tot, operation.total_thermal_power_in_watt)
-        stsv.set_output_value(self.p_el_space_heating, operation.electrical_power_space_heating_in_watt)
-        stsv.set_output_value(self.p_el_cooling, operation.electrical_power_cooling_in_watt)
+        stsv.set_output_value(
+            self.p_el_space_heating,
+            operation.electrical_power_space_heating_in_watt + start_up_loss.space_heating_in_joule / seconds_per_timestep,
+        )
+        stsv.set_output_value(
+            self.p_el_cooling, operation.electrical_power_cooling_in_watt + start_up_loss.cooling_in_joule / seconds_per_timestep
+        )
         stsv.set_output_value(self.p_el_brine_pump, operation.electrical_power_brine_pump_in_watt)
         stsv.set_output_value(self.p_el_heating_rod, operation.electrical_power_heating_rod_in_watt)
-        stsv.set_output_value(self.p_el_tot, operation.total_electrical_power_in_watt)
+        start_up_loss_power_in_watt = start_up_loss.total_in_joule / seconds_per_timestep
+        stsv.set_output_value(self.p_el_start_up_loss, start_up_loss_power_in_watt)
+        stsv.set_output_value(self.start_up_loss, start_up_loss_power_in_watt)
+        stsv.set_output_value(self.p_el_tot, operation.total_electrical_power_in_watt + start_up_loss_power_in_watt)
         stsv.set_output_value(self.cop, operation.cop)
         stsv.set_output_value(self.eer, operation.eer)
         stsv.set_output_value(self.heatpump_state, published.on_off)
@@ -2813,11 +3198,21 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             self.cumulative_hp_electrical_energy_space_heating_channel, totals.cumulative_electrical_space_heating_in_watt_hour
         )
         stsv.set_output_value(self.counter_on_off_channel, counters.on_off)
-        stsv.set_output_value(self.delta_t_hp_secondary_side_channel, self.heatpump.delta_t)
+        # One circuit is idle at its return in every mode, so the sum is the active circuit's lift, negative in cooling.
+        delta_t_secondary_side_in_kelvin = (
+            operation.outlet_temperature_space_heating_in_celsius
+            - conditions.space_heating_return_temperature_in_celsius
+            + operation.outlet_temperature_hot_water_in_celsius
+            - conditions.hot_water_return_temperature_in_celsius
+        )
+        stsv.set_output_value(self.delta_t_hp_secondary_side_channel, delta_t_secondary_side_in_kelvin)
 
         if self.with_domestic_hot_water_preparation:
             stsv.set_output_value(self.p_th_dhw, operation.thermal_power_hot_water_in_watt)
-            stsv.set_output_value(self.p_el_dhw, operation.electrical_power_hot_water_in_watt)
+            stsv.set_output_value(
+                self.p_el_dhw,
+                operation.electrical_power_hot_water_in_watt + start_up_loss.hot_water_in_joule / seconds_per_timestep,
+            )
             stsv.set_output_value(self.t_in_dhw, conditions.hot_water_return_temperature_in_celsius)
             stsv.set_output_value(self.t_out_dhw, operation.outlet_temperature_hot_water_in_celsius)
             stsv.set_output_value(self.m_dot_dhw, operation.mass_flow_hot_water_in_kg_per_second)
@@ -2837,6 +3232,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         self.state.time_off = control.timers.time_off_in_seconds
         self.state.on_off_previous = control.on_off
         self.state.published_time_on_heating = published.timers.time_on_heating_in_seconds
+        self.state.published_time_on_cooling = published.timers.time_on_cooling_in_seconds
         self.state.published_time_off = published.timers.time_off_in_seconds
         self.state.published_on_off_previous = published.on_off
         self.state.cumulative_thermal_energy_tot_in_watt_hour = totals.cumulative_thermal_total_in_watt_hour
@@ -2848,7 +3244,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         self.state.counter_switch_space_heating = counters.space_heating
         self.state.counter_switch_dhw = counters.hot_water
         self.state.counter_onoff = counters.on_off
-        self.state.delta_t_secondary_side = self.heatpump.delta_t
+        self.state.delta_t_secondary_side = delta_t_secondary_side_in_kelvin
+        self.state.start_up_loss = start_up_loss_ledger
 
     @staticmethod
     def get_cost_capex(
@@ -2942,158 +3339,6 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
         return opex_cost_data_class
 
-    #: The decimals hplib's results are cached on: every temperature it is called with is rounded to 0.1 K.
-    HPLIB_GRID_DECIMALS: ClassVar[int] = 1
-
-    #: The grid hplib's results are cached on, in K.
-    HPLIB_GRID_IN_KELVIN: ClassVar[float] = 10.0**-HPLIB_GRID_DECIMALS
-
-    #: The decimals a return temperature's grid index is rounded to before it is floored: 47.0 °C times 10 is
-    #: 469.99999999999994 in floats, and rounding to 9 decimals puts it on grid point 470 instead of 469.
-    GRID_INDEX_ROUNDING_DECIMALS: ClassVar[int] = 9
-
-    #: Below this weight of the upper grid point the return lies on the lower one, and only that is evaluated.
-    GRID_POINT_SHARE_TOLERANCE: ClassVar[float] = 1e-12
-
-    def get_cached_results_or_run_hplib_simulation(
-        self,
-        *,
-        source_temperature_in_celsius: float,
-        return_temperature_in_celsius: float,
-        ambient_temperature_in_celsius: float,
-        mode: int,
-        operation_mode: str,
-        minimal_thermal_power_in_watt: float,
-    ) -> "HplibResult":
-        """Return hplib's results at a return temperature, interpolated linearly between the cached grid points.
-
-        hplib is called, and its results are cached, at grid points 0.1 K apart. The source and ambient temperatures
-        come from the weather and stay constant while a step iterates, so they are rounded to the grid. The return
-        temperature is the storage's step mean, which moves from iteration to iteration: it is not rounded. The results
-        of the two neighbouring grid points are interpolated linearly in it, field by field
-        (:meth:`HplibResult.interpolated`), so the heat pump's answer changes without steps between grid points and the
-        storage's step mean has a fixed point. For example, a return of 47.04 °C takes 60 % of hplib's results at
-        47.0 °C and 40 % of those at 47.1 °C; its outlet is 52.04 °C. The machine's answer has no jump to interpolate
-        across: hplib's switch to its heating rod alone is gone (:class:`CarnotCopHeatPump`), and the backup rod is
-        applied after the interpolation, at the return itself (:meth:`rod_assisted_heating`).
-
-        Args:
-            source_temperature_in_celsius: The source temperature, in °C, rounded to the grid.
-            return_temperature_in_celsius: The return temperature, in °C, interpolated.
-            ambient_temperature_in_celsius: The ambient temperature, in °C, rounded to the grid.
-            mode: hplib's mode, 1 heating, 2 cooling.
-            operation_mode: The circuit hplib is evaluated for, part of the cache key.
-            minimal_thermal_power_in_watt: The minimal thermal power hplib modulates down to, in W.
-
-        Returns:
-            hplib's result at the return temperature.
-        """
-        cells_per_kelvin = 1.0 / self.HPLIB_GRID_IN_KELVIN
-        lower_index = math.floor(round(return_temperature_in_celsius * cells_per_kelvin, self.GRID_INDEX_ROUNDING_DECIMALS))
-        share_of_upper = return_temperature_in_celsius * cells_per_kelvin - lower_index
-
-        def at_grid_point(index: int) -> "HplibResult":
-            """Return hplib's cached result at the grid point with this index."""
-            return self.cached_hplib_result_at_grid_point(
-                source_temperature_in_celsius=source_temperature_in_celsius,
-                return_temperature_in_celsius=index / cells_per_kelvin,
-                ambient_temperature_in_celsius=ambient_temperature_in_celsius,
-                mode=mode,
-                operation_mode=operation_mode,
-                minimal_thermal_power_in_watt=minimal_thermal_power_in_watt,
-            )
-
-        lower = at_grid_point(lower_index)
-        if share_of_upper <= self.GRID_POINT_SHARE_TOLERANCE:
-            return lower
-        upper = at_grid_point(lower_index + 1)
-        return HplibResult.interpolated(lower=lower, upper=upper, share_of_upper=share_of_upper)
-
-    def cached_hplib_result_at_grid_point(
-        self,
-        *,
-        source_temperature_in_celsius: float,
-        return_temperature_in_celsius: float,
-        ambient_temperature_in_celsius: float,
-        mode: int,
-        operation_mode: str,
-        minimal_thermal_power_in_watt: float,
-    ) -> "HplibResult":
-        """Return hplib's result at one point of its 0.1 K grid, from the cache or computed and cached.
-
-        The source, return and ambient temperatures are rounded to the grid; the stated SCOP's calibration
-        (:class:`ScopCalibration`) is applied once, before the result is cached, so a cached result is the calibrated
-        machine's.
-
-        Args:
-            source_temperature_in_celsius: The source temperature, in °C.
-            return_temperature_in_celsius: The return temperature, in °C, a grid point.
-            ambient_temperature_in_celsius: The ambient temperature, in °C.
-            mode: hplib's mode, 1 heating, 2 cooling.
-            operation_mode: The circuit hplib is evaluated for, part of the cache key.
-            minimal_thermal_power_in_watt: The minimal thermal power hplib modulates down to, in W.
-
-        Returns:
-            hplib's result at the grid point.
-        """
-        source_on_grid_in_celsius = round(source_temperature_in_celsius, self.HPLIB_GRID_DECIMALS)
-        return_on_grid_in_celsius = round(return_temperature_in_celsius, self.HPLIB_GRID_DECIMALS)
-        ambient_on_grid_in_celsius = round(ambient_temperature_in_celsius, self.HPLIB_GRID_DECIMALS)
-
-        my_data_class = CalculationRequest(
-            t_in_primary=source_on_grid_in_celsius,
-            t_in_secondary=return_on_grid_in_celsius,
-            t_amb=ambient_on_grid_in_celsius,
-            mode=mode,
-            operation_mode=operation_mode,
-        )
-        my_json_key = my_data_class.get_key()
-        my_hash_key = hashlib.sha256(my_json_key.encode("utf-8")).hexdigest()
-
-        if my_hash_key not in self.calculation_cache:
-            self.calculation_cache[my_hash_key] = self.hplib_result_computed(
-                source_on_grid_in_celsius=source_on_grid_in_celsius,
-                return_temperature_in_celsius=return_on_grid_in_celsius,
-                ambient_on_grid_in_celsius=ambient_on_grid_in_celsius,
-                mode=mode,
-                minimal_thermal_power_in_watt=minimal_thermal_power_in_watt,
-            )
-        return self.calculation_cache[my_hash_key]
-
-    def hplib_result_computed(
-        self,
-        *,
-        source_on_grid_in_celsius: float,
-        return_temperature_in_celsius: float,
-        ambient_on_grid_in_celsius: float,
-        mode: int,
-        minimal_thermal_power_in_watt: float,
-    ) -> "HplibResult":
-        """Return the machine's result at one operating point, with the stated SCOP's calibration applied.
-
-        The machine (:class:`CarnotCopHeatPump`) answers with hplib's thermal power, outlet and flow and the
-        Carnot-efficiency COP; the calibration (:class:`ScopCalibration`) is applied to that answer, so the result is
-        the calibrated machine's.
-
-        Args:
-            source_on_grid_in_celsius: The source temperature, in °C, on hplib's 0.1 K grid.
-            return_temperature_in_celsius: The return temperature, in °C.
-            ambient_on_grid_in_celsius: The ambient temperature, in °C, on hplib's 0.1 K grid.
-            mode: hplib's mode, 1 heating, 2 cooling.
-            minimal_thermal_power_in_watt: The minimal thermal power hplib modulates down to, in W.
-
-        Returns:
-            hplib's result at the operating point.
-        """
-        results = self.heatpump.simulate(
-            t_in_primary=source_on_grid_in_celsius,
-            t_in_secondary=return_temperature_in_celsius,
-            t_amb=ambient_on_grid_in_celsius,
-            mode=mode,
-            p_th_min=minimal_thermal_power_in_watt,
-        )
-        return HplibResult.from_hplib(self.scop_calibration.apply(results, mode))
-
     def get_component_kpi_entries(
         self,
         all_outputs: List,
@@ -3103,7 +3348,12 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
         The electricity for space heating and for hot water, and so the seasonal performance factor, include the
         backup heating rod's electricity in that mode (:meth:`heating_rod_energies_in_kilowatt_hour`); the rod's
-        electricity and its share of the heat pump's heat are KPIs of their own.
+        electricity and its share of the heat pump's heat are KPIs of their own. The compressor starts' extra
+        electricity over the run is its own KPI, :attr:`START_UP_LOSS_ENERGY_KPI`, the energy actually booked under
+        the full-load cap; the per-mode electricity outputs carry it by the mode of each start, so the electricity for
+        space heating, for hot water and for cooling, the SPF, the SEER and the total include it (bead
+        hisim-start-up-loss-spf-5e4b). What the starts owed, booked and dropped at stops is logged
+        (:meth:`StartUpLossLedger.summary`).
         """
 
         output_heating_energy_in_kilowatt_hour: float = 0.0
@@ -3122,6 +3372,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         dhw_heat_pump_total_electricity_consumption_in_kilowatt_hour: Optional[float] = None
         dhw_heat_pump_heating_energy_output_in_kilowatt_hour: Optional[float] = None
         heating_rod_power_in_watt: pd.Series = pd.Series([], dtype=float)
+        start_up_loss_energy_in_kilowatt_hour: Optional[float] = None
         on_off_state: pd.Series = pd.Series([], dtype=float)
         counter_on_off: pd.Series = pd.Series([], dtype=float)
         space_heating_thermal_power_in_watt: pd.Series = pd.Series([], dtype=float)
@@ -3131,6 +3382,11 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             if output.component_name == self.component_name:
                 if output.field_name == self.ElectricalInputPowerHeatingRod:
                     heating_rod_power_in_watt = postprocessing_results.iloc[:, index]
+                if output.field_name == self.ElectricalInputPowerStartUpLoss:
+                    start_up_loss_energy_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
+                        power_timeseries_in_watt=postprocessing_results.iloc[:, index],
+                        time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
+                    )
                 if output.field_name == self.HeatPumpOnOffState:
                     on_off_state = postprocessing_results.iloc[:, index]
                 elif output.field_name == self.CounterOnOff:
@@ -3380,6 +3636,17 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 name=self.HEATING_ROD_SHARE_OF_HEAT_KPI,
                 unit="%",
                 value=heating_rod_share_of_heat_in_percent,
+                tag=KpiTagEnumClass.HEATPUMP_SPACE_HEATING_AND_DOMESTIC_HOT_WATER,
+                description=self.component_name,
+            )
+        )
+
+        log.information(f"{self.component_name}: {self.state.start_up_loss.summary()}")
+        list_of_kpi_entries.append(
+            KpiEntry(
+                name=self.START_UP_LOSS_ENERGY_KPI,
+                unit="kWh",
+                value=start_up_loss_energy_in_kilowatt_hour,
                 tag=KpiTagEnumClass.HEATPUMP_SPACE_HEATING_AND_DOMESTIC_HOT_WATER,
                 description=self.component_name,
             )
@@ -3664,11 +3931,10 @@ class MoreAdvancedHeatPumpHPLibState:
 
     The control track (``time_on_heating``, ``time_off``, ``time_on_cooling``, ``on_off_previous``) is the mode the
     heat pump ran on after its minimum times and how long it has been in it; the minimum running and idle times and
-    the start-up ramp read it. The published track (``published_time_on_heating``, ``published_time_off``,
-    ``published_on_off_previous``) is what the machine ran, where a space-heating step at a part-load ratio of 0 is
-    off (:meth:`MoreAdvancedHeatPumpHPLib.published_mode`); the published on/off state, timers, switch counters and
-    KPIs follow it. The cooling timer is the same on both tracks, since only a space-heating step differs, so it is
-    stored once. For example, at 900 s after a space-heating step at ratio 0 that followed 600 s of heating,
+    the start-up ramp read it. The published track (``published_time_on_heating``, ``published_time_on_cooling``,
+    ``published_time_off``, ``published_on_off_previous``) is what the machine ran, where a space-heating or cooling
+    step at a part-load ratio of 0 is off (:meth:`MoreAdvancedHeatPumpHPLib.published_mode`); the published on/off
+    state, timers, switch counters and KPIs follow it. For example, at 900 s after a space-heating step at ratio 0 that followed 600 s of heating,
     ``time_on_heating`` is 1500 and ``on_off_previous`` 1, while ``published_time_off`` is 900,
     ``published_time_on_heating`` 0 and ``published_on_off_previous`` 0.
     """
@@ -3683,6 +3949,8 @@ class MoreAdvancedHeatPumpHPLibState:
     on_off_previous: float
     #: How long the published track has been heating, in s.
     published_time_on_heating: int
+    #: How long the published track has been cooling, in s.
+    published_time_on_cooling: int
     #: How long the published track has been off, in s.
     published_time_off: int
     #: The published mode of the step before, as :attr:`on_off_previous`.
@@ -3698,6 +3966,9 @@ class MoreAdvancedHeatPumpHPLibState:
     counter_onoff: int
     delta_t_secondary_side: float
     delta_t_primary_side: float
+    #: The start-up loss its compressor starts owe and what became of it (:class:`StartUpLossLedger`); immutable, so
+    #: a copy of the state may share it.
+    start_up_loss: StartUpLossLedger = field(default_factory=StartUpLossLedger)
 
     def self_copy(
         self,
@@ -3713,6 +3984,7 @@ class MoreAdvancedHeatPumpHPLibState:
             self.time_on_cooling,
             self.on_off_previous,
             self.published_time_on_heating,
+            self.published_time_on_cooling,
             self.published_time_off,
             self.published_on_off_previous,
             self.cumulative_thermal_energy_tot_in_watt_hour,
@@ -3726,4 +3998,5 @@ class MoreAdvancedHeatPumpHPLibState:
             self.counter_onoff,
             self.delta_t_secondary_side,
             self.delta_t_primary_side,
+            self.start_up_loss,
         )

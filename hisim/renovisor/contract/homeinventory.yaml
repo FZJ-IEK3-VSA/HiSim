@@ -30,9 +30,9 @@ info:
 
     The conventions, the contract-status tags (`x-contract-status: provisional`
     marks a backend-owned payload that will change as the models mature) and
-    the version number are those of `openapi.yaml`; see its description. Three
+    the version number are those of `openapi.yaml`; see its description. Four
     more hold in this file (the first two owner decisions of 2026-10-13,
-    IdentityAndPathway.md Q16):
+    IdentityAndPathway.md Q16; the last of 2026-12-09):
 
       - Closed objects. Every object states `additionalProperties: false`, so
         an unknown key is refused at any depth. Two objects are closed in
@@ -59,7 +59,7 @@ info:
         measure: under the option's name, with the JSON type of its
         `value_type` and, where the option lists `values`, exactly those
         values; the option's `note`, where it has one, is its description,
-        its `access_level` (`everyone` or `experts`) its `x-access-level`. A
+        its `access_level` (`basic`, `advanced` or `expert`) its `x-access-level`. A
         `material` option, which states no value type, is a string: the
         `asp_id` of a row of `materials.yaml` whose `measures` name the
         measure, checked by the backend. An option of `value_type: array` is
@@ -81,6 +81,11 @@ info:
         edit here, unless a description here names it. Numeric bounds are
         stated in the options' notes only and are not checked (the first
         author, 2026-12-02).
+      - Integers without a decimal point. A value of `type: integer`, an
+        option of `value_type: integer` included, is written as a JSON integer:
+        `2`, never `2.0` or `2e0`. JSON Schema would accept `2.0` as an
+        integer; the P1 engine refuses it, so every value has one spelling and
+        `hi_id` hashes one body for one inventory.
 
 components:
   schemas:
@@ -451,34 +456,36 @@ components:
                     worst_u_value_in_watt_per_m2_per_kelvin: { type: [number, 'null'], examples: [1.1], description: "The HIGHEST U-value of any roof sub-element, where `u_value_in_watt_per_m2_per_kelvin` in this block is the area-weighted average of all of them. Same split as `floor` and `facade`. Omit when the roof is not broken down." }
                     installation_year: { type: [integer, 'null'], examples: [2003], description: "Optional. Year the roof build-up was last renovated; lets the backend estimate age-based condition. Omit when unknown - which is NOT the same statement as `never renovated`." }
                     shape: { type: [string, 'null'], enum: [pitched, flat, null], examples: [pitched], description: "The roof's form - `pitched` or `flat` - which decides which roof measures apply at all, since the two share almost no insulation approach. TABULA's `Code_RoofType` with its third code `UC` left out: that one names where the thermal envelope runs (at the ceiling below an unheated attic), not a form, and `building_config.general.attic` states it. Omit to use the typology's roof form." }
-                    pv_potential:
+                    faces:
                       type: array
                       x-unordered: true
                       description: |
-                        Expert option. The surfaces usable for PV modules, one entry per plane:
-                        each roof face that could carry modules, and any other surface on the
-                        plot that could, such as a garage or carport roof. It is what a planned
-                        `photovoltaic_system` is sized and placed from: its
-                        `size_in_percent_of_roof_area` is a share of the summed `power_in_watt`
-                        below, and a new array takes the orientation of the plane it goes on.
+                        Advanced option (the area can be looked up: a plan, a solar cadastre). The faces
+                        that could carry PV modules or solar collectors, one entry per orientation: each
+                        roof face, and any other surface on the plot that could, such as a garage or carport
+                        roof. A face is its azimuth and tilt, so two entries with one pair are refused:
+                        surfaces facing the same way are one face. An installed or planned
+                        `photovoltaic_system` names these faces and states how much of each one's area its
+                        modules cover, and so does an installed or planned `solar_thermal_system` for its
+                        collectors; on a face both name, the two shares sum to at most 100 %.
 
-                        Every usable plane is listed, whether or not modules already sit on it:
-                        installed arrays are part of the potential, not subtracted from it, so
-                        one list describes the roof before and after any installation. With
-                        the installed arrays' `power_in_watt` it also says how much of the
-                        potential an existing installation covers. A fact about the building,
-                        stated whether or not it has PV - which is why it sits here and not
-                        in `already_performed_measures.photovoltaic_system`, which is `none`
-                        when there is no installation. Omit when unknown; an empty list
-                        states that no surface can carry modules.
+                        Every face is listed whether or not modules or collectors already sit on it:
+                        installed modules and collectors are part of the area, not subtracted from it, so
+                        one list describes the roof before and after any installation. A fact about the
+                        building, stated whether or not it has PV or collectors - which is why it sits here
+                        and not in `already_performed_measures.photovoltaic_system` or
+                        `already_performed_measures.solar_thermal_system`, each `none` when there is no
+                        installation. Omit when unknown; an empty list, or areas summing to 0, states
+                        that no surface can carry modules or collectors, and installed PV or an installed
+                        collector beside it is refused.
                       items:
                         type: object
                         additionalProperties: false
                         properties:
-                          power_in_watt: { type: number, minimum: 0, examples: [6000], description: "Peak power the plane holds when fully covered with modules." }
-                          azimuth_in_degree: { type: number, minimum: 0, maximum: 360, examples: [180], description: "Orientation of the plane in degrees clockwise from north (180 = due south), as for an installed array." }
-                          tilt_in_degree: { type: number, minimum: 0, maximum: 90, examples: [35], description: "Inclination of the plane from horizontal (0 = flat)." }
-                          shading_losses_in_percent: { type: [number, 'null'], minimum: 0, maximum: 100, examples: [5], description: "Optional. Annual generation lost to shading on this plane, as a percent of what it would produce unshaded - the same figure an installed array states." }
+                          azimuth_in_degree: { type: number, minimum: 0, exclusiveMaximum: 360, examples: [180], description: "Required: with `tilt_in_degree` it identifies the face. Orientation in degrees clockwise from north (180 = due south), from 0 to below 360. A flat face states the direction its modules would face." }
+                          tilt_in_degree: { type: number, minimum: 0, maximum: 90, examples: [35], description: "Required: with `azimuth_in_degree` it identifies the face. Inclination from horizontal (0 = flat)." }
+                          area_in_m2: { type: [number, 'null'], minimum: 0, examples: [30.0], description: "The face's usable surface that modules or collectors could take, in m2, with one decimal at most (installed modules and collectors included); 0 states that it can carry none. Omit when unknown: how much of the face is left free is then unknown too. The power on it is the PV or collector record's own `power_in_watt`." }
+                          shading_losses_in_percent: { type: [number, 'null'], minimum: 0, maximum: 100, examples: [5], description: "Optional. Annual generation lost to shading on this face, as a percent of what it would produce unshaded - near shading and the far horizon together. Every module or collector on the face shares it." }
 
                 window:
                   type: object
@@ -507,7 +514,7 @@ components:
           type: object
           additionalProperties: false
           properties:
-            residents_count: { type: integer, examples: [2] }
+            residents_count: { type: integer, minimum: 0, examples: [2], description: "The number of residents, at least 0; 0 states that nobody lives there." }
             residents_type: {type: array, x-unordered: false, items: {type: string, enum: [adult, kid]}, examples: [["adult", "adult"]], description: "One entry per resident, parallel to `residents_employment_status`." }
             residents_employment_status: { type: array, x-unordered: false, items: {type: string, enum: [full_time, half_time, unemployed, education, retired]}, examples: [["full_time", "full_time"]], description: "One entry per resident, parallel to `residents_type`." }
             travel_route_set:
@@ -534,7 +541,7 @@ components:
             The condition of a component that `already_performed_measures`
             states is the `condition` option of its occurrence there: the heat
             generator, the emitters, the hot water system, the ventilation, the air
-            conditioner, the battery, the collector, each PV array, the window
+            conditioner, the battery, each collector and PV record, the window
             shading, the windows, the doors, the facade's outer skin and the roof
             covering. This block holds the conditions no measure carries.
 

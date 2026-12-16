@@ -1,4 +1,4 @@
-"""The hplib heat pump and its two controllers tell the energy manager what PV mode may use, and follow its target.
+"""The heat pump and its two controllers tell the energy manager what PV mode may use, and follow its target.
 
 The heat pump publishes its space-heating electricity at full and at minimum load, from the step's start temperatures.
 The space-heating controller publishes its own need, the electricity it would run without the energy manager's raise,
@@ -14,6 +14,7 @@ import pytest
 from hisim import component as cp
 from hisim import loadtypes as lt
 from hisim.components.heat_distribution_system import HeatDistributionSystemType
+from hisim.components.more_advanced_heat_pump.backup_rod import RodHeatingCircuit
 from hisim.components.more_advanced_heat_pump.controller_dhw import (
     MoreAdvancedHeatPumpHPLibControllerDHW,
     MoreAdvancedHeatPumpHPLibControllerDHWConfig,
@@ -27,7 +28,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLib,
     PositionHotWaterStorageInSystemSetup,
 )
-from hisim.components.more_advanced_heat_pump.hplib_operation import HeatPumpStepConditions
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
 from hisim.config import ComponentID, SizingContext
 from hisim.part_load import StartOfStepPartLoadRule
 from hisim.simulationparameters import SimulationParameters
@@ -112,15 +113,15 @@ def test_the_power_range_follows_the_buffer_s_start_temperature_not_the_return_o
     assert 0.0 < at_30["minimum"] < at_30["full"]
 
 
-@pytest.mark.parametrize(("return_temperature_in_celsius", "rod_runs"), [(35.0, False), (66.0, True)])
+@pytest.mark.parametrize(("return_temperature_in_celsius", "rod_runs"), [(35.0, False), (72.0, True)])
 def test_the_full_load_is_the_compressor_s_draw_at_its_capacity_without_the_rod(
     return_temperature_in_celsius: float, rod_runs: bool
 ) -> None:
     """Catches a full load that counts the backup heating rod, or one taken at another operating point.
 
-    The full load is a whole step at the compressor's capacity at hplib's 5 K lift above the buffer's start
-    temperature, at hplib's flow. At 0 °C outside the compressor stops at about 69 °C, so a 66 °C start asking for
-    71 °C needs the rod; the published full load is then still the compressor's share alone, the part the
+    The full load is a whole step at the compressor's capacity at the rated 5 K lift above the buffer's start
+    temperature, at the nominal flow. At 0 °C outside the compressor stops at 75 °C, so a 72 °C start asking for
+    77 °C needs the rod; the published full load is then still the compressor's share alone, the part the
     controller's ratio scales.
     """
     heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
@@ -141,16 +142,25 @@ def test_the_full_load_is_the_compressor_s_draw_at_its_capacity_without_the_rod(
         hot_water_return_temperature_in_celsius=0.0,
         space_heating_set_temperature_in_celsius=0.0,
         hot_water_supply_set_temperature_in_celsius=None,
+        minimal_cooling_supply_temperature_in_celsius=19.0,  # a heating step: the cooling floor is unused
+        space_heating_set_temperature_without_raise_in_celsius=0.0,
+        hot_water_supply_set_temperature_without_raise_in_celsius=None,
     )
     outlet_in_celsius = return_temperature_in_celsius + MoreAdvancedHeatPumpHPLib.NOMINAL_LIFT_IN_KELVIN
     results = heat_pump.capacity_at_outlet(conditions, outlet_temperature_in_celsius=outlet_in_celsius)
+    full_capacity_flow_in_kg_per_second = results.thermal_power_in_watt / (
+        4180.0 * MoreAdvancedHeatPumpHPLib.NOMINAL_LIFT_IN_KELVIN
+    )
     full_load = heat_pump.rod_assisted_heating(
         conditions,
         results,
-        part_load_ratio=1.0,
-        mass_flow_in_kg_per_second=results.mass_flow_in_kg_per_second,
-        return_temperature_in_celsius=return_temperature_in_celsius,
-        required_outlet_temperature_in_celsius=outlet_in_celsius,
+        RodHeatingCircuit(
+            part_load_ratio=1.0,
+            mass_flow_in_kg_per_second=full_capacity_flow_in_kg_per_second,
+            return_temperature_in_celsius=return_temperature_in_celsius,
+            required_outlet_temperature_in_celsius=outlet_in_celsius,
+            required_outlet_temperature_without_raise_in_celsius=outlet_in_celsius,
+        ),
     )
     assert (full_load.heating_rod_electrical_power_in_watt > 0.0) == rod_runs
     assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt] == pytest.approx(
@@ -158,8 +168,8 @@ def test_the_full_load_is_the_compressor_s_draw_at_its_capacity_without_the_rod(
     )
 
 
-def test_the_heat_pump_asks_hplib_once_per_step_for_its_power_range() -> None:
-    """Catches a power range recomputed in every pass, which costs an hplib lookup per pass for a value that cannot move.
+def test_the_heat_pump_computes_its_power_range_once_per_step() -> None:
+    """Catches a power range recomputed in every pass, which costs one more rating per pass for a value that cannot move.
 
     A second pass at the same temperatures returns the memo the first pass stored.
     """
@@ -353,8 +363,8 @@ class TestHotWaterOwnCharge:
     """The hot-water controller says whether its charge is its own need: whether it would charge without the raise."""
 
     @staticmethod
-    def charges_without_raise(storage_temperature_in_celsius: float, raise_in_kelvin: float) -> float:
-        """Run one pass of a fresh hot-water controller and return its ``ChargesWithoutRaise``."""
+    def outputs(storage_temperature_in_celsius: float, raise_in_kelvin: float) -> Dict[str, float]:
+        """Run one pass of a fresh hot-water controller and return every output by field name."""
         controller = MoreAdvancedHeatPumpHPLibControllerDHW(
             config=MoreAdvancedHeatPumpHPLibControllerDHWConfig.preset_standard("DHW"),
             my_simulation_parameters=SimulationParameters.one_day_only(2021, 900),
@@ -362,6 +372,8 @@ class TestHotWaterOwnCharge:
         values = {
             MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureInputFromDHWStorage: storage_temperature_in_celsius,
             MoreAdvancedHeatPumpHPLibControllerDHW.DHWStorageTemperatureModifier: raise_in_kelvin,
+            # a heat pump that reaches the 75 °C maximal hot-water supply, so it does not limit the raise
+            MoreAdvancedHeatPumpHPLibControllerDHW.MaximalOutletTemperatureForDHWInCelsius: 75.0,
         }
         fakes: List[cp.ComponentOutput] = []
         for component_input in controller.inputs:
@@ -376,7 +388,14 @@ class TestHotWaterOwnCharge:
             stsv.values[fake.global_index] = values.get(fake.field_name, 0.0)
         controller.i_simulate(timestep=0, stsv=stsv, force_convergence=False)
         assert stsv.values[controller.state_dhw_channel.global_index] in (0.0, 2.0)
-        return stsv.values[controller.charges_without_raise_channel.global_index]
+        return {output.field_name: stsv.values[output.global_index] for output in controller.outputs}
+
+    @classmethod
+    def charges_without_raise(cls, storage_temperature_in_celsius: float, raise_in_kelvin: float) -> float:
+        """Run one pass of a fresh hot-water controller and return its ``ChargesWithoutRaise``."""
+        return cls.outputs(storage_temperature_in_celsius, raise_in_kelvin)[
+            MoreAdvancedHeatPumpHPLibControllerDHW.ChargesWithoutRaise
+        ]
 
     @pytest.mark.parametrize(
         ("storage_temperature_in_celsius", "raise_in_kelvin", "expected"),
@@ -391,3 +410,30 @@ class TestHotWaterOwnCharge:
         with a raise, so its charge is not the own need; without a raise it does not charge at all.
         """
         assert self.charges_without_raise(storage_temperature_in_celsius, raise_in_kelvin) == expected
+
+
+class TestTheUnraisedSetPoints:
+    """Both L1 controllers publish the set point they would send without the energy manager's raise."""
+
+    SPACE_HEATING = MoreAdvancedHeatPumpHPLibControllerSpaceHeating
+    HOT_WATER = MoreAdvancedHeatPumpHPLibControllerDHW
+
+    def test_without_a_raise_both_circuits_publish_equal_raised_and_unraised_set_points(self) -> None:
+        """Catches an unraised set point that does not equal the raised one when the modifier is zero."""
+        space_heating = SpaceHeatingControllerPasses(900).one_pass()
+        hot_water = TestHotWaterOwnCharge.outputs(39.0, 0.0)
+        assert space_heating[self.SPACE_HEATING.TargetTemperatureWithoutRaiseInCelsius] == space_heating[
+            self.SPACE_HEATING.TargetTemperatureShInCelsius
+        ]
+        assert hot_water[self.HOT_WATER.SupplyTemperatureSetWithoutRaiseInCelsius] == hot_water[
+            self.HOT_WATER.SupplyTemperatureSetForDHWInCelsius
+        ]
+
+    def test_a_raise_lifts_only_the_raised_set_points(self) -> None:
+        """Catches an unraised set point that follows the energy manager's raise, which would free the rod again."""
+        space_heating = SpaceHeatingControllerPasses(900).one_pass(SimpleHotWaterStorageTemperatureModifier=10.0)
+        hot_water = TestHotWaterOwnCharge.outputs(39.0, 10.0)
+        assert space_heating[self.SPACE_HEATING.TargetTemperatureShInCelsius] == 47.5
+        assert space_heating[self.SPACE_HEATING.TargetTemperatureWithoutRaiseInCelsius] == 37.5
+        assert hot_water[self.HOT_WATER.SupplyTemperatureSetForDHWInCelsius] == 70.0
+        assert hot_water[self.HOT_WATER.SupplyTemperatureSetWithoutRaiseInCelsius] == 60.0

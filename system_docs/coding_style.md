@@ -146,6 +146,12 @@ violations are fixed bead by bead, never in one big rewrite.
     the rule (rule 3) for what is built once or once per step outside `i_simulate`: configurations, subcomponent
     instances, the state committed in `i_save_state`. Existing per-call dataclasses are replaced when their code
     is next touched.
+13. **Mechanical call-site rewrites pass a per-file syntax gate.** A sweep that rewrites call sites or inserts
+    imports mechanically can corrupt a file without the diff looking wrong, so run
+    `python scripts/check_syntax.py <changed .py files>` after the sweep (or `python scripts/check_syntax.py` for
+    the source trees). The helper compiles every file on its own and names every file that fails. Textual import
+    insertion matches the complete import line (`^from module import Name$`), never a prefix: an import that
+    continues with `, OtherName` on the same line is a different statement.
 
 ## 3. Design patterns
 

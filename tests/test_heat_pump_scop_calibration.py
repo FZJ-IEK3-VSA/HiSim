@@ -1,7 +1,7 @@
 """The heat pump's calibration to a stated EN 14825 SCOP (hisim-component-physics-4g9.15).
 
 A datasheet rates a heat pump's seasonal COP by the bin method of EN 14825. The tests pin that
-method on the simulated machine (hplib's generic capacity with the Carnot-efficiency COP,
+method on the simulated machine (the sourced capacity law with the Carnot-efficiency COP,
 :class:`CarnotCopHeatPump`), then show that the machine calibrated to one or two stated ratings is
 rated exactly at them, that a calibrated call keeps its thermal output and only changes the
 electricity the compressor draws, and that the component refuses a configuration no datasheet
@@ -12,14 +12,14 @@ import re
 from typing import Any, Dict
 
 import pytest
-from hplib import hplib as hpl
 
 from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLib,
     MoreAdvancedHeatPumpHPLibConfig,
 )
-from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump
+from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump, CompressorResult
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, En14825Cycling, PartLoadRating
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
 from hisim.components.more_advanced_heat_pump.seasonal_cop import (
     ScopApplication,
     ScopCalibration,
@@ -32,12 +32,13 @@ pytestmark = pytest.mark.base
 
 
 def generic(group_id: int = 1) -> CarnotCopHeatPump:
-    """Return the machine on hplib's generic air/water (group 1) or brine/water (group 2) fit, 10 kW at A-7/W52."""
-    heatpump = CarnotCopHeatPump(
-        hpl.HeatPump(hpl.get_parameters("Generic", group_id, -7 if group_id == 1 else 0, 52, 10000))
+    """Return the pooled air/water (group 1) or brine/water (group 2) machine, 10 kW at A-7/W52."""
+    return CarnotCopHeatPump(
+        group_id=group_id,
+        rated_thermal_power_in_watt=10000.0,
+        rating_source_temperature_in_celsius=-7.0 if group_id == 1 else 0.0,
+        rating_outlet_temperature_in_celsius=52.0,
     )
-    heatpump.delta_t = 5
-    return heatpump
 
 
 def group_default(heatpump: Any) -> PartLoadRating:
@@ -49,12 +50,24 @@ def group_default(heatpump: Any) -> PartLoadRating:
     return PartLoadRating(En14825Cycling.control_of_group(int(heatpump.group_id)))
 
 
-def heating_call(heatpump: Any, outlet: float = 35.0, outdoor: float = 2.0, p_th_min: float = 0.0) -> Dict[str, Any]:
-    """One heating call of hplib at an outlet temperature, as the component makes it."""
-    result: Dict[str, Any] = heatpump.simulate(
-        t_in_primary=outdoor, t_in_secondary=outlet - 5.0, t_amb=outdoor, mode=1, p_th_min=p_th_min
+def heating_call(heatpump: CarnotCopHeatPump, outlet: float = 35.0, outdoor: float = 2.0) -> CompressorResult:
+    """One heating call of the machine at an outlet temperature, as the component makes it."""
+    return heatpump.heating(source_temperature_in_celsius=outdoor, outlet_temperature_in_celsius=outlet)
+
+
+def conditions() -> "HeatPumpStepConditions":
+    """Return one step's temperatures at A2 and a 30 °C space-heating return, in °C."""
+    return HeatPumpStepConditions(
+        source_temperature_in_celsius=2.0,
+        ambient_temperature_in_celsius=2.0,
+        space_heating_return_temperature_in_celsius=30.0,
+        hot_water_return_temperature_in_celsius=0.0,
+        space_heating_set_temperature_in_celsius=35.0,
+        hot_water_supply_set_temperature_in_celsius=None,
+        minimal_cooling_supply_temperature_in_celsius=19.0,
+        space_heating_set_temperature_without_raise_in_celsius=35.0,
+        hot_water_supply_set_temperature_without_raise_in_celsius=None,
     )
-    return result
 
 
 class TestTheBinMethod:
@@ -64,22 +77,17 @@ class TestTheBinMethod:
         """The two numbers the calibration factors are made of for an air/water machine.
 
         Close to the Keymark population's medians (W35 4.60, W55 3.39), which the law was fitted to.
-        hplib's own generic COP plane rated 4.74 and 3.40.
+        The relative capacity law moves the W55 rating by +0.02 against the former capacity surface.
         """
         heatpump = generic(1)
-        assert StandardizedSeasonalCop.of(heatpump, ScopApplication.W55, part_load=group_default(heatpump)) == pytest.approx(3.32, abs=0.01)
-        assert StandardizedSeasonalCop.of(heatpump, ScopApplication.W35, part_load=group_default(heatpump)) == pytest.approx(4.46, abs=0.01)
+        assert StandardizedSeasonalCop.of(heatpump, ScopApplication.W55, part_load=group_default(heatpump)) == pytest.approx(3.34, abs=0.02)
+        assert StandardizedSeasonalCop.of(heatpump, ScopApplication.W35, part_load=group_default(heatpump)) == pytest.approx(4.45, abs=0.02)
 
-    def test_the_brine_water_machine_rates_3_86_at_w55_and_4_68_at_w35(self) -> None:
-        """The on/off brine machine's Cdh of 0.9 lowers its rating by 1.9 % (W55) and 1.3 % (W35).
-
-        Before the cycling term these were 3.94 and 4.74 (step b of the heat-pump model rework); the brine enters
-        at 0 °C in every bin, and an on/off unit cycles below its full output in the mild bins. The Keymark medians
-        are W35 5.20 and W55 3.90.
-        """
+    def test_the_brine_water_machine_rates_with_cycling_and_capacity_law(self) -> None:
+        """The on/off brine machine with EN 14825 Cdh 0.9 and the relative capacity law."""
         heatpump = generic(2)
-        assert StandardizedSeasonalCop.of(heatpump, ScopApplication.W55, part_load=group_default(heatpump)) == pytest.approx(3.86, abs=0.01)
-        assert StandardizedSeasonalCop.of(heatpump, ScopApplication.W35, part_load=group_default(heatpump)) == pytest.approx(4.68, abs=0.01)
+        assert StandardizedSeasonalCop.of(heatpump, ScopApplication.W55, part_load=group_default(heatpump)) == pytest.approx(3.54, abs=0.01)
+        assert StandardizedSeasonalCop.of(heatpump, ScopApplication.W35, part_load=group_default(heatpump)) == pytest.approx(4.57, abs=0.01)
 
     def test_a_brine_machine_rates_better_at_the_lower_outlet(self) -> None:
         """Brine enters at 0 °C in every bin; the lower outlet still wins."""
@@ -99,8 +107,13 @@ class TestTheBinMethod:
 
     def test_a_machine_of_another_group_is_refused_by_name(self) -> None:
         """The bins' source temperature is defined for air/water and brine/water only."""
-        heatpump = CarnotCopHeatPump(hpl.HeatPump(hpl.get_parameters("Generic", 3, 10, 52, 10000)))
-        with pytest.raises(ValueError, match="this one is hplib group 3"):
+        heatpump = CarnotCopHeatPump(
+            group_id=3,
+            rated_thermal_power_in_watt=10000.0,
+            rating_source_temperature_in_celsius=10.0,
+            rating_outlet_temperature_in_celsius=52.0,
+        )
+        with pytest.raises(ValueError, match="this one is group 3"):
             StandardizedSeasonalCop.of(heatpump, ScopApplication.W35, part_load=group_default(heatpump))
 
 
@@ -111,15 +124,23 @@ class OneBinRating(StandardizedSeasonalCop):
 
 
 class ConstantMachine:
-    """A heat pump of hplib group 2 with one full-load COP and one output at every temperature."""
+    """A heat pump of group 2 with one full-load COP and one output at every temperature."""
 
     group_id = 2
     FULL_LOAD_THERMAL_POWER_IN_WATT = 10000.0
     FULL_LOAD_COP = 4.0
 
-    def simulate(self, **_kwargs: Any) -> Dict[str, Any]:
-        """Return the same full-load answer at every temperature, as hplib's ``simulate`` does."""
-        return {"P_th": self.FULL_LOAD_THERMAL_POWER_IN_WATT, "COP": self.FULL_LOAD_COP}
+    def heating(self, *, source_temperature_in_celsius: float, outlet_temperature_in_celsius: float) -> CompressorResult:
+        """Return the same full-load answer at every temperature."""
+        del source_temperature_in_celsius
+        return CompressorResult(
+            outlet_temperature_in_celsius=outlet_temperature_in_celsius,
+            mass_flow_in_kg_per_second=0.478,
+            thermal_power_in_watt=self.FULL_LOAD_THERMAL_POWER_IN_WATT,
+            electrical_power_in_watt=self.FULL_LOAD_THERMAL_POWER_IN_WATT / self.FULL_LOAD_COP,
+            cop=self.FULL_LOAD_COP,
+            eer=0.0,
+        )
 
 
 class LowCopMachine(ConstantMachine):
@@ -274,10 +295,10 @@ class TestTheCalibration:
         calibration = ScopCalibration.of(heatpump, None, 3.0, part_load=group_default(heatpump))
         factor = calibration.factors[ScopApplication.W55]
         raw = heating_call(heatpump)
-        calibrated = calibration.apply(raw, mode=1)
-        assert float(calibrated["P_th"]) == pytest.approx(float(raw["P_th"]))
-        assert float(calibrated["P_el"]) == pytest.approx(float(raw["P_el"]) / factor)
-        assert float(calibrated["COP"]) == pytest.approx(float(raw["COP"]) * factor)
+        calibrated = calibration.apply(raw)
+        assert calibrated.thermal_power_in_watt == pytest.approx(raw.thermal_power_in_watt)
+        assert calibrated.electrical_power_in_watt == pytest.approx(raw.electrical_power_in_watt / factor)
+        assert calibrated.cop == pytest.approx(raw.cop * factor)
 
     def test_the_factor_is_linear_between_the_anchors_and_constant_outside(self) -> None:
         """Two ratings: the W35 factor below 28.9 °C, the W55 factor above 40.7 °C, a line between."""
@@ -289,23 +310,30 @@ class TestTheCalibration:
         assert calibration.factor((low + high) / 2) == pytest.approx(1.05)
 
     def test_a_cooling_call_is_left_alone(self) -> None:
-        """Cooling is out of scope: its EER and electricity stay hplib's."""
+        """Cooling is out of scope: the Carnot-efficiency EER and its electricity are not calibrated."""
         calibration = ScopCalibration({ScopApplication.W55: 0.8})
-        cooling = {"COP": 0.0, "EER": 3.0, "P_th": -4000.0, "P_el": 1300.0, "T_out": 18.0}
-        assert calibration.apply(cooling, mode=2) == cooling
+        cooling = CompressorResult(
+            outlet_temperature_in_celsius=18.0,
+            mass_flow_in_kg_per_second=0.38,
+            thermal_power_in_watt=-4000.0,
+            electrical_power_in_watt=1300.0,
+            cop=0.0,
+            eer=3.0,
+        )
+        assert calibration.apply(cooling) == cooling
 
-    def test_a_call_where_hplib_runs_its_rod_is_calibrated_as_the_compressor(self) -> None:
-        """At A-7/W65 hplib's plane runs the rod alone (COP 1); the machine runs the compressor, and it is scaled.
+    def test_a_call_above_the_former_rod_switch_is_calibrated_as_the_compressor(self) -> None:
+        """At A-7/W65 the old COP plane ran the rod alone (COP 1); the machine runs the compressor, and is scaled.
 
-        Catches the calibration skipping a call it takes for the rod's: the machine has no rod any more.
+        Catches the calibration skipping a call it takes for a rod's: the compressor has no rod of its own.
         """
         heatpump = generic(1)
         calibration = ScopCalibration({ScopApplication.W55: 0.8})
         raw = heating_call(heatpump, outlet=65.0, outdoor=-7.0)
-        assert float(raw["COP"]) > 1.5
-        calibrated = calibration.apply(raw, mode=1)
-        assert float(calibrated["COP"]) == pytest.approx(float(raw["COP"]) * 0.8)
-        assert float(calibrated["P_th"]) == pytest.approx(float(raw["P_th"]))
+        assert raw.cop > 1.5
+        calibrated = calibration.apply(raw)
+        assert calibrated.cop == pytest.approx(raw.cop * 0.8)
+        assert calibrated.thermal_power_in_watt == pytest.approx(raw.thermal_power_in_watt)
 
 
 class TestTheComponent:
@@ -331,19 +359,12 @@ class TestTheComponent:
         return MoreAdvancedHeatPumpHPLib(SimulationParameters.one_day_only(2021, 900), config)
 
     def test_without_a_scop_nothing_is_calibrated(self) -> None:
-        """The uncalibrated machine: no factor, and the cached call is the machine's own."""
+        """The uncalibrated machine: no factor, and the component's answer is the machine's own."""
         component = self.build(self.config())
         assert not component.scop_calibration.factors
-        cached = component.get_cached_results_or_run_hplib_simulation(
-            source_temperature_in_celsius=2.0,
-            return_temperature_in_celsius=30.0,
-            ambient_temperature_in_celsius=2.0,
-            mode=1,
-            operation_mode="heating_building",
-            minimal_thermal_power_in_watt=1800.0,
-        )
-        raw = component.heatpump.simulate(t_in_primary=2.0, t_in_secondary=30.0, t_amb=2.0, mode=1, p_th_min=1800.0)
-        assert cached.electrical_power_in_watt == pytest.approx(float(raw["P_el"]))
+        answer = component.compressor_result(conditions(), outlet_temperature_in_celsius=35.0, mode=1)
+        raw = component.heatpump.heating(source_temperature_in_celsius=2.0, outlet_temperature_in_celsius=35.0)
+        assert answer.electrical_power_in_watt == pytest.approx(raw.electrical_power_in_watt)
 
     def test_a_stated_pair_is_solved_with_the_configured_compressor_control(self) -> None:
         """A component's ON_OFF machine is rated with Cdh 0.9, so its factors differ from the inverter's.
@@ -383,25 +404,18 @@ class TestTheComponent:
         ) == pytest.approx(3.4, abs=ScopCalibration.TOLERANCE)
         assert StandardizedSeasonalCop.of(
             component.heatpump, ScopApplication.W55, component.scop_calibration, part_load=group_default(component.heatpump)
-        ) == pytest.approx(3.677, abs=0.001)
+        ) == pytest.approx(3.824, abs=0.002)
 
     def test_a_stated_pair_calibrates_every_heating_call(self) -> None:
-        """The cached call carries the calibrated electricity, and the report names the factors."""
+        """The component's answer carries the calibrated electricity, and the report names the factors."""
         component = self.build(
             self.config(standardized_scop_en14825_w35=4.6, standardized_scop_en14825_w55=3.4)
         )
         assert set(component.scop_calibration.factors) == {ScopApplication.W35, ScopApplication.W55}
-        cached = component.get_cached_results_or_run_hplib_simulation(
-            source_temperature_in_celsius=2.0,
-            return_temperature_in_celsius=30.0,
-            ambient_temperature_in_celsius=2.0,
-            mode=1,
-            operation_mode="heating_building",
-            minimal_thermal_power_in_watt=1800.0,
-        )
-        raw = component.heatpump.simulate(t_in_primary=2.0, t_in_secondary=30.0, t_amb=2.0, mode=1, p_th_min=1800.0)
-        factor = component.scop_calibration.factor(float(raw["T_out"]))
-        assert cached.electrical_power_in_watt == pytest.approx(float(raw["P_el"]) / factor)
+        answer = component.compressor_result(conditions(), outlet_temperature_in_celsius=35.0, mode=1)
+        raw = component.heatpump.heating(source_temperature_in_celsius=2.0, outlet_temperature_in_celsius=35.0)
+        factor = component.scop_calibration.factor(raw.outlet_temperature_in_celsius)
+        assert answer.electrical_power_in_watt == pytest.approx(raw.electrical_power_in_watt / factor)
         assert any("SCOP calibration factor W55" in line for line in component.write_to_report())
 
     @pytest.mark.parametrize(

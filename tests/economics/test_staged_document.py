@@ -534,9 +534,9 @@ class TestTheDocumentShape:
         """
         import jsonschema
 
-        assert document["schema_version"] == 12
+        assert document["schema_version"] == 13
         StagedDocument.validate(document)
-        for older in (1, 2, 3, 4, 5, 6, 7):
+        for older in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12):
             with pytest.raises(jsonschema.ValidationError):
                 StagedDocument.validate({**document, "schema_version": older})
 
@@ -1175,6 +1175,53 @@ class TestSupportIsStatedOnce:
         stacks = {year["year"]: year["by_group"][CostGroup.SUBSIDIES.value]["best"] for year in plan["annual"]}
         assert stacks[0] == pytest.approx(grants[1] + loans[1]["amount_in_euro"]["best"], abs=0.01)
         assert stacks[4] == pytest.approx(grants[2] + loans[2]["amount_in_euro"]["best"], abs=0.01)
+
+    def test_a_partly_financed_loan_row_states_the_grant_its_loan_books(self, database, parameters, tmp_path):
+        """A 60 %-financed loan: its awarded subsidy row is its principal x the grant share (PR 799).
+
+        Each stage's loan is stated in ``financing.loans[]`` and its repayment grant in ``subsidies[]``; the solver
+        now values that grant on the same principal, so the two statements cannot disagree about a loan that was
+        only partly financed. A regression here means a staged document books support its own rows do not award.
+        """
+        from hisim.economics.financing import FinancingPlan
+        from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
+
+        perspective = Perspective(
+            id="brownfield_net_partly_financed_soft_loan",
+            installation_context=InstallationContext.BROWNFIELD,
+            subsidy_mode=SubsidyMode.full(),
+            financing=FinancingPlan(
+                financed_share=0.6,
+                term_in_years=20,
+                subsidized_by_scheme_id=SyntheticPlan.SOFT_LOAN_SCHEME,
+            ),
+        )
+        catalog = grant_and_soft_loan_catalog(self.GRANT_RATE, repayment_grant_rate=0.2)
+        document = self._write(
+            database, parameters, catalog, tmp_path / "partly_financed_loan.json", perspective=perspective
+        )
+        StagedDocument.assert_subsidies_reconciled(document)
+        plan = document["plan"]
+        principals = {loan["stage"]: loan["principal_in_euro"]["best"] for loan in plan["financing"]["loans"]}
+        stage_gross = {
+            item["stage"]: item["investment_in_euro"]["best"]
+            for subject_row in plan["by_subject"]
+            for item in subject_row["investment_by_stage"]
+        }
+        loan_rows = [
+            row
+            for row in plan["subsidies"]
+            if row["status"] == "awarded"
+            and row["scheme"] == SyntheticPlan.SOFT_LOAN_SCHEME
+            and row["amount_in_euro"]["best"] < 0.0
+        ]
+        assert len(loan_rows) == 2
+        for row in loan_rows:
+            stage = row["stage"]
+            assert stage in principals
+            assert row["amount_in_euro"]["best"] == pytest.approx(-0.2 * principals[stage], abs=0.01)
+            # Standalone maximum comes from solver.scheme_maximum at financed_share=0.6 (fails if solver uses gross).
+            assert row["max_amount_in_euro"]["best"] == pytest.approx(-0.2 * 0.6 * stage_gross[stage], abs=0.01)
 
     def test_a_soft_loan_awarded_for_two_measures_is_stated_on_the_first_row(
         self, database, parameters, tmp_path

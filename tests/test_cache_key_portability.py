@@ -110,7 +110,7 @@ def test_a_config_that_is_not_a_config_base_is_still_hashed() -> None:
 
 @pytest.mark.base
 def test_where_the_occupancy_result_is_written_does_not_change_its_key() -> None:
-    """The three run-placement fields are not key material.
+    """The run-placement fields are not key material.
 
     Catches: the defect this change exists for -- an absolute ``result_dir_path`` in the key, so that
     no LoadProfileGenerator entry computed on one machine is ever found on another.
@@ -119,7 +119,6 @@ def test_where_the_occupancy_result_is_written_does_not_change_its_key() -> None
     elsewhere = dataclasses.replace(
         baseline,
         result_dir_path="/home/runner/work/HiSim/HiSim/hisim/results",
-        cache_dir_path="/tmp/somewhere",
         calculation_index_for_local_lpg=4242,
     )
 

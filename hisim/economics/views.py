@@ -660,8 +660,8 @@ class AwardPresentation:
     The single source for the markdown decision list, the HTML decision cards and the awards table, so the three agree.
     `total_in_euro` is None exactly when the award carries no euro amount (loan terms, a per-kWh operational rate, a
     reduced VAT rate), because another calculator books its value; `payout_note` then states its terms. A loan's
-    repayment grant is stated as a share, not in euros, because the solver values it on the gross measure cost while
-    `calculators/financing_application` applies it to the loan principal, so there is no single euro figure.
+    repayment grant is a share of the loan principal, which `calculators/financing_application` books as euros under
+    the financing subject. The award states only the share, not the euros the principal turns it into.
     """
 
     scheme_id: str

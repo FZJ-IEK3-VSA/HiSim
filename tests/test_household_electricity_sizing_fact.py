@@ -354,20 +354,26 @@ class _ProfileLoads:
         monkeypatch.setattr(UtspLpgConnector, "minute_profiles_from_the_generator", generate)
 
 
-def _generated(name: str, household: Any, cache_directory: Path) -> UtspLpgConnectorConfig:
+def _generated(
+    name: str, household: Any, cache_directory: Path, monkeypatch: pytest.MonkeyPatch
+) -> UtspLpgConnectorConfig:
     """An occupancy whose profile the local LoadProfileGenerator computes, cached in ``cache_directory``.
 
     Args:
         name: the occupancy's name.
         household: the catalogue household.
         cache_directory: the test's own cache directory.
+        monkeypatch: pytest monkeypatch redirecting ``HISIM_CACHE_DIRECTORIES`` to ``cache_directory``.
 
     Returns:
         UtspLpgConnectorConfig: the configuration.
     """
-    config = UtspLpgConnectorConfig.for_household(name, household=household, data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG)
-    config.cache_dir_path = str(cache_directory)
-    return config
+    from hisim.caching import CacheSettings
+
+    monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(cache_directory))
+    return UtspLpgConnectorConfig.for_household(
+        name, household=household, data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG
+    )
 
 
 def _prepared(config: UtspLpgConnectorConfig, repository: SimRepository) -> UtspLpgConnector:
@@ -471,7 +477,7 @@ def test_the_sizing_and_the_run_load_a_generated_profile_once(monkeypatch: pytes
     """Catches the run reading the cache entry, or asking the generator, for a profile the sizing loaded already."""
     loads = _ProfileLoads(monkeypatch)
     repository = SimRepository()
-    config = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache")
+    config = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache", monkeypatch)
     outcome = resolve_sizing([config, _reader()], {}, ["Occupancy", "Reader"], year=2021, simulation_repository=repository)
     assert outcome.failure is None
     assert outcome.configs[1].capacity_in_kwh == pytest.approx(3 * 24 * 60 / 60 / 1000), "three days of 1 W"
@@ -494,10 +500,10 @@ def test_two_occupancies_share_one_source_and_two_households_keep_two(monkeypatc
     second = _prepared(UtspLpgConnectorConfig.for_household("OccupancyB", household=Households.CHR01_Couple_both_at_Work), repository)
     assert loads.shipped_files_parsed == 1
     assert second.electricity_consumption == first.electricity_consumption
-    in_one_building = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache")
-    in_another_building = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache")
+    in_one_building = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache", monkeypatch)
+    in_another_building = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache", monkeypatch)
     in_another_building.component_id = ComponentID(name="Occupancy", building="SecondHouse")
-    other_household = _generated("Occupancy", Households.CHR02_Couple_30_64_age_with_work, tmp_path / "cache")
+    other_household = _generated("Occupancy", Households.CHR02_Couple_30_64_age_with_work, tmp_path / "cache", monkeypatch)
     for config in (in_one_building, in_another_building, other_household):
         _prepared(config, repository)
     assert loads.generator_runs == ["CHR01 Couple both at Work", "CHR02 Couple, 30 - 64 age, with work"]
@@ -509,7 +515,7 @@ def test_the_preparation_hands_the_cars_the_profile_taken_from_the_repository(mo
     """Catches the car handover running before the series are read, or missing the car data of a profile from the repository."""
     _ProfileLoads(monkeypatch)
     repository = SimRepository()
-    config = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache")
+    config = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache", monkeypatch)
     with_car = dataclasses.replace(_constant_profile(days=3), car_states={"car": "states"})
     key = UtspLpgConnector.minute_profile_repository_key(
         LpgDataAcquisitionMode.USE_LOCAL_LPG, UtspLpgConnector.minute_profile_key_material(config, SimulationParameters.one_day_only(year=2021))
@@ -586,7 +592,7 @@ def test_a_setup_counting_its_cars_before_the_run_loads_the_profile_once(
     loads = _ProfileLoads(monkeypatch)
     monkeypatch.setattr(UtspLpgConnector, "minute_profiles_from_the_generator", lambda _connector, _household_config: [_profile_with_a_car()])
     repository = SimRepository()
-    config = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache")
+    config = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache", monkeypatch)
     if sized_from_the_profile:
         outcome = resolve_sizing([config, _reader()], {}, ["Occupancy", "Reader"], year=2021, simulation_repository=repository)
         assert outcome.failure is None

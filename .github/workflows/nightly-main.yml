@@ -1,0 +1,39 @@
+# Nightly verification of main (warm cache): tests, golden-check, and golden-year.
+#
+# WHY. Pull requests already run the full test and golden gates before merge, so re-running all
+# 70 jobs on every push to main doubled total runner load (~525 runner-minutes per merge). Instead
+# of re-running on every merge, this workflow verifies main once a night (Tuesday-Sunday at 03:00
+# UTC; Monday at 05:00 UTC is covered by weekly-cold-cache.yml without cache) to catch any rare
+# cross-PR interaction that slipped between concurrent merges.
+
+name: nightly main
+
+on:
+  schedule:
+    - cron: "0 3 * * 2-7"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: nightly-main
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+    with:
+      cold_cache: false
+    secrets: inherit
+
+  golden-check:
+    uses: ./.github/workflows/golden-check.yml
+    with:
+      cold_cache: false
+
+  golden-year:
+    uses: ./.github/workflows/golden-year.yml
+    with:
+      cold_cache: false

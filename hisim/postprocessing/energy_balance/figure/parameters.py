@@ -582,7 +582,7 @@ class ParameterBuilder:
             1
             for other in graph.links
             if other.link_id in seconds
-            and (other.source, other.target) == (link.source, link.target)
+            and frozenset((other.source, other.target)) == frozenset((link.source, link.target))
             and (other.value_kwh, other.link_id) < (link.value_kwh, link.link_id)
         )
 
@@ -599,11 +599,17 @@ class ParameterBuilder:
         """
         by_id = {f.flow_id: f for f in node.flows}
         seconds = Orientation.parallel_seconds(graph)
+        antiparallel = Orientation.antiparallel_seconds(graph)
 
         def key(params: FlowParams) -> Tuple[int, int, float, str]:
             flow = by_id[params.flow_id]
             if params.flow_id == connect:
                 return 0, 0, 0.0, params.flow_id
+            if flow.kind is FlowKind.LINK and flow.link_id in antiparallel:
+                # An antiparallel return link between two adjacent chain nodes faces the gap between them:
+                # nearest the trunk at both ends (eastmost bottom input on the upstream node, westmost bottom
+                # output on the downstream node) so it never crosses forward links on the far side.
+                return 0, 1, 0.0, params.flow_id
             if flow.kind is FlowKind.LINK and flow.link_id in seconds:
                 # A second parallel link sits farthest from the trunk at both ends: it leaves its source beyond the
                 # source's other bands on that side and enters its target from the side its connector comes from.

@@ -1,34 +1,16 @@
 """Test quantities and units."""
 
-import itertools
-from collections.abc import Iterator
-
 import pytest
 
 from hisim.units import Kilowatt, Quantity, Watt
-from hisim.utils import InstanceCounterMeta
-
-
-@pytest.fixture(autouse=True)
-def _reset_instance_counter() -> Iterator[None]:
-    """Reset the shared ``InstanceCounter`` id counter around every test.
-
-    ``Quantity`` shares a global id counter (see ``InstanceCounterMeta``) that
-    raises ``RuntimeError`` once it exceeds 1000 instances. Resetting it here
-    keeps the tests independent so one test cannot push another over the limit.
-    """
-    previous = InstanceCounterMeta.ids
-    InstanceCounterMeta.ids = itertools.count(1)
-    yield
-    InstanceCounterMeta.ids = previous
 
 
 @pytest.mark.base
-def test_instance_counter() -> None:
-    """The InstanceCounter should raise RuntimeError if too many Instances of `Quantity` exist."""
-    with pytest.raises(RuntimeError):
-        for i in range(1001):
-            _ = Quantity(i, Watt)
+def test_quantity_has_no_global_instance_limit() -> None:
+    """Creating many Quantity objects keeps no process-global counter and raises nothing."""
+    quantities = [Quantity(i, Watt) for i in range(1001)]
+    assert quantities[-1].value == 1000
+    assert quantities[-1].unit is Watt
 
 
 @pytest.mark.base

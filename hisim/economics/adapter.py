@@ -423,6 +423,7 @@ class DeviceEnergySpec:
     role: EnergyFlowRole
     output_constant: str
     positive_part: Optional[bool] = None
+    subtract_output_constant: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -432,6 +433,7 @@ class ResolvedDeviceEnergyFlow:
     role: EnergyFlowRole
     field_name: str
     positive_part: Optional[bool] = None
+    subtract_field_name: Optional[str] = None
 
 
 class DeviceEnergySpecs:
@@ -449,7 +451,12 @@ class DeviceEnergySpecs:
         # ---------------------------------------------------------------- drawn terminals
         "PVSystem": (DeviceEnergySpec(EnergyFlowRole.PV_GENERATION, "ElectricityEnergyOutput"),),
         "Battery": (
-            DeviceEnergySpec(EnergyFlowRole.BATTERY_CHARGE, "AcBatteryPowerUsed", positive_part=True),
+            DeviceEnergySpec(
+                EnergyFlowRole.BATTERY_CHARGE,
+                "AcBatteryPowerUsed",
+                positive_part=True,
+                subtract_output_constant="StandbyPowerInWatt",
+            ),
             DeviceEnergySpec(EnergyFlowRole.BATTERY_DISCHARGE, "AcBatteryPowerUsed", positive_part=False),
         ),
         "MoreAdvancedHeatPumpHPLib": (
@@ -544,6 +551,11 @@ def resolve_device_energy_flows(component: Any) -> Optional[Tuple[ResolvedDevice
             role=spec.role,
             field_name=_declared_output_name(component, spec.output_constant, "DeviceEnergySpecs"),
             positive_part=spec.positive_part,
+            subtract_field_name=(
+                _declared_output_name(component, spec.subtract_output_constant, "DeviceEnergySpecs")
+                if spec.subtract_output_constant is not None
+                else None
+            ),
         )
         for spec in specs
     )

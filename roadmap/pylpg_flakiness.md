@@ -771,24 +771,23 @@ Six components use the shared helper `hisim.utils.get_cache_file`:
 
 | Component | Cached | Notes |
 |---|---|---|
-| `loadprofilegenerator_utsp_connector.py` | occupancy profiles | Faults A–D above. The only one that rewrites its own configuration. |
-| `generic_pv_system.py` | a year of AC power ratios | **Second confirmed defect — see below.** |
-| `weather.py` | weather series | Feeds nearly every setup; a wrong entry here moves everything. |
-| `building/building.py` | building physics | |
-| `solar_thermal_system.py` | collector output | |
-| `generic_car.py` | car profiles | Its data originates from the occupancy, so Fault D can reach it second-hand. |
+| `loadprofilegenerator_utsp_connector.py` | occupancy profiles | Faults A–D above (cached as JSON). The only one that rewrites its own configuration. |
+| `generic_pv_system/` | a year of AC/DC/solar power ratios | **Resolved** (`hisim-caching-hi1.3`): binary structured `.npy` in `calculation.py`, bit-exact round trip. |
+| `weather.py` | weather series | Feeds nearly every setup; CSV cache (tracked in `hisim-caching-hi1.2`). |
+| `building/building.py` | building physics | CSV cache (tracked in `hisim-caching-hi1.2`). |
+| `solar_thermal_system.py` | *(no longer caches)* | Removed its cache. |
+| `generic_car.py` | car profiles | CSV cache (tracked in `hisim-caching-hi1.2`). Its data originates from the occupancy, so Fault D can reach it second-hand. |
 
-### The PV cache does not round-trip exactly → hisim-caching-hi1.3
+### The PV cache does not round-trip exactly — RESOLVED → hisim-caching-hi1.3
 
-`generic_pv_system.py` writes its cache with `database.to_csv(...)` (`:790`) and reads it back with
-`pd.read_csv(...)` (`:669`) — a **text** round trip of float64 data. The P3 parity work already ran into
-this: giving both sides of a comparison one cache directory let the second run read the first run's PV
-output back out of the CSV, which both masked a real configuration difference **and invented a false one,
-because the round trip is not bit-exact**. That was worked around there by giving each side its own empty
-cache; it is not fixed.
-
-So a cached PV run and an uncached one are not the same run. Under the §8 protocol, PV is expected to
-**fail** today — which makes it the first thing to measure rather than a surprise to discover.
+`generic_pv_system` previously wrote its cache with `database.to_csv(...)` and read it back with
+`pd.read_csv(...)` — a **text** round trip of float64 data. It now serializes the three PV ratio columns
+as a single structured NumPy `.npy` array inside `hisim/components/generic_pv_system/calculation.py`
+(`serialize_pv_series` / `deserialize_pv_series`, loaded with `allow_pickle=False`), so cold and cached
+runs agree bit for bit (pinned by `tests/test_pv_cache_round_trip.py`). Because the codec lives in the
+producer module, `CacheKey.for_producer` hashes it into the code fingerprint automatically and retired
+CSV entries are never read back. The four remaining text caches (`weather.py`, `building.py`,
+`generic_car.py` CSV; `loadprofilegenerator_utsp_connector.py` JSON) remain under `hisim-caching-hi1.2`.
 
 ### What the sweep should produce
 

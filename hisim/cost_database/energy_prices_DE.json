@@ -74,7 +74,7 @@
     {
       "carrier": "DIESEL",
       "year": 2018,
-      "working_price_in_euro_per_kwh": 13.153061224489795,
+      "working_price_in_euro_per_kwh": 0.13153061224489796,
       "standing_charge_in_euro_per_year": 0,
       "grid_exit_fee_in_euro": 0,
       "emission_factor_in_kg_per_kwh": 0.2040816326530612,
@@ -86,7 +86,7 @@
         "src_opex_3",
         "src_expert_migration"
       ],
-      "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 128.9 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
+      "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.289 EUR/l (published as 128.9 ct/l) and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
       "carrier": "PELLETS",

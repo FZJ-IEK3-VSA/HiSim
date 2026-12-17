@@ -201,7 +201,7 @@ def seasonal_share(scale: float) -> float:
         f"  proxy defrost heat share              {share:.2f} %  "
         f"(full-year simulation target {lower:.0f} to {upper:.0f} %; verified by tests/test_heat_pump_defrost_season.py)"
     )
-    return share
+    return float(share)
 
 
 def main() -> None:

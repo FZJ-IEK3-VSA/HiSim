@@ -196,11 +196,12 @@ class BufferTwins:
         Returns:
             The allowed difference per step, in W.
         """
-        return (
+        return np.asarray(
             mass_flow_in_kg_per_second
             * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K
             * cls.CIRCUIT_TEMPERATURE_TOLERANCE_IN_KELVIN
-            + 1e-6
+            + 1e-6,
+            dtype=float,
         )
 
     @staticmethod

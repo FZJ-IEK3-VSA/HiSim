@@ -15,7 +15,7 @@ a file that moves to another package changes group with it. `hisim.components.sh
 
 | group | holds | may import |
 |---|---|---|
-| leaves | loadtypes, units, log, utils, hydronics, sim_repository | nothing |
+| leaves | loadtypes, units, log, utils, hydronics, sim_repository, calculation_state | nothing |
 | physics_constants | `hisim.physics_constants` (empty: PhysicsConfig moves there) | nothing |
 | infrastructure | caching, write guard, result paths, calculation scope and progress | leaves |
 | parameters | simulation parameters, post-processing options | leaves, infrastructure |
@@ -39,6 +39,8 @@ acyclic.
 
 `sim_repository` is a leaf (owner, 2026-12-11): a keyed store that imports only `loadtypes`, which the run's sizing in
 `config` and the run's components share, so the sizing can keep what it loads for the run.
+`calculation_state` is a leaf (bead hisim-renovisor-translator-epc.23): the survey and reset registry for
+per-calculation in-memory state, importing only `log`, so every owner group can register its reset at import time.
 
 ## The rules
 

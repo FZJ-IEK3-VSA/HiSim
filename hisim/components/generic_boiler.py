@@ -1218,13 +1218,13 @@ class BurnerModulation(Subcomponent):
         return burner_power_in_watt * self.efficiency_at(burner_power_in_watt, return_temperature_in_celsius)
 
 
-@dataclass(frozen=True)
-class BoilerFiring:
+class BoilerFiring(NamedTuple):
     """What one firing circuit of a boiler burns, and the flow, supply and heat its circuit publishes, in one step.
 
     A value object returned by :meth:`GenericBoiler.fired_circuit`. The circuit's flow, supply and heat are a
     :class:`hydronics.FluidStream`, so a firing at part load scales its circuit by the rule every circuit owner uses
-    (:meth:`hydronics.FluidStream.at_part_load`).
+    (:meth:`hydronics.FluidStream.at_part_load`). A ``NamedTuple``, not a dataclass, because the boiler returns one in
+    every pass of every step (``coding_style.md``, §2 rule 12).
     """
 
     #: The fuel power the burner burns, in W.
@@ -1233,13 +1233,13 @@ class BoilerFiring:
     stream: hydronics.FluidStream
 
 
-@dataclass(frozen=True)
-class BurnerState:
+class BurnerState(NamedTuple):
     """Whether a boiler's burner is lit, and for how long it has been lit or out, at the end of a step.
 
     The boiler commits one of these at the end of every step and decides the next step's firing on it
     (:meth:`BurnerTimes.burner_is_lit`). For example, a burner lit for the last two 900 s steps is
-    ``BurnerState(is_lit=True, seconds_in_state=1800.0)``.
+    ``BurnerState(is_lit=True, seconds_in_state=1800.0)``. A ``NamedTuple``, not a dataclass, because
+    :meth:`BurnerState.after_step` builds one in every pass of every step (``coding_style.md``, §2 rule 12).
     """
 
     #: Whether the burner burnt fuel in the step.

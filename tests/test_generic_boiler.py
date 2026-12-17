@@ -798,6 +798,19 @@ def test_a_fired_circuit_books_the_heat_its_pump_s_water_carries_and_the_fuel_fo
     assert firing.fuel_power_in_watt == pytest.approx(expected_fuel_power_in_watt, rel=1e-12, abs=1e-9)
 
 
+@pytest.mark.base
+def test_the_boiler_s_per_call_results_are_named_tuples() -> None:
+    """A per-call frozen dataclass would cost nearly twice a NamedTuple in every pass (coding_style.md, §2 rule 12)."""
+    state = generic_boiler.BurnerState.at_start().after_step(is_lit=True, seconds_per_timestep=60.0)
+    firing = generic_boiler.BoilerFiring(
+        fuel_power_in_watt=0.0,
+        stream=hydronics.FluidStream(mass_flow_kg_per_s=0.0, t_supply_c=0.0, power_w=0.0),
+    )
+    for value in (state, firing):
+        assert isinstance(value, tuple)
+        assert not dataclasses.is_dataclass(value)
+
+
 class WholeStepControllerPass:
     """One unforced pass of a modulating 2-20 kW boiler controller at 60 s whose every input is a fake output."""
 

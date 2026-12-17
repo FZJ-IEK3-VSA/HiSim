@@ -25,7 +25,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
-from hisim.config.sizing import _AutoSize
+from hisim.config.sizing import AutoSize
 from hisim.energy_system.assemblies.model import AssemblyFile, MemberTemplate, ParameterDeclaration, ParameterType
 from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemErrorId, ImportRefusal
 from hisim.energy_system.imports_model import Port, PortState
@@ -35,7 +35,7 @@ class ParameterChecks:
     """The value checks a parameter declaration imposes, and the constraint rule."""
 
     #: The spelling of a value a member's sizing law computes.
-    AUTO_SPELLING: str = _AutoSize.WIRE_SPELLING
+    AUTO_SPELLING: str = AutoSize.WIRE_SPELLING
 
     @classmethod
     def problem(  # pylint: disable=too-many-return-statements  # one return per rule a value can break

@@ -104,6 +104,7 @@ def patched(changes: List[Tuple[str, Any]]) -> Dict[str, Any]:
 HEAT_PUMP: Dict[str, Any] = {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}
 FLOOR_HEATING: Dict[str, Any] = {"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating"}}
 RADIATORS: Dict[str, Any] = {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}}
+WARM_AIR: Dict[str, Any] = {"id": "heat_distribution_system", "options": {"type_of_system": "warm_air_heating"}}
 
 #: Where the building states its room set point: its ``temperature_setpoints`` occurrence.
 SET_POINT_PATH: str = InventoryPaths.occurrence_option(*SemanticChecks.ROOM_TEMPERATURE_MEASURE)
@@ -1427,6 +1428,10 @@ class TestThePackage:
             (28, "surface_heating", "electric_heating", [HEAT_PUMP], SET_POINT_PATH),
             (21, "conventional_radiator", "conventional_gas_heating", [HEAT_PUMP, FLOOR_HEATING, room_temperature(28)],
              "package.measures[2].options.heating_setpoint_in_celsius"),
+            (28, "surface_heating", "conventional_gas_heating", [WARM_AIR], SET_POINT_PATH),
+            (28, "low_temperature_radiator", "conventional_gas_heating", [WARM_AIR], SET_POINT_PATH),
+            (21, "surface_heating", "conventional_gas_heating", [WARM_AIR, room_temperature(28)],
+             "package.measures[1].options.heating_setpoint_in_celsius"),
         ],
         ids=[
             "own floor heating, gas",
@@ -1439,6 +1444,9 @@ class TestThePackage:
             "floor heating of the base case, set point lowered by a measure",
             "the first water circuit of an electrically heated house",
             "a measure raising the set point over new floor heating",
+            "floor heating kept beside planned warm-air heating",
+            "low-temperature radiators kept beside planned warm-air heating",
+            "floor heating kept beside planned warm-air heating and a measure raising the set point",
         ],
     )
     def test_a_set_point_not_below_the_emitters_design_return_is_refused(
@@ -1465,6 +1473,8 @@ class TestThePackage:
             (28, "conventional_radiator", "air_source_heat_pump", []),
             (28, "conventional_radiator", "conventional_gas_heating", [HEAT_PUMP]),
             (28, "surface_heating", "electric_heating", []),
+            (27, "surface_heating", "conventional_gas_heating", [WARM_AIR]),
+            (28, "conventional_radiator", "conventional_gas_heating", [WARM_AIR]),
         ],
         ids=[
             "floor heating at 27 °C",
@@ -1472,6 +1482,8 @@ class TestThePackage:
             "radiators at 28 °C",
             "kept radiators at 28 °C",
             "floor heating stated in an electrically heated house, which runs no water circuit",
+            "floor heating at 27 °C kept beside planned warm-air heating",
+            "radiators at 28 °C kept beside planned warm-air heating",
         ],
     )
     def test_a_room_colder_than_the_emitters_design_return_passes(

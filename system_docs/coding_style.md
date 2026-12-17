@@ -285,7 +285,9 @@ code it describes is a sign that the function should not exist (§1).
 Rules:
 
 - **Self-contained.** Never cite a spec or roadmap document ("see spec §8.4"). Specs are design records that get
-  retired; the docstring stays with the code. Write the reason out instead.
+  retired; the docstring stays with the code. Write the reason out instead. A criterion slug is an address carried
+  on a `@pytest.mark.criterion(...)` marker, not a citation; the test's name and docstring still state the rule in
+  words.
 - **Plain, not essayistic.** No inverted sentences, no rhetoric ("for exactly one reason", "right up to the point
   where"), no chains of consequences in one clause.
 - **Units** of every physical argument and return value are stated, even when the name carries them.

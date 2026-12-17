@@ -27,6 +27,7 @@ from hisim.caching import CacheKey, CanonicalJson, Fingerprints, ImportClosure, 
 from hisim.components.generic_pv_system import calculation as pv_calculation
 from hisim.components.generic_pv_system.calculation import (
     ARTIFACT_KIND,
+    GenericInverter,
     PVLibModuleAndInverterEnum,
     PvSeriesInputs,
     PvWeatherSeries,
@@ -457,7 +458,7 @@ class ClearSkyDay:
 
     @classmethod
     def inputs(cls) -> PvSeriesInputs:
-        """The default rooftop array's inputs on 21 June 2021, with the bundled CEC databases and clear-sky weather.
+        """The default rooftop array's inputs on 21 June 2021: the bundled CEC databases, the generic PVWatts inverter, clear sky.
 
         Returns:
             PvSeriesInputs: the DTO, its weather computed by pvlib's clear-sky model.
@@ -473,6 +474,7 @@ class ClearSkyDay:
         clear_sky = location.get_clearsky(times)
         paths = utils.HISIMPATH["photovoltaic"]
         return calculation_inputs(
+            inverter_name=GenericInverter.PVWATTS.value,
             module_database_path=str(paths["cec_modules"]),
             inverter_database_path=str(paths["cec_inverters"]),
             window_start="2021-06-21T00:00:00",
@@ -540,13 +542,12 @@ def test_the_ac_power_column_is_unchanged_and_below_the_solar_power() -> None:
     inputs = ClearSkyDay.inputs()
     frame = pv_calculation.produce_pv_series(inputs)
     module = pv_calculation.read_module(inputs)
-    inverter = pv_calculation.read_inverter(inputs)
     ac_ratio = frame[pv_calculation.PvSeriesColumn.AC_POWER_RATIO.value].to_numpy()
     solar = frame[pv_calculation.PvSeriesColumn.SOLAR_POWER_ON_MODULES_RATIO.value].to_numpy()
 
     irradiance = pv_calculation.calculate_irradiance(inputs, inputs.weather_series)
     np.testing.assert_array_equal(
-        ac_ratio, pv_calculation.simulate_cec(inputs, inputs.weather_series, module, inverter, irradiance).ac_power_ratios
+        ac_ratio, pv_calculation.simulate_cec(inputs, inputs.weather_series, module, None, irradiance).ac_power_ratios
     )
     assert (solar - ac_ratio >= 0.0).all()
     noon = int(np.argmax(solar))
@@ -594,21 +595,19 @@ class SplitOfTheLoss:
 def test_the_dc_power_lies_between_the_sun_and_the_ac_power_in_every_step(model: str) -> None:
     """Sun >= DC >= AC per step and DC >= 0, in both performance models.
 
-    The module loss (sun minus DC) and the inverter loss (DC minus AC) are therefore never negative, and the AC power
-    is below 0 only by the inverter's standby draw (at most its 0.045 W per module). Catches: a DC column taken
-    after the inverter and a DC power that is NaN at night.
+    The module loss (sun minus DC) and the inverter loss (DC minus AC) are therefore never negative, and the generic
+    PVWatts inverter has no standby draw, so the AC power is never below 0. Catches: a DC column taken after the
+    inverter and a DC power that is NaN at night.
     """
     inputs = ClearSkyDay.inputs() if model == "cec" else SplitOfTheLoss.sandia(ClearSkyDay.inputs())
     columns = SplitOfTheLoss.columns(inputs)
     ac_ratio, dc_ratio, solar = columns["AC_POWER_RATIO"], columns["DC_POWER_RATIO"], columns["SOLAR_POWER_ON_MODULES_RATIO"]
-    module = pv_calculation.read_module(inputs)
-    _, module_peak_power_in_watt = pv_calculation.module_area_and_peak_power(inputs, module)
 
     assert not np.isnan(dc_ratio).any()
     assert (dc_ratio >= 0.0).all()
     assert (solar >= dc_ratio).all()
     assert (dc_ratio >= ac_ratio).all()
-    assert ac_ratio.min() >= -0.045 / module_peak_power_in_watt - 1e-15
+    assert ac_ratio.min() == 0.0
     noon = int(np.argmax(solar))
     assert 0.95 < ac_ratio[noon] / dc_ratio[noon] < 1.0
 
@@ -633,12 +632,12 @@ def test_without_an_inverter_the_dc_power_is_the_ac_power(model: str) -> None:
 def test_the_dc_and_ac_power_ratios_follow_the_inverter_model_and_are_nan_free() -> None:
     """``dc_and_ac_power_ratios`` divides by the peak power, runs pvlib's Sandia inverter, and maps NaN to 0.
 
-    380 W DC at 40 V into the default Enphase IQ8P give 0.873 DC and 0.850 AC per watt peak of a 435.16 W module; 1 W
+    380 W DC at 40 V into a named Enphase IQ8P row give 0.873 DC and 0.850 AC per watt peak of a 435.16 W module; 1 W
     DC is below the inverter's start-up power of 1.87 W, so the AC power is its standby draw of -0.045 W; NaN (a
     night step) gives 0.0 in both. Without the inverter the AC ratio is a copy of the DC ratio. Catches: a ratio
     divided by something else than the module's peak power, and a NaN left in either column.
     """
-    inputs = ClearSkyDay.inputs()
+    inputs = dataclasses.replace(ClearSkyDay.inputs(), inverter_name=PvWattsHand.MICROINVERTER_ROW)
     inverter = pv_calculation.read_inverter(inputs)
     voltage_in_volt = np.array([40.0, 40.0, np.nan])
     power_in_watt = np.array([380.0, 1.0, np.nan])
@@ -652,3 +651,203 @@ def test_the_dc_and_ac_power_ratios_follow_the_inverter_model_and_are_nan_free()
     )
     np.testing.assert_array_equal(without.ac_power_ratios, without.dc_power_ratios)
     np.testing.assert_allclose(without.dc_power_ratios, [380.0 / 435.16, 1.0 / 435.16, 0.0], rtol=1e-12)
+
+
+class PvWattsHand:
+    """Hand numbers of the generic PVWatts V5 inverter and the database rows its tests compare with.
+
+    Per watt peak of the array the inverter's AC rating is Pac0 = 1 / 1.1 = 0.90909 and its DC input limit
+    Pdc0 = Pac0 / 0.968 = 0.93914, so the load fraction is ζ = DC × 1.0648. The efficiency is
+    η = 0.968 / 0.9637 · (-0.0162 ζ - 0.0059 / ζ + 0.9858) (Dobos 2014, Eqn. 10). For example, a DC power of
+    0.5 W per watt peak is ζ = 0.5324, η = 1.004462 · (0.9858 - 0.008625 - 0.011082) = 0.970404, 0.485202 W AC.
+    """
+
+    #: DC power per watt peak, and the AC power per watt peak computed by hand from Eqn. 10.
+    DC_POWER_RATIOS: ClassVar[tuple] = (0.1, 0.25, 0.5, 0.75)
+    AC_POWER_RATIOS: ClassVar[tuple] = (0.0932809, 0.2409011, 0.4852020, 0.7273370)
+
+    #: A microinverter row (475 W) and a string-inverter row (20 000 W) of the bundled CEC inverter file.
+    MICROINVERTER_ROW: ClassVar[str] = "Enphase Energy Inc : IQ8P-3P-72-E-DOM-US [208V]"
+    STRING_INVERTER_ROW: ClassVar[str] = "SMA America: STP20000TL-US-10 [480V]"
+
+
+@pytest.mark.base
+def test_the_pvwatts_parameters_are_the_manuals_and_pvlibs_defaults() -> None:
+    """ηref 0.9637 and the DC/AC ratio 1.1 are the PVWatts V5 manual's defaults, ηref also pvlib's; ηnom is 0.968.
+
+    Catches: a parameter edited away from its cited source, or pvlib changing its default ηref under the citation.
+    """
+    import inspect  # pylint: disable=import-outside-toplevel
+
+    import pvlib  # pylint: disable=import-outside-toplevel
+
+    parameters = inspect.signature(pvlib.inverter.pvwatts).parameters
+    assert pv_calculation.PvWattsInverter.NOMINAL_EFFICIENCY == 0.968
+    assert pv_calculation.PvWattsInverter.REFERENCE_EFFICIENCY == 0.9637 == parameters["eta_inv_ref"].default
+    assert pv_calculation.PvWattsInverter.DC_AC_RATIO == 1.1
+    assert pv_calculation.PvWattsInverter.rated_ac_power_in_watt(4000.0) == pytest.approx(3636.36, abs=0.005)
+
+
+@pytest.mark.base
+def test_the_nominal_efficiency_is_the_median_of_the_bundled_household_cec_inverters() -> None:
+    """ηnom is the median of Paco / Pdco over the bundled CEC rows with 3 kW <= Paco <= 30 kW, to 3 decimals.
+
+    The 936 rows give 0.96798, so 0.968. Catches: the constant drifting from the statistic its docstring states,
+    and an edited inverter file that moves the household median without anyone deciding the new value.
+    """
+    import pandas as pd  # pylint: disable=import-outside-toplevel
+
+    from hisim import utils  # pylint: disable=import-outside-toplevel
+
+    inverters = pd.read_csv(utils.HISIMPATH["photovoltaic"]["cec_inverters"])
+    rated_ac_in_watt = pd.to_numeric(inverters["Paco"], errors="coerce")
+    rated_dc_in_watt = pd.to_numeric(inverters["Pdco"], errors="coerce")
+    household = (rated_ac_in_watt >= 3000.0) & (rated_ac_in_watt <= 30000.0)
+    efficiencies = (rated_ac_in_watt[household] / rated_dc_in_watt[household]).dropna()
+    assert len(efficiencies) == 936
+    assert round(float(efficiencies.median()), 3) == pv_calculation.PvWattsInverter.NOMINAL_EFFICIENCY
+
+
+@pytest.mark.base
+def test_the_pvwatts_efficiency_at_part_load_is_the_hand_computed_curve() -> None:
+    """At 0.1, 0.25, 0.5 and 0.75 W DC per watt peak the AC power is the hand-computed η times the DC power.
+
+    The efficiency rises from 0.9328 at ζ = 0.106 to 0.9704 at ζ = 0.532 and falls slightly to 0.9698 at ζ = 0.799.
+    Catches: the inverter sized at Pdc0 = Pac0 (no division by ηnom), the DC/AC ratio applied the wrong way round,
+    and ηref swapped with ηnom.
+    """
+    ac = pv_calculation.pvwatts_ac_power_ratios(np.array(PvWattsHand.DC_POWER_RATIOS))
+    np.testing.assert_allclose(ac, PvWattsHand.AC_POWER_RATIOS, rtol=0.0, atol=1e-7)
+
+
+@pytest.mark.base
+def test_the_pvwatts_inverter_clips_at_its_rating_and_gives_nothing_at_night() -> None:
+    """Above Pdc0 the AC power is Pac0 = 1 / 1.1 per watt peak; zero DC and a DC below 0.6 % of Pdc0 give 0 W.
+
+    0.95 W DC per watt peak is ζ = 1.012, just above the input limit, so it is clipped like 1.0 and 1.2 W. At 0.003 W
+    (ζ = 0.0032) the curve's efficiency is negative and pvlib clamps the AC power to 0: no standby draw, no AC power
+    below 0. Catches: clipping at the DC peak power instead of the AC rating, and a night-time consumption.
+    """
+    ac = pv_calculation.pvwatts_ac_power_ratios(np.array([0.95, 1.0, 1.2, 0.0, 0.003]))
+    pac0 = 1.0 / pv_calculation.PvWattsInverter.DC_AC_RATIO
+    np.testing.assert_allclose(ac, [pac0, pac0, pac0, 0.0, 0.0], rtol=1e-12, atol=0.0)
+
+
+@pytest.mark.base
+def test_doubling_the_array_doubles_the_pvwatts_ac_power() -> None:
+    """In watts, twice the DC power through an inverter twice as large gives twice the AC power, clipped or not.
+
+    The inverter is sized from the array (Pdc0 = P / 1.1 / 0.968), so the model is homogeneous and the per-watt-peak
+    ratio the producer stores is exact for every array size; that is why the peak power is no key material.
+    Catches: an inverter of fixed size, whose part-load efficiency would make the yield per kWp depend on the array.
+    """
+    import pvlib  # pylint: disable=import-outside-toplevel
+
+    dc_ratios = np.array([0.0, 0.003, 0.1, 0.5, 0.9, 1.2])
+    dc_ac_ratio = pv_calculation.PvWattsInverter.DC_AC_RATIO
+    eta_nom = pv_calculation.PvWattsInverter.NOMINAL_EFFICIENCY
+    for peak_power_in_watt in (1000.0, 4747.2, 10000.0, 22272.28):
+        dc_input_limit_in_watt = peak_power_in_watt / dc_ac_ratio / eta_nom
+        once = pvlib.inverter.pvwatts(dc_ratios * peak_power_in_watt, dc_input_limit_in_watt, eta_inv_nom=eta_nom)
+        twice = pvlib.inverter.pvwatts(2 * dc_ratios * peak_power_in_watt, 2 * dc_input_limit_in_watt, eta_inv_nom=eta_nom)
+        np.testing.assert_allclose(twice, 2 * once, rtol=1e-12, atol=1e-9)
+        np.testing.assert_allclose(once, pv_calculation.pvwatts_ac_power_ratios(dc_ratios) * peak_power_in_watt, rtol=1e-12, atol=1e-9)
+
+
+@pytest.mark.base
+def test_the_clear_sky_yield_per_kwp_does_not_step_with_the_array_size() -> None:
+    """Every array from 1 to 30 kWp in 5 W steps yields the same AC energy per kWp on the clear-sky day, within 1e-9.
+
+    Computed in watts with pvlib's PVWatts inverter sized from each array, not with the stored ratio, so a step
+    would show. A catalogue of real inverters moved the yield per kWp by up to about 1 % between neighbouring sizes.
+    Catches: any size-dependent inverter choice or rating creeping back into the rooftop preset.
+    """
+    import pvlib  # pylint: disable=import-outside-toplevel
+
+    frame = pv_calculation.produce_pv_series(ClearSkyDay.inputs())
+    dc_ratios = frame[pv_calculation.PvSeriesColumn.DC_POWER_RATIO.value].to_numpy()
+    sizes_in_watt = np.arange(1000.0, 30000.0 + 1.0, 5.0)
+    dc_ac_ratio = pv_calculation.PvWattsInverter.DC_AC_RATIO
+    eta_nom = pv_calculation.PvWattsInverter.NOMINAL_EFFICIENCY
+    ac_in_watt = pvlib.inverter.pvwatts(
+        np.outer(sizes_in_watt, dc_ratios), (sizes_in_watt / dc_ac_ratio / eta_nom)[:, None], eta_inv_nom=eta_nom
+    )
+    yield_per_kwp = ac_in_watt.sum(axis=1) * 0.25 / sizes_in_watt
+    assert yield_per_kwp[0] == pytest.approx(7.187242, abs=1e-6)
+    assert np.abs(np.diff(yield_per_kwp)).max() / yield_per_kwp[0] < 1e-9
+
+
+@pytest.mark.base
+def test_the_rooftop_array_runs_its_dc_power_through_pvwatts_and_reads_no_inverter_row() -> None:
+    """The AC column is the PVWatts curve of the DC column, even with no inverter database to read.
+
+    The 10 kWp clear-sky day gives 74.3663 kWh DC and 71.8724 kWh AC (one named IQ8P per module: 72.3630 kWh).
+    Catches: the generic inverter looked up as a database row, and an AC column computed from something else than
+    the array's DC power.
+    """
+    inputs = dataclasses.replace(ClearSkyDay.inputs(), inverter_database_path=None, inverter_database_content_hash=None)
+    frame = pv_calculation.produce_pv_series(inputs)
+    dc = frame[pv_calculation.PvSeriesColumn.DC_POWER_RATIO.value].to_numpy()
+    ac = frame[pv_calculation.PvSeriesColumn.AC_POWER_RATIO.value].to_numpy()
+    np.testing.assert_array_equal(ac, pv_calculation.pvwatts_ac_power_ratios(dc))
+    assert dc.sum() * 10 * 0.25 == pytest.approx(74.3663, abs=5e-5)
+    assert ac.sum() * 10 * 0.25 == pytest.approx(71.8724, abs=5e-5)
+
+
+@pytest.mark.base
+def test_a_named_string_inverter_row_is_refused_and_a_microinverter_row_passes() -> None:
+    """A named row above twice the module's peak power is refused with its Paco; the IQ8P at 1.09 times passes.
+
+    Catches: a string inverter run on the per-module path, where it would work at 2 % of its load, and a refusal
+    of the microinverters the per-module path exists for.
+    """
+    inputs = ClearSkyDay.inputs()
+    with pytest.raises(ValueError, match="Paco 20000.0 W, more than 2 times the 435.16 W"):
+        pv_calculation.produce_pv_series(dataclasses.replace(inputs, inverter_name=PvWattsHand.STRING_INVERTER_ROW))
+    frame = pv_calculation.produce_pv_series(dataclasses.replace(inputs, inverter_name=PvWattsHand.MICROINVERTER_ROW))
+    assert frame[pv_calculation.PvSeriesColumn.AC_POWER_RATIO.value].sum() * 10 * 0.25 == pytest.approx(72.3630, abs=5e-5)
+
+
+@pytest.mark.base
+def test_without_an_inverter_no_row_is_read() -> None:
+    """``integrate_inverter`` false reads no inverter row, so a missing database or a misspelt row does not matter.
+
+    Catches: an inverter row read, and refused, for an array whose inverter is not simulated.
+    """
+    inputs = dataclasses.replace(
+        ClearSkyDay.inputs(),
+        integrate_inverter=False,
+        inverter_name="no such inverter",
+        inverter_database_path=None,
+        inverter_database_content_hash=None,
+    )
+    frame = pv_calculation.produce_pv_series(inputs)
+    np.testing.assert_array_equal(
+        frame[pv_calculation.PvSeriesColumn.AC_POWER_RATIO.value], frame[pv_calculation.PvSeriesColumn.DC_POWER_RATIO.value]
+    )
+
+
+@pytest.mark.base
+def test_a_misspelt_or_blank_inverter_row_is_refused_by_name(tmp_path: pathlib.Path) -> None:
+    """A row that is not in the file is a KeyError, and a row with a blank model column a ValueError naming it.
+
+    Catches: a missing row read as an empty frame, and a blank ``Pnt`` that would become a year of 0 W AC.
+    """
+    inputs = dataclasses.replace(ClearSkyDay.inputs(), inverter_name="no such inverter")
+    with pytest.raises(KeyError, match="0 times"):
+        pv_calculation.read_inverter(inputs)
+
+    blank_csv = tmp_path / "blank_pnt.csv"
+    blank_csv.write_text(
+        "Name,Paco,Pdco,Vdco,Pso,C0,C1,C2,C3,Pnt\n"
+        "BlankPntRow,400.0,420.0,40.0,5.0,0.0,0.0,0.0,0.0,\n",
+        encoding="utf-8",
+    )
+    blank_inputs = dataclasses.replace(
+        ClearSkyDay.inputs(),
+        inverter_name="BlankPntRow",
+        inverter_database=PVLibModuleAndInverterEnum.CEC_INVERTER_DATABASE,
+        inverter_database_path=str(blank_csv),
+    )
+    with pytest.raises(ValueError, match=r"\['Pnt'\]"):
+        pv_calculation.read_inverter(blank_inputs)

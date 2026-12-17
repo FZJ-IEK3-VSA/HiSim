@@ -2,7 +2,6 @@
 
 from typing import Optional, Any, Union, List
 import re
-from pathlib import Path
 
 from utspclient.helpers.lpgpythonbindings import JsonReference
 from utspclient.helpers.lpgdata import (
@@ -101,9 +100,8 @@ def setup_function(
         log.warning(
             "No modular household config was given. Using the heatpump household default config instead."
         )
-    assert my_config.archetype_config_ is not None
     assert my_config.energy_system_config_ is not None
-    arche_type_config_ = my_config.archetype_config_
+    arche_type_config_ = my_config.resolved_archetype_config()
     energy_system_config_ = my_config.energy_system_config_
 
     # A rooftop share of zero used to switch off the battery and the energy management system as a
@@ -124,9 +122,6 @@ def setup_function(
         my_simulation_parameters = SimulationParameters.full_year(
             year=default_year, seconds_per_timestep=seconds_per_timestep
         )
-        cache_dir_path_simuparams = "/benchtop/2024-k-rieck-hisim/hisim_inputs_cache/"
-        if Path(cache_dir_path_simuparams).exists():
-            my_simulation_parameters.cache_dir_path = cache_dir_path_simuparams
         my_simulation_parameters.post_processing_options.append(
             PostProcessingOptions.PREPARE_OUTPUTS_FOR_SCENARIO_EVALUATION
         )
@@ -186,14 +181,6 @@ def setup_function(
         max_thermal_building_demand_in_watt = None
 
     # Set Occupancy
-    # try to get profiles from cluster directory
-    cache_dir_path_utsp: Optional[str] = "/benchtop/2024-k-rieck-hisim/lpg-utsp-cache"
-    if cache_dir_path_utsp is not None and Path(cache_dir_path_utsp).exists():
-        pass
-    # else use default specific cache_dir_path
-    else:
-        cache_dir_path_utsp = None
-
     # get household attribute jsonreferences from list of strings
     lpg_households: Union[JsonReference, List[JsonReference]] = arche_type_config_.resolve_lpg_households()
 
@@ -256,13 +243,12 @@ def setup_function(
     my_sim.add_component(my_room_thermostat)
 
     # Build Occupancy
-    # Mode, households and cache directory stay explicit fields rather than for_household()
+    # Mode and households stay explicit fields rather than for_household()
     # arguments: the constructor also clears name_of_predefined_loadprofile once the generator
     # computes the household, and that name is part of the recorded occupancy identity.
     my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
     my_occupancy_config.data_acquisition_mode = loadprofilegenerator_utsp_connector.LpgDataAcquisitionMode.USE_LOCAL_LPG
     my_occupancy_config.household = lpg_households
-    my_occupancy_config.cache_dir_path = cache_dir_path_utsp
 
     my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
@@ -418,7 +404,7 @@ def setup_function(
         my_simulation_parameters=my_simulation_parameters,
     )
     # Verknüpfung mit Luft als Umgebungswärmeqzuelle
-    if my_heatpump.parameters["Group"].iloc[0] in (1.0, 4.0):
+    if my_heatpump.group_id in (1, 4):
         my_heatpump.connect_input(
             my_heatpump.TemperatureInputPrimary,
             my_weather.component_name,
@@ -580,6 +566,7 @@ def setup_function(
         # -----------------------------------------------------------------------------------------------------------------
         # connect Electric Vehicle
         for car, car_battery, car_battery_controller in zip(my_cars, my_car_batteries, my_car_battery_controllers):
+            car_battery_controller.connect_only_predefined_connections(my_electricity_controller)
             if car_surplus_charging:
                 my_electricity_controller.add_component_input_and_connect(
                     source_object_name=car_battery_controller.component_name,

@@ -27,6 +27,7 @@ from hisim.energy_system.executor import run_energy_system
 from hisim.hydronics import Water
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
 from hisim.simulationparameters import SimulationParameters
+from scripts.golden_kpis import load_golden
 from tests.part_load_rigs import AllInputsRig
 from tests.test_energy_balance_generators import balance_entry
 from tests.test_heat_distribution_pump import HdsRig
@@ -400,15 +401,27 @@ class FloorHeatingRuns:
     EMS_COMPONENT: ClassVar[str] = "L2EMSElectricityController"
     BUFFER_COMPONENT: ClassVar[str] = "SimpleHotWaterStorage"
     YEAR: ClassVar[Tuple[str, str]] = ("2021-01-01T00:00:00", "2022-01-01T00:00:00")
-    JULY_WEEK: ClassVar[Tuple[str, str]] = ("2021-07-12T00:00:00", "2021-07-19T00:00:00")
-    #: The Building's heating-season underheating KPI (hours more than 0.5 K below its heating set temperature) of the
-    #: twin over 2021 at 900 s, with the local occupancy profile, in h. Source: measured on 2026-12-15 by this test's
-    #: run with the opaque solar gains and the sky term of ``roadmap/opaque_solar_and_sky_radiation_spec.md``, whose
-    #: sky loss the design heat load leaves out as EN 12831 does (owner, 2026-12-15); 1.25 h before that change. It
-    #: equals the pair's golden (``household_heatpump_building_sizer:full_year_900s``) as that change re-blesses it.
-    UNDERHEATING_HOURS_AT_900_SECONDS: ClassVar[float] = 1.75
-    #: The comfort the mixing may cost, as a factor on the recorded hours: 1 % (the bead's acceptance criterion).
+    #: A sunny heating-season week at 60 s where the energy manager raises the buffer well above 40 °C while
+    #: HeatingSeason is active (outside the heating season, e.g. July, the raise is gated off).
+    SPRING_WEEK: ClassVar[Tuple[str, str]] = ("2021-04-12T00:00:00", "2021-04-19T00:00:00")
+    #: The committed full-year 900 s golden of the twin, from which the comfort reference is read so the test
+    #: stays tied to the blessed golden rather than a hardcoded constant.
+    GOLDEN_900_S: ClassVar[Path] = ROOT / "golden_references" / "household_heatpump_building_sizer__full_year_900s.json"
+    #: The comfort the mixing may cost, as a factor on the golden's recorded hours: 1 % (the bead's acceptance criterion).
     COMFORT_TOLERANCE: ClassVar[float] = 1.01
+
+    @classmethod
+    def golden_underheating_hours_at_900_seconds(cls) -> float:
+        """Return the Building's heating-season underheating hours from the committed full-year 900 s golden, in h."""
+        leaves = load_golden(cls.GOLDEN_900_S)
+        matches = [
+            leaf
+            for leaf in leaves.values()
+            if leaf["name"] == Building.HEATING_SEASON_UNDERHEATING_HOURS_KPI and leaf["building"] == "BUI1"
+        ]
+        assert len(matches) == 1, (cls.GOLDEN_900_S, Building.HEATING_SEASON_UNDERHEATING_HOURS_KPI, len(matches))
+        assert matches[0]["unit"] == "h", (cls.GOLDEN_900_S, matches[0]["unit"])
+        return float(matches[0]["value"])
 
     @classmethod
     def run(
@@ -473,16 +486,16 @@ class FloorHeatingRuns:
 
 
 @pytest.mark.extendedbase
-@pytest.mark.xdist_group("tests/test_heat_distribution_mixing.py::july-week")
-def test_a_july_week_with_the_raise_on_mixes_and_closes_the_component_balance(tmp_path: Path) -> None:
+@pytest.mark.xdist_group("tests/test_heat_distribution_mixing.py::spring-week")
+def test_a_spring_week_with_the_raise_on_mixes_and_closes_the_component_balance(tmp_path: Path) -> None:
     """Catches a floor that sees the PV-raised buffer, or a reduced flow that no longer balances the circuit.
 
-    In the July week at 60 s the energy manager raises the space-heating storage in thousands of steps and the
-    buffer goes above 40 °C; the emitters must never follow it, their return never exceeds their supply, and the
-    declared component balance must close in every step of the week.
+    In a sunny April heating-season week at 60 s the energy manager raises the space-heating storage in thousands of
+    steps and the buffer goes above 40 °C; the emitters must never follow it, their return never exceeds their supply,
+    and the declared component balance must close in every step of the week.
     """
     run = FloorHeatingRuns.run(
-        tmp_path, 60, FloorHeatingRuns.JULY_WEEK, ("EXPORT_ENERGY_BALANCE", "COMPUTE_KPIS", "WRITE_KPIS_TO_JSON")
+        tmp_path, 60, FloorHeatingRuns.SPRING_WEEK, ("EXPORT_ENERGY_BALANCE", "COMPUTE_KPIS", "WRITE_KPIS_TO_JSON")
     )
     hds = FloorHeatingRuns.HDS_COMPONENT
     inlet = run.column(hds, HeatDistribution.WaterTemperatureInlet)
@@ -529,7 +542,7 @@ def test_the_floor_heating_keeps_its_design_supply_and_its_comfort_over_the_year
     assert inlet.max() > run.maximal_emitter_supply_in_celsius  # the mixing is exercised in this year
     assert effective.max() <= run.maximal_emitter_supply_in_celsius + 1e-9
     assert run.leaves[Building.HEATING_SEASON_UNDERHEATING_HOURS_KPI] <= (
-        FloorHeatingRuns.UNDERHEATING_HOURS_AT_900_SECONDS * FloorHeatingRuns.COMFORT_TOLERANCE
+        FloorHeatingRuns.golden_underheating_hours_at_900_seconds() * FloorHeatingRuns.COMFORT_TOLERANCE
     )
     assert run.leaves[HeatDistribution.MAXIMAL_FLOW_TEMPERATURE_KPI] == pytest.approx(effective.max(), abs=1e-9)
     assert run.leaves[HeatDistribution.MAXIMAL_INLET_TEMPERATURE_KPI] == pytest.approx(inlet.max(), abs=1e-9)

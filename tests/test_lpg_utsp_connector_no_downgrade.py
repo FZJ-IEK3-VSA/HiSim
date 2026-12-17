@@ -58,7 +58,6 @@ def build_connector_config(
     """
     config = lpg_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
     config.data_acquisition_mode = mode
-    config.cache_dir_path = cache_directory
     config.result_dir_path = os.path.join(cache_directory, "results")
     return config
 
@@ -89,6 +88,7 @@ def test_local_lpg_failure_propagates_instead_of_swapping_the_household(
     monkeypatch.setattr(PylpgWorkspace, "install_binaries_if_missing", classmethod(lambda cls, cache_directory: None))
     config = build_connector_config(lpg_connector.LpgDataAcquisitionMode.USE_LOCAL_LPG, str(tmp_path))
     simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
+    simulation_parameters.cache_directories = [str(tmp_path)]
 
     occupancy = lpg_connector.UtspLpgConnector(config=config, my_simulation_parameters=simulation_parameters)
     with pytest.raises(UnreachableProfileSourceError):
@@ -115,6 +115,7 @@ def test_missing_utsp_credentials_fail_the_run_rather_than_choosing_another_sour
     monkeypatch.setattr(utils, "get_environment_variable", raise_for_any_variable)
     config = build_connector_config(lpg_connector.LpgDataAcquisitionMode.USE_UTSP, str(tmp_path))
     simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
+    simulation_parameters.cache_directories = [str(tmp_path)]
 
     occupancy = lpg_connector.UtspLpgConnector(config=config, my_simulation_parameters=simulation_parameters)
     with pytest.raises(UnreachableProfileSourceError):

@@ -1,7 +1,7 @@
 # Spec: An explicit building computes with the unchanged Building: BuildingModelParameters takes a BuildingDescription, and TABULA is one source of it
 
 Status: draft, design agreed (owner, 2026-11-26); PR 1 built on branch `building/tabula-derivation`, PR 2 built on
-`building/explicit-specification`, which merges into PR 1's branch (D18). Owner: Nicolai Gölz. Epic:
+`building/explicit-specification`, which goes to `main` after PR 1 (D9). Owner: Nicolai Gölz. Epic:
 hisim-building-description-eylt. Builds on: `roadmap/hisim_verification_agent_spec.md` (branch `verification_spec`,
 revision 6: FR2; D16 of revision 14 on branch `verification/step6-suite`), branch `verification/step2-building-overrides`
 (PR #1253, superseded by this spec).
@@ -77,8 +77,8 @@ Consequence: `__post_init__` of the three classes; one test per rule.
 hisim-building-description-eylt.1 and .3; after the squash merge of PR 1 the second branch is rebased onto `main`
 before its PR is retargeted.
 
-*Amendment (owner, 2026-12-14):* PR 2 targets PR 1's branch and is merged into it; PR 1 then goes to `main` as one
-squash merge (D18).
+*Amendment (owner, 2026-12-17):* this order holds; the decision of 2026-12-14 to merge PR 2 into PR 1's branch is
+withdrawn.
 
 **D10 — Window and door carry no adjustment factor, and the window element's area is stated beside the solar windows**
 (owner, 2026-11-26). HiSim uses b = 1 for both (their descriptors carry no `b_Transmission_*` column), and a TABULA
@@ -150,11 +150,10 @@ hisim-building-description-eylt.7).
 own, so the building description keeps the two pull requests of D9. The commit changes no result and is read apart from
 the other commits.
 
-**D18 — The schema export stays as it is, and PR 2 is merged into PR 1's branch** (owner, 2026-12-14). The schema
+**D18 — The schema export stays as it is** (owner, 2026-12-14). The schema
 pull request (bead hisim-declarative-systems-b3b.37) is closed: the run reads a `description` block and refuses a wrong
 one (R5) without it. Consequences: the schema does not describe the fields of `description`, so an editor offers no
-completion and no check inside the block; b3b.37 is no dependency of PR 2. PR 2 targets PR 1's branch and is merged
-into it, and PR 1 goes to `main` as one squash merge, instead of the order of D9 and AGENTS.md.
+completion and no check inside the block; b3b.37 is no dependency of PR 2.
 
 ## 3. Terms
 

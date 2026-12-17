@@ -637,6 +637,7 @@ class TestTheEquipmentTheHouseAlreadyHas:
                 "subsidy_in_euro",
                 "replacements_in_euro",
                 "maintenance_in_euro",
+                "fixed_operation_in_euro",
                 "residual_value_in_euro",
             )
         )

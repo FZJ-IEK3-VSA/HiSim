@@ -1354,6 +1354,12 @@ def test_a_modulating_burner_stops_and_lights_when_asked(
 
 
 @pytest.mark.base
+def test_the_burner_start_state_is_built_in_place_not_by_a_trivial_wrapper() -> None:
+    """A helper for the single constructor call would split off a start state the reader sees at a glance."""
+    assert not hasattr(generic_boiler.BurnerState, "at_start")
+
+
+@pytest.mark.base
 @pytest.mark.parametrize(
     ("seconds", "seconds_per_timestep", "expected_seconds"),
     [(1800, 60, 1800), (1800, 900, 1800), (1500, 900, 900), (600, 900, 0), (1800, 3600, 0)],
@@ -1366,6 +1372,9 @@ def test_a_minimum_burner_time_rounds_down_to_whole_steps(
     The controller rounds its own minimum times down to whole steps; the burner counts its times the same way, so
     30 minutes have no effect at hourly steps.
     """
+    assert generic_boiler.BurnerTimes.whole_steps(seconds, seconds_per_timestep) == int(
+        expected_seconds / seconds_per_timestep
+    )
     assert generic_boiler.BurnerTimes.whole_steps_in_seconds(seconds, seconds_per_timestep) == expected_seconds
 
 

@@ -894,7 +894,7 @@ class HeatDistribution(cp.PhysicsComponent):
         Where the system pumps its own design flow (a buffer in front of it, or a district-heating substation without
         a pump), the pump stops while the controller's valve is shut: the circuit then moves no water, carries no heat
         and returns its effective supply, the inlet capped at the emitters' maximal supply, as the water standing in the
-        emitters (:meth:`pump_stopped_by_the_valve`). Before, it went on pumping the
+        emitters. Before, it went on pumping the
         design flow with the valve shut and returned the inlet cooled by a hundredth of its difference to the room,
         so the buffer booked heat into a circuit that delivered none to the building.
 
@@ -939,7 +939,8 @@ class HeatDistribution(cp.PhysicsComponent):
             else water_temperature_input_in_celsius
         )
 
-        pump_stands = self.pump is not None and self.pump_stopped_by_the_valve(state_controller)
+        # the controller publishes 0 for a shut valve, 1 or -1 for one open for heating or cooling
+        pump_stands = self.pump is not None and state_controller == 0
         if pump_stands:
             emitter_mass_flow_in_kg_per_second = 0.0
         elif self.pump is not None:
@@ -1073,22 +1074,6 @@ class HeatDistribution(cp.PhysicsComponent):
                 f"{self.position_hot_water_storage_in_system.value} the circuit {behaviour}; set "
                 f"pumps_the_distribution_loop: {str(self.pumps_its_design_flow).lower()}."
             )
-
-    @staticmethod
-    def pump_stopped_by_the_valve(valve_state: float) -> bool:
-        """Return whether the controller's valve state stops the circuit's own pump.
-
-        The heat distribution controller publishes 1 for a valve open for heating, -1 for one open for cooling and
-        0 for a shut valve (also outside the heating season). A pump that moves the design flow stands while the
-        valve is shut. For example, 0 stops the pump and 1 and -1 keep it running.
-
-        Args:
-            valve_state: The controller's ``State`` output.
-
-        Returns:
-            True if the valve is shut.
-        """
-        return valve_state == 0
 
     def refuse_a_design_flow_that_moves_no_water(self) -> None:
         """Refuse a circuit that pumps its own design flow when that flow is not above 0 kg/s.

@@ -59,6 +59,17 @@ so a module-level import in the other direction would close an import cycle. A f
 appearance is not an import at all: :mod:`hisim.config.channels` names ``hisim.component``
 in annotations under ``TYPE_CHECKING``, which no runtime import follows.
 
+**ConfigBase annotations rule.** Never put a name in a ``ConfigBase`` annotation that is not
+importable at runtime from :mod:`hisim.config.base`. ``dataclasses_json`` evaluates every
+config class's annotations with ``get_type_hints`` from the module that defines the
+subclass, so a string forward reference or a ``TYPE_CHECKING``-only name that the base
+module does not import at runtime fails with ``NameError`` in every config module that
+does not import that name itself. The same applies to shared aliases used in config
+annotations: define them with live references rather than string forward references.
+Where the layering rule forbids the real type — as with ``ConfigBase.SIZING_CONTRIBUTIONS``,
+whose elements are ``FactContribution`` objects from the engine — keep the annotation's
+element type ``Any`` instead of naming a type that cannot be imported here.
+
 Importing the names from this package — ``from hisim.config import ConfigBase`` — is the
 canonical spelling; the submodules are equally importable for code that prefers the
 fully-qualified path.

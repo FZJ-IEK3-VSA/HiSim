@@ -21,9 +21,11 @@ def test_get_cache_entry_returns_cache_path_for_valid_parameters(
 ) -> None:
     """``get_cache_entry`` returns a cache path for valid ``SimulationParameters``.
 
-    With ``cache_dir_path`` left at its default (``None``) the function falls
-    back to ``my_simulation_parameters.cache_dir_path`` and returns the entry
-    for the hashed cache filename.
+    With ``cache_dir_path`` left at its default (``None``) the function resolves
+    directories via ``my_simulation_parameters.cache_locations()`` (falling back
+    to ``my_simulation_parameters.cache_dir_path`` when neither
+    ``cache_directories`` nor ``HISIM_CACHE_DIRECTORIES`` is set) and returns
+    the entry for the hashed cache filename.
     """
 
     my_simulation_parameters = SimulationParameters.one_day_only(

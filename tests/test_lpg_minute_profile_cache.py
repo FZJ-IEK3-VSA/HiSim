@@ -374,7 +374,7 @@ def test_each_entry_records_the_configuration_that_produced_it(tmp_path: pathlib
     config = Runs.config(household=[Households.CHR01_Couple_both_at_Work, Households.CHR01_Couple_both_at_Work])
 
     pair = Runs.occupancy(parameters, config)
-    entries, household_configs = pair.minute_profile_cache_entries_of_households(cache_dir_path=None)
+    entries, household_configs = pair.minute_profile_cache_entries_of_households()
 
     assert generator.runs == 2
     assert [household_config.guid for household_config in household_configs] == ["2", "1"]
@@ -409,7 +409,7 @@ def test_a_household_missing_from_the_cache_after_hits_is_counted_once(tmp_path:
     generator.install(monkeypatch)
     parameters = Runs.parameters(tmp_path, days=2, seconds_per_timestep=60)
     apartments = [Households.CHR01_Couple_both_at_Work] * 3
-    config = dataclasses.replace(Runs.config(household=apartments), cache_dir_path=str(tmp_path / "cache"))
+    config = Runs.config(household=apartments)
 
     cold = Runs.occupancy(parameters, config)
     assert generator.requested_guids == ["3", "2", "1"]

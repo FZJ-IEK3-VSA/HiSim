@@ -4536,14 +4536,7 @@
                 "properties": {
                   "component_id": {},
                   "set_heating_threshold_outside_temperature_in_celsius": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "const": "AUTO"
-                      }
-                    ]
+                    "type": "number"
                   },
                   "heat_distribution_system_type": {
                     "anyOf": [
@@ -4625,7 +4618,6 @@
                 "$ref": "#/$defs/sizing_sources",
                 "propertyNames": {
                   "enum": [
-                    "conditioned_floor_area_in_m2",
                     "emitter_design_load_in_watt",
                     "emitter_design_return_temperature_in_celsius",
                     "emitter_design_supply_temperature_in_celsius",
@@ -4846,16 +4838,6 @@
                   },
                   "result_dir_path": {
                     "type": "string"
-                  },
-                  "cache_dir_path": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   },
                   "name_of_predefined_loadprofile": {
                     "anyOf": [

@@ -626,10 +626,11 @@ def law(
 
     Example::
 
-        HEATING_THRESHOLD_LAW: ClassVar[SizingLaw] = law(
-            lambda ctx: heating_threshold_for(ctx.heating_load_in_watt / ctx.area_in_m2),
-            reads=(Size.HEATING_LOAD_IN_WATT, Size.CONDITIONED_FLOOR_AREA_IN_M2),
-            description="a step table over the building's heating load per m²",
+        EMITTER_RATING_LAW: ClassVar[SizingLaw] = law(
+            lambda ctx, fields: 1.1 * fields["heating_load_of_building_in_watt"],
+            reads=(),
+            fields=("heating_load_of_building_in_watt",),
+            description="1.1 * heating_load_of_building_in_watt",
         )
 
     Args:

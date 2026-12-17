@@ -79,6 +79,47 @@ https://github.com/NREL/SAM/tree/patch/deploy/libraries
 """
 
 
+def write_pv_series(pv_series: pd.DataFrame, cache_filepath: str) -> None:
+    """Write the three PV ratio series to a cache entry as one structured NumPy array.
+
+    A structured ``.npy`` array keeps every float64 bit, the column names, their order and each
+    column's dtype, with no dependency beyond NumPy. Validation runs before opening the file so an
+    invalid frame never creates or truncates the target path.
+
+    Args:
+        pv_series: The produced frame, one row per timestep and the columns of :class:`PvSeriesColumn`.
+        cache_filepath: The temporary file to write into.
+
+    Raises:
+        ValueError: If columns do not match :class:`PvSeriesColumn` or any column is not numeric.
+    """
+    calculation.validate_pv_series_frame(pv_series, context=cache_filepath)
+    with open(cache_filepath, "wb") as cache_file:
+        calculation.serialize_pv_series(pv_series, cache_file, context=cache_filepath)
+
+
+def read_pv_series(cache_filepath: str) -> pd.DataFrame:
+    """Read the three PV ratio series from a binary cache entry.
+
+    ``np.load`` with ``allow_pickle=False`` restores the structured array exactly as it was written,
+    including the bits of NaNs; :meth:`pandas.DataFrame.from_records` gives each field back as a
+    column with its stored dtype. An entry of the retired CSV format or a corrupt file fails loud
+    with a :class:`ValueError` naming ``cache_filepath``.
+
+    Args:
+        cache_filepath: The path of a validated cache entry.
+
+    Returns:
+        The frame with the producer's column names, order and dtypes, one row per timestep.
+
+    Raises:
+        ValueError: If the entry is corrupt or does not hold a numeric structured array with
+            exactly the :class:`PvSeriesColumn` columns.
+    """
+    with open(cache_filepath, "rb") as cache_file:
+        return calculation.deserialize_pv_series(cache_file, source=cache_filepath)
+
+
 class PVSystem(cp.PhysicsComponent):
     """Simulates PV Output based on weather data and peak power.
 
@@ -599,7 +640,7 @@ class PVSystem(cp.PhysicsComponent):
         """Prepare the component by computing or loading the whole simulation period's PV output.
 
         On a cache hit, the AC, DC and solar power ratios for every timestep are read from the
-        cache CSV. On a cache miss, the producer computes them from the weather
+        binary cache entry. On a cache miss, the producer computes them from the weather
         series over the run's window the weather component published, in one vectorized pvlib
         run, and the result is written to the cache file immediately, so even
         simulations that are interrupted later still populate the cache. After
@@ -622,11 +663,11 @@ class PVSystem(cp.PhysicsComponent):
         entry = self.cache_entry(calculation_inputs)
 
         if entry.exists:
-            log.information("Get PV results from cache.")
-            cached = pd.read_csv(entry.path, sep=",", decimal=".")
-            self.ac_power_ratios_for_all_timesteps_output = cached[PvSeriesColumn.AC_POWER_RATIO.value].tolist()
-            self.dc_power_ratios_for_all_timesteps = cached[PvSeriesColumn.DC_POWER_RATIO.value].tolist()
-            self.solar_power_ratios_for_all_timesteps = cached[
+            log.information(f"Get PV results from cache: {entry.path}")
+            cached_frame = read_pv_series(entry.path)
+            self.ac_power_ratios_for_all_timesteps_output = cached_frame[PvSeriesColumn.AC_POWER_RATIO.value].tolist()
+            self.dc_power_ratios_for_all_timesteps = cached_frame[PvSeriesColumn.DC_POWER_RATIO.value].tolist()
+            self.solar_power_ratios_for_all_timesteps = cached_frame[
                 PvSeriesColumn.SOLAR_POWER_ON_MODULES_RATIO.value
             ].tolist()
 
@@ -638,10 +679,10 @@ class PVSystem(cp.PhysicsComponent):
                 )
         else:
             log.information(f"PV series cache miss: computing it and filing it at {entry.path}")
-            database = calculation.produce_pv_series(calculation_inputs)
-            self.ac_power_ratios_for_all_timesteps_output = database[PvSeriesColumn.AC_POWER_RATIO.value].tolist()
-            self.dc_power_ratios_for_all_timesteps = database[PvSeriesColumn.DC_POWER_RATIO.value].tolist()
-            self.solar_power_ratios_for_all_timesteps = database[
+            produced_frame = calculation.produce_pv_series(calculation_inputs)
+            self.ac_power_ratios_for_all_timesteps_output = produced_frame[PvSeriesColumn.AC_POWER_RATIO.value].tolist()
+            self.dc_power_ratios_for_all_timesteps = produced_frame[PvSeriesColumn.DC_POWER_RATIO.value].tolist()
+            self.solar_power_ratios_for_all_timesteps = produced_frame[
                 PvSeriesColumn.SOLAR_POWER_ON_MODULES_RATIO.value
             ].tolist()
 
@@ -657,7 +698,7 @@ class PVSystem(cp.PhysicsComponent):
             # write the cache right away so that even interrupted simulations
             # profit from the computation on the next run
             with entry.writing() as temporary_cache_filepath:
-                database.to_csv(temporary_cache_filepath, sep=",", decimal=".", index=False)
+                write_pv_series(produced_frame, temporary_cache_filepath)
 
     def require_valid_peak_power_in_watt(self) -> float:
         """Return the configured peak power after refusing a value no array can have.
@@ -841,8 +882,10 @@ class PVSystem(cp.PhysicsComponent):
 
         The key is ``sha256(artifact kind : code fingerprint : third-party fingerprint : DTO JSON)``
         (``roadmap/cache_service_spec.md`` §3). The two fingerprints are read from the producer
-        module's import closure, so an edit to the calculation invalidates the entry by itself, and
-        the DTO carries the weather's own key, so an edit to the weather invalidates it too.
+        module's import closure, which includes the binary ``.npy`` serializer and deserializer, so
+        an edit to the calculation or its on-disk format invalidates the entry by itself without
+        manual version suffixes, and the DTO carries the weather's own key, so an edit to the
+        weather invalidates it too.
 
         Args:
             calculation_inputs: the DTO from :meth:`build_calculation_inputs`.

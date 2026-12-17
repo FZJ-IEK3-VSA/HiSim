@@ -32,7 +32,7 @@ from hisim.components.pylpg_workspace import (
     PylpgWorkspace,
 )
 from hisim.result_path_provider import ResultPathProviderSingleton
-from hisim.write_guard import GuardMode
+from hisim.write_guard import CalculationDirectories, GuardMode, WriteGuard
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -952,24 +952,27 @@ def test_preinstalled_binaries_of_another_release_fall_back_to_the_cache(
     """An image built for another pylpg is not used: the binaries are installed into the cache as without it.
 
     The release in the path is what keeps two releases apart, so an installation of ``LPG0.0.1`` must
-    not be run for a pylpg that downloads another. The reason is logged once per process.
+    not be run for a pylpg that downloads another. The reason is logged once per calculation.
     """
     tree = _PreinstalledTree(tmp_path / "opt" / "pylpg", "LPG0.0.1")
     monkeypatch.setenv(PylpgWorkspace.PREINSTALLED_ROOT_ENVIRONMENT_VARIABLE, str(tree.root))
-    monkeypatch.setattr(PylpgWorkspace, "_reported_preinstallation_problems", set())
+    warnings: List[str] = []
+    monkeypatch.setattr("hisim.write_guard.log.warning", warnings.append)
     cache = tmp_path / "cache"
+    directories = CalculationDirectories()
+    directories.add_cache_directories([str(cache)])
 
-    assert PylpgWorkspace.preinstalled_binary_root() is None
-    executable = PylpgWorkspace.install_binaries_if_missing(str(cache))
+    with WriteGuard.calculation("test-preinstalled-mismatch", directories):
+        assert PylpgWorkspace.preinstalled_binary_root() is None
+        executable = PylpgWorkspace.install_binaries_if_missing(str(cache))
 
     assert executable == cache / "pylpg" / PylpgWorkspace.lpg_release() / tree.executable.parent.name / (
         tree.executable.name
     )
     assert executable.is_file()
     assert len(fake_download.paths) == 1
-    reasons = sorted(PylpgWorkspace._reported_preinstallation_problems)  # pylint: disable=protected-access
-    assert len(reasons) == 1
-    assert "LPG0.0.1" in reasons[0] and PylpgWorkspace.lpg_release() in reasons[0]
+    assert len(warnings) == 1
+    assert "LPG0.0.1" in warnings[0] and PylpgWorkspace.lpg_release() in warnings[0]
 
 
 @pytest.mark.base

@@ -40,8 +40,7 @@ post_processing_options:
 ```
 
 Six keys and nothing else. What describes the *machine* rather than the run — the cache directory
-above all, which several setups point at a cluster path — is absent by design, so that two people
-running the same file are running the same thing. The option names are the members of
+above all — is absent by design, so that two people running the same file are running the same thing. The option names are the members of
 `hisim.postprocessingoptions.PostProcessingOptions`; an unknown one is refused by name.
 
 ## Recording components call by call

@@ -105,6 +105,7 @@ class Weather(DataSourceComponent):
     RelativeHumidity: str = "RelativeHumidity"
     Weather_Temperature_Forecast_24h: str = "Weather_Temperature_Forecast_24h"
     DailyAverageOutsideTemperatures: str = "DailyAverageOutsideTemperatures"
+    PreviousThreeDaysAverageOutsideTemperature: str = "PreviousThreeDaysAverageOutsideTemperature"
 
     #: The key this component publishes the identity of its produced series under, in the
     #: per-simulation repository. The value is the digest of the series' cache key, which is what
@@ -159,6 +160,7 @@ class Weather(DataSourceComponent):
         "Pressure": "pressure_list",
         "DNIextra": "dniextra_list",
         "t_out_daily_average": "daily_average_outside_temperature_list_in_celsius",
+        "t_out_previous_three_days_average": "previous_three_days_average_outside_temperature_list_in_celsius",
         calculation.RelativeHumidity.COLUMN: "relative_humidity_list_in_percent",
     }
 
@@ -307,6 +309,17 @@ class Weather(DataSourceComponent):
             output_description=f"here a description for {self.DailyAverageOutsideTemperatures} will follow.",
         )
 
+        self.previous_three_days_average_outside_temperature_output: ComponentOutput = self.add_output(
+            self.component_name,
+            self.PreviousThreeDaysAverageOutsideTemperature,
+            lt.LoadTypes.TEMPERATURE,
+            lt.Units.CELSIUS,
+            output_description=(
+                "Mean outdoor temperature of the three finished days before the current calendar day (72 h, past only; "
+                "day 0 of the weather year uses its own mean, days 1 and 2 use the earlier days available), in °C."
+            ),
+        )
+
         self.temperature_list: List[float]
         self.dni_list: List[float]
         self.dniextra_list: List[float]
@@ -318,6 +331,7 @@ class Weather(DataSourceComponent):
         self.apparent_zenith_list: List[float]
         self.dhi_list: List[float]
         self.daily_average_outside_temperature_list_in_celsius: List[float]
+        self.previous_three_days_average_outside_temperature_list_in_celsius: List[float]
         self.relative_humidity_list_in_percent: List[float]
         #: Each row's label in the source's standard time; what the run's window is looked up in.
         self.standard_time_labels: pd.DatetimeIndex = pd.DatetimeIndex([])
@@ -364,6 +378,10 @@ class Weather(DataSourceComponent):
         stsv.set_output_value(
             self.daily_average_outside_temperature_output,
             self.daily_average_outside_temperature_list_in_celsius[row],
+        )
+        stsv.set_output_value(
+            self.previous_three_days_average_outside_temperature_output,
+            self.previous_three_days_average_outside_temperature_list_in_celsius[row],
         )
         stsv.set_output_value(self.relative_humidity_output, self.relative_humidity_list_in_percent[row])
 

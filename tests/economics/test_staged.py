@@ -22,7 +22,8 @@ from hisim.economics.calculators.energy import StatedPriceError, StatedPrices
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.database import CostDatabase
 from hisim import log
-from hisim.economics.evaluator import EconomicEvaluator, _PriceBasisYearWarnings, effective_price_basis_year
+from hisim.economics.evaluator import EconomicEvaluator, effective_price_basis_year
+from hisim.write_guard import CalculationDirectories, WriteGuard
 from hisim.economics.facts import BillingDeterminants, ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
@@ -1259,14 +1260,9 @@ class TestThePlanStartYear:
 
     @pytest.fixture(name="warnings", autouse=True)
     def fixture_warnings(self, monkeypatch) -> List[str]:
-        """Every ``log.warning`` of the test, captured instead of appended to ``../logs``.
-
-        The warn-once cache is emptied too, so a warning an earlier test already emitted is
-        emitted again here and the test does not depend on the order it runs in.
-        """
+        """Every ``log.warning`` of the test, captured instead of appended to ``../logs``."""
         captured: List[str] = []
         monkeypatch.setattr(log, "warning", lambda message, *_args, **_kwargs: captured.append(message))
-        monkeypatch.setattr(_PriceBasisYearWarnings, "WARNED", set())
         return captured
 
     @classmethod
@@ -1342,9 +1338,10 @@ class TestThePlanStartYear:
                 return 2024
 
         unstated = EconomicParameters(country=SyntheticPlan.COUNTRY)
-        for _repeat in range(2):
-            effective_price_basis_year(unstated, _DataFrom2024(), 2000)
-            effective_price_basis_year(unstated, _DataFrom2024(), 2030, plan_start_year=2000)
+        with WriteGuard.calculation("test-warn-once", CalculationDirectories()):
+            for _repeat in range(2):
+                effective_price_basis_year(unstated, _DataFrom2024(), 2000)
+                effective_price_basis_year(unstated, _DataFrom2024(), 2030, plan_start_year=2000)
         assert len(warnings) == 2
         assert "simulation year 2000" in warnings[0]
         assert "plan start year 2000" in warnings[1]

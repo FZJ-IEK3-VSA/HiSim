@@ -200,6 +200,8 @@ def test_an_explicit_wire_connects_exactly_the_two_ports_it_names(tmp_path: Path
     inputs:
       - input: DailyAverageOutsideTemperature
         from: weather.DailyAverageOutsideTemperatures
+      - input: PreviousThreeDaysAverageOutsideTemperature
+        from: weather.PreviousThreeDaysAverageOutsideTemperature
       - thermostat
   hds_controller:
     class: hisim.components.heat_distribution_system.HeatDistributionController

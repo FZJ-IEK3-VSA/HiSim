@@ -1429,7 +1429,8 @@ class TestThePackage:
             (21, "conventional_radiator", "conventional_gas_heating", [HEAT_PUMP, FLOOR_HEATING, room_temperature(28)],
              "package.measures[2].options.heating_setpoint_in_celsius"),
             (28, "surface_heating", "conventional_gas_heating", [WARM_AIR], SET_POINT_PATH),
-            (28, "low_temperature_radiator", "conventional_gas_heating", [WARM_AIR], SET_POINT_PATH),
+            (21, "low_temperature_radiator", "conventional_gas_heating", [WARM_AIR, room_temperature(28)],
+             "package.measures[1].options.heating_setpoint_in_celsius"),
             (21, "surface_heating", "conventional_gas_heating", [WARM_AIR, room_temperature(28)],
              "package.measures[1].options.heating_setpoint_in_celsius"),
         ],
@@ -1445,7 +1446,7 @@ class TestThePackage:
             "the first water circuit of an electrically heated house",
             "a measure raising the set point over new floor heating",
             "floor heating kept beside planned warm-air heating",
-            "low-temperature radiators kept beside planned warm-air heating",
+            "low-temperature radiators kept beside planned warm-air heating and a measure raising the set point",
             "floor heating kept beside planned warm-air heating and a measure raising the set point",
         ],
     )
@@ -1492,7 +1493,18 @@ class TestThePackage:
         """Below the design return, or without a water circuit, the check says nothing."""
         problems = codes_of(house_heated_to(set_point, emitters, generator, measures))
 
-        assert ProblemCode.HEATING_SET_POINT_NOT_BELOW_EMITTER_RETURN.value not in [code for _path, code in problems]
+        assert problems == []
+
+    def test_a_non_catalogue_planned_emitter_is_left_to_its_own_check(self) -> None:
+        """A planned emitter outside the catalogue is refused by the option check, not mapped back onto floor heating."""
+        bogus_emitter = {"id": "heat_distribution_system", "options": {"type_of_system": "bogus_emitter"}}
+        document = house_heated_to(21, "surface_heating", "conventional_gas_heating", [bogus_emitter, room_temperature(28)])
+
+        problems = codes_of(document)
+
+        assert problems == [
+            ("package.measures[0].options.type_of_system", ProblemCode.MEASURE_OPTION_VALUE_UNKNOWN.value)
+        ]
 
     def test_every_generator_but_direct_electric_heating_runs_a_water_circuit(self) -> None:
         """Only the generators the check lists skip it; the twins are pinned by test_translate.py."""

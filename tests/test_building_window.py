@@ -36,21 +36,25 @@ def _window(window_azimuth_angle: float) -> Window:
     )
 
 
-def _gain(window: Window, **weather) -> float:
-    """The window's solar gain under the module's sky, with any weather value overridden."""
+def _irradiance(tilt_angle_in_degrees: float, azimuth_angle_in_degrees, **weather) -> float:
+    """The irradiance on a plane under the module's sky, with any weather value overridden."""
     return float(
-        window.calc_solar_heat_gains(
+        Window.irradiance_on_plane_in_watt_per_m2(
+            tilt_angle_in_degrees,
+            azimuth_angle_in_degrees,
             sun_azimuth=weather.get("sun_azimuth", SUN_AZIMUTH),
             direct_normal_irradiance=weather.get("direct_normal_irradiance", DNI),
             diffuse_horizontal_irradiance=weather.get("diffuse_horizontal_irradiance", DHI),
             global_horizontal_irradiance=weather.get("global_horizontal_irradiance", GHI),
             direct_normal_irradiance_extra=weather.get("direct_normal_irradiance_extra", 1361.0),
             apparent_zenith=weather.get("apparent_zenith", APPARENT_ZENITH),
-            window_tilt_angle=window.window_tilt_angle,
-            window_azimuth_angle=window.window_azimuth_angle,
-            reduction_factor_with_area=window.reduction_factor_with_area,
         )
     )
+
+
+def _gain(window: Window, **weather) -> float:
+    """The window's solar gain under the module's sky, with any weather value overridden."""
+    return float(_irradiance(window.window_tilt_angle, window.window_azimuth_angle, **weather) * window.reduction_factor_with_area)
 
 
 #: Half the sky dome and half the ground, which a vertical plane sees whichever way it faces.
@@ -104,3 +108,10 @@ def test_a_window_refuses_a_weather_value_that_is_not_a_finite_number(corrupt_va
 
     with pytest.raises(ValueError, match="not a finite number"):
         _gain(south_window, **{corrupt_value: float("nan")})
+
+
+@pytest.mark.base
+def test_a_horizontal_plane_without_an_azimuth_receives_what_it_receives_at_any_azimuth() -> None:
+    """A horizontal plane states no azimuth; at a tilt of 0 the azimuth cancels, so None and any value agree."""
+    assert _irradiance(0.0, None) == pytest.approx(_irradiance(0.0, 180.0), rel=1e-12)
+    assert _irradiance(0.0, None) == pytest.approx(_irradiance(0.0, 90.0), rel=1e-12)

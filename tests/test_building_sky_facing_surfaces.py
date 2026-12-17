@@ -4,7 +4,8 @@ The walls of a row become four equal quarters per exposed sub-area (D3, D8), the
 at 45° (TR) or one horizontal plane (FR) (D5), the walls shaded by ``F_sh_vert`` and the roof by ``F_sh_hor`` (D7); a
 configured area or U-value counts the whole element with b = 1. A roof that faces the sky without a known tilt or share
 is refused by name (D12). The surfaces are part of the description, from which the model parameters compute the sky
-term, adding the solar windows with their area per direction and the door (D4, D6).
+term, adding the solar windows with their area per direction and the door (D4, D6), with the four radiation values of
+the configuration, each a default a stated value replaces (D2); R_se · U above 1 is refused (§4.6).
 """
 
 import dataclasses
@@ -15,7 +16,9 @@ import pandas as pd
 import pytest
 
 from hisim.components.building import BuildingConfig, BuildingModelParameters, SkyFacingSurfaceDescription
+from hisim.components.building.envelope import EnvelopeRadiationParameters
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
+from hisim.config import ComponentID
 
 #: The default German single-family home: TR, share 1; wall 1 141.2 m² with U 0.234, wall 2 8.7 m² with b 0; roof
 #: 168.9 m² with U 0.41; window U 1.3 with 25.0 m² per direction (27.1 m² window element); door 2.1 m² with U 1.3.
@@ -43,10 +46,10 @@ def _derivation(building_code: str, **overrides: Any) -> TabulaBuildingDerivatio
     return TabulaBuildingDerivation(dataclasses.replace(config, **overrides))
 
 
-def _model_parameters(building_code: str) -> BuildingModelParameters:
-    """Return the model parameters of a code at its row's floor area, with a heating reference temperature."""
+def _model_parameters(building_code: str, **overrides: Any) -> BuildingModelParameters:
+    """Return the model parameters of a code at its row's floor area, with a heating reference temperature and overrides."""
     config = BuildingConfig.for_tabula_code("Building", building_code=building_code)
-    return BuildingModelParameters(dataclasses.replace(config, heating_reference_temperature_in_celsius=-7.0))
+    return BuildingModelParameters(dataclasses.replace(config, heating_reference_temperature_in_celsius=-7.0, **overrides))
 
 
 def _quarters(area_in_m2: float, u_value: float, tilt: float, shading: float) -> tuple:
@@ -90,6 +93,56 @@ def test_the_default_home_loses_the_sky_term_of_section_4_7() -> None:
     sky_radiation_loss_in_watt = _model_parameters(GERMAN_SINGLE_FAMILY_HOME).sky_radiation_loss_in_watt
     assert sky_radiation_loss_in_watt == pytest.approx(expected, rel=1e-12)
     assert round(sky_radiation_loss_in_watt, 1) == 184.6
+
+
+@pytest.mark.base
+def test_the_radiation_values_default_to_those_of_d2() -> None:
+    """Fails if a building that states no radiation value computes with other values than α 0.6, 11 K, 0.04 and 4.5."""
+    radiation = BuildingConfig.for_tabula_code("Building", building_code=GERMAN_SINGLE_FAMILY_HOME).envelope_radiation_parameters()
+    assert radiation == EnvelopeRadiationParameters(
+        opaque_solar_absorptance=0.6,
+        sky_temperature_difference_in_kelvin=11.0,
+        external_surface_resistance_in_m2_kelvin_per_watt=0.04,
+        external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin=4.5,
+    )
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("field_name", "value", "error", "text"),
+    [
+        ("opaque_solar_absorptance", 1.1, ValueError, r"in \[0, 1\]"),
+        ("opaque_solar_absorptance", -0.1, ValueError, r"in \[0, 1\]"),
+        ("sky_temperature_difference_in_kelvin", -1.0, ValueError, ">= 0"),
+        ("external_surface_resistance_in_m2_kelvin_per_watt", math.inf, ValueError, "finite"),
+        ("external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin", True, TypeError, "a number"),
+    ],
+)
+def test_a_radiation_value_out_of_range_is_refused_by_the_configuration(field_name: str, value: Any, error: type, text: str) -> None:
+    """Fails if a radiation value that is no finite number in its range passes, or the refusal does not name it."""
+    config = BuildingConfig.for_tabula_code("Building", building_code=GERMAN_SINGLE_FAMILY_HOME)
+    with pytest.raises(error, match=rf"^BuildingConfig of 'Building'\.{field_name} must .*{text}"):
+        dataclasses.replace(config, **{field_name: value})
+
+
+@pytest.mark.base
+def test_the_sky_term_follows_the_configured_values() -> None:
+    """Fails if Δθ_er = 0 leaves a sky term, R_se or h_r do not scale it, or α changes it (the sky term has no α)."""
+    default = _model_parameters(GERMAN_SINGLE_FAMILY_HOME).sky_radiation_loss_in_watt
+    assert _model_parameters(GERMAN_SINGLE_FAMILY_HOME, sky_temperature_difference_in_kelvin=0.0).sky_radiation_loss_in_watt == 0.0
+    resistance = _model_parameters(GERMAN_SINGLE_FAMILY_HOME, external_surface_resistance_in_m2_kelvin_per_watt=0.05)
+    assert resistance.sky_radiation_loss_in_watt == pytest.approx(default * 1.25)
+    coefficient = _model_parameters(GERMAN_SINGLE_FAMILY_HOME, external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin=9.0)
+    assert coefficient.sky_radiation_loss_in_watt == pytest.approx(default * 2.0)
+    assert _model_parameters(GERMAN_SINGLE_FAMILY_HOME, opaque_solar_absorptance=0.0).sky_radiation_loss_in_watt == default
+
+
+@pytest.mark.base
+def test_an_inward_share_above_one_is_refused_by_name() -> None:
+    """Fails if R_se · U above 1 passes (wall 0.234 W/m2K at 5 m2K/W), or R_se · U up to 1 is refused (roof 0.41 at 2)."""
+    assert _model_parameters(GERMAN_SINGLE_FAMILY_HOME, external_surface_resistance_in_m2_kelvin_per_watt=2.0)
+    with pytest.raises(ValueError, match=rf"^R_se \* U = 1\.17\d* of a sky-facing surface .* exceeds 1.*building: TABULA {GERMAN_SINGLE_FAMILY_HOME}"):
+        _model_parameters(GERMAN_SINGLE_FAMILY_HOME, external_surface_resistance_in_m2_kelvin_per_watt=5.0)
 
 
 @pytest.mark.base
@@ -189,4 +242,28 @@ def test_the_report_states_the_surfaces_and_the_sky_term() -> None:
         "Sky-Facing Surfaces: 8 (TABULA, walls in four equal quarters south, east, north and west, also for a terraced house)"
     )
     assert lines[1] == "  35.30 m2, U 0.234 W/m2K, tilt 90 deg, azimuth 180 deg, F_sh 0.60, solar absorptance the building's"
-    assert lines[-1].endswith("[W]: 184.62 (computed, not yet part of the simulation)")
+    assert lines[-1].endswith("[W]: 184.62")
+
+
+@pytest.mark.base
+def test_the_producer_gets_each_surface_as_its_plane_and_shaded_collecting_area() -> None:
+    """Fails if a surface reaches the solar-gains producer on another plane or without F_sh · α · R_se · U · A.
+
+    α and R_se reach the cache key through this area, the building's name does not (owner, 2026-12-15).
+    """
+    model_parameters = _model_parameters(GERMAN_SINGLE_FAMILY_HOME)
+    geometries = model_parameters.opaque_surface_geometries()
+    surfaces = model_parameters.description.sky_facing_surfaces
+    assert [(geometry.tilt_angle_in_degrees, geometry.azimuth_angle_in_degrees) for geometry in geometries] == [
+        (surface.tilt_angle_in_degrees, surface.azimuth_angle_in_degrees) for surface in surfaces
+    ]
+    # South wall quarter: F_sh_vert 0.6, α 0.6, R_se 0.04, U 0.234, 141.2 m² / 4; south roof quarter: F_sh_hor 0.8, U 0.41,
+    # 168.9 m² / 4.
+    assert geometries[0].shaded_collecting_area_in_m2 == pytest.approx(0.6 * 0.6 * 0.04 * 0.234 * 35.3)
+    assert geometries[4].shaded_collecting_area_in_m2 == pytest.approx(0.8 * 0.6 * 0.04 * 0.41 * 168.9 / 4)
+    halved = _model_parameters(GERMAN_SINGLE_FAMILY_HOME, opaque_solar_absorptance=0.3).opaque_surface_geometries()
+    doubled = _model_parameters(GERMAN_SINGLE_FAMILY_HOME, external_surface_resistance_in_m2_kelvin_per_watt=0.08).opaque_surface_geometries()
+    assert halved[0].shaded_collecting_area_in_m2 == pytest.approx(geometries[0].shaded_collecting_area_in_m2 / 2)
+    assert doubled[0].shaded_collecting_area_in_m2 == pytest.approx(geometries[0].shaded_collecting_area_in_m2 * 2)
+    renamed = _model_parameters(GERMAN_SINGLE_FAMILY_HOME, component_id=ComponentID(name="AnotherHouse"))
+    assert renamed.opaque_surface_geometries() == geometries

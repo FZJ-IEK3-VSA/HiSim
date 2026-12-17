@@ -162,6 +162,13 @@ class TestAHandWrittenDescription:
         assert (window.area_in_m2, window.azimuth_angle_in_degrees, window.glass_solar_transmittance) == (10.0, 180.0, 0.6)
         assert parameters.sky_radiation_loss_in_watt == pytest.approx(1.98 * 31.5)
 
+    def test_the_radiation_values_act_on_an_explicit_building_too(self) -> None:
+        """A configured Δθ_er of 22 K doubles the hand-computed sky term (opaque-solar spec, §4.6)."""
+        config = _explicit(_hand_written())
+        config.sky_temperature_difference_in_kelvin = 22.0
+
+        assert BuildingModelParameters(config).sky_radiation_loss_in_watt == pytest.approx(2 * 1.98 * 31.5)
+
     def test_every_value_names_the_description_as_its_origin(self) -> None:
         """§4.4: origin ``description``, the description's b, not from a row; the door's and the surfaces' report lines say the same."""
         parameters = BuildingModelParameters(_explicit(_hand_written()))

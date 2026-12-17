@@ -320,8 +320,8 @@ is one number computed with the building. The timestep loop gains two additions 
 | The sky-facing surfaces of a TABULA row (D3, D5, D7, D8, D12) | `building/tabula_derivation.py`, the TABULA building derivation (`TabulaBuildingDerivation.get_sky_facing_surfaces`, reached through `BuildingDescription.from_tabula`); the surface dataclass `SkyFacingSurfaceDescription` in `building/description.py`, beside `WindowDescription` and checked like it (owner, 2026-12-14: `envelope.py` imports the description's checks, so the class there would close an import cycle with the field of D4) | with the building | – |
 | A_sol,k, Φ_r,k and Φ_sky,k of one surface, F_r(β) | `building/envelope.py`, pure functions of the surface and the configured values | with the building | – |
 | Φ_sky = Σ_k Φ_sky,k = Σ_k F_r,k · Φ_r,k, one number | `building/envelope.py`, pure function of the description's surfaces, solar windows, window and door; called by `BuildingModelParameters.set_constants`, for a TABULA and an explicit building alike | with the building | – |
-| I_k(t) per distinct plane (tilt, azimuth) | `building/solar_gains.py`: the plane irradiance now inside `window.Window.calc_solar_heat_gains`, computed once per plane and timestep and multiplied by every F_sh · A_sol on that plane, windows and surfaces alike | before the first timestep | yes |
-| Φ_opaque(t) = Σ_k F_sh,k · A_sol,k · I_k(t) | `building/solar_gains.py`, `produce_solar_gains`: second column `solar_gain_through_opaque_elements` beside `solar_gain_through_windows`; the surfaces, each with its α_k, and R_se are key material of `SolarGainsInputs`; a surface with α_k = 0 is skipped | before the first timestep | yes, in the same entry as the window gains |
+| I_k(t) per distinct plane (tilt, azimuth) | `building/solar_gains.py` with `window.Window.irradiance_on_plane_in_watt_per_m2`, which replaces the window's own `calc_solar_heat_gains`: computed once per plane and timestep and multiplied by every F_sh · A_sol on that plane, windows and surfaces alike | before the first timestep | yes |
+| Φ_opaque(t) = Σ_k F_sh,k · A_sol,k · I_k(t) | `building/solar_gains.py`, `produce_solar_gains`: second column `solar_gain_through_opaque_elements` beside `solar_gain_through_windows`; each surface's plane and shaded collecting area F_sh,k · A_sol,k, computed with the building by `envelope.py` (`BuildingModelParameters.opaque_surface_geometries`), are key material of `SolarGainsInputs`, so a changed surface, α_k, R_se or arithmetic moves the key through that number (owner, 2026-12-15); a surface with F_sh,k · A_sol,k = 0 (α_k = 0) is skipped | before the first timestep | yes, in the same entry as the window gains |
 | Φ_sol(t) = Φ_windows(t) + Φ_opaque(t) − Φ_sky | `building/building.py`, `i_simulate`, in place of today's `solar_heat_gain_through_windows[timestep]` | every timestep | – |
 | The node split C.2 and C.3, the Crank–Nicolson step, the theoretical demand C.4, the losses of the energy balance | the unchanged functions of `building.py`, called with Φ_sol instead of the window gain | every timestep | – |
 
@@ -329,8 +329,8 @@ The producer's shortcut for a dark timestep (no irradiance, no pvlib call) appli
 timestep. The sharing of planes is new: today each window is one pvlib call per daylight timestep, and with four wall
 planes that coincide with the window planes and up to four roof planes the producer evaluates at most nine planes
 instead of up to thirteen surfaces. The layering rule of `solar_gains.py` (no component, no simulator, no repository)
-holds; `envelope.py` joins its import closure as `window.py` does, so an edit to the surface arithmetic moves the
-cache key.
+holds and its import closure stays as it is: `envelope.py` cannot join it, because it imports the building description
+and with it the building package (owner, 2026-12-15).
 
 ### 4.5 How Φ_sol enters the network and the energy balance
 
@@ -365,7 +365,9 @@ carrier; the "gains lost through windows" term uses the net Φ_sol. The theoreti
   for the building's α, D13), validated like the windows of that spec.
 - Outputs of `Building`: `SolarGainThroughOpaqueElementsInWatt` (energy port `CONSUMPTION`, `SOLAR`, environment
   `SOLAR`, like the window gain) and `SkyRadiationLossInWatt` (energy port `LOSS`, `ROOM_HEAT`; positive, a loss of
-  room heat, constant over the run). `SolarGainThroughWindows` keeps its name, its meaning and its KPI.
+  room heat, constant over the run). `SolarGainThroughWindows` keeps its name, its meaning and its KPI. The two new
+  outputs get a KPI each beside it, the absorbed radiation and the sky loss of the year in kWh, which the comparison
+  of §6 reads, and `TotalThermalPowerToResidence` adds the net Φ_sol, what enters the network (owner, 2026-12-15).
 - α = 0 makes the second column zero and Δθ_er = 0 the sky term zero; Φ_sol = Φ_windows + 0.0 − 0.0 is bit-identical
   to today's gain, so a run with both reproduces today's results exactly.
 
@@ -397,7 +399,7 @@ Peaks: a wall quarter under 836 W/m² gains 99 W, a 45° roof quarter under 1022
   temperature and the cooling demand in summer. The default house gets about 185 W of sky loss and 1.5 MWh/a of
   absorbed radiation (§4.7); the KPI deltas of the twins and of every TABULA building are measured when the change is
   built (§6, §7). 60 s results are not bit-identical; with α = 0 and Δθ_er = 0 they are.
-- **Public interfaces:** two outputs and four configuration fields on `BuildingConfig`, one field on
+- **Public interfaces:** two outputs with a KPI each and four configuration fields on `BuildingConfig`, one field on
   `BuildingDescription` (D4), one more column of the TABULA row read (`F_sh_hor`, D7), a second column in the
   solar-gains cache entry, a new module `building/envelope.py`. Nothing is renamed. RenoVisor gets the heads-up for
   a result change (`system_docs/results_and_interfaces.md` §2, step 5); the building's report (`Building.__str__`)
@@ -413,7 +415,11 @@ Peaks: a wall quarter under 836 W/m² gains 99 W, a 45° roof quarter under 1022
   orientation, an air-to-air U-value and the α of the case (0.1, 0.6 or 0.9 in the ASHRAE 140 series), and the
   suite's irradiance per orientation feeds the surfaces as it feeds the windows.
 - **Unchanged:** the window optics and their gain, the conductances including the thermal bridges (D9), the thermal
-  mass, the weather producer (D11), the node split and the solver.
+  mass, the weather producer (D11), the node split and the solver. The design heat load
+  (`BuildingModelParameters.get_max_thermal_building_demand`) stays transmission plus ventilation as in EN 12831,
+  without Φ_sky (owner, 2026-12-15), so every generator and heating curve sized from it is unchanged; the sized
+  generators meet the sky loss from their margin, and the heat-pump household's heating-season underheating at 900 s
+  rises from 1.25 h to 1.75 h.
 
 ## 6. Verification
 
@@ -432,9 +438,9 @@ Peaks: a wall quarter under 836 W/m² gains 99 W, a 45° roof quarter under 1022
 - The quarter rule: the four wall quarters sum to Σ U_i · A_i of the exposed sub-areas, the roof quarters to the
   roof's share.
 - The producer: the second column is zero in a dark timestep; a surface on a window's plane uses the window's
-  irradiance (one evaluation per plane, asserted by a counting fake); the cache key moves when a surface, α, R_se or
-  the surface arithmetic changes and stays when the building's name changes; the layering closure of
-  `tests/test_building_solar_gains_producer.py` lists `envelope.py`.
+  irradiance (one evaluation per plane, asserted by a counting fake); the cache key moves when a surface's plane or
+  F_sh · A_sol changes, α and R_se reach F_sh · A_sol and the building's name does not; the layering closure of
+  `tests/test_building_solar_gains_producer.py` stays without `envelope.py`.
 - With α = 0 and Δθ_er = 0 the one-day snapshot (`tests/test_building_one_day_snapshot.py`) and a household twin
   reproduce today's results bit for bit.
 - The heated zone's energy balance closes with the two new ports in every step (`tests/test_building_energy_ports.py`,
@@ -497,5 +503,5 @@ code to the package.
 | Bead | Content | PR |
 |---|---|---|
 | hisim-opaque-solar-sky-pleq.1 (P2) | the first pull request: `envelope.py` with its tests; `sky_facing_surfaces` on `BuildingDescription` (D4), derived by the TABULA building derivation, with tests on named rows and the refusals (§6); the sky term in the model parameters; the report lines; the golden's regeneration (the sky term, the 21 refusals); the explicit building specification's examples and records with the field | – |
-| hisim-opaque-solar-sky-pleq.2 (P2) | the second pull request: the four configuration fields; the producer column and the shared planes; the composition in `i_simulate`; the outputs and ports; the energy-balance and switch-off tests; the goldens and twins; the RenoVisor heads-up; the comparison of every TABULA building before and after on the cluster (§6) | – |
+| hisim-opaque-solar-sky-pleq.2 (P2) | the second pull request: the four configuration fields; the producer column and the shared planes; the composition in `i_simulate`; the outputs and ports with their KPIs; the energy-balance and switch-off tests; the goldens and twins; the RenoVisor heads-up; the comparison of every TABULA building before and after on the cluster (§6) | – |
 | hisim-opaque-solar-sky-pleq.4 (P2) | the measurement with the weather's sky temperature against the constant (§6): the measurement script with its tests, the runs and their numbers in §7; after the second pull request | – |

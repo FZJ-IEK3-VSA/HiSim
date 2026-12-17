@@ -1139,6 +1139,18 @@
                         "const": "AUTO"
                       }
                     ]
+                  },
+                  "opaque_solar_absorptance": {
+                    "type": "number"
+                  },
+                  "sky_temperature_difference_in_kelvin": {
+                    "type": "number"
+                  },
+                  "external_surface_resistance_in_m2_kelvin_per_watt": {
+                    "type": "number"
+                  },
+                  "external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin": {
+                    "type": "number"
                   }
                 }
               },

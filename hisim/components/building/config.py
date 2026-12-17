@@ -15,7 +15,8 @@ from typing import Any, ClassVar, Dict, Optional, Tuple
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
-from hisim.components.building.description import BuildingDescription
+from hisim.components.building.description import BuildingDescription, require_a_number_in_range
+from hisim.components.building.envelope import EnvelopeRadiationParameters
 from hisim.config import (
     ComponentID,
     ConfigBase,
@@ -180,8 +181,23 @@ class BuildingConfig(ConfigBase):
         note="the TABULA row's cellar code: an unheated cellar gives an unheated space, every other code the heated zone",
     )
 
+    # The four values the absorbed radiation and the sky term of ISO 13790 11.3 compute with, on a TABULA and an explicit
+    # building alike; each is a default a stated value replaces (D2, D13 of roadmap/opaque_solar_and_sky_radiation_spec.md).
+    #: The solar absorptance α of every wall and roof surface that states none, from 0 to 1; 0 switches the absorbed
+    #: radiation off.
+    opaque_solar_absorptance: float = EnvelopeRadiationParameters.opaque_solar_absorptance
+    #: The difference Δθ_er between the outdoor air and the apparent sky temperature, in K; 0 switches the sky term off.
+    sky_temperature_difference_in_kelvin: float = EnvelopeRadiationParameters.sky_temperature_difference_in_kelvin
+    #: The external surface resistance R_se, in m²K/W; R_se · U is the share of the absorbed radiation and of the
+    #: radiation to the sky that reaches the inside.
+    external_surface_resistance_in_m2_kelvin_per_watt: float = EnvelopeRadiationParameters.external_surface_resistance_in_m2_kelvin_per_watt
+    #: The external radiative heat transfer coefficient h_r, in W/(m²K).
+    external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = (
+        EnvelopeRadiationParameters.external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin
+    )
+
     def __post_init__(self) -> None:
-        """Refuse a building that is not exactly one of TABULA or explicit, and a technical room outdoors.
+        """Refuse a building that is not exactly one of TABULA or explicit, a technical room outdoors and a radiation value out of range.
 
         A TABULA building names its code, its heat capacity class and possibly overrides of the row; an explicit
         building states its description and nothing of a row. A technical room is under the house's roof, in the
@@ -190,8 +206,9 @@ class BuildingConfig(ConfigBase):
         Raises:
             ValueError: If both or neither of ``building_code`` and ``description`` are set (R1), a field of the TABULA
                 building specification is set beside a description (R2), the heat capacity class beside a code is not
-                one of the five, or the apartment override is not a whole number (R3), or ``technical_room_location``
-                is ``OUTDOORS``.
+                one of the five, or the apartment override is not a whole number (R3), ``technical_room_location``
+                is ``OUTDOORS``, or one of the four radiation values is not finite and in its range (D2).
+            TypeError: If one of the four radiation values is not a number.
         """
         name = self.component_id.name
         if (self.building_code is None) == (self.description is None):
@@ -227,6 +244,19 @@ class BuildingConfig(ConfigBase):
                 "is under the house's roof: pin 'heated_zone' or 'unheated_space', or name 'outdoors' on the device "
                 "that stands outside."
             )
+        for field_name, allowed in EnvelopeRadiationParameters.RANGES.items():
+            require_a_number_in_range(f"BuildingConfig of {name!r}", field_name, getattr(self, field_name), allowed)
+
+    def envelope_radiation_parameters(self) -> EnvelopeRadiationParameters:
+        """Return the four values the absorbed radiation and the sky term of this building compute with."""
+        return EnvelopeRadiationParameters(
+            opaque_solar_absorptance=self.opaque_solar_absorptance,
+            sky_temperature_difference_in_kelvin=self.sky_temperature_difference_in_kelvin,
+            external_surface_resistance_in_m2_kelvin_per_watt=self.external_surface_resistance_in_m2_kelvin_per_watt,
+            external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin=(
+                self.external_radiative_heat_transfer_coefficient_in_watt_per_m2_per_kelvin
+            ),
+        )
 
     @staticmethod
     def sizing_facts(config: "BuildingConfig", ctx: SizingContext) -> dict:

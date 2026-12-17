@@ -11,8 +11,9 @@ resistance, U and A the element's U-value and area, h_r the external radiative h
 difference between the outdoor air and the apparent sky temperature, β the tilt, F_sh the shading reduction factor for
 external obstacles, I the irradiance on the plane.
 
-Every function is pure: it reads the surfaces and the parameters and nothing else, so the solar-gains producer can take
-this module into its cache key as it takes ``window.py``.
+Every function is pure: it reads the surfaces and the parameters and nothing else. The solar-gains producer does not
+import this module, which imports the building description and with it the building package; the building passes each
+surface's F_sh · A_sol to it as a number.
 """
 
 import math

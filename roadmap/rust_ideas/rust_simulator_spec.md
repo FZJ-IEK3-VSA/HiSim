@@ -290,8 +290,42 @@ the boxed float directly; `array.array` and the `'d'` memoryview unbox each writ
 new Python float on each read, while numpy adds its scalar wrapper on both. Among the buffers the memoryview's
 write is cheaper than `array.array`'s, but both are still slower than the list. This confirms that an unboxed
 buffer handed to Python is the wrong shape for per-element access: the conversion is better paid once per
-component in a tight Rust loop (O3), and numpy remains a poor value store (D1, D2). The reproduction record is
-tag `measurements/rust-simulator`, `2026-12-17-m0-container-costs/README.md`.
+component in a tight Rust loop (O3), and numpy remains a poor value store (D1, D2).
+
+Reproduction snippet (run with `taskset -c 0 python3 ...`):
+
+```python
+import array, time, numpy as np
+
+size, stride, total = 141, 37, 1_000_000
+indices = [(i * stride) % size for i in range(total)]
+containers = {
+    "list": [float(i) for i in range(size)],
+    "array('d')": array.array("d", (float(i) for i in range(size))),
+    "memoryview('d')": memoryview(array.array("d", (float(i) for i in range(size)))),
+    "numpy": np.arange(size, dtype=np.float64),
+}
+
+def best_ns(fn, warmup=3, repeats=15):
+    for _ in range(warmup):
+        fn()
+    return min(
+        (t1 - t0) for _ in range(repeats)
+        for t0 in [time.process_time_ns()] for _ in [fn()] for t1 in [time.process_time_ns()]
+    ) / total
+
+for name, c in containers.items():
+    def read(c=c):
+        acc = 0.0
+        for i in indices:
+            acc += c[i]
+        return acc
+    def write(c=c):
+        v = 1.5
+        for i in indices:
+            c[i] = v
+    print(f"{name:16s} read={best_ns(read):.1f} ns  write={best_ns(write):.1f} ns")
+```
 
 ---
 

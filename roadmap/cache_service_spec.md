@@ -162,7 +162,9 @@ enums by value) is the `dto_json` key material above. Rules:
 
 `utils.get_cache_file` keeps its current hashing (config JSON + sim-parameter key) as the
 legacy path for not-yet-migrated components; each producer extraction moves its component to
-the DTO scheme.
+the DTO scheme. *(Amended 2026-12-17, bead `hisim-caching-hi1.11`: once all callers migrated
+to `CacheClient.lookup_producer` or `utils.get_cache_entry`, `utils.get_cache_file` and
+`utils.build_cache_key_string` were retired and `portalocker` was dropped.)*
 - **Residual staleness risk** — a dynamic import that escapes the AST closure (banned by the
   producer lint) or nondeterminism not routed through a DTO field — is backstopped twice: the
   golden tests on main catch changed results, and the server's 409 rule (§2.1) flags any key
@@ -178,7 +180,8 @@ A new package at the same layer as `hisim/config/`: imported by components and b
 imports nothing from components or the simulator. All cache behavior — local paths, atomic
 writes, key construction, remote tiers, dataset retrieval, configuration — lives here.
 `utils.get_cache_file` becomes a thin delegating wrapper (kept for backward compatibility,
-same signature, same `(exists, path)` return).
+same signature, same `(exists, path)` return) *(retired 2026-12-17 under bead
+`hisim-caching-hi1.11`; `utils.get_cache_entry` remains for the LPG connector)*.
 
 ```
 hisim/caching/

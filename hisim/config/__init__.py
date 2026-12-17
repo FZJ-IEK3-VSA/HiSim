@@ -66,9 +66,11 @@ subclass, so a string forward reference or a ``TYPE_CHECKING``-only name that th
 module does not import at runtime fails with ``NameError`` in every config module that
 does not import that name itself. The same applies to shared aliases used in config
 annotations: define them with live references rather than string forward references.
-Where the layering rule forbids the real type — as with ``ConfigBase.SIZING_CONTRIBUTIONS``,
-whose elements are ``FactContribution`` objects from the engine — keep the annotation's
-element type ``Any`` instead of naming a type that cannot be imported here.
+Where the base module is kept decoupled from a higher-layer type — as with
+``ConfigBase.SIZING_CONTRIBUTIONS``, whose elements are
+:class:`~hisim.config.contributions.FactContribution` objects consumed by the engine — keep
+the annotation's element type ``Any`` instead of naming a type that :mod:`hisim.config.base`
+does not import at runtime.
 
 Importing the names from this package — ``from hisim.config import ConfigBase`` — is the
 canonical spelling; the submodules are equally importable for code that prefers the

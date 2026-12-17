@@ -407,6 +407,106 @@ def test_building_sizer_setup_refuses_an_unknown_lpg_household(
     assert "utspclient.helpers.lpgdata.Households" in message
 
 
+#: The six building-sizer setups whose weather selection is checked with a custom weather file:
+#: the pellet setup that used to parse its data source after the weather block, and the five
+#: setups that indexed ``LocationEnum`` directly without a custom-file fallback.
+BUILDING_SIZER_SETUPS_WITH_CUSTOM_WEATHER: list[tuple[str, str]] = [
+    ("household_pellets_building_sizer.py", "get_default_config_for_household_pellet"),
+    ("household_gas_solar_thermal_building_sizer.py", "get_default_config_for_household_gas_solar_thermal"),
+    ("household_heatpump_car_building_sizer.py", "get_default_config_for_household_heatpump"),
+    (
+        "household_heatpump_solar_thermal_building_sizer.py",
+        "get_default_config_for_household_heatpump_solar_thermal",
+    ),
+    ("household_hydrogen_boiler_building_sizer.py", "get_default_config_for_household_hydrogen"),
+    ("simple_air_conditioner_household_building_sizer.py", "get_default_config_for_household_heatpump"),
+]
+
+
+class _ReachedBuildingConstruction(Exception):
+    """Sentinel raised where the setup starts building components, after its weather config."""
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "setup_file_name, default_config_getter_name",
+    BUILDING_SIZER_SETUPS_WITH_CUSTOM_WEATHER,
+    ids=[setup_file_name for setup_file_name, _ in BUILDING_SIZER_SETUPS_WITH_CUSTOM_WEATHER],
+)
+def test_building_sizer_setup_reads_a_custom_weather_file(
+    setup_file_name: str,
+    default_config_getter_name: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A custom weather file must reach ``WeatherConfig.for_data_file`` in every one of these setups.
+
+    The pellet setup parsed ``weather_datasource`` only after the weather config had already
+    looked for a fallback file, so its custom-file branch could never run. The other five setups
+    indexed ``LocationEnum[weather_location]`` directly, which raises ``KeyError`` for the
+    non-catalogue label a custom weather file gets. Each setup is stopped at building
+    construction, after its weather config is created, so this test stays fast and proves the
+    weather selection rather than only that a later component was reached.
+    """
+    from hisim.components import building, weather
+
+    weather_file = tmp_path / "custom_site.epw"
+    weather_file.write_text("custom weather placeholder", encoding="utf8")
+    household_config = getattr(ModularHouseholdConfig, default_config_getter_name)()
+    assert household_config.archetype_config_ is not None
+    household_config.archetype_config_.weather_location = None
+    household_config.archetype_config_.weather_try_region = None
+    household_config.archetype_config_.weather_filepath = str(weather_file)
+    household_config.archetype_config_.weather_datasource = weather.WeatherDataSourceEnum.EPW.name
+    config_path = tmp_path / "custom_weather.json"
+    config_path.write_text(json.dumps(household_config.to_dict()), encoding="utf8")
+
+    recorded_configs: list[weather.WeatherConfig] = []
+    original_for_data_file = weather.WeatherConfig.for_data_file
+
+    def record_for_data_file(
+        cls: type[weather.WeatherConfig],
+        name: str,
+        path: str,
+        data_source: weather.WeatherDataSourceEnum,
+        heating_reference_temperature_in_celsius: float,
+    ) -> weather.WeatherConfig:
+        del cls
+        config = original_for_data_file(
+            name, path, data_source, heating_reference_temperature_in_celsius
+        )
+        recorded_configs.append(config)
+        return config
+
+    def stop_at_building_construction(*args: object, **kwargs: object) -> None:
+        raise _ReachedBuildingConstruction()
+
+    monkeypatch.setattr(
+        weather.WeatherConfig, "for_data_file", classmethod(record_for_data_file)
+    )
+    monkeypatch.setattr(
+        building.BuildingConfig,
+        "preset_german_single_family_home",
+        stop_at_building_construction,
+    )
+
+    setup_path = Path(__file__).resolve().parents[1] / "system_setups" / setup_file_name
+    simulation_parameters = SimulationParameters.one_day_only(2021, 60 * 15)
+    simulation_parameters.result_directory = str(tmp_path / "results")
+    with pytest.raises(_ReachedBuildingConstruction):
+        hisim_main.initialize_from_python(
+            str(setup_path),
+            my_simulation_parameters=simulation_parameters,
+            my_module_config=str(config_path),
+        )
+
+    assert len(recorded_configs) == 1
+    weather_config = recorded_configs[0]
+    assert weather_config.data_source is weather.WeatherDataSourceEnum.EPW
+    assert weather_config.source_path == str(weather_file)
+    assert weather_config.location == "custom_site"
+
+
 @pytest.mark.base
 def test_building_sizer_setup_refuses_a_module_config_path_it_cannot_read(tmp_path: Path) -> None:
     """Test that a setup handed a module-config path that does not exist refuses the run.

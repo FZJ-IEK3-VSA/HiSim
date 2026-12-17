@@ -145,6 +145,8 @@ def setup_function(
     weather_filepath = arche_type_config_.weather_filepath
     weather_datasource_raw = arche_type_config_.weather_datasource
     weather_datasource: Optional[weather.WeatherDataSourceEnum] = None
+    if isinstance(weather_datasource_raw, str):
+        weather_datasource = weather.WeatherDataSourceEnum[weather_datasource_raw]
 
     # Set Photovoltaic System
     azimuth = arche_type_config_.pv_azimuth
@@ -256,9 +258,6 @@ def setup_function(
     my_sim.add_component(my_occupancy)
 
     # Build Weather
-    if isinstance(weather_datasource_raw, str):
-        weather_datasource = weather.WeatherDataSourceEnum[weather_datasource_raw]
-
     my_weather = weather.Weather(config=my_weather_config, my_simulation_parameters=my_simulation_parameters)
     # Add to simulator
     my_sim.add_component(my_weather)

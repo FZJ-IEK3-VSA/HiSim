@@ -40,6 +40,7 @@ from typing import Dict, List, Optional, Sequence, TextIO
 
 from dotenv import load_dotenv
 
+from hisim import log
 from hisim.cli_exit import ExitCodes
 from hisim.cli_grouping import GroupingCommands, GroupingPaths
 from hisim.config.introspection import describe_config
@@ -128,7 +129,7 @@ class EnergySystemCommands:
         try:
             config_class = ClassLookup.resolve(arguments.class_path)
         except ValueError as error:
-            print(str(error), file=error_stream)
+            log.console(str(error), stream=error_stream)
             return ExitCodes.USAGE
         DescriptionRenderer.render(describe_config(config_class), out)
         return ExitCodes.OK
@@ -144,10 +145,10 @@ class EnergySystemCommands:
         """Writes the JSON Schema of the format, either to the committed file or to a given path."""
         del error_stream  # every command shares one signature; this one reports nothing separately
         written = export_schema(arguments.out)
-        print(
+        log.console(
             f"Wrote the schema of the energy-system format to {written}, and the schema of the assembly file "
             f"beside it, {export_assembly_schema(written.parent)}.",
-            file=out,
+            stream=out,
         )
         return ExitCodes.OK
 
@@ -179,10 +180,10 @@ class EnergySystemCommands:
             probes=arguments.probes,
         )
         origin = "wrote" if result.parameters.written else "referenced"
-        print(
+        log.console(
             f"Recorded {result.setup} as {result.path} "
             f"({len(result.model.components)} components); {origin} {result.parameters.path}.",
-            file=out,
+            stream=out,
         )
         return ExitCodes.OK
 
@@ -196,7 +197,7 @@ class EnergySystemCommands:
         }
         action = actions.get(getattr(arguments, "action", None) or "")
         if action is None:
-            print("Usage: hisim energy-system grouping {probe,import,overview} ...", file=error_stream)
+            log.console("Usage: hisim energy-system grouping {probe,import,overview} ...", stream=error_stream)
             return ExitCodes.USAGE
         return action(arguments, out, error_stream)
 
@@ -211,7 +212,7 @@ class EnergySystemCommands:
             rerun=arguments.rerun,
         )
         directory = built.simulator.get_simulation_parameters().result_directory
-        print(f"Results of '{built.model.name}' are in {directory}.", file=out)
+        log.console(f"Results of '{built.model.name}' are in {directory}.", stream=out)
         return ExitCodes.OK
 
 
@@ -233,20 +234,20 @@ class SankeyCommand:
         try:
             inputs = SankeyInputs.from_result_directory(directory)
         except SankeyInputError as error:
-            print(str(error), file=error_stream)
+            log.console(str(error), stream=error_stream)
             return ExitCodes.USAGE
         if arguments.graph:
             for line in cls.graph_lines(GraphBuilder.build(inputs)):
-                print(line, file=out)
+                log.console(line, stream=out)
             return ExitCodes.OK
         target = Path(arguments.out) if arguments.out else directory / cls.DEFAULT_SUBDIRECTORY
         layout, written = draw_overall(inputs, target, Path(arguments.pins) if arguments.pins else None)
         if layout.nothing_to_draw:
-            print(f"{directory}: the overall view has no component to draw; no figure written.", file=out)
+            log.console(f"{directory}: the overall view has no component to draw; no figure written.", stream=out)
             return ExitCodes.OK
-        print(f"Wrote {', '.join(path.name for path in written)} to {target}.", file=out)
+        log.console(f"Wrote {', '.join(path.name for path in written)} to {target}.", stream=out)
         for fault in layout.faults:
-            print(f"layout fault ({fault.kind}): {fault.message}", file=error_stream)
+            log.console(f"layout fault ({fault.kind}): {fault.message}", stream=error_stream)
         return ExitCodes.LAYOUT_FAULTS if layout.faults else ExitCodes.OK
 
     @staticmethod
@@ -284,12 +285,12 @@ class KpiCommands:
         try:
             path = KpiAddressRenderer.document_path(Path(arguments.path))
         except FileNotFoundError as error:
-            print(str(error), file=error_stream)
+            log.console(str(error), stream=error_stream)
             return ExitCodes.FILE_REJECTED
         try:
             finder = KpiFinder(json.loads(path.read_text(encoding="utf-8")))
         except ValueError as error:  # json.JSONDecodeError is a ValueError, and so is a refused collection
-            print(f"{path}: {error}", file=error_stream)
+            log.console(f"{path}: {error}", stream=error_stream)
             return ExitCodes.FILE_REJECTED
         entries = finder.entries(
             building=arguments.building,
@@ -470,7 +471,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         return verb(arguments, sys.stdout, sys.stderr)
     except (EnergySystemError, SetupRuleViolation) as error:
-        print(str(error), file=sys.stderr)
+        log.console(str(error), error=True)
         return ExitCodes.FILE_REJECTED
 
 

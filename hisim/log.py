@@ -5,8 +5,10 @@
 """ Logging functionality for all of HiSim. """
 from __future__ import annotations
 
+import sys
 from enum import IntEnum
 from pathlib import Path
+from typing import TextIO
 
 LOGGING_DEFAULT_LEVEL: int = 3
 
@@ -151,6 +153,14 @@ class Logger:
 
 # this gets executed once per kernel when the module is first imported
 logger: Logger = Logger()
+
+
+def console(message: str, error: bool = False, stream: TextIO | None = None) -> None:
+    """Write command output unchanged to stdout or stderr, without a prefix or a log-file copy."""
+    if stream is not None:
+        print(message, file=stream)
+    else:
+        print(message, file=sys.stderr if error else sys.stdout)
 
 
 def error(message: str, logging_message_path: str|None = None) -> None:

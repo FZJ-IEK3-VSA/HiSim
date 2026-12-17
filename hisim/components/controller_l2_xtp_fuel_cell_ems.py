@@ -275,17 +275,6 @@ class XTPController(L2ControllerComponent):
         """
         (demand_to_system, power_from_battery) = self.system_operation(self.operation_mode, demand_load)
 
-        """
-        if self.system_state == "OFF":
-            if 0.30 < stsv.get_input_value(self.soc):
-                print(stsv.get_input_value(self.soc))
-                self.system_state = "ON"
-                print(self.system_state)
-
-            power_from_battery = demand_load
-            demand_to_system = 0.0
-        """
-
         stsv.set_output_value(self.load_from_battery, power_from_battery * 1000)  # Battery Output in WATT
         stsv.set_output_value(self.demand_to_system, demand_to_system)
 

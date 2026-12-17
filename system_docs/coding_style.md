@@ -334,9 +334,10 @@ Before pushing, read each new docstring once as a newcomer would.
 - **Formatting**: black, line length 170 (`pyproject.toml`; pylint uses the same in `.pylintrc`).
 - **Before pushing**, on the changed files: flake8, pylint with `pylintrc-critical-only` (the CI gate), the three
   mypy runs and `semgrep --config .semgrep/ --error hisim/`.
-- **All output goes through `hisim.log`** (`log.information`, `log.warning`, `log.error`, ...). `hisim/log.py` is
-  the only module in `hisim/` that calls `print`; the CI enforces it (`.semgrep/no_print.yml`, whose temporary
-  allowlist bead hisim-repo-cleanup-o6a.11 empties).
+- **All output goes through `hisim.log`** (`log.information`, `log.warning`, `log.error`, ...); a command's
+  result is written unchanged to stdout or stderr with `log.console(message, error=False)`, without a prefix or a
+  log-file copy. `hisim/log.py` is the only module in `hisim/` that calls `print`; the CI enforces it
+  (`.semgrep/no_print.yml`).
 - **Exceptions**: raise a specific type, never catch everything (§2, rule 6).
 
 ## 9. Commit messages

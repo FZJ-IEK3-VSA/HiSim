@@ -75,6 +75,7 @@ Today the emitters have no size and the heating curve ignores how big they are.
 | D12 | Kept emitters keep the design point they were rated at; the translator writes it explicitly beside their rating | Noah | 2026-12-10 |
 | D13 | The heat generator publishes its design-supply class as a sizing fact; the heat-distribution controller resolves the design point from it (candidate A of the measurement of Appendix B) | Noah | 2026-12-10 |
 | D14 | What stays: the heating curve follows the emitters (D5), the heat pump is rated at max(T_dd, 52 °C), floor heating is 35/28 °C under every generator, a stated `design_flow_temperature_in_celsius` is not read (Q2 of §9) | Noah | 2026-12-10 |
+| D15 | A RenoVisor plan cannot install emitters that no water circuit feeds: the `heat_distribution_system` measure in a house that heats directly with electricity after the package (`electric_heating`, `electric_storage_heater`) is a request problem, `heat_distribution.no_water_circuit` (exit 2), not a listed measure; with a heat pump, a boiler or district heating it stays used and priced (§4.6) | Noah | 2026-12-14 |
 
 **D0 — whether the distribution circuit flows is decided by the room thermostat in the heat-distribution L1
 controller; the generator decides only how hot** (owner, 2026-10-20, bead hisim-pnw7). A prototype that let the boiler
@@ -606,6 +607,15 @@ occurred.
   is direct electric heating, the package brings a heat pump without the emitter measure) gets new emitters, rated
   at 1.1 × the package's own load as under D3, not "kept" emitters at the base case's load: the base case ran no
   emitters. For the mockup's house of 16,781 W: Q_n = 18,459 W, T_dd = 70 °C. The mapping report says so.
+- *D15 (owner, 2026-12-14, bead hisim-renovisor-translator-epc.32):* the emitter measure in a house that still heats
+  directly with electricity after the package -- a package installing `electric_heating` or `electric_storage_heater`
+  beside it, or the measure alone in a house that states one -- is refused with `heat_distribution.no_water_circuit`
+  at the measure's `type_of_system` (`SemanticChecks._emitters_without_water_circuit`), for every emitter value. The
+  electric-heating twin has no heat distribution controller, so the emitters could be neither simulated nor priced;
+  the request used to end at exit 3. This replaces the decision of 2026-12-10 recorded in the bead's design (list the
+  whole measure `not_implemented_yet`, unpriced), which PR #1382 first implemented. The capability document announces
+  every emitter value `unsupported` beside each planned generator; the measure alone in an electrically heated house
+  is refused but not announced, since a condition cannot state that the package holds no `heating_system` measure.
 - The mapping report carries two derived lines: `house.heat_distribution.emitter_design_load_in_watt` (Q_n, with the
   rule or the base-case load that gave it) and `house.heating.design_day_supply_temperature_in_celsius` (T_dd, its note
   naming the rating and the heat pump's rating point). *Amended 2026-12-05:* the T_dd line has no target, because the
@@ -721,7 +731,7 @@ did not, and those 27 measures showed one differing field. The realized configur
 under both. The class of a catalogue generator is the method `HeatGenerator.design_supply_class()`
 (`hisim/renovisor/vocabulary.py`), not a method of `DesignSupplyClass` as first planned, since `hisim/loadtypes.py` may
 not import the RenoVisor vocabulary; `RealizedDesignDay` reads the design supply and return the realized
-`HeatingCurveController` resolved; the translator version is 6.1.0. Both files of the worked mockup keep the field,
+`HeatingCurveController` resolved; this arrived in translator 6.1.0. Both files of the worked mockup keep the field,
 which they have carried since 5.0.0: the baseline's stays `CONVENTIONAL`, the package's becomes `LOW_TEMPERATURE`; its
 emitters are floor heating, 35/28 °C under both, so neither file's numbers change.
 

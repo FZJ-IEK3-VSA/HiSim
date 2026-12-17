@@ -19,7 +19,7 @@ grouping table or re-record.
 | [`household_gas_building_sizer`](#household_gas_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
 | [`household_gas_solar_thermal`](#household_gas_solar_thermal) | — | — | — | 1 |
 | [`household_gas_solar_thermal_building_sizer`](#household_gas_solar_thermal_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
-| [`household_heatpump_building_sizer`](#household_heatpump_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
+| [`household_heatpump_building_sizer`](#household_heatpump_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `ems_off_with_battery`, `metered_directly` | 4, 4, 1 | 7 |
 | [`household_heatpump_car_building_sizer`](#household_heatpump_car_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
 | [`household_heatpump_solar_thermal_building_sizer`](#household_heatpump_solar_thermal_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
 | [`household_hydrogen_boiler_building_sizer`](#household_hydrogen_boiler_building_sizer) | `electricity_management` | **`ems_with_battery`** [^baseline], `metered_directly` | 4, 1 | 7 |
@@ -304,7 +304,7 @@ The `What it varies` column is the probe's `module_config` overlay, one `field =
 
 ## `household_heatpump_building_sizer`
 
-Recorded from `system_setups/household_heatpump_building_sizer.py`, described in the grouped file as "Basic household new system setup." 13 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
+Recorded from `system_setups/household_heatpump_building_sizer.py`, described in the grouped file as "Basic household new system setup." 13 components are shared by every configuration, and one variant group, `electricity_management`, chooses between `ems_with_battery`, `ems_off_with_battery` and `metered_directly`. Seven of the shared components are overrides, which means the grouped file states the baseline's value for them and a consumer sets that value to something else.
 
 ### Shape
 
@@ -315,28 +315,30 @@ flowchart TD
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>MoreAdvancedHeatPumpHPLibControllerSH<br/>MoreAdvancedHeatPumpHPLib<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
     optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
-    optB["metered_directly<br/>ElectricityMeter"]
+    optB["ems_off_with_battery<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
+    optC["metered_directly<br/>ElectricityMeter"]
 
     setup --> fixed
     setup --> knobs
     setup --> group1
     group1 --> optA
     group1 --> optB
+    group1 --> optC
 
     classDef selected stroke:#2e7d32,stroke-width:3px;
     class optA selected;
 ```
 
-`ElectricityMeter` appears under both options because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — 13 components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
+`ElectricityMeter` appears under every option of its group because it is assigned to the group rather than to one option: it is present in every configuration, and each option writes it out in full with its own wiring. The first two boxes together are the grouped file's shared `components:` section — 13 components, of which the seven knobs are the ones whose committed value a consumer replaces — and each option box is that option's own `components:` block, so every component of the setup is on this picture exactly where the grouped file puts it.
 
 ### Assignments
 
 | Component | Assignment | Judgement |
 | --- | --- | --- |
-| `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in both options. |
-| `Battery` | `variant:electricity_management/ems_with_battery` | Exists only in the world that has an energy manager; the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
-| `BatteryController` | `variant:electricity_management/ems_with_battery` | The battery's L1 controller appears with the battery and the manager; it passes the manager's offer to the battery and is absent in the metered world. |
-| `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery` | The other half of that world; the meter reads none of its outputs. |
+| `ElectricityMeter` | `variant:electricity_management` | Present in every configuration and wired differently: it reads every electricity port by its role, so beside the energy manager it also reads the battery's charging and discharging, which exist only there. A group can add and remove a component but cannot rewire one that survives, so this is the row that forces a variant. Written out in full in every option. |
+| `Battery` | `variant:electricity_management/ems_with_battery,ems_off_with_battery` | Exists in both worlds that have an energy manager (incentives on or off); the setup builds the two together and there is no battery-without-manager mode. Its capacity also follows the rooftop share, which stays a knob on top of the membership. |
+| `BatteryController` | `variant:electricity_management/ems_with_battery,ems_off_with_battery` | The battery's L1 controller appears with the battery and the manager in both battery options; it passes the manager's offer to the battery and is absent in the metered world. |
+| `L2EMSElectricityController` | `variant:electricity_management/ems_with_battery,ems_off_with_battery` | The other half of the battery worlds (with incentives on in ems_with_battery and off in ems_off_with_battery); the meter reads none of its outputs. |
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. |
 | `HeatDistributionController` | `override` | Radiators change the flow temperature curve this controller is built from. Same component, same wiring, different numbers - a knob, not a switch. |
@@ -353,6 +355,7 @@ Ordering rule: variant assignments first, then overrides. Within the variant ass
 | --- | --- | --- | --- |
 | `baseline` | class defaults | `ems_with_battery` | The class defaults, recorded with no module configuration at all, which is what makes this column's flat file the committed twin: full rooftop photovoltaics, battery and energy manager on, floor heating. |
 | `no_battery_ems` | `energy_system_config_.use_battery_and_ems = false` | `metered_directly` | The one structural fork this setup has. |
+| `ems_off_with_battery` | `energy_system_config_.incentive_signals_are_on = false` | `ems_off_with_battery` | The energy manager switched off while the battery keeps working: the same four components as baseline, with the manager's incentive_signals_are_on set to false so it dispatches the battery for self-consumption without sending set-temperature raises or PV-mode targets. |
 | `half_pv` | `energy_system_config_.share_of_maximum_pv_potential = 0.5` | `ems_with_battery` | Half the rooftop potential. |
 | `radiator` | `energy_system_config_.heat_distribution_system = Conventional Radiator` | `ems_with_battery` | Radiators instead of floor heating. |
 | `nineties_building` | `archetype_config_.building_code = DE.N.SFH.09.Gen.ReEx.001.002` | `ems_with_battery` | A 1995-2001 single-family house instead of a 1958-1968 one: the same TABULA archetype, one construction-year band later. |

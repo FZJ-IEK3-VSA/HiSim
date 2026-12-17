@@ -117,7 +117,7 @@ class FactsExtractors:
 
     BY_CLASS_NAME: Dict[str, Callable[[Any], Optional[ComponentCostFacts]]] = {
         # HeatPumpHplib has no entry: it is not a class in hisim.components, and the
-        # contract test refuses such a key. The hplib heat pump is MoreAdvancedHeatPumpHPLib below.
+        # contract test refuses such a key. The heat pump is MoreAdvancedHeatPumpHPLib below.
         "MoreAdvancedHeatPumpHPLib": lambda config: ComponentCostFacts(
             asset_class=ComponentType.HEAT_PUMP,
             size=_quantity_value(config.set_thermal_output_power_in_watt) * 1e-3,
@@ -423,6 +423,7 @@ class DeviceEnergySpec:
     role: EnergyFlowRole
     output_constant: str
     positive_part: Optional[bool] = None
+    subtract_output_constant: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -432,6 +433,7 @@ class ResolvedDeviceEnergyFlow:
     role: EnergyFlowRole
     field_name: str
     positive_part: Optional[bool] = None
+    subtract_field_name: Optional[str] = None
 
 
 class DeviceEnergySpecs:
@@ -449,7 +451,12 @@ class DeviceEnergySpecs:
         # ---------------------------------------------------------------- drawn terminals
         "PVSystem": (DeviceEnergySpec(EnergyFlowRole.PV_GENERATION, "ElectricityEnergyOutput"),),
         "Battery": (
-            DeviceEnergySpec(EnergyFlowRole.BATTERY_CHARGE, "AcBatteryPowerUsed", positive_part=True),
+            DeviceEnergySpec(
+                EnergyFlowRole.BATTERY_CHARGE,
+                "AcBatteryPowerUsed",
+                positive_part=True,
+                subtract_output_constant="StandbyPowerInWatt",
+            ),
             DeviceEnergySpec(EnergyFlowRole.BATTERY_DISCHARGE, "AcBatteryPowerUsed", positive_part=False),
         ),
         "MoreAdvancedHeatPumpHPLib": (
@@ -475,7 +482,7 @@ class DeviceEnergySpecs:
         # The home battery's L1 controller passes the manager's offer through as a command; the charging and
         # discharging energy is metered at the battery, never at this signal.
         "BatteryController": (),
-        # The hplib heat pump's space-heating controller publishes its own need, the electricity it would run the heat
+        # The heat pump's space-heating controller publishes its own need, the electricity it would run the heat
         # pump at without the energy manager's raise: a signal, metered at the heat pump.
         "MoreAdvancedHeatPumpHPLibControllerSpaceHeating": (),
         "FuelCellController": (),
@@ -544,6 +551,11 @@ def resolve_device_energy_flows(component: Any) -> Optional[Tuple[ResolvedDevice
             role=spec.role,
             field_name=_declared_output_name(component, spec.output_constant, "DeviceEnergySpecs"),
             positive_part=spec.positive_part,
+            subtract_field_name=(
+                _declared_output_name(component, spec.subtract_output_constant, "DeviceEnergySpecs")
+                if spec.subtract_output_constant is not None
+                else None
+            ),
         )
         for spec in specs
     )

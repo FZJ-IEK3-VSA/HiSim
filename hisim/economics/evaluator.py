@@ -80,6 +80,7 @@ from hisim.economics.perspectives import (
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, ResolvedSource
 from hisim.economics.results import (
     AnywayBasisKinds,
+    AnywayCredit,
     EconomicAssumptions,
     EmbodiedCo2Basis,
     EvaluationMatrix,
@@ -370,21 +371,18 @@ class ModernizationLevyBasis:
 
 def _levy_basis_by_subject(
     timeline: CashFlowTimeline,
-    asset_classes: Dict[str, str],
-    modernization_cost: Dict[str, UncertainValue],
-    avoided_maintenance: Dict[str, UncertainValue],
+    subjects: Dict[str, ModernizationLevySubjectBasis],
 ) -> List[ModernizationLevySubjectBasis]:
-    """Split the levy basis into one record per measure.
+    """Complete the per-measure levy basis with the support read off the finished timeline.
 
-    Modernization cost and the anyway credit are already per measure; support received is read from the finished
-    timeline's SUBSIDY entries, grouped by subject, so it includes the financing repayment grant. Support whose subject
-    is not a costed measure gets its own record with asset class None, so the records add up to the aggregate exactly.
+    Modernization cost and the anyway credit are already on each measure's record; support received is read from the
+    finished timeline's SUBSIDY entries, grouped by subject, so it includes the financing repayment grant. Support
+    whose subject is not a costed measure gets its own record with asset class None, so the records add up to the
+    aggregate exactly.
 
     Args:
         timeline: The finished, pre-allocation timeline; read only.
-        asset_classes: `ComponentType` name per costed subject.
-        modernization_cost: Allocatable modernization cost per costed subject.
-        avoided_maintenance: Anyway credit per costed subject (the avoided cost of a replacement that was due anyway).
+        subjects: Per-measure accumulator records in costing order, keyed by subject.
 
     Returns:
         One record per costed subject in costing order, then one per unattributed support subject in timeline order.
@@ -398,13 +396,13 @@ def _levy_basis_by_subject(
     zero = UncertainValue.exact(0.0)
     records = [
         ModernizationLevySubjectBasis(
-            subject=subject,
-            asset_class_name=asset_classes.get(subject),
-            modernization_cost_in_euro=cost,
+            subject=record.subject,
+            asset_class_name=record.asset_class_name,
+            modernization_cost_in_euro=record.modernization_cost_in_euro,
             subsidies_received_in_euro=signed_subsidies.pop(subject, zero).as_revenue(),
-            avoided_maintenance_in_euro=avoided_maintenance.get(subject, zero),
+            avoided_maintenance_in_euro=record.avoided_maintenance_in_euro,
         )
-        for subject, cost in modernization_cost.items()
+        for subject, record in subjects.items()
     ]
     records.extend(
         ModernizationLevySubjectBasis(subject=subject, subsidies_received_in_euro=signed.as_revenue())
@@ -428,13 +426,8 @@ class TimelineBuildResult:
     basis: ModernizationLevyBasis
     #: Per-carrier flexibility value before the projection clamps it, for the plausibility panel (#25b).
     raw_flexibility_value_by_carrier: Dict[str, float] = field(default_factory=dict)
-    #: The Sowieso share every booked anyway credit was computed at (subject -> share), for the
-    #: result the report reads it from.
-    anyway_share_by_subject: Dict[str, float] = field(default_factory=dict)
-    #: The cost each of those credits was computed *on* (subject -> euro).
-    anyway_basis_by_subject: Dict[str, float] = field(default_factory=dict)
-    #: What that basis is on the branch that produced it (subject -> `AnywayBasisKinds`).
-    anyway_basis_kind_by_subject: Dict[str, str] = field(default_factory=dict)
+    #: One record per subject whose anyway credit was booked, carrying its share, basis and kind.
+    anyway_credits: Dict[str, AnywayCredit] = field(default_factory=dict)
     #: The tariff contracts the energy calculator actually billed under, for the assumptions
     #: record the report's assumptions section publishes.
     tariffs_applied: List[TariffContract] = field(default_factory=list)
@@ -880,14 +873,11 @@ class EconomicEvaluator:
         sunk_cost = UncertainValue.exact(0.0)
         modernization_cost = UncertainValue.exact(0.0)
         anyway_credit_total = UncertainValue.exact(0.0)
-        anyway_share_by_subject: Dict[str, float] = {}
-        anyway_basis_by_subject: Dict[str, float] = {}
-        anyway_basis_kind_by_subject: Dict[str, str] = {}
+        anyway_credits: Dict[str, AnywayCredit] = {}
         # Per-measure levy basis for the §559/§559e split (§6.4): asset class, modernization
-        # cost and anyway credit per subject; the subsidy leg is read off the finished timeline.
-        levy_asset_classes: Dict[str, str] = {}
-        levy_cost_by_subject: Dict[str, UncertainValue] = {}
-        levy_credit_by_subject: Dict[str, UncertainValue] = {}
+        # cost and anyway credit on one record per subject; the subsidy leg is read off the
+        # finished timeline.
+        levy_subjects: Dict[str, ModernizationLevySubjectBasis] = {}
         context = perspective.installation_context
         include_investment = context != InstallationContext.OPERATING_ONLY
         macro = perspective.accounting == Accounting.MACROECONOMIC
@@ -923,9 +913,11 @@ class EconomicEvaluator:
             gross = costing.gross_investment
             subject = costing.subject
             asset_rate = self.investment_escalation_rate(costing.facts.asset_class)
-            levy_asset_classes[subject] = costing.facts.asset_class.name
-            levy_cost_by_subject.setdefault(subject, UncertainValue.exact(0.0))
-            levy_credit_by_subject.setdefault(subject, UncertainValue.exact(0.0))
+            levy_subject = levy_subjects.get(subject)
+            if levy_subject is None:
+                levy_subject = ModernizationLevySubjectBasis(subject=subject)
+                levy_subjects[subject] = levy_subject
+            levy_subject.asset_class_name = costing.facts.asset_class.name
 
             # --- year-0 investment, replacements and residual value (§3.6 rules 1-3)
             schedule = build_investment_schedule(costing, gross, asset_rate, horizon, include_investment)
@@ -939,7 +931,9 @@ class EconomicEvaluator:
                 if booked != 1.0:
                     addend = addend.scale(booked)
                 modernization_cost = modernization_cost + addend
-                levy_cost_by_subject[subject] = levy_cost_by_subject[subject] + addend
+                levy_subject.modernization_cost_in_euro = (
+                    levy_subject.modernization_cost_in_euro + addend
+                )
             accumulate_embodied_co2(co2_result, subject, schedule.embodied_co2_addends)
             size = costing.facts.size * costing.facts.count
             if schedule.embodied_co2_addends and size:
@@ -990,18 +984,23 @@ class EconomicEvaluator:
                             credit_basis_in_euro=replaced_outcome.credit_basis_in_euro * credit_factor,
                         )
                     if self.book_anyway_credit:
-                        anyway_share_by_subject[subject] = replaced_outcome.anyway_share
-                        # The cost the share was applied to and what that cost is: the
-                        # like-for-like and the coupled-cost branch credit different quantities.
-                        anyway_basis_by_subject[subject] = replaced_outcome.credit_basis_in_euro
-                        anyway_basis_kind_by_subject[subject] = replaced_outcome.credit_basis_kind
+                        anyway_credits[subject] = AnywayCredit(
+                            share=replaced_outcome.anyway_share,
+                            # The cost the share was applied to and what that cost is: the
+                            # like-for-like and the coupled-cost branch credit different quantities.
+                            basis_in_euro=replaced_outcome.credit_basis_in_euro,
+                            basis_kind=replaced_outcome.credit_basis_kind,
+                            credit_in_euro=replaced_outcome.credit_amount.best_estimate,
+                        )
                     # The levy basis keeps the credit whether or not the evaluation books it: the
                     # avoided maintenance share is a deduction of the law (§6.4), not a plan flow.
                     levy_credit = replaced_outcome.credit_amount
                     if booked != 1.0:
                         levy_credit = levy_credit.scale(booked)
                     anyway_credit_total = anyway_credit_total + levy_credit
-                    levy_credit_by_subject[subject] = levy_credit_by_subject[subject] + levy_credit
+                    levy_subject.avoided_maintenance_in_euro = (
+                        levy_subject.avoided_maintenance_in_euro + levy_credit
+                    )
             # Replacements and the residual value are appended here, after the §4.1 credit, so it sits
             # between them and the year-0 entries; timeline insertion order is observable.
             schedule.add_to(timeline)
@@ -1061,10 +1060,13 @@ class EconomicEvaluator:
                     )
                 )
                 modernization_cost = modernization_cost + purchase.amount_in_euro
-                levy_cost_by_subject[purchase.subject] = (
-                    levy_cost_by_subject.get(purchase.subject, UncertainValue.exact(0.0)) + purchase.amount_in_euro
+                levy_subject = levy_subjects.get(purchase.subject)
+                if levy_subject is None:
+                    levy_subject = ModernizationLevySubjectBasis(subject=purchase.subject)
+                    levy_subjects[purchase.subject] = levy_subject
+                levy_subject.modernization_cost_in_euro = (
+                    levy_subject.modernization_cost_in_euro + purchase.amount_in_euro
                 )
-                levy_credit_by_subject.setdefault(purchase.subject, UncertainValue.exact(0.0))
 
         # --- energy costs per carrier (§3.6 rule 5, §8)
         energy_result = build_energy_flows(
@@ -1115,14 +1117,10 @@ class EconomicEvaluator:
                 modernization_cost=modernization_cost,
                 subsidies=nominal_support_from_entries(timeline.entries),
                 avoided_maintenance=anyway_credit_total,
-                by_subject=_levy_basis_by_subject(
-                    timeline, levy_asset_classes, levy_cost_by_subject, levy_credit_by_subject
-                ),
+                by_subject=_levy_basis_by_subject(timeline, levy_subjects),
             ),
             raw_flexibility_value_by_carrier=energy_result.raw_flexibility_value_by_carrier,
-            anyway_share_by_subject=anyway_share_by_subject,
-            anyway_basis_by_subject=anyway_basis_by_subject,
-            anyway_basis_kind_by_subject=anyway_basis_kind_by_subject,
+            anyway_credits=anyway_credits,
             tariffs_applied=list(energy_result.tariffs_applied),
             replacement_flows=replacement_flows_by_subject,
         )
@@ -1272,11 +1270,9 @@ class EconomicEvaluator:
             # Diagnostics rather than result: the pre-clamp §8.5 flexibility value, which the
             # plausibility panel warns about when it is negative.
             raw_flexibility_value_by_carrier=build.raw_flexibility_value_by_carrier,
-            # The Sowieso share behind each anyway credit, so the report can state it beside the
-            # credit rather than leaving a reader to guess at the basis.
-            anyway_share_by_subject=build.anyway_share_by_subject,
-            anyway_basis_by_subject=build.anyway_basis_by_subject,
-            anyway_basis_kind_by_subject=build.anyway_basis_kind_by_subject,
+            # The Sowieso share, basis, kind and amount behind each anyway credit, so the report
+            # can state the multiplication rather than leaving a reader to guess at the basis.
+            anyway_credits=build.anyway_credits,
             modernization_levy=levy_summary,
             # The assumption set the report's assumptions section publishes — escalation rates as
             # the fallback chains resolved them, the tariff terms actually billed, and the heat

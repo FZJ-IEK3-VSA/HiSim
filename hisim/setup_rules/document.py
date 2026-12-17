@@ -5,8 +5,8 @@ component belongs to at most one group and at most one variant, that every refer
 file declares, that each entry says where its configuration comes from, that the input items of one consumer do not
 contradict each other, that no value smuggles in an absolute filesystem path, and that a run record is only re-run.
 Whether a preset exists, whether a config field is real and whether two ports can be wired needs the component
-classes and is decided later, by the rules of the build; nothing here imports a component class, so an editor, a
-schema exporter or a batch-authoring tool can check a file whose classes have not been written yet.
+classes and is decided later, by the rules of the build; these rules themselves import no component class, so a
+caller that loads a file as read can check its shape before the classes it names have been written.
 
 The rules check the *declared* set rather than the selected one. A component in a group nobody enabled and a
 component in a variant option nobody selected are both written down, so both have to be well formed -- tomorrow's
@@ -516,7 +516,7 @@ class NoDuplicateFeed(DocumentRule):
     """What it checks: one consumer's input list writes each feed of a source output once.
 
     Two feed items of one consumer with the same source and the same output, or both without an output, are a
-    duplicate. The rule reads the items as written, before any class is imported, unselected options included. The
+    duplicate. The rule reads the items as written, without needing any class, unselected options included. The
     wiring rule ``EF-25`` (``feed-unique``) checks something else: the participant outputs an aggregator measures once
     its feeds are resolved and its bare items expanded, which only the built components know.
 
@@ -556,7 +556,7 @@ class NoDuplicateFeed(DocumentRule):
 class NoDuplicateWire(DocumentRule):
     """What it checks: one consumer's input list writes one explicit wire per input.
 
-    The rule reads the explicit wires as written, before any class is imported, unselected options included. The
+    The rule reads the explicit wires as written, without needing any class, unselected options included. The
     wiring rule ``EF-26`` (``no-input-fed-twice``) checks something else: every wire the build plans, those the
     expansion of a bare defaults item adds included, which only the component classes know.
 

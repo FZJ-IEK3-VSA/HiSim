@@ -91,12 +91,15 @@ package. :mod:`hisim.energy_system.channel_matching` sits on top of the first an
 that picks a channel for a feed.
 
 **Layering rule.** The re-exported modules import :mod:`hisim.config`, the standard library
-and PyYAML, and nothing else of HiSim. In particular no component module is imported while a
-file is read, modelled, expanded or structurally validated: an editor, a schema exporter or a
-batch-authoring tool can therefore check a file without pulling in HiSim's component tree,
-and a file may be verified for shape before the classes it names have even been written.
-Component classes are imported only by :mod:`hisim.energy_system.classes` and the stages
-built on it, and only under the dotted paths the file itself writes.
+and PyYAML, and nothing else of HiSim. Reading and modelling a file and loading it as read import
+no component module, and neither does expanding a schema-3 file's imports and groups and checking
+its shape: an editor, a schema exporter or a batch-authoring tool can therefore check such a file
+without pulling in HiSim's component tree, and a file may be verified for shape before the classes
+it names have even been written. The expansion of a schema-4 file's imports can import component
+classes through :mod:`hisim.energy_system.classes` to resolve assembly members' configurations,
+facts and ports, before the expanded document is structurally checked. Component classes are
+otherwise imported only by :mod:`hisim.energy_system.classes` and the stages built on it, and only
+under the dotted paths the file itself writes.
 
 Importing the names from this package — ``from hisim.energy_system import
 load_energy_system`` — is the canonical spelling; the submodules are equally importable

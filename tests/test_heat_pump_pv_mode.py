@@ -1,4 +1,4 @@
-"""The hplib heat pump and its two controllers tell the energy manager what PV mode may use, and follow its target.
+"""The heat pump and its two controllers tell the energy manager what PV mode may use, and follow its target.
 
 The heat pump publishes its space-heating electricity at full and at minimum load, from the step's start temperatures.
 The space-heating controller publishes its own need, the electricity it would run without the energy manager's raise,
@@ -28,7 +28,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLib,
     PositionHotWaterStorageInSystemSetup,
 )
-from hisim.components.more_advanced_heat_pump.hplib_operation import HeatPumpStepConditions
+from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
 from hisim.config import ComponentID, SizingContext
 from hisim.part_load import StartOfStepPartLoadRule
 from hisim.simulationparameters import SimulationParameters
@@ -113,15 +113,15 @@ def test_the_power_range_follows_the_buffer_s_start_temperature_not_the_return_o
     assert 0.0 < at_30["minimum"] < at_30["full"]
 
 
-@pytest.mark.parametrize(("return_temperature_in_celsius", "rod_runs"), [(35.0, False), (66.0, True)])
+@pytest.mark.parametrize(("return_temperature_in_celsius", "rod_runs"), [(35.0, False), (72.0, True)])
 def test_the_full_load_is_the_compressor_s_draw_at_its_capacity_without_the_rod(
     return_temperature_in_celsius: float, rod_runs: bool
 ) -> None:
     """Catches a full load that counts the backup heating rod, or one taken at another operating point.
 
-    The full load is a whole step at the compressor's capacity at hplib's 5 K lift above the buffer's start
-    temperature, at hplib's flow. At 0 °C outside the compressor stops at about 69 °C, so a 66 °C start asking for
-    71 °C needs the rod; the published full load is then still the compressor's share alone, the part the
+    The full load is a whole step at the compressor's capacity at the rated 5 K lift above the buffer's start
+    temperature, at the nominal flow. At 0 °C outside the compressor stops at 75 °C, so a 72 °C start asking for
+    77 °C needs the rod; the published full load is then still the compressor's share alone, the part the
     controller's ratio scales.
     """
     heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
@@ -148,12 +148,15 @@ def test_the_full_load_is_the_compressor_s_draw_at_its_capacity_without_the_rod(
     )
     outlet_in_celsius = return_temperature_in_celsius + MoreAdvancedHeatPumpHPLib.NOMINAL_LIFT_IN_KELVIN
     results = heat_pump.capacity_at_outlet(conditions, outlet_temperature_in_celsius=outlet_in_celsius)
+    full_capacity_flow_in_kg_per_second = results.thermal_power_in_watt / (
+        4180.0 * MoreAdvancedHeatPumpHPLib.NOMINAL_LIFT_IN_KELVIN
+    )
     full_load = heat_pump.rod_assisted_heating(
         conditions,
         results,
         RodHeatingCircuit(
             part_load_ratio=1.0,
-            mass_flow_in_kg_per_second=results.mass_flow_in_kg_per_second,
+            mass_flow_in_kg_per_second=full_capacity_flow_in_kg_per_second,
             return_temperature_in_celsius=return_temperature_in_celsius,
             required_outlet_temperature_in_celsius=outlet_in_celsius,
             required_outlet_temperature_without_raise_in_celsius=outlet_in_celsius,
@@ -165,8 +168,8 @@ def test_the_full_load_is_the_compressor_s_draw_at_its_capacity_without_the_rod(
     )
 
 
-def test_the_heat_pump_asks_hplib_once_per_step_for_its_power_range() -> None:
-    """Catches a power range recomputed in every pass, which costs an hplib lookup per pass for a value that cannot move.
+def test_the_heat_pump_computes_its_power_range_once_per_step() -> None:
+    """Catches a power range recomputed in every pass, which costs one more rating per pass for a value that cannot move.
 
     A second pass at the same temperatures returns the memo the first pass stored.
     """
@@ -282,6 +285,45 @@ class SpaceHeatingControllerPasses:
             self.stsv.values[fake.global_index] = {**self.VALUES, **values}.get(fake.field_name, 0.0)
         self.controller.i_simulate(timestep=0, stsv=self.stsv, force_convergence=False)
         return {output.field_name: self.stsv.values[output.global_index] for output in self.controller.outputs}
+
+
+@pytest.mark.base
+def test_no_energy_manager_raise_reaches_the_buffer_or_the_heat_pump_outside_the_heating_season() -> None:
+    """Catches a PV-mode raise that lifts the heat pump's target or starts a charge on an off-season day.
+
+    The building's own gate is tested with the building; here the space-heating controller is the L1 receiver of the
+    buffer raise. At a 38 °C buffer against a 35 °C supply, a +10 K raise starts heating in the heating season (raised
+    switch-on 45 °C), whereas outside the season the mode, requested ratio, own need and published target must equal
+    an unraised off-season pass even with a PV-mode power target.
+    """
+    passes = SpaceHeatingControllerPasses(900)
+    unraised = passes.one_pass(HeatingSeason=0.0, WaterTemperatureInput=38.0)
+    raised = passes.one_pass(
+        HeatingSeason=0.0,
+        WaterTemperatureInput=38.0,
+        SimpleHotWaterStorageTemperatureModifier=10.0,
+        ElectricalPowerTargetFromEnergyManagerInWatt=1200.0,
+    )
+
+    assert raised[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.State_SH] == HeatPumpSpaceHeatingMode.OFF.value
+    assert raised[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.RequestedPartLoadRatioSh] == 0.0
+    assert raised[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.OwnNeedElectricalPowerInWatt] == 0.0
+    assert raised[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.TargetTemperatureShInCelsius] == unraised[
+        MoreAdvancedHeatPumpHPLibControllerSpaceHeating.TargetTemperatureShInCelsius
+    ]
+
+    in_season_unraised = passes.one_pass(HeatingSeason=1.0, WaterTemperatureInput=38.0)
+    in_season_raised = passes.one_pass(
+        HeatingSeason=1.0,
+        WaterTemperatureInput=38.0,
+        SimpleHotWaterStorageTemperatureModifier=10.0,
+        ElectricalPowerTargetFromEnergyManagerInWatt=1200.0,
+    )
+    assert in_season_unraised[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.State_SH] == HeatPumpSpaceHeatingMode.OFF.value
+    assert in_season_raised[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.State_SH] == HeatPumpSpaceHeatingMode.HEATING.value
+    assert in_season_raised[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.TargetTemperatureShInCelsius] > (
+        in_season_unraised[MoreAdvancedHeatPumpHPLibControllerSpaceHeating.TargetTemperatureShInCelsius]
+    )
 
 
 class TestOwnNeed:

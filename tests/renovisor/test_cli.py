@@ -297,6 +297,25 @@ class TestExitTwo:
         problems = json.loads((out / Outputs.PROBLEMS).read_text(encoding="utf-8"))["problems"]
         assert [(problem["path"], problem["code"]) for problem in problems] == [(path, "required.missing")]
 
+    def test_an_emitter_measure_beside_direct_electric_heating_is_exit_two(self, tmp_path: Path) -> None:
+        """Bead hisim-renovisor-translator-epc.32: the request that ended at exit 3 is refused, naming the emitter measure."""
+        request = write_request(
+            tmp_path / "request.json",
+            package={"measures": [
+                {"id": "heating_system", "options": {"type_of_system": "electric_heating"}},
+                {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}},
+            ]},
+        )
+        out = tmp_path / "out"
+
+        assert calculation(request, out).translate_only() == ExitCode.REQUEST_INVALID
+
+        problems = json.loads((out / Outputs.PROBLEMS).read_text(encoding="utf-8"))["problems"]
+        assert [(problem["path"], problem["code"]) for problem in problems] == [
+            ("package.measures[1].options.type_of_system", "heat_distribution.no_water_circuit")
+        ]
+        assert "heat_distribution_system" in problems[0]["message"]
+
     def test_a_file_that_is_not_a_request_is_exit_two_as_well(self, tmp_path: Path) -> None:
         """An unreadable file is the same kind of answer as an unreadable field."""
         request = tmp_path / "request.json"

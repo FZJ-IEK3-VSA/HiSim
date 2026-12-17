@@ -1168,13 +1168,16 @@ class Inventory:
         RuleRecord(
             rule_id="house.heating_season_input", nature=RuleNature.BUILDING, when="build", enforcement="E",
             checks=(
-                "heating-season input: boiler, district heating, electric heating, heat-pump space heating and HDS controllers read HeatingSeason from the heating "
-                "curve, whose laws read the building's load per m²; every building reads it too, mandatory (CB-06, EF-31): its demand heats only in the heating "
-                "season and cools only outside it, and its occupants open the windows only outside it"
+                "heating-season input: boiler, district heating, electric heating, heat-pump space heating and HDS "
+                "controllers read HeatingSeason from the heating curve, which decides it from the weather's three-day "
+                "past mean at the configured heating limit (default 15 °C); every building reads it too, mandatory "
+                "(CB-06, EF-31): its demand heats only in the heating season and cools only outside it, and its "
+                "occupants open the windows only outside it"
             ),
             lives=(
                 "hisim/components/generic_boiler.py, generic_district_heating.py, generic_electric_heating.py, more_advanced_heat_pump/controller_space_heating.py, "
-                "heating_curve.py:HEATING_THRESHOLD_LAW, building/building.py:Building.__init__"
+                "heating_curve.py:HeatingCurveController.is_heating_season, weather/calculation.py:calculate_previous_three_days_average_outside_temperature, "
+                "building/building.py:Building.__init__"
             ),
             note="a process-heat boiler has no season; a commercial building has one",
         ),

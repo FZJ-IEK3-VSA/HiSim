@@ -8,8 +8,8 @@ hot water preparation is disabled.
 import pytest
 from tests import functions_for_testing as fft
 from hisim import component as cp
+from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import (
-    CompressorControl,
     PositionHotWaterStorageInSystemSetup,
     MoreAdvancedHeatPumpHPLib,
     MoreAdvancedHeatPumpHPLibConfig,
@@ -21,7 +21,7 @@ from hisim.config import ComponentID
 
 
 @pytest.mark.base
-def test_heat_pump_hplib_new() -> None:
+def test_heat_pump_new() -> None:
     """Verify MoreAdvancedHeatPumpHPLib outputs for a space-heating-only step.
 
     Constructs a Generic heat-pump config with domestic hot water preparation

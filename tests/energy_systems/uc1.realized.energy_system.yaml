@@ -36,7 +36,6 @@ components:
       profile_with_washing_machine_and_dishwasher: true
       predictive_control: false
       result_dir_path: ${utsp_results}
-      cache_dir_path: null
       name_of_predefined_loadprofile: CHR01 Couple both at Work
       predefined_loadprofile_filepaths: null
       guid: ''
@@ -153,7 +152,7 @@ components:
   heating_curve:
     class: hisim.components.heating_curve.HeatingCurveController
     config: # built from preset: building_derived
-      set_heating_threshold_outside_temperature_in_celsius: 18.0 # sized from building.heating_load_in_watt=7780.752200000001, building.conditioned_floor_area_in_m2=121.2
+      set_heating_threshold_outside_temperature_in_celsius: 15.0
       heat_distribution_system_type: FLOORHEATING # sized from hds_controller.heat_distribution_system_type=FLOORHEATING
       heating_reference_temperature_in_celsius: -7.0 # sized from weather.heating_reference_temperature_in_celsius=-7.0
       set_heating_temperature_for_building_in_celsius: 20.0 # sized from room_thermostat.set_heating_temperature_in_celsius=20.0
@@ -165,11 +164,10 @@ components:
       - weather
       - room_thermostat
     sizing_sources:
-      heating_load_in_watt: building.heating_load_in_watt # unique provider, written for re-execution
-      conditioned_floor_area_in_m2: building.conditioned_floor_area_in_m2 # unique provider, written for re-execution
       heat_distribution_system_type: hds_controller.heat_distribution_system_type # unique provider, written for re-execution
       heating_reference_temperature_in_celsius: weather.heating_reference_temperature_in_celsius # unique provider, written for re-execution
       set_heating_temperature_in_celsius: room_thermostat.set_heating_temperature_in_celsius # unique provider, written for re-execution
+      heating_load_in_watt: building.heating_load_in_watt # unique provider, written for re-execution
       emitter_design_load_in_watt: hds_controller.emitter_design_load_in_watt # unique provider, written for re-execution
       emitter_design_supply_temperature_in_celsius: hds_controller.emitter_design_supply_temperature_in_celsius # unique provider, written for re-execution
       emitter_design_return_temperature_in_celsius: hds_controller.emitter_design_return_temperature_in_celsius # unique provider, written for re-execution

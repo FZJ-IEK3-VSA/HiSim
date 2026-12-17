@@ -1,7 +1,8 @@
 """Produces the processed weather series that :mod:`hisim.components.weather` simulates from.
 
-What this module produces is one artifact: the full-year frame of twelve columns -- irradiances, air
-temperature, sun position, wind speed, pressure, relative humidity -- read from a weather data file, interpolated to one
+What this module produces is one artifact: the full-year frame of thirteen columns -- irradiances, air
+temperature, sun position, wind speed, pressure, daily and three-day past outdoor temperature means, and relative
+humidity -- read from a weather data file, interpolated to one
 minute, aggregated to the simulation's timestep and handed back as a :class:`pandas.DataFrame`. It is the
 first producer under ``roadmap/cache_service_spec.md`` (§3, §12), which is why it is a module of its own
 rather than a section of the component.
@@ -434,8 +435,15 @@ PRODUCED_COLUMNS: Tuple[str, ...] = (
     "Pressure",
     "DNIextra",
     "t_out_daily_average",
+    "t_out_previous_three_days_average",
     RelativeHumidity.COLUMN,
 )
+
+#: How many finished whole days (72 h) form the past-only outdoor temperature mean that decides the heating season,
+#: dimensionless. The three-day window damps a single cool day as a building's thermal inertia and a controller's
+#: damped outside temperature do, and keeps every day after day 0 free of hours that have not happened yet.
+#: Source: owner decision of 2026-12-10.
+PREVIOUS_DAYS_AVERAGE_WINDOW_IN_DAYS: int = 3
 
 
 class ProducedFrame:
@@ -485,6 +493,9 @@ def produce_weather_series(inputs: WeatherSeriesInputs) -> pd.DataFrame:
     daily_average = calculate_daily_average_outside_temperature(
         temperature_list=temperature_list, seconds_per_timestep=inputs.seconds_per_timestep
     )
+    previous_three_days_average = calculate_previous_three_days_average_outside_temperature(
+        temperature_list=temperature_list, seconds_per_timestep=inputs.seconds_per_timestep
+    )
     series = [
         per_timestep["DNI"],
         per_timestep["DHI"],
@@ -497,6 +508,7 @@ def produce_weather_series(inputs: WeatherSeriesInputs) -> pd.DataFrame:
         per_timestep["Pressure"],
         per_timestep["DNIextra"],
         daily_average,
+        previous_three_days_average,
         per_timestep[RelativeHumidity.COLUMN],
     ]
     return pd.DataFrame(np.transpose(series), columns=list(PRODUCED_COLUMNS), index=labels)
@@ -700,6 +712,56 @@ def calculate_daily_average_outside_temperature(
         block_average[complete_blocks] = temperatures[complete_blocks * timestep_24h:].mean()
     daily_averages: List[float] = block_average[block_of_timestep].tolist()
     return daily_averages
+
+
+def calculate_previous_three_days_average_outside_temperature(
+    temperature_list: List[float],
+    seconds_per_timestep: int,
+    lookback_days: int = PREVIOUS_DAYS_AVERAGE_WINDOW_IN_DAYS,
+) -> List[float]:
+    """Return the mean outdoor temperature of up to ``lookback_days`` finished days before each calendar day, in °C.
+
+    Unlike :func:`calculate_daily_average_outside_temperature`, this series has no one-step shift: every step of
+    calendar day ``d`` carries the same value. Day 0 (the first day of the weather year, which has no earlier day)
+    uses its own mean; day 1 uses day 0; day 2 uses the mean of days 0 and 1; every day ``d >= 3`` uses the mean of
+    days ``d - 3``, ``d - 2`` and ``d - 1`` (72 h, past only). Because the series is computed over the full weather
+    year before a run slices its window, a mid-year start (such as 1 July) reads the real three finished days before
+    it (28--30 June) and matches a full-year run on every day.
+
+    Args:
+        temperature_list: The air temperature per timestep over the weather year, in °C.
+        seconds_per_timestep: The simulation's timestep, in s.
+        lookback_days: How many finished whole days before day ``d`` are averaged, at least 1.
+
+    Returns:
+        List[float]: One past-only multi-day mean per timestep, held constant within each calendar day.
+
+    Raises:
+        ValueError: If ``seconds_per_timestep`` does not divide a day of 86400 s, or if ``lookback_days < 1``.
+    """
+    timestep_24h = SimulationDay.timesteps_per_day(seconds_per_timestep)
+    if lookback_days < 1:
+        raise ValueError(f"The lookback window must be at least 1 day, got {lookback_days!r}.")
+    if not temperature_list:
+        return []
+    temperatures = np.asarray(temperature_list, dtype=float)
+    day_of_timestep = np.arange(temperatures.size) // timestep_24h
+    days = int(day_of_timestep[-1]) + 1
+    complete_days = min(days, temperatures.size // timestep_24h)
+    day_average = np.empty(days, dtype=float)
+    if complete_days:
+        day_average[:complete_days] = (
+            temperatures[: complete_days * timestep_24h].reshape(complete_days, timestep_24h).mean(axis=1)
+        )
+    if days > complete_days:
+        day_average[complete_days] = temperatures[complete_days * timestep_24h :].mean()
+    previous_average = np.empty(days, dtype=float)
+    previous_average[0] = day_average[0]
+    for day_index in range(1, days):
+        start_day = max(0, day_index - lookback_days)
+        previous_average[day_index] = float(day_average[start_day:day_index].mean())
+    averages: List[float] = previous_average[day_of_timestep].tolist()
+    return averages
 
 
 class StationHeader:

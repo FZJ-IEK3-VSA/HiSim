@@ -15,7 +15,7 @@ The two halves are bundled by
 Configurable components
 -----------------------
 
-The four fields of :class:`EnergySystemConfig` select the supply-side hardware:
+The five fields of :class:`EnergySystemConfig` select the supply-side hardware and control mode:
 
 - ``heating_system`` (:class:`~hisim.loadtypes.HeatingSystems`): the heat
   source for space heating and domestic hot water. Members range from
@@ -36,6 +36,11 @@ The four fields of :class:`EnergySystemConfig` select the supply-side hardware:
   electrical battery storage and the L2 energy-management-system (EMS)
   controller that dispatches it. There is no separate battery-without-EMS or
   EMS-without-battery mode.
+- ``incentive_signals_are_on`` (``bool``): when ``True`` (the default), the L2
+  energy manager sends set-temperature raises and heat-pump PV-mode power
+  targets on PV surplus. When ``False``, the manager still dispatches the
+  battery for self-consumption but sends no incentive signals, allowing
+  with/without EMS comparisons that keep the battery.
 
 Data flow and dependencies
 --------------------------
@@ -191,6 +196,9 @@ class EnergySystemConfig:
     heat_distribution_system: ComponentType = ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING
     share_of_maximum_pv_potential: float = 1.0
     use_battery_and_ems: bool = True
+    #: Whether the energy manager sends set-temperature raises and heat-pump PV-mode targets on PV surplus
+    #: (owner decisions 2026-11-08 and 2026-12-10). False keeps self-consumption battery dispatch without incentives.
+    incentive_signals_are_on: bool = True
 
     @classmethod
     def get_default_config(cls, heating_system: HeatingSystems) -> "EnergySystemConfig":

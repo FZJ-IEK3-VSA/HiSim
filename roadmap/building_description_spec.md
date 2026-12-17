@@ -1,7 +1,7 @@
 # Spec: An explicit building computes with the unchanged Building: BuildingModelParameters takes a BuildingDescription, and TABULA is one source of it
 
-Status: draft, design agreed (owner, 2026-11-26); PR 1 built on branch `building/tabula-derivation`, PR 2 not
-started. Owner: Nicolai Gölz. Epic:
+Status: draft, design agreed (owner, 2026-11-26); PR 1 built on branch `building/tabula-derivation`, PR 2 built on
+`building/explicit-specification`, which goes to `main` after PR 1 (D9). Owner: Nicolai Gölz. Epic:
 hisim-building-description-eylt. Builds on: `roadmap/hisim_verification_agent_spec.md` (branch `verification_spec`,
 revision 6: FR2; D16 of revision 14 on branch `verification/step6-suite`), branch `verification/step2-building-overrides`
 (PR #1253, superseded by this spec).
@@ -77,6 +77,9 @@ Consequence: `__post_init__` of the three classes; one test per rule.
 hisim-building-description-eylt.1 and .3; after the squash merge of PR 1 the second branch is rebased onto `main`
 before its PR is retargeted.
 
+*Amendment (owner, 2026-12-17):* this order holds; the decision of 2026-12-14 to merge PR 2 into PR 1's branch is
+withdrawn.
+
 **D10 — Window and door carry no adjustment factor, and the window element's area is stated beside the solar windows**
 (owner, 2026-11-26). HiSim uses b = 1 for both (their descriptors carry no `b_Transmission_*` column), and a TABULA
 building multiplies the window conductance by the scaled total area while its solar gains take the areas per direction;
@@ -146,6 +149,11 @@ hisim-building-description-eylt.7).
 *Amendment (owner, 2026-12-11):* the rename is a commit of its own in PR 1, after R7, instead of a pull request of its
 own, so the building description keeps the two pull requests of D9. The commit changes no result and is read apart from
 the other commits.
+
+**D18 — The schema export stays as it is** (owner, 2026-12-14). The schema
+pull request (bead hisim-declarative-systems-b3b.37) is closed: the run reads a `description` block and refuses a wrong
+one (R5) without it. Consequences: the schema does not describe the fields of `description`, so an editor offers no
+completion and no check inside the block; b3b.37 is no dependency of PR 2.
 
 ## 3. Terms
 
@@ -311,7 +319,7 @@ What only a TABULA building has stays set by the TABULA building derivation: `bu
 | `description` | – | `Optional[BuildingDescription] = None` |
 | `building_heat_capacity_class` | `str = "medium"` | `Optional[str] = None` (D4) |
 | the ten area/U overrides, `absolute_conditioned_floor_area_in_m2`, `total_base_area_in_m2`, `number_of_apartments` | `Optional`, act on the row | unchanged, allowed with `building_code` only |
-| `max_thermal_building_demand_in_watt`, the set temperatures, `initial_internal_temperature_in_celsius`, `enable_opening_windows`, the cost fields, the three sizable fields | – | unchanged, both specifications |
+| `max_thermal_building_demand_in_watt`, `initial_internal_temperature_in_celsius`, `enable_opening_windows`, the cost fields, the three sizable fields | – | unchanged, both specifications |
 
 Constructors: `for_tabula_code` keeps its signature. New:
 
@@ -324,13 +332,12 @@ def for_description(
     description: BuildingDescription,
     technical_room_location: lt.InstallationLocation,
     initial_internal_temperature_in_celsius: float = 22.0,
-    set_heating_temperature_in_celsius: float = 20.0,
-    set_cooling_temperature_in_celsius: float = 25.0,
     enable_opening_windows: bool = False,
 ) -> "BuildingConfig"
 ```
 
-The three defaults are today's field defaults; the location has none (D2). Wire format (D1), numbers illustrative:
+The two defaults are today's field defaults; the location has none (D2). The set temperatures are the room
+thermostat's, not the building's. Wire format (D1), numbers illustrative:
 
 ```yaml
 building:
@@ -434,8 +441,8 @@ The realized record states the building of every run as a description (D15):
   change.
 - **Public interfaces**: `building_code` and `building_heat_capacity_class` become `Optional` with the refusals of §4.6;
   `description` is a new nested block; `for_description` a second constructor; `description.py` a new module;
-  `BuildingModelParameters.description`, `conditioned_air_volume_in_m3` new attributes; the schema is regenerated with the
-  nested classes rendered (bead hisim-declarative-systems-b3b.37); the `tabula_ref` KPI is absent for an explicit
+  `BuildingModelParameters.description`, `conditioned_air_volume_in_m3` new attributes; the schema is regenerated and
+  does not describe the fields of `description` (D18); the `tabula_ref` KPI is absent for an explicit
   building. The eleven override fields, `ConfiguredWindow`, `ValueOrigin` and `value_origins()` of branch
   `verification/step2-building-overrides` never reach `main`. The realized record of a TABULA building states a
   description where it stated the code (D15, §4.8); `ConfigBase` gains the method the record writer asks; RenoVisor's
@@ -456,7 +463,7 @@ The realized record states the building of every run as a description (D15):
   `verification/step2-building-overrides`; a test per branch of R7.
 - PR 2: a hand-written description reaching the conductances, capacities, windows and maximum demand exactly; one test
   per refusal R1 to R6, including an unknown key inside `description` and inside a window, a float for the apartments, a
-  `bool` for a number; the schema round trip of a description once the export renders nested classes;
+  `bool` for a number;
   `hisim energy-system describe` of the Building naming both constructors; the realized record of a TABULA building
   stating the description, `null` in the fields of the TABULA building specification and a `source` that names the code,
   the class and an override; that record run again writing itself (EF-61) and computing the first run's building,
@@ -502,13 +509,13 @@ Epic hisim-building-description-eylt.
 | Bead | Content | PR |
 |---|---|---|
 | hisim-building-description-eylt.1 (P2) | PR 1: the TABULA building derivation, `description.py`, the model parameters, the window geometries, R7, the golden, the sweeps | – |
-| hisim-building-description-eylt.3 (P2) | PR 2: the configuration of §4.5, R1 to R6, `for_description`, schema, the realized record of §4.8 with RenoVisor's reader, tests; closes PR #1253 as superseded | – |
+| hisim-building-description-eylt.3 (P2) | PR 2: the configuration of §4.5, R1 to R6, `for_description`, the realized record of §4.8 with RenoVisor's reader, tests; closes PR #1253 as superseded | – |
 | hisim-building-description-eylt.4 (P2, the owner's question) | Q1, decided as D11 | – |
 | hisim-building-description-eylt.5 (P2, the owner's question) | Q2, decided as D13 | – |
 | hisim-building-description-eylt.6 (P2, the owner's question) | Q3, decided as D14 | – |
 | hisim-building-description-eylt.7 (P2) | the rename of D17, a commit of its own in PR 1 (amendment of D17) | – |
 | hisim-declarative-systems-b3b.36 (P3) | every nested config block refuses unknown keys (the general rule behind R5) | – |
-| hisim-declarative-systems-b3b.37 (P2) | the schema export renders nested dataclasses; PR 2 depends on it | – |
+| hisim-declarative-systems-b3b.37 (P2) | the schema export renders nested dataclasses; no dependency of this spec (D18) | – |
 
 hisim-building-description-eylt.2 was a duplicate of .1 and is deleted; the number stays unused.
 

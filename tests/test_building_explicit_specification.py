@@ -1,0 +1,278 @@
+"""The explicit building specification: a building stated in full by its description (building description spec, §4.5 to §4.8).
+
+The tests build a description by hand and from a TABULA row, and check what the model parameters compute from it, what
+the configuration refuses (R1 to R6), what the energy-system reader accepts and refuses inside ``description``, what the
+realized record states for a TABULA building, and which KPIs an explicit building writes.
+"""
+
+from pathlib import Path
+from typing import Any, Dict
+
+import pytest
+import yaml
+
+from hisim import loadtypes as lt
+from hisim.components.building import Building, BuildingConfig, BuildingModelParameters
+from hisim.components.building.description import (
+    BuildingDescription,
+    ElementDescription,
+    OpaqueElementDescription,
+    WindowDescription,
+)
+from hisim.config import ComponentID, ConfigBase, describe_config
+from hisim.energy_system.errors import EnergySystemError
+from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
+from hisim.energy_system.record import ConfigBlockWriter
+
+REPOSITORY = Path(__file__).resolve().parent.parent
+#: The minimal mockup, whose building the reader tests replace by an explicit one.
+MOCKUP = REPOSITORY / "roadmap" / "declarative_energy_systems" / "energy_system_mockup_minimal.yaml"
+#: One January day, the parameters the record tests use.
+PARAMETERS = REPOSITORY / "simulation_parameters" / "one_day_15min_export.simulation.yaml"
+#: The TABULA row of the minimal mockup's building.
+CODE = "DE.N.SFH.05.Gen.ReEx.001.002"
+#: The outside design temperature every configuration here is computed against, in °C.
+HEATING_REFERENCE_TEMPERATURE_IN_CELSIUS = -7.0
+#: The KPI only a TABULA building writes.
+TABULA_REFERENCE_KPI = "Tabula reference energy need for heating"
+
+
+def _tabula(**overrides: Any) -> BuildingConfig:
+    """A TABULA building of :data:`CODE` with the given overrides, its design temperature set."""
+    config = BuildingConfig.for_tabula_code(name="Building", building_code=CODE, **overrides)
+    config.heating_reference_temperature_in_celsius = HEATING_REFERENCE_TEMPERATURE_IN_CELSIUS
+    return config
+
+
+def _explicit(description: BuildingDescription) -> BuildingConfig:
+    """An explicit building of the given description, its technical room in the heated zone and its design temperature set."""
+    config = BuildingConfig.for_description(
+        name="Building", description=description, technical_room_location=lt.InstallationLocation.HEATED_ZONE
+    )
+    config.heating_reference_temperature_in_celsius = HEATING_REFERENCE_TEMPERATURE_IN_CELSIUS
+    return config
+
+
+def _hand_written() -> BuildingDescription:
+    """A description with round numbers, whose model parameters :class:`TestAHandWrittenDescription` computes by hand."""
+    return BuildingDescription(
+        source="hand-written test building",
+        conditioned_floor_area_in_m2=100.0,
+        floor=OpaqueElementDescription(area_in_m2=100.0, u_value_in_watt_per_m2_per_kelvin=0.3, adjustment_factor=0.5),
+        wall=OpaqueElementDescription(area_in_m2=150.0, u_value_in_watt_per_m2_per_kelvin=0.2, adjustment_factor=1.0),
+        roof=OpaqueElementDescription(area_in_m2=100.0, u_value_in_watt_per_m2_per_kelvin=0.25, adjustment_factor=1.0),
+        window=ElementDescription(area_in_m2=20.0, u_value_in_watt_per_m2_per_kelvin=1.0),
+        door=ElementDescription(area_in_m2=2.0, u_value_in_watt_per_m2_per_kelvin=1.5),
+        solar_windows=(
+            WindowDescription(
+                area_in_m2=10.0,
+                tilt_angle_in_degrees=90.0,
+                azimuth_angle_in_degrees=180.0,
+                frame_area_fraction_reduction_factor=0.3,
+                glass_solar_transmittance=0.6,
+                nonperpendicular_reduction_factor=0.9,
+                external_shading_vertical_reduction_factor=1.0,
+            ),
+        ),
+        use_air_change_rate_per_hour=0.4,
+        infiltration_air_change_rate_per_hour=0.1,
+        conditioned_air_volume_in_m3=300.0,
+        thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin=2.0e7,
+        effective_mass_area_in_m2=250.0,
+        total_internal_surface_area_in_m2=450.0,
+        number_of_apartments=1,
+        thermal_bridging_surcharge_in_watt_per_m2_per_kelvin=0.05,
+    )
+
+
+def _build_with_building(tmp_path: Path, building_entry: Dict[str, Any]) -> Any:
+    """Build the minimal mockup with its building entry replaced, from a copy in ``tmp_path``.
+
+    Args:
+        tmp_path: The test's directory, which takes the copy and the results.
+        building_entry: Keys that replace ``preset`` in the building's entry, e.g. ``config`` or ``constructor``.
+
+    Returns:
+        The built energy system.
+    """
+    document = yaml.safe_load(MOCKUP.read_text(encoding="utf-8"))
+    entry = document["components"]["building"]
+    del entry["preset"]
+    entry.update(building_entry)
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    path = tmp_path / "explicit.energy_system.yaml"
+    path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+    parameters = SimulationParametersReader.read(PARAMETERS)
+    parameters.result_directory = str(tmp_path / "results")
+    return build_energy_system(path, parameters, simulation_parameters_path=PARAMETERS)
+
+
+def _building_of(built: Any) -> Any:
+    """Return the Building component of a built energy system."""
+    for wrapper in built.simulator.wrapped_components:
+        component = wrapper.my_component
+        if isinstance(component, Building):
+            return component
+    raise AssertionError("the energy system has no Building")
+
+
+def _wire_description() -> Dict[str, Any]:
+    """The description of the minimal mockup's TABULA building as a record writes it."""
+    written: Dict[str, Any] = ConfigBlockWriter.plain(_tabula().record_view().description, "building", "description")
+    return written
+
+
+@pytest.mark.base
+class TestAHandWrittenDescription:
+    """A hand-written description reaches the conductances, the capacities, the windows and the maximum demand."""
+
+    def test_the_model_parameters_are_the_hand_computed_ones(self) -> None:
+        """Conductances U · A · b, bridging 0.05 · 372 m², H_ve 0.34 · 0.5 · 300, demand (H_tr + H_ve) · 29 K."""
+        parameters = BuildingModelParameters(_explicit(_hand_written()))
+
+        assert parameters.heat_conductance_floor_in_watt_per_kelvin == pytest.approx(15.0)
+        assert parameters.heat_conductance_facade_in_watt_per_kelvin == pytest.approx(30.0)
+        assert parameters.heat_conductance_roof_in_watt_per_kelvin == pytest.approx(25.0)
+        assert parameters.heat_conductance_window_in_watt_per_kelvin == pytest.approx(20.0)
+        assert parameters.heat_conductance_door_in_watt_per_kelvin == pytest.approx(3.0)
+        assert parameters.heat_conductance_thermal_bridging_in_watt_per_kelvin == pytest.approx(18.6)
+        assert parameters.total_heat_conductance_transmission == pytest.approx(111.6)
+        assert parameters.total_heat_conductance_ventilation == pytest.approx(51.0)
+        assert parameters.max_thermal_building_demand_in_watt == pytest.approx(162.6 * 29.0)
+        assert parameters.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin == 2.0e7
+        assert parameters.thermal_capacity_of_building_thermal_mass_in_watthour_per_m2_per_kelvin == pytest.approx(2.0e7 / 3.6e5)
+        assert (parameters.effective_mass_area_in_m2, parameters.total_internal_surface_area_in_m2) == (250.0, 450.0)
+        assert parameters.number_of_apartments == 1
+        (window,) = parameters.window_geometries()
+        assert (window.area_in_m2, window.azimuth_angle_in_degrees, window.glass_solar_transmittance) == (10.0, 180.0, 0.6)
+
+    def test_every_value_names_the_description_as_its_origin(self) -> None:
+        """§4.4: origin ``description``, the description's b, not from a row; the door's report lines say the same."""
+        parameters = BuildingModelParameters(_explicit(_hand_written()))
+        floor = parameters.element_values()["floor"]
+
+        assert (floor.u_value_origin, floor.adjustment_factor, floor.adjustment_factor_from_tabula_row) == ("description", 0.5, False)
+        assert parameters.element_values()["door"].adjustment_factor == 1
+        assert all(line.endswith("(description)") for line in parameters.door_report_lines)
+        assert not hasattr(parameters, "buildingdata_ref")
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "overrides",
+    [{}, {"absolute_conditioned_floor_area_in_m2": 150.0, "number_of_apartments": 2}],
+    ids=["row", "overrides"],
+)
+def test_a_tabula_building_stated_as_its_description_has_the_same_model_parameters(overrides: Dict[str, Any]) -> None:
+    """The description of the TABULA building derivation, stated explicitly, gives every model parameter unchanged."""
+    tabula = BuildingModelParameters(_tabula(**overrides))
+    explicit = BuildingModelParameters(_explicit(tabula.description))
+    only_one_side = {"buildingconfig", "building_heat_capacity_class", "_element_origins", "_element_values"}
+
+    for name, value in vars(explicit).items():
+        if name not in only_one_side and not name.startswith("_door_"):
+            assert getattr(tabula, name) == value, name
+    for element, values in explicit.element_values().items():
+        assert values.u_value_in_watt_per_m2_per_kelvin == tabula.element_values()[element].u_value_in_watt_per_m2_per_kelvin
+        assert values.adjustment_factor == tabula.element_values()[element].adjustment_factor
+
+
+@pytest.mark.base
+class TestTheConfigurationRefuses:
+    """R1 to R3 of §4.6, refused when the configuration is built."""
+
+    def test_both_a_code_and_a_description(self) -> None:
+        """R1: a building is TABULA or explicit, not both."""
+        with pytest.raises(ValueError, match="not both"):
+            BuildingConfig(
+                component_id=ComponentID("Building"), building_code=CODE, building_heat_capacity_class="medium", description=_hand_written()
+            )
+
+    def test_neither_a_code_nor_a_description(self) -> None:
+        """R1: a building without either has nothing to compute from."""
+        with pytest.raises(ValueError, match="not neither"):
+            BuildingConfig(component_id=ComponentID("Building"))
+
+    @pytest.mark.parametrize("field_name", ["building_heat_capacity_class", *BuildingConfig.TABULA_OVERRIDE_FIELDS])
+    def test_a_field_of_the_tabula_specification_beside_a_description(self, field_name: str) -> None:
+        """R2: the class and every override adjust a row, which an explicit building has not."""
+        stated: Dict[str, Any] = {field_name: "medium" if field_name == "building_heat_capacity_class" else 2}
+        with pytest.raises(ValueError, match=field_name):
+            BuildingConfig(component_id=ComponentID("Building"), description=_hand_written(), **stated)
+
+    @pytest.mark.parametrize("heat_capacity_class", [None, "concrete"])
+    def test_a_code_without_one_of_the_five_heat_capacity_classes(self, heat_capacity_class: Any) -> None:
+        """R3: the class is mandatory beside a code, and the message lists the five."""
+        with pytest.raises(ValueError, match="'very light', 'light', 'medium', 'heavy', 'very heavy'"):
+            BuildingConfig(component_id=ComponentID("Building"), building_code=CODE, building_heat_capacity_class=heat_capacity_class)
+
+    def test_a_tabula_derivation_of_an_explicit_building(self) -> None:
+        """An explicit building has no row, so the TABULA building derivation refuses it instead of failing inside."""
+        with pytest.raises(ValueError, match="names no TABULA code"):
+            BuildingDescription.from_tabula(_explicit(_hand_written()))
+
+    def test_an_apartment_override_that_is_not_a_whole_number(self) -> None:
+        """R3: 1.5 apartments are refused; 2.0 is a whole number and passes."""
+        with pytest.raises(ValueError, match="1.5, which must be a whole number"):
+            _tabula(number_of_apartments=1.5)
+        assert _tabula(number_of_apartments=2.0).number_of_apartments == 2.0
+
+
+@pytest.mark.base
+class TestTheEnergySystemReader:
+    """A ``description`` block in a file: read as a description, refused inside (R5), its technical room pinned (R6)."""
+
+    def test_an_explicit_building_in_a_config_block_and_by_its_constructor_is_built(self, tmp_path: Path) -> None:
+        """Both spellings give the same description, and the explicit building writes no TABULA reference KPI."""
+        config_block = {"description": _wire_description(), "technical_room_location": "HEATED_ZONE"}
+        by_block = _build_with_building(tmp_path / "block", {"config": config_block})
+        by_constructor = _build_with_building(tmp_path / "constructor", {"constructor": {"for_description": config_block}})
+
+        description = by_block.configured.config_of("building").description
+        assert description == _tabula().record_view().description
+        assert by_constructor.configured.config_of("building").description == description
+        names = [entry.name for entry in _building_of(by_block).get_building_kpis_from_model_parameters([])]
+        assert TABULA_REFERENCE_KPI not in names and "Building heating load" in names
+
+    @pytest.mark.parametrize("where", ["description", "window"])
+    def test_an_unknown_key_inside_the_description_is_refused(self, tmp_path: Path, where: str) -> None:
+        """R5: a misspelt key inside ``description`` or one of its windows is refused, never ignored."""
+        description = _wire_description()
+        (description if where == "description" else description["solar_windows"][0])["area_m2"] = 1.0
+        with pytest.raises(EnergySystemError, match="area_m2"):
+            _build_with_building(tmp_path, {"config": {"description": description, "technical_room_location": "HEATED_ZONE"}})
+
+    def test_an_explicit_building_without_its_technical_room_is_refused(self, tmp_path: Path) -> None:
+        """R6: the law that reads the row's cellar refuses an explicit building and names the two locations."""
+        with pytest.raises(EnergySystemError, match="'heated_zone' or 'unheated_space'"):
+            _build_with_building(tmp_path, {"config": {"description": _wire_description()}})
+
+
+@pytest.mark.base
+class TestTheRecordView:
+    """§4.8: what a realized record states for a building."""
+
+    def test_a_tabula_building_is_stated_as_its_description(self) -> None:
+        """The code, the class and the overrides become ``None``; the description's source names all three."""
+        config = _tabula(absolute_conditioned_floor_area_in_m2=150.0)
+        view = config.record_view()
+
+        assert view.description == BuildingDescription.from_tabula(config)
+        assert view.description is not None
+        assert (CODE in view.description.source, "medium" in view.description.source) == (True, True)
+        assert "absolute_conditioned_floor_area_in_m2 = 150" in view.description.source
+        assert all(getattr(view, name) is None for name in ("building_code", "building_heat_capacity_class", *BuildingConfig.TABULA_OVERRIDE_FIELDS))
+        assert config.building_code == CODE
+
+    def test_an_explicit_building_and_any_other_configuration_are_stated_as_they_are(self) -> None:
+        """The default of ``ConfigBase`` is the configuration itself."""
+        explicit = _explicit(_hand_written())
+        assert explicit.record_view() is explicit
+        assert ConfigBase.record_view(_tabula()).building_code == CODE
+
+
+@pytest.mark.base
+def test_describe_names_both_constructors() -> None:
+    """``hisim energy-system describe`` of the Building offers the TABULA and the explicit constructor."""
+    names = {constructor.name for constructor in describe_config(BuildingConfig).constructors}
+    assert {"for_tabula_code", "for_description"} <= names

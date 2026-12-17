@@ -808,7 +808,8 @@
                 "maxProperties": 1,
                 "propertyNames": {
                   "enum": [
-                    "for_tabula_code"
+                    "for_tabula_code",
+                    "for_description"
                   ]
                 },
                 "properties": {
@@ -856,6 +857,30 @@
                         "type": "string"
                       }
                     }
+                  },
+                  "for_description": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "description",
+                      "technical_room_location"
+                    ],
+                    "properties": {
+                      "description": {},
+                      "technical_room_location": {
+                        "enum": [
+                          "HEATED_ZONE",
+                          "UNHEATED_SPACE",
+                          "OUTDOORS"
+                        ]
+                      },
+                      "initial_internal_temperature_in_celsius": {
+                        "type": "number"
+                      },
+                      "enable_opening_windows": {
+                        "type": "boolean"
+                      }
+                    }
                   }
                 }
               },
@@ -865,10 +890,25 @@
                 "properties": {
                   "component_id": {},
                   "building_code": {
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
+                  "description": {},
                   "building_heat_capacity_class": {
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "initial_internal_temperature_in_celsius": {
                     "type": "number"

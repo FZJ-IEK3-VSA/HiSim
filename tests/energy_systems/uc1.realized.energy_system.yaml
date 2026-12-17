@@ -49,10 +49,75 @@ components:
   building:
     class: hisim.components.building.Building
     config: # built from preset: german_single_family_home
-      building_code: DE.N.SFH.05.Gen.ReEx.001.002
-      building_heat_capacity_class: medium
+      building_code: null
+      description:
+        source: TABULA DE.N.SFH.05.Gen.ReEx.001.002, heat capacity class medium, absolute_conditioned_floor_area_in_m2 = 121.2
+        conditioned_floor_area_in_m2: 121.2
+        floor:
+          area_in_m2: 115.8
+          u_value_in_watt_per_m2_per_kelvin: 0.311
+          adjustment_factor: 0.5
+        wall:
+          area_in_m2: 149.89999999999998
+          u_value_in_watt_per_m2_per_kelvin: 0.23278118745830553
+          adjustment_factor: 1.0
+        roof:
+          area_in_m2: 168.9
+          u_value_in_watt_per_m2_per_kelvin: 0.41
+          adjustment_factor: 1.0
+        window:
+          area_in_m2: 27.1
+          u_value_in_watt_per_m2_per_kelvin: 1.3
+        door:
+          area_in_m2: 2.1
+          u_value_in_watt_per_m2_per_kelvin: 1.3
+        solar_windows:
+          - area_in_m2: 6.3
+            tilt_angle_in_degrees: 90.0
+            azimuth_angle_in_degrees: 180.0
+            frame_area_fraction_reduction_factor: 0.3
+            glass_solar_transmittance: 0.6
+            nonperpendicular_reduction_factor: 0.9
+            external_shading_vertical_reduction_factor: 0.6
+          - area_in_m2: 5.7
+            tilt_angle_in_degrees: 90.0
+            azimuth_angle_in_degrees: 90.0
+            frame_area_fraction_reduction_factor: 0.3
+            glass_solar_transmittance: 0.6
+            nonperpendicular_reduction_factor: 0.9
+            external_shading_vertical_reduction_factor: 0.6
+          - area_in_m2: 4.1
+            tilt_angle_in_degrees: 90.0
+            azimuth_angle_in_degrees: 0.0
+            frame_area_fraction_reduction_factor: 0.3
+            glass_solar_transmittance: 0.6
+            nonperpendicular_reduction_factor: 0.9
+            external_shading_vertical_reduction_factor: 0.6
+          - area_in_m2: 8.9
+            tilt_angle_in_degrees: 90.0
+            azimuth_angle_in_degrees: 270.0
+            frame_area_fraction_reduction_factor: 0.3
+            glass_solar_transmittance: 0.6
+            nonperpendicular_reduction_factor: 0.9
+            external_shading_vertical_reduction_factor: 0.6
+          - area_in_m2: 0.0
+            tilt_angle_in_degrees: 0.0
+            azimuth_angle_in_degrees: null
+            frame_area_fraction_reduction_factor: 0.3
+            glass_solar_transmittance: 0.6
+            nonperpendicular_reduction_factor: 0.9
+            external_shading_vertical_reduction_factor: 0.6
+        use_air_change_rate_per_hour: 0.4
+        infiltration_air_change_rate_per_hour: 0.2
+        conditioned_air_volume_in_m3: 303.0
+        thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin: 19998000.0
+        effective_mass_area_in_m2: 303.0
+        total_internal_surface_area_in_m2: 545.4
+        number_of_apartments: 1
+        thermal_bridging_surcharge_in_watt_per_m2_per_kelvin: 0.1
+      building_heat_capacity_class: null
       initial_internal_temperature_in_celsius: 22.0
-      absolute_conditioned_floor_area_in_m2: 121.2
+      absolute_conditioned_floor_area_in_m2: null
       total_base_area_in_m2: null
       number_of_apartments: null
       max_thermal_building_demand_in_watt: null

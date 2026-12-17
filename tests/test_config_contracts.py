@@ -255,7 +255,7 @@ class PilotWireFormat:
         "HeatDistributionConfig": (),
         "HeatDistributionControllerConfig": (),
         "EMSConfig": (),
-        "BuildingConfig": ("for_tabula_code",),
+        "BuildingConfig": ("for_tabula_code", "for_description"),
         "WeatherConfig": ("for_location", "for_data_file"),
         "UtspLpgConnectorConfig": ("for_household",),
         "ElectricityMeterConfig": (),

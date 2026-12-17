@@ -35,12 +35,13 @@ class SimulatedEnvelope:
     config carries, which is the request's stated area the translator wrote, and where the config
     carries none the TABULA row's area scaled to the conditioned floor area, as the Building's own
     :class:`~hisim.components.building.BuildingModelParameters` computes it -- never re-derived. The
-    economic context sizes its envelope cost subjects with it, and the result payload its layers.
+    economic context sizes its envelope cost subjects with it; the result payload reads the same areas
+    from the realized record's description.
 
     Args:
-        building_config: The ``Building`` configuration fields: the realized record's ``config``
-            block, or the translator's config merged with its ``for_tabula_code`` arguments.
-            Either carries the TABULA archetype under ``building_code``.
+        building_config: The ``Building`` configuration fields: the translator's config merged with
+            its ``for_tabula_code`` arguments, which carries the TABULA archetype under
+            ``building_code``. A realized record states a description instead (:meth:`ElementAreas.from_description`).
         heating_reference_temperature_in_celsius: The outside design temperature, which decides
             the design heat load only; ``None`` keeps whatever the mapping carries.
     """
@@ -168,6 +169,18 @@ class ElementAreas:
     #: The request block holding the same five areas.
     REQUEST_BLOCK: ClassVar[str] = "house.building"
 
+    #: The field of the record's ``Building`` config that states the building as a description.
+    DESCRIPTION_KEY: ClassVar[str] = "description"
+
+    #: The element of the description that holds each element's area: its own name, but ``facade`` is ``wall``.
+    DESCRIPTION_ELEMENTS: ClassVar[Mapping[ThermalElement, str]] = {
+        ThermalElement.ROOF: "roof",
+        ThermalElement.FACADE: "wall",
+        ThermalElement.FLOOR: "floor",
+        ThermalElement.WINDOW: "window",
+        ThermalElement.DOOR: "door",
+    }
+
     def __init__(self, areas: Mapping[ThermalElement, float], sources: Mapping[ThermalElement, str]) -> None:
         """Store the resolved areas and the phrase naming where each came from."""
         self._areas = dict(areas)
@@ -187,8 +200,10 @@ class ElementAreas:
     def resolve(cls, building_config: Mapping[str, Any], house: House) -> "ElementAreas":
         """Resolve every element's area as the realized record's Building simulates it.
 
-        The rule is :class:`SimulatedEnvelope`'s: the config's own area, else the Building's
-        scaled TABULA area. Only a record without a ``Building`` archetype -- one that could not
+        A record states its Building as a description, whose element areas are the ones the run
+        simulates (:meth:`from_description`). A config without one follows
+        :class:`SimulatedEnvelope`'s rule: the config's own area, else the Building's scaled TABULA
+        area. Only a config with neither a description nor an archetype -- a record that could not
         be read -- falls back to the areas the request states.
 
         Args:
@@ -197,9 +212,12 @@ class ElementAreas:
             house: The renovated house, read for the areas the request stated.
 
         Returns:
-            The resolved areas. An element without one (a zero TABULA area, or no record and no
+            The resolved areas. An element without one (a zero area, or no record and no
             stated area) is absent from the result, which :meth:`area_of` reports as ``None``.
         """
+        description = building_config.get(cls.DESCRIPTION_KEY)
+        if description is not None:
+            return cls.from_description(description)
         areas: Dict[ThermalElement, float] = {}
         sources: Dict[ThermalElement, str] = {}
         envelope = SimulatedEnvelope(building_config)
@@ -223,6 +241,28 @@ class ElementAreas:
             if from_request is not None:
                 areas[element] = float(from_request)
                 sources[element] = f"the request: {cls.request_path(element)}"
+        return cls(areas=areas, sources=sources)
+
+    @classmethod
+    def from_description(cls, description: Mapping[str, Any]) -> "ElementAreas":
+        """Return the areas of a Building stated as a description: each element's ``area_in_m2``.
+
+        For example, ``{"wall": {"area_in_m2": 160.2, ...}, ...}`` gives the facade 160.2 m², with the source
+        ``realized.energy_system.yaml: Building.config.description.wall.area_in_m2``.
+
+        Args:
+            description: The ``description`` mapping of the record's ``Building`` config.
+
+        Returns:
+            The areas; an element of zero area is absent, as a zero TABULA area is.
+        """
+        areas: Dict[ThermalElement, float] = {}
+        sources: Dict[ThermalElement, str] = {}
+        for element, key in cls.DESCRIPTION_ELEMENTS.items():
+            area = positive_number(description[key]["area_in_m2"])
+            if area is not None:
+                areas[element] = area
+                sources[element] = f"realized.energy_system.yaml: Building.config.{cls.DESCRIPTION_KEY}.{key}.area_in_m2"
         return cls(areas=areas, sources=sources)
 
     def area_of(self, element: ThermalElement) -> Optional[float]:

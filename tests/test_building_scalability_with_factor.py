@@ -75,7 +75,7 @@ def test_building_scalability() -> None:
     my_residence.set_sim_repo(repo)
     my_residence.i_prepare_simulation()
 
-    log.information(my_residence_config.building_code)
+    log.information(str(my_residence_config.building_code))
 
     # Set Occupancy
     my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")

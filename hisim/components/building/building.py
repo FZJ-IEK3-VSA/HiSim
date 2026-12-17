@@ -183,9 +183,10 @@ class Building(DynamicComponent, cp.PhysicsComponent):
 
     Parameters
     ----------
-    building_code :str
-        Code reference to a specific residence typology list in EPISCOPE/TABULA database
-    building_heat_capacity_class: str
+    building_code : Optional[str]
+        Code reference to a specific residence typology list in EPISCOPE/TABULA database; None for an
+        explicit building, which states its description instead
+    building_heat_capacity_class: Optional[str]
         Heat capacity of residence defined using one of the following terms:
             - very light
             - light
@@ -1925,8 +1926,6 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         scaled_rooftop_area_in_m2 = self.model_parameters.roof_area_in_m2
         # get specific heating load
         specific_heating_load_in_watt_per_m2 = heating_load_in_watt / scaled_conditioned_floor_area_in_m2
-        # get tabula ref value for heating demand per year
-        specific_heating_demand_per_year_tabula = self.model_parameters.tabula_ref_energy_need_for_heating_reference_in_kilowatthour_per_m2_per_year
 
         # make kpi entries and append to list
         heating_load_in_watt_entry = KpiEntry(
@@ -1965,14 +1964,16 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         )
         list_of_kpi_entries.append(specific_heating_load_in_watt_per_m2_entry)
 
-        specific_heating_demand_ref_in_watt_per_m2_entry = KpiEntry(
-            name="Tabula reference energy need for heating",
-            unit="kWh/m2",
-            value=specific_heating_demand_per_year_tabula,
-            tag=KpiTagEnumClass.BUILDING,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(specific_heating_demand_ref_in_watt_per_m2_entry)
+        # An explicit building has no TABULA row, so no reference value to compare with.
+        if self.buildingconfig.building_code is not None:
+            specific_heating_demand_ref_in_watt_per_m2_entry = KpiEntry(
+                name="Tabula reference energy need for heating",
+                unit="kWh/m2",
+                value=self.model_parameters.tabula_ref_energy_need_for_heating_reference_in_kilowatthour_per_m2_per_year,
+                tag=KpiTagEnumClass.BUILDING,
+                description=self.component_name,
+            )
+            list_of_kpi_entries.append(specific_heating_demand_ref_in_watt_per_m2_entry)
         return list_of_kpi_entries
 
     def get_building_temperature_deviation_from_set_temperatures(

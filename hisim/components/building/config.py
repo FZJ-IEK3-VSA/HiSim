@@ -1,20 +1,21 @@
 """Configuration dataclass for the Building component.
 
-Holds ``BuildingConfig`` with its named default preset, its TABULA constructor and the sizing
-facts it contributes to every other component of a scenario. The physics behind those facts is
-``BuildingModelParameters`` in ``model_parameters.py``, which the contribution calls.
+Holds ``BuildingConfig`` with its named default preset, its TABULA and its explicit constructor and
+the sizing facts it contributes to every other component of a scenario. The physics behind those
+facts is ``BuildingModelParameters`` in ``model_parameters.py``, which the contribution calls.
 """
 
 # pylint: disable=cyclic-import
-# (the only backward edges are runtime-local imports of Building and BuildingModelParameters;
-# module import order is acyclic)
+# (the only backward edges are runtime-local imports of Building, BuildingModelParameters and
+# TabulaBuildingDerivation; module import order is acyclic)
 
-from dataclasses import dataclass
-from typing import ClassVar, Optional, Tuple
+from dataclasses import dataclass, replace
+from typing import Any, ClassVar, Dict, Optional, Tuple
 
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
+from hisim.components.building.description import BuildingDescription
 from hisim.config import (
     ComponentID,
     ConfigBase,
@@ -49,15 +50,22 @@ def _technical_room_location_of_the_tabula_row(ctx: SizingContext, own: OwnField
         The heated zone or an unheated space.
 
     Raises:
-        ValueError: If no TABULA row has the building code, or its cellar code is unknown.
+        ValueError: If the building is explicit and so has no row (R6), no TABULA row has the building code, or its
+            cellar code is unknown.
     """
     del ctx
+    building_code = own.value_of("building_code")
+    if building_code is None:
+        raise ValueError(
+            "An explicit building has no TABULA row to derive its technical room from: pin technical_room_location to "
+            "'heated_zone' or 'unheated_space'."
+        )
     # Imported here because model_parameters.py imports this module; the call is long after both are loaded.
     from hisim.components.building.model_parameters import (  # pylint: disable=import-outside-toplevel
         BuildingModelParameters,
     )
 
-    cellar_code = BuildingModelParameters.cellar_code_of(own.value_of("building_code"))
+    cellar_code = BuildingModelParameters.cellar_code_of(building_code)
     return BuildingModelParameters.technical_room_location_of_cellar_code(cellar_code)
 
 
@@ -66,8 +74,9 @@ def _technical_room_location_of_the_tabula_row(ctx: SizingContext, own: OwnField
 class BuildingConfig(ConfigBase):
     """Configuration of the Building class.
 
-    The named default variant is :meth:`preset_german_single_family_home`, and any other
-    building comes from :meth:`for_tabula_code`. The building is the *source* of the sizing
+    The named default variant is :meth:`preset_german_single_family_home`, any other TABULA
+    building comes from :meth:`for_tabula_code` and an explicit building, stated in full by its
+    ``description``, from :meth:`for_description`. The building is the *source* of the sizing
     facts every other component sizes against (see :attr:`SIZING_CONTRIBUTIONS`) and therefore
     has few sizable fields of its own: the two the weather provides — the identity of the
     weather it is computed with and the outside design temperature it is computed against — and
@@ -91,11 +100,32 @@ class BuildingConfig(ConfigBase):
         ),
     )
 
+    #: The fields of the TABULA building specification that adjust the row: set only beside a ``building_code`` (R2).
+    TABULA_OVERRIDE_FIELDS: ClassVar[Tuple[str, ...]] = (
+        "absolute_conditioned_floor_area_in_m2",
+        "total_base_area_in_m2",
+        "number_of_apartments",
+        "floor_u_value_in_watt_per_m2_per_kelvin",
+        "floor_area_in_m2",
+        "facade_u_value_in_watt_per_m2_per_kelvin",
+        "facade_area_in_m2",
+        "roof_u_value_in_watt_per_m2_per_kelvin",
+        "roof_area_in_m2",
+        "window_u_value_in_watt_per_m2_per_kelvin",
+        "window_area_in_m2",
+        "door_u_value_in_watt_per_m2_per_kelvin",
+        "door_area_in_m2",
+    )
+
     component_id: ComponentID
-    #: TABULA/EPISCOPE code selecting the archetype, e.g. "DE.N.SFH.05.Gen.ReEx.001.002".
-    building_code: str
-    #: TABULA thermal-mass class, one of "very light" … "very heavy".
-    building_heat_capacity_class: str = "medium"
+    #: TABULA/EPISCOPE code selecting the archetype, e.g. "DE.N.SFH.05.Gen.ReEx.001.002"; ``None`` for an explicit
+    #: building. Exactly one of ``building_code`` and ``description`` is set (R1).
+    building_code: Optional[str] = None
+    #: The building stated in full, an explicit building specification; ``None`` for a TABULA building.
+    description: Optional[BuildingDescription] = None
+    #: TABULA thermal-mass class, one of "very light" … "very heavy"; mandatory with a ``building_code`` (R3) and
+    #: ``None`` beside a ``description``, which states C_m and A_m itself (R2).
+    building_heat_capacity_class: Optional[str] = None
     initial_internal_temperature_in_celsius: float = 22.0
     #: Heated floor area. Unset lets the Building derive it from the archetype, and the same
     #: holds for every measurement below it: unset means "take the TABULA row's value".
@@ -151,14 +181,46 @@ class BuildingConfig(ConfigBase):
     )
 
     def __post_init__(self) -> None:
-        """Refuse a technical room outdoors.
+        """Refuse a building that is not exactly one of TABULA or explicit, and a technical room outdoors.
 
-        A technical room is under the house's roof, in the heated zone or in an unheated space; a device that stands
-        outdoors says so in its own configuration.
+        A TABULA building names its code, its heat capacity class and possibly overrides of the row; an explicit
+        building states its description and nothing of a row. A technical room is under the house's roof, in the
+        heated zone or in an unheated space; a device that stands outdoors says so in its own configuration.
 
         Raises:
-            ValueError: If ``technical_room_location`` is ``OUTDOORS``.
+            ValueError: If both or neither of ``building_code`` and ``description`` are set (R1), a field of the TABULA
+                building specification is set beside a description (R2), the heat capacity class beside a code is not
+                one of the five, or the apartment override is not a whole number (R3), or ``technical_room_location``
+                is ``OUTDOORS``.
         """
+        name = self.component_id.name
+        if (self.building_code is None) == (self.description is None):
+            raise ValueError(
+                f"The building {name!r} must state exactly one of building_code (a TABULA building) and description "
+                f"(an explicit building), not {'both' if self.description is not None else 'neither'}."
+            )
+        if self.description is not None:
+            stated = [field for field in ("building_heat_capacity_class", *self.TABULA_OVERRIDE_FIELDS) if getattr(self, field) is not None]
+            if stated:
+                raise ValueError(
+                    f"The building {name!r} states a description and also {', '.join(stated)}, which adjust a TABULA row: an "
+                    "explicit building has none, so remove them."
+                )
+        else:
+            # Imported here because tabula_derivation.py imports this module; the call is long after both are loaded.
+            from hisim.components.building.tabula_derivation import (  # pylint: disable=import-outside-toplevel
+                TabulaBuildingDerivation,
+            )
+
+            classes = tuple(TabulaBuildingDerivation.BUILDING_HEAT_CAPACITY_CLASS_F_A)
+            if self.building_heat_capacity_class not in classes:
+                raise ValueError(
+                    f"The building {name!r} has building_heat_capacity_class {self.building_heat_capacity_class!r}, but a "
+                    f"TABULA building needs one of {', '.join(repr(each) for each in classes)}."
+                )
+            apartments = self.number_of_apartments
+            if apartments is not None and not float(apartments).is_integer():
+                raise ValueError(f"The building {name!r} has number_of_apartments {apartments!r}, which must be a whole number.")
         if self.technical_room_location is lt.InstallationLocation.OUTDOORS:
             raise ValueError(
                 f"The building {self.component_id.name!r} has technical_room_location 'outdoors', but a technical room "
@@ -273,3 +335,48 @@ class BuildingConfig(ConfigBase):
             total_base_area_in_m2=total_base_area_in_m2,
             number_of_apartments=number_of_apartments,
         )
+
+    @constructor(note="a building stated in full by its own description; no TABULA row")
+    @classmethod
+    def for_description(
+        cls,
+        name: str,
+        description: BuildingDescription,
+        technical_room_location: lt.InstallationLocation,
+        initial_internal_temperature_in_celsius: float = 22.0,
+        enable_opening_windows: bool = False,
+    ) -> "BuildingConfig":
+        """Builds an explicit building: every quantity of the model parameters comes from ``description``.
+
+        An explicit building has no TABULA row, so it states where its technical room is (R6); every field of the
+        TABULA building specification stays unset (R2).
+
+        Args:
+            name: Instance name of the building component; its ``ComponentID`` is built from it.
+            description: The building stated in full, its ``source`` naming where the numbers come from.
+            technical_room_location: ``heated_zone`` or ``unheated_space``.
+            initial_internal_temperature_in_celsius: Indoor air temperature at the start of the run.
+            enable_opening_windows: Whether the occupants open windows when it is too warm inside.
+
+        Returns:
+            A fresh configuration of an explicit building.
+        """
+        return cls(
+            component_id=ComponentID(name=name),
+            description=description,
+            technical_room_location=technical_room_location,
+            initial_internal_temperature_in_celsius=initial_internal_temperature_in_celsius,
+            enable_opening_windows=enable_opening_windows,
+        )
+
+    def record_view(self) -> "BuildingConfig":
+        """Return the configuration a realized record states: a TABULA building as its description (D15, §4.8).
+
+        The description is the one the TABULA building derivation returns, its ``source`` naming the code, the class
+        and the overrides; the fields of the TABULA building specification become ``None``. A record states facts,
+        and a code is a lookup a later catalogue could answer differently. An explicit building is stated as it is.
+        """
+        if self.description is not None:
+            return self
+        unset: Dict[str, Any] = {field: None for field in ("building_code", "building_heat_capacity_class", *self.TABULA_OVERRIDE_FIELDS)}
+        return replace(self, description=BuildingDescription.from_tabula(self), **unset)

@@ -1034,13 +1034,15 @@ class TestTheBuildingsDevices:
         assert shading is not None and shading.status is ReportStatus.NOT_IMPLEMENTED_YET
 
     def test_a_planned_collector_states_its_own_faces_and_the_buildings_records_are_approximated(self) -> None:
-        """The measure's records describe the new collector field whole; the building's records describe the one it replaced."""
+        """The measure's records and supplies describe the new collector; the building's records and supplies describe the one it replaced."""
         document = baseline(
             {
                 self.ROOF_FACES: self.FACES,
                 "already_performed_measures.heating_system.type_of_system": "condensing_gas_heating",
-                # No supplies: the building's is not reported once a plan writes the collector (hisim-planned-collector-beside-stated-supplies-c566).
-                "already_performed_measures.solar_thermal_system": {"faces": [{"azimuth_in_degree": 90, "tilt_in_degree": 45, "used_area_in_percent": 10}]},
+                "already_performed_measures.solar_thermal_system": {
+                    "supplies": "dhw_only",
+                    "faces": [{"azimuth_in_degree": 90, "tilt_in_degree": 45, "used_area_in_percent": 10}],
+                },
             }
         )
         document["package"]["measures"] = [
@@ -1053,8 +1055,25 @@ class TestTheBuildingsDevices:
         for name in ("used_area_in_percent", "azimuth_in_degree", "tilt_in_degree"):
             line = system.report.line(f"home_inventory.already_performed_measures.solar_thermal_system.faces[0].{name}")
             assert line is not None and line.status is ReportStatus.APPROXIMATED, name
+        supplies = system.report.line("home_inventory.already_performed_measures.solar_thermal_system.supplies")
+        assert supplies is not None and (supplies.status, supplies.value) == (ReportStatus.APPROXIMATED, "dhw_only")
+        assert "states its own supplies" in (supplies.note or "")
         area = system.report.line(f"home_inventory.{self.ROOF_FACES}[0].area_in_m2")
         assert area is not None and area.status is ReportStatus.USED
+
+    def test_a_planned_collector_leaving_supplies_unset_reports_the_buildings_stated_supplies(self) -> None:
+        """The building's line names what the building stated, not the planned default that replaced it."""
+        document = baseline(
+            {
+                "already_performed_measures.heating_system.type_of_system": "condensing_gas_heating",
+                "already_performed_measures.solar_thermal_system": {"supplies": "dhw_and_space_heating"},
+            }
+        )
+        document["package"]["measures"] = [{"id": "solar_thermal_system", "options": {}}]
+        system = translate(document)
+
+        line = system.report.line("home_inventory.already_performed_measures.solar_thermal_system.supplies")
+        assert line is not None and (line.status, line.value) == (ReportStatus.NOT_IMPLEMENTED_YET, "dhw_and_space_heating")
 
     def test_a_collector_whose_records_give_no_area_is_sized_by_the_twins_law(self) -> None:
         """A record stating only its power gives no area and no face: the area stays AUTO and the record's power is listed."""

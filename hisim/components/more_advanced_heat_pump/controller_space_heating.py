@@ -81,7 +81,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig(ConfigBase):
     controller that disagreed with either would heat water too cold for the room.
     """
 
-    MAIN_CLASS = "hisim.components.more_advanced_heat_pump.controller_space_heating.MoreAdvancedHeatPumpHPLibControllerSpaceHeating"
+    MAIN_CLASS = "hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLibControllerSpaceHeating"
 
     component_id: ComponentID
     #: Which control law runs: 1 is the plain on/off switch, 2 adds a cooling state and is

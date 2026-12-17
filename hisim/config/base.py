@@ -522,8 +522,8 @@ class ConfigBase:
 
         Example: ``PVSystemConfig.MAIN_CLASS`` is ``"hisim.components.generic_pv_system.PVSystem"``
         and this returns that same string. ``BuildingConfig.MAIN_CLASS`` is
-        ``"hisim.components.building.building.Building"``, the defining module, so that it too
-        reads as what the method returns.
+        ``"hisim.components.building.Building"``, the package path the class is imported from,
+        while the returned path is the defining module ``hisim.components.building.building.Building``.
 
         Returns:
             str: ``<module of the component class>.<name of the component class>``.

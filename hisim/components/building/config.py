@@ -76,7 +76,7 @@ class BuildingConfig(ConfigBase):
     U-value, a measured maximum thermal demand — takes the preset and assigns the field.
     """
 
-    MAIN_CLASS = "hisim.components.building.building.Building"
+    MAIN_CLASS = "hisim.components.building.Building"
 
     #: Sizing law of the technical room's location: :func:`_technical_room_location_of_the_tabula_row`, the cellar
     #: code of the row the sibling ``building_code`` names, mapped to the heated zone or an unheated space. Named as

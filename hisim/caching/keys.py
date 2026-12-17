@@ -21,7 +21,9 @@ processed weather series and ``Weather.i_prepare_simulation`` looks it up throug
 :meth:`hisim.caching.client.CacheClient.lookup_producer`. The PV series, the building's solar gains, the
 solar-thermal collector's sun position and the car's driving profile followed. The LoadProfileGenerator
 connector looks its occupancy profiles up through :func:`hisim.utils.get_cache_entry` with its own key
-material, which names no simulation parameters. This module imports the standard library only.
+material, which names the configuration key view and the requested calendar year (from
+``parameters.start_date.year``) without the run's window, timestep, or part-load threshold. This module
+imports the standard library only.
 """
 
 import ast

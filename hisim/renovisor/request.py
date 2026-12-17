@@ -2575,9 +2575,10 @@ class InventoryRules:
 def emitter_type_written_by_plan(planned_emitter: Any, house_emitter: Any) -> Any:
     """Return the emitter type a plan writes: one HiSim does not model keeps the house's emitter.
 
-    HiSim's emitter vocabulary is :class:`HeatDistributionType`; a catalogue emitter outside it,
-    ``warm_air_heating`` today, has no HiSim emitter model, so a plan renews the emitters the house
-    already has rather than writing a value the house model cannot hold
+    The modelled emitter vocabulary is :class:`HeatDistributionType` (each member naming its HiSim
+    :class:`HeatDistributionSystemType` via :attr:`~HeatDistributionType.hisim_member`); a catalogue
+    emitter outside it, such as ``warm_air_heating``, has no HiSim emitter model, so a plan renews
+    the emitters the house already has rather than writing a value the house model cannot hold
     (:class:`hisim.renovisor.apply.MeasureRegistry`).
 
     Args:
@@ -2762,7 +2763,10 @@ class SemanticChecks:
         translation runs as the base case of a package and as itself without one, and the building after the
         package, whose set point a ``temperature_setpoints`` measure, whose emitters a ``heat_distribution_system``
         measure and whose generator a ``heating_system`` measure replaces, as :func:`~hisim.renovisor.apply.apply`
-        writes them. The building states the three in its occurrences of the same measures under
+        writes them. A planned catalogue emitter outside :class:`HeatDistributionType` (such as ``warm_air_heating``)
+        keeps the house's own emitter type via :func:`emitter_type_written_by_plan`, matching what ``apply`` writes;
+        a planned value outside the catalogue is left to its own check. The building states the three in its
+        occurrences of the same measures under
         ``already_performed_measures`` (route E). A building that states no heating setpoint runs at its typology's
         (the twin's recorded ``Building`` value), which is below every design return, and is not checked; neither is
         a house whose generator has no water circuit (:attr:`GENERATORS_WITHOUT_WATER_CIRCUIT`, and

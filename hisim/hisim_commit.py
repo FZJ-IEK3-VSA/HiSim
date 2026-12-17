@@ -35,8 +35,10 @@ class HiSimCommit:
        on purpose: the file carries the hash and no trailing newline;
     2. the ``HISIM_COMMIT`` environment variable, for a container run whose orchestrator knows
        the revision but whose image was built without the file;
-    3. ``git rev-parse --short HEAD`` in the checkout, which is the developer case and is
-       unchanged in behaviour, including the ``None`` it returns when there is no git.
+    3. ``git rev-parse HEAD`` in the checkout itself — not in an enclosing repository — which is
+       the developer case; the full hash is shortened to :attr:`SHORT_LENGTH`. It answers
+       ``None`` when there is no git, when git hangs, or when the directory holding ``hisim`` is
+       not the top level of the repository git reports.
 
     ``None`` stays a legitimate answer throughout: a checkout without git, an installed package
     outside a repository, an image built without either marker. A calculation is never failed over
@@ -111,8 +113,8 @@ class HiSimCommit:
         return (os.environ.get(cls.COMMIT_VARIABLE) or "").strip() or None
 
     @classmethod
-    def _git(cls) -> Optional[str]:
-        """Return the short commit hash of the checkout, or ``None`` when there is no git.
+    def full_commit(cls) -> Optional[str]:
+        """Return the full commit hash of the checkout, or ``None`` when there is no git.
 
         Asked once per process and per :attr:`ROOT` (:meth:`_git_at`): the lookup is a ``git``
         subprocess, and a probe run reaches it twice per probe through
@@ -120,22 +122,38 @@ class HiSimCommit:
         """
         return cls._git_at(cls.ROOT)
 
+    @classmethod
+    def _git(cls) -> Optional[str]:
+        """Return the full commit hash of the checkout, or ``None`` when there is no git."""
+        return cls.full_commit()
+
     @staticmethod
     @functools.lru_cache(maxsize=None)
     def _git_at(root: Path) -> Optional[str]:
-        """Return ``git rev-parse --short HEAD`` in *root*, remembered for the life of the process.
+        """Return the full ``HEAD`` commit of *root*'s own repository, remembered per process.
 
-        The memo is safe because the answer is a process-lifetime constant in every case that
-        matters: the code a process runs is the code it imported when it started, so a checkout
-        moved to another commit underneath a running process would make a fresh answer *less*
-        true of that process, not more; and where there is no git (an image, an installed package)
-        the ``None`` does not change either. Keyed on the root, so a caller that points
-        :attr:`ROOT` somewhere else is asked afresh. :meth:`forget` clears it. A git that runs
-        longer than :attr:`GIT_TIMEOUT_SECONDS` answers ``None``, like a missing one.
+        The repository git reports must have *root* itself as its top level: a package installed
+        inside another working tree (for example a virtual environment inside a project checkout)
+        must not report that tree's commit as HiSim's. The memo is safe because the answer is a
+        process-lifetime constant in every case that matters: the code a process runs is the code
+        it imported when it started, so a checkout moved to another commit underneath a running
+        process would make a fresh answer *less* true of that process, not more; and where there
+        is no git (an image, an installed package) the ``None`` does not change either. Keyed on
+        the root, so a caller that points :attr:`ROOT` somewhere else is asked afresh.
+        :meth:`forget` clears it. A git that runs longer than :attr:`GIT_TIMEOUT_SECONDS` answers
+        ``None``, like a missing one.
         """
+        toplevel = HiSimCommit._run_git_at(root, "rev-parse", "--show-toplevel")
+        if toplevel is None or Path(toplevel).resolve() != Path(root).resolve():
+            return None
+        return HiSimCommit._run_git_at(root, "rev-parse", "HEAD")
+
+    @staticmethod
+    def _run_git_at(root: Path, *arguments: str) -> Optional[str]:
+        """Run one git query in *root* with the shared timeout, or return ``None`` on any failure."""
         try:
             completed = subprocess.run(  # nosec B603 B607 - fixed argv, no shell, short timeout
-                ["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
+                ["git", "-C", str(root), *arguments],
                 check=True,
                 capture_output=True,
                 text=True,

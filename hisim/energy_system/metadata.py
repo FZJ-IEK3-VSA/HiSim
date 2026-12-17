@@ -21,12 +21,9 @@ teach readers to ignore the file.
 from __future__ import annotations
 
 import os
-import subprocess  # nosec B404 - one fixed-argv git query for the metadata block, never a shell
 from importlib import metadata as importlib_metadata
 from typing import Any, ClassVar, Dict, Mapping, Optional
 
-import hisim
-from hisim import log
 from hisim.hisim_commit import HiSimCommit
 
 
@@ -91,49 +88,15 @@ class RunMetadata:
     def git_commit(cls) -> Optional[str]:
         """Returns the commit of the HiSim checkout the running package comes from.
 
-        Two guards keep the answer honest: git must report a repository at all, and the
-        repository it reports must *be* the directory holding the ``hisim`` package, so an
-        installation that happens to sit inside an unrelated working tree answers ``None``
-        rather than that tree's commit.
+        The lookup lives in :class:`HiSimCommit`, whose guard requires git's reported top level
+        to be the directory holding the ``hisim`` package, so an installation inside an unrelated
+        working tree answers ``None`` rather than that tree's commit and the two resolvers cannot
+        disagree.
 
         Returns:
             The full commit hash, or ``None`` when it cannot be determined honestly.
         """
-        root = os.path.dirname(os.path.dirname(os.path.abspath(hisim.__file__)))
-        toplevel = cls._run_git(root, "rev-parse", "--show-toplevel")
-        if toplevel is None or os.path.normpath(toplevel) != os.path.normpath(root):
-            return None
-        return cls._run_git(root, "rev-parse", "HEAD")
-
-    @classmethod
-    def _run_git(cls, repository_directory: str, *arguments: str) -> Optional[str]:
-        """Runs one git query and returns its stripped output, or ``None`` on any failure.
-
-        Every failure mode — git missing, no repository, a timeout, a non-zero exit — collapses
-        to ``None``, because the caller treats "no answer" and "no repository" identically.
-
-        Args:
-            repository_directory: Directory to run git in.
-            *arguments: The git arguments after the executable name.
-
-        Returns:
-            The stripped standard output, or ``None``.
-        """
-        try:
-            completed = subprocess.run(  # nosec B603 B607 - fixed argv, no shell, short timeout
-                ["git", *arguments],
-                cwd=repository_directory,
-                capture_output=True,
-                text=True,
-                timeout=cls.GIT_TIMEOUT_SECONDS,
-                check=False,
-            )
-        except (OSError, subprocess.SubprocessError) as error:
-            log.debug(f"git {' '.join(arguments)} failed while collecting run metadata: {error!r}")
-            return None
-        if completed.returncode != 0:
-            return None
-        return completed.stdout.strip() or None
+        return HiSimCommit.full_commit()
 
     @classmethod
     def collect(cls, source_energy_system: str, source_simulation_parameters: str) -> Dict[str, Any]:

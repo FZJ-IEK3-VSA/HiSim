@@ -880,9 +880,9 @@ class ElectricHeatingControllerConfig(ConfigBase):
     The switch in front of the appliance: each time step it decides whether the heat goes to
     space heating, to domestic hot water, to both at once or nowhere. Space heating runs only in
     the heating season, which the heating curve (:class:`~hisim.components.heating_curve.HeatingCurveController`)
-    publishes from the building's heating threshold; the controller reads it from there instead of
-    keeping a threshold of its own, so an electrically heated house switches off on the same day a
-    water-heated one of the same efficiency does. The named default is :meth:`preset_standard`.
+    publishes at the configured heating limit (default 15 °C for every building); the controller reads it from there
+    instead of keeping a threshold of its own, so an electrically heated house switches off on the same day a
+    water-heated one does. The named default is :meth:`preset_standard`.
     """
 
     MAIN_CLASS = "hisim.components.generic_electric_heating.ElectricHeatingController"

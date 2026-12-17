@@ -250,9 +250,9 @@ importers churn once (open question 1).
   **Retired 2026-09-24** (owner decision on the PR #799 review): the flat shim
   is gone. With no catalogue nothing is booked, on every path (evaluator,
   postprocessing bridge, `hisim.economics evaluate`, reports, scenarios), and
-  no `LEGACY_MIGRATION_SHIM` record is written any more. The
-  `legacy_flat_subsidy_share` field is kept in the device data and in
-  `DeviceEntry` until its removal, but nothing reads it for pricing.
+  no `LEGACY_MIGRATION_SHIM` record is written any more. The retired
+  `legacy_flat_subsidy_share` field was removed from the device data,
+  `DeviceEntry` and the loader (hisim-orsv).
 
 Tariffs, by contrast, were already ~80 % cut and are now fully placed (commit
 e52f065a): all escalation and multi-year projection live in the evaluator,

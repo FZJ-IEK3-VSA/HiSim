@@ -137,22 +137,21 @@ class SyntheticPlan:
     INVENTORY_INSTALLATION_YEAR = 2010
 
 
-def write_database(directory: str, heat_pump_legacy_flat_subsidy_share: float = 0.0) -> CostDatabase:
+def write_database(directory: str, with_heat_pump_entry: bool = False) -> CostDatabase:
     """Write a cost database that prices nothing but electricity, bought and fed in.
 
     Args:
         directory: A directory the three JSON files are written into; normally a ``tmp_path``.
             It is created when it does not exist, so a caller can name a fresh path.
-        heat_pump_legacy_flat_subsidy_share: When above zero, one heat-pump device entry carrying
-            this §10.1 flat subsidy share is written too, so a test can show that the retired
-            no-catalogue shim's share books nothing. Its prices are never read: every synthetic
-            subject overrides them.
+        with_heat_pump_entry: When true, one synthetic heat-pump device entry priced at 1 EUR/kW
+            is written too, for a test whose replacement flow reads the like-for-like device
+            price from the catalog. Every synthetic subject otherwise overrides its price.
 
     Returns:
         The loaded database, with one source, one electricity and one feed-in price entry for
-        :attr:`SyntheticPlan.COUNTRY` and no device entries unless a legacy share was asked for.
-        The feed-in rate books nothing for a stage that sells nothing, which is every stage but
-        the one a test builds with ``electricity_sold_in_kwh``.
+        :attr:`SyntheticPlan.COUNTRY` and no device entries unless a heat-pump entry was asked
+        for. The feed-in rate books nothing for a stage that sells nothing, which is every stage
+        but the one a test builds with ``electricity_sold_in_kwh``.
     """
     os.makedirs(directory, exist_ok=True)
     sources = {
@@ -203,7 +202,7 @@ def write_database(directory: str, heat_pump_legacy_flat_subsidy_share: float = 
         json.dump(sources, handle)
     with open(f"{directory}/energy_prices_{SyntheticPlan.COUNTRY}.json", "w", encoding="utf-8") as handle:
         json.dump(prices, handle)
-    if heat_pump_legacy_flat_subsidy_share > 0:
+    if with_heat_pump_entry:
         devices = {
             "entries": [
                 {
@@ -220,9 +219,8 @@ def write_database(directory: str, heat_pump_legacy_flat_subsidy_share: float = 
                     "embodied_co2": {"value": 0.0, "per_unit": "kW"},
                     "vat_rate": 0.0,
                     "price_basis": "AS_LEGACY",
-                    "legacy_flat_subsidy_share": heat_pump_legacy_flat_subsidy_share,
                     "source_ids": ["src_staged_test"],
-                    "notes": "Carries only the legacy flat subsidy share the no-catalogue tests need.",
+                    "notes": "Synthetic heat-pump price for the staged replacement test.",
                 }
             ]
         }

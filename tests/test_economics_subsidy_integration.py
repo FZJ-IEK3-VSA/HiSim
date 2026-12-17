@@ -93,9 +93,9 @@ class TestSubsidyProvenanceThroughTheEvaluator:
     """
 
     def test_without_a_catalog_the_legacy_flat_share_books_nothing(self):
-        """The §10.1 shim is retired: a device entry's legacy share is no longer a grant.
+        """The §10.1 shim is retired and its device field removed: no catalog books nothing.
 
-        The shipped DE heat-pump entry still carries a 30 % ``legacy_flat_subsidy_share``, and a
+        The shipped DE heat-pump entry no longer carries a legacy flat share (hisim-orsv), and a
         subsidies-on perspective with no catalog used to book it as ``LEGACY_FLAT`` support with a
         ``LEGACY_MIGRATION_SHIM`` provenance record (W2.6). With no catalog, nothing is booked,
         nothing is decided and nothing is recorded under the shim's origin.
@@ -106,6 +106,9 @@ class TestSubsidyProvenanceThroughTheEvaluator:
         from hisim.economics.timeline import CostCategory
 
         database = CostDatabase()
+        assert not hasattr(
+            database.get_device_entry(ComponentType.HEAT_PUMP, 2024, "DE"), "legacy_flat_subsidy_share"
+        )
         evaluator = EconomicEvaluator(database, EconomicParameters(country="DE", price_basis_year=2024))
         inputs = EvaluationInputs(
             simulation_year=2024,

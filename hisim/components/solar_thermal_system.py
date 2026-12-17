@@ -275,9 +275,9 @@ class SolarThermalSystemConfig(ConfigBase):
     component_id: ComponentID
 
     #: Compass direction the collector plane faces, in degrees clockwise from north; 180 is south.
-    azimuth: float = 180.0
+    azimuth: float = dataclasses.field(default=180.0, metadata={"unit": loadtypes.Units.DEGREES})
     #: Inclination of the collector plane against the horizontal, in degrees.
-    tilt: float = 30.0
+    tilt: float = dataclasses.field(default=30.0, metadata={"unit": loadtypes.Units.DEGREES})
 
     # The three numbers of the efficiency curve are taken from the Excel sheet that can be
     # downloaded from

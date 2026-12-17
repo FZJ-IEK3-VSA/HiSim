@@ -369,7 +369,9 @@ class SimpleDHWStorageConfig(ConfigBase):
     component_id: ComponentID
     #: Heat the vessel loses to its surroundings, per square metre of surface and kelvin of
     #: difference.
-    heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = 0.36
+    heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = dataclasses.field(
+        default=0.36, metadata={"unit": lt.Units.WATT_PER_SQUARE_METER_PER_KELVIN}
+    )
     #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
     #: postprocessing look the vessel up in the cost database instead.
     device_co2_footprint_in_kg: Optional[float] = None

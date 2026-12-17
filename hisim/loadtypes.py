@@ -213,6 +213,7 @@ class Units(str, enum.Enum):
     # Power per area
     WATT_PER_METER = "W per meter"
     WATT_PER_SQUARE_METER = "W per square meter"
+    WATT_PER_SQUARE_METER_PER_KELVIN = "W per square meter per kelvin"
     WATT_HOUR_PER_SQUARE_METER = "Wh per square meter"
 
     # Speed

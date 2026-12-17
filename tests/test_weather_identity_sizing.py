@@ -36,7 +36,7 @@ __status__ = "development"
 
 
 class Keys:
-    """Computes cache key material the way the components do."""
+    """Derives a configuration's key view and inspects its weather identity fields."""
 
     PARAMETERS = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
 
@@ -48,7 +48,7 @@ class Keys:
             config: a configuration with all sized fields resolved.
 
         Returns:
-            str: the canonical JSON of ``ConfigBase.cache_key_view``.
+            str: the JSON of ``ConfigBase.cache_key_view``.
         """
         return str(config.cache_key_view().to_json())
 

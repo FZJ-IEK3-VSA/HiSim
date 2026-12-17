@@ -103,10 +103,9 @@ class BatteryConfig(ConfigBase):
     component_id: ComponentID
     #: Priority of the device in the energy management hierarchy: the higher the number, the lower the
     #: priority. Source: an implementation convention, not a physical quantity -- 1 is the default rank
-    #: of the deleted factories and the recorded fleet (``roadmap/declarative_energy_systems/p4_class_survey.md``),
-    #: and a second battery takes 2, the ``default + k`` rule of owner decision 2026-10-07
-    #: (``roadmap/declarative_energy_systems/assemblies_spec.md`` §4.4, D27(c);
-    #: ``system_setups/dynamic_components.py``).
+    #: of ``BatteryConfig`` and the recorded fleet (a second instance shifts rank by ``+1``, as in
+    #: ``system_setups/dynamic_components.py``; the assembly layer assigns batteries EMS rank 6 under
+    #: the ``default + k`` rule of owner decision 2026-10-07).
     source_weight: int = 1
     #: The battery to look up in the bslib database, by that database's own identifier. SG1 is its generic
     #: lithium-ion AC system, the only one that scales to any capacity and inverter power; HiSim gives it the idle
@@ -115,13 +114,14 @@ class BatteryConfig(ConfigBase):
     system_id: str = "SG1"
     #: Energy the battery charged over the run, in kWh. Source: not an author's input and not an initial
     #: state (the start charge is :attr:`Battery.INITIAL_STATE_OF_CHARGE`); the component starts this
-    #: accumulator at 0 and writes the run's charged energy into it in post-processing (``get_cost_opex``),
-    #: rounded to 0.1 kWh, where :meth:`Battery.get_battery_aging_information` reads it to count full cycles.
+    #: accumulator at 0 and writes the run's charged energy (excluding idle standby draw) into it in
+    #: post-processing (``get_cost_opex``), rounded to 0.1 kWh, where :meth:`Battery.get_battery_aging_information`
+    #: reads it to count virtual full charge cycles.
     charge_in_kwh: float = 0
     #: Energy the battery discharged over the run, in kWh. Source: not an author's input and not an initial
     #: state (the start charge is :attr:`Battery.INITIAL_STATE_OF_CHARGE`); the component starts this
     #: accumulator at 0 and writes the run's discharged energy into it in post-processing (``get_cost_opex``),
-    #: rounded to 0.1 kWh, where :meth:`Battery.get_battery_aging_information` reads it to count full cycles.
+    #: rounded to 0.1 kWh, for reporting (:meth:`Battery.write_to_report`; aging reads :attr:`charge_in_kwh`).
     discharge_in_kwh: float = 0
     #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
     #: postprocessing look the device up in the cost database instead.
@@ -532,7 +532,7 @@ class Battery(PhysicsComponent):
     #: The state of charge before the first step, dimensionless between 0 and 1: a half-charged battery. A run
     #: that starts on an empty battery cannot discharge on its first night and one that starts full cannot store
     #: its first day's PV surplus; half charged, the battery can do either from the first step. Source: owner's
-    #: request of 2026-10-14 (decided 2026-10-15, ``roadmap/midyear_start_epic.md``), every storage starts
+    #: request of 2026-10-14 (decided 2026-10-15, bead ``hisim-component-physics-4g9.64``), every storage starts
     #: about half charged. Neither the "Battery losses" KPI nor the battery's OPEX counts the
     #: energy it holds at the start as a loss: both subtract the change of the stored energy from the charged
     #: minus the discharged energy.

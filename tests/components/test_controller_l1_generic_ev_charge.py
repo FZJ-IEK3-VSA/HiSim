@@ -125,7 +125,7 @@ class ParkedCarStep:
         for pass_number in range(1, self.PASSES_BEFORE_FORCING + 1):
             for component in order:
                 component.i_restore_state()
-                component.i_simulate(1200, self.stsv, False)
+                component.i_simulate(0, self.stsv, False)
             commands_in_watt.append(
                 self.stsv.values[self.controller.electricity_to_or_from_car_battery_channel.global_index]
             )

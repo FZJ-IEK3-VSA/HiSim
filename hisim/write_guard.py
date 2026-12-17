@@ -34,10 +34,10 @@ writers, matplotlib's ``savefig`` -- they all end in one of those), ``os.mkdir``
 ``os.utime`` and ``os.chown``, links, ``os.truncate``, the ``shutil`` copy, move, remove and
 archive functions, and ``sqlite3.connect`` (allowed outside the registry's directories only when
 the database is opened read-only, ``file:...?mode=ro``). Writing to a device file (``os.devnull``,
-a character or block device below ``/dev``) is allowed; anything else below ``/dev`` -- ``/dev/shm``
-is an ordinary directory -- is not. The hook cannot be removed again, so it is installed once,
-lazily, the first time a guard is switched on -- a process that never runs a calculation (a plain
-unit test) never gets it -- and it consults a context-local *active guard* that
+the Windows NUL device, a character or block device below ``/dev``) is allowed; anything else below
+``/dev`` -- ``/dev/shm`` is an ordinary directory -- is not. The hook cannot be removed again, so it
+is installed once, lazily, the first time a guard is switched on -- a process that never runs a
+calculation (a plain unit test) never gets it -- and it consults a context-local *active guard* that
 :meth:`WriteGuard.calculation` sets for the length of one calculation. Without an active guard the
 hook returns at once. Reading is never restricted.
 
@@ -596,9 +596,23 @@ class WriteGuard:
         return self.directories.allowed_directories
 
     @staticmethod
-    def _is_device(path: str) -> bool:
-        """Whether *path* is ``os.devnull`` or an existing character or block device."""
-        if path == os.devnull:
+    def _is_windows_null_device(path: str) -> bool:
+        r"""Whether *path* spells the Windows NUL device (``nul``, ``NUL``, ``\\.\nul``).
+
+        A ``\\?\\`` extended-length path bypasses Win32 reserved-name handling, so it is not a
+        device unless it names the device with the ``\\.\`` prefix.
+        """
+        text = path.casefold().replace("/", "\\")
+        if text.startswith("\\\\.\\"):
+            return text[len("\\\\.\\"):] == "nul"
+        if text.startswith("\\\\?\\"):
+            return False
+        return text == "nul" or text.endswith("\\nul")
+
+    @classmethod
+    def _is_device(cls, path: str) -> bool:
+        """Whether *path* is ``os.devnull``, the Windows NUL device or an existing device below ``/dev``."""
+        if path == os.devnull or (os.name == "nt" and cls._is_windows_null_device(path)):
             return True
         if os.name != "posix" or not path.startswith("/dev/"):
             return False

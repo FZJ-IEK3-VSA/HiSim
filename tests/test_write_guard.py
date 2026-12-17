@@ -335,6 +335,24 @@ def test_a_result_directory_below_hisim_inputs_is_refused(tmp_path: Path, clean_
 
 
 @pytest.mark.base
+def test_the_windows_nul_device_is_allowed_like_dev_null(
+    clean_provider: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r"""An import-time open of ``\\.\nul`` passes the guard on Windows, like ``/dev/null``.
+
+    Catches: the guard refusing numpy.testing's NUL open when pvlib is imported inside a calculation.
+    """
+    del clean_provider
+    guard = WriteGuard("test", CalculationDirectories(), mode=GuardMode.ENFORCE)
+    monkeypatch.setattr(os, "name", "nt")
+    for path in ("nul", "NUL", r"\\.\nul", r"\\.\NUL", r"C:\workspace\nul"):
+        assert guard.permits(path, "open"), path
+    assert not guard.permits(r"\\?\C:\workspace\nul", "open")
+    assert not guard.permits(r"\\?\nul", "open")
+    assert not guard.permits(r"C:\workspace\null", "open")
+
+
+@pytest.mark.base
 def test_device_files_are_allowed_and_the_rest_of_dev_is_not(tmp_path: Path, clean_provider: None) -> None:
     """``/dev/null`` is a device; ``/dev/shm`` is a directory like any other."""
     del clean_provider
@@ -430,11 +448,12 @@ _MATPLOTLIB_PROGRAM = textwrap.dedent(
 @pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root writes into read-only directories")
 @pytest.mark.parametrize("with_cache", [False, True])
 def test_matplotlib_imported_mid_calculation_writes_nothing_in_an_empty_home(tmp_path: Path, with_cache: bool) -> None:
-    """A cold machine: an empty home, no XDG directories, matplotlib first imported inside the calculation.
+    """A cold machine: an empty home, XDG cache outside it, matplotlib first imported inside the calculation.
 
     In a fresh interpreter, because this test process has imported matplotlib long ago. Without a
     cache directory (the economics CLI) matplotlib's configuration goes to the result directory; with
-    a read-only seed and a volume it goes to the volume.
+    a read-only seed and a volume it goes to the volume. Fontconfig's own cache is pointed outside
+    the empty home so a host with fontconfig does not write into it.
     """
     home, run = tmp_path / "home", tmp_path / "run"
     home.mkdir()
@@ -448,6 +467,7 @@ def test_matplotlib_imported_mid_calculation_writes_nothing_in_an_empty_home(tmp
         if key not in ("MPLCONFIGDIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME") and not key.startswith("HISIM_CACHE")
     }
     environment["HOME"] = str(home)
+    environment["XDG_CACHE_HOME"] = str(tmp_path / "xdg-cache")
     environment["PYTHONPATH"] = str(REPO_ROOT)
     try:
         completed = subprocess.run(  # nosec B603 - fixed argument vector, no shell

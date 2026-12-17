@@ -44,11 +44,12 @@ import socket
 import subprocess
 import sys
 import time
-from typing import ClassVar, Dict, Iterator, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import ClassVar, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 from pylpg import lpg_execution
 
 from hisim import log
+from hisim.write_guard import WriteGuard
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -257,17 +258,14 @@ class PylpgWorkspace:
                 f"LoadProfileGenerator release, but its URLs name {sorted(releases) or 'none'}; "
                 "PylpgWorkspace.RELEASE_IN_DOWNLOAD_URL no longer matches the pylpg installed."
             )
-        cls._release = releases.pop()
-        return cls._release
+        release = str(releases.pop())
+        cls._release = release
+        return release
 
     #: The environment variable naming a preinstalled, read-only LoadProfileGenerator installation:
     #: a directory holding ``<release>/LPG_linux/simengine2``, the layout of :meth:`binary_root`. The
     #: CI test image (``Dockerfile.test``) sets it to ``/opt/hisim/pylpg``.
     PREINSTALLED_ROOT_ENVIRONMENT_VARIABLE: ClassVar[str] = "HISIM_LPG_BINARY_ROOT"
-
-    #: The reasons for not using the preinstalled binaries that were already logged by this process,
-    #: so a run of many households says it once rather than once per household.
-    _reported_preinstallation_problems: ClassVar[Set[str]] = set()
 
     @classmethod
     def preinstalled_binary_root(cls) -> Optional[pathlib.Path]:
@@ -309,9 +307,7 @@ class PylpgWorkspace:
             "The binaries are installed into the cache directory instead. If this is the CI test image, it "
             "was built for another pylpg and needs a rebuild (workflow 'Docker test image')."
         )
-        if problem not in cls._reported_preinstallation_problems:
-            cls._reported_preinstallation_problems.add(problem)
-            log.warning(problem)
+        WriteGuard.warn_once_in_calculation(("pylpg_preinstalled", problem), problem)
         return None
 
     @classmethod

@@ -438,7 +438,7 @@ class StagedDocument:
     """
 
     #: Version of this document format, bumped whenever a consumer would have to change.
-    SCHEMA_VERSION: ClassVar[int] = 12
+    SCHEMA_VERSION: ClassVar[int] = 13
 
     #: The one currency the engine prices in.
     CURRENCY: ClassVar[str] = "EUR"
@@ -1337,6 +1337,7 @@ class StagedDocument:
             "subsidy_in_euro": self._band(categories.get(CostCategory.SUBSIDY, zero)),
             "replacements_in_euro": self._band(categories.get(CostCategory.REPLACEMENT, zero)),
             "maintenance_in_euro": self._band(categories.get(CostCategory.MAINTENANCE, zero)),
+            "fixed_operation_in_euro": self._band(categories.get(CostCategory.FIXED_OPERATION, zero)),
             "residual_value_in_euro": self._band(categories.get(CostCategory.RESIDUAL_VALUE, zero)),
             **life,
             "replacement_years": replacement_years,

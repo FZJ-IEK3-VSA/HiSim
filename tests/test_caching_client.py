@@ -5,6 +5,7 @@ discards stale ones as the lookup helper does, and importing the cache package p
 simulator or simulation-parameters module. The second is checked in a fresh interpreter.
 """
 
+import hashlib
 import os
 import pathlib
 import subprocess
@@ -107,8 +108,8 @@ def test_an_entry_written_through_the_client_is_a_hit_next_time(tmp_path: pathli
 def test_an_entry_without_metadata_is_discarded_and_reported_as_a_miss(tmp_path: pathlib.Path) -> None:
     """A data file that cannot be shown to belong to its key is deleted, not served.
 
-    Catches: the migration rule -- every pre-metadata entry clears itself on first lookup -- being
-    lost in the move from the old lookup helper to the client.
+    Catches: the migration rule -- every pre-metadata entry clears itself on first lookup --
+    regressing in the client's lookup.
     """
     client = Given.client(tmp_path)
     name = CacheClient.entry_filename(Given.COMPONENT_KEY, CacheEntryMetadata.hash_of(Given.KEY_MATERIAL))
@@ -173,7 +174,7 @@ def test_get_cache_entry_returns_exactly_the_path_it_always_did(
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
     parameters.cache_dir_path = str(tmp_path)
     material = Given.KEY_MATERIAL
-    expected = tmp_path / f"demo_{CacheEntryMetadata.hash_of(material)}.cache"
+    expected = tmp_path / f"demo_{hashlib.sha256(material.encode('utf-8')).hexdigest()}.cache"
 
     entry = utils.get_cache_entry("demo", material, parameters)
 

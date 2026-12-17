@@ -107,6 +107,55 @@ components:
             glass_solar_transmittance: 0.6
             nonperpendicular_reduction_factor: 0.9
             external_shading_vertical_reduction_factor: 0.6
+        sky_facing_surfaces:
+          - area_in_m2: 35.3
+            u_value_in_watt_per_m2_per_kelvin: 0.234
+            tilt_angle_in_degrees: 90.0
+            azimuth_angle_in_degrees: 180.0
+            external_shading_reduction_factor: 0.6
+            solar_absorptance: null
+          - area_in_m2: 35.3
+            u_value_in_watt_per_m2_per_kelvin: 0.234
+            tilt_angle_in_degrees: 90.0
+            azimuth_angle_in_degrees: 90.0
+            external_shading_reduction_factor: 0.6
+            solar_absorptance: null
+          - area_in_m2: 35.3
+            u_value_in_watt_per_m2_per_kelvin: 0.234
+            tilt_angle_in_degrees: 90.0
+            azimuth_angle_in_degrees: 0.0
+            external_shading_reduction_factor: 0.6
+            solar_absorptance: null
+          - area_in_m2: 35.3
+            u_value_in_watt_per_m2_per_kelvin: 0.234
+            tilt_angle_in_degrees: 90.0
+            azimuth_angle_in_degrees: 270.0
+            external_shading_reduction_factor: 0.6
+            solar_absorptance: null
+          - area_in_m2: 42.225
+            u_value_in_watt_per_m2_per_kelvin: 0.41
+            tilt_angle_in_degrees: 45.0
+            azimuth_angle_in_degrees: 180.0
+            external_shading_reduction_factor: 0.8
+            solar_absorptance: null
+          - area_in_m2: 42.225
+            u_value_in_watt_per_m2_per_kelvin: 0.41
+            tilt_angle_in_degrees: 45.0
+            azimuth_angle_in_degrees: 90.0
+            external_shading_reduction_factor: 0.8
+            solar_absorptance: null
+          - area_in_m2: 42.225
+            u_value_in_watt_per_m2_per_kelvin: 0.41
+            tilt_angle_in_degrees: 45.0
+            azimuth_angle_in_degrees: 0.0
+            external_shading_reduction_factor: 0.8
+            solar_absorptance: null
+          - area_in_m2: 42.225
+            u_value_in_watt_per_m2_per_kelvin: 0.41
+            tilt_angle_in_degrees: 45.0
+            azimuth_angle_in_degrees: 270.0
+            external_shading_reduction_factor: 0.8
+            solar_absorptance: null
         use_air_change_rate_per_hour: 0.4
         infiltration_air_change_rate_per_hour: 0.2
         conditioned_air_volume_in_m3: 303.0

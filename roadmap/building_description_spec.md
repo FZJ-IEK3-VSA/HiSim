@@ -254,6 +254,7 @@ Module `hisim/components/building/description.py`, three frozen `dataclass_json`
 | `floor`, `wall`, `roof` | – | `OpaqueElementDescription` |
 | `window`, `door` | – | `ElementDescription`; `window.area_in_m2` is the area the window conductance multiplies |
 | `solar_windows` | – | tuple of `WindowDescription`, may be empty; the solar-gains producer's input; its areas need not add up to `window.area_in_m2` (D12) |
+| `sky_facing_surfaces` | – | tuple of `SkyFacingSurfaceDescription`, may be empty; the wall and roof planes that absorb solar radiation and radiate to the sky, with their fields and rules in D4 and §4.6 of `roadmap/opaque_solar_and_sky_radiation_spec.md` |
 | `use_air_change_rate_per_hour` | 1/h | ≥ 0 |
 | `infiltration_air_change_rate_per_hour` | 1/h | ≥ 0 |
 | `conditioned_air_volume_in_m3` | m³ | > 0 |
@@ -360,6 +361,7 @@ building:
         - {area_in_m2: 6.0, tilt_angle_in_degrees: 90, azimuth_angle_in_degrees: 180,
            frame_area_fraction_reduction_factor: 0.0, glass_solar_transmittance: 0.7,
            nonperpendicular_reduction_factor: 0.9, external_shading_vertical_reduction_factor: 1.0}
+      sky_facing_surfaces: []
       use_air_change_rate_per_hour: 0.0
       infiltration_air_change_rate_per_hour: 0.5
       conditioned_air_volume_in_m3: 129.6

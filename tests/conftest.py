@@ -38,7 +38,7 @@ REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 def _isolate_cache_environment() -> Iterator[None]:
     """Clears every ``HISIM_CACHE_*`` variable, so the suite runs the same on every machine.
 
-    ``SimulationParameters.cache_locations()`` and ``hisim.utils.get_cache_file`` read these variables on
+    ``SimulationParameters.cache_locations()`` and ``hisim.utils.get_cache_entry`` read these variables on
     every call; a developer with ``HISIM_CACHE_DIRECTORIES`` in a ``.env`` or exported shell would otherwise
     have cache paths land outside pytest's ``tmp_path``, and one with a retired ``HISIM_CACHE_DIR`` left
     over would see every run refused. Every name in ``CacheSettings.Variables`` is cleared, the retired

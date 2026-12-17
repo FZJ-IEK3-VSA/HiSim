@@ -160,8 +160,8 @@ def atomic_cache_write(cache_filepath: str, effective_cache_key_string: str) -> 
     """Yields a temporary path to write a cache entry to, then moves it and its metadata into place.
 
     Cache entries used to be written straight to their final path, which made every entry corruptible
-    by concurrency. ``hisim.utils.get_cache_file`` decides that an entry exists with a plain
-    ``os.path.isfile`` check, so two processes computing the same key race like this: worker A sees no
+    by concurrency. The cache lookup decides that an entry exists with a plain ``os.path.isfile`` check,
+    so two processes computing the same key race like this: worker A sees no
     file, computes, and starts writing ``Weather_<hash>.cache``; worker B arrives a second later, sees
     a file that exists, and reads it while it is still half written. Depending on where A had got to,
     B either fails to parse the file or -- far worse -- parses it happily and continues with truncated
@@ -176,7 +176,7 @@ def atomic_cache_write(cache_filepath: str, effective_cache_key_string: str) -> 
     raises, the temporary file is removed so a failed write leaves no debris behind.
 
     The companion metadata of :class:`CacheEntryMetadata` lands in the same operation, and the order
-    is load-bearing. ``get_cache_file`` decides an entry exists by looking at the *data* file, so the
+    is load-bearing. The cache lookup decides an entry exists by looking at the *data* file, so the
     metadata is renamed into place first and the data second. A crash between the two then leaves an
     orphan metadata file, which is harmless and ignored, rather than a data file that nothing can
     validate -- which is exactly the state the deletion rule exists to clean up, and which there is no
@@ -188,7 +188,7 @@ def atomic_cache_write(cache_filepath: str, effective_cache_key_string: str) -> 
     belong to.
 
     Note what this deliberately does not do. The ``exists`` flag returned by
-    ``hisim.utils.get_cache_file`` stays advisory: two processes may still both miss the cache and
+    :func:`hisim.utils.get_cache_entry` stays advisory: two processes may still both miss the cache and
     both compute the same entry, and both then write it. That wastes work but is harmless once the
     landing is atomic, because the two results are equal by construction -- they are a pure function
     of the key. Locking the key to prevent the duplicate work would buy very little and would add a

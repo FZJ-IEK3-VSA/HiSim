@@ -42,15 +42,15 @@ class Keys:
 
     @classmethod
     def of(cls, config: Any) -> str:
-        """Return the key material of a config under the shared simulation parameters.
+        """Return the configuration key view of a config.
 
         Args:
             config: a configuration with all sized fields resolved.
 
         Returns:
-            str: the key material.
+            str: the canonical JSON of ``ConfigBase.cache_key_view``.
         """
-        return utils.build_cache_key_string(config, cls.PARAMETERS)
+        return str(config.cache_key_view().to_json())
 
     @staticmethod
     def sized_from(config: Any, **facts: Any) -> Any:

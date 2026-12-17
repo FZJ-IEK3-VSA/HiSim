@@ -20,8 +20,8 @@ The first component on this scheme was the weather: ``hisim.components.weather.c
 processed weather series and ``Weather.i_prepare_simulation`` looks it up through
 :meth:`hisim.caching.client.CacheClient.lookup_producer`. The PV series, the building's solar gains, the
 solar-thermal collector's sun position and the car's driving profile followed. The LoadProfileGenerator
-connector still keys through ``hisim.utils.build_cache_key_string``, the legacy key, until its producer is
-extracted too. This module imports the standard library only.
+connector looks its occupancy profiles up through :func:`hisim.utils.get_cache_entry` with its own key
+material, which names no simulation parameters. This module imports the standard library only.
 """
 
 import ast

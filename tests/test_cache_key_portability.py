@@ -22,11 +22,9 @@ from typing import Any
 import pytest
 from utspclient.helpers.lpgdata import EnergyIntensityType
 
-from hisim import utils
 from hisim.components.generic_pv_system import PVSystemConfig
 from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnectorConfig
 from hisim.config import ComponentID
-from hisim.simulationparameters import SimulationParameters
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -38,9 +36,7 @@ __status__ = "development"
 
 
 class Keys:
-    """Derives key material the way the components do, and looks inside it."""
-
-    PARAMETERS = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
+    """Derives a configuration's key view, and looks inside it."""
 
     #: A JSON string value that starts at a filesystem root, POSIX (``/``) or Windows (``C:\\``): the shape
     #: of a machine-specific path.
@@ -48,15 +44,15 @@ class Keys:
 
     @classmethod
     def of(cls, config: Any) -> str:
-        """The key material of a configuration under the shared simulation parameters.
+        """The configuration's key view, which is hashed into its cache key.
 
         Args:
             config: The configuration.
 
         Returns:
-            str: what is hashed into the entry's name and recorded beside it.
+            str: the canonical JSON of ``ConfigBase.cache_key_view``.
         """
-        return utils.build_cache_key_string(config, cls.PARAMETERS)
+        return str(config.cache_key_view().to_json())
 
     @classmethod
     def absolute_paths_in(cls, material: str) -> list:
@@ -86,26 +82,6 @@ def test_the_base_view_clears_the_building_and_nothing_else() -> None:
     assert Keys.of(in_house_a) == Keys.of(in_house_b)
     assert in_house_a.component_id.building == "BUI1", "the view must be a copy; the live config keeps its building"
     assert Keys.of(in_house_a) != Keys.of(dataclasses.replace(in_house_a, power_in_watt=1.0))
-
-
-@pytest.mark.base
-def test_a_config_that_is_not_a_config_base_is_still_hashed() -> None:
-    """Tests hand ``get_cache_file`` minimal stand-ins with only ``to_json``; they keep working.
-
-    Catches: the key function assuming every parameter class has the hook.
-    """
-
-    @dataclasses.dataclass
-    class StandIn:
-        """The smallest thing the key function accepts."""
-
-        name: str = "demo"
-
-        def to_json(self) -> str:
-            """The stand-in's JSON."""
-            return '{"name": "demo"}'
-
-    assert Keys.of(StandIn()).startswith('{"name": "demo"}')
 
 
 @pytest.mark.base

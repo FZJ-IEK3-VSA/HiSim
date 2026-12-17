@@ -1,13 +1,12 @@
 """Tests for public utility functions in :mod:`hisim.utils`.
 
 These tests target regressions flagged during docstring review of
-``hisim/utils.py``: the ``get_cache_file`` and ``get_cache_entry`` cache-path generation and the
+``hisim/utils.py``: the ``get_cache_entry`` cache-path generation and the
 memoized smart-appliance loader.
 """
 
 import os
 import pathlib
-from dataclasses import dataclass
 
 import pytest
 
@@ -17,37 +16,29 @@ from hisim.simulationparameters import SimulationParameters
 
 
 @pytest.mark.base
-def test_get_cache_file_returns_cache_path_for_valid_parameters(
+def test_get_cache_entry_returns_cache_path_for_valid_parameters(
     tmp_path: pathlib.Path,
 ) -> None:
-    """``get_cache_file`` returns a cache path for valid ``SimulationParameters``.
+    """``get_cache_entry`` returns a cache path for valid ``SimulationParameters``.
 
     With ``cache_dir_path`` left at its default (``None``) the function falls
-    back to ``my_simulation_parameters.cache_dir_path`` and returns
-    ``(exists, absolute_path)`` for the hashed cache filename.
+    back to ``my_simulation_parameters.cache_dir_path`` and returns the entry
+    for the hashed cache filename.
     """
-
-    @dataclass
-    class _ParameterClass:
-        name: str = "demo"
-
-        def to_json(self) -> str:
-            """Return a JSON serialization of the parameter for cache hashing."""
-            return '{"name": "demo"}'
 
     my_simulation_parameters = SimulationParameters.one_day_only(
         year=2021, seconds_per_timestep=3600
     )
     my_simulation_parameters.cache_dir_path = str(tmp_path)
-    exists, cache_filepath = utils.get_cache_file(
+    entry = utils.get_cache_entry(
         component_key="demo",
-        parameter_class=_ParameterClass(),
+        key_material="the key material",
         my_simulation_parameters=my_simulation_parameters,
         cache_dir_path=None,
     )
-    assert exists is False
-    assert cache_filepath.startswith(str(tmp_path))
-    assert cache_filepath.endswith(".cache")
+    assert entry.exists is False
+    assert entry.path.startswith(str(tmp_path))
+    assert entry.path.endswith(".cache")
 
 
 @pytest.mark.base

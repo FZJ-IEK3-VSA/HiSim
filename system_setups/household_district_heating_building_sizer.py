@@ -111,7 +111,6 @@ def setup_function(
 
     if my_config is None:
         my_config = ModularHouseholdConfig().get_default_config_for_household_district_heating()
-        my_sim.my_module_config = my_config.to_dict()
         log.warning(
             "No modular household config was given. Using the district heating household default config instead."
         )

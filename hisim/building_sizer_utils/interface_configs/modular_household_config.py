@@ -361,9 +361,9 @@ def read_in_configs(pathname: Optional[str]) -> Optional[ModularHouseholdConfig]
     the caller never learned that its configuration had not been read.
 
     The config is named by a path, never handed over as an already-decoded object:
-    ``Simulator.my_module_config`` is declared ``Optional[str]`` and the setups that read it split
-    it on ``"/"`` to build their result path, so anything but a string is a caller error and is
-    refused as one rather than being decoded on the quiet.
+    ``Simulator.my_module_config`` holds only a path string or ``None``, and the setups that read it
+    split it on ``"/"`` to build their result path, so anything but a string is a caller error and
+    is refused as one rather than being decoded on the quiet.
 
     Args:
         pathname: Path to the JSON file holding a serialized :class:`ModularHouseholdConfig`

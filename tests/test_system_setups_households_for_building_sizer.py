@@ -21,6 +21,7 @@ source tree names a cluster cache path or private cache variable and verifies th
 declared cache directory. A fifth test (marked ``utsp``) runs one setup twice against a
 fresh cache directory to pin cold creation and warm cache reuse end to end.
 """
+import importlib.util
 import json
 import math
 import os
@@ -317,6 +318,72 @@ BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS: list[tuple[str, str]] = [
     ("household_pellets_building_sizer.py", "get_default_config_for_household_pellet"),
     ("household_wood_chips_building_sizer.py", "get_default_config_for_household_wood_chips"),
 ]
+
+
+class _StopAfterConfigResolution(Exception):
+    """Signal that a setup resolved its config and reached the first simulator mutation."""
+
+
+class _ConfigOnlySimulator:
+    """The simulator surface a setup touches between reading a config and building components."""
+
+    def __init__(self, my_module_config: str | None) -> None:
+        self.my_module_config = my_module_config
+
+    def declare_setup_kind(self, setup_kind: object) -> None:
+        """Accept the setup kind without recording it on this config-only stub."""
+        del setup_kind
+
+    def set_simulation_parameters(self, simulation_parameters: object) -> None:
+        """Stop the setup before it builds a component."""
+        del simulation_parameters
+        raise _StopAfterConfigResolution
+
+
+def _load_setup_function(setup_path: Path):
+    """Load a setup module by path and return its ``setup_function``."""
+    module_name = f"_config_probe_{setup_path.stem}"
+    spec = importlib.util.spec_from_file_location(module_name, setup_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.setup_function
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "setup_file_name, default_config_getter_name",
+    BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS,
+    ids=[setup_file_name for setup_file_name, _ in BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS],
+)
+def test_building_sizer_setup_keeps_module_config_a_path_string_or_none(
+    setup_file_name: str, default_config_getter_name: str, tmp_path: Path
+) -> None:
+    """Every building-sizer setup leaves ``my_module_config`` a path string or ``None``.
+
+    Nine setups used to overwrite ``my_sim.my_module_config`` with the decoded default config
+    dict on the fallback path while the two heat-pump setups left it alone, so downstream
+    readers saw a different type depending on the sibling. The attribute holds only the caller's
+    path string or ``None``: on the fallback it stays ``None`` and with a config file it stays
+    the same path string. The stub stops each setup as soon as its config is resolved, before
+    any component is built, so the test stays fast while exercising the real setup code.
+    """
+    setup_path = Path(__file__).resolve().parents[1] / "system_setups" / setup_file_name
+    setup_function = _load_setup_function(setup_path)
+    one_day_parameters = SimulationParameters.one_day_only(2021, 60 * 15)
+
+    fallback_simulator = _ConfigOnlySimulator(my_module_config=None)
+    with pytest.raises(_StopAfterConfigResolution):
+        setup_function(fallback_simulator, one_day_parameters)
+    assert fallback_simulator.my_module_config is None
+
+    household_config = getattr(ModularHouseholdConfig, default_config_getter_name)()
+    config_path = tmp_path / "configured_household.json"
+    config_path.write_text(json.dumps(household_config.to_dict()), encoding="utf8")
+    configured_simulator = _ConfigOnlySimulator(my_module_config=str(config_path))
+    with pytest.raises(_StopAfterConfigResolution):
+        setup_function(configured_simulator, one_day_parameters)
+    assert configured_simulator.my_module_config == str(config_path)
 
 
 @pytest.mark.base

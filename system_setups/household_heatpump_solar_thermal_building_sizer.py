@@ -86,9 +86,6 @@ def setup_function(
     my_config = read_in_configs(my_sim.my_module_config)
     if my_config is None:
         my_config = ModularHouseholdConfig().get_default_config_for_household_heatpump_solar_thermal()
-        # Pre-existing type mismatch: my_module_config is annotated as a path string but is
-        # repurposed here to hold the parsed config dict.
-        my_sim.my_module_config = my_config.to_dict()  # type: ignore[assignment]
         log.warning(
             "No modular household config was given. Using the heatpump and solar thermal household default config instead."
         )

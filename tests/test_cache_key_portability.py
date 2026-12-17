@@ -44,13 +44,13 @@ class Keys:
 
     @classmethod
     def of(cls, config: Any) -> str:
-        """The configuration's key view, which is hashed into its cache key.
+        """The configuration's key view, as hashed by configurations keyed through ``ConfigBase.cache_key_view``.
 
         Args:
             config: The configuration.
 
         Returns:
-            str: the canonical JSON of ``ConfigBase.cache_key_view``.
+            str: the JSON of ``ConfigBase.cache_key_view``.
         """
         return str(config.cache_key_view().to_json())
 

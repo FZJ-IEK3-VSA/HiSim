@@ -801,7 +801,9 @@ def test_a_fired_circuit_books_the_heat_its_pump_s_water_carries_and_the_fuel_fo
 @pytest.mark.base
 def test_the_boiler_s_per_call_results_are_named_tuples() -> None:
     """A per-call frozen dataclass would cost nearly twice a NamedTuple in every pass (coding_style.md, §2 rule 12)."""
-    state = generic_boiler.BurnerState.at_start().after_step(is_lit=True, seconds_per_timestep=60.0)
+    state = generic_boiler.BurnerState(is_lit=False, seconds_in_state=float("inf")).after_step(
+        is_lit=True, seconds_per_timestep=60.0
+    )
     firing = generic_boiler.BoilerFiring(
         fuel_power_in_watt=0.0,
         stream=hydronics.FluidStream(mass_flow_kg_per_s=0.0, t_supply_c=0.0, power_w=0.0),

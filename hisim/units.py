@@ -6,8 +6,6 @@ from abc import ABCMeta
 import dataclasses
 from typing import Any, ClassVar, TypeVar, overload, Generic
 
-from hisim.utils import InstanceCounter
-
 T = TypeVar("T", bound=type)
 
 
@@ -66,7 +64,7 @@ U = TypeVar("U", bound=AbstractUnit)
 
 
 @dataclasses.dataclass
-class Quantity(InstanceCounter, Generic[V, U]):
+class Quantity(Generic[V, U]):
     """Generic container for values and `UnitType` instances."""
 
     value: V

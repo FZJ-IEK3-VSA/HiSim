@@ -13,7 +13,7 @@ from typing import ClassVar, Dict, Optional, Tuple
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
-from hisim.components.generic_pv_system.calculation import PVLibModuleAndInverterEnum
+from hisim.components.generic_pv_system.calculation import GenericInverter, PVLibModuleAndInverterEnum
 from hisim.config import (
     ComponentID,
     ConfigBase,
@@ -98,6 +98,10 @@ class PVSystemConfig(ConfigBase):
     it from the roof the array stands on. An author who knows the array's power pins the field
     instead.
 
+    The default inverter is the generic PVWatts V5 inverter (:class:`GenericInverter`), sized from the array's
+    peak power at a DC/AC ratio of 1.1. A database row named in ``inverter_name`` instead is a microinverter,
+    one per module; a row far larger than one module is refused.
+
     Where the inverter stands is sizable too: ``installation_location`` follows the building's technical room
     unless a file pins it. It decides where the inverter's loss goes, into the building's heated zone or out of
     the house (``roadmap/device_location_spec.md``, D-d and D-h; bead hisim-device-location-820d.5).
@@ -141,7 +145,11 @@ class PVSystemConfig(ConfigBase):
     location: str = "Aachen"
     module_name: str = "Trina Solar TSM-435NE09RC.05"
     integrate_inverter: bool = True
-    inverter_name: str = "Enphase Energy Inc : IQ8P-3P-72-E-DOM-US [208V]"
+    #: The generic PVWatts inverter of the whole array, or the database row of a microinverter, one per
+    #: module. Where the inverter stands is decided by ``installation_location`` alone: an author who names a
+    #: roof-mounted microinverter row also pins ``installation_location: OUTDOORS``, or its loss is booked
+    #: where the technical room is.
+    inverter_name: str = GenericInverter.PVWATTS.value
     module_database: PVLibModuleAndInverterEnum = PVLibModuleAndInverterEnum.CEC_MODULE_DATABASE
     inverter_database: PVLibModuleAndInverterEnum = PVLibModuleAndInverterEnum.CEC_INVERTER_DATABASE
     #: Orientation of the array in degrees, 180 being due south.
@@ -204,19 +212,22 @@ class PVSystemConfig(ConfigBase):
     )
 
     def __post_init__(self) -> None:
-        """Refuses a share of the rooftop maximum that is not a share.
+        """Normalize ``GenericInverter`` to its string value and refuse a share outside ``[0, 1]``.
 
-        The field is a fraction in ``[0, 1]``: the rooftop law multiplies the array's maximum by
+        The share is a fraction in ``[0, 1]``: the rooftop law multiplies the array's maximum by
         it, so a percentage typed as ``50`` sizes a fifty-fold rooftop and a negative share sizes a
         generator that consumes -- each producing a run that finishes and reports plausible
         numbers for a question nobody asked. It is also the provenance a record carries beside the
         power it explains, so a value outside the range is a record that cannot be read back as
         one. Only the share is checked here: ``power_in_watt`` is a sizable field and may still
-        hold ``AUTO`` or a law at construction time.
+        hold ``AUTO`` or a law at construction time. A :class:`GenericInverter` enum member passed
+        as ``inverter_name`` is normalized to its plain string value so recorded YAML round-trips.
 
         Raises:
             ValueError: If ``share_of_maximum_pv_potential`` lies outside ``[0, 1]``.
         """
+        if isinstance(self.inverter_name, GenericInverter):
+            self.inverter_name = self.inverter_name.value
         if not 0.0 <= self.share_of_maximum_pv_potential <= 1.0:
             raise ValueError(
                 "The share of the maximum PV potential is a fraction between 0 and 1, not "
@@ -230,8 +241,10 @@ class PVSystemConfig(ConfigBase):
         """The fleet's rooftop array, scaled to the roof it stands on.
 
         The field defaults are this array: south-facing at thirty degrees, built of Trina Solar
-        TSM-435NE09RC.05 modules from the CEC module database behind an Enphase IQ8P inverter from
-        the CEC inverter database, filling the whole usable roof. What it does not fix is the
+        TSM-435NE09RC.05 modules from the CEC module database behind the generic PVWatts V5 inverter,
+        sized at a DC/AC ratio of 1.1 from the array's power, filling the whole usable roof. The
+        inverter is a device of the technical room, the location the preset's
+        ``installation_location`` follows. What the preset does not fix is the
         array's power: ``power_in_watt`` stays ``AUTO`` so that :data:`ROOFTOP_POWER_LAW` derives
         it from the building's roof area, and an author who knows the power pins the field
         instead. Nor does it fix where the inverter stands: ``installation_location`` stays

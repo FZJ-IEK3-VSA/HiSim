@@ -64,12 +64,14 @@ class ParameterNormalisation:
     PART_LOAD_KEY: ClassVar[str] = "part_load_above_seconds"
 
     #: Fields deliberately left out of the comparison, each because it describes the machine or
-    #: the invocation rather than the simulation. ``cache_dir_path`` is the one that matters:
-    #: eleven setups point it at a cluster directory behind an existence probe, so keeping it
-    #: would make two identical runs on two machines look different. ``component_trace`` only records the run's
+    #: the invocation rather than the simulation. ``cache_dir_path`` and ``cache_directories``
+    #: describe where a machine caches data (a run resolves ``cache_directories``, else
+    #: ``HISIM_CACHE_DIRECTORIES``, else ``cache_dir_path``), so keeping them would make two
+    #: identical runs on two machines look different. ``component_trace`` only records the run's
     #: calls (:mod:`hisim.component_trace`) and changes no result.
     IGNORED_FIELDS: ClassVar[Tuple[str, ...]] = (
         "cache_dir_path",
+        "cache_directories",
         "result_directory",
         "figure_format",
         "timesteps",

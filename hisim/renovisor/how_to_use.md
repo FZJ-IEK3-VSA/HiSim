@@ -688,6 +688,11 @@ differences are then sorted into `min <= best <= max`, so a price uncertainty bo
 instead of widening the band. Combining the two evaluations' own bands gives a wider, wrong range. No
 investment enters it, so it is stated when `unpriced_investment` withholds the other differences.
 
+Every `by_subject[]` row also carries `fixed_operation_in_euro` (schema version 13,
+`hisim-cost-data-l07.1`) for the subject's `FIXED_OPERATION` NPV (such as metering fees and chimney
+sweeps), separate from `maintenance_in_euro`, so a subject's category columns keep summing to
+`npv_in_euro`.
+
 `plan_start_year` (a calendar year, 1900–2100) is the year the plan starts in, the reader's own
 "now". Every `annual[].calendar_year` of the result is `plan_start_year + year`, and `null` when
 the block states none: the document never dates a plan from its weather. `weather_year` is the year

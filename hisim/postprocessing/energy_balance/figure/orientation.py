@@ -138,12 +138,30 @@ class Orientation:
         return None
 
     @staticmethod
-    def parallel_seconds(graph: DrawnGraph) -> Set[int]:
-        """Return the links that run beside a tree connection between the same source and target.
+    def antiparallel_seconds(graph: DrawnGraph) -> Set[int]:
+        """Return links that run opposite a tree connection between two adjacent nodes on the main chain."""
+        tree_links = {edge.link_id for tree in graph.trees for edge in tree.edges}
+        chain_nodes = set(graph.chain)
+        tree_directions = {
+            (link.source, link.target)
+            for link in graph.links
+            if link.link_id in tree_links and link.source in chain_nodes and link.target in chain_nodes
+        }
+        return {
+            link.link_id
+            for link in graph.links
+            if link.link_id not in tree_links and (link.target, link.source) in tree_directions
+        }
 
-        Example: a gas meter feeds its boiler fuel for space heating (the tree connection) and fuel for hot water; the
-        hot-water link is a second. A second is drawn as an arrow of its own, below the first with a visible gap,
-        instead of a stub stacked under the tree connection (which reads as a misaligned edge).
+    @staticmethod
+    def parallel_seconds(graph: DrawnGraph) -> Set[int]:
+        """Return the links that run beside a tree connection between the same two nodes.
+
+        Includes both same-direction parallel links (e.g. a gas meter feeding a boiler space-heating fuel on the tree
+        connection and hot-water fuel on a second link) and antiparallel return links along the main chain (e.g. a
+        heat pump drawing reverse-cycle defrost heat back from the space-heating buffer opposite the heating tree
+        connection). Each second is drawn as an arrow of its own below the tree connection with a visible gap,
+        instead of attaching to head/tail and blocking unrelated corridors above the chain.
         """
         tree_links = {edge.link_id for tree in graph.trees for edge in tree.edges}
         pairs: Dict[Tuple[str, str], List[int]] = {}
@@ -154,6 +172,7 @@ class Orientation:
             # Two cross-links between the same nodes are already two routed arrows (the household's heat flows).
             if len(link_ids) > 1 and any(k in tree_links for k in link_ids):
                 seconds.update(k for k in link_ids if k not in tree_links)
+        seconds.update(Orientation.antiparallel_seconds(graph))
         return seconds
 
     @staticmethod

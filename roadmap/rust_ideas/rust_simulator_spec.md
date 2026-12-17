@@ -44,9 +44,9 @@ under active development.
 
 These gate everything in §3. All of them are small, and none requires a Rust toolchain except **M2**.
 
-- [ ] **M0 — per-element container costs on our CPython.** Read and write cost for `list`, → hisim-rust-ideas-9ks.23
+- [x] **M0 — per-element container costs on our CPython.** Read and write cost for `list`, → hisim-rust-ideas-9ks.23
   `array.array('d')`, `memoryview` format `'d'`, and numpy scalar indexing. Establishes where the
-  boxing conversion is cheapest to pay. Expected ordering (to be confirmed, not assumed): list
+  boxing conversion is cheapest to pay. Expected ordering (confirmed in §6): list
   fastest per element, every unboxed buffer slower, numpy slowest — which is why an unboxed buffer
   handed to Python is the wrong shape.
 - [ ] **M1 — call-site variants.** One representative component, four `i_simulate` bodies: → hisim-rust-ideas-9ks.24
@@ -266,6 +266,32 @@ Recorded so they are not re-proposed.
 - **D6 — a Rust binary embedding CPython** (`pyo3` with `auto-initialize`). Buys nothing during
   transition and costs interpreter discovery, venv/site-packages resolution and a new deployment
   story. Build a cdylib with maturin instead and let Python own the process.
+
+## 6. Measured results
+
+### M0 — per-element container costs
+
+Measured 2026-12-17 at `aec1ff8` on CPython 3.11.18 (numpy 2.4.6), Linux 6.8 x86_64, pinned to one CPU.
+Container size 141 (the measured setup's output count), scattered access stride 37, 1,000,000 elements per
+repeat, 3 warm-up passes and 15 timed repeats with `time.process_time_ns`; each figure is the fastest repeat,
+in ns per element, and the empty loop baseline (`for i in indices: pass`) is 5–6 ns. Read accumulates the
+element into a local float; write stores a Python float into the element.
+
+| Container | Read ns/element | Write ns/element |
+|---|---|---|
+| `list` | 20 | 12 |
+| `array.array('d')` | 33 | 37 |
+| `memoryview` format `'d'` | 34 | 25 |
+| numpy `float64` scalar indexing | 77 | 40 |
+
+The expected ordering holds: the list is fastest for both reads and writes, every unboxed buffer is slower,
+and numpy scalar indexing is slowest (about 4× the list on reads and 3× on writes). The list stores and returns
+the boxed float directly; `array.array` and the `'d'` memoryview unbox each written Python float and allocate a
+new Python float on each read, while numpy adds its scalar wrapper on both. Among the buffers the memoryview's
+write is cheaper than `array.array`'s, but both are still slower than the list. This confirms that an unboxed
+buffer handed to Python is the wrong shape for per-element access: the conversion is better paid once per
+component in a tight Rust loop (O3), and numpy remains a poor value store (D1, D2). The reproduction record is
+tag `measurements/rust-simulator`, `2026-12-17-m0-container-costs/README.md`.
 
 ---
 

@@ -25,6 +25,8 @@ class Metrics:
     TRIVIAL_EFFICIENCY_PERCENT: ClassVar[float] = 99.95
     #: The name of the Building's KPI of its conditioned floor area, in m².
     FLOOR_AREA_KPI: ClassVar[str] = "Conditioned floor area"
+    #: The name of the Battery's KPI of its idle standby energy, in kWh.
+    BATTERY_STANDBY_KPI: ClassVar[str] = "Battery standby energy"
     #: The caption's energy KPIs over the run, in kWh, each with its label.
     GRID_KPIS: ClassVar[Tuple[Tuple[str, str], ...]] = (("Total energy from grid", "grid import"), ("Total energy to grid", "grid export"))
     #: The caption's rate KPIs, in %, each with its label.
@@ -95,10 +97,12 @@ class Metrics:
             return Metrics.pv_lines(node, inputs)
         if role is Role.BUILDING:
             return Metrics.building_lines(node, inputs)
+        if role is Role.ELECTRIC_STORAGE:
+            line = Metrics.storage_line(node, inputs)
+            return [line] if line else []
         line = {
             Role.GENERATOR: Metrics.generator_line,
             Role.SOLAR_COLLECTOR: Metrics.collector_line,
-            Role.ELECTRIC_STORAGE: Metrics.storage_line,
             Role.COOLER: Metrics.cooler_line,
         }.get(role, lambda _: None)(node)
         return [line] if line else []
@@ -146,13 +150,21 @@ class Metrics:
         return f"collector efficiency {efficiency * 100:.0f} %" if efficiency is not None else None
 
     @staticmethod
-    def storage_line(node: DrawnNode) -> Optional[str]:
-        """Return a battery's AC round trip: discharge over charge plus the storage it drew down (less what it stored).
+    def storage_line(node: DrawnNode, inputs: Optional[SankeyInputs] = None) -> Optional[str]:
+        """Return a battery's AC round trip without standby: discharge over charge less standby plus storage drawdown.
 
         Over a week a battery may give back more than it took; without the storage change the round trip could read
-        194 %. Example: 16 kWh discharged from 8.3 kWh charged and 11 kWh drawn from storage is 83 %.
+        194 %. Example: 16 kWh discharged from 8.3 kWh charged and 11 kWh drawn from storage is 83 %. When ``inputs``
+        carries the battery's ``Battery standby energy`` KPI, standby is subtracted from ``charge`` so the Sankey
+        caption matches the standby-free round trip reported by the KPIs and economics balance.
         """
-        charge = sum(f.value_kwh for f in node.flows_where(is_input=True, kind=FlowKind.LINK))
+        raw_charge = sum(f.value_kwh for f in node.flows_where(is_input=True, kind=FlowKind.LINK))
+        standby = (
+            inputs.kpi_of_component(Metrics.BATTERY_STANDBY_KPI, node.name) or 0.0
+            if inputs is not None
+            else 0.0
+        )
+        charge = max(0.0, raw_charge - standby)
         discharge = -sum(f.value_kwh for f in node.flows_where(is_input=False, kind=FlowKind.LINK))
         stored = sum(f.value_kwh for f in node.flows if f.kind is FlowKind.STORAGE)
         round_trip = Metrics.ratio(discharge, charge + stored)

@@ -339,6 +339,19 @@ def _device_energy_flows(
         value = EnergyUnitConversion.to_kwh(
             total, unit, seconds_per_timestep, f"{component.component_name}.{spec.field_name}"
         )
+        if spec.subtract_field_name is not None:
+            subtract_column = _output_column_and_unit(
+                component.component_name, spec.subtract_field_name, all_outputs, results
+            )
+            if subtract_column is not None:
+                subtract_series, subtract_unit = subtract_column
+                subtract_kwh = EnergyUnitConversion.to_kwh(
+                    float(subtract_series.clip(lower=0.0).sum()),
+                    subtract_unit,
+                    seconds_per_timestep,
+                    f"{component.component_name}.{spec.subtract_field_name}",
+                )
+                value = max(0.0, value - subtract_kwh)
         if value:
             flows[spec.role.value] = flows.get(spec.role.value, 0.0) + value
     try:

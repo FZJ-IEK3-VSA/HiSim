@@ -984,3 +984,55 @@ class TestANegativeProductionIsConsumption:
 
         assert list(filtered["building_production"]) == [500.0, 0.0]
         assert list(filtered["building_consumption"]) == [100.0, 125.0]
+
+    @pytest.mark.base
+    def test_unpaired_battery_standby_is_refused_and_battery_charge_never_goes_negative(self) -> None:
+        """Catches STANDBY_CONSUMPTION without CHARGE_DISCHARGE, or standby exceeding positive charging power."""
+        standby_only = ComponentOutput(
+            object_name="OrphanBattery",
+            field_name="StandbyPowerInWatt",
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT,
+            postprocessing_flag=[InandOutputType.STANDBY_CONSUMPTION, ComponentType.BATTERY],
+            component_id=ComponentID(name="OrphanBattery"),
+        )
+        building = standby_only.building_label
+        preparation = _bare_preparation(building)
+        preparation.simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
+        with pytest.raises(ValueError, match="OrphanBattery"):
+            preparation.filter_results_according_to_postprocessing_flags(
+                all_outputs=[standby_only],
+                results=pd.DataFrame({0: [16.0]}),
+                building_objects_in_district=building,
+            )
+
+        charge = ComponentOutput(
+            object_name="Battery",
+            field_name="AcBatteryPowerUsed",
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT,
+            postprocessing_flag=[InandOutputType.CHARGE_DISCHARGE, ComponentType.BATTERY],
+            component_id=ComponentID(name="Battery"),
+        )
+        stored = ComponentOutput(
+            object_name="Battery",
+            field_name="StoredEnergyIncrease",
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT_HOUR,
+            postprocessing_flag=[InandOutputType.STORED_ENERGY_INCREASE, ComponentType.BATTERY],
+            component_id=ComponentID(name="Battery"),
+        )
+        standby = ComponentOutput(
+            object_name="Battery",
+            field_name="StandbyPowerInWatt",
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT,
+            postprocessing_flag=[InandOutputType.STANDBY_CONSUMPTION, ComponentType.BATTERY],
+            component_id=ComponentID(name="Battery"),
+        )
+        filtered = preparation.filter_results_according_to_postprocessing_flags(
+            all_outputs=[charge, stored, standby],
+            results=pd.DataFrame({0: [10.0], 1: [0.0], 2: [16.0]}),
+            building_objects_in_district=building,
+        )
+        assert list(filtered["battery_charge"]) == [0.0]

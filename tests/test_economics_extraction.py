@@ -1127,8 +1127,11 @@ class TestDeviceEnergyFlows:
         the round-trip loss the balance exists to show.
         """
         flows = self._flows(
-            _device("Battery", AcBatteryPowerUsed="AcBatteryPowerUsed"),
-            [("AcBatteryPowerUsed", lt.Units.WATT, [4000.0, -2000.0, 1000.0])],
+            _device("Battery", AcBatteryPowerUsed="AcBatteryPowerUsed", StandbyPowerInWatt="StandbyPowerInWatt"),
+            [
+                ("AcBatteryPowerUsed", lt.Units.WATT, [4000.0, -2000.0, 1000.0, 16.0]),
+                ("StandbyPowerInWatt", lt.Units.WATT, [0.0, 0.0, 0.0, 16.0]),
+            ],
         )
         assert flows == {
             "BATTERY_CHARGE": pytest.approx(1.25),
@@ -1443,6 +1446,12 @@ class TestTheEnergyBalanceTableMatchesTheRealClasses:
             assert declared[spec.output_constant] in _CONVERTIBLE_UNITS or declared[
                 spec.output_constant
             ] in {"WATT", "WATT_HOUR", "KWH"}
+            if spec.subtract_output_constant is not None:
+                sub_col = getattr(component_class, spec.subtract_output_constant, None)
+                assert isinstance(sub_col, str), f"{class_name}.{spec.subtract_output_constant} is not a constant"
+                assert spec.subtract_output_constant in declared, (
+                    f"{class_name}.{spec.subtract_output_constant} names no declared electricity output"
+                )
 
     def test_every_electricity_carrying_class_in_the_tree_has_a_row(self):
         """The table is total, so an absent class is an omission rather than a decision.

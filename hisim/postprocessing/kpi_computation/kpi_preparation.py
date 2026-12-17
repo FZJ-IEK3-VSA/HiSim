@@ -89,6 +89,10 @@ class KpiPreparation:
         storage charge/discharge is flagged with InandOutputType.CHARGE_DISCHARGE. For batteries to be considered as wished, they additionally need the
         Component itself as postprocesessing flag: ComponentType.CAR_BATTERY or ComponentType.BATTERY
 
+        A battery's standby draw (``STANDBY_CONSUMPTION`` and ``ComponentType.BATTERY``) is a part of its positive
+        charge-discharge power; it is taken out of the battery charge and added to the total consumption, so the
+        battery's charging, losses and round trip leave it out while the grid balance keeps it.
+
         A negative value of a production column is electricity the producer draws, such as a PV inverter's 10 W at
         night: it is added to the total consumption, as the electricity meter nets it against the production. Clipped
         away, it went missing from the consumption, and a battery that covered it showed it as grid injection.
@@ -106,6 +110,7 @@ class KpiPreparation:
         pv_production_ids = []
         windturbine_production_ids = []
         battery_charge_discharge_ids = []
+        battery_standby_ids = []
         battery_stored_energy_increase_ids = []
         buildings_consumption_ids = []
 
@@ -152,6 +157,11 @@ class KpiPreparation:
                         and ComponentType.BATTERY in output.postprocessing_flag
                     ):
                         battery_stored_energy_increase_ids.append(index)
+                    if (
+                        InandOutputType.STANDBY_CONSUMPTION in output.postprocessing_flag
+                        and ComponentType.BATTERY in output.postprocessing_flag
+                    ):
+                        battery_standby_ids.append(index)
                     if InandOutputType.CHARGE_DISCHARGE in output.postprocessing_flag:
                         if ComponentType.BATTERY in output.postprocessing_flag:
                             battery_charge_discharge_ids.append(index)
@@ -171,6 +181,11 @@ class KpiPreparation:
             battery_charge_discharge_ids=battery_charge_discharge_ids,
             battery_stored_energy_increase_ids=battery_stored_energy_increase_ids,
         )
+        self._refuse_unpaired_battery_standby(
+            all_outputs=all_outputs,
+            battery_charge_discharge_ids=battery_charge_discharge_ids,
+            battery_standby_ids=battery_standby_ids,
+        )
 
         def in_watt(column_ids: List[int]) -> pd.DataFrame:
             """Return the columns at these positions, each converted from its declared power unit into W."""
@@ -181,9 +196,16 @@ class KpiPreparation:
         building_production_in_watt = in_watt(buildings_production_ids)
         # A producer's negative output is electricity it draws, such as a PV inverter's consumption at night; the meter
         # nets it against the production, so the KPIs count it as consumption rather than drop it.
+        # A battery's standby draw is a part of its charge-discharge column; it is consumption, not charging.
+        battery_standby_in_watt = (
+            in_watt(battery_standby_ids).clip(lower=0).sum(axis=1)
+            if battery_standby_ids
+            else pd.Series(0.0, index=results.index)
+        )
         result_dataframe["total_consumption"] = (
             in_watt(total_consumption_ids).clip(lower=0).sum(axis=1)
             - production_in_watt.clip(upper=0).sum(axis=1)
+            + battery_standby_in_watt
         )
         result_dataframe["building_consumption"] = (
             in_watt(buildings_consumption_ids).clip(lower=0).sum(axis=1)
@@ -193,7 +215,9 @@ class KpiPreparation:
         result_dataframe["building_production"] = building_production_in_watt.clip(lower=0).sum(axis=1)
         result_dataframe["pv_production"] = in_watt(pv_production_ids).clip(lower=0).sum(axis=1)
         result_dataframe["windturbine_production"] = in_watt(windturbine_production_ids).clip(lower=0).sum(axis=1)
-        result_dataframe["battery_charge"] = in_watt(battery_charge_discharge_ids).clip(lower=0).sum(axis=1)
+        result_dataframe["battery_charge"] = (
+            in_watt(battery_charge_discharge_ids).clip(lower=0).sum(axis=1) - battery_standby_in_watt
+        ).clip(lower=0.0)
         result_dataframe["battery_discharge"] = in_watt(battery_charge_discharge_ids).clip(upper=0).sum(axis=1) * (-1)
         result_dataframe["battery_stored_energy_increase_in_watt_hour"] = self._columns_in_unit(
             results, all_outputs, battery_stored_energy_increase_ids, self.WATT_HOUR_PER_ENERGY_UNIT, "Wh"
@@ -231,6 +255,22 @@ class KpiPreparation:
                 "the increase of its stored energy (STORED_ENERGY_INCREASE and BATTERY), and the other way round. "
                 f"Charging power only: {sorted(charging_batteries - storing_batteries)}; stored energy only: "
                 f"{sorted(storing_batteries - charging_batteries)}."
+            )
+
+    @staticmethod
+    def _refuse_unpaired_battery_standby(
+        all_outputs: List,
+        battery_charge_discharge_ids: List[int],
+        battery_standby_ids: List[int],
+    ) -> None:
+        """Refuse a battery that publishes ``STANDBY_CONSUMPTION`` without a paired ``CHARGE_DISCHARGE`` output."""
+        charging_batteries = {all_outputs[index].component_name for index in battery_charge_discharge_ids}
+        standby_batteries = {all_outputs[index].component_name for index in battery_standby_ids}
+        unpaired = standby_batteries - charging_batteries
+        if unpaired:
+            raise ValueError(
+                "Every battery publishing STANDBY_CONSUMPTION must also publish CHARGE_DISCHARGE and BATTERY so "
+                f"standby can be subtracted from its charging column. Standby without charging power: {sorted(unpaired)}."
             )
 
     @staticmethod

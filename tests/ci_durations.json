@@ -3,6 +3,7 @@
   "default_seconds": 20,
   "seconds": {
     "tests/renovisor/test_economics_context.py": 16,
+    "tests/test_battery_round_trip_band.py": 100,
     "tests/test_building.py": 6,
     "tests/test_controller_l2_energy_management_system.py": 29,
     "tests/test_dhw_chain_time_resolution.py::household_district_heating_building_sizer": 63,

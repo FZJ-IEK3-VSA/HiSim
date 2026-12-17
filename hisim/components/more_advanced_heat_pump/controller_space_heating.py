@@ -1,4 +1,4 @@
-"""The space-heating L1 controller of the hplib heat pump.
+"""The space-heating L1 controller of the heat pump.
 
 :class:`MoreAdvancedHeatPumpHPLibControllerSpaceHeating` switches the heat pump's space-heating side on and off on the
 buffer's start-of-step water temperature against the supply temperature the heating curve asks for, heats only in the
@@ -56,7 +56,7 @@ from hisim.economics.facts import CostRelevance
 @dataclass_json
 @dataclass
 class MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig(ConfigBase):
-    """Configuration of the hplib heat pump's space-heating controller.
+    """Configuration of the heat pump's space-heating controller.
 
     The on/off logic in front of the machine's space-heating side: it compares the buffer
     vessel's water temperature with the supply temperature the heating curve asks for, and it
@@ -158,7 +158,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig(ConfigBase):
 
 @unique
 class HeatPumpSpaceHeatingMode(int, Enum):
-    """The modes of the hplib heat pump's space-heating controller, with the ``State_SH`` values it publishes.
+    """The modes of the heat pump's space-heating controller, with the ``State_SH`` values it publishes.
 
     The heat pump reads the value as its space-heating switch: 1 heats, -1 cools (control mode 2 with floor heating
     only), 0 does neither.
@@ -783,9 +783,10 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         (:meth:`conditions_heating_cooling_off`). The same law decides a second time at the switch points without the
         energy manager's raise, from the mode without the raise the step started with: the own need. Its ratio is the
         ratio without the raise of the state at the step's start, so the own need does not move within the step. In
-        PV mode the requested ratio is :meth:`pv_mode_part_load_ratio`. The decision is returned as a new state and
-        published by :meth:`publish`; a forced pass publishes the state of the last unforced pass
-        (:meth:`publish_forced`).
+        PV mode the requested ratio is :meth:`pv_mode_part_load_ratio`. Outside the heating season the energy manager's
+        buffer raise is ignored here, at the L1 controller that receives it, so neither the switch points nor the
+        published target carry it. The decision is returned as a new state and published by :meth:`publish`; a forced
+        pass publishes the state of the last unforced pass (:meth:`publish_forced`).
 
         Args:
             timestep: The step.
@@ -800,12 +801,16 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         """
         water_temperature_input_in_celsius = stsv.get_input_value(self.water_temperature_input_channel)
         heating_flow_temperature_from_heat_distribution_system = stsv.get_input_value(self.supply_temperature_set_channel)
-        storage_temperature_modifier = stsv.get_input_value(self.simple_hot_water_storage_temperature_modifier_channel)
+        effective_storage_temperature_modifier_in_kelvin = (
+            stsv.get_input_value(self.simple_hot_water_storage_temperature_modifier_channel)
+            if stsv.get_input_value(self.heating_season_channel) > 0.5
+            else 0.0
+        )
         condensation_floor_in_celsius = stsv.get_input_value(self.condensation_floor_temperature_channel)
         mode = self.mode_after_decision(
             state.mode, stsv=stsv, water_temperature_input_in_celsius=water_temperature_input_in_celsius,
             set_heating_flow_temperature_in_celsius=heating_flow_temperature_from_heat_distribution_system,
-            storage_temperature_modifier=storage_temperature_modifier,
+            storage_temperature_modifier=effective_storage_temperature_modifier_in_kelvin,
         )
         mode_without_raise = self.mode_after_decision(
             state.mode_without_raise, stsv=stsv, water_temperature_input_in_celsius=water_temperature_input_in_celsius,
@@ -814,7 +819,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         )
         target_temperature_in_celsius = self.space_heating_target_temperature_in_celsius(
             supply_temperature_set_in_celsius=heating_flow_temperature_from_heat_distribution_system,
-            storage_temperature_modifier_in_kelvin=storage_temperature_modifier,
+            storage_temperature_modifier_in_kelvin=effective_storage_temperature_modifier_in_kelvin,
             upper_temperature_offset_in_kelvin=self.upper_temperature_offset_for_state_conditions_in_celsius,
         )
         requested_part_load_ratio = self.space_heating_part_load.next_requested_raising_ratio(
@@ -850,7 +855,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             stsv,
             accumulated_starts=state.cycle_starts_accumulated,
             set_heating_flow_temperature_in_celsius=heating_flow_temperature_from_heat_distribution_system,
-            storage_temperature_modifier=storage_temperature_modifier,
+            storage_temperature_modifier=effective_storage_temperature_modifier_in_kelvin,
         )
         return HeatPumpSpaceHeatingControllerState(
             mode=mode,

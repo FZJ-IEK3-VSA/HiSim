@@ -1,104 +1,22 @@
-"""hplib's answer as a typed value and the frozen values one step of the hplib heat pump passes between its functions.
+"""The typed values one step of the heat pump passes between its functions.
 
-:class:`HplibResult` is the adapter between hplib's result dictionary and the heat pump: the heat pump reads typed
-fields instead of dictionary keys, and the interpolation between two cached grid points is one pure function.
-:class:`CalculationRequest` is the key of that cache. :class:`HeatPumpOperation` and its companions
-(:class:`HeatPumpStepConditions`, :class:`HeatPumpRunTimers`, :class:`HeatPumpModeTrack`,
-:class:`HeatPumpSwitchCounters`, :class:`HeatPumpEnergyTotals`) carry one step's inputs, timers, counters and running
-totals, so the component's step is a chain of pure functions over them. Nothing here needs the component
+:class:`HeatPumpOperation` and its companions (:class:`SpaceHeatingPowerRange`, :class:`HeatPumpStepConditions`,
+:class:`HeatPumpRunTimers`, :class:`HeatPumpModeTrack`, :class:`HeatPumpSwitchCounters`,
+:class:`HeatPumpEnergyTotals`) carry one step's inputs, timers, counters and running totals, so the component's
+step is a chain of pure functions over them. Nothing here needs the component
 (:mod:`hisim.components.more_advanced_heat_pump.heat_pump`).
 """
 
 from dataclasses import dataclass
-from typing import Any, Mapping, NamedTuple, Optional
+from typing import NamedTuple, Optional
 
 from hisim.components.more_advanced_heat_pump.backup_rod import (
     RodAssistedHeating,
 )
 
 
-@dataclass(frozen=True)
-class HplibResult:
-
-    """The machine's answer at one operating point, the numbers the heat pump computes with.
-
-    An adapter between the result dictionary of :class:`CarnotCopHeatPump` (hplib's keys: hplib's thermal power,
-    outlet and flow, the Carnot-efficiency COP) and the heat pump: the heat pump reads typed fields instead of
-    dictionary keys, and the interpolation between two cached grid points is one pure function
-    (:meth:`interpolated`).
-    """
-
-    #: The water temperature leaving the heat pump's secondary side, in °C (hplib's ``T_out``).
-    outlet_temperature_in_celsius: float
-    #: The secondary side's mass flow, in kg/s (hplib's ``m_dot``).
-    mass_flow_in_kg_per_second: float
-    #: The machine's thermal power, hplib's compressor capacity, in W (``P_th``).
-    thermal_power_in_watt: float
-    #: The machine's electrical power, the thermal power over the COP, in W (``P_el``).
-    electrical_power_in_watt: float
-    #: The coefficient of performance, dimensionless (``COP``).
-    cop: float
-    #: The energy efficiency ratio of cooling, dimensionless (``EER``).
-    eer: float
-
-    @staticmethod
-    def from_hplib(results: Mapping[str, Any]) -> "HplibResult":
-        """Return the fields of a machine's result dictionary, as floats.
-
-        For example, ``{"T_out": 35.0, "m_dot": 0.38, "P_th": 7900.0, "P_el": 1880.0, "COP": 4.2, "EER": 0.0}`` gives a
-        result with an outlet of 35 °C and a COP of 4.2.
-
-        Args:
-            results: The machine's result, calibrated or not, with the keys ``T_out``, ``m_dot``, ``P_th``, ``P_el``,
-                ``COP`` and ``EER``.
-
-        Returns:
-            The typed result.
-        """
-        return HplibResult(
-            outlet_temperature_in_celsius=float(results["T_out"]),
-            mass_flow_in_kg_per_second=float(results["m_dot"]),
-            thermal_power_in_watt=float(results["P_th"]),
-            electrical_power_in_watt=float(results["P_el"]),
-            cop=float(results["COP"]),
-            eer=float(results["EER"]),
-        )
-
-    @staticmethod
-    def interpolated(*, lower: "HplibResult", upper: "HplibResult", share_of_upper: float) -> "HplibResult":
-        """Return the linear interpolation between hplib's results at two neighbouring return temperatures.
-
-        Every field is ``lower + share_of_upper (upper - lower)``. For example, a return of 47.04 °C on the 0.1 K grid
-        takes 60 % of the result at 47.0 °C and 40 % of the one at 47.1 °C. The machine's answers are continuous in the
-        return (hplib's jump to its heating rod is gone, :class:`CarnotCopHeatPump`), so every return is interpolated.
-
-        Args:
-            lower: The result at the lower grid point.
-            upper: The result at the upper grid point.
-            share_of_upper: The upper point's weight, dimensionless, from 0 to 1.
-
-        Returns:
-            The interpolated result.
-        """
-
-        def between(lower_value: float, upper_value: float) -> float:
-            """Return the value at ``share_of_upper`` of the way from ``lower_value`` to ``upper_value``."""
-            return lower_value + share_of_upper * (upper_value - lower_value)
-
-        return HplibResult(
-            outlet_temperature_in_celsius=between(
-                lower.outlet_temperature_in_celsius, upper.outlet_temperature_in_celsius
-            ),
-            mass_flow_in_kg_per_second=between(lower.mass_flow_in_kg_per_second, upper.mass_flow_in_kg_per_second),
-            thermal_power_in_watt=between(lower.thermal_power_in_watt, upper.thermal_power_in_watt),
-            electrical_power_in_watt=between(lower.electrical_power_in_watt, upper.electrical_power_in_watt),
-            cop=between(lower.cop, upper.cop),
-            eer=between(lower.eer, upper.eer),
-        )
-
-
 class SpaceHeatingPowerRange(NamedTuple):
-    """The space-heating electricity the hplib heat pump's compressor would draw at full load and at its minimum load, in W.
+    """The space-heating electricity the heat pump's compressor would draw at full load and at its minimum load, in W.
 
     The heat pump publishes both once per step, from the step's start temperatures, for its space-heating controller
     and the energy manager. Both are the compressor's: the backup heating rod is not part of them. For example, a
@@ -115,7 +33,7 @@ class SpaceHeatingPowerRange(NamedTuple):
 @dataclass(frozen=True)
 class HeatPumpStepConditions:
 
-    """The temperatures the hplib heat pump reads in one step.
+    """The temperatures the heat pump reads in one step.
 
     The hot-water set temperature is None without hot-water preparation.
     """
@@ -198,7 +116,7 @@ class HeatPumpSwitchCounters:
 @dataclass(frozen=True)
 class HeatPumpOperation:
 
-    """The hplib heat pump's powers, outlets and flows in one step, whatever mode it runs in.
+    """The heat pump's powers, outlets and flows in one step, whatever mode it runs in.
 
     Each mode fills it through one factory (:meth:`space_heating`, :meth:`hot_water`, :meth:`cooling`,
     :meth:`idle`); the circuit that does not run has no flow and its outlet is its return. The totals are
@@ -239,6 +157,21 @@ class HeatPumpOperation:
     def total_thermal_power_in_watt(self) -> float:
         """Return the heat of both circuits, in W."""
         return self.thermal_power_hot_water_in_watt + self.thermal_power_space_heating_in_watt
+
+    @property
+    def compressor_electrical_power_in_watt(self) -> float:
+        """Return the compressor's electricity in every mode, without the backup heating rod and the brine pump, in W.
+
+        A start owes its start-up loss only in a step where this is above 0, and a step books that loss only up to
+        the compressor's full load less this draw: passive cooling runs only the brine pump, so a step that enters
+        it is no compressor start. For example, a space-heating step drawing 1,200 W in
+        the compressor and 300 W in the rod gives 1,200 W.
+        """
+        return (
+            self.electrical_power_hot_water_in_watt
+            + self.electrical_power_space_heating_in_watt
+            + self.electrical_power_cooling_in_watt
+        )
 
     @property
     def total_electrical_power_in_watt(self) -> float:
@@ -413,7 +346,7 @@ class HeatPumpOperation:
 @dataclass(frozen=True)
 class HeatPumpEnergyTotals:
 
-    """The hplib heat pump's thermal and electrical energies of one step and its running totals after it, in Wh.
+    """The heat pump's thermal and electrical energies of one step and its running totals after it, in Wh.
 
     The running totals grow by the magnitude of each step's energy.
     """
@@ -442,29 +375,3 @@ class HeatPumpEnergyTotals:
     cumulative_electrical_space_heating_in_watt_hour: float
     #: The running total of the hot-water electricity, in Wh.
     cumulative_electrical_hot_water_in_watt_hour: float
-
-
-@dataclass
-class CalculationRequest:
-    """Class for caching HPLib parameters so that HPLib.simulate does not need to run so often."""
-
-    t_in_primary: float
-    t_in_secondary: float
-    t_amb: float
-    mode: int
-    operation_mode: str
-
-    def get_key(self):
-        """Get key of class with important parameters."""
-
-        return (
-            str(self.t_in_primary)
-            + " "
-            + str(self.t_in_secondary)
-            + " "
-            + str(self.t_amb)
-            + " "
-            + str(self.mode)
-            + " "
-            + str(self.operation_mode)
-        )

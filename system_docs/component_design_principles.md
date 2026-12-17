@@ -125,7 +125,7 @@ boiler's circulation pump, a collector's efficiency curve, an emitter's design p
   configuration value follows from the surrounding system before the run. It is a different concept and keeps its
   name.
 - **Not every helper class is a subcomponent.** Per-step results (`BoilerFiring`, `PumpOperatingPoint`,
-  `HplibResult`), state records (`HotWaterPriorityTimer`, `HeatPumpRunTimers`), cache keys and input bundles
+  `CompressorResult`), state records (`HotWaterPriorityTimer`, `HeatPumpRunTimers`), and input bundles
   (`PvSeriesInputs`), channel groups (`BoilerCircuitChannels`) and infrastructure (`PylpgWorkspace`) are not.
 
 ### Interface

@@ -125,6 +125,59 @@ class SankeySystems:
         return SankeySystems.inputs(kinds, edges, kpis=[floor_area], peak={"PV": 10_000.0})
 
     @staticmethod
+    def heat_pump_with_defrost_and_solar_thermal() -> SankeyInputs:
+        """Return a heat pump with an antiparallel defrost return from its buffer alongside solar-thermal DHW.
+
+        Reproduces the PR #1373 topology where ``SimpleHotWaterStorage -> MoreAdvancedHeatPumpHPLib`` runs
+        antiparallel to the main-chain space-heating link while a second electricity link enters the heat pump from
+        the meter and a solar collector feeds the DHW tank above the chain.
+        """
+        base = SankeySystems.heat_pump_house()
+        kinds = {node.name: node.kind for node in base.nodes}
+        kinds.update(
+            {
+                "taps": "boundary",
+                "DHWStorage": "component",
+                "DHWStorage · Loss": "loss",
+                "SolarThermalSystem": "component",
+                "SolarThermalSystem · Loss": "loss",
+                "HeatPump · Defrost": "loss",
+            }
+        )
+        edges: List[Edge] = [
+            (link.source, link.target, link.value_kwh, link.carrier, link.kind, link.label) for link in base.links
+        ]
+        # Add second electricity link (DHW) from Meter -> HeatPump, DHW tank + solar collector above,
+        # and antiparallel defrost return Buffer -> HeatPump.
+        edges.extend(
+            [
+                ("Meter", "HeatPump", 15.0, "electricity", "metered", "HeatPump.ElectricalInputPowerDHW"),
+                ("grid import", "Meter", 16.0, "electricity", "meter_boundary", "Meter.FromGridExtra"),
+                ("ambient heat source", "HeatPump", 35.0, "ambient_heat", "boundary", "HeatPump.AmbientDhw"),
+                ("HeatPump", "DHWStorage", 47.0, "domestic_hot_water_heat", "transfer", "DHWStorage.hp_loop"),
+                ("Buffer", "HeatPump", 12.0, "cooling", "transfer", "HeatPump.loop_defrost"),
+                ("HeatPump", "HeatPump · Defrost", 15.0, "ambient_heat", "loss", "HeatPump.DefrostToAmbient"),
+                ("sun", "SolarThermalSystem", 40.0, "solar", "boundary", "SolarThermalSystem.Sun"),
+                ("Meter", "SolarThermalSystem", 1.0, "electricity", "metered", "SolarThermalSystem.Pump"),
+                ("SolarThermalSystem", "SolarThermalSystem · Loss", 25.0, "solar", "loss", "SolarThermalSystem.Loss"),
+                ("SolarThermalSystem", "DHWStorage", 16.0, "domestic_hot_water_heat", "transfer", "DHWStorage.solar_loop"),
+                ("DHWStorage", "DHWStorage · Loss", 8.0, "domestic_hot_water_heat", "loss", "DHWStorage.Loss"),
+                ("DHWStorage", "taps", 55.0, "domestic_hot_water_heat", "boundary", "DHWStorage.Taps"),
+            ]
+        )
+        # Rebalance HeatPump -> Buffer (+12 kWh for the defrost draw)
+        balanced: List[Edge] = [
+            (s, t, v + 12.0, c, k, label) if (s == "HeatPump" and t == "Buffer" and c == "space_heating_heat") else (s, t, v, c, k, label)
+            for s, t, v, c, k, label in edges
+        ]
+        return SankeySystems.inputs(
+            kinds,
+            balanced,
+            kpis=[("BUI1", KpiTagEnumClass.BUILDING, "Conditioned floor area", "Building", 150.0, "m2")],
+            peak={"PV": 10_000.0},
+        )
+
+    @staticmethod
     def boiler_fed_twice() -> SankeyInputs:
         """Return a gas boiler fed twice by its meter (space heating and hot water) and an electricity meter apart.
 

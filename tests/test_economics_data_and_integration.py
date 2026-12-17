@@ -26,8 +26,8 @@ from hisim.loadtypes import ComponentType, InstallationLocation, LoadTypes, Unit
 
 pytestmark = pytest.mark.base
 
-# HeatPumpHplib is deliberately absent: main retired advanced_heat_pump_hplib into the obsolete
-# staging area (#604), and its `get_cost_facts` adoption went with the module. The fleet's hplib
+# The earlier heat pump class is deliberately absent: main retired it into the obsolete
+# staging area (#604), and its `get_cost_facts` adoption went with the module. The fleet's
 # heat pump is MoreAdvancedHeatPumpHPLib, which declares PRICED and is priced through the adapter
 # table rather than the hook, so it has no declaration for this test to check.
 # The last two elements of each row are what the builder is called with -- a legacy factory takes

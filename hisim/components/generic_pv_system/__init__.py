@@ -1,8 +1,9 @@
 """PV system module.
 
 Simulates the electricity generation of a photovoltaic installation: the AC power of the array for
-every timestep, computed from the weather series, the array's geometry and the module and inverter
-parameters of its pvlib database, and scaled by the installed peak power.
+every timestep, computed from the weather series, the array's geometry, its pvlib module parameters
+and either the generic PVWatts V5 inverter (sized from the array's peak power, :class:`GenericInverter`)
+or a named microinverter row from a pvlib database, scaled by the installed peak power.
 
 Note on the package layout:
     This package was split mechanically (zero behaviour change) from a single ``generic_pv_system.py``
@@ -37,6 +38,7 @@ Note on ``PVSystem.__module__``:
 
 from hisim.components.generic_pv_system.calculation import (
     ARTIFACT_KIND,
+    GenericInverter,
     PVLibModuleAndInverterEnum,
     PvSeriesColumn,
     PvSeriesInputs,
@@ -61,6 +63,7 @@ PVSystem.__module__ = __name__
 
 __all__ = [
     "ARTIFACT_KIND",
+    "GenericInverter",
     "PVLibModuleAndInverterEnum",
     "PVSystem",
     "PVSystemConfig",

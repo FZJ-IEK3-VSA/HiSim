@@ -14,6 +14,7 @@ cost and KPI declarations and the predictive forecast.
 
 # Generic/Built-in
 import datetime
+import math
 from typing import Any, List, Optional, Tuple
 
 import pandas as pd
@@ -34,6 +35,7 @@ from hisim.components.generic_pv_system import calculation
 from hisim.components.generic_pv_system.calculation import (
     ARTIFACT_KIND,
     PVLibModuleAndInverterEnum,
+    PvWattsInverter,
     PvSeriesColumn,
     PvSeriesInputs,
     PvWeatherSeries,
@@ -140,7 +142,9 @@ class PVSystem(cp.PhysicsComponent):
         Consider inverter efficiency in the calculation (True) or not (False).
         The default is True.
     inverter_name : str, optional
-        The default is "Enphase Energy Inc : IQ8P-3P-72-E-DOM-US [208V]".
+        The default generic PVWatts V5 inverter, which takes the array's whole DC power and is sized from
+        its peak power at a DC/AC ratio of 1.1, or the row of a microinverter in the database
+        ``inverter_database`` names (CEC or Sandia), one per module.
     azimuth : float, optional
         Panel azimuth from north in °. The default is 180°.
     tilt : float, optional
@@ -160,8 +164,8 @@ class PVSystem(cp.PhysicsComponent):
     stands in the heated zone, and :attr:`HeatLossInWatt`, a ``LOSS`` of electricity that leaves the house, when it
     stands in an unheated space or outdoors; the other is 0 in every step, so the inverter's loss is the sum of the
     two. :attr:`DcPowerInWatt` tells the split and carries no port. For example, at noon of a clear June day in Aachen
-    a 10 kWp array of the default modules receives 44.0 kW of sunlight, gives 8.99 kW DC and 8.75 kW AC, and so
-    loses 35.0 kW in its modules and 0.24 kW in its inverter.
+    a 10 kWp array of the default modules receives 44.0 kW of sunlight, gives 8.99 kW DC and 8.71 kW AC through its
+    9.09 kW generic PVWatts inverter, and so loses 35.0 kW in its modules and 0.28 kW in its inverter.
     """
 
     # Lifecycle cost engine declaration (roadmap/cost_spec.md §9.2).
@@ -355,8 +359,8 @@ class PVSystem(cp.PhysicsComponent):
         )
         inverter_loss = (
             f"The inverter's loss, in W: the modules' {self.DcPowerInWatt} minus the {self.ElectricityOutput}, which ends "
-            "as heat where the inverter stands; at dawn and dusk its standby draw, by which the electricity output is "
-            f"below zero. The inverter's loss is the sum of {self.HeatToHeatedZoneInWatt} and {self.HeatLossInWatt}."
+            "as heat where the inverter stands (including any night standby draw for a named microinverter row with "
+            f"non-zero Pnt). The inverter's loss is the sum of {self.HeatToHeatedZoneInWatt} and {self.HeatLossInWatt}."
         )
         self.heat_to_heated_zone_channel: cp.ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -580,8 +584,9 @@ class PVSystem(cp.PhysicsComponent):
             last_forecast_timestep = int(
                 timestep + self.pvconfig.prediction_horizon / self.my_simulation_parameters.seconds_per_timestep
             )
-            if last_forecast_timestep > len(self.ac_power_ratios_for_all_timesteps_output):
-                last_forecast_timestep = len(self.ac_power_ratios_for_all_timesteps_output)
+            last_forecast_timestep = min(
+                last_forecast_timestep, len(self.ac_power_ratios_for_all_timesteps_output)
+            )
             pvforecast = [
                 self.ac_power_ratios_for_all_timesteps_output[t] * self.peak_power_in_watt
                 for t in range(timestep, last_forecast_timestep)
@@ -648,10 +653,12 @@ class PVSystem(cp.PhysicsComponent):
         edit to either calculation -- or to a weather file, or to a module
         database -- files the series somewhere else by itself.
 
-        The configured peak power is resolved here once, as ``peak_power_in_watt``, which every
-        step multiplies the three ratios with.
+        The configured peak power is resolved and checked here once, as ``peak_power_in_watt``, which
+        every step multiplies the three ratios with. The generic inverter's size is logged before the
+        cache is consulted, so a run records it whether its series was cached or computed.
         """
-        self.peak_power_in_watt = float(concrete(self.pvconfig.power_in_watt))
+        self.peak_power_in_watt = self.require_valid_peak_power_in_watt()
+        self.log_generic_inverter_size()
         calculation_inputs = self.build_calculation_inputs()
         entry = self.cache_entry(calculation_inputs)
 
@@ -693,6 +700,40 @@ class PVSystem(cp.PhysicsComponent):
             with entry.writing() as temporary_cache_filepath:
                 write_pv_series(produced_frame, temporary_cache_filepath)
 
+    def require_valid_peak_power_in_watt(self) -> float:
+        """Return the configured peak power after refusing a value no array can have.
+
+        The ratios the producer returns are multiplied by this number in every step, so a NaN typed into a
+        configuration would otherwise turn every output into NaN and fail only after the run, without naming
+        the field. For example, ``power_in_watt: .nan`` is refused here with the component's name.
+
+        Returns:
+            float: the array's peak power, in W; finite and not negative.
+
+        Raises:
+            ValueError: if the peak power is not finite or is negative.
+        """
+        peak_power_in_watt = float(concrete(self.pvconfig.power_in_watt))
+        if not math.isfinite(peak_power_in_watt) or peak_power_in_watt < 0.0:
+            raise ValueError(
+                f"{self.component_name}: power_in_watt must be a finite number of watts of at least 0, not {peak_power_in_watt}."
+            )
+        return peak_power_in_watt
+
+    def log_generic_inverter_size(self) -> None:
+        """Log the AC rating the generic PVWatts inverter gets for this array; a named row or no inverter logs nothing.
+
+        For example: "PVSystem: generic PVWatts V5 inverter of 9090.91 W AC for 10000.00 W of modules (DC/AC ratio
+        1.1)."
+        """
+        if not self.pvconfig.integrate_inverter or not calculation.is_generic_inverter(self.pvconfig.inverter_name):
+            return
+        rated_ac_power_in_watt = PvWattsInverter.rated_ac_power_in_watt(self.peak_power_in_watt)
+        log.information(
+            f"{self.component_name}: generic PVWatts V5 inverter of {rated_ac_power_in_watt:.2f} W AC for "
+            f"{self.peak_power_in_watt:.2f} W of modules (DC/AC ratio {PvWattsInverter.DC_AC_RATIO:g})."
+        )
+
     def build_calculation_inputs(self) -> PvSeriesInputs:
         """Build the DTO the PV producer is a pure function of.
 
@@ -709,7 +750,15 @@ class PVSystem(cp.PhysicsComponent):
             PvSeriesInputs: the producer's single argument.
         """
         module_database_path = self.database_path(self.pvconfig.module_database)
-        inverter_database_path = self.database_path(self.pvconfig.inverter_database)
+        uses_inverter_database = self.pvconfig.integrate_inverter and not calculation.is_generic_inverter(
+            self.pvconfig.inverter_name
+        )
+        inverter_database_path = (
+            self.database_path(self.pvconfig.inverter_database) if uses_inverter_database else None
+        )
+        inverter_database_content_hash = (
+            calculation.content_hash(inverter_database_path) if uses_inverter_database else None
+        )
         return PvSeriesInputs(
             weather_artifact_key=self.weather_artifact_key(),
             module_database=self.pvconfig.module_database,
@@ -719,7 +768,7 @@ class PVSystem(cp.PhysicsComponent):
             integrate_inverter=self.pvconfig.integrate_inverter,
             load_module_data=self.pvconfig.load_module_data,
             module_database_content_hash=calculation.content_hash(module_database_path),
-            inverter_database_content_hash=calculation.content_hash(inverter_database_path),
+            inverter_database_content_hash=inverter_database_content_hash,
             # float() rather than the field as it stands: the geometry is declared as a float, but a
             # Python setup writing ``tilt=30`` hands over an int, while the same system read from a
             # YAML file arrives as 30.0. Canonical JSON renders the two differently, so without this

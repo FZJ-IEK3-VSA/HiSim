@@ -2,7 +2,7 @@
 
 import dataclasses
 import os
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 import pytest
 from tests import functions_for_testing as fft
@@ -129,16 +129,84 @@ def test_photovoltaic_sandia() -> None:
 def test_photovoltaic_cec() -> None:
     """Test the generic PV system with the default CEC module/inverter databases.
 
-    Configures a PVSystem using the default PVLib module and inverter parameters,
+    Configures a PVSystem using the default CEC module behind the generic PVWatts inverter,
     wires it to an Aachen weather component, and asserts the electricity output
-    (~340.55 W) and energy output at timestep 655.
+    (~326.22 W) and energy output at timestep 655. The named Enphase IQ8P microinverters gave
+    340.55 W here (-4.21 %): at this low-light step the array's DC power is about 3.9 % of its peak,
+    where the PVWatts curve's part-load efficiency is lower than the microinverter's.
     """
     my_pvs_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     my_pvs_config.power_in_watt = 10 * 1e3
     my_pvs_config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
     _run_pv_at_timestep_655(
-        pvs_config=my_pvs_config, expected_power_w=340.552602382255
+        pvs_config=my_pvs_config, expected_power_w=326.22140586672265
     )
+
+
+def _prepare_rooftop_array(
+    power_in_watt: float,
+    cache_dir: str,
+    *,
+    inverter_name: Optional[str] = None,
+    integrate_inverter: bool = True,
+) -> generic_pv_system.PVSystem:
+    """Prepare a rooftop array of the given power on one Aachen day at 900 s using an isolated cache."""
+    repo = sim_repository.SimRepository()
+    parameters = sim.SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
+    parameters.cache_directories = [cache_dir]
+    weather_config = weather.WeatherConfig.preset_aachen("Weather")
+    my_weather = weather.Weather(config=weather_config, my_simulation_parameters=parameters)
+    my_weather.set_sim_repo(repo)
+    my_weather.i_prepare_simulation()
+    config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
+    config.power_in_watt = power_in_watt
+    config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
+    config.weather_identity = weather_config.identity()
+    config.integrate_inverter = integrate_inverter
+    if inverter_name is not None:
+        config.inverter_name = inverter_name
+    my_pvs: generic_pv_system.PVSystem = generic_pv_system.PVSystem(config=config, my_simulation_parameters=parameters)
+    my_pvs.set_sim_repo(repo)
+    my_pvs.i_prepare_simulation()
+    return my_pvs
+
+
+@pytest.mark.base
+def test_every_run_logs_the_size_of_its_generic_inverter(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both cold and cached preparations log one PVWatts size line; non-generic or no-inverter runs log none."""
+    messages: List[str] = []
+    monkeypatch.setattr(log, "information", lambda message, *args: messages.append(message))
+    cache_dir = str(tmp_path / "cache")
+    expected = "PVSystem: generic PVWatts V5 inverter of 9090.91 W AC for 10000.00 W of modules (DC/AC ratio 1.1)."
+
+    _prepare_rooftop_array(10000.0, cache_dir)
+    _prepare_rooftop_array(10000.0, cache_dir)
+    assert [message for message in messages if "PVWatts" in message] == [expected, expected]
+
+    messages.clear()
+    _prepare_rooftop_array(10000.0, cache_dir, integrate_inverter=False)
+    assert [message for message in messages if "PVWatts" in message] == []
+
+
+@pytest.mark.base
+def test_generic_inverter_enum_normalizes_to_string_value_for_recording() -> None:
+    """Passing GenericInverter.PVWATTS stores its string value (not the Enum) so record.py round-trips."""
+    config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
+    config = dataclasses.replace(config, inverter_name=generic_pv_system.GenericInverter.PVWATTS)
+    assert isinstance(config.inverter_name, str)
+    assert not isinstance(config.inverter_name, generic_pv_system.GenericInverter)
+    assert config.inverter_name == generic_pv_system.GenericInverter.PVWATTS.value
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("impossible_power_in_watt", [float("nan"), float("inf"), -1.0])
+def test_a_peak_power_no_array_can_have_is_refused_by_name(tmp_path, impossible_power_in_watt: float) -> None:
+    """A NaN, infinite or negative ``power_in_watt`` is refused at preparation, naming the field.
+
+    Catches: a NaN peak power that would turn every output into NaN and fail only after the run.
+    """
+    with pytest.raises(ValueError, match="PVSystem: power_in_watt must be a finite number"):
+        _prepare_rooftop_array(impossible_power_in_watt, str(tmp_path / "cache"))
 
 
 @pytest.mark.extendedbase
@@ -278,7 +346,7 @@ def test_the_rooftop_preset_reproduces_the_array_the_scaled_factory_built() -> N
     assert config.power_in_watt == 22272.28
     assert config.module_name == "Trina Solar TSM-435NE09RC.05"
     assert config.module_database is generic_pv_system.PVLibModuleAndInverterEnum.CEC_MODULE_DATABASE
-    assert config.inverter_name == "Enphase Energy Inc : IQ8P-3P-72-E-DOM-US [208V]"
+    assert config.inverter_name == generic_pv_system.GenericInverter.PVWATTS.value
     assert config.inverter_database is generic_pv_system.PVLibModuleAndInverterEnum.CEC_INVERTER_DATABASE
     assert (config.azimuth, config.tilt, config.time, config.source_weight) == (180, 30, 2019, 0)
     assert config.location == "Aachen"

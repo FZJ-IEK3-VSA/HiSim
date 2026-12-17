@@ -146,7 +146,12 @@ def build_lpg_utsp_connector(
     data_acquisition_mode = loadprofilegenerator_utsp_connector.LpgDataAcquisitionMode.USE_LOCAL_LPG
 
     # Build Simu Params
-    my_simulation_parameters = SimulationParameters.full_year(year=year, seconds_per_timestep=seconds_per_timestep)
+    # One day is the shortest window the scaling assertions need: they sum the first 24 hours. It
+    # does not shorten the wall time below the cost of the local-LPG generations this test needs
+    # (one and two households, the smallest household set that proves the scaling, both run cold
+    # to prove the local install delivers): the generator always simulates the whole calendar year
+    # whatever the run's window (UtspLpgConnector.lpg_request_days), so no shorter period cuts it.
+    my_simulation_parameters = SimulationParameters.one_day_only(year=year, seconds_per_timestep=seconds_per_timestep)
 
     # Build occupancy
     my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig(

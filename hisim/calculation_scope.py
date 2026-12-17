@@ -3,7 +3,7 @@
 Every entry point that runs a calculation -- ``hisim_main`` in both of its modes, ``run_energy_system``
 (and with it ``hisim energy-system run``), the RenoVisor ``Calculation`` and the economics CLI's
 writing commands -- opens exactly one :meth:`CalculationScope.open` around the whole of it. The
-scope does three things (bead hisim-renovisor-translator-epc.23, owner decisions of 2026-09-26):
+scope does four things (bead hisim-renovisor-translator-epc.23, owner decisions of 2026-09-26):
 
 1. **A fresh result directory.** :class:`~hisim.result_path_provider.ResultPathProviderSingleton` is
    process-global, and a worker that runs several calculations in one process must never hand the
@@ -25,9 +25,14 @@ scope does three things (bead hisim-renovisor-translator-epc.23, owner decisions
 
 3. **The write guard.** :class:`~hisim.write_guard.WriteGuard` refuses every write outside the
    registry's directories for the length of the scope; see that module for the rules.
+4. **The in-memory state.** :mod:`hisim.calculation_state` surveys process-wide mutable state and
+   holds the per-calculation reset registry; :func:`~hisim.calculation_state.reset_per_calculation_state`
+   runs every registered reset once at the start of a top-level scope, while the end-of-scope
+   ``finally`` keeps resetting the result path provider and logger. :class:`~hisim.write_guard.WriteGuard`
+   and its library redirects are scoped by ``try/finally`` inside :meth:`~hisim.write_guard.WriteGuard.calculation`.
 
 A scope opened inside another is the same calculation: it registers its directory with the running
-calculation's registry and changes nothing else -- neither the provider nor the logger is reset.
+calculation's registry and changes nothing else -- no in-memory state is reset.
 
 **The contract the caller relies on:** everything a calculation writes lands in its result directory
 or in the cache directories, and nothing a later calculation needs is in the result directory -- the
@@ -41,6 +46,7 @@ from typing import Iterator, Optional, Sequence, Union
 
 from hisim import log
 from hisim.caching.settings import CacheSettings
+from hisim.calculation_state import reset_per_calculation_state
 from hisim.result_path_provider import ResultPathProviderSingleton
 from hisim.write_guard import CalculationDirectories, GuardMode, WriteGuard
 
@@ -91,11 +97,8 @@ class CalculationScope:
             running.directories.add_cache_directories(cache_directories)
             yield running
             return
-        ResultPathProviderSingleton.reset_if_stale()
-        # The logger is module-global too, and an energy-system run used to leave it pointing at its
-        # result directory, so the next calculation in the process logged its first lines there.
-        if not log.logger.before_result_dir_created:
-            log.logger.reset()
+        # One reset point for every registered per-calculation item (see hisim.calculation_state).
+        reset_per_calculation_state()
         directories = CalculationDirectories()
         try:
             # contextlib drives this generator to its end on exit and on error alike, so the guard's
@@ -108,5 +111,6 @@ class CalculationScope:
                     ResultPathProviderSingleton().adopt_directory(run_directory)
                 yield guard
         finally:
+            # The existing end-of-calculation reset stays: a process may never open another scope.
             ResultPathProviderSingleton.reset()
             log.logger.reset()

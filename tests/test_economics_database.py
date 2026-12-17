@@ -23,11 +23,12 @@ from hisim.economics import sources
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import CostDatabase
+from hisim.economics.plausibility import PlausibilityConfig
 from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.economics.sources import SourceRegistry
 from hisim.economics.uncertainty import UncertainValue
 from hisim import loadtypes as lt
-from hisim.components.configuration import PhysicsConfig
+from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig, PhysicsConfig
 from hisim.loadtypes import ComponentType
 
 pytestmark = pytest.mark.base
@@ -679,6 +680,98 @@ class TestCalorificBasisOfPriceRows:
             json.dump(raw, file)
         with pytest.raises(CostDataError, match="energy_prices_IE.json:NATURAL_GAS@2026: a NATURAL_GAS row must state"):
             CostDatabase(directory)
+
+
+class TestDieselPrices:
+    """The shipped diesel prices agree with their source's per-litre quote and stay plausible.
+
+    Statista's German series publishes 128.9 ct/l for 2018, i.e. 1.289 EUR/l; the 2023 entry in
+    ``configuration.py`` read the cents as euros (``128.90`` EUR/l), and the 2026 migration copied
+    it 1:1 into ``energy_prices_DE.json`` as ``13.153061224489795`` EUR/kWh. HiSim converts a
+    per-litre diesel quote with ``CostDatabase.DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER`` (9.8 kWh/l).
+    """
+
+    #: Statista's 2018 German quote, 128.9 ct/l, expressed in EUR/l.
+    CORRECTED_DE_2018_PRICE_IN_EURO_PER_LITER = 1.289
+    #: The same quote after the cents-for-euros mistake.
+    TYPO_DE_2018_PRICE_IN_EURO_PER_LITER = 128.9
+    #: Deliberately wide plausible diesel retail range in EUR/kWh (catches unit mistakes while allowing DE/2050 at 0.3398).
+    PLAUSIBLE_MINIMUM_PRICE_IN_EURO_PER_KWH = 0.05
+    PLAUSIBLE_MAXIMUM_PRICE_IN_EURO_PER_KWH = 0.40
+
+    def test_de_2018_price_and_every_shipped_diesel_price_are_plausible(self, database: CostDatabase) -> None:
+        """A cents-for-euros typo or any other 100-fold diesel price mistake fails this test.
+
+        The DE/2018 best-estimate price times 9.8 kWh/l is 1.289 EUR/l to within 1e-9 EUR/l, its
+        note names the published 128.9 ct/l, the legacy table agrees, and every shipped diesel
+        price in every country, year and uncertainty slot lies between 0.05 and 0.40 EUR/kWh.
+        """
+        kwh_per_liter = CostDatabase.DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER
+        shipped = database.get_energy_price(EnergyCarrier.DIESEL, 2018, "DE")
+        price_in_euro_per_liter = shipped.working_price_in_euro_per_kwh.best_estimate * kwh_per_liter
+        assert price_in_euro_per_liter == pytest.approx(self.CORRECTED_DE_2018_PRICE_IN_EURO_PER_LITER, abs=1e-9)
+        assert shipped.notes is not None
+        assert "1.289 EUR/l (published as 128.9 ct/l)" in shipped.notes
+        legacy = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(2018, "DE")
+        assert legacy.diesel_costs_in_euro_per_l == pytest.approx(self.CORRECTED_DE_2018_PRICE_IN_EURO_PER_LITER, abs=1e-9)
+
+        inspected_count = 0
+        for country, entries in database.energy_prices.items():
+            for entry in entries:
+                if entry.carrier != EnergyCarrier.DIESEL:
+                    continue
+                resolved = database.get_energy_price(entry.carrier, entry.year, country)
+                band = resolved.working_price_in_euro_per_kwh
+                for price_in_euro_per_kwh in (band.minimum, band.best_estimate, band.maximum):
+                    assert (
+                        self.PLAUSIBLE_MINIMUM_PRICE_IN_EURO_PER_KWH
+                        <= price_in_euro_per_kwh
+                        <= self.PLAUSIBLE_MAXIMUM_PRICE_IN_EURO_PER_KWH
+                    ), (country, entry.year, price_in_euro_per_kwh)
+                inspected_count += 1
+        assert inspected_count > 0
+
+    def test_the_shipped_plausibility_range_accepts_the_fix_and_rejects_the_typo(
+        self, database: CostDatabase
+    ) -> None:
+        """Plausibility's effective-price check passes on shipped DE/2018 diesel and warns on the 100x typo."""
+        from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs
+        from hisim.economics.facts import BillingDeterminants
+        from hisim.economics.parameters import EconomicParameters
+        from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
+        from hisim.economics.plausibility import CheckStatus, _effective_price_findings
+
+        config = PlausibilityConfig.load()
+        parameters = EconomicParameters(country="DE", price_basis_year=2018, apply_subsidies=False)
+        perspective = Perspective(
+            id="diesel_check",
+            installation_context=InstallationContext.OPERATING_ONLY,
+            actor_scope=ActorScope.SYSTEM,
+            subsidy_mode=SubsidyMode.none(),
+        )
+        inputs = EvaluationInputs(
+            simulation_year=2018,
+            simulated_period_fraction=1.0,
+            cost_facts=[],
+            billing=[BillingDeterminants(carrier=EnergyCarrier.DIESEL, energy_bought_in_kwh=1000.0)],
+        )
+
+        fixed_result = EconomicEvaluator(database, parameters).evaluate(inputs, perspective)
+        fixed_findings = _effective_price_findings(fixed_result, config)
+        assert len(fixed_findings) == 1
+        assert fixed_findings[0].status is CheckStatus.PASS
+
+        typo_price_in_euro_per_kwh = (
+            self.TYPO_DE_2018_PRICE_IN_EURO_PER_LITER / CostDatabase.DIESEL_ENERGY_CONTENT_IN_KWH_PER_LITER
+        )
+        typo_db = database.with_overlays(
+            {"energy_prices_DE.DIESEL@2018.working_price_in_euro_per_kwh": typo_price_in_euro_per_kwh},
+            scenario_id="diesel_typo",
+        )
+        typo_result = EconomicEvaluator(typo_db, parameters).evaluate(inputs, perspective)
+        typo_findings = _effective_price_findings(typo_result, config)
+        assert len(typo_findings) == 1
+        assert typo_findings[0].status is CheckStatus.WARN
 
 
 class TestMaintenanceRateRange:

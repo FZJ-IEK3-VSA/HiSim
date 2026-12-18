@@ -57,12 +57,10 @@
 name: golden-year
 
 on:
-  push:
-    branches: [ main ]
   pull_request:
     branches: [ main ]
-  # Runnable by hand as well, because the two automatic triggers above only fire for pull
-  # requests that target main; a stacked pull request is checked by dispatching this workflow.
+  # Runs on pull requests (main is verified nightly by nightly-main.yml and Monday mornings by
+  # weekly-cold-cache.yml). Runnable by hand as well for stacked PRs.
   workflow_dispatch:
   # Called by weekly-cold-cache.yml, the weekly run without any cache; see there.
   workflow_call:
@@ -91,18 +89,27 @@ jobs:
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     outputs:
+      run_goldens: ${{ steps.filter.outputs.run_goldens }}
       matrix: ${{ steps.gen.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       # Wall time, CPU time and peak memory for this job; see the action.
       - name: Start the resource monitor
         uses: ./.github/actions/resource-monitor
         with:
           mode: start
+      - id: filter
+        run: python3 scripts/ci_changes.py --event "${{ github.event_name }}" --github-output "$GITHUB_OUTPUT"
       # golden_matrix.py is stdlib-only, so no dependency install is needed here.
       - name: Build the full-year matrix
         id: gen
         run: |
+          if [ "${{ steps.filter.outputs.run_goldens }}" != "true" ]; then
+            echo 'matrix={"include":[{"name":"skipped","pairs":"","modes":"","jobs":1}]}' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           matrix="$(python3 scripts/golden_matrix.py --horizon year --runs --with-composed)"
           echo "$matrix" | python3 -m json.tool
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
@@ -117,6 +124,7 @@ jobs:
   golden-year:
     name: golden-year ${{ matrix.name }}
     needs: discover
+    if: needs.discover.outputs.run_goldens == 'true'
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     # See TIMEOUTS above: about three times the slowest run job measured (about 10 minutes).
@@ -195,7 +203,7 @@ jobs:
   inputs-cache:
     name: merge the inputs cache
     needs: [discover, golden-year]
-    if: always() && needs.discover.result != 'skipped' && !github.event.pull_request.head.repo.fork && !inputs.cold_cache
+    if: always() && needs.discover.result != 'skipped' && needs.discover.outputs.run_goldens == 'true' && !github.event.pull_request.head.repo.fork && !inputs.cold_cache
     # On the self-hosted runners, and in the image of the jobs it merges, whose HISIM_LPG_BINARY_ROOT
     # decides whether the LoadProfileGenerator binaries stay in the cache.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
@@ -234,5 +242,9 @@ jobs:
       # needs.golden-year.result is 'success' only when every one of its matrix jobs succeeded.
       - name: Fail if a full-year run failed or did not run
         run: |
-          echo "discover=${{ needs.discover.result }}  golden-year=${{ needs.golden-year.result }}"
+          echo "discover=${{ needs.discover.result }}  run_goldens=${{ needs.discover.outputs.run_goldens }}  golden-year=${{ needs.golden-year.result }}"
+          if [ "${{ needs.discover.outputs.run_goldens }}" != "true" ]; then
+            echo "No simulation/golden-relevant files changed; golden-year skipped."
+            exit 0
+          fi
           [ "${{ needs.golden-year.result }}" = "success" ]

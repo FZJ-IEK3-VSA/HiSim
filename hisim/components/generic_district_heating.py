@@ -268,8 +268,8 @@ class DistrictHeating(PhysicsComponent):
 
     #: The lift over which the hot-water circuit's pump flow carries the connected load, in K: the pump runs at
     #: ``m = P_connected / (c * 100 K)``, so a connected load of 15 kW pumps 0.0359 kg/s. The owner fixed this flow
-    #: at the connected load over a 100 K lift on 2026-10-09 (owner decision, `roadmap/hydronic_coupling_spec.md`
-    #: section 5.4: the flow the former `P_connected lift / 100 K` regulation implied).
+    #: at the connected load over a 100 K lift on 2026-10-09 (owner decision: the flow the former
+    #: ``P_connected * lift / 100 K`` regulation implied).
     DHW_PUMP_DESIGN_LIFT_IN_KELVIN: ClassVar[float] = 100.0
 
     def __init__(
@@ -592,8 +592,9 @@ class DistrictHeating(PhysicsComponent):
         pass
 
     #: The largest lift the controller may ask for, in K; a larger one points at a broken controller. A stated
-    #: estimate resting on the hot-water pump's 100 K design lift (:attr:`DHW_PUMP_DESIGN_LIFT_IN_KELVIN`): a
-    #: controller asking beyond it would ask for more lift than the substation is designed to deliver.
+    #: plausibility estimate borrowed from the hot-water pump's 100 K design lift
+    #: (:attr:`DHW_PUMP_DESIGN_LIFT_IN_KELVIN`); :meth:`_check_delta_temperature` applies the same 100 K bound to
+    #: both the hot-water and space-heating circuits.
     MAXIMAL_PLAUSIBLE_LIFT_IN_KELVIN: ClassVar[float] = 100.0
 
     def i_simulate(

@@ -674,7 +674,7 @@ class TestHardeningAndCli:
         assert not any("escaped-pipe" in m for m in messages)
 
     def test_beads_in_progress_closed_disputed_corrupt_jsonl_and_list_faults(self, tmp_path: Path) -> None:
-        """in_progress beads pass, closed disputed beads and corrupt issues.jsonl fail, and --list surfaces faults."""
+        """Verify in_progress beads pass, closed disputed beads and corrupt issues.jsonl fail, and --list surfaces faults."""
         tree = Tree(tmp_path)
         tree.add_bead("hisim-active", "in_progress").add_bead("hisim-done", "closed")
         tree.write_record(

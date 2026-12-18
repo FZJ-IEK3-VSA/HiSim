@@ -38,10 +38,12 @@ class RoomThermostatConfig(ConfigBase):
 
         RoomThermostatConfig.preset_reference_band("RoomThermostat")
 
-    gives a heating set point of 20 °C and a cooling set point of 25 °C. The two set points are not checked against
-    each other: heating applies only inside the heating season and cooling only outside it, and the heating curve
-    decides the season, so a band whose heating set point lies above its cooling set point is accepted (owner decision
-    of 2026-12-05).
+    gives a heating set point of 20 °C and a cooling set point of 25 °C. By default the two set points are not checked
+    against each other: heating applies only inside the heating season and cooling only outside it, and the heating
+    curve decides the season, so a band whose heating set point lies above its cooling set point is accepted (owner
+    decision of 2026-12-05). When the building enables ``both_set_points_every_step``, the effective heating set point
+    (energy-manager raise included) must stay at or below the effective cooling set point in every step, or the
+    building refuses the step with ``ValueError``.
     """
 
     MAIN_CLASS = "hisim.components.room_thermostat.RoomThermostat"

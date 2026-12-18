@@ -17,8 +17,7 @@ closed beads and `obsolete/` keep their text.
 Besides these, the root holds only what packaging, licensing and the tools need: `LICENSE`, `AUTHORS.rst`,
 `CITATION.cff`, the configuration of the build and the checks (`pyproject.toml`, `setup.py`, `setup.cfg`,
 `pytest.ini`, `mypy*.ini`, `.pylintrc`, ...), the Dockerfiles and the logos `README.md` shows. No spec, plan,
-notes, log or todo list lives in the root. Three files that fit none of this are still there and wait for removal
-(hisim-agent-rules-h2ib.10).
+notes, log or todo list lives in the root.
 
 ## `system_docs/`: binding guidelines
 

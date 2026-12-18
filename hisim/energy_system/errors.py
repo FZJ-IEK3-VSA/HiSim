@@ -73,7 +73,7 @@ class EnergySystemErrorId(enum.Enum):
     a value in a ``config`` block can hit, ``EF-2A``/``EF-2B`` close the connection band with a
     tag name no enum knows and two participants claiming one control signal, ``EF-2C``/``EF-2D``
     refuse a feed or a wire written twice in one consumer's input list, which the structural rules
-    find in the document before any class is imported (``EF-25``/``EF-26`` refuse what the wiring
+    find in the document without needing any class (``EF-25``/``EF-26`` refuse what the wiring
     plans twice, the expansion of bare items included), and ``EF-4A`` …
     ``EF-4H`` wrap the eight failure modes of the sizing
     kernel one-to-one, ``EF-4J`` its refusal of a group of fields its class sizes together stated

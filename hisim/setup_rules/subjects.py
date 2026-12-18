@@ -1,7 +1,8 @@
 """The subjects of the setup rules: what each hook hands to the rules of its stage.
 
-One frozen object per hook. ``LoadedDocument`` is the energy-system file before any class is imported: as the reader
-built it, or, in a run, with its imports and groups expanded (stage ``LOAD``).
+One frozen object per hook. ``LoadedDocument`` is the energy-system file: as the reader built it, or, in a run, with
+its imports and groups expanded (stage ``LOAD``); expanding the imports of a schema-4 file can import component
+classes before that expanded document is checked.
 ``ImportedAssemblies`` and ``ExpandedImports`` are a file's imports as their expansion met them, the assemblies it
 found and then what it could not select, bind or order (stage ``BUILD``, declarative mode only; the expansion runs
 before the file is checked as ``LoadedDocument``, since a file names its imported members only once they are expanded).
@@ -42,16 +43,18 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class LoadedDocument(RuleSubject):
-    """An energy-system file as it will be built, before any component class is imported.
+    """An energy-system file as it will be built.
 
     ``model`` is the file the rules check: the file as the reader built it when it is only loaded
     (``load_energy_system``), and, in a run, the file after its imports and groups were expanded, the selected world
-    the run builds. A file that imports assemblies names its members only once they are expanded, so a run checks the
-    expanded file. ``document`` is the top-level mapping the reader parsed it from, for a rule that needs to point at
-    a key the model does not keep, empty when the caller holds none; ``file`` is the file's path, ``None`` for a
-    document read from text. ``source_map`` says which import produced a component, for a message to name it
-    (``None`` for a file without imports). ``rerun`` says whether a run declared itself the re-run of a record: ``True``
-    or ``False`` in a run, ``None`` when the file is only loaded.
+    the run builds. The file as read is checked before any class is imported; expanding the imports of a schema-4
+    file can import component classes before the expanded file is checked. A file that imports assemblies names its
+    members only once they are expanded, so a run checks the expanded file. ``document`` is the top-level mapping
+    the reader parsed it from, for a rule that needs to point at a key the model does not keep, empty when the
+    caller holds none; ``file`` is the file's path, ``None`` for a document read from text. ``source_map`` says which
+    import produced a component, for a message to name it (``None`` for a file without imports). ``rerun`` says
+    whether a run declared itself the re-run of a record: ``True`` or ``False`` in a run, ``None`` when the file is
+    only loaded.
     """
 
     STAGE: ClassVar[RuleStage] = RuleStage.LOAD

@@ -592,7 +592,7 @@ def configure_energy_system(
 ) -> ConfiguredSystem:
     """Builds and sizes every configuration of an energy-system file.
 
-    The fifth and sixth stages of the lifecycle in one call, because they are one unit from
+    The configuring and sizing stage of the lifecycle in one call, because they are one unit from
     outside: the configurations are only meaningful once they are sized, and the sizing can
     only run once they all exist. The binding rules of the configured file and the sizing rules
     of the setup rules judge the result. On return every configuration is complete, the report

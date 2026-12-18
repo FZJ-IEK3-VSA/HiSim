@@ -59,14 +59,19 @@ so a module-level import in the other direction would close an import cycle. A f
 appearance is not an import at all: :mod:`hisim.config.channels` names ``hisim.component``
 in annotations under ``TYPE_CHECKING``, which no runtime import follows.
 
-**ConfigBase annotations rule.** Never put a name in a ``ConfigBase`` annotation that is not
-importable at runtime from :mod:`hisim.config.base`. ``dataclasses_json`` evaluates every
-config class's annotations with ``get_type_hints`` from the module that defines the
-subclass, so a string forward reference or a ``TYPE_CHECKING``-only name that the base
-module does not import at runtime fails with ``NameError`` in every config module that
-does not import that name itself. The same applies to shared aliases used in config
-annotations: define them with live references rather than string forward references.
-Where the base module is kept decoupled from a higher-layer type — as with
+**ConfigBase annotations rule.** ``dataclasses_json`` calls ``typing.get_type_hints`` on
+every config subclass, walking the MRO and evaluating each class's own annotations in that
+class's defining module:
+
+- Annotations declared on ``ConfigBase`` itself are evaluated in :mod:`hisim.config.base`'s
+  globals for every subclass, so never put a ``TYPE_CHECKING``-only name or unresolvable
+  forward reference on ``ConfigBase`` — it raises ``NameError`` in every config class, even
+  when the subclass's own module imports that name.
+- Annotations declared on a subclass — and any shared type aliases expanded inside them — are
+  evaluated in the subclass's defining module, so define shared aliases with live references
+  rather than string forward references.
+
+Where :mod:`hisim.config.base` deliberately avoids importing a type at runtime — as with
 ``ConfigBase.SIZING_CONTRIBUTIONS``, whose elements are
 :class:`~hisim.config.contributions.FactContribution` objects consumed by the engine — keep
 the annotation's element type ``Any`` instead of naming a type that :mod:`hisim.config.base`

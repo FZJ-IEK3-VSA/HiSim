@@ -58,7 +58,9 @@ class _LocalNameCollector(ast.NodeVisitor):
         """Collect a nested function's name without descending into its own scope."""
         self.add(node.name)
 
-    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+    def visit_AsyncFunctionDef(  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+        self, node: ast.AsyncFunctionDef
+    ) -> None:
         """Collect a nested coroutine's name without descending into its own scope."""
         self.add(node.name)
 
@@ -126,15 +128,10 @@ class _NameNormaliser(ast.NodeTransformer):
         return self.generic_visit(node)
 
     def visit_Import(self, node: ast.Import) -> ast.AST:  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
-        """Rename local import aliases that the enclosing scope binds."""
+        """Rename local import aliases while keeping the imported module name intact."""
         for alias in node.names:
-            if alias.asname:
-                if alias.asname in self.mapping:
-                    alias.asname = self.mapping[alias.asname]
-            else:
-                head, separator, tail = alias.name.partition(".")
-                if head in self.mapping:
-                    alias.name = self.mapping[head] + (separator + tail if separator else "")
+            if alias.asname and alias.asname in self.mapping:
+                alias.asname = self.mapping[alias.asname]
         return node
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> ast.AST:  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
@@ -150,7 +147,9 @@ class _NameNormaliser(ast.NodeTransformer):
         """Trim a nested function's docstring and normalise its own bound names."""
         return self._normalise_function(node)
 
-    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AST:  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+    def visit_AsyncFunctionDef(  # noqa: N802  # pylint: disable=invalid-name  # ast.NodeVisitor dispatch uses visit_<NodeName>
+        self, node: ast.AsyncFunctionDef
+    ) -> ast.AST:
         """Trim a nested coroutine's docstring and normalise its own bound names."""
         return self._normalise_function(node)
 
@@ -216,15 +215,38 @@ def _strip_docstring(body: Sequence[ast.stmt]) -> List[ast.stmt]:
     return statements
 
 
-def normalised_body_hash(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
-    """Return the SHA-256 hash of a function body with local names replaced by position.
+def _is_trivial_stub(body: Sequence[ast.stmt]) -> bool:
+    """Return True for a placeholder body containing only ``pass``, ``...`` or ``raise NotImplementedError``."""
+    if not body:
+        return True
+    if len(body) != 1:
+        return False
+    stmt = body[0]
+    if isinstance(stmt, ast.Pass):
+        return True
+    if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and stmt.value.value is Ellipsis:
+        return True
+    if isinstance(stmt, ast.Raise) and stmt.exc is not None:
+        exc = stmt.exc.func if isinstance(stmt.exc, ast.Call) else stmt.exc
+        if isinstance(exc, ast.Name) and exc.id == "NotImplementedError":
+            return True
+    return False
 
-    The docstring is stripped before hashing, so two functions with the same operations produce
-    the same hash even when their local variable names differ.
+
+def normalised_body_hash(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
+    """Return the SHA-256 hash of a function's parameter shape and normalised body, or '' for stubs.
+
+    The docstring is stripped and local variable names are replaced by position so two functions
+    with the same parameter shape, defaults and operations produce the same hash even when their
+    local names differ. Placeholder stubs (``pass``, ``...``, ``raise NotImplementedError``) return
+    an empty hash so they do not flood the identical-body clone list.
     """
     body = copy.deepcopy(_strip_docstring(node.body))
+    if _is_trivial_stub(body):
+        return ""
+    args_copy = copy.deepcopy(node.args)
     collector = _LocalNameCollector()
-    for argument in _function_arguments(node.args):
+    for argument in _function_arguments(args_copy):
         collector.add(argument.arg)
     for statement in body:
         collector.visit(statement)
@@ -234,9 +256,22 @@ def normalised_body_hash(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
         mapping[name] = f"local_{counter[0]}"
         counter[0] += 1
     normaliser = _NameNormaliser(mapping, counter)
+    for argument in _function_arguments(args_copy):
+        if argument.arg in mapping:
+            argument.arg = mapping[argument.arg]
+        argument.annotation = None
+    args_copy.defaults = [normaliser.visit(item) for item in args_copy.defaults]
+    args_copy.kw_defaults = [normaliser.visit(item) if item is not None else None for item in args_copy.kw_defaults]
     normalised = [normaliser.visit(statement) for statement in body]
-    module = ast.Module(body=normalised, type_ignores=[])
-    serialised = ast.dump(module, annotate_fields=True, include_attributes=False)
+    wrapper = ast.FunctionDef(
+        name="_fn",
+        args=args_copy,
+        body=normalised,
+        decorator_list=[],
+        returns=None,
+        type_comment=None,
+    )
+    serialised = ast.dump(wrapper, annotate_fields=True, include_attributes=False)
     return hashlib.sha256(serialised.encode("utf-8")).hexdigest()
 
 
@@ -258,10 +293,10 @@ def function_signature(node: ast.FunctionDef | ast.AsyncFunctionDef) -> Tuple[st
 def count_code_lines(node: ast.FunctionDef | ast.AsyncFunctionDef, source_lines: Sequence[str]) -> int:
     """Return the number of non-blank, non-comment source lines excluding the docstring.
 
-    The count starts at the ``def`` line and ends at the node's last line, matching the repository's
-    code-line metric so candidates can be reviewed for size.
+    The count starts at the first decorator line (or ``def`` line when undecorated) and ends at the
+    node's last line so candidates can be reviewed for size.
     """
-    start = node.lineno
+    start = min((decorator.lineno for decorator in node.decorator_list), default=node.lineno)
     end = node.end_lineno or node.lineno
     docstring_lines: Set[int] = set()
     if node.body and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant):
@@ -336,12 +371,12 @@ def _source_files(root: Path, package: str) -> List[Path]:
     """
     package_root = root / package
     if not package_root.is_dir():
-        return []
+        raise DuplicatePurposeError(f"package directory does not exist: {package_root}")
     tracked: List[Path] = []
     if (root / ".git").exists():
         try:
             completed = subprocess.run(
-                ["git", "-C", str(root), "ls-files", "--", package],
+                ["git", "-C", str(root), "ls-files", "-z", "--", package],
                 check=False,
                 capture_output=True,
                 text=True,
@@ -349,7 +384,9 @@ def _source_files(root: Path, package: str) -> List[Path]:
         except OSError:
             completed = None
         if completed is not None and completed.returncode == 0:
-            for line in completed.stdout.splitlines():
+            for line in completed.stdout.split("\x00"):
+                if not line:
+                    continue
                 candidate = root / line
                 if candidate.suffix == ".py" and candidate.is_file():
                     tracked.append(candidate)
@@ -358,7 +395,7 @@ def _source_files(root: Path, package: str) -> List[Path]:
     files = [
         path
         for path in package_root.rglob("*.py")
-        if path.is_file() and not ExtractionDefaults.SKIP_DIRECTORIES.intersection(path.parts)
+        if path.is_file() and not ExtractionDefaults.SKIP_DIRECTORIES.intersection(path.relative_to(package_root).parts)
     ]
     return sorted(files)
 
@@ -413,8 +450,9 @@ def _iter_function_nodes(
                 child = getattr(statement, field_name, None)
                 if isinstance(child, list) and all(isinstance(item, ast.stmt) for item in child):
                     yield from _iter_function_nodes(child, parent_parts, class_name, module)
-            if isinstance(statement, ast.Try):
-                for handler in statement.handlers:
+            handlers = getattr(statement, "handlers", None)
+            if isinstance(handlers, list):
+                for handler in handlers:
                     yield from _iter_function_nodes(handler.body, parent_parts, class_name, module)
             cases = getattr(statement, "cases", None)
             if isinstance(cases, list):
@@ -438,27 +476,41 @@ class _ClassInfo:
 
 
 def _collect_import_aliases(tree: ast.Module, module: str, is_package: bool) -> Dict[str, str]:
-    """Map each import alias of a module to the absolute dotted name it refers to.
+    """Map module-level import aliases to the absolute dotted name they refer to.
 
-    Relative from-imports are resolved against the module path and package flag so class bases
-    written with local aliases can be canonicalised later.
+    Only module-level imports (including those inside module-level ``if``/``try`` blocks, not
+    inside functions or classes) are collected so function-local imports cannot shadow module-level
+    base classes.
     """
     aliases: Dict[str, str] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.asname:
-                    aliases[alias.asname] = alias.name
-                else:
-                    head = alias.name.split(".")[0]
-                    aliases[head] = head
-        elif isinstance(node, ast.ImportFrom):
-            target = _resolve_import_module(node, module, is_package)
-            if not target:
-                continue
-            for alias in node.names:
-                if alias.name != "*":
-                    aliases[alias.asname or alias.name] = f"{target}.{alias.name}"
+
+    def walk_statements(statements: Sequence[ast.stmt]) -> None:
+        for node in statements:
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.asname:
+                        aliases[alias.asname] = alias.name
+                    else:
+                        head = alias.name.split(".")[0]
+                        aliases[head] = head
+            elif isinstance(node, ast.ImportFrom):
+                target = _resolve_import_module(node, module, is_package)
+                if not target:
+                    continue
+                for alias in node.names:
+                    if alias.name != "*":
+                        aliases[alias.asname or alias.name] = f"{target}.{alias.name}"
+            elif not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                for field_name in ("body", "orelse", "finalbody"):
+                    child = getattr(node, field_name, None)
+                    if isinstance(child, list) and all(isinstance(item, ast.stmt) for item in child):
+                        walk_statements(child)
+                handlers = getattr(node, "handlers", None)
+                if isinstance(handlers, list):
+                    for handler in handlers:
+                        walk_statements(handler.body)
+
+    walk_statements(tree.body)
     return aliases
 
 
@@ -503,7 +555,9 @@ def _iter_class_nodes(tree: ast.Module) -> Iterable[Tuple[ast.ClassDef, str]]:
 
 
 def _dotted_expression(node: ast.expr) -> str:
-    """Return an attribute/name expression as a dotted string, or the empty string otherwise."""
+    """Return an attribute/name expression as a dotted string (unwrapping generic subscripts)."""
+    if isinstance(node, ast.Subscript):
+        return _dotted_expression(node.value)
     if isinstance(node, ast.Name):
         return node.id
     if isinstance(node, ast.Attribute):
@@ -553,16 +607,18 @@ def _build_class_ancestors(
         """Resolve a raw base expression in a module context to one known class id, or None."""
         if raw in by_exact:
             return raw
+        local = module_local_classes.get(module, {}).get(raw)
+        if local:
+            return local
         first, separator, rest = raw.partition(".")
         alias = aliases_by_module.get(module, {}).get(first)
         if alias is not None:
             candidate = f"{alias}.{rest}" if separator else alias
             if candidate in by_exact:
                 return candidate
+            if not (candidate == package or candidate.startswith(f"{package}.")):
+                return None
             raw = candidate
-        local = module_local_classes.get(module, {}).get(raw)
-        if local:
-            return local
         simple_name = raw.rsplit(".", 1)[-1]
         candidates = by_simple.get(simple_name, [])
         if len(candidates) == 1:
@@ -640,10 +696,9 @@ def extract_purposes(root: Path, package: str = ExtractionDefaults.PACKAGE) -> T
             if reason is not None:
                 skipped_by_rule[reason] += 1
             signature, parameter_count, return_annotation = function_signature(node)
-            segment = ast.get_source_segment(source, node)
-            if segment is None:
-                end = node.end_lineno or node.lineno
-                segment = "\n".join(source_lines[node.lineno - 1 : end])
+            start = min((decorator.lineno for decorator in node.decorator_list), default=node.lineno)
+            end = node.end_lineno or node.lineno
+            segment = "\n".join(source_lines[start - 1 : end])
             records.append(
                 FunctionPurpose(
                     path=relative_path,

@@ -8,16 +8,17 @@ repository as the CI step and the base test do.
 
 from __future__ import annotations
 
+import configparser
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, Optional, Sequence, Tuple
 
 import pytest
 
-from scripts.check_criteria import CriteriaCheck, Fault
+from scripts.check_criteria import CriteriaCheck
 
 pytestmark = pytest.mark.base
 
@@ -31,11 +32,6 @@ def line_of(path: Path, needle: str) -> int:
         if needle in line:
             return number
     raise AssertionError(f"'{needle}' not found in {path}")
-
-
-def rendered(root: Path, faults: Sequence[Fault]) -> List[str]:
-    """Return every fault rendered relative to ``root``."""
-    return [fault.render(root.resolve()) for fault in faults]
 
 
 class Tree:
@@ -75,10 +71,9 @@ class Tree:
         status: str = "draft",
         rows: Sequence[Tuple[str, str]] = (),
         findings: Sequence[str] = (),
-        relative: Optional[str] = None,
     ) -> Path:
         """Write a record with one criterion row per ``(slug, status)`` pair and return its path."""
-        path = self.root / (relative or f"hisim/components/RECORD_{name}.md")
+        path = self.root / f"hisim/components/RECORD_{name}.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         criterion_rows = "\n".join(f"| `{slug}` | The rule holds. | {row_status} |" for slug, row_status in rows)
         finding_rows = "\n".join(
@@ -126,8 +121,16 @@ class TestRepository:
 
     def test_pytest_ini_declares_the_criterion_marker(self) -> None:
         """Without the declaration in pytest.ini, --strict-markers refuses every @pytest.mark.criterion test."""
-        text = (REPO_ROOT / "pytest.ini").read_text(encoding="utf-8")
-        assert "\n    criterion:" in text
+        ini = configparser.ConfigParser(interpolation=None)
+        ini.read(REPO_ROOT / "pytest.ini", encoding="utf-8")
+        declared = {line.split(":", 1)[0].split("(", 1)[0].strip() for line in ini["pytest"]["markers"].strip().splitlines()}
+        assert "criterion" in declared
+
+    def test_resolve_root_defaults_to_repository_root_regardless_of_cwd(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Running from an unrelated directory with a tests/ folder still resolves to this script's repository."""
+        (tmp_path / "tests").mkdir()
+        monkeypatch.chdir(tmp_path)
+        assert CriteriaCheck.resolve_root(None) == REPO_ROOT.resolve()
 
     def test_the_script_runs_without_importing_hisim(self, tmp_path: Path) -> None:
         """Importing HiSim would make the CI check depend on the package and its heavy dependencies."""
@@ -157,7 +160,9 @@ class TestCleanTrees:
     """A repository without records, a placeholder row, and markers on tests, classes and pytestmark pass."""
 
     def test_a_repository_without_records_passes(self, tmp_path: Path) -> None:
-        """Most tests run before any component record exists; the check must not fail on an empty repository."""
+        """Most tests run before any component record exists; a repository without records passes."""
+        (tmp_path / "hisim").mkdir()
+        (tmp_path / "tests").mkdir()
         assert not CriteriaCheck.check(tmp_path)
 
     def test_one_covered_criterion_with_its_test_passes(self, tmp_path: Path) -> None:
@@ -635,3 +640,94 @@ class TestRecordShapeFaults:
             findings=["F1"],
         )
         assert not CriteriaCheck.check(tree.root)
+
+
+class TestHardeningAndCli:
+    """CLI exit codes, root validation, Markdown edge cases, bead errors and pytest collection parity."""
+
+    def test_main_returns_exit_code_one_on_faulty_tree_and_invalid_root(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        """The CI gate relies on main() returning 1 when faults exist or --root is wrong."""
+        assert CriteriaCheck.main(["--root", str(tmp_path / "does-not-exist")]) == 1
+        assert CriteriaCheck.main(["--root", str(tmp_path)]) == 1
+        tree = Tree(tmp_path / "repo")
+        tree.write_record(rows=[("battery/no-test-yet", "covered")])
+        assert CriteriaCheck.main(["--root", str(tree.root)]) == 1
+        assert "battery/no-test-yet" in capsys.readouterr().out
+
+    def test_markdown_escaped_pipes_short_rows_angle_slugs_and_calendar_dates(self, tmp_path: Path) -> None:
+        """Escaped pipes parse cleanly; short rows, '<' slugs, missing section 6 and bogus dates fail."""
+        tree = Tree(tmp_path)
+        record = tree.write_record(status="reviewed (owner, 2026-13-45)", rows=[("battery/<bad>", "covered")])
+        text = record.read_text(encoding="utf-8").replace(
+            "| `battery/<bad>` | The rule holds. | covered |",
+            "| `battery/<bad>` | The rule holds. | covered |\n"
+            "| `battery/short-row` | Missing status |\n"
+            r"| `battery/escaped-pipe` | Accepts A \| B. | covered |",
+        )
+        record.write_text(text, encoding="utf-8")
+        tree.write_test("import pytest\n@pytest.mark.base\n@pytest.mark.criterion('battery/escaped-pipe')\ndef test_ok(): pass\n")
+        faults = CriteriaCheck.check(tree.root)
+        messages = [fault.message for fault in faults]
+        assert any("2026-13-45" in m for m in messages)
+        assert any("battery/<bad>" in m for m in messages)
+        assert any("short-row" in m and "3 columns" in m for m in messages)
+        assert not any("escaped-pipe" in m for m in messages)
+
+    def test_beads_in_progress_closed_disputed_corrupt_jsonl_and_list_faults(self, tmp_path: Path) -> None:
+        """in_progress beads pass, closed disputed beads and corrupt issues.jsonl fail, and --list surfaces faults."""
+        tree = Tree(tmp_path)
+        tree.add_bead("hisim-active", "in_progress").add_bead("hisim-done", "closed")
+        tree.write_record(
+            status="aligned",
+            rows=[("battery/wip-rule", "missing (hisim-active)"), ("battery/disp-rule", "disputed (F1, hisim-done)")],
+            findings=["F1"],
+        )
+        messages = [fault.message for fault in CriteriaCheck.check(tree.root)]
+        assert not any("hisim-active" in m and "not open" in m for m in messages)
+        assert any("hisim-done" in m and "not open" in m for m in messages)
+        assert any("contradicts missing or disputed" in m and "battery/disp-rule" in m for m in messages)
+        beads_file = tree.root / ".beads" / "issues.jsonl"
+        beads_file.write_text("{not json\n", encoding="utf-8")
+        assert any("malformed JSON in bead database" in f.message for f in CriteriaCheck.check(tree.root))
+        tree.write_test("def broken(:\n", relative="tests/test_broken.py")
+        assert CriteriaCheck.main(["--root", str(tree.root), "--list", "battery"]) == 1
+
+    def test_pytest_collection_parity_and_bare_criterion_marker(self, tmp_path: Path) -> None:
+        """Covers pytest.param marks, TestCase, inheritance, conftest exclusion, __init__/__test__ skips and bare markers."""
+        tree = Tree(tmp_path)
+        tree.write_record(
+            rows=[
+                ("battery/param-rule", "covered"),
+                ("battery/inherited-rule", "covered"),
+                ("battery/testcase-rule", "covered"),
+                ("battery/uncollected-rule", "covered"),
+            ]
+        )
+        tree.write_test(
+            "import pytest\n@pytest.mark.criterion('battery/uncollected-rule')\ndef test_in_conftest(): pass\n",
+            relative="tests/conftest.py",
+        )
+        tree.write_test(
+            "import unittest\nimport pytest\n\n"
+            "@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.criterion('battery/param-rule'))])\n"
+            "def test_param(x): pass\n\n"
+            "@pytest.mark.criterion('battery/inherited-rule')\n"
+            "class BaseSuite:\n"
+            "    def test_from_base(self): pass\n\n"
+            "class TestChild(BaseSuite): pass\n\n"
+            "class CaseSuite(unittest.TestCase):\n"
+            "    @pytest.mark.criterion('battery/testcase-rule')\n"
+            "    def test_case(self): pass\n\n"
+            "class TestWithInit:\n"
+            "    def __init__(self): pass\n"
+            "    @pytest.mark.criterion('battery/uncollected-rule')\n"
+            "    def test_ignored(self): pass\n\n"
+            "@pytest.mark.criterion\n"
+            "def test_bare(): pass\n"
+        )
+        messages = [fault.message for fault in CriteriaCheck.check(tree.root)]
+        assert not any("battery/param-rule" in m for m in messages)
+        assert not any("battery/inherited-rule" in m for m in messages)
+        assert not any("battery/testcase-rule" in m for m in messages)
+        assert any("battery/uncollected-rule" in m and "no test carries" in m for m in messages)
+        assert any("bare @pytest.mark.criterion" in m for m in messages)

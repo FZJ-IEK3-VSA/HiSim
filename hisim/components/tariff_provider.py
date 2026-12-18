@@ -182,6 +182,7 @@ class TariffProvider(cp.DataSourceComponent):
         self.contract: TariffContract = self._load_contract(config.tariff_contract_id)
         validate_billing_interval(my_simulation_parameters.seconds_per_timestep, self.contract)
         self._price_series: Optional[List[float]] = None
+        # Public (no leading underscore) so StateSnapshot records them for trace replay.
         self.peak_so_far_in_kw: float = 0.0
         self.saved_peak_in_kw: float = 0.0
         self._timesteps_per_billing_period: Optional[int] = None

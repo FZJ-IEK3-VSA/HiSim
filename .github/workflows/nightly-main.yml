@@ -10,7 +10,7 @@ name: nightly main
 
 on:
   schedule:
-    - cron: "0 3 * * 2-7"
+    - cron: "0 3 * * 0,2-6"
   workflow_dispatch:
 
 permissions:

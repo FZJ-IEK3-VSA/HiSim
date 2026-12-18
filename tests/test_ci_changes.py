@@ -3,16 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
-import sys
 from typing import List
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT / "scripts") not in sys.path:
-    sys.path.insert(0, str(ROOT / "scripts"))
-
-import ci_changes  # pylint: disable=wrong-import-position
+from scripts import ci_changes
 
 pytestmark = pytest.mark.base
 

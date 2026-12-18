@@ -47,7 +47,7 @@ jobs:
   pytest:
     name: pytest (${{ matrix.name }})
     needs: changes
-    if: needs.changes.outputs.run_tests == 'true' && (matrix.name != 'renovisor-probes' || needs.changes.outputs.run_renovisor == 'true')
+    if: needs.changes.outputs.run_tests == 'true'
     # Self-hosted runners (label hisim-local) for pushes, pull requests from branches of this repository
     # and manual runs; a pull request from a fork stays on a GitHub-hosted runner, so code from outside
     # contributors never runs on our machines. github.event.pull_request is empty for every event that
@@ -181,16 +181,18 @@ jobs:
       # "detected dubious ownership" (exit 128) on every git invocation.
       run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
     - name: Install HiSim package
+      if: matrix.name != 'renovisor-probes' || needs.changes.outputs.run_renovisor == 'true'
       run: |
         uv pip install --system -e .
     # The weather series and LoadProfileGenerator profiles earlier runs computed: the most recent
     # shared entry, which every job of every workflow restores; see the action.
     - name: Restore the HiSim inputs cache
-      if: ${{ !inputs.cold_cache }}
+      if: ${{ !inputs.cold_cache && (matrix.name != 'renovisor-probes' || needs.changes.outputs.run_renovisor == 'true') }}
       uses: ./.github/actions/hisim-cache
       with:
         mode: restore
     - name: Test with pytest
+      if: matrix.name != 'renovisor-probes' || needs.changes.outputs.run_renovisor == 'true'
       working-directory: ./tests/
       env:
         UTSP_URL: ${{ secrets.UTSP_URL }}
@@ -259,7 +261,7 @@ jobs:
     # Only the files this job added, for the merge job below. Kept even when the job failed; see the
     # action for why that is safe.
     - name: Upload what this job added to the HiSim inputs cache
-      if: always()
+      if: always() && (matrix.name != 'renovisor-probes' || needs.changes.outputs.run_renovisor == 'true')
       uses: ./.github/actions/hisim-cache
       with:
         mode: upload-new

@@ -50,10 +50,19 @@ from hisim.renovisor.constants import (
 )
 from hisim.renovisor.envelope import LayerNote, UValueComposer
 from hisim.renovisor.inventory import InventoryPaths
-from hisim.renovisor.request import AccessLevel, CatalogueTable, FaceRecords, Material, Measure, Request, SemanticChecks, _as_float
+from hisim.renovisor.request import (
+    AccessLevel,
+    CatalogueTable,
+    FaceRecords,
+    Material,
+    Measure,
+    Request,
+    SemanticChecks,
+    _as_float,
+    emitter_type_written_by_plan,
+)
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode, BuildingCodeSelector
 from hisim.renovisor.vocabulary import (
-    HeatDistributionType,
     HeatGenerator,
     HotWaterSupply,
     ReportStatus,
@@ -1262,9 +1271,9 @@ class MeasureRegistry:
         The building's ``design_flow_temperature_in_celsius`` describes how its circuit is run and
         is kept as the generator's flow temperature, v1's ``heating.flow_temperature_in_celsius``.
         """
-        emitter = context.option("type_of_system")
-        if emitter not in {member.value for member in HeatDistributionType}:
-            emitter = context.effects.read(HousePaths.EMITTER_TYPE)
+        emitter = emitter_type_written_by_plan(
+            context.option("type_of_system"), context.effects.read(HousePaths.EMITTER_TYPE)
+        )
         context.effects.set(HousePaths.EMITTER_TYPE, emitter)
         context.record("type_of_system", ReportStatus.USED)
         context.target("HeatDistributionController.config.heating_system")

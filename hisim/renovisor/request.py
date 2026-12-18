@@ -2572,6 +2572,27 @@ class InventoryRules:
         return problems
 
 
+def emitter_type_written_by_plan(planned_emitter: Any, house_emitter: Any) -> Any:
+    """Return the emitter type a plan writes: one HiSim does not model keeps the house's emitter.
+
+    The modelled emitter vocabulary is :class:`HeatDistributionType` (each member naming its HiSim
+    :class:`HeatDistributionSystemType` via :attr:`~HeatDistributionType.hisim_member`); a catalogue
+    emitter outside it, such as ``warm_air_heating``, has no HiSim emitter model, so a plan renews
+    the emitters the house already has rather than writing a value the house model cannot hold
+    (:class:`hisim.renovisor.apply.MeasureRegistry`).
+
+    Args:
+        planned_emitter: The plan's stated ``heat_distribution_system.type_of_system`` value.
+        house_emitter: The emitter type the house already has.
+
+    Returns:
+        The emitter type the plan writes into the house.
+    """
+    if isinstance(planned_emitter, str) and planned_emitter in {member.value for member in HeatDistributionType}:
+        return planned_emitter
+    return house_emitter
+
+
 class SemanticChecks:
     """HiSim's own checks of a request, the ones neither schema can express (§6 step 4).
 
@@ -2742,7 +2763,10 @@ class SemanticChecks:
         translation runs as the base case of a package and as itself without one, and the building after the
         package, whose set point a ``temperature_setpoints`` measure, whose emitters a ``heat_distribution_system``
         measure and whose generator a ``heating_system`` measure replaces, as :func:`~hisim.renovisor.apply.apply`
-        writes them. The building states the three in its occurrences of the same measures under
+        writes them. A planned catalogue emitter outside :class:`HeatDistributionType` (such as ``warm_air_heating``)
+        keeps the house's own emitter type via :func:`emitter_type_written_by_plan`, matching what ``apply`` writes;
+        a planned value outside the catalogue is left to its own check. The building states the three in its
+        occurrences of the same measures under
         ``already_performed_measures`` (route E). A building that states no heating setpoint runs at its typology's
         (the twin's recorded ``Building`` value), which is below every design return, and is not checked; neither is
         a house whose generator has no water circuit (:attr:`GENERATORS_WITHOUT_WATER_CIRCUIT`, and
@@ -2781,10 +2805,15 @@ class SemanticChecks:
             set_point = cls._measure_option(measures, cls.ROOM_TEMPERATURE_MEASURE) or stated_set_point
             emitter = cls._measure_option(measures, cls.EMITTER_MEASURE)
             generator = cls._measure_option(measures, cls.HEATING_MEASURE)
+            planned_emitter = stated_emitter
+            if emitter is not None:
+                planned_emitter = emitter[1]
+                if isinstance(planned_emitter, str) and planned_emitter in cls.catalogue_emitters():
+                    planned_emitter = emitter_type_written_by_plan(planned_emitter, stated_emitter)
             houses.append(
                 (
                     set_point,
-                    stated_emitter if emitter is None else emitter[1],
+                    planned_emitter,
                     stated_generator if generator is None else generator[1],
                     EmitterRating.origin(
                         own_base_case=False,

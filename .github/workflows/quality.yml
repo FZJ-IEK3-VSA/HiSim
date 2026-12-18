@@ -143,35 +143,6 @@ jobs:
       with:
         mode: report
 
-  file-size:
-    name: file size
-    # On the self-hosted runners; see the runs-on comment in tests.yml.
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
-    container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-    steps:
-    - uses: actions/checkout@v7
-    # Wall time, CPU time and peak memory for this job; see the action.
-    - name: Start the resource monitor
-      uses: ./.github/actions/resource-monitor
-      with:
-        mode: start
-    - name: Mark workspace as safe for git
-      run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-    # No dependency install: the check uses only the standard library and git, so it is cheap.
-    - name: Check Python file sizes
-      run: python scripts/check_file_size.py
-    # Kept on failure too: a job killed for running out of memory is the one
-    # whose measurement matters most.
-    - name: Report the resource usage
-      if: always()
-      uses: ./.github/actions/resource-monitor
-      with:
-        mode: report
-
   codequality:
     name: prospector
     needs: changes

@@ -16,8 +16,7 @@ What it keeps, each restored to its type:
 What it leaves out:
 
 - every attribute whose name starts with ``_``: state a component keeps in a ``_private`` attribute is not recorded,
-  so a replay of that component disagrees and blames the component (``TariffProvider`` keeps its billing-period peak in
-  ``_peak_so_far_in_kw`` and ``_saved_peak_in_kw``; bead hisim-tariff-peak-public-state-d8af renames them);
+  so a replay of that component disagrees and blames the component;
 - the wiring (inputs, outputs, the simulation parameters, the configuration, which no step changes), the attributes of
   :attr:`StateSnapshot.SKIPPED_NAMES`, caches named ``*_cache`` or ``*_memo``, and other components;
 - pandas tables, arrays of other dtypes, sets, dicts with a key that is not ``str``, containers of objects and

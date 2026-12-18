@@ -36,7 +36,6 @@ cdsapi
 xarray
 pygfunction
 pyloadprofilegenerator==0.1.1
-portalocker
 pydantic
 # Assembly test harness (hisim/energy_system/assemblies/testing): the seeded Latin hypercube sample of an
 # assembly's parameter box (scipy.stats.qmc.LatinHypercube). Several components already use scipy.

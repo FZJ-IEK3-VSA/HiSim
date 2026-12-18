@@ -819,8 +819,8 @@ class WriteGuard:
         guard = cls(label=label, directories=directories, mode=cls.mode_from_environment() if mode is None else mode)
         cls._install_hook()
         # The first gettempdir() of a process probes the candidate directories by creating and
-        # deleting a file in each; a library imported mid-calculation (portalocker evaluates it as a
-        # default argument) would otherwise make that probe the calculation's write. It is the
+        # deleting a file in each; a library imported mid-calculation that evaluates it as a
+        # default argument would otherwise make that probe the calculation's write. It is the
         # interpreter's, it leaves nothing behind, and it happens here, before the guard is on.
         tempfile.gettempdir()
         token = cls._active.set(guard)

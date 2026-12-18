@@ -783,9 +783,8 @@ class SimulationParameters:
         """Gets a unique key from a simulation parameter class.
 
         A part-load threshold other than the default is part of the key, spelled with ``:g`` (``900`` for 900 and
-        900.0 alike). ``utils.get_cache_file`` appends this key to the key material of an entry; the occupancy's
-        cache of the LoadProfileGenerator's minute profile does not, because its entries serve every window,
-        timestep and threshold of a year.
+        900.0 alike). The occupancy's cache of the LoadProfileGenerator's minute profile does not append this
+        key, because its entries serve every window, timestep and threshold of a year.
         """
         return "###".join(
             str(value) for value in (

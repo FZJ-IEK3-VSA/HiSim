@@ -36,21 +36,21 @@ __status__ = "development"
 
 
 class Keys:
-    """Computes cache key material the way the components do."""
+    """Derives a configuration's key view and inspects its weather identity fields."""
 
     PARAMETERS = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
 
     @classmethod
     def of(cls, config: Any) -> str:
-        """Return the key material of a config under the shared simulation parameters.
+        """Return the configuration key view of a config.
 
         Args:
             config: a configuration with all sized fields resolved.
 
         Returns:
-            str: the key material.
+            str: the JSON of ``ConfigBase.cache_key_view``.
         """
-        return utils.build_cache_key_string(config, cls.PARAMETERS)
+        return str(config.cache_key_view().to_json())
 
     @staticmethod
     def sized_from(config: Any, **facts: Any) -> Any:

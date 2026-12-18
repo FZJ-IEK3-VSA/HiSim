@@ -116,7 +116,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     SurveyEntry("library:hplib.hplib.HeatPump.df", "hplib's parameter table on the heat pump instance", "the bundled CSV, read per instance", StateKind.PURE),
     # -- leaves -----------------------------------------------------------------------------------
     SurveyEntry("hisim.building_sizer_utils.interface_configs.kpi_config:KPIConfig._KPI_TO_FIELD", "the KPI-to-config-field table", "the enum members", StateKind.PURE),
-    SurveyEntry("hisim.config.sizing:_AutoSize._instance", "the singleton AUTO sentinel", "nothing, the sentinel has no state", StateKind.PURE),
+    SurveyEntry("hisim.config.sizing:AutoSize._instance", "the singleton AUTO sentinel", "nothing, the sentinel has no state", StateKind.PURE),
     SurveyEntry("hisim.economics.report_plots:matplotlib.use()", "the headless Agg backend", "the import-time call", StateKind.PURE),
     SurveyEntry("hisim.energy_port:EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE", "one shared energy-port value object", "nothing", StateKind.PURE),
     SurveyEntry("hisim.hisim_commit:HiSimCommit._git_at", "the checkout's commit per repository root", "the root path", StateKind.PURE),

@@ -11,15 +11,15 @@ loaded and checked to contain finite numeric KPI values, including the
 tests verify real post-processing output rather than only that the run did not
 crash.
 
-Four test families in this file run no simulation at all. Every building-sizer setup
-refuses a zero rooftop photovoltaic share while the energy manager is switched on, and
-every one of them refuses an LPG household name the profile registry does not define
-instead of quietly dropping it; one setup also stands in for the fleet in refusing a
-module-config path it cannot read. A fourth family checks with ``git grep`` that no
-source tree names a cluster cache path or private cache variable and verifies that
-``SimulationParameters.cache_locations()`` routes occupancy entries into the run's
-declared cache directory. A fifth test (marked ``utsp``) runs one setup twice against a
-fresh cache directory to pin cold creation and warm cache reuse end to end.
+Five base-marked test families in this file run no simulation at all. Every building-sizer setup
+refuses a zero rooftop photovoltaic share while the energy manager is switched on, every one of them
+refuses an LPG household name the profile registry does not define instead of quietly dropping it,
+the custom-weather setups route a custom weather file through ``WeatherConfig.for_data_file``, and
+one setup also stands in for the fleet in refusing a module-config path it cannot read. Another
+family checks with ``git grep`` that no source tree names a cluster cache path or private cache
+variable and verifies that ``SimulationParameters.cache_locations()`` routes occupancy entries into
+the run's declared cache directory. A ``utsp``-marked test runs one setup twice against a fresh
+cache directory to pin cold creation and warm cache reuse end to end.
 """
 import json
 import math
@@ -444,13 +444,13 @@ def test_building_sizer_setup_reads_a_custom_weather_file(
     The pellet setup parsed ``weather_datasource`` only after the weather config had already
     looked for a fallback file, so its custom-file branch could never run. The other five setups
     indexed ``LocationEnum[weather_location]`` directly, which raises ``KeyError`` for the
-    non-catalogue label a custom weather file gets. Each setup is stopped at building
-    construction, after its weather config is created, so this test stays fast and proves the
-    weather selection rather than only that a later component was reached.
+    non-catalogue label a custom weather file gets. Each setup is stopped at the building-config
+    preset, after its weather config is created, so this test stays fast and proves the weather
+    selection rather than only that a later component was reached.
     """
     from hisim.components import building, weather
 
-    weather_file = tmp_path / "custom_site.epw"
+    weather_file = tmp_path / "mro.epw"
     weather_file.write_text("custom weather placeholder", encoding="utf8")
     household_config = getattr(ModularHouseholdConfig, default_config_getter_name)()
     assert household_config.archetype_config_ is not None
@@ -504,7 +504,8 @@ def test_building_sizer_setup_reads_a_custom_weather_file(
     weather_config = recorded_configs[0]
     assert weather_config.data_source is weather.WeatherDataSourceEnum.EPW
     assert weather_config.source_path == str(weather_file)
-    assert weather_config.location == "custom_site"
+    assert weather_config.location == "mro"
+    assert weather_config.heating_reference_temperature_in_celsius == -7.0
 
 
 @pytest.mark.base

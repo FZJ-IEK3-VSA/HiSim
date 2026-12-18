@@ -1124,7 +1124,8 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         )
 
         # The heating season is a daily signal, so it cannot change between the passes of one step: it decides whether
-        # the occupants may open the windows and which of the two set temperatures the theoretical demand holds.
+        # the occupants may open the windows and, by default (``both_set_points_every_step=False``), which of the two
+        # set temperatures the theoretical demand holds.
         is_heating_season = stsv.get_input_value(self.heating_season_channel) > 0.5
 
         # Outside the heating season, a room too warm makes the occupants exchange its air by opening the windows, until
@@ -1147,16 +1148,19 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         # The thermostat owns the room band and has already applied both L2 shifts to its effective set point.
         set_heating_temperature_modified_in_celsius = stsv.get_input_value(self.effective_set_heating_temperature_channel)
 
-        theoretical_thermal_building_demand_in_watt = self.calc_theoretical_thermal_building_demand_for_building(
-            is_heating_season=is_heating_season,
-            set_heating_temperature_in_celsius=set_heating_temperature_modified_in_celsius,
-            set_cooling_temperature_in_celsius=stsv.get_input_value(self.effective_set_cooling_temperature_channel),
-            previous_thermal_mass_temperature_in_celsius=previous_thermal_mass_temperature_in_celsius,
-            outside_temperature_in_celsius=temperature_outside_in_celsius,
-            next_thermal_mass_temperature_in_celsius=next_thermal_mass_temperature_in_celsius,
-            heat_flux_indoor_air_in_watt=internal_heat_flux_to_indoor_air_in_watt,
-            heat_flux_internal_room_surface_in_watt=internal_heat_flux_to_internal_room_surface_in_watt,
-        )
+        try:
+            theoretical_thermal_building_demand_in_watt = self.calc_theoretical_thermal_building_demand_for_building(
+                is_heating_season=is_heating_season,
+                set_heating_temperature_in_celsius=set_heating_temperature_modified_in_celsius,
+                set_cooling_temperature_in_celsius=stsv.get_input_value(self.effective_set_cooling_temperature_channel),
+                previous_thermal_mass_temperature_in_celsius=previous_thermal_mass_temperature_in_celsius,
+                outside_temperature_in_celsius=temperature_outside_in_celsius,
+                next_thermal_mass_temperature_in_celsius=next_thermal_mass_temperature_in_celsius,
+                heat_flux_indoor_air_in_watt=internal_heat_flux_to_indoor_air_in_watt,
+                heat_flux_internal_room_surface_in_watt=internal_heat_flux_to_internal_room_surface_in_watt,
+            )
+        except ValueError as error:
+            raise ValueError(f"Building {self.component_name!r} at timestep {timestep}: {error}") from error
         theoretical_thermal_energy_building_demand_in_watt_hour = (
             theoretical_thermal_building_demand_in_watt * self.my_simulation_parameters.seconds_per_timestep / 3.6e3
         )
@@ -2768,28 +2772,27 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     ) -> float:
         """Return the thermal power that holds the room at its set temperature in this step, in W (ISO 13790 C.4).
 
-        In the heating season the room is heated to the heating set temperature and never cooled; outside the heating
-        season it is cooled to the cooling set temperature and never heated. Step one computes the air temperature
-        with no power delivered (C.4.2). If it lies below the heating set temperature on a day of the heating season,
-        or above the cooling set temperature on a day outside it, step two interpolates the power that reaches that
-        set temperature (C.13): positive heating, negative cooling. Otherwise the demand is 0 W. For example, with
-        20 °C heating and 25 °C cooling a free room at 26 °C asks for nothing in the heating season and for cooling
-        outside it, and a free room at 18 °C asks for heating in the heating season and for nothing outside it.
+        Step one computes the air temperature with no power delivered (C.4.2). By default, the heating season decides
+        which set temperature applies: in the heating season the room is heated to the heating set temperature and never
+        cooled; outside the heating season it is cooled to the cooling set temperature and never heated. A building
+        configured with ``both_set_points_every_step`` holds both set temperatures on every day instead
+        (:meth:`set_temperature_held_in_celsius`), as ISO 13790 C.4 and ANSI/ASHRAE Standard 140 prescribe. When the
+        free room misses the active set temperature, step two interpolates the power that reaches it (C.13): positive
+        heating, negative cooling. Otherwise the demand is 0 W. For example, with 20 °C heating and 25 °C cooling by
+        default, a free room at 26 °C asks for nothing in the heating season and for cooling outside it, and a free room
+        at 18 °C asks for heating in the heating season and for nothing outside it.
 
-        Why the season decides and not the two set temperatures alone (owner decision of 2026-12-05): with only the
-        set temperatures, a heating set temperature at or above the cooling one leaves a free room both too cold and
-        too warm, and the building asks for cooling in one pass and heating in the next without converging
+        Why the season decides by default and not the two set temperatures alone (owner decision of 2026-12-05): with
+        only the set temperatures, a heating set temperature at or above the cooling one leaves a free room both too
+        cold and too warm, and the building asks for cooling in one pass and heating in the next without converging
         (renovisorissues #126: 28 °C heating against 25 °C cooling, or the energy manager's PV-surplus raise of a
         23.3 °C house past 25 °C). With one band per day there is one set temperature per step, so the two may overlap:
         people may want it warmer in winter than they cool to in summer.
 
-        A building configured with ``both_set_points_every_step`` holds both set temperatures on every day instead
-        (:meth:`set_temperature_held_in_celsius`), as ANSI/ASHRAE Standard 140 asks.
-
         Args:
             is_heating_season: Whether this day belongs to the heating season, the heating curve's ``HeatingSeason``.
             set_heating_temperature_in_celsius: The thermostat's effective heating set temperature of this step, in °C.
-            set_cooling_temperature_in_celsius: The cooling set temperature, in °C.
+            set_cooling_temperature_in_celsius: The thermostat's effective cooling set temperature of this step, in °C.
             previous_thermal_mass_temperature_in_celsius: The thermal mass temperature at the start of the step, in °C.
             outside_temperature_in_celsius: The outside air temperature, in °C.
             next_thermal_mass_temperature_in_celsius: The thermal mass temperature at the end of the step, in °C.
@@ -2869,10 +2872,22 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             The heating or the cooling set temperature, in °C, or ``None``.
 
         Raises:
-            ValueError: With both set points, if the heating set temperature lies above the cooling one: a free room
-                between them would be too cold and too warm at once (renovisorissues #126).
+            ValueError: With both set points, if any temperature is non-finite or if the heating set temperature lies
+                above the cooling one: a free room between them would be too cold and too warm at once
+                (renovisorissues #126).
         """
         if both_set_points_every_step:
+            if not (
+                math.isfinite(free_indoor_air_temperature_in_celsius)
+                and math.isfinite(set_heating_temperature_in_celsius)
+                and math.isfinite(set_cooling_temperature_in_celsius)
+            ):
+                raise ValueError(
+                    "With both_set_points_every_step the free indoor air temperature "
+                    f"({free_indoor_air_temperature_in_celsius} °C), heating set temperature "
+                    f"({set_heating_temperature_in_celsius} °C) and cooling set temperature "
+                    f"({set_cooling_temperature_in_celsius} °C) must all be finite."
+                )
             if set_heating_temperature_in_celsius > set_cooling_temperature_in_celsius:
                 raise ValueError(
                     f"With both_set_points_every_step the heating set temperature, {set_heating_temperature_in_celsius} °C, "

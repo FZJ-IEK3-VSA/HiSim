@@ -990,7 +990,6 @@ class EconomicEvaluator:
                             # like-for-like and the coupled-cost branch credit different quantities.
                             basis_in_euro=replaced_outcome.credit_basis_in_euro,
                             basis_kind=replaced_outcome.credit_basis_kind,
-                            credit_in_euro=replaced_outcome.credit_amount.best_estimate,
                         )
                     # The levy basis keeps the credit whether or not the evaluation books it: the
                     # avoided maintenance share is a deduction of the law (§6.4), not a plan flow.

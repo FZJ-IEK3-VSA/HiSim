@@ -17,7 +17,7 @@ parameters:
   heat_transfer_coefficient_in_watt_per_m2_per_kelvin:
     {type: float, unit: WATT_PER_SQUARE_METER_PER_KELVIN, default: 0.36, range: {min: 0.1, max: 2.0},
      description: Heat-transfer coefficient of the cylinder surface to its surroundings.}
-     # range: a well-insulated cylinder (0.18 W/(m² K), half the class default) to an uninsulated buffer (2.0)
+     # range: margin below a well-insulated cylinder (0.18 W/(m² K), half the class default) to an uninsulated buffer (2.0)
 
 components:
   DHWStorage:
@@ -63,8 +63,8 @@ tests:
     - {output: DHWStorage.ThermalEnergyUnmetDHWInWattHour, unit: WATT_HOUR, min: 0, max: 15000}
       # at most the whole demand of the step, the same shower peak
     - {output: DHWStorage.ThermalEnergyIncreaseInStorage, unit: WATT_HOUR, min: -25000, max: 25000}
-    - {output: DHWStorage.HeatLossInWatt, unit: WATT, min: 0, max: 500}                    # a 1000 l cylinder: 100-200 W
-    - {output: DHWStorage.HeatToHeatedZoneInWatt, unit: WATT, min: 0, max: 500}
+    - {output: DHWStorage.HeatLossInWatt, unit: WATT, min: 0, max: 700}                    # 1000 l x 2.0 W/(m² K) corner: ~564-616 W
+    - {output: DHWStorage.HeatToHeatedZoneInWatt, unit: WATT, min: 0, max: 700}
     - {output: DHWStorage.SurroundingTemperatureInCelsius, unit: CELSIUS, min: -30, max: 40}
       # the temperature of the place it stands in, in the test house its unheated cellar: between the outside air and
       # the indoor air, within the weather's range in every location

@@ -325,6 +325,7 @@ class OutputAggregation(str, enum.Enum):
                 Units.WATT,
                 Units.KILOWATT,
                 Units.WATT_PER_SQUARE_METER,
+                Units.WATT_PER_SQUARE_METER_PER_KELVIN,
                 Units.KG_PER_SEC,
                 Units.PERCENT,
                 Units.FRACTION,

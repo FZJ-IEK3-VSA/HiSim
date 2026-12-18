@@ -91,23 +91,37 @@ class BatteryConfig(ConfigBase):
 
     #: Sizing law of the charging and discharging power: a C-rate of 0.5 (half the capacity per
     #: hour) on the capacity the law above gives, which is the summed peak power in watt times
-    #: 0.5. It reads the fact rather than the sibling capacity field on purpose: the capacity is
+    #: 0.5. Source: the 0.5 C rate is HiSim's rule for an unset battery power (the vendored RenoVisor
+    #: contract's ``measures.yaml``, battery_system measure: "power from the capacity at the usual
+    #: 0.5 C, HiSim's rule for an unset power"; a modelling convention, not a datasheet rating).
+    #: It reads the fact rather than the sibling capacity field on purpose: the capacity is
     #: rounded to two decimals before it is stored, and inverting that rounding into the inverter
     #: power would move the number by about a watt on a fleet-sized array.
     INVERTER_POWER_LAW: ClassVar[SizingLaw] = (Sum(Many(Size.PV_PEAK_POWER_IN_WATT)) * 0.5).rounded(2)
 
     #: structured identity (name, building, unit) of the component
     component_id: ComponentID
-    #: priority of the device in hierachy: the higher the number the lower the priority
+    #: Priority of the device in the energy management hierarchy: the higher the number, the lower the
+    #: priority. Source: an implementation convention, not a physical quantity -- 1 is the default rank
+    #: of ``BatteryConfig`` and the recorded fleet (a second instance shifts rank by ``+1``, as in
+    #: ``system_setups/dynamic_components.py``; the assembly layer assigns batteries EMS rank 6 under
+    #: the ``default + k`` rule of owner decision 2026-10-07).
     source_weight: int = 1
     #: The battery to look up in the bslib database, by that database's own identifier. SG1 is its generic
     #: lithium-ion AC system, the only one that scales to any capacity and inverter power; HiSim gives it the idle
     #: loss and standby draw measured on current home storage (:class:`BslibMeasuredIdleLosses`). Any other system,
     #: such as S2 (Siemens Junelight 9.9), keeps bslib's own lab-measured parameters and its own size.
     system_id: str = "SG1"
-    #: amount of energy used to charge the battery, i.e. the state it starts in
+    #: Energy the battery charged over the run, in kWh. Source: not an author's input and not an initial
+    #: state (the start charge is :attr:`Battery.INITIAL_STATE_OF_CHARGE`); the component starts this
+    #: accumulator at 0 and writes the run's charged energy (excluding idle standby draw) into it in
+    #: post-processing (``get_cost_opex``), rounded to 0.1 kWh, where :meth:`Battery.get_battery_aging_information`
+    #: reads it to count virtual full charge cycles.
     charge_in_kwh: float = 0
-    #: amount of energy discharged from the battery, i.e. the state it starts in
+    #: Energy the battery discharged over the run, in kWh. Source: not an author's input and not an initial
+    #: state (the start charge is :attr:`Battery.INITIAL_STATE_OF_CHARGE`); the component starts this
+    #: accumulator at 0 and writes the run's discharged energy into it in post-processing (``get_cost_opex``),
+    #: rounded to 0.1 kWh, for reporting (:meth:`Battery.write_to_report`; aging reads :attr:`charge_in_kwh`).
     discharge_in_kwh: float = 0
     #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
     #: postprocessing look the device up in the cost database instead.
@@ -506,7 +520,8 @@ class Battery(PhysicsComponent):
     # Lifecycle cost engine declaration (roadmap/cost_spec.md §9.2).
     cost_relevance = CostRelevance.PRICED
 
-    #: The seconds in an hour, which convert between energy in Wh and power over a step in s.
+    #: Seconds in an hour, in s. Source: the SI standard defines 1 h = 3600 s (BIPM SI Brochure,
+    #: 9th ed., Table 3). It converts between energy in Wh and power over a step in s.
     SECONDS_PER_HOUR: ClassVar[float] = 3600.0
 
     #: The share of the stored energy a discharge may not take, dimensionless: 1e-9, about 10^7 times the rounding of a
@@ -516,9 +531,11 @@ class Battery(PhysicsComponent):
 
     #: The state of charge before the first step, dimensionless between 0 and 1: a half-charged battery. A run
     #: that starts on an empty battery cannot discharge on its first night and one that starts full cannot store
-    #: its first day's PV surplus; half charged, the battery can do either from the first step. Neither
-    #: the "Battery losses" KPI nor the battery's OPEX counts the energy it holds at the start as a loss: both subtract
-    #: the change of the stored energy from the charged minus the discharged energy.
+    #: its first day's PV surplus; half charged, the battery can do either from the first step. Source: owner's
+    #: request of 2026-10-14 (decided 2026-10-15, bead ``hisim-component-physics-4g9.64``), every storage starts
+    #: about half charged. Neither the "Battery losses" KPI nor the battery's OPEX counts the
+    #: energy it holds at the start as a loss: both subtract the change of the stored energy from the charged
+    #: minus the discharged energy.
     INITIAL_STATE_OF_CHARGE: ClassVar[float] = 0.5
 
     #: The name of the KPI of the energy the battery drew while it idled, in kWh.

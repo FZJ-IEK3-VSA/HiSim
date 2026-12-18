@@ -99,7 +99,7 @@ class ExtractionDefaults:
     PACKAGE: str = "hisim"
     #: Directories never scanned as part of the package.
     SKIP_DIRECTORIES: FrozenSet[str] = frozenset({".git", "__pycache__", ".mypy_cache", ".venv", "build", "dist", "node_modules"})
-    #: Suffix of the stage output files.
+    #: Default output file names for each stage.
     PURPOSES_FILE: str = "purposes.jsonl"
     CANDIDATES_FILE: str = "candidates.jsonl"
     REPORT_FILE: str = "report.md"
@@ -204,8 +204,9 @@ class PurposeText:
                 continue
             if character == ".":
                 match = re.search(r"([A-Za-z][A-Za-z.]*)$", sentence_text[:index])
-                token = match.group(1).lower() if match else ""
-                if token in PurposeText.ABBREVIATIONS or len(token) == 1:
+                raw_token = match.group(1) if match else ""
+                token = raw_token.lower()
+                if token in PurposeText.ABBREVIATIONS or (len(raw_token) == 1 and raw_token.isupper()):
                     continue
             return sentence_text[: index + 1].strip()
         return sentence_text
@@ -238,9 +239,14 @@ class PurposeText:
         word is stemmed so plurals and verb endings do not hide a shared purpose.
         """
         words = re.findall(r"[a-z0-9]+", sentence.lower())
-        return frozenset(
-            PurposeText.stem(word) for word in words if word not in PurposeText.STOP_WORDS and len(PurposeText.stem(word)) > 1
-        )
+        result = set()
+        for word in words:
+            if word in PurposeText.STOP_WORDS:
+                continue
+            stemmed = PurposeText.stem(word)
+            if stemmed not in PurposeText.STOP_WORDS and len(stemmed) > 1:
+                result.add(stemmed)
+        return frozenset(result)
 
     @staticmethod
     def jaccard(left: FrozenSet[str], right: FrozenSet[str]) -> float:
@@ -371,82 +377,81 @@ class FunctionPurpose:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> "FunctionPurpose":
-        """Rebuild a record from one parsed JSON object, tolerating older or minimal files.
-
-        Missing counts and annotations are derived from the signature when possible, while the
-        stored values remain authoritative when present.
+        """Rebuild a record from one parsed JSON object, validating field types.
 
         Args:
             data: One JSON object read from ``purposes.jsonl``.
 
         Returns:
             The reconstructed function record.
+
+        Raises:
+            DuplicatePurposeError: If required numeric or list fields have invalid types.
         """
-        signature = str(data.get("signature", ""))
-        parameter_count_value = data.get("parameter_count")
-        parameter_count = (
-            parameter_count_value
-            if isinstance(parameter_count_value, int)
-            else FunctionPurpose._parameter_count_from_signature(signature)
-        )
-        return_annotation_value = data.get("return_annotation")
-        return_annotation = (
-            return_annotation_value
-            if isinstance(return_annotation_value, str)
-            else FunctionPurpose._return_annotation_from_signature(signature)
-        )
+        line = _require_int(data.get("line", 0), "line")
+        code_lines = _require_int(data.get("code_lines", 0), "code_lines")
+        parameter_count = _require_int(data.get("parameter_count", 0), "parameter_count")
         ancestors = data.get("class_ancestors", ())
+        if ancestors != () and not isinstance(ancestors, list):
+            raise DuplicatePurposeError("field 'class_ancestors' must be a list of strings")
         return cls(
-            path=str(data.get("path", "")),
-            module=str(data.get("module", "")),
-            qualname=str(data.get("qualname", data.get("qualified_name", ""))),
-            line=int(data.get("line", 0)),
-            signature=signature,
-            purpose=str(data.get("purpose", data.get("first_sentence", ""))),
-            code_lines=int(data.get("code_lines", 0)),
-            body_hash=str(data.get("body_hash", "")),
-            source=str(data.get("source", "")),
-            class_name=str(data["class_name"]) if data.get("class_name") else None,
-            class_ancestors=tuple(str(item) for item in ancestors) if isinstance(ancestors, list) else (),
+            path=_require_str(data.get("path", ""), "path"),
+            module=_require_str(data.get("module", ""), "module"),
+            qualname=_require_str(data.get("qualname", ""), "qualname"),
+            line=line,
+            signature=_require_str(data.get("signature", ""), "signature"),
+            purpose=_require_str(data.get("purpose", ""), "purpose"),
+            code_lines=code_lines,
+            body_hash=_require_str(data.get("body_hash", ""), "body_hash"),
+            source=_require_str(data.get("source", ""), "source"),
+            class_name=_optional_str(data.get("class_name"), "class_name"),
+            class_ancestors=tuple(_require_str(item, "class_ancestors[]") for item in ancestors),
             parameter_count=parameter_count,
-            return_annotation=return_annotation,
-            skip_reason=str(data["skip_reason"]) if data.get("skip_reason") else None,
+            return_annotation=_require_str(data.get("return_annotation", ""), "return_annotation"),
+            skip_reason=_optional_str(data.get("skip_reason"), "skip_reason"),
         )
 
-    @staticmethod
-    def _parameter_count_from_signature(signature: str) -> int:
-        """Count declared parameters from a signature string when no explicit field exists."""
-        if not signature:
-            return 0
-        try:
-            node = ast.parse(f"def _f{signature}: pass").body[0]
-        except SyntaxError:
-            return 0
-        if not isinstance(node, ast.FunctionDef):
-            return 0
-        return len(_function_arguments(node.args))
 
-    @staticmethod
-    def _return_annotation_from_signature(signature: str) -> str:
-        """Read the return annotation text from a signature string when no explicit field exists."""
-        try:
-            node = ast.parse(f"def _f{signature}: pass").body[0]
-        except SyntaxError:
-            return ""
-        if not isinstance(node, ast.FunctionDef) or node.returns is None:
-            return ""
-        return ast.unparse(node.returns)
+def _require_int(value: JsonValue, field_name: str) -> int:
+    """Return an integer JSON field value, rejecting booleans and non-integers."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise DuplicatePurposeError(f"field {field_name!r} must be an integer, got {type(value).__name__}")
+    return value
+
+
+def _require_float(value: JsonValue, field_name: str) -> float:
+    """Return a finite float JSON field value, rejecting booleans and non-numbers."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise DuplicatePurposeError(f"field {field_name!r} must be a number, got {type(value).__name__}")
+    return float(value)
+
+
+def _require_str(value: JsonValue, field_name: str) -> str:
+    """Return a string JSON field value, rejecting non-strings."""
+    if not isinstance(value, str):
+        raise DuplicatePurposeError(f"field {field_name!r} must be a string, got {type(value).__name__}")
+    return value
+
+
+def _optional_str(value: JsonValue, field_name: str) -> Optional[str]:
+    """Return an optional string JSON field value, treating empty or None as None."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise DuplicatePurposeError(f"field {field_name!r} must be a string or null, got {type(value).__name__}")
+    return value or None
 
 
 def _function_arguments(arguments: ast.arguments) -> list[ast.arg]:
-    """Return every parameter of an argument list in declaration order.
+    """Return every parameter of an ``ast.arguments`` node in declaration order.
 
-    Positional-only, positional, keyword-only, ``*args`` and ``**kwargs`` parameters are included
-    so parameter counts match the signature a reader sees.
+    Positional-only, positional, ``*args``, keyword-only and ``**kwargs`` parameters are included
+    in declaration order so parameter counts match the signature a reader sees.
     """
-    items = list(arguments.posonlyargs) + list(arguments.args) + list(arguments.kwonlyargs)
+    items = list(arguments.posonlyargs) + list(arguments.args)
     if arguments.vararg is not None:
         items.append(arguments.vararg)
+    items.extend(arguments.kwonlyargs)
     if arguments.kwarg is not None:
         items.append(arguments.kwarg)
     return items
@@ -503,12 +508,14 @@ class CandidatePair:
         if not isinstance(left, dict) or not isinstance(right, dict):
             raise DuplicatePurposeError("candidate line must contain 'left' and 'right' objects")
         signals = data.get("shared_signals", ())
+        if signals != () and not isinstance(signals, list):
+            raise DuplicatePurposeError("field 'shared_signals' must be a list of strings")
         return cls(
             left=FunctionPurpose.from_dict(cast(Mapping[str, JsonValue], left)),
             right=FunctionPurpose.from_dict(cast(Mapping[str, JsonValue], right)),
-            kind=str(data.get("kind", "similar_purpose")),
-            similarity_ratio=float(data.get("similarity_ratio", 0.0)),
-            shared_signals=tuple(str(item) for item in signals) if isinstance(signals, list) else (),
+            kind=_require_str(data.get("kind", "similar_purpose"), "kind"),
+            similarity_ratio=_require_float(data.get("similarity_ratio", 0.0), "similarity_ratio"),
+            shared_signals=tuple(_require_str(item, "shared_signals[]") for item in signals),
         )
 
 
@@ -543,8 +550,10 @@ class Verdict:
         """Rebuild a verdict from its cached JSON object, keeping unknown statuses unparsed."""
         same = data.get("same_purpose")
         could = data.get("could_replace")
+        raw_status = data.get("status", "unparsed")
+        status = raw_status if isinstance(raw_status, str) and raw_status in {"confirmed", "rejected", "unparsed"} else "unparsed"
         return cls(
-            status=str(data.get("status", "unparsed")),
+            status=status,
             same_purpose=same if isinstance(same, bool) else None,
             could_replace=str(could) if isinstance(could, str) else None,
             reason=str(data.get("reason", "")),

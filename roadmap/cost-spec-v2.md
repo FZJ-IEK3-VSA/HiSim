@@ -238,15 +238,11 @@ importers churn once (open question 1).
   has a catalog for every shipped country (Ireland has none), so the capability
   stays; a separate data file for one float per entry — with its own loader,
   validation, overlay and provenance plumbing, to be dismantled again at Phase 4
-  — would cost more than it clarifies. Instead: the field sits in a marked
-  `§10.1 migration shim` block in `database.py` and a §3.2a section of the
-  package README saying it is not device data, who reads it and when it dies; it
-  left the scenario-overlay surface (sweeping a subsidy level is a subsidy axis —
-  catalog plus subsidy mode — and an overlayable shim reads as a supported knob),
-  so overlaying it is an error; and the shim path emits its own record with the
-  new `ParameterOrigin.LEGACY_MIGRATION_SHIM`, citing no source unless the data
-  file declares `field_sources` for the share — the shipped entries' `source_ids`
-  are capex market surveys that say nothing about a 30 % subsidy.
+  — would cost more than it clarifies. Instead, the field sat in a marked
+  `§10.1 migration shim` block in `catalog_entries.py` (originally `database.py`) and a §3.2a
+  section of the package README explaining that it was not device data; it was kept off the
+  scenario-overlay surface (overlaying it was an error) and emitted its own
+  `ParameterOrigin.LEGACY_MIGRATION_SHIM` provenance record without citing capex survey sources.
   **Retired 2026-09-24** (owner decision on the PR #799 review): the flat shim
   is gone. With no catalogue nothing is booked, on every path (evaluator,
   postprocessing bridge, `hisim.economics evaluate`, reports, scenarios), and

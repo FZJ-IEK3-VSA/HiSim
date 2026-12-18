@@ -6,10 +6,17 @@ two runs over the same records produce the same sorted candidate file.
 """
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from typing import Dict, FrozenSet, Iterable, List, Sequence, Set, Tuple
 
-from scripts.duplicate_purposes.models import CandidatePair, CliDefaults, FunctionPurpose, PurposeText
+from scripts.duplicate_purposes.models import (
+    CandidatePair,
+    CliDefaults,
+    DuplicatePurposeError,
+    FunctionPurpose,
+    PurposeText,
+)
 
 
 def _record_identity(record: FunctionPurpose) -> Tuple[str, int, str, str]:
@@ -70,7 +77,12 @@ def _similar_pairs(
     candidate_indices: Set[Tuple[int, int]] = set()
     for indices in token_index.values():
         for position, left_index in enumerate(indices):
+            left_size = len(token_sets[left_index])
             for right_index in indices[position + 1 :]:
+                right_size = len(token_sets[right_index])
+                larger = max(left_size, right_size)
+                if larger == 0 or (min(left_size, right_size) / larger) < similarity_threshold_ratio:
+                    continue
                 candidate_indices.add((left_index, right_index))
     for left_index, right_index in candidate_indices:
         similarity_ratio = PurposeText.jaccard(token_sets[left_index], token_sets[right_index])
@@ -98,6 +110,10 @@ def candidate_pairs(
         The sorted candidate pairs, with identical-body pairs taking precedence over a similar
         purpose match for the same two functions.
     """
+    if not math.isfinite(similarity_threshold_ratio) or not 0.0 <= similarity_threshold_ratio <= 1.0:
+        raise DuplicatePurposeError(
+            f"similarity_threshold_ratio must be a finite number in [0, 1], got {similarity_threshold_ratio}"
+        )
     eligible = [record for record in records if not record.skip_reason]
     ordered = sorted(eligible, key=_record_identity)
     token_sets = [PurposeText.tokens(record.purpose) for record in ordered]
@@ -118,7 +134,7 @@ def candidate_pairs(
                     left=left,
                     right=right,
                     kind="identical_body",
-                    similarity_ratio=1.0,
+                    similarity_ratio=PurposeText.jaccard(token_sets[left_index], token_sets[right_index]),
                     shared_signals=("identical_body",),
                 )
 

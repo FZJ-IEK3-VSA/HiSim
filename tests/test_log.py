@@ -1,14 +1,15 @@
-"""Tests for the side-effect-free parts of :mod:`hisim.log`.
+"""Tests for :mod:`hisim.log` priority helpers and :func:`hisim.log.console`.
 
-Covers :meth:`LogPrio.get_prio_string` (a static method that maps an
-``int`` priority to its short abbreviation, falling back to ``"???"`` for
-unknown keys) plus a few cheap, deterministic assertions that pin the
-contract of the :class:`LogPrio` enum and the ``LOGGING_DEFAULT_LEVEL``
-module constant. The I/O / state-mutating ``Logger`` methods are intentionally
-not touched here.
+Covers :meth:`LogPrio.get_prio_string` (mapping an ``int`` priority to its short
+abbreviation, falling back to ``"???"`` for unknown keys), the :class:`LogPrio`
+enum and ``LOGGING_DEFAULT_LEVEL`` constants, and :func:`hisim.log.console`
+(stdout/stderr/stream routing, keyword-only options, and isolation from
+``log.logger`` buffers and ``hisim_simulation.log``).
 """
 
 import io
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -85,31 +86,45 @@ def test_get_prio_string_is_side_effect_free() -> None:
 
 
 @pytest.mark.base
-def test_console_writes_unchanged_text_to_stdout(capsys) -> None:
-    """Console prints a command result verbatim, without a prefix or a log-file copy."""
-    before = (log.Logger.logging_path, log.Logger.log_buffer, log.Logger.profile_buffer)
+def test_console_writes_unchanged_text_to_stdout(capsys: pytest.CaptureFixture[str]) -> None:
+    """Console prints a command result without a prefix or a log-file copy."""
+    before = (
+        log.logger.logging_path,
+        log.logger.log_buffer,
+        log.logger.profile_buffer,
+        log.logger.before_result_dir_created,
+    )
 
     log.console("a result")
 
     captured = capsys.readouterr()
     assert captured.out == "a result\n"
     assert captured.err == ""
-    assert (log.Logger.logging_path, log.Logger.log_buffer, log.Logger.profile_buffer) == before
+    assert (
+        log.logger.logging_path,
+        log.logger.log_buffer,
+        log.logger.profile_buffer,
+        log.logger.before_result_dir_created,
+    ) == before
 
 
 @pytest.mark.base
-def test_console_writes_error_to_stderr(capsys) -> None:
-    """Console sends error=True to stderr unchanged."""
+def test_console_writes_error_to_stderr(capsys: pytest.CaptureFixture[str]) -> None:
+    """Console sends error=True to stderr unchanged without touching logger state."""
+    before = (log.logger.logging_path, log.logger.log_buffer, log.logger.profile_buffer)
+
     log.console("a problem", error=True)
 
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == "a problem\n"
+    assert (log.logger.logging_path, log.logger.log_buffer, log.logger.profile_buffer) == before
 
 
 @pytest.mark.base
-def test_console_writes_to_given_stream_without_using_the_logger(capsys) -> None:
+def test_console_writes_to_given_stream_without_using_the_logger(capsys: pytest.CaptureFixture[str]) -> None:
     """Console writes to an explicit stream instead of stdout or stderr."""
+    before = (log.logger.logging_path, log.logger.log_buffer, log.logger.profile_buffer)
     stream = io.StringIO()
 
     log.console("to the caller", stream=stream)
@@ -117,3 +132,52 @@ def test_console_writes_to_given_stream_without_using_the_logger(capsys) -> None
     assert stream.getvalue() == "to the caller\n"
     captured = capsys.readouterr()
     assert captured.out == "" and captured.err == ""
+    assert (log.logger.logging_path, log.logger.log_buffer, log.logger.profile_buffer) == before
+
+
+@pytest.mark.base
+def test_console_does_not_write_to_log_file_after_setup(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Even after Logger.setup() opens hisim_simulation.log, log.console writes no log-file copy."""
+    saved_state = (
+        log.logger.logging_path,
+        log.logger.logging_level,
+        log.logger.before_result_dir_created,
+        log.logger.log_buffer,
+        log.logger.profile_buffer,
+    )
+    try:
+        log.logger.reset()
+        log.logger.setup(str(tmp_path))
+        log_file = tmp_path / "hisim_simulation.log"
+        before_text = log_file.read_text(encoding="utf-8")
+
+        log.console("stdout line")
+        log.console("stderr line", error=True)
+        stream = io.StringIO()
+        log.console("stream line", stream=stream)
+
+        captured = capsys.readouterr()
+        assert captured.out == "stdout line\n"
+        assert captured.err == "stderr line\n"
+        assert stream.getvalue() == "stream line\n"
+        assert log_file.read_text(encoding="utf-8") == before_text
+        assert log.logger.log_buffer == ""
+    finally:
+        (
+            log.logger.logging_path,
+            log.logger.logging_level,
+            log.logger.before_result_dir_created,
+            log.logger.log_buffer,
+            log.logger.profile_buffer,
+        ) = saved_state
+
+
+@pytest.mark.base
+def test_console_rejects_positional_options_and_conflicting_error_and_stream() -> None:
+    """Keyword-only options prevent binding a stream to error, and error+stream raises ValueError."""
+    stream = io.StringIO()
+    console_fn: Any = log.console
+    with pytest.raises(TypeError):
+        console_fn("oops", stream)  # pylint: disable=too-many-function-args
+    with pytest.raises(ValueError, match="error=True"):
+        log.console("conflict", error=True, stream=stream)

@@ -1227,14 +1227,16 @@ class Inventory:
             lives="hisim/components/heating_curve.py:HeatingCurveController.__init__",
         ),
         RuleRecord(
-            rule_id="house.comfort_bands", nature=RuleNature.BUILDING, when="build", enforcement="E",
+            rule_id="house.comfort_bands", nature=RuleNature.BUILDING, when="build / step", enforcement="E",
             checks=(
-                "comfort bands: the air conditioner's heating set < cooling set, finite, positive hysteresis; the building's two set points may overlap, "
-                "because its demand heats only in the heating season and cools only outside it"
+                "comfort bands: the air conditioner's heating set < cooling set, finite, positive hysteresis; by default "
+                "the building's two set points may overlap because its demand heats only in the heating season and cools "
+                "only outside it, whereas with both_set_points_every_step effective heating <= cooling is enforced on "
+                "every step"
             ),
             lives=(
                 "hisim/components/air_conditioner.py:AirConditionerController.__init__, "
-                "building/building.py:Building.calc_theoretical_thermal_building_demand_for_building"
+                "building/building.py:Building.set_temperature_held_in_celsius"
             ),
             note="the band's values by use",
         ),

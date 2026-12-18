@@ -117,7 +117,7 @@ class BuildingConfig(ConfigBase):
     #: Whether the building's theoretical thermal demand holds both set temperatures on every day: heated below the
     #: heating set temperature and cooled above the cooling one in every step, as ISO 13790 C.4 and ANSI/ASHRAE
     #: Standard 140 have it. Off, the heating season decides: heated only in it, cooled only outside it. On needs a
-    #: finite heating set temperature at or below the cooling one in every step, the energy manager's raise included; a
+    #: heating set temperature at or below the cooling one in every step, the energy manager's raise included; a
     #: step above it stops the run. Scope: applies to the building's theoretical heating/cooling demand (ideal-load /
     #: ASHRAE 140 runs); hydronic and L1 space-heating controllers (such as ``HeatDistributionController``), window
     #: opening and heating-season comfort KPIs still follow ``HeatingSeason``.

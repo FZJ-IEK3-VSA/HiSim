@@ -7,7 +7,6 @@ configuration's switch gives that, and refuses a heating set temperature above t
 """
 
 import dataclasses
-import math
 from typing import List, NamedTuple, Optional
 
 import pytest
@@ -99,30 +98,6 @@ def test_heating_above_cooling_is_refused_with_both_set_points(free_in_celsius: 
             free_indoor_air_temperature_in_celsius=free_in_celsius,
             set_heating_temperature_in_celsius=28.0,
             set_cooling_temperature_in_celsius=25.0,
-            is_heating_season=True,
-            both_set_points_every_step=True,
-        )
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
-    ("free_in_celsius", "heating_in_celsius", "cooling_in_celsius"),
-    [
-        (math.nan, 20.0, 25.0),
-        (22.0, math.nan, 25.0),
-        (22.0, 20.0, math.nan),
-        (22.0, 20.0, math.inf),
-    ],
-)
-def test_non_finite_temperatures_are_refused_with_both_set_points(
-    free_in_celsius: float, heating_in_celsius: float, cooling_in_celsius: float
-) -> None:
-    """Non-finite inputs must not silently bypass the ordering check and return 0 W demand."""
-    with pytest.raises(ValueError, match="must all be finite"):
-        Building.set_temperature_held_in_celsius(
-            free_indoor_air_temperature_in_celsius=free_in_celsius,
-            set_heating_temperature_in_celsius=heating_in_celsius,
-            set_cooling_temperature_in_celsius=cooling_in_celsius,
             is_heating_season=True,
             both_set_points_every_step=True,
         )

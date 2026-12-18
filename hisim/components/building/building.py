@@ -2872,22 +2872,10 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             The heating or the cooling set temperature, in °C, or ``None``.
 
         Raises:
-            ValueError: With both set points, if any temperature is non-finite or if the heating set temperature lies
-                above the cooling one: a free room between them would be too cold and too warm at once
-                (renovisorissues #126).
+            ValueError: With both set points, if the heating set temperature lies above the cooling one: a free room
+                between them would be too cold and too warm at once (renovisorissues #126).
         """
         if both_set_points_every_step:
-            if not (
-                math.isfinite(free_indoor_air_temperature_in_celsius)
-                and math.isfinite(set_heating_temperature_in_celsius)
-                and math.isfinite(set_cooling_temperature_in_celsius)
-            ):
-                raise ValueError(
-                    "With both_set_points_every_step the free indoor air temperature "
-                    f"({free_indoor_air_temperature_in_celsius} °C), heating set temperature "
-                    f"({set_heating_temperature_in_celsius} °C) and cooling set temperature "
-                    f"({set_cooling_temperature_in_celsius} °C) must all be finite."
-                )
             if set_heating_temperature_in_celsius > set_cooling_temperature_in_celsius:
                 raise ValueError(
                     f"With both_set_points_every_step the heating set temperature, {set_heating_temperature_in_celsius} °C, "

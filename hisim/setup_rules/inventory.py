@@ -1231,8 +1231,8 @@ class Inventory:
             checks=(
                 "comfort bands: the air conditioner's heating set < cooling set, finite, positive hysteresis; by default "
                 "the building's two set points may overlap because its demand heats only in the heating season and cools "
-                "only outside it, whereas with both_set_points_every_step effective heating <= cooling and finite is "
-                "enforced on every step"
+                "only outside it, whereas with both_set_points_every_step effective heating <= cooling is enforced on "
+                "every step"
             ),
             lives=(
                 "hisim/components/air_conditioner.py:AirConditionerController.__init__, "

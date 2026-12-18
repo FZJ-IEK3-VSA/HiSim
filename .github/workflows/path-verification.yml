@@ -11,12 +11,10 @@
 name: path-verification
 
 on:
-  push:
-    branches: [ main ]
   pull_request:
     branches: [ main ]
-  # Runnable by hand as well, because the two automatic triggers above only fire for pull
-  # requests that target main; a stacked pull request is verified by dispatching this workflow.
+  # Runnable by hand as well, because pull_request only fires for PRs targeting main; a stacked
+  # PR is verified by dispatching this workflow.
   workflow_dispatch:
 
 permissions:
@@ -29,8 +27,22 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  changes:
+    name: detect changed paths
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
+    outputs:
+      run_renovisor: ${{ steps.filter.outputs.run_renovisor }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: filter
+        run: python3 scripts/ci_changes.py --event "${{ github.event_name }}" --github-output "$GITHUB_OUTPUT"
+
   verify:
     name: path verification (tier 1)
+    needs: changes
+    if: needs.changes.outputs.run_renovisor == 'true'
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:

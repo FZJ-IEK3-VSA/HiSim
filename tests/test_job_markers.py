@@ -202,6 +202,7 @@ class TestTheList:
         lines = ini["pytest"]["markers"].strip().splitlines()
         declared = {line.split(":", 1)[0].split("(", 1)[0].strip() for line in lines}
 
+        assert JobMarkers.NAMES.isdisjoint(JobMarkers.GROUP_NAMES)
         assert declared == JobMarkers.NAMES | JobMarkers.GROUP_NAMES
 
 

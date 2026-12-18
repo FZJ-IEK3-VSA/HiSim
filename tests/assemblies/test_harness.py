@@ -75,7 +75,7 @@ from hisim.energy_system.model import ComponentEntry
 from hisim.postprocessing.kpi_computation import tolerances
 from hisim.simulationparameters import SimulationParameters
 from scripts import golden_kpis
-from tests.assemblies.helpers import Library, Mocks, Real
+from tests.assemblies.helpers import Library, Mocks, Real, expand_text
 from tests.assemblies.mock_components import (
     MockBoiler,
     MockBoilerConfig,
@@ -892,6 +892,24 @@ def test_the_solar_collectors_weather_need_still_binds_the_registry_partner() ->
     registry = TestPartnerRegistry.from_directories(resolver.directories)
     document = isolation_document(resolver.resolve("heating/solar_thermal", "test"), {}, registry)
     assert document["imports"][SUBJECT]["bind"]["weather"] == registry.served[("partner", "Weather")].name
+
+
+def test_solar_thermal_orientation_parameters_expand_without_swapping_and_omit_defaults() -> None:
+    """Catches swapped azimuth/tilt wiring on heating/solar_thermal, which the winter test day never exercises."""
+    library = Path(__file__).resolve().parents[2] / "energy_systems" / "assemblies"
+    resolver = AssemblyResolver([library])
+    registry = TestPartnerRegistry.from_directories(resolver.directories)
+    assembly = resolver.resolve("heating/solar_thermal", "test")
+
+    non_default_doc = isolation_document(assembly, {"azimuth_in_degree": 90, "tilt_in_degree": 45}, registry)
+    non_default_flat, _ = expand_text(yaml.safe_dump(non_default_doc), resolver)
+    assert non_default_flat.components[f"{SUBJECT}-Collector"].config["azimuth"] == 90
+    assert non_default_flat.components[f"{SUBJECT}-Collector"].config["tilt"] == 45
+
+    default_doc = isolation_document(assembly, {}, registry)
+    default_flat, _ = expand_text(yaml.safe_dump(default_doc), resolver)
+    assert "azimuth" not in default_flat.components[f"{SUBJECT}-Collector"].config
+    assert "tilt" not in default_flat.components[f"{SUBJECT}-Collector"].config
 
 
 def test_a_need_two_circuit_ends_bring_partners_of_its_class_for_is_refused_naming_both(tmp_path: Path) -> None:

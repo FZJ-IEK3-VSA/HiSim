@@ -25,11 +25,27 @@ class BeadAreaLabels:
         ("hisim/renovisor/", "renovisor"),
         ("hisim/economics/", "economics"),
         ("hisim/components/", "components"),
+        ("hisim/component_trace/", "components"),
         ("hisim/energy_system/", "energy-systems"),
+        ("hisim/config/", "energy-systems"),
+        ("hisim/setup_rules/", "energy-systems"),
         ("hisim/postprocessing/", "postprocessing"),
+        ("hisim/inputs/", "data"),
     )
-    #: Area label used when no prefix matches.
-    FALLBACK: str = "cleanup"
+    #: Placeholder emitted when no specific area prefix matches (never a retired label).
+    FALLBACK: str = "<area>"
+    #: Valid repository area labels from AGENTS.md, printed beside the placeholder.
+    VALID_AREA_LABELS: Tuple[str, ...] = (
+        "components",
+        "economics",
+        "energy-systems",
+        "renovisor",
+        "postprocessing",
+        "data",
+        "testing",
+        "ci",
+        "docs",
+    )
 
     @classmethod
     def for_path(cls, path: str) -> str:
@@ -89,17 +105,22 @@ def _bead_line(pair: CandidatePair, verdict: Verdict) -> str:
         f"Judge: same_purpose={verdict.same_purpose}, could_replace={verdict.could_replace}; {verdict.reason}"
     )
     area_label = BeadAreaLabels.single_for_pair(left.path, right.path)
+    area_flag = f"-l {BeadAreaLabels.FALLBACK}" if area_label == BeadAreaLabels.FALLBACK else f"-l {shlex.quote(area_label)}"
     label_arguments = " ".join(
         (
-            f"-l {shlex.quote(area_label)}",
+            area_flag,
             f"-l {shlex.quote(BeadCommandDefaults.DIFFICULTY_LABEL)}",
         )
     )
-    return (
+    command = (
         f"br create {shlex.quote(title)} -t {BeadCommandDefaults.ISSUE_TYPE} "
         f"-p {BeadCommandDefaults.PRIORITY} --parent {BeadCommandDefaults.PARENT_ID} "
         f"{label_arguments} -d {shlex.quote(description)}"
     )
+    if area_label == BeadAreaLabels.FALLBACK:
+        valid = ", ".join(BeadAreaLabels.VALID_AREA_LABELS)
+        return f"# Replace <area> with one valid area label ({valid}):\n{command}"
+    return command
 
 
 def render_report(judged: Sequence[Tuple[CandidatePair, Verdict]]) -> str:

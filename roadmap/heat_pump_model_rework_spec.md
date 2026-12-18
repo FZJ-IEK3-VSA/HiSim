@@ -39,7 +39,9 @@ Three further gaps:
 
 * **No defrosting.** hplib has none. An air/water unit around 0-5 °C at high humidity loses capacity and COP to
   frost on its evaporator, and a reverse-cycle defrost takes heat back out of the water circuit. Field studies put
-  the defrost heat at about 4-7 % of the seasonal heat.
+  the defrost heat at about 4-7 % of the seasonal heat. *Restated 2026-12-18 (decision 19): the 4-7 % was a
+  full-load time fraction and UK field data of fixed-speed machines; the targets are now +5 to +8 % space-heating
+  electricity and about 6 % of the heat delivered in the frost hours (§3.3).*
 * **No part-load or cycling penalty.** The SCOP calibration factor absorbs the cycling losses at the mild rating
   bins, which pulls brine units' W55 COP about 15 % too low (2.5 vs 3.0); certified part-load points show on/off
   brine units +17 to +28 % too high at A12/W30 and air units -17 % at A12/W24.
@@ -61,7 +63,7 @@ preparation scripts and the fit script of the step-(a) PR were not kept; η and 
 |---|---|---|---|
 | 1 | 2026-10-21 | **Hybrid, then replace.** First an own COP layer with hplib's thermal power kept; last, hplib's capacity surface is replaced by a sourced law and the hplib dependency dropped. | The COP error is the largest and is fixed by a closed-form law; the capacity needs its own sourced data. Doing the COP first keeps each step measurable on its own. |
 | 2 | 2026-10-21 | **COP = η · T_out / (T_out − T_source + d)** (temperatures in K, the difference in K), one pooled Keymark fit per source type: air η 0.451, d 4.45 K; brine η 0.568, d 4.50 K. The two-anchor SCOP calibration stays on top, and a minimum-lift guard limits the law at small lifts. | It is the constant-Carnot-effectiveness model of IBPSA/AixLib and the principle of EN 15316-4-2. On the Keymark set it cuts the air error from 12.2 % to 7.7 % (A-7/W52 -33 → +12 %, A7/W55 +16 → 0 %, A2/W42 +11 → -2 %) and the brine error from 10.0 to 9.6 % (B0/W55 -15 → +1 %). It beats the quadratic-in-lift fits (when2heat 11.1 %, Staffell 9.1 % calibrated). Field studies find a stable Carnot efficiency (0.32-0.44 air, 0.44-0.52 ground). |
-| 3 | 2026-10-21 | **Defrost in two modes, like the space-heating buffer:** at steps ≤ 600 s a dynamic ice-mass model (one ice-mass state, discrete reverse-cycle defrost events drawing heat from the buffer; Zanetti et al. 2025, AixLib style); above 600 s the EnergyPlus/DOE-2 defrost-time fraction from the humidity ratio, without its constant 0.917 derate. Both calibrated to the same targets (A2 about ×0.90; field defrost heat share about 4-7 %) so 60 s and 900 s agree over a year. Certified COPs are treated as defrost-free (the SCOP rating runs without defrost). | A 60 s run can resolve single defrost cycles and should; a 900 s step cannot, and a time fraction is the established averaged form. Certificates hardly contain defrost: units pass the EN 14511 test window without defrosting (Nordsyn 2019), and the Keymark A2 points dip by only about 1 % (median), so no double counting. |
+| 3 | 2026-10-21 | **Defrost in two modes, like the space-heating buffer:** at steps ≤ 600 s a dynamic ice-mass model (one ice-mass state, discrete reverse-cycle defrost events drawing heat from the buffer; Zanetti et al. 2025, AixLib style); above 600 s the EnergyPlus/DOE-2 defrost-time fraction from the humidity ratio, without its constant 0.917 derate. Both calibrated to the same targets (A2 about ×0.90; field defrost heat share about 4-7 %, restated by decision 19) so 60 s and 900 s agree over a year. Certified COPs are treated as defrost-free (the SCOP rating runs without defrost). | A 60 s run can resolve single defrost cycles and should; a 900 s step cannot, and a time fraction is the established averaged form. Certificates hardly contain defrost: units pass the EN 14511 test window without defrosting (Nordsyn 2019), and the Keymark A2 points dip by only about 1 % (median), so no double counting. |
 | 4 | 2026-10-21 | **Outdoor humidity for all weather sources:** the TRY reader keeps RF and x; the NSRDB and DWD minute sources fetch humidity. No fixed fallback humidity as the plan. | Defrost depends on humidity; a fixed value would hide exactly the weather dependence the model is for. |
 | 5 | 2026-10-21 | **Cycling:** no degradation coefficient on simulated steps (HiSim cycles explicitly: minimum running and idle times, part-load ratio); the EN 14825 Cdh (0.9, or 1.0 for an inverter) only inside `StandardizedSeasonalCop` below the minimum output; an explicit start-up loss per start. Default machine type: air/water = inverter, brine/water = on/off; configurable. | A Cd on top of explicit cycling counts the loss twice. Inside the rating the bin method needs Cdh to reproduce what the datasheet rated, so the calibration factor stops absorbing cycling losses. The start-up loss is the physical cost HiSim's own cycles must carry. |
 | 6 | 2026-10-21 | **Hot water: no separate model;** the same curve at the hot-water outlet. EN 16147 serves as a check. | The pooled air curve at A7 and the EN 16147 reference outlet is -4 % from the certified hot-water COP (median of 456 units). A separate model would need data a request cannot state. |
@@ -77,6 +79,7 @@ preparation scripts and the fit script of the step-(a) PR were not kept; η and 
 | 16 | 2026-11-07 | **Brine (Q8): keep the pooled brine fit now, re-judge after step b's cycling term.** | The brine error moves little (10.0 → 9.6 %), and its mild-bin errors are cycling errors that step b's Cdh addresses; judging before that would mix the two. |
 | 17 | 2026-11-07 | **Cooling in step d (Q9): a Carnot-efficiency EER fitted to the Keymark cooling data.** | hplib's EER plane goes with hplib; the same law shape with its own fit keeps cooling in the model without a second model family. |
 | 18 | 2026-12-12 | **The space-heating charge target stays at today's end target, supply + raise + 2.5 K (fxix.27); the midpoint rule is rejected, and no other rule is chosen.** The owner's criterion of 2026-12-10 (bead hisim-rod-share-step-length-67f0): adopt the midpoint rule only if it brings case B's rod share, heat-pump electricity and delivered heat at 900 s within 1 % of 60 s for the January week and within 2 % for the year, without the floor-heated twin getting worse; otherwise keep today's target. | Measured in §5.1: at 900 s the midpoint rule raises case B's rod electricity by 23.11 % (January week) and 52.14 % (year) against 60 s, and moves the floor-heated twin's space-heating electricity from −0.22 % to +3.35 %. Today's target is within 1 % in both periods: January week rod −0.57 %, total heat-pump electricity −0.01 %; year rod −0.14 %, total +0.25 %. |
+| 19 | 2026-12-18 | **The defrost targets, restated (review of #1373):** the A2/84 % multiplier stays ×0.90; the space-heating electricity rises +5 to +8 % over the defrost-free model on a German TRY; the defrost draws about 6 % of the heat delivered in the frost hours (the steps whose outdoor air can frost the coil). The defrost share of the whole year's heat is informative only. The defrost reads the hourly outdoor temperature; bead hisim-heat-pump-model-rework-fpqz.11 moves only the COP. | The 4-7 % "of the seasonal heat" was the prototype's heat-weighted defrost *time* fraction of a machine at full load on four other TRY regions, and UK field data of fixed-speed machines (Energy Saving Trust trial, 2011-12: mostly below 5 %, up to about 7-8 % of all heat delivered). The model meets the A2 value in every frost hour (6.35 %); the twin's year shows 2.7 % because its inverter machine runs at about half load in those hours, the hot water is in the denominator and only 43 % of its heat falls in them: usage and definition, not a model defect (§3.3). |
 
 ## 3. Design per step
 
@@ -294,7 +297,9 @@ point; the result cache stays.
   heat delivered is reduced by the share `f`, and the defrost heat `f`-weighted is drawn from the circuit, without
   EnergyPlus's constant 0.917 derate. One scale parameter on `f`, fitted to the same targets.
 * **Targets for both modes:** COP at A2 / 84 % relative humidity about ×0.90 of the defrost-free COP; defrost heat
-  4-7 % of the seasonal heat on a German TRY (prototype on TRY: +5 to +8 % seasonal electricity). The 900 s mode
+  4-7 % of the seasonal heat on a German TRY (prototype on TRY: +5 to +8 % seasonal electricity). *Restated
+  2026-12-18 (decision 19): space-heating electricity +5 to +8 % over the defrost-free model, and about 6 % of the
+  heat delivered in the frost hours; the seasonal share is informative.* The 900 s mode
   agrees with the 60 s mode within 1 % of the heat pump's yearly electricity, checked in step c's PR (decision 14).
 * Certified COPs and the SCOP rating stay defrost-free (decision 3), so the calibration does not change.
 * Brine and water sources: no defrost.
@@ -339,12 +344,38 @@ point; the result cache stays.
     (rated coupling) 0.7887 and 0.8900 at ratio 0.5 (+12.9 %) and 0.6277 and 0.8900 at 0.25 (+41.8 %). Full year 2021
     of `household_heatpump_building_sizer` (measured 2026-12-18): heat-pump electricity 4183.5 kWh at 60 s and
     4198.9 kWh at 900 s (+0.37 %), SPF 3.957 and 3.951, defrost heat 408.3 and 418.7 kWh, 2.68 and 2.74 % of the net
-    heat. That share is below the 4-7 % target of this section. In the frosty hours the share is 6.35 % of the heat
-    delivered there, the A2 value; the season is lower because only 43 % of this house's heat falls in frosty hours
-    on the Aachen TRY, the hot water's heat is in the denominator, and the machine runs at about half its rated
-    evaporator load there. The 4-7 % rests on the prototype's heat-weighted defrost time fraction of a machine at
-    full load on four other TRY regions and on UK field data of on/off machines. The nightly season test holds 2-7 %
-    until the owner decides on the band.
+    heat; the space-heating electricity is 3019.0 kWh against 2837.1 kWh of the defrost-free year (+6.4 %); the
+    frost hours' defrost share is 6.19 % (60 s) and 6.35 % (900 s).
+  *Owner decision of 2026-12-18 (decision 19): the targets are restated.* The seasonal share was below the old 4-7 %.
+  * **Where 4-7 % came from.** (1) The prototype of 2026-10-21 (tag `measurements/heat-pump-model-rework`,
+    `fork_scripts/variant.py`): its "defrost heat share" at no water draw is `Σ w f / Σ w`, the heat-weighted
+    defrost *time* fraction, with `w = max(0, 15 °C − T)`, for a machine at full load whenever it runs, space heating
+    only, on Bremerhaven, Potsdam, Mannheim and Garmisch (6.1 / 6.6 / 4.4 / 7.5 %); its "+5 to +8 % seasonal
+    electricity" is the same calculation's electricity. (2) Field data: the Nordsyn report (TemaNord 2019:502) cites
+    the Energy Saving Trust's UK heat-pump field trial, phase II, April 2011 to April 2012 (Dunbabin, Charlick, Green,
+    DECC 2013,
+    https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/225825/analysis_data_second_phase_est_heat_pump_field_trials.pdf):
+    heat used for defrost as a share of all heat delivered, mostly below 5 %, up to about 7-8 %, by mostly
+    fixed-speed machines.
+  * **Decomposition** (twin, full year 2021, 900 s, defrost heat over the net heat of space heating and hot water):
+
+    | variant | share |
+    |---|---:|
+    | as built (ice grows with the evaporator heat drawn, hourly temperature) | 2.74 % |
+    | the daily-mean temperature instead | 2.61 % |
+    | ice grows at the rated evaporator heat | 4.99 % |
+    | both | 4.66 % |
+    | as merged with #1373 (rated coupling, fit 0.89, reverse-cycle COP 4) | 4.34 % |
+    | as built, over the space-heating heat only | 3.51 % |
+
+    The frost window (below 5 °C and below the coil's dew point, hourly) holds 1,888 h, 21.5 % of the year, and 43 %
+    of the heat. There the machine runs 94.5 % of the time at about half its rated evaporator load (mean 0.50). In
+    those hours the defrost draws 6.35 % of the heat delivered, the A2 calibration value (6.28 % at 60 s, 6.38 % at
+    900 s at full load). Dublin (the RenoVisor mockup): 8.2 % of the year, 15 % of the heat, share 1.42 %.
+  * **Conclusion.** The gap to 4-7 % is usage (an inverter machine at half load against a full-load prototype and
+    fixed-speed field machines) and definition (a time fraction of space heating against heat over all heat), not a
+    model defect. The nightly season test asserts the restated targets: the space-heating electricity +5 to +8 % over
+    the defrost-free year, the frost hours' share 5 to 7.5 %, and the seasonal share only within 1 to 10 %.
   * **Follow-up.** The heat pump is sized from the heating load without a defrost margin; bead
     hisim-heat-pump-model-rework-fpqz.12.
 
@@ -402,7 +433,7 @@ Key references (the full 2020-2026 review of 41 entries with DOIs is in the rese
 | b | Keymark A12/W24 and A12/W30 points with the rating's Cdh, by machine type | brine A12/W30 error from +15 % towards 0; air not worse |
 | b | Starts × start-up loss in a full year, energy balance closes | reported |
 | c | Humidity per weather source (test per source) | present, plausible range |
-| c | Defrost: A2/84 % multiplier; seasonal defrost heat share on TRY; 60 s vs 900 s annual electricity; the buffer's energy balance with the defrost draw | ×0.90 ± 0.02; 4-7 %; the 900 s mode within 1 % of the 60 s mode in yearly heat-pump electricity (decision 14); balance closes |
+| c | Defrost: A2/84 % multiplier; space-heating electricity over the defrost-free model on TRY; defrost share of the heat in the frost hours; 60 s vs 900 s annual electricity; the buffer's energy balance with the defrost draw | ×0.90 ± 0.02; +5 to +8 % (decision 19; was "4-7 % seasonal share"); 5 to 7.5 %, about 6 %; the 900 s mode within 1 % of the 60 s mode in yearly heat-pump electricity (decision 14); balance closes |
 | d | Capacity at the bivalent point vs certificates; run time; no hplib import left | median within ±10 %; not slower |
 
 ### 5.1 Case B's rod share against the step length (measured 2026-12-12)
@@ -525,7 +556,7 @@ questions stay here with their answers, so a reader of an earlier draft finds wh
 * **Q5 — Uncalibrated default.** Without a stated SCOP every machine becomes the pooled Keymark unit (air W35 4.46 /
   W55 3.32) instead of hplib's Generic plane (4.74 / 3.40). Goldens move with it. Agreed?
   *Decided (decision 13):* the pooled Keymark unit; the heat-pump goldens are re-blessed.
-* **Q6 — Defrost targets and the 60 s / 900 s band.** A2 ×0.90 and a 4-7 % defrost heat share are the targets;
+* **Q6 — Defrost targets and the 60 s / 900 s band.** A2 ×0.90 and a 4-7 % defrost heat share are the targets (the share restated by decision 19);
   what annual difference between the two modes is acceptable (proposed: 1 % of the heat pump's electricity)?
   *Decided (decision 14):* the 900 s mode within 1 % of the 60 s mode in yearly heat-pump electricity, checked in
   step c's PR.

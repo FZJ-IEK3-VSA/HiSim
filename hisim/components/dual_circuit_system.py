@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 import enum
 import math
-from typing import ClassVar, Optional, Tuple
+from typing import ClassVar, NamedTuple, Optional, Tuple
 
 from hisim.component import ComponentInput, SingleTimeStepValues
 from hisim.part_load import PartLoadRule
@@ -209,8 +209,7 @@ class DiverterValve(Subcomponent):
             )
 
 
-@dataclass(frozen=True)
-class HotWaterPriorityTimer:
+class HotWaterPriorityTimer(NamedTuple):
 
     """Where a hot-water charge stands against its maximum priority time, at the start or the end of a step.
 
@@ -218,7 +217,9 @@ class HotWaterPriorityTimer:
     ``space_heating_interval_left_in_seconds`` how much of the space-heating interval after an interruption is left;
     ``charge_interrupted`` whether a charge waits for its interval to end, so a controller that latches its charge on
     its own mode (the boiler's diverter valve) can keep the charge pending while it heats the space. The idle timer,
-    all zero and not interrupted, is the state of a generator with no charge running.
+    all zero and not interrupted, is the state of a generator with no charge running. A ``NamedTuple``, not a
+    dataclass, because :meth:`HotWaterPriorityLimit.decide` returns one in every pass of every step
+    (``coding_style.md``, §2 rule 12).
     """
 
     charge_time_in_seconds: float = 0.0

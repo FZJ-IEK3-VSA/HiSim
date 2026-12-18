@@ -742,8 +742,7 @@ def read_cash_flow_timelines(result_directory: str) -> Dict[str, CashFlowTimelin
 def anyway_credits_to_json_fields(anyway_credits: Dict[str, AnywayCredit]) -> Dict[str, dict]:
     """Serialize anyway-credit records as the three stored JSON keys.
 
-    The stored format predates the per-subject record, so the same three subject maps are written in the same order
-    from each record. A legacy record without a basis or kind omits its key from those maps, as before.
+    Delegates to :meth:`AnywayCredit.to_json_fields`.
 
     Args:
         anyway_credits: Subject -> the booked anyway credit.
@@ -752,63 +751,59 @@ def anyway_credits_to_json_fields(anyway_credits: Dict[str, AnywayCredit]) -> Di
         The three maps ``anyway_share_by_subject``, ``anyway_basis_by_subject`` and
             ``anyway_basis_kind_by_subject`` in that order.
     """
-    return {
-        "anyway_share_by_subject": {
-            subject: credit.share for subject, credit in anyway_credits.items()
-        },
-        "anyway_basis_by_subject": {
-            subject: credit.basis_in_euro
-            for subject, credit in anyway_credits.items()
-            if credit.basis_in_euro is not None
-        },
-        "anyway_basis_kind_by_subject": {
-            subject: credit.basis_kind
-            for subject, credit in anyway_credits.items()
-            if credit.basis_in_euro is not None
-            and credit.basis_kind != AnywayBasisKinds.UNRECORDED
-        },
-    }
+    return AnywayCredit.to_json_fields(anyway_credits)
 
 
-def anyway_credits_from_json(raw: dict) -> Dict[str, AnywayCredit]:
+def anyway_credits_from_json(raw: dict, perspective_id: str = "") -> Dict[str, AnywayCredit]:
     """Rebuild the per-subject anyway-credit records from the three stored JSON keys.
 
     Args:
         raw: One perspective's entry of ``lifecycle_costs.json``.
+        perspective_id: Optional perspective identifier included in validation errors.
 
     Returns:
-        Subject -> the stored anyway credit, in the stored subject order. Missing keys
-            mean an empty map, as for results written before those fields existed.
+        Subject -> the stored anyway credit, in the stored subject order. An absent
+            ``anyway_share_by_subject`` (with no orphan basis/kind entries) yields an empty map,
+            as for legacy files written before anyway credits existed.
 
     Raises:
-        ValueError: If the stored maps disagree about which subjects carry a credit: a
-            basis or basis kind without a share, or a basis kind without a basis.
+        ValueError: If the stored maps disagree about which subjects carry a credit (a basis or
+            basis kind without a share, or a basis kind without a basis), or if a basis kind is
+            non-string / unknown.
     """
+    prefix = f"Perspective {perspective_id!r}: " if perspective_id else ""
     shares = raw.get("anyway_share_by_subject", {})
     bases = raw.get("anyway_basis_by_subject", {})
     kinds = raw.get("anyway_basis_kind_by_subject", {})
     orphans = (set(bases) | set(kinds)) - set(shares)
     if orphans:
         raise ValueError(
-            f"Anyway credit records disagree: {sorted(orphans)} carry a basis or a basis kind "
+            f"{prefix}Anyway credit records disagree: {sorted(orphans)} carry a basis or a basis kind "
             "but no share. An anyway credit is share x basis, so neither half stands alone."
         )
     nameless = set(kinds) - set(bases)
     if nameless:
         raise ValueError(
-            f"Anyway credit records disagree: {sorted(nameless)} name a basis kind but record no "
+            f"{prefix}Anyway credit records disagree: {sorted(nameless)} name a basis kind but record no "
             "basis to apply it to."
         )
     records: Dict[str, AnywayCredit] = {}
     for subject, share in shares.items():
         share_value = float(share)
         basis_value = float(bases[subject]) if subject in bases else None
-        kind_value = str(kinds[subject]) if subject in kinds else AnywayBasisKinds.UNRECORDED
+        if subject in kinds:
+            raw_kind = kinds[subject]
+            if not isinstance(raw_kind, str):
+                raise ValueError(
+                    f"{prefix}Anyway credit basis kind for {subject!r} must be a string, got {raw_kind!r}."
+                )
+            kind_value = raw_kind
+        else:
+            kind_value = AnywayBasisKinds.UNRECORDED
         records[subject] = AnywayCredit(
             share=share_value,
             basis_in_euro=basis_value,
             basis_kind=kind_value,
-            credit_in_euro=share_value * basis_value if basis_value is not None else None,
         )
     return records
 
@@ -905,8 +900,8 @@ def result_from_json(
             "LifecycleCostResult.annual_energy_attribution_by_subject_in_kwh",
         ),
         raw_flexibility_value_by_carrier=dict(raw.get("raw_flexibility_value_by_carrier", {})),
-        # Optional keys; older results lack them, and every credit then carries only its share.
-        anyway_credits=anyway_credits_from_json(raw),
+        # Rebuilds per-subject records from the three legacy JSON keys; older files without basis/kind keep share only.
+        anyway_credits=anyway_credits_from_json(raw, perspective_id=raw.get("perspective", "")),
         # Optional key; None for every perspective without a levy, which is most of them.
         modernization_levy=ModernizationLevySummary.from_json(raw.get("modernization_levy")),
         # Optional key; None for older files.

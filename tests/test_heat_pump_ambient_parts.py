@@ -33,8 +33,9 @@ class Steps:
         cooling_in_watt: float = 0.0,
         brine_pump_in_watt: float = 0.0,
         heating_rod_in_watt: float = 0.0,
+        cools: bool = False,
     ) -> HeatPumpOperation:
-        """A step whose space-heating circuit carries ``space_heating_in_watt`` (negative while cooling)."""
+        """A step whose space-heating circuit carries ``space_heating_in_watt`` (negative while cooling), in a cooling mode or not."""
         return HeatPumpOperation(
             thermal_power_space_heating_in_watt=space_heating_in_watt,
             thermal_power_hot_water_in_watt=0.0,
@@ -49,6 +50,8 @@ class Steps:
             outlet_temperature_hot_water_in_celsius=45.0,
             mass_flow_space_heating_in_kg_per_second=0.3,
             mass_flow_hot_water_in_kg_per_second=0.0,
+            cools=cools,
+            defrost_heat_to_ambient_in_watt=0.0,
         )
 
 
@@ -58,8 +61,8 @@ class Steps:
         (Steps.operation(space_heating_in_watt=8000.0, compressor_in_watt=2000.0), 6000.0, 0.0, 0.0),
         (Steps.operation(space_heating_in_watt=10000.0, compressor_in_watt=2000.0, heating_rod_in_watt=2000.0), 6000.0, 0.0, 0.0),
         (Steps.operation(space_heating_in_watt=3520.0, compressor_in_watt=4000.0), 0.0, 0.0, 480.0),
-        (Steps.operation(space_heating_in_watt=-6000.0, compressor_in_watt=0.0, cooling_in_watt=2000.0), 0.0, 8000.0, 0.0),
-        (Steps.operation(space_heating_in_watt=-3000.0, compressor_in_watt=0.0, brine_pump_in_watt=50.0), 0.0, 3050.0, 0.0),
+        (Steps.operation(space_heating_in_watt=-6000.0, compressor_in_watt=0.0, cooling_in_watt=2000.0, cools=True), 0.0, 8000.0, 0.0),
+        (Steps.operation(space_heating_in_watt=-3000.0, compressor_in_watt=0.0, brine_pump_in_watt=50.0, cools=True), 0.0, 3050.0, 0.0),
         (Steps.operation(space_heating_in_watt=0.0, compressor_in_watt=0.0), 0.0, 0.0, 0.0),
     ],
     ids=["heating", "heating with the backup rod", "heating at a COP of 0.88", "active cooling", "passive cooling", "off"],
@@ -74,7 +77,6 @@ def test_the_three_parts_are_non_negative_and_their_difference_is_the_signed_hea
     assert operation.heat_from_ambient_in_watt - operation.heat_to_ambient_in_watt - operation.electricity_lost_in_watt == pytest.approx(
         operation.thermal_power_from_environment_in_watt
     )
-    assert operation.cools is (operation.thermal_power_space_heating_in_watt < 0.0)
 
 
 def test_the_parts_carry_the_ports_and_the_signed_output_none() -> None:

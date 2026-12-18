@@ -112,15 +112,15 @@ tests:
     - {output: HeatPump.ElectricityLostInWatt, unit: WATT, min: 0, max: 20000}           # at most the electricity it takes
       # ambient heat; hplib may book a small negative value at part load (measured 0 to 19.9 kW)
     - {output: HeatPump.ThermalPowerDeliveredForSpaceHeating, unit: WATT, min: 0, max: 40000}
-    - {output: HeatPump.ThermalPowerDrawnForCooling, unit: WATT, min: -40000, max: 40000}     # zero here; sign unchecked
+    - {output: HeatPump.ThermalPowerDrawnForCooling, unit: WATT, min: 0, max: 40000}          # zero here: no cooling mode; a defrost's draw is not cooling
     - {output: HeatPump.ThermalEnergySH, unit: WATT_HOUR, min: -10000, max: 10000}
       # the same defrost draw, per step at 900 s
     - {output: HeatPump.ElectricalEnergySH, unit: WATT_HOUR, min: 0, max: 5000}
     - {output: HeatPump.CumulativeThermalEnergySH, unit: WATT_HOUR, min: 0, max: 1000000}
     - {output: HeatPump.CumulativeElectricalEnergySH, unit: WATT_HOUR, min: 0, max: 500000}
     - {output: HeatPump.ElectricalInputPowerTotalHeatpump, unit: WATT, min: 0, max: 20000}    # space heating alone
-    - {output: HeatPump.ThermalOutputPowerTotalHeatpump, unit: WATT, min: -40000, max: 40000}
-    - {output: HeatPump.ThermalEnergyTotal, unit: WATT_HOUR, min: -10000, max: 10000}
+    - {output: HeatPump.ThermalOutputPowerTotalHeatpump, unit: WATT, min: -40000, max: 40000}  # negative in a step a defrost draws from the circuit
+    - {output: HeatPump.ThermalEnergyTotal, unit: WATT_HOUR, min: -10000, max: 10000}         # negative in a step a defrost draws from the circuit
     - {output: HeatPump.ElectricalEnergyTotal, unit: WATT_HOUR, min: 0, max: 6250}
     - {output: HeatPump.CumulativeThermalEnergyTotal, unit: WATT_HOUR, min: 0, max: 1000000}
     - {output: HeatPump.CumulativeElectricalEnergyTotal, unit: WATT_HOUR, min: 0, max: 600000}

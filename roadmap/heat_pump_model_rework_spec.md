@@ -298,6 +298,55 @@ point; the result cache stays.
   agrees with the 60 s mode within 1 % of the heat pump's yearly electricity, checked in step c's PR (decision 14).
 * Certified COPs and the SCOP rating stay defrost-free (decision 3), so the calibration does not change.
 * Brine and water sources: no defrost.
+  *As built (owner decisions D1-D5 of 2026-12-14 and of 2026-12-15 on the review of PR #1373, bead
+  hisim-heat-pump-model-rework-fpqz.3; PR #1373 merged on 2026-12-17 with part of them, the follow-up of bead
+  hisim-defrost-review-fixes-d29f with the rest):*
+  * **The machine's size (D1).** The ice mass that starts a reverse cycle is 0.25 kg per kW of rated thermal power
+    (2 kg at the 8 kW the constants were fitted on). So every size at full load defrosts as often as an 8 kW machine
+    in the same weather and draws defrost heat in proportion to its size, in both modes.
+  * **The coarse step (V2).** The heating operation keeps `1 - f` of its heat at every running share, and the
+    reverse cycle runs `f r` of the step.
+  * **Hot-water steps (D2).** The defrost heat comes from the space-heating water (decision 3), so the defrost's
+    compressor electricity is space-heating electricity in a hot-water step too.
+  * **Net heat (D3).** The heat KPIs and the SPF count the heat net of what the defrost draws back, at every step
+    length. Cooling is decided by the mode, never by a negative sign: each step's operation carries its mode
+    (`HeatPumpOperation.cools`), a defrost's draw is no cooling output, `ThermalPowerDrawnForCooling` carries none
+    of it, and the EER output stays the cooling EER.
+  * **The calibration (D5).** Both constants are fitted to x0.90 at A2/84 % with the average frost derate inside
+    (`scripts/fit_heat_pump_defrost.py`). The coarse step's heating share runs at the average derate where frost
+    grows (1 - 0.02 / 2), the fine step's at the derate of its ice. The reverse cycle's COP is the machine's own
+    Carnot-efficiency law at the defrost's conditions: the heat flows downhill from the water to a 0 °C coil, so the
+    law holds its 12 K minimal lift, 0.451 · 273.15 / 16.45 = 7.49 (as merged with #1373: 4, from a cooling-EER
+    analogy that ran the wrong way, and a fit to 0.89). The 2 % derate at the threshold is derived from the Keymark
+    A2 dip of about 1 % (decision 3): a linear derate that averages 1 % over a build-up is 2 % at its end.
+  * **Residual ice.** At and above 5 °C outdoor the coil is cleared (passive melting).
+  * **Temperature.** The defrost reads the hourly outdoor temperature (`Weather.TemperatureOutside`, wired with
+    #1373), the COP law still the daily mean; bead hisim-heat-pump-model-rework-fpqz.11 moves the COP law.
+  *Amendment of 2026-12-15 (owner decision on the review of PR #1373): ice grows with the evaporator heat the machine
+  actually draws.*
+  * **The coupling.** Frost is the water the coil takes out of the air it cools, and the air it cools in a step is the
+    air that gives the evaporator its heat. So the ice grows in proportion to the step's evaporator heat, the
+    defrost-free operation's heat less its electricity at the step's operating point and running share, not to a
+    rated evaporator flow: a machine that modulates down collects less frost. The fine step grows `k dw Q_evap dt`;
+    the coarse step reads the EnergyPlus fraction at `dw L`, `L` the evaporator heat of the running time over the
+    rated evaporator heat (0.73 of the rated thermal power), because the fraction's frosting time is inversely
+    proportional to the frost rate. D1's threshold stays.
+  * **Refit.** The A2 target is a full-load rating point, so the fit couples to the full-load evaporator heat at A2
+    with the average derate, `0.99 · 8000 W − 8000 W / 3.711 = 5764 W` (load 0.987): time-fraction scale **1.0230**,
+    growth coefficient **1.3491e-4 kg/J**, duty 0.0903; the seasonal estimate gives 2.96 %.
+  * **Measured** (A2/84 %, 24 h): COP multiplier 0.9017 at 60 s and 0.9000 at 900 s for 4, 8 and 30 kW alike
+    (−0.18 %); at ratio 0.5 0.9035 and 0.9000 (−0.39 %), at 0.25 0.9056 and 0.9000 (−0.61 %); as merged with #1373
+    (rated coupling) 0.7887 and 0.8900 at ratio 0.5 (+12.9 %) and 0.6277 and 0.8900 at 0.25 (+41.8 %). Full year 2021
+    of `household_heatpump_building_sizer` (measured 2026-12-18): heat-pump electricity 4183.5 kWh at 60 s and
+    4198.9 kWh at 900 s (+0.37 %), SPF 3.957 and 3.951, defrost heat 408.3 and 418.7 kWh, 2.68 and 2.74 % of the net
+    heat. That share is below the 4-7 % target of this section. In the frosty hours the share is 6.35 % of the heat
+    delivered there, the A2 value; the season is lower because only 43 % of this house's heat falls in frosty hours
+    on the Aachen TRY, the hot water's heat is in the denominator, and the machine runs at about half its rated
+    evaporator load there. The 4-7 % rests on the prototype's heat-weighted defrost time fraction of a machine at
+    full load on four other TRY regions and on UK field data of on/off machines. The nightly season test holds 2-7 %
+    until the owner decides on the band.
+  * **Follow-up.** The heat pump is sized from the heating load without a defrost margin; bead
+    hisim-heat-pump-model-rework-fpqz.12.
 
 ### 3.4 Step (d): capacity law and dropping hplib (child .5)
 

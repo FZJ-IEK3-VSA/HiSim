@@ -1,7 +1,9 @@
 # The assembly nightly tier (assemblies_spec.md §9.4, D24, lean v1 §13.1): the seeded Latin
 # hypercube sample of every assembly's parameter box, `pytest -m nightly
 # tests/assemblies/test_library_contracts.py`, over the mock library under
-# tests/assemblies/mock_assemblies/library and the real one, energy_systems/assemblies/.
+# tests/assemblies/mock_assemblies/library and the real one, energy_systems/assemblies/. Since
+# 2026-12-14 also the heat pump's full-year defrost season test, `pytest -m nightly
+# tests/test_heat_pump_defrost_season.py` (bead hisim-heat-pump-model-rework-fpqz.3).
 #
 # WHEN. Daily at 02:00 UTC, and by hand (Actions > assemblies nightly > Run workflow), e.g. on a
 # branch that changes an assembly's parameter box. Until 2026-10-19 the tier was a job of
@@ -74,6 +76,13 @@ jobs:
         run: >-
           python -m pytest -m nightly -n 4 --dist loadgroup tests/assemblies/test_library_contracts.py
           --samples 16 --seed 20261003
+      # The heat pump's full-year defrost season test: a 60 s and a 900 s year of the recorded heat-pump
+      # twin, about 15 minutes and 4.5 GB. It stretched one extendedbase shard of tests.yml from 17 to 51
+      # minutes, so it runs here; two frosty January weeks of the same comparison stay in tests.yml. It
+      # runs even when the step above failed, so one failure does not hide the other.
+      - name: Heat-pump defrost season test, nightly tier
+        if: success() || failure()
+        run: python -m pytest -m nightly tests/test_heat_pump_defrost_season.py
       # This job's additions merged into the most recent shared entry and saved there, in this job:
       # it is the workflow's only user of the cache, so it needs no merge job. Kept even when the
       # job failed; see the action for why that is safe.

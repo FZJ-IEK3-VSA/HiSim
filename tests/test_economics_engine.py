@@ -482,7 +482,7 @@ class TestBrownfieldAndStatusQuo:
         assert any("anyway credit = 30% x like-for-like cost" in detail for detail in details), details
 
     def test_an_illegal_anyway_credit_combination_cannot_be_built(self):
-        """AnywayCredit computes credit_in_euro on the fly and refuses invalid domains or kind-without-basis."""
+        """Verify AnywayCredit computes credit_in_euro on the fly and refuses invalid domains or kind-without-basis."""
         assert AnywayCredit(share=0.3, basis_in_euro=9000.0).credit_in_euro == pytest.approx(2700.0)
         assert AnywayCredit(share=0.3).credit_in_euro is None
         with pytest.raises(ValueError, match="no basis"):

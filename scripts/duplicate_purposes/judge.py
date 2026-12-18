@@ -8,7 +8,11 @@ an answer that is not the requested JSON shape is recorded as unparsed instead o
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
+import math
+import os
+import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -27,13 +31,16 @@ from scripts.duplicate_purposes.models import (
 )
 
 
-def pair_source_hash(left: FunctionPurpose, right: FunctionPurpose) -> str:
-    """Return the cache key: the SHA-256 hash of both functions' source texts.
+def pair_source_hash(left: FunctionPurpose, right: FunctionPurpose, model: str = "") -> str:
+    """Return the cache key: the SHA-256 hash of both functions' source texts and judge model.
 
-    Hashing the sorted pair of sources makes the key independent of which side is left or right
-    and forces a fresh judge request whenever either function's code changes.
+    Hashing the sorted pair of sources makes the key independent of which side is left or right,
+    and including the model name avoids serving stale verdicts when switching judge models.
     """
     digest = hashlib.sha256()
+    if model:
+        digest.update(model.encode("utf-8"))
+        digest.update(b"\x00")
     for source in sorted((left.source, right.source)):
         digest.update(source.encode("utf-8"))
         digest.update(b"\x00")
@@ -203,6 +210,8 @@ def request_verdict(
     Raises:
         JudgeRequestError: If the endpoint cannot be reached or returns an unusable envelope.
     """
+    if not math.isfinite(timeout_in_seconds) or timeout_in_seconds <= 0:
+        raise JudgeRequestError(f"timeout_in_seconds must be a positive finite number, got {timeout_in_seconds}")
     payload = {
         "model": settings.model,
         "temperature": 0,
@@ -217,20 +226,23 @@ def request_verdict(
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
     if settings.api_key:
         headers["Authorization"] = f"Bearer {settings.api_key}"
-    request = urllib.request.Request(
-        settings.url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers=headers,
-        method="POST",
-    )
     try:
+        request = urllib.request.Request(
+            settings.url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
         with urllib.request.urlopen(request, timeout=timeout_in_seconds) as response:
             raw_response = response.read().decode("utf-8")
     except urllib.error.HTTPError as error:
-        body = error.read().decode("utf-8", errors="replace")
+        with error:
+            body = error.read().decode("utf-8", errors="replace")
         raise JudgeRequestError(f"judge endpoint returned HTTP {error.code}: {body[:500]}") from error
     except urllib.error.URLError as error:
         raise JudgeRequestError(f"could not reach judge endpoint {settings.url}: {error.reason}") from error
+    except (TimeoutError, http.client.HTTPException, UnicodeDecodeError, ValueError, OSError) as error:
+        raise JudgeRequestError(f"judge request to {settings.url} failed: {error}") from error
     content = _extract_response_content(raw_response)
     return parse_verdict_content(content)
 
@@ -252,7 +264,7 @@ def load_cache(path: Path) -> Dict[str, Verdict]:
         return {}
     try:
         parsed: object = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise DuplicatePurposeError(f"cannot read judge cache {path}: {error}") from error
     data = as_json_object(parsed, f"judge cache {path}")
     cache: Dict[str, Verdict] = {}
@@ -264,6 +276,16 @@ def load_cache(path: Path) -> Dict[str, Verdict]:
 
 
 def write_cache(path: Path, cache: Mapping[str, Verdict]) -> None:
-    """Write the judge verdict cache as sorted, indented JSON."""
+    """Write the judge verdict cache atomically as sorted, indented JSON."""
+    path.parent.mkdir(parents=True, exist_ok=True)
     serialised = {key: verdict.to_dict() for key, verdict in cache.items()}
-    path.write_text(json.dumps(serialised, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
+    content = json.dumps(serialised, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    descriptor, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(content)
+        os.replace(tmp_path, path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise

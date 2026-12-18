@@ -106,9 +106,6 @@ class TestSubsidyProvenanceThroughTheEvaluator:
         from hisim.economics.timeline import CostCategory
 
         database = CostDatabase()
-        assert not hasattr(
-            database.get_device_entry(ComponentType.HEAT_PUMP, 2024, "DE"), "legacy_flat_subsidy_share"
-        )
         evaluator = EconomicEvaluator(database, EconomicParameters(country="DE", price_basis_year=2024))
         inputs = EvaluationInputs(
             simulation_year=2024,

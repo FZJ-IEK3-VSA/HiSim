@@ -9,15 +9,18 @@ modes, each owned by its own module. What lives here is the order they run in, t
 of decisions that only make sense once the whole sequence is in view, and the two entry points a
 caller reaches for.
 
-The order is not arbitrary. Imports are expanded before groups, and both before the ``LOAD``
-rules on the expanded document, so that a switched-off component's class never has to be imported
-and the off rule cannot leak into a later stage. For a schema-4 file the expansion of imports runs
-the assembly rules of the setup rules and may import component classes to resolve a member's
-configuration, facts and ports, so the structural rules (``hisim/setup_rules/document.py``) do not
-run before every class is imported in that case; only ``load_energy_system`` on the file as read
-checks its shape without expanding imports. Sizing completes before the first component exists,
-so that a contradiction is reported with nothing built. And the connections are checked only after
-construction, because a component's ports come into being inside its constructor.
+The order is not arbitrary. The structural rules (``hisim/setup_rules/document.py``) run first on
+the file as declared, so a disabled group or an unselected option cannot hide an invalid entry that
+only fails when someone switches the variant. Imports are then expanded before groups, and both
+before the ``LOAD`` rules run again on the expanded document, so that a switched-off component's
+class never has to be imported and the off rule cannot leak into a later stage while imported
+members are checked as well. For a schema-4 file the expansion of imports runs the assembly rules
+of the setup rules and may import component classes to resolve a member's configuration, facts and
+ports, so the expanded structural pass does not run before every class is imported in that case;
+the declared pass and ``load_energy_system`` check the file as read without expanding imports.
+Sizing completes before the first component exists, so that a contradiction is reported with
+nothing built. And the connections are checked only after construction, because a component's ports
+come into being inside its constructor.
 
 One thing belongs to this module alone. The **simulation parameters** — the period, the
 resolution, the post-processing to run — live in their own file, because the same energy system
@@ -365,8 +368,9 @@ class EnergySystemExecutor:
             EnergySystemError: For any condition of the error catalogue; the file is rejected at
                 the earliest stage that can decide it, and nothing is constructed before the
                 sizing of the whole system has succeeded.
-            SetupRuleViolation: Listing every fault of the ``LOAD`` rules on the expanded file, or of the ``BUILD``
-                rules that read the built file, as an ``EnergySystemWiringError`` when only the wiring rules found faults.
+            SetupRuleViolation: Listing every fault of the ``LOAD`` rules on the declared or the expanded file, or
+                of the ``BUILD`` rules that read the built file, as an ``EnergySystemWiringError`` when only the
+                wiring rules found faults.
         """
         built = self.construct()
         try:
@@ -412,9 +416,10 @@ class EnergySystemExecutor:
 
         Raises:
             EnergySystemError: For any condition of the error catalogue.
-            SetupRuleViolation: Listing every fault of the ``LOAD`` rules, the structural rules of the expanded file
-                among them (:meth:`loaded_document`).
+            SetupRuleViolation: Listing every fault of the ``LOAD`` rules, the structural rules of the declared
+                file (:meth:`declared_document`) and of the expanded file (:meth:`loaded_document`) among them.
         """
+        SetupRuleRegistry.collect().run(RuleStage.LOAD, self.declared_document(), self.model.setup_kind)
         expanded, expansion, imports = self.expand()
         SetupRuleRegistry.collect().run(RuleStage.LOAD, self.loaded_document(expanded, imports), self.model.setup_kind)
         file = self.source_energy_system or None
@@ -483,12 +488,29 @@ class EnergySystemExecutor:
         expanded, expansion = expand_groups(imported)
         return expanded, expansion, imports
 
-    def loaded_document(self, expanded: EnergySystemFile, imports: ImportRecord) -> LoadedDocument:
-        """Returns the subject of the ``LOAD`` rules in a run: the expanded file, its source map and whether the run is a re-run.
+    def declared_document(self) -> LoadedDocument:
+        """Returns the subject of the first ``LOAD`` pass in a run: the file as read, before any expansion.
 
-        A run checks the file it builds, the selected world after its imports and groups were expanded, which is what
-        the structural validator checked before the rules moved: a file that imports assemblies names their members
-        only once they are expanded. ``load_energy_system`` checks the file as read instead.
+        The structural rules check every declared entry, also those of disabled groups and unselected options, so
+        every variant of a file is refused at once, as ``load_energy_system`` refuses it. A file that imports
+        assemblies has its imported members checked in the second pass (:meth:`loaded_document`).
+
+        Returns:
+            The subject of the declared file.
+        """
+        return LoadedDocument(
+            model=self.model,
+            document=self.document or {},
+            file=self.source_energy_system or None,
+            rerun=self.rerun,
+        )
+
+    def loaded_document(self, expanded: EnergySystemFile, imports: ImportRecord) -> LoadedDocument:
+        """Returns the subject of the second ``LOAD`` pass in a run: the expanded file, its source map and whether the run is a re-run.
+
+        A run also checks the file it builds, the selected world after its imports and groups were expanded, because
+        a file that imports assemblies names their members only once they are expanded. The declared entries the
+        expansion dropped were already checked by :meth:`declared_document`.
 
         Args:
             expanded: The file after :meth:`expand`.

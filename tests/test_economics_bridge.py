@@ -73,8 +73,18 @@ from tests.fake_component_source import NamedComponentSource
 from tests.heating_season_rig import heating_season_into, room_thermostat_into
 from tests.idealized_heater_rig import controller_between, heat_into
 
-# PATH needed to build simulator, PATH is fake
-PATH: str = "../system_setups/household_for_test_economics_bridge.py"
+# PATH needed to build simulator, resolved from this file so the test is cwd-independent.
+PATH: Path = (
+    Path(__file__).resolve().parents[1]
+    / "system_setups"
+    / "household_for_test_economics_bridge.py"
+)
+
+
+@pytest.mark.base
+def test_the_bridge_setup_path_is_absolute() -> None:
+    """Catches the setup lookup depending on the process working directory."""
+    assert PATH.is_absolute()
 
 
 @utils.measure_execution_time
@@ -87,7 +97,7 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
     # LIFECYCLE_COST_REPORT implies COMPUTE_LIFECYCLE_COSTS and adds the human-readable reports.
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.LIFECYCLE_COST_REPORT)
 
-    path_to_be_added = str(Path(PATH).resolve().parent)
+    path_to_be_added = str(PATH.parent)
     my_sim: sim.Simulator = sim.Simulator(
         module_directory=path_to_be_added,
         my_simulation_parameters=my_simulation_parameters,

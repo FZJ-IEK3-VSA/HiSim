@@ -655,6 +655,9 @@ class InandOutputType(str, enum.Enum):
     #: 1 while a charge runs that its L1 controller would run without the energy manager's raise, else 0; a signal.
     OWN_NEED_CHARGE = "OwnNeedCharge"
     CHARGE_DISCHARGE = "ChargeDischarge"
+    #: The part of a battery's CHARGE_DISCHARGE power it draws for standby while it neither charges nor discharges, in
+    #: W. The KPIs take it out of the battery's charging and count it with the consumption.
+    STANDBY_CONSUMPTION = "StandbyConsumption"
     CHARGE = "Charge"
     DISCHARGE = "Discharge"
     GAS_PRODUCTION = "GasProduction"

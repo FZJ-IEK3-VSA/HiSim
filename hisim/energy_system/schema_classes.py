@@ -31,7 +31,8 @@ from types import NoneType
 from typing import Any, Dict, List, Optional, Tuple
 
 from hisim.config.introspection import describe_config
-from hisim.config.sizing import _AutoSize
+from hisim.config.laws import SizingLaw
+from hisim.config.sizing import AutoSize
 
 
 class ComponentClassScan:
@@ -196,7 +197,7 @@ class JsonTypes:
         """
         branches = cls._branches(annotation)
         if sizable:
-            branches = list(branches) + [{"const": _AutoSize.WIRE_SPELLING}]
+            branches = list(branches) + [{"const": AutoSize.WIRE_SPELLING}]
         if not branches or any(branch == cls.ANY for branch in branches):
             return dict(cls.ANY)
         if len(branches) == 1:
@@ -253,7 +254,7 @@ class JsonTypes:
             return {"type": "null"}
         if not isinstance(candidate, type):
             return dict(cls.ANY)
-        if candidate.__name__ in ("_AutoSize", "SizingLaw"):
+        if candidate is AutoSize or candidate is SizingLaw:
             return None
         if issubclass(candidate, enum.Enum):
             return {"enum": [member.name for member in candidate]}

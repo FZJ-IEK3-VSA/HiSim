@@ -1202,29 +1202,17 @@ class BurnerModulation(Subcomponent):
         )
 
     def heat_power_in_watt(self, burner_power_in_watt: float, return_temperature_in_celsius: float) -> float:
-        """Return the heat the burner turns a burner power into, in W: the power times :meth:`efficiency_at`.
-
-        The one home of the burner's heat, which both sizes the boiler's flow (:meth:`GenericBoiler.fired_circuit`)
-        and sets the rise the pump raises a lift to (:meth:`ControllerLiftPump.operating_point`), so the two cannot
-        drift apart. For example, a burner at 11 kW and an efficiency of 0.95 there turns it into 10450 W.
-
-        Args:
-            burner_power_in_watt: The burner power, in W.
-            return_temperature_in_celsius: The return temperature of the circuit the burner fires, in °C.
-
-        Returns:
-            The heat, in W.
-        """
+        """Return the heat the burner turns a burner power into, in W: the power times its combustion efficiency."""
         return burner_power_in_watt * self.efficiency_at(burner_power_in_watt, return_temperature_in_celsius)
 
 
-@dataclass(frozen=True)
-class BoilerFiring:
+class BoilerFiring(NamedTuple):
     """What one firing circuit of a boiler burns, and the flow, supply and heat its circuit publishes, in one step.
 
     A value object returned by :meth:`GenericBoiler.fired_circuit`. The circuit's flow, supply and heat are a
     :class:`hydronics.FluidStream`, so a firing at part load scales its circuit by the rule every circuit owner uses
-    (:meth:`hydronics.FluidStream.at_part_load`).
+    (:meth:`hydronics.FluidStream.at_part_load`). A ``NamedTuple``, not a dataclass, because the boiler returns one in
+    every pass of every step (``coding_style.md``, §2 rule 12).
     """
 
     #: The fuel power the burner burns, in W.
@@ -1233,28 +1221,19 @@ class BoilerFiring:
     stream: hydronics.FluidStream
 
 
-@dataclass(frozen=True)
-class BurnerState:
+class BurnerState(NamedTuple):
     """Whether a boiler's burner is lit, and for how long it has been lit or out, at the end of a step.
 
     The boiler commits one of these at the end of every step and decides the next step's firing on it
     (:meth:`BurnerTimes.burner_is_lit`). For example, a burner lit for the last two 900 s steps is
-    ``BurnerState(is_lit=True, seconds_in_state=1800.0)``.
+    ``BurnerState(is_lit=True, seconds_in_state=1800.0)``. A ``NamedTuple``, not a dataclass, because
+    :meth:`BurnerState.after_step` builds one in every pass of every step (``coding_style.md``, §2 rule 12).
     """
 
     #: Whether the burner burnt fuel in the step.
     is_lit: bool
     #: How long the burner has been in that state, lit or out, at the end of the step, in s.
     seconds_in_state: float
-
-    @classmethod
-    def at_start(cls) -> "BurnerState":
-        """Return the state a simulation starts in: the burner out for longer than any pause, so it may light at once.
-
-        Returns:
-            The burner out since an infinitely long time.
-        """
-        return cls(is_lit=False, seconds_in_state=math.inf)
 
     def after_step(self, *, is_lit: bool, seconds_per_timestep: float) -> "BurnerState":
         """Return the state at the end of a step in which the burner was lit or out.
@@ -1336,35 +1315,12 @@ class BurnerTimes(Subcomponent):
 
     @staticmethod
     def whole_steps(seconds: float, seconds_per_timestep: float) -> int:
-        """Return how many whole timesteps a minimum time holds, rounded down.
-
-        This is the one rounding rule of the module: the burner's minimum times and the controller's
-        (:meth:`GenericBoilerController.whole_timesteps`) both count with it. For example, 1500 s at 900 s per step
-        is 1 step, 600 s at 900 s per step is 0 steps, and 1800 s at 60 s per step is 30 steps.
-
-        Args:
-            seconds: The minimum time, in s, at least 0.
-            seconds_per_timestep: The step length, in s.
-
-        Returns:
-            The number of whole timesteps.
-        """
+        """Return how many whole timesteps a time in seconds holds at a step length, rounded down."""
         return math.floor(seconds / seconds_per_timestep)
 
     @classmethod
     def whole_steps_in_seconds(cls, seconds: float, seconds_per_timestep: float) -> float:
-        """Return a minimum time rounded down to whole timesteps, in s.
-
-        For example, 1500 s at 900 s per step is 900 s, 600 s at 900 s per step is 0 s, and 1800 s at 60 s per step
-        stays 1800 s.
-
-        Args:
-            seconds: The minimum time, in s.
-            seconds_per_timestep: The step length, in s.
-
-        Returns:
-            The whole timesteps the time holds, in s.
-        """
+        """Return a time in seconds rounded down to whole timesteps, in s."""
         return cls.whole_steps(seconds, seconds_per_timestep) * seconds_per_timestep
 
     def times_shorter_than_a_step(self, seconds_per_timestep: float) -> List[str]:
@@ -1794,8 +1750,9 @@ class GenericBoiler(PhysicsComponent):
         )
         # Set important parameters
         self.build()
-        # the burner's state committed at the end of the previous step, and the one this step's pass leaves
-        self.committed_burner_state: BurnerState = BurnerState.at_start()
+        # the burner's state committed at the end of the previous step, and the one this step's pass leaves;
+        # it starts out for longer than any pause, so it may light at once
+        self.committed_burner_state: BurnerState = BurnerState(is_lit=False, seconds_in_state=math.inf)
         self.burner_state: BurnerState = self.committed_burner_state
         self.fuel_consumption_in_liter: float = 0
         self.fuel_consumption_in_kg: float = 0

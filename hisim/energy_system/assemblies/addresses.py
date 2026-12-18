@@ -10,6 +10,10 @@ that a flat ``order:`` positions. A site entry is a unit too, without an address
 bound (:mod:`.binding`), :func:`final_entry` writes each unit's entry as
 the flat file holds it — references between members rewritten to the serialized names, placeholders
 replaced by what their ports lowered to — and its source-map entries.
+
+Resolving a preset's origin (:func:`_origin_of`) reads the configuration class through
+:meth:`~hisim.energy_system.classes.ClassBinder.config_class_of`, which imports the member's component
+class during the expansion of imports; the expansion therefore need not be class-free.
 """
 
 from __future__ import annotations

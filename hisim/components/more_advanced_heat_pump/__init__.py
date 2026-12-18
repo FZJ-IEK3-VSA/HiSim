@@ -19,12 +19,14 @@ The package's modules:
 - ``backup_rod.py`` -- the backup heating rod (:class:`~.backup_rod.BackupHeatingRod`), one heating circuit's request
   with raised and unraised outlets (:class:`~.backup_rod.RodHeatingCircuit`), and the resulting shared step
   (:class:`~.backup_rod.RodAssistedHeating`).
+- ``defrost.py`` -- evaporator frosting and reverse-cycle defrosting for air/water units
+  (:class:`~.defrost.AirSourceDefrost`, :class:`~.defrost.DefrostState`, :class:`~.defrost.DefrostContribution`).
 - ``controller_space_heating.py``, ``controller_dhw.py`` -- the two L1 controllers.
 
-The modules import each other in one direction only: ``backup_rod`` <- ``heat_pump_operation``, ``carnot_cop`` and
-``cycling`` <- ``seasonal_cop``, ``controller_space_heating`` <- ``controller_dhw``, and ``heat_pump`` imports all of
-them; the two ways back, the two controllers' default connections to the heat pump, import ``heat_pump`` inside the
-method that needs it.
+The modules import each other in one direction only: ``backup_rod`` <- ``heat_pump_operation`` <- ``defrost``,
+``carnot_cop`` and ``cycling`` <- ``seasonal_cop``, ``controller_space_heating`` <- ``controller_dhw``, and
+``heat_pump`` imports all of them; the two ways back, the two controllers' default connections to the heat pump,
+import ``heat_pump`` inside the method that needs it.
 
 This ``__init__`` re-exports nothing: every name is imported from the module that defines it, and an energy-system
 file names a class by that module, for example

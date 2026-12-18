@@ -798,6 +798,21 @@ def test_a_fired_circuit_books_the_heat_its_pump_s_water_carries_and_the_fuel_fo
     assert firing.fuel_power_in_watt == pytest.approx(expected_fuel_power_in_watt, rel=1e-12, abs=1e-9)
 
 
+@pytest.mark.base
+def test_the_boiler_s_per_call_results_are_named_tuples() -> None:
+    """A per-call frozen dataclass would cost nearly twice a NamedTuple in every pass (coding_style.md, §2 rule 12)."""
+    state = generic_boiler.BurnerState(is_lit=False, seconds_in_state=float("inf")).after_step(
+        is_lit=True, seconds_per_timestep=60.0
+    )
+    firing = generic_boiler.BoilerFiring(
+        fuel_power_in_watt=0.0,
+        stream=hydronics.FluidStream(mass_flow_kg_per_s=0.0, t_supply_c=0.0, power_w=0.0),
+    )
+    for value in (state, firing):
+        assert isinstance(value, tuple)
+        assert not dataclasses.is_dataclass(value)
+
+
 class WholeStepControllerPass:
     """One unforced pass of a modulating 2-20 kW boiler controller at 60 s whose every input is a fake output."""
 
@@ -1341,6 +1356,12 @@ def test_a_modulating_burner_stops_and_lights_when_asked(
 
 
 @pytest.mark.base
+def test_the_burner_start_state_is_built_in_place_not_by_a_trivial_wrapper() -> None:
+    """A helper for the single constructor call would split off a start state the reader sees at a glance."""
+    assert not hasattr(generic_boiler.BurnerState, "at_start")
+
+
+@pytest.mark.base
 @pytest.mark.parametrize(
     ("seconds", "seconds_per_timestep", "expected_seconds"),
     [(1800, 60, 1800), (1800, 900, 1800), (1500, 900, 900), (600, 900, 0), (1800, 3600, 0)],
@@ -1353,6 +1374,9 @@ def test_a_minimum_burner_time_rounds_down_to_whole_steps(
     The controller rounds its own minimum times down to whole steps; the burner counts its times the same way, so
     30 minutes have no effect at hourly steps.
     """
+    assert generic_boiler.BurnerTimes.whole_steps(seconds, seconds_per_timestep) == int(
+        expected_seconds / seconds_per_timestep
+    )
     assert generic_boiler.BurnerTimes.whole_steps_in_seconds(seconds, seconds_per_timestep) == expected_seconds
 
 

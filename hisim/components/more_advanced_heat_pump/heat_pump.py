@@ -91,6 +91,7 @@ from hisim.components.more_advanced_heat_pump.carnot_cop import (
     CarnotEfficiencyCop,
     CarnotCopHeatPump,
     CompressorResult,
+    HeatSourceType,
 )
 from hisim.components.more_advanced_heat_pump.cycling import (
     CompressorControl,
@@ -98,6 +99,13 @@ from hisim.components.more_advanced_heat_pump.cycling import (
     PartLoadRating,
     StartUpLossEnergyByMode,
     StartUpLossLedger,
+)
+from hisim.components.more_advanced_heat_pump.defrost import (
+    AirSourceDefrost,
+    DefrostAir,
+    DefrostContribution,
+    DefrostState,
+    operation_with_defrost,
 )
 from hisim.components.more_advanced_heat_pump.seasonal_cop import (
     StandardizedSeasonalCop,
@@ -609,6 +617,13 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     #: include it.
     START_UP_LOSS_ENERGY_KPI: ClassVar[str] = "Start-up loss energy of the heat pump"
 
+    #: The names of the defrost KPIs (:meth:`get_component_kpi_entries`). A fine-step run counts defrost events, a
+    #: coarse-step run the hours its averaged reverse cycle ran.
+    DEFROST_HEAT_KPI: ClassVar[str] = "Defrost heat drawn from the water circuit"
+    DEFROST_SHARE_OF_HEAT_KPI: ClassVar[str] = "Share of the heat pump's heat drawn for defrost"
+    NUMBER_OF_DEFROSTS_KPI: ClassVar[str] = "Number of defrosts"
+    DEFROST_TIME_KPI: ClassVar[str] = "Defrost operating time"
+
     # Inputs
     OnOffSwitchSH = "OnOffSwitchSH"  # 1 = on space heating,  0 = 0ff , -1 = cooling
     OnOffSwitchDHW = "OnOffSwitchDHW"  # 2 = on DHW , 0 = 0ff
@@ -624,6 +639,12 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     #: The hot-water supply temperature the same controller would aim at without the energy manager's raise, in °C.
     SupplyTemperatureSetWithoutRaiseInCelsius = "SupplyTemperatureSetWithoutRaiseInCelsius"
     TemperatureAmbient = "TemperatureAmbient"  # °C
+    #: The instantaneous outside air temperature the air-source machine's defrost reads, in °C.
+    TemperatureOutsideInCelsius = "TemperatureOutsideInCelsius"
+    #: The outdoor relative humidity the air-source machine's defrost reads, in %.
+    RelativeHumidityOutsideInPercent = "RelativeHumidityOutsideInPercent"
+    #: The station pressure the humidity ratio of the outdoor air is computed at, in Pa.
+    PressureOutsideInPascal = "PressureOutsideInPascal"
     #: The space-heating set point, in °C: the outlet the machine holds while it heats the building, its space-heating
     #: controller's target; passive cooling cools towards it.
     SetHeatingTemperatureSH = "SetHeatingTemperatureSH"
@@ -723,6 +744,16 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         "DeltaTHeatpumpSecondarySide"  # Temperature difference between input and output of HP secondary side
     )
     DeltaTHeatpumpPrimarySide = "DeltaTHeatpumpPrimarySide"
+    #: Heat the reverse cycle takes out of the water circuit for defrosting, in W, 0 or more. A signal: the circuit's
+    #: water carries the heat through the loop's ports, so this output declares no energy port of its own.
+    DefrostHeatFromCircuitInWatt = "DefrostHeatFromCircuitInWatt"
+    #: Number of reverse-cycle defrost events started so far, dimensionless, at fine steps; 0 at coarse steps.
+    DefrostEvents = "DefrostEvents"
+    #: Time the machine has spent defrosting so far, in s: the events' time at fine steps, the defrost time fraction's
+    #: time at coarse steps.
+    DefrostTimeInSeconds = "DefrostTimeInSeconds"
+    #: Heat the reverse cycle rejects outdoors to melt the ice, in W, 0 or more.
+    DefrostHeatToAmbientInWatt = "DefrostHeatToAmbientInWatt"
 
     def __init__(
         self,
@@ -840,6 +871,14 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             flow_temperature_in_celsius=float(config.flow_temperature_in_celsius),
             rated_thermal_power_in_watt=float(self.refuse_an_impossible_thermal_power(config)),
             nominal_mass_flow_in_kg_per_second=self.m_dot_ref,
+        )
+        #: Whether this machine has an outdoor evaporator that frosts. Brine and water sources never defrost.
+        self.defrosts: bool = self.heatpump.source_type is HeatSourceType.AIR
+        #: The stateless frost and defrost laws, built once and called in every step of an air-source machine.
+        self.defrost_model = AirSourceDefrost()
+        #: Evaporator frost threshold scaled linearly with rated thermal power, in kg (2.0 kg at 8 kW).
+        self.ice_mass_threshold_in_kilogram: float = self.defrost_model.ice_mass_threshold_in_kilogram(
+            self.heatpump.rated_thermal_power_in_watt
         )
         self.scop_calibration = self.calibration_of(config, self.heatpump)
         #: The backup heating rod inside the machine, which covers the compressor's shortfall at a COP of 1.
@@ -1002,6 +1041,30 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             load_type=LoadTypes.TEMPERATURE,
             unit=Units.CELSIUS,
             mandatory=True,
+        )
+        # The weather publishes its instantaneous air temperature, relative humidity and station pressure for every
+        # data source; together they give the humidity ratio the air-source defrost model needs. Brine and water
+        # sources never defrost, so these inputs are optional for them.
+        self.temperature_outside_channel: ComponentInput = self.add_input(
+            object_name=self.component_name,
+            field_name=self.TemperatureOutsideInCelsius,
+            load_type=LoadTypes.TEMPERATURE,
+            unit=Units.CELSIUS,
+            mandatory=self.defrosts,
+        )
+        self.relative_humidity_outside_channel: ComponentInput = self.add_input(
+            object_name=self.component_name,
+            field_name=self.RelativeHumidityOutsideInPercent,
+            load_type=LoadTypes.HUMIDITY,
+            unit=Units.PERCENT,
+            mandatory=self.defrosts,
+        )
+        self.pressure_outside_channel: ComponentInput = self.add_input(
+            object_name=self.component_name,
+            field_name=self.PressureOutsideInPascal,
+            load_type=LoadTypes.PRESSURE,
+            unit=Units.PASCAL,
+            mandatory=self.defrosts,
         )
 
         if self.with_domestic_hot_water_preparation:
@@ -1305,6 +1368,18 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             ),
             energy_port=EnergyPort(EnergyRole.LOSS, EnergyBalanceCarrier.ELECTRICITY),
         )
+        self.defrost_heat_to_ambient: ComponentOutput = self.add_output(
+            object_name=self.component_name,
+            field_name=self.DefrostHeatToAmbientInWatt,
+            load_type=LoadTypes.HEATING,
+            unit=Units.WATT,
+            output_description=(
+                "Heat the reverse cycle rejects outdoors to melt the ice on the evaporator in W, >= 0: the heat it drew "
+                "from the water circuit plus the compressor's electricity in a defrost step. Booked as an ambient-heat "
+                "loss to 'heat loss to outdoors', not as the ambient heat sink of a cooling step."
+            ),
+            energy_port=EnergyPort(EnergyRole.LOSS, EnergyBalanceCarrier.AMBIENT_HEAT),
+        )
         self.thermal_power_delivered_for_space_heating: ComponentOutput = self.add_output(
             object_name=self.component_name,
             field_name=self.ThermalPowerDeliveredForSpaceHeating,
@@ -1427,6 +1502,39 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             load_type=LoadTypes.TEMPERATURE,
             unit=Units.KELVIN,
             output_description=f"{self.DeltaTHeatpumpSecondarySide}.",
+        )
+        self.defrost_heat_from_circuit_channel: ComponentOutput = self.add_output(
+            object_name=self.component_name,
+            field_name=self.DefrostHeatFromCircuitInWatt,
+            load_type=LoadTypes.HEATING,
+            unit=Units.WATT,
+            output_description=(
+                "Heat the reverse cycle draws from the water circuit to melt the ice on the evaporator, in W, 0 or "
+                "more; 0 for a brine or water source. A signal for the defrost KPIs: the circuit's water carries this "
+                "heat as a negative flow on the space-heating loop."
+            ),
+        )
+        self.defrost_events_channel: ComponentOutput = self.add_output(
+            object_name=self.component_name,
+            field_name=self.DefrostEvents,
+            load_type=LoadTypes.ANY,
+            unit=Units.ANY,
+            output_description=(
+                "Number of reverse-cycle defrost events started since the run began, dimensionless; 0 in a coarse-step "
+                "run, which averages defrosting into a time fraction instead."
+            ),
+            aggregation=OutputAggregation.LAST,
+        )
+        self.defrost_time_channel: ComponentOutput = self.add_output(
+            object_name=self.component_name,
+            field_name=self.DefrostTimeInSeconds,
+            load_type=LoadTypes.TIME,
+            unit=Units.SECONDS,
+            output_description=(
+                "Time the machine has spent defrosting since the run began, in s: the events' duration at fine steps, "
+                "the defrost time fraction of the run at coarse steps."
+            ),
+            aggregation=OutputAggregation.LAST,
         )
 
         if self.with_domestic_hot_water_preparation:
@@ -1686,6 +1794,27 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 weather.Weather.DailyAverageOutsideTemperatures,
             )
         )
+        connections.append(
+            ComponentConnection(
+                MoreAdvancedHeatPumpHPLib.TemperatureOutsideInCelsius,
+                weather_classname,
+                weather.Weather.TemperatureOutside,
+            )
+        )
+        connections.append(
+            ComponentConnection(
+                MoreAdvancedHeatPumpHPLib.RelativeHumidityOutsideInPercent,
+                weather_classname,
+                weather.Weather.RelativeHumidity,
+            )
+        )
+        connections.append(
+            ComponentConnection(
+                MoreAdvancedHeatPumpHPLib.PressureOutsideInPascal,
+                weather_classname,
+                weather.Weather.Pressure,
+            )
+        )
         return connections
 
     def get_default_connections_from_simple_hot_water_storage(
@@ -1915,6 +2044,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         conditions: "HeatPumpStepConditions",
         results: "CompressorResult",
         circuit: RodHeatingCircuit,
+        *,
+        frost_capacity_and_cop_factor: float = 1.0,
     ) -> "RodAssistedHeating":
         """Return a heating circuit's step shared between the compressor and the backup heating rod.
 
@@ -1932,6 +2063,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             results: The machine's answer for the step, its thermal capacity and its COP, evaluated at the circuit's
                 target outlet.
             circuit: The flow, the return, the ratio and the raised and unraised outlets of the heating circuit.
+            frost_capacity_and_cop_factor: The share of defrost-free capacity and COP the frosted evaporator still has,
+                dimensionless, from 0 to 1; 1 for a clean coil, a brine or water source, or a test without one.
 
         Returns:
             The step's heat, electricity, flow and outlet.
@@ -1939,15 +2072,18 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         maximal_outlet_in_celsius = self.heatpump.maximal_outlet_temperature_in_celsius(
             conditions.source_temperature_in_celsius, conditions.ambient_temperature_in_celsius
         )
-        compressor_cop = results.cop
+        compressor_cop = results.cop * frost_capacity_and_cop_factor
         if circuit.required_outlet_temperature_in_celsius > maximal_outlet_in_celsius:
-            compressor_cop = self.compressor_cop_at_outlet(
-                source_temperature_in_celsius=conditions.source_temperature_in_celsius,
-                outlet_temperature_in_celsius=maximal_outlet_in_celsius,
+            compressor_cop = (
+                self.compressor_cop_at_outlet(
+                    source_temperature_in_celsius=conditions.source_temperature_in_celsius,
+                    outlet_temperature_in_celsius=maximal_outlet_in_celsius,
+                )
+                * frost_capacity_and_cop_factor
             )
         return self.backup_heating_rod.heating(
             circuit,
-            compressor_thermal_capacity_in_watt=results.thermal_power_in_watt,
+            compressor_thermal_capacity_in_watt=results.thermal_power_in_watt * frost_capacity_and_cop_factor,
             compressor_maximal_outlet_temperature_in_celsius=maximal_outlet_in_celsius,
             compressor_cop=compressor_cop,
         )
@@ -2324,12 +2460,32 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
         actual_ratio = self.space_heating_actual_ratio(stsv, on_off=on_off, on_off_space_heating=on_off_space_heating)
         hot_water_ratio = self.hot_water_actual_ratio(stsv, on_off=on_off, on_off_dhw=on_off_dhw)
+        frost_capacity_and_cop_factor = (
+            self.defrost_model.capacity_and_cop_factor(
+                self.state.defrost.ice_mass_in_kilogram,
+                ice_mass_threshold_in_kilogram=self.ice_mass_threshold_in_kilogram,
+            )
+            if self.defrosts
+            else 1.0
+        )
         operation = self.operation_in_mode(
             on_off,
             conditions,
             timers,
             space_heating_part_load_ratio=actual_ratio,
             hot_water_part_load_ratio=hot_water_ratio,
+            frost_capacity_and_cop_factor=frost_capacity_and_cop_factor,
+        )
+        running_share = (
+            actual_ratio if on_off == 1 else hot_water_ratio if on_off == 2 else 0.0
+        )
+        defrost_state, defrost = self.defrost_in_step(conditions, running_share=running_share)
+        operation = operation_with_defrost(
+            operation=operation,
+            contribution=defrost,
+            nominal_mass_flow_in_kg_per_second=self.m_dot_ref,
+            space_heating_return_temperature_in_celsius=conditions.space_heating_return_temperature_in_celsius,
+            hot_water_return_temperature_in_celsius=conditions.hot_water_return_temperature_in_celsius,
         )
         self.space_heating_part_load_command.publish_actual_ratio(stsv, actual_ratio)
         if self.with_domestic_hot_water_preparation:
@@ -2359,6 +2515,72 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             ),
             commanded_starts=int(stsv.get_input_value(self.compressor_starts_channel)),
             space_heating_full_load_electrical_power_in_watt=power_range.full_load_electrical_power_in_watt,
+            defrost=defrost,
+            defrost_state=defrost_state,
+        )
+
+    def defrost_in_step(
+        self, conditions: "HeatPumpStepConditions", *, running_share: float
+    ) -> Tuple[DefrostState, DefrostContribution]:
+        """Return the ice state after the step and the defrost share of an air-source machine's step.
+
+        A brine or water source never defrosts. An off machine neither grows ice nor advances an event: its ice and a
+        pending reverse cycle wait for the next step in which it heats, unless the outdoor air has warmed above the
+        frosting window (5 °C), in which case any partial non-event ice melts cleanly. At steps of at most the
+        part-load threshold (600 s by default) the ice-mass model resolves discrete events; above it the EnergyPlus
+        time fraction averages them over the fraction of the step the machine runs. Ice grows at the machine's rated
+        evaporator heat flow and defrost triggers at its capacity-scaled threshold, so duty and 60 s / 900 s agreement
+        are invariant across machine sizes. The certified SCOP rating never calls this method.
+
+        Args:
+            conditions: The step's temperatures, relative humidity and station pressure.
+            running_share: The fraction of the step the machine runs, from 0 to 1.
+
+        Returns:
+            The ice state at the end of the step and the step's defrost contribution.
+        """
+        if not self.defrosts:
+            return self.state.defrost, DefrostContribution.none()
+        outdoor_temperature_in_celsius = conditions.temperature_outside_in_celsius
+        if running_share <= 0.0:
+            if (
+                not self.my_simulation_parameters.runs_part_load()
+                and not self.state.defrost.defrosts
+                and outdoor_temperature_in_celsius >= self.defrost_model.MAXIMUM_DEFROST_OUTDOOR_TEMPERATURE_IN_CELSIUS
+            ):
+                return DefrostState.idle(), DefrostContribution.none()
+            return self.state.defrost, DefrostContribution.none()
+        air = DefrostAir(
+            outdoor_temperature_in_celsius=outdoor_temperature_in_celsius,
+            relative_humidity_in_percent=conditions.relative_humidity_in_percent,
+            pressure_in_pascal=conditions.pressure_in_pascal,
+        )
+        difference_in_kg_per_kg = self.defrost_model.humidity_ratio_difference_in_kg_per_kg(air)
+        coil_temperature_in_celsius = self.defrost_model.coil_temperature_in_celsius(air.outdoor_temperature_in_celsius)
+        seconds_per_timestep = self.my_simulation_parameters.seconds_per_timestep
+        if self.my_simulation_parameters.runs_part_load():
+            return self.state.defrost, self.defrost_model.coarse_step(
+                humidity_ratio_difference_in_kg_per_kg=difference_in_kg_per_kg,
+                outdoor_temperature_in_celsius=air.outdoor_temperature_in_celsius,
+                coil_temperature_in_celsius=coil_temperature_in_celsius,
+                running_share=running_share,
+                duration_in_seconds=seconds_per_timestep,
+                ice_mass_threshold_in_kilogram=self.ice_mass_threshold_in_kilogram,
+            )
+        if (
+            not self.state.defrost.defrosts
+            and air.outdoor_temperature_in_celsius >= self.defrost_model.MAXIMUM_DEFROST_OUTDOOR_TEMPERATURE_IN_CELSIUS
+        ):
+            return DefrostState.idle(), DefrostContribution.none()
+        return self.defrost_model.fine_step(
+            state=self.state.defrost,
+            humidity_ratio_difference_in_kg_per_kg=difference_in_kg_per_kg,
+            coil_temperature_in_celsius=coil_temperature_in_celsius,
+            evaporator_heat_in_watt=(
+                self.heatpump.rated_thermal_power_in_watt * self.defrost_model.RATED_EVAPORATOR_HEAT_SHARE_OF_THERMAL_POWER
+            ),
+            duration_in_seconds=seconds_per_timestep,
+            ice_mass_threshold_in_kilogram=self.ice_mass_threshold_in_kilogram,
         )
 
     def space_heating_power_range_in_watt(
@@ -2598,6 +2820,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             minimal_cooling_supply_temperature_in_celsius=stsv.get_input_value(
                 self.cooling_supply_temperature_floor_channel
             ),
+            temperature_outside_in_celsius=stsv.get_input_value(self.temperature_outside_channel),
+            relative_humidity_in_percent=stsv.get_input_value(self.relative_humidity_outside_channel),
+            pressure_in_pascal=stsv.get_input_value(self.pressure_outside_channel),
         )
 
     def operation_in_mode(
@@ -2608,6 +2833,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         *,
         space_heating_part_load_ratio: float,
         hot_water_part_load_ratio: float,
+        frost_capacity_and_cop_factor: float = 1.0,
     ) -> "HeatPumpOperation":
         """Return the heat pump's powers, outlets and flows for one step in the mode ``on_off`` selects.
 
@@ -2619,9 +2845,19 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             ValueError: If ``on_off`` is no known mode.
         """
         if on_off == 1:
-            return self.space_heating(conditions, timers, part_load_ratio=space_heating_part_load_ratio)
+            return self.space_heating(
+                conditions,
+                timers,
+                part_load_ratio=space_heating_part_load_ratio,
+                frost_capacity_and_cop_factor=frost_capacity_and_cop_factor,
+            )
         if on_off == 2:
-            return self.hot_water(conditions, timers, part_load_ratio=hot_water_part_load_ratio)
+            return self.hot_water(
+                conditions,
+                timers,
+                part_load_ratio=hot_water_part_load_ratio,
+                frost_capacity_and_cop_factor=frost_capacity_and_cop_factor,
+            )
         if on_off == -1:
             if space_heating_part_load_ratio == 0.0:
                 # a cooling charge that runs no share of the step is idle: no flow, its outlet its return
@@ -2634,7 +2870,12 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         raise ValueError("Unknown mode for Advanced HPLib On_Off.")
 
     def space_heating(
-        self, conditions: "HeatPumpStepConditions", timers: "HeatPumpRunTimers", *, part_load_ratio: float
+        self,
+        conditions: "HeatPumpStepConditions",
+        timers: "HeatPumpRunTimers",
+        *,
+        part_load_ratio: float,
+        frost_capacity_and_cop_factor: float = 1.0,
     ) -> "HeatPumpOperation":
         """Return a space-heating step at a part-load ratio: the outlet held at the set point over the nominal flow.
 
@@ -2699,6 +2940,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 required_outlet_temperature_in_celsius=aimed.supply_temperature_in_celsius,
                 required_outlet_temperature_without_raise_in_celsius=aimed_without_raise.supply_temperature_in_celsius,
             ),
+            frost_capacity_and_cop_factor=frost_capacity_and_cop_factor,
         )
         return HeatPumpOperation.space_heating(
             conditions,
@@ -2708,7 +2950,12 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         )
 
     def hot_water(
-        self, conditions: "HeatPumpStepConditions", timers: "HeatPumpRunTimers", *, part_load_ratio: float
+        self,
+        conditions: "HeatPumpStepConditions",
+        timers: "HeatPumpRunTimers",
+        *,
+        part_load_ratio: float,
+        frost_capacity_and_cop_factor: float = 1.0,
     ) -> "HeatPumpOperation":
         """Return a hot-water step at a part-load ratio: the nominal flow, a 5 K target lift, the outlet capped.
 
@@ -2724,7 +2971,12 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         Returns:
             The step's powers, outlet and flow.
         """
-        return self.hot_water_at_nominal_flow(conditions, timers, part_load_ratio=part_load_ratio)
+        return self.hot_water_at_nominal_flow(
+            conditions,
+            timers,
+            part_load_ratio=part_load_ratio,
+            frost_capacity_and_cop_factor=frost_capacity_and_cop_factor,
+        )
 
     def compressor_result(
         self, conditions: "HeatPumpStepConditions", *, outlet_temperature_in_celsius: float, mode: int
@@ -2780,7 +3032,12 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         return self.compressor_result(conditions, outlet_temperature_in_celsius=outlet_temperature_in_celsius, mode=1)
 
     def hot_water_at_nominal_flow(
-        self, conditions: "HeatPumpStepConditions", timers: "HeatPumpRunTimers", *, part_load_ratio: float
+        self,
+        conditions: "HeatPumpStepConditions",
+        timers: "HeatPumpRunTimers",
+        *,
+        part_load_ratio: float,
+        frost_capacity_and_cop_factor: float = 1.0,
     ) -> "HeatPumpOperation":
         """Return a hot-water step in every arrangement: the nominal flow, a 5 K target lift, the outlet capped.
 
@@ -2837,6 +3094,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 required_outlet_temperature_in_celsius=outlet_in_celsius,
                 required_outlet_temperature_without_raise_in_celsius=outlet_without_raise_in_celsius,
             ),
+            frost_capacity_and_cop_factor=frost_capacity_and_cop_factor,
         )
         return HeatPumpOperation.hot_water(
             conditions,
@@ -2976,6 +3234,12 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         electrical_hot_water_in_watt_hour = (
             operation.electrical_power_hot_water_in_watt * seconds_per_timestep + start_up_loss.hot_water_in_joule
         ) / seconds_per_hour
+        cumulative_thermal_total_increment = (
+            abs(thermal_total_in_watt_hour) if operation.cools else thermal_total_in_watt_hour
+        )
+        cumulative_thermal_sh_increment = (
+            abs(thermal_space_heating_in_watt_hour) if operation.cools else thermal_space_heating_in_watt_hour
+        )
         return HeatPumpEnergyTotals(
             thermal_total_in_watt_hour=thermal_total_in_watt_hour,
             thermal_space_heating_in_watt_hour=thermal_space_heating_in_watt_hour,
@@ -2984,10 +3248,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             electrical_space_heating_in_watt_hour=electrical_space_heating_in_watt_hour,
             electrical_hot_water_in_watt_hour=electrical_hot_water_in_watt_hour,
             cumulative_thermal_total_in_watt_hour=(
-                state.cumulative_thermal_energy_tot_in_watt_hour + abs(thermal_total_in_watt_hour)
+                state.cumulative_thermal_energy_tot_in_watt_hour + cumulative_thermal_total_increment
             ),
             cumulative_thermal_space_heating_in_watt_hour=(
-                state.cumulative_thermal_energy_space_heating_in_watt_hour + abs(thermal_space_heating_in_watt_hour)
+                state.cumulative_thermal_energy_space_heating_in_watt_hour + cumulative_thermal_sh_increment
             ),
             cumulative_thermal_hot_water_in_watt_hour=(
                 state.cumulative_thermal_energy_dhw_in_watt_hour + abs(thermal_hot_water_in_watt_hour)
@@ -3088,6 +3352,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         published: "HeatPumpModeTrack",
         commanded_starts: int,
         space_heating_full_load_electrical_power_in_watt: float,
+        defrost: "DefrostContribution",
+        defrost_state: "DefrostState",
     ) -> None:
         """Publish the step's circuits, powers, energies, totals and counters, and store them in the state.
 
@@ -3115,6 +3381,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             commanded_starts: The compressor starts the space-heating controller estimated for this step, 0 or more.
             space_heating_full_load_electrical_power_in_watt: The step's ``ElectricalPowerAtFullLoadSpaceHeatingInWatt``,
                 the full load a space-heating start's loss is measured against.
+            defrost: What this step defrosted; a reverse cycle counts as running time, not as a start, so neither track
+                changes for it.
+            defrost_state: The ice and the running event at the end of the step.
         """
         counters = self.switch_counters(
             on_off=published.on_off, control_on_off=control.on_off, state=self.state, commanded_starts=commanded_starts
@@ -3177,11 +3446,13 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         stsv.set_output_value(self.heat_from_ambient, operation.heat_from_ambient_in_watt)
         stsv.set_output_value(self.heat_to_ambient, operation.heat_to_ambient_in_watt)
         stsv.set_output_value(self.electricity_lost, operation.electricity_lost_in_watt)
+        stsv.set_output_value(self.defrost_heat_to_ambient, operation.defrost_heat_to_ambient_in_watt)
         stsv.set_output_value(
             self.thermal_power_delivered_for_space_heating, max(operation.thermal_power_space_heating_in_watt, 0.0)
         )
         stsv.set_output_value(
-            self.thermal_power_drawn_for_cooling, max(-operation.thermal_power_space_heating_in_watt, 0.0)
+            self.thermal_power_drawn_for_cooling,
+            max(-operation.thermal_power_space_heating_in_watt, 0.0) if operation.cools else 0.0,
         )
         stsv.set_output_value(self.thermal_energy_hp_tot_channel, totals.thermal_total_in_watt_hour)
         stsv.set_output_value(self.thermal_energy_hp_space_heating_channel, totals.thermal_space_heating_in_watt_hour)
@@ -3198,14 +3469,21 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             self.cumulative_hp_electrical_energy_space_heating_channel, totals.cumulative_electrical_space_heating_in_watt_hour
         )
         stsv.set_output_value(self.counter_on_off_channel, counters.on_off)
-        # One circuit is idle at its return in every mode, so the sum is the active circuit's lift, negative in cooling.
-        delta_t_secondary_side_in_kelvin = (
-            operation.outlet_temperature_space_heating_in_celsius
-            - conditions.space_heating_return_temperature_in_celsius
-            + operation.outlet_temperature_hot_water_in_celsius
-            - conditions.hot_water_return_temperature_in_celsius
-        )
+        # Publish the active mode's condenser lift (negative while cooling or pure defrost). During a coarse DHW step
+        # that also defrosts on the SH loop, both circuits flow; publish the hot-water lift in mode 2.
+        if published.on_off == 2 and operation.mass_flow_hot_water_in_kg_per_second > 0.0:
+            delta_t_secondary_side_in_kelvin = (
+                operation.outlet_temperature_hot_water_in_celsius - conditions.hot_water_return_temperature_in_celsius
+            )
+        else:
+            delta_t_secondary_side_in_kelvin = (
+                operation.outlet_temperature_space_heating_in_celsius
+                - conditions.space_heating_return_temperature_in_celsius
+            )
         stsv.set_output_value(self.delta_t_hp_secondary_side_channel, delta_t_secondary_side_in_kelvin)
+        stsv.set_output_value(self.defrost_heat_from_circuit_channel, defrost.heat_drawn_from_circuit_in_watt)
+        stsv.set_output_value(self.defrost_events_channel, self.state.defrost_events + defrost.events)
+        stsv.set_output_value(self.defrost_time_channel, self.state.defrost_time_in_seconds + defrost.duration_in_seconds)
 
         if self.with_domestic_hot_water_preparation:
             stsv.set_output_value(self.p_th_dhw, operation.thermal_power_hot_water_in_watt)
@@ -3246,6 +3524,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         self.state.counter_onoff = counters.on_off
         self.state.delta_t_secondary_side = delta_t_secondary_side_in_kelvin
         self.state.start_up_loss = start_up_loss_ledger
+        self.state.defrost = defrost_state
+        self.state.defrost_events += defrost.events
+        self.state.defrost_time_in_seconds += defrost.duration_in_seconds
 
     @staticmethod
     def get_cost_capex(
@@ -3376,6 +3657,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         on_off_state: pd.Series = pd.Series([], dtype=float)
         counter_on_off: pd.Series = pd.Series([], dtype=float)
         space_heating_thermal_power_in_watt: pd.Series = pd.Series([], dtype=float)
+        cooling_thermal_power_drawn_in_watt: pd.Series = pd.Series([], dtype=float)
+        defrost_heat_in_watt: pd.Series = pd.Series([], dtype=float)
+        defrost_events: pd.Series = pd.Series([], dtype=float)
+        defrost_time_in_seconds: pd.Series = pd.Series([], dtype=float)
 
         list_of_kpi_entries: List[KpiEntry] = []
         for index, output in enumerate(all_outputs):
@@ -3393,27 +3678,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                     counter_on_off = postprocessing_results.iloc[:, index]
                 elif output.field_name == self.ThermalOutputPowerSH and output.load_type == LoadTypes.HEATING:
                     space_heating_thermal_power_in_watt = postprocessing_results.iloc[:, index]
-                    # take only output values for heating
-                    heating_output_power_values_in_watt = postprocessing_results.iloc[:, index].loc[
-                        postprocessing_results.iloc[:, index] > 0.0
-                    ]
-                    # get energy from power
-                    output_heating_energy_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
-                        power_timeseries_in_watt=heating_output_power_values_in_watt,
-                        time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
-                    )
-
-                    # take only output values for cooling
-                    cooling_output_power_values_in_watt = postprocessing_results.iloc[:, index].loc[
-                        postprocessing_results.iloc[:, index] < 0.0
-                    ]
-                    # for cooling enery use absolute value, not negative value
-                    output_cooling_energy_in_kilowatt_hour = abs(
-                        KpiHelperClass.compute_total_energy_from_power_timeseries(
-                            power_timeseries_in_watt=cooling_output_power_values_in_watt,
-                            time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
-                        )
-                    )
+                elif output.field_name == self.ThermalPowerDrawnForCooling:
+                    cooling_thermal_power_drawn_in_watt = postprocessing_results.iloc[:, index]
                 elif output.field_name == self.ThermalOutputPowerDHW:
                     dhw_heat_pump_heating_power_output_in_watt_series = postprocessing_results.iloc[:, index]
                     dhw_heat_pump_heating_energy_output_in_kilowatt_hour = (
@@ -3461,6 +3727,55 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
                 elif output.field_name == self.TemperatureInputSH:
                     return_temperature_list_in_celsius = postprocessing_results.iloc[:, index]
+                elif output.field_name == self.DefrostHeatFromCircuitInWatt:
+                    defrost_heat_in_watt = postprocessing_results.iloc[:, index]
+                elif output.field_name == self.DefrostEvents:
+                    defrost_events = postprocessing_results.iloc[:, index]
+                elif output.field_name == self.DefrostTimeInSeconds:
+                    defrost_time_in_seconds = postprocessing_results.iloc[:, index]
+
+        # Separate net space-heating energy (including negative reverse-cycle defrost draws so 60 s and 900 s SPF
+        # match) from true cooling energy (excluding defrost draws).
+        if not space_heating_thermal_power_in_watt.empty:
+            if not cooling_thermal_power_drawn_in_watt.empty:
+                output_cooling_energy_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
+                    power_timeseries_in_watt=cooling_thermal_power_drawn_in_watt,
+                    time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
+                )
+                non_cooling_mask = (
+                    on_off_state != -1 if not on_off_state.empty else cooling_thermal_power_drawn_in_watt == 0.0
+                )
+                output_heating_energy_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
+                    power_timeseries_in_watt=space_heating_thermal_power_in_watt.loc[non_cooling_mask],
+                    time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
+                )
+            elif not on_off_state.empty:
+                cooling_mask = on_off_state == -1
+                output_heating_energy_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
+                    power_timeseries_in_watt=space_heating_thermal_power_in_watt.loc[~cooling_mask],
+                    time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
+                )
+                output_cooling_energy_in_kilowatt_hour = abs(
+                    KpiHelperClass.compute_total_energy_from_power_timeseries(
+                        power_timeseries_in_watt=space_heating_thermal_power_in_watt.loc[cooling_mask],
+                        time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
+                    )
+                )
+            else:
+                output_heating_energy_in_kilowatt_hour = KpiHelperClass.compute_total_energy_from_power_timeseries(
+                    power_timeseries_in_watt=space_heating_thermal_power_in_watt.loc[
+                        space_heating_thermal_power_in_watt > 0.0
+                    ],
+                    time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
+                )
+                output_cooling_energy_in_kilowatt_hour = abs(
+                    KpiHelperClass.compute_total_energy_from_power_timeseries(
+                        power_timeseries_in_watt=space_heating_thermal_power_in_watt.loc[
+                            space_heating_thermal_power_in_watt < 0.0
+                        ],
+                        time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
+                    )
+                )
 
         if not counter_on_off.empty:
             number_of_heat_pump_starts = self.heat_pump_starts(counter_on_off.to_numpy(dtype=float))
@@ -3498,6 +3813,19 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         )
         heating_rod_share_of_heat_in_percent = (
             100.0 * heating_rod_in_kilowatt_hour / heat_pump_heat_in_kilowatt_hour
+            if heat_pump_heat_in_kilowatt_hour > 0.0
+            else 0.0
+        )
+        defrost_heat_in_kilowatt_hour = (
+            KpiHelperClass.compute_total_energy_from_power_timeseries(
+                power_timeseries_in_watt=defrost_heat_in_watt,
+                time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
+            )
+            if not defrost_heat_in_watt.empty
+            else 0.0
+        )
+        defrost_share_of_heat_in_percent = (
+            100.0 * defrost_heat_in_kilowatt_hour / heat_pump_heat_in_kilowatt_hour
             if heat_pump_heat_in_kilowatt_hour > 0.0
             else 0.0
         )
@@ -3640,6 +3968,49 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 description=self.component_name,
             )
         )
+        if self.defrosts:
+            list_of_kpi_entries.append(
+                KpiEntry(
+                    name=self.DEFROST_HEAT_KPI,
+                    unit="kWh",
+                    value=defrost_heat_in_kilowatt_hour,
+                    tag=KpiTagEnumClass.HEATPUMP_SPACE_HEATING_AND_DOMESTIC_HOT_WATER,
+                    description=self.component_name,
+                )
+            )
+            list_of_kpi_entries.append(
+                KpiEntry(
+                    name=self.DEFROST_SHARE_OF_HEAT_KPI,
+                    unit="%",
+                    value=defrost_share_of_heat_in_percent,
+                    tag=KpiTagEnumClass.HEATPUMP_SPACE_HEATING_AND_DOMESTIC_HOT_WATER,
+                    description=self.component_name,
+                )
+            )
+            if self.my_simulation_parameters.runs_part_load():
+                defrost_hours = (
+                    float(defrost_time_in_seconds.iloc[-1]) / 3600.0 if not defrost_time_in_seconds.empty else 0.0
+                )
+                list_of_kpi_entries.append(
+                    KpiEntry(
+                        name=self.DEFROST_TIME_KPI,
+                        unit="h",
+                        value=defrost_hours,
+                        tag=KpiTagEnumClass.HEATPUMP_SPACE_HEATING_AND_DOMESTIC_HOT_WATER,
+                        description=self.component_name,
+                    )
+                )
+            else:
+                number_of_defrosts = int(defrost_events.iloc[-1]) if not defrost_events.empty else 0
+                list_of_kpi_entries.append(
+                    KpiEntry(
+                        name=self.NUMBER_OF_DEFROSTS_KPI,
+                        unit="-",
+                        value=number_of_defrosts,
+                        tag=KpiTagEnumClass.HEATPUMP_SPACE_HEATING_AND_DOMESTIC_HOT_WATER,
+                        description=self.component_name,
+                    )
+                )
 
         log.information(f"{self.component_name}: {self.state.start_up_loss.summary()}")
         list_of_kpi_entries.append(
@@ -3937,6 +4308,10 @@ class MoreAdvancedHeatPumpHPLibState:
     state, timers, switch counters and KPIs follow it. For example, at 900 s after a space-heating step at ratio 0 that followed 600 s of heating,
     ``time_on_heating`` is 1500 and ``on_off_previous`` 1, while ``published_time_off`` is 900,
     ``published_time_on_heating`` 0 and ``published_on_off_previous`` 0.
+
+    The air-source machine also keeps the ice on its evaporator and the running reverse cycle in ``defrost``
+    (:class:`DefrostState`), with the event counter and the defrost time of the KPIs. A defrost event counts as running
+    time, not as a start, so no timer or counter of either track changes for it.
     """
 
     #: How long the control track has been heating, in s.
@@ -3969,6 +4344,13 @@ class MoreAdvancedHeatPumpHPLibState:
     #: The start-up loss its compressor starts owe and what became of it (:class:`StartUpLossLedger`); immutable, so
     #: a copy of the state may share it.
     start_up_loss: StartUpLossLedger = field(default_factory=StartUpLossLedger)
+    #: Ice on the evaporator and the running reverse cycle, saved and restored with the rest of the state. Brine and
+    #: water machines keep the clean coil they were built with.
+    defrost: DefrostState = field(default_factory=DefrostState.idle)
+    #: Reverse-cycle defrost events started since the run began, dimensionless.
+    defrost_events: int = 0
+    #: Time spent defrosting since the run began, in s.
+    defrost_time_in_seconds: float = 0.0
 
     def self_copy(
         self,
@@ -3999,4 +4381,7 @@ class MoreAdvancedHeatPumpHPLibState:
             self.delta_t_secondary_side,
             self.delta_t_primary_side,
             self.start_up_loss,
+            self.defrost,
+            self.defrost_events,
+            self.defrost_time_in_seconds,
         )

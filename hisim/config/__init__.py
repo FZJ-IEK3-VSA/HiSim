@@ -92,13 +92,16 @@ from hisim.config.laws import (
 from hisim.config.context import ContributionContext, Size, SizingContext
 from hisim.config.sizing import (
     AUTO,
+    AutoSize,
     OwnFields,
     Sizable,
     SizingRecordEntry,
     auto_fields,
     concrete,
     describe_auto_fields,
+    encode_sizable,
     field_notes,
+    is_auto,
     resolve_config,
     sizable_fields,
     sized_field,
@@ -128,6 +131,7 @@ from hisim.config.introspection import (
 
 __all__ = [
     "AUTO",
+    "AutoSize",
     "AddressStep",
     "BuilderKind",
     "Cardinality",
@@ -176,7 +180,9 @@ __all__ = [
     "constructors_of",
     "describe_auto_fields",
     "describe_config",
+    "encode_sizable",
     "field_notes",
+    "is_auto",
     "law",
     "preset",
     "preset_provenance",

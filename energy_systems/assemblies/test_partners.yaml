@@ -175,8 +175,11 @@ partners:
         - HeatPumpControllerDHW
         - {$port: dhw}
         - Buffer
+        - {input: PressureOutsideInPascal, from: Weather.Pressure}
+        - {input: RelativeHumidityOutsideInPercent, from: Weather.RelativeHumidity}
         - {input: TemperatureAmbient, from: Weather.DailyAverageOutsideTemperatures}
         - {input: TemperatureInputPrimary, from: Weather.DailyAverageOutsideTemperatures}
+        - {input: TemperatureOutsideInCelsius, from: Weather.TemperatureOutside}
       ports:
         dhw: {circuit: dhw}
   HeatPumpControllerDHW:

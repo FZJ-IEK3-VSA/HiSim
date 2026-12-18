@@ -1,17 +1,22 @@
 """Running an energy-system file: the lifecycle from a path on disk to a finished simulation.
 
-This is the module that puts the whole package together. Reading a file, expanding its groups,
-checking its structure, checking it against the classes it names, building and sizing every
-configuration, constructing the components, connecting them and finally running the simulation
-are eight separate stages with eight separate failure modes, each owned by its own module. What
-lives here is the order they run in, the small number of decisions that only make sense once the
-whole sequence is in view, and the two entry points a caller reaches for.
+This is the module that puts the whole package together. Reading a file, expanding its imports
+and then its groups, running the setup rules of the ``LOAD`` stage on the expanded file, binding
+its entries to their classes, building and sizing every configuration, constructing the
+components and planning their connections, running the setup rules of the built file, connecting
+the components and finally running the simulation are separate stages with separate failure
+modes, each owned by its own module. What lives here is the order they run in, the small number
+of decisions that only make sense once the whole sequence is in view, and the two entry points a
+caller reaches for.
 
-The order is not arbitrary. Groups are expanded before anything is validated, so that a
-switched-off component's class never has to import and the off rule cannot leak into a later
-stage. The structural rules (``hisim/setup_rules/document.py``) run on the expanded file before any
-class is imported, so that a file can be checked for shape without HiSim's component tree. Sizing completes before the first component exists, so
-that a contradiction is reported with nothing built. And the connections are checked only after
+The order is not arbitrary. Imports are expanded before groups, and both before the ``LOAD``
+rules on the expanded document, so that a switched-off component's class never has to be imported
+and the off rule cannot leak into a later stage. For a schema-4 file the expansion of imports runs
+the assembly rules of the setup rules and may import component classes to resolve a member's
+configuration, facts and ports, so the structural rules (``hisim/setup_rules/document.py``) do not
+run before every class is imported in that case; only ``load_energy_system`` on the file as read
+checks its shape without expanding imports. Sizing completes before the first component exists,
+so that a contradiction is reported with nothing built. And the connections are checked only after
 construction, because a component's ports come into being inside its constructor.
 
 One thing belongs to this module alone. The **simulation parameters** — the period, the
@@ -392,12 +397,15 @@ class EnergySystemExecutor:
             built.simulator.add_component(component, connect_automatically=cls.CONNECT_AUTOMATICALLY)
 
     def construct(self) -> BuiltEnergySystem:
-        """Runs every stage from the loaded file to a registered simulator, without the setup rules of the build.
+        """Runs every stage from the loaded file to a registered simulator, without the build rules of the built file.
 
-        :meth:`build` is this followed by the build rules and the connection of the planned wires; ``hisim
-        setup-rules check`` calls it to run the rules itself, so that it can report every fault instead of stopping
-        at the first stage that refuses. The wires are planned, not connected: what the wiring could not do is
-        recorded in the wired system for the rules to refuse.
+        It runs the assembly rules during import expansion, the ``LOAD`` rules on the expanded
+        document, the binding rules of the class-bound document and the binding and sizing rules of
+        the configured document. :meth:`build` is this followed by the build rules of the
+        ``BuiltDocument`` and the connection of the planned wires; ``hisim setup-rules check`` calls
+        it to run the rules itself, so that it can report every fault instead of stopping at the
+        first stage that refuses. The wires are planned, not connected: what the wiring could not do
+        is recorded in the wired system for the rules to refuse.
 
         Returns:
             The built system, its components not yet connected and its simulator still empty (:meth:`connect`).
@@ -457,7 +465,12 @@ class EnergySystemExecutor:
         )
 
     def expand(self) -> Tuple[EnergySystemFile, ExpansionRecord, ImportRecord]:
-        """Expands the file's imports, then its groups and variants: the file the run builds, before any class is imported.
+        """Expands the file's imports, then its groups and variants: the file the run builds.
+
+        The expansion of imports calls the assembly rules of the ``BUILD`` stage on the assemblies
+        it found and on what it could not select, bind or order. Expanding a schema-4 file's
+        imports may import component classes to resolve a member's configuration, facts and ports;
+        expanding a schema-3 file imports no class.
 
         Returns:
             The expanded file, what the expansion of the groups resolved and what the expansion of the imports did.

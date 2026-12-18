@@ -75,7 +75,6 @@ def setup_function(
     # Set general simulation parameters
     year = 2021
     seconds_per_timestep = 60
-    location = "Seville"
 
     # Build components
 
@@ -182,7 +181,7 @@ def setup_function(
     pv_cost = pv_system_power_in_watt * 1e-3 * 535.81
     my_photovoltaic_system_config = generic_pv_system.PVSystemConfig(
         time=year,
-        location=location,
+        location=my_weather_config.location,
         power_in_watt=pv_system_power_in_watt,
         load_module_data=False,
         module_name="Hanwha HSL60P6-PA-4-250T [2013]",

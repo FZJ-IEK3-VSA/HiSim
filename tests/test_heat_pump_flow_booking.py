@@ -144,9 +144,12 @@ def check_every_step(outputs: Mapping[str, ArrayLike]) -> Dict[str, int]:
     step books, by the mode of the start it came from, so a hot-water start's loss may show as hot-water electricity in
     a space-heating step; the steady-state electricity is therefore the three modes' electricity less the step's
     ``ElectricalInputPowerStartUpLoss``. On every heating step (a flow and a COP above 0) that electricity and the
-    backup heating rod's are the heat over the COP. On every cooling step (a negative booked heat) it is the heat drawn
-    over its EER, ``-P_th / EER``. On a step without flow the booked heat is zero, and on a step where neither
-    circuit flows every mode's electricity and the loss are zero.
+    backup heating rod's are the net booked heat over the COP (covering both single-circuit heating and coarse DHW steps
+    that defrost simultaneously on the space-heating loop). On every active-cooling step (a negative booked heat and no
+    defrost) it is the heat drawn over its EER, ``-P_th / EER``. A reverse-cycle defrost also books a negative heat on
+    the space-heating loop, but its compressor electricity stays on ``ElectricalInputPowerSH`` and its active-cooling
+    electricity and cooling-draw output are zero. On a step without flow the booked heat is zero, and on a step where
+    neither circuit flows every mode's electricity and the loss are zero.
 
     Args:
         outputs: The heat pump's outputs by field name, one value per step.
@@ -159,15 +162,26 @@ def check_every_step(outputs: Mapping[str, ArrayLike]) -> Dict[str, int]:
     electrical_power_heating_rod_in_watt = np.asarray(
         outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod], dtype=float
     )
+    electrical_power_for_cooling_in_watt = np.asarray(
+        outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling], dtype=float
+    )
+    defrost_heat_in_watt = np.asarray(outputs[MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt], dtype=float)
+    defrosting = defrost_heat_in_watt > 0.0
     start_up_loss_in_watt = np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss], dtype=float)
     mode_electricity_in_watt = (
         np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH], dtype=float)
         + np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW], dtype=float)
-        + np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling], dtype=float)
+        + electrical_power_for_cooling_in_watt
     )
     steady_state_electricity_in_watt = mode_electricity_in_watt - start_up_loss_in_watt
+    sum_of_electrical_ports_in_watt = (
+        mode_electricity_in_watt
+        + np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump], dtype=float)
+        + electrical_power_heating_rod_in_watt
+    )
     running_steps: Dict[str, int] = {}
     any_flow = np.zeros_like(cop, dtype=bool)
+    net_booked_power_in_watt = np.zeros_like(cop, dtype=float)
     for circuit, (mass_flow, t_out, t_in, thermal, _electrical) in HeatPumpTwins.CIRCUITS.items():
         mass_flow_in_kg_per_second = np.asarray(outputs[mass_flow], dtype=float)
         carried_thermal_power_in_watt = mass_flow_in_kg_per_second * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K * (
@@ -178,15 +192,7 @@ def check_every_step(outputs: Mapping[str, ArrayLike]) -> Dict[str, int]:
             booked_power_in_watt, carried_thermal_power_in_watt, rtol=1e-12, atol=1e-9, err_msg=circuit
         )
         running = mass_flow_in_kg_per_second > 0.0
-        heating = running & (cop > 0.0)
-        cooling = booked_power_in_watt < 0.0
-        np.testing.assert_allclose(
-            steady_state_electricity_in_watt[heating] + electrical_power_heating_rod_in_watt[heating],
-            booked_power_in_watt[heating] / cop[heating],
-            rtol=1e-12,
-            atol=1e-9,
-            err_msg=circuit,
-        )
+        cooling = (booked_power_in_watt < 0.0) & ~defrosting
         np.testing.assert_allclose(
             steady_state_electricity_in_watt[cooling],
             -booked_power_in_watt[cooling] / eer[cooling],
@@ -194,9 +200,32 @@ def check_every_step(outputs: Mapping[str, ArrayLike]) -> Dict[str, int]:
             atol=1e-9,
             err_msg=circuit,
         )
+        np.testing.assert_allclose(
+            electrical_power_for_cooling_in_watt[defrosting], 0.0, rtol=1e-12, err_msg=f"{circuit}: defrost is not active cooling"
+        )
         assert not booked_power_in_watt[~running].any(), circuit
         any_flow |= running
+        net_booked_power_in_watt += booked_power_in_watt
         running_steps[circuit] = int(running.sum())
+    heating = any_flow & (cop > 0.0)
+    np.testing.assert_allclose(
+        steady_state_electricity_in_watt[heating] + electrical_power_heating_rod_in_watt[heating],
+        net_booked_power_in_watt[heating] / cop[heating],
+        rtol=1e-12,
+        atol=1e-9,
+        err_msg="heating COP matches net booked thermal power over steady-state heating electricity",
+    )
+    if MoreAdvancedHeatPumpHPLib.ThermalPowerDrawnForCooling in outputs:
+        cooling_draw = np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ThermalPowerDrawnForCooling], dtype=float)
+        np.testing.assert_allclose(
+            cooling_draw[defrosting], 0.0, rtol=1e-12, err_msg="defrost must not be booked on ThermalPowerDrawnForCooling"
+        )
+    np.testing.assert_allclose(
+        sum_of_electrical_ports_in_watt,
+        np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerTotal], dtype=float),
+        rtol=1e-12,
+        err_msg="the total electricity is the sum of the compressor's, rod's and brine pump's ports",
+    )
     assert not mode_electricity_in_watt[~any_flow].any(), "electricity without a flow"
     assert not start_up_loss_in_watt[~any_flow].any(), "start-up loss without a flow"
     return running_steps
@@ -205,12 +234,16 @@ def check_every_step(outputs: Mapping[str, ArrayLike]) -> Dict[str, int]:
 def run_and_check_every_step(file_name: str, directory: Path, seconds_per_timestep: int) -> None:
     """Simulate a twin over the winter day and apply :func:`check_every_step` to every step of its heat pump.
 
-    Every circuit must run on some step of the day, or the check would hold on nothing.
+    Every circuit and reverse-cycle defrost must run on some step of the day, or the check would hold on nothing.
     """
     results = HeatPumpTwins.run(file_name, directory, seconds_per_timestep)
-    running_steps = check_every_step(HeatPumpTwins.columns(results))
+    columns = HeatPumpTwins.columns(results)
+    running_steps = check_every_step(columns)
     for circuit, steps in running_steps.items():
         assert steps > 0, f"the {circuit} circuit never runs on the winter day"
+    assert (columns[MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt] > 0.0).any(), (
+        "defrost never ran on the winter day"
+    )
 
 
 @pytest.mark.extendedbase2

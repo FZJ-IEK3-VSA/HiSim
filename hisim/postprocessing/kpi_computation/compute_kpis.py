@@ -56,7 +56,9 @@ class KpiGenerator(KpiPreparation):
         from the simulation results and stores them in
         ``kpi_collection_dict_unsorted``. Result time series are filtered by their
         postprocessing flags and clipped to non-negative values before being
-        summed into energy quantities.
+        summed into energy quantities, except that negative values of
+        electricity-production series (producer draws such as PV inverter night
+        consumption) are added to total consumption rather than dropped.
 
         All energy KPIs share the conversion ``E_kWh = sum(P_W) *
         seconds_per_timestep / 3.6e6``, where ``P_W`` is the aggregated power in
@@ -65,8 +67,8 @@ class KpiGenerator(KpiPreparation):
         quantities and their units:
 
         - Total electricity consumption, total production, PV, wind turbine and
-          building production in ``kWh``; battery losses are added to the total
-          consumption.
+          building production in ``kWh``; producer draws (negative production
+          values) and battery losses are added to the total consumption.
         - Ratio of each production share to total consumption in ``%``,
           as ``ratio = production_kWh / consumption_kWh * 100``.
         - Self-consumption (``min(production, consumption)`` per time step), grid

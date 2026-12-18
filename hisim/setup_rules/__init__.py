@@ -1,25 +1,36 @@
-"""The setup rules: every check of a simulated system, one class per rule, run by one registry at four hooks.
+"""The setup rules: every check of a simulated system, one class per rule, run by one registry at the pipeline's hooks.
 
 A setup rule (``SetupRule``, ``rule.py``) is one named check on one subject at one stage, with a stable code
 (``EP-06``), a kebab-case name (``room-heat-needs-receiver``), a docstring in the template "What it checks / Why /
 Example of a fault / How to fix", and a pure ``check`` method that returns every fault it finds. The stages
-(``RuleStage``) are ``LOAD`` (the energy-system document, before any component class is imported), ``BUILD`` (the
-built, wired system, before the first step) and ``AFTER_RUN`` (the result table, in the post-processing). Each stage
-has its subjects (``subjects.py``).
+(``RuleStage``) are ``LOAD`` (an energy-system document: as the reader built it, or, in a run, after its imports and
+groups were expanded), ``BUILD`` (a file's imports during their expansion, its bound, configured and built
+documents, and the simulator's components as added and after connection, before the first step) and
+``AFTER_RUN`` (the result table, in the post-processing). Each stage has its subjects (``subjects.py``).
 
 Every setup declares its kind (``SetupKind``, ``kinds.py``): ``demo``, ``residential``, ``commercial`` or
 ``plant``. A rule applies to every kind unless its own ``WAIVED_FOR`` names the kind with a reason; there is no
 central table of waivers. ``hisim setup-rules waivers`` prints them all, read from the rules.
 
 The registry (``SetupRuleRegistry``, ``registry.py``) collects every rule of the package's modules, one module per
-rule family. Four hooks call it, once each: the loader on the loaded document, the declarative build on the built
-document, the simulator before the first step on the built system, and the post-processing on the results. On its
-way to the built document, the declarative build also hands its file, bound to its classes and then configured and
-sized, to the binding and sizing rules (``validate_classes``, ``configure_energy_system``). The expansion of a file's
-imports calls it too, before the loaded document is checked, on the assemblies it found and on what it could not
-select, bind or order (``assemblies.py``), since the expansion cannot go on past a step it refused. The registry
-refuses a setup that declares no kind, runs every applicable rule of the stage, logs the faults of the rules that
-only log, and raises one ``SetupRuleViolation`` with every fault of the enforced rules, in code order,
+rule family. Hooks call it in the order a calculation meets them:
+
+- the loader on the file as read (``run_load_rules``, called by ``load_energy_system``);
+- the expansion of a file's imports: a schema-4 file on the assemblies it found and then on what it could not
+  select, bind or order (``assemblies.py``: ``ImportedAssemblies`` and ``ExpandedImports``, stage ``BUILD``), a
+  schema-3 file only on its recorded sequence (``ExpandedImports``). This runs before the expanded document's
+  ``LOAD`` rules, and expanding a schema-4 file's imports may import component classes to resolve a member's
+  configuration;
+- the declarative build on the expanded document after its imports and groups were expanded (``LoadedDocument``,
+  stage ``LOAD``), on its entries bound to their classes (``BoundDocument``), on its configured and sized entries
+  (``ConfiguredDocument``), and on its constructed and wired components before they are connected
+  (``BuiltDocument``), the last three in stage ``BUILD``;
+- the simulator on its components as added (``AddedSystem``) and after they are connected (``BuiltSystem``), both
+  stage ``BUILD``, before the first step; the recorder runs these same two hooks before it writes a twin;
+- the post-processing on the run's results (``RunResults``, stage ``AFTER_RUN``).
+
+The registry refuses a setup that declares no kind, runs every applicable rule of the stage, logs the faults of the
+rules that only log, and raises one ``SetupRuleViolation`` with every fault of the enforced rules, in code order,
 and every rule it skipped. ``inventory.py`` lists every check HiSim applies, those that live here and those that
 stay elsewhere. The package imports no component and writes no file.
 """

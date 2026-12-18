@@ -40,10 +40,16 @@ components:
       - HeatPumpControllerDHW
       - DHWStorage
       - SimpleHotWaterStorage
+      - input: PressureOutsideInPascal
+        from: Weather.Pressure
+      - input: RelativeHumidityOutsideInPercent
+        from: Weather.RelativeHumidity
       - input: TemperatureAmbient
         from: Weather.DailyAverageOutsideTemperatures
       - input: TemperatureInputPrimary
         from: Weather.DailyAverageOutsideTemperatures
+      - input: TemperatureOutsideInCelsius
+        from: Weather.TemperatureOutside
   HeatPumpControllerDHW:
     class: hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW
     preset: standard

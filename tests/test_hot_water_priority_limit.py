@@ -6,6 +6,7 @@ its target. The rule itself (:class:`HotWaterPriorityLimit`) is tested on its ow
 use it, each stepped on fake inputs with a toy tank that warms on a charging step and cools a little otherwise.
 """
 
+import dataclasses
 from typing import Any, Dict, List, Tuple
 
 import pytest
@@ -112,6 +113,22 @@ def test_an_interval_ends_early_when_space_heating_stops_asking() -> None:
         space_heating_interval_in_seconds=600.0,
     )
     assert runs == [True, True, False, True, True]
+
+
+@pytest.mark.base
+def test_the_priority_timer_is_a_named_tuple() -> None:
+    """A per-call frozen dataclass would cost nearly twice a NamedTuple in every pass (coding_style.md, §2 rule 12)."""
+    _, timer = HotWaterPriorityLimit.decide(
+        timer=HotWaterPriorityTimer(),
+        charge_requested=True,
+        space_heating_requested=True,
+        maximum_priority_time_in_seconds=900.0,
+        space_heating_interval_in_seconds=900.0,
+        seconds_per_timestep=900.0,
+        charged_share_of_step=1.0,
+    )
+    assert isinstance(timer, tuple)
+    assert not dataclasses.is_dataclass(timer)
 
 
 @pytest.mark.base

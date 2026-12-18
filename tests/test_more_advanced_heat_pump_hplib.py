@@ -110,6 +110,17 @@ def test_a_heat_pump_is_built_at_its_stated_power(thermal_power_in_watt: float, 
 
 
 @pytest.mark.base
+def test_the_initial_secondary_side_temperature_lift_is_a_float() -> None:
+    """Catches an initial state whose secondary-side lift is an int while later steps write a float."""
+    heat_pump = MoreAdvancedHeatPumpHPLib(
+        config=_eight_kilowatt_heat_pump_config(),
+        my_simulation_parameters=SimulationParameters.one_day_only(2021, 60),
+    )
+    assert isinstance(heat_pump.state.delta_t_secondary_side, float)
+    assert isinstance(heat_pump.previous_state.delta_t_secondary_side, float)
+
+
+@pytest.mark.base
 def test_heat_pump_new() -> None:
     """Test MoreAdvancedHeatPumpHPLib with the pooled machine in heating mode.
 

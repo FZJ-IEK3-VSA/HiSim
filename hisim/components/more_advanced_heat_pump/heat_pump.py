@@ -856,7 +856,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             counter_switch_space_heating=0,
             counter_switch_dhw=0,
             counter_onoff=0,
-            delta_t_secondary_side=5,
+            delta_t_secondary_side=5.0,
             delta_t_primary_side=0,
         )
         self.previous_state = self.state.self_copy()

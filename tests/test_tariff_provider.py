@@ -68,19 +68,24 @@ ENERGY_PER_TIMESTEP_IN_KWH = 1.0
 
 def make_provider(
     contract: TariffContract,
-    seconds_per_timestep: int = 3600,
+    seconds_per_timestep: Optional[int] = None,
     parameters: Optional[SimulationParameters] = None,
 ) -> TariffProvider:
-    """A provider on an in-memory contract, prepared for one simulated day.
+    """A provider on an in-memory contract, prepared for one simulated day or the given parameters.
 
     The config names a contract id (`SYNTHETIC_TEST`) that no catalog file holds; the contract is
     assigned directly afterwards, so the tests never touch the shipped tariff directory and a
     price-data PR cannot move their expected values. `i_prepare_simulation()` is what resamples
     the spot series onto the timestep grid and derives the capacity billing interval, so it must
-    run before any price is read.
+    run before any price is read. Pass ``parameters`` to reuse an existing run's parameters instead
+    of building a fresh one-day ``SimulationParameters`` with ``seconds_per_timestep``.
     """
+    if parameters is not None and seconds_per_timestep is not None:
+        raise ValueError("Pass either parameters or seconds_per_timestep, not both.")
     if parameters is None:
-        parameters = SimulationParameters.one_day_only(year=2024, seconds_per_timestep=seconds_per_timestep)
+        parameters = SimulationParameters.one_day_only(
+            year=2024, seconds_per_timestep=3600 if seconds_per_timestep is None else seconds_per_timestep
+        )
     provider = TariffProvider(
         my_simulation_parameters=parameters,
         config=TariffProviderConfig(
@@ -327,7 +332,8 @@ def capacity_charge_provider(
     The billing interval is one hour so that it is a whole multiple of the hourly timestep the
     tests run on, which is what `validate_billing_interval` demands before a run may start. The
     supply half is deliberately the plainest one available: these tests are about the power-based
-    term, and a varying energy price would only add noise to the outputs they read.
+    term, and a varying energy price would only add noise to the outputs they read. Optional
+    ``parameters`` are forwarded to :func:`make_provider` for full-simulator trace tests.
     """
     supply = additive_components()
     supply.working_price_in_euro_per_kwh = UncertainValue.exact(0.21)
@@ -476,9 +482,12 @@ class TestACapacityChargeProviderReplaysItsTrace:
 
         path = tmp_path / "results" / "traces" / f"{provider.component_name}.jsonl.gz"
         assert path.is_file()
-        assert "peak_so_far_in_kw" in trace.mutable_keys(path)
+        assert {"peak_so_far_in_kw", "saved_peak_in_kw"} <= set(trace.mutable_keys(path))
         target = trace.PythonReplayTarget.for_trace(provider, path)
         in_order = trace.replay(path, target)
         shuffled = trace.replay(path, target, shuffle_seed=7)
+        fresh_provider = capacity_charge_provider(CapacityChargeKind.ANNUAL_PEAK, parameters=parameters)
+        lifecycle = trace.replay_in_order(path, trace.PythonReplayTarget.for_trace(fresh_provider, path))
         assert in_order.passed, in_order.mismatches
         assert shuffled.passed, shuffled.mismatches
+        assert lifecycle.passed, lifecycle.mismatches

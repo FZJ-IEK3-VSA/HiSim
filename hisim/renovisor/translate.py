@@ -2986,28 +2986,36 @@ def _solar_thermal(state: _TranslationState) -> None:
     _report_face_areas(state, roof_faces)
 
 
-def _report_building_supplies(state: _TranslationState) -> None:
-    """Report the building's collector ``supplies``: normally where the plan keeps it, approximated where it states its own.
+def _report_building_supplies(state: _TranslationState, planned: Optional[Any]) -> None:
+    """Report the building's collector ``supplies``: approximated when the plan states its own, otherwise as stated.
 
-    A planned ``solar_thermal_system`` measure that states ``supplies`` describes the new collector's
-    supplies whole, so the building's line is ``approximated`` with a sentence saying so; a measure
-    that leaves the option unset keeps the building's line as it was, asked of the list like a
-    building without a plan. The twins feed the hot-water storage only whatever the value states
-    (hisim-l56w): a building's ``dhw_only`` is ``approximated`` with :class:`SelectsNothing`'s
-    sentence, and the other value is listed.
+    A planned ``solar_thermal_system`` measure that states ``supplies`` replaces the building's collector
+    and reports the new collector's supplies on the measure itself, so the building's line is ``approximated``
+    with a replacement note. A measure that leaves ``supplies`` unset still defaults the simulated collector
+    to ``dhw_only``, while the building's stated value is asked of the list just like a building without a plan.
+    The twins feed the hot-water storage only whatever the value states (hisim-l56w): a building's ``dhw_only``
+    is ``approximated`` with :class:`SelectsNothing`'s sentence, and ``dhw_and_space_heating`` is listed.
     """
     path = InventoryPaths.occurrence_option("solar_thermal_system", "supplies")
-    collector = state.house.solar_thermal_system
-    stated = state.stated(path)
-    if collector is None or stated is None or not state.present(path):
+    if not state.present(path):
         return
-    word = str(stated)
+    stated = state.stated(path)
     target = f"{Targets.SOLAR_THERMAL} (the twin's recorded wiring and preset)"
-    planned = next((measure for measure in state.applied.occurrences if measure.id == "solar_thermal_system"), None)
+    if stated is None:
+        state.report.defaulted(
+            path,
+            "dhw_only",
+            note="null in the request; the twin feeds the hot-water storage only",
+            target=target,
+        )
+        return
+    word = str(stated.value) if isinstance(stated, Enum) else str(stated)
     if planned is not None and planned.options.get("supplies") is not None:
         state.report.approximated(
-            path, "the solar_thermal_system measure states its own supplies, which the new collector is simulated with",
-            target=target, value=word,
+            path,
+            "the solar_thermal_system measure replaces the building's collector and states its own supplies (reported on the measure)",
+            target=target,
+            value=word,
         )
         return
     entry = state.whitelist.match(Unmapped.measure(f"solar_thermal_system.supplies={word}", word), state.raw)
@@ -3018,7 +3026,7 @@ def _report_building_supplies(state: _TranslationState) -> None:
 
 
 def _report_collector(state: _TranslationState) -> None:
-    """Report the building's collector records: ``used`` or ``approximated`` as simulated, unless a plan states its own.
+    """Report the building's collector records and ``supplies``: ``used`` or ``approximated`` as simulated, unless a plan states its own.
 
     A ``solar_thermal_system`` measure stating ``faces`` describes the new collector field whole, so
     every leaf of the building's records is ``approximated`` with a sentence saying so; a measure
@@ -3026,16 +3034,14 @@ def _report_collector(state: _TranslationState) -> None:
     Otherwise a record's share is ``used`` where it gives the area of a lone record, ``approximated``
     where several records are summed or where it gives no area (its face is not listed with an
     area), and the orienting record's azimuth and tilt are ``used``, every other record's
-    ``approximated`` (:meth:`MeasureRegistry.collector_faces`). The building's ``supplies`` is
-    reported the same way: the measure stating its own supplies makes the building's line
-    ``approximated``, and a measure leaving them unstated keeps the building's line as it was.
+    ``approximated`` (:meth:`MeasureRegistry.collector_faces`).
     """
-    _report_building_supplies(state)
+    planned = next((measure for measure in state.applied.occurrences if measure.id == "solar_thermal_system"), None)
+    _report_building_supplies(state, planned)
     key = InventoryPaths.occurrence("solar_thermal_system")
     records = state.stated(f"{key}.faces")
     if not isinstance(records, list) or not records:
         return
-    planned = next((measure for measure in state.applied.occurrences if measure.id == "solar_thermal_system"), None)
     replaced = planned is not None and bool(planned.options.get("faces"))
     mappings = [record if isinstance(record, Mapping) else {} for record in records]
     roof_faces = FaceRecords.roof_faces(state.request.document[InventoryPaths.ROOT])

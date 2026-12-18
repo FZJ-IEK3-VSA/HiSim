@@ -194,10 +194,9 @@ def test_a_circuit_that_pumps_its_own_design_flow_refuses_a_design_flow_of_zero(
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(("valve_state", "stops"), [(0, True), (1, False), (-1, False)])
-def test_only_a_shut_valve_stops_the_pump(valve_state: float, stops: bool) -> None:
-    """The pump stands for the valve state 0 only."""
-    assert HeatDistribution.pump_stopped_by_the_valve(valve_state) is stops
+def test_the_shut_valve_check_is_inline_not_a_trivial_wrapper() -> None:
+    """A helper around the valve-state comparison would split off what the circuit reads at a glance."""
+    assert not hasattr(HeatDistribution, "pump_stopped_by_the_valve")
 
 
 @pytest.mark.base

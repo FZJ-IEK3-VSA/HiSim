@@ -1578,8 +1578,8 @@ class SolarThermalSystemController(L1ControllerComponent):
         :meth:`pump_runs` from the collector's sensor and the storage's start-of-step temperature, the full-storage
         stop and whether the pump ran in the previous step; the state saves the pump as running only with a requested
         ratio above 0, as the collector will report it. Under ``force_convergence`` the controller keeps the pump as
-        the collector reports it ran (:meth:`pump_ran_as_reported`) and its requested-ratio port carries the actual
-        ratio (:meth:`hisim.part_load.PartLoadControl.publish_held`), so the device keeps running what it ran and the
+        the collector reports it ran (an actual ratio above 0) and its requested-ratio port carries the actual ratio
+        (:meth:`hisim.part_load.PartLoadControl.publish_held`), so the device keeps running what it ran and the
         iteration stops moving. All of it reads only inputs and the saved state. The inputs are start-of-step
         quantities, so from the second pass on an unforced pass decides as the pass before it; the first pass, which
         reads the previous step's sensors, may decide differently.
@@ -1592,10 +1592,10 @@ class SolarThermalSystemController(L1ControllerComponent):
             stop_held_in_previous_step=self.previous_state.full_storage_stop_holds,
         )
         if force_convergence:
-            pump_runs = self.pump_ran_as_reported(actual_ratio=self.part_load.actual_ratio(stsv))
-            stsv.set_output_value(self.control_signal_to_solar_thermal_system_channel, 1 if pump_runs else 0)
+            # the collector reports an actual ratio of 0 while its pump stood, above 0 while it ran
+            pump_ran = self.part_load.actual_ratio(stsv) > 0.0
+            stsv.set_output_value(self.control_signal_to_solar_thermal_system_channel, 1 if pump_ran else 0)
             self.part_load.publish_held(stsv)
-            pump_ran = pump_runs
         else:
             pump_runs = self.pump_runs(
                 collector_sensor_temperature_in_celsius=stsv.get_input_value(
@@ -1680,22 +1680,6 @@ class SolarThermalSystemController(L1ControllerComponent):
             least_difference_in_kelvin = SolarThermalSystemController.SWITCH_ON_TEMPERATURE_DIFFERENCE_IN_KELVIN
         difference_in_kelvin = collector_sensor_temperature_in_celsius - storage_temperature_at_start_in_celsius
         return difference_in_kelvin > least_difference_in_kelvin
-
-    @staticmethod
-    def pump_ran_as_reported(*, actual_ratio: float) -> bool:
-        """Return whether the pump ran in this pass, from the actual ratio the collector reports its pump ran with.
-
-        The collector reports the fraction of the step its pump ran: 0 while it stood, more than 0 while it ran. A
-        forced pass keeps the pump as it ran, so the on/off signal stops changing without the controller remembering
-        an earlier pass. For example, a reported actual ratio of 0.42 means the pump ran.
-
-        Args:
-            actual_ratio: The actual part-load ratio the collector reports, from 0 to 1.
-
-        Returns:
-            True if the pump ran.
-        """
-        return actual_ratio > 0.0
 
     def get_cost_opex(
         self,

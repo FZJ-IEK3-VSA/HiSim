@@ -21,7 +21,7 @@ source tree names a cluster cache path or private cache variable and verifies th
 declared cache directory. A fifth test (marked ``utsp``) runs one setup twice against a
 fresh cache directory to pin cold creation and warm cache reuse end to end.
 """
-import importlib.util
+import importlib
 import json
 import math
 import os
@@ -300,8 +300,8 @@ def test_household_heatpump_car(building_sizer_result_directory: str) -> None:
 #: The eleven building-sizer setups paired with the ``ModularHouseholdConfig`` factory whose
 #: heating system each one accepts. Every setup refuses a heating system other than its own before
 #: it reaches anything else, so a test that wants to drive a setup past that check has to start
-#: from this setup's own default configuration. Shared by the two configuration-refusal tests
-#: below so a new setup is added to both at once.
+#: from this setup's own default configuration. Shared by the configuration-refusal and
+#: module-config tests below so a new setup is added to all of them at once.
 BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS: list[tuple[str, str]] = [
     ("household_district_heating_building_sizer.py", "get_default_config_for_household_district_heating"),
     ("household_electric_heating_building_sizer.py", "get_default_config_for_household_electric_heating"),
@@ -325,7 +325,7 @@ class _StopAfterConfigResolution(Exception):
 
 
 class _ConfigOnlySimulator:
-    """The simulator surface a setup touches between reading a config and building components."""
+    """Minimal simulator stub covering setup kind declaration, config resolution and parameter setup."""
 
     def __init__(self, my_module_config: str | None) -> None:
         self.my_module_config = my_module_config
@@ -340,13 +340,9 @@ class _ConfigOnlySimulator:
         raise _StopAfterConfigResolution
 
 
-def _load_setup_function(setup_path: Path):
-    """Load a setup module by path and return its ``setup_function``."""
-    module_name = f"_config_probe_{setup_path.stem}"
-    spec = importlib.util.spec_from_file_location(module_name, setup_path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+def _load_setup_function(setup_file_name: str):
+    """Import a setup module from ``system_setups`` and return its ``setup_function``."""
+    module = importlib.import_module(f"system_setups.{setup_file_name.removesuffix('.py')}")
     return module.setup_function
 
 
@@ -359,17 +355,17 @@ def _load_setup_function(setup_path: Path):
 def test_building_sizer_setup_keeps_module_config_a_path_string_or_none(
     setup_file_name: str, default_config_getter_name: str, tmp_path: Path
 ) -> None:
-    """Every building-sizer setup leaves ``my_module_config`` a path string or ``None``.
+    """All eleven household building-sizer setups leave ``my_module_config`` a path string or ``None``.
 
     Nine setups used to overwrite ``my_sim.my_module_config`` with the decoded default config
-    dict on the fallback path while the two heat-pump setups left it alone, so downstream
-    readers saw a different type depending on the sibling. The attribute holds only the caller's
-    path string or ``None``: on the fallback it stays ``None`` and with a config file it stays
-    the same path string. The stub stops each setup as soon as its config is resolved, before
-    any component is built, so the test stays fast while exercising the real setup code.
+    dict on the fallback path while ``household_heatpump_building_sizer.py`` and
+    ``household_heatpump_car_building_sizer.py`` left it alone, so downstream readers saw a
+    different type depending on the sibling. The attribute holds only the caller's path string
+    or ``None``: on the fallback it stays ``None`` and with a config file it stays the same path
+    string. The stub stops each setup as soon as its config is resolved, before any component is
+    built, so the test stays fast while exercising the real setup code.
     """
-    setup_path = Path(__file__).resolve().parents[1] / "system_setups" / setup_file_name
-    setup_function = _load_setup_function(setup_path)
+    setup_function = _load_setup_function(setup_file_name)
     one_day_parameters = SimulationParameters.one_day_only(2021, 60 * 15)
 
     fallback_simulator = _ConfigOnlySimulator(my_module_config=None)

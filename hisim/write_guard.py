@@ -597,16 +597,15 @@ class WriteGuard:
 
     @staticmethod
     def _is_windows_null_device(path: str) -> bool:
-        r"""Whether *path* spells the Windows NUL device (``nul``, ``NUL``, ``\\.\nul``).
+        r"""Whether *path* spells the Windows NUL device (``nul``, ``NUL``, ``\\.\nul``, ``<dir>\nul``).
 
-        A ``\\?\\`` extended-length path bypasses Win32 reserved-name handling, so it is not a
-        device unless it names the device with the ``\\.\`` prefix.
+        Every ``\\?\`` extended-length path and UNC path (``\\server\share\...``) is refused:
+        under ``\\`` only the exact device path ``\\.\nul`` is recognized. Win32 aliases such as
+        ``nul.txt`` or ``nul.`` stay fail-closed.
         """
         text = path.casefold().replace("/", "\\")
-        if text.startswith("\\\\.\\"):
-            return text[len("\\\\.\\"):] == "nul"
-        if text.startswith("\\\\?\\"):
-            return False
+        if text.startswith("\\\\"):
+            return text == "\\\\.\\nul"
         return text == "nul" or text.endswith("\\nul")
 
     @classmethod

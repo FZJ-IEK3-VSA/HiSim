@@ -103,7 +103,7 @@ from utspclient.helpers.lpgdata import Households
 from utspclient.helpers.lpgpythonbindings import JsonReference
 
 from hisim import log
-from hisim.components.building.information import BuildingInformation
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.components.weather.calculation import WeatherDataSourceEnum
 from hisim.components.weather.config import LocationEnum
 
@@ -324,7 +324,7 @@ class ArcheTypeConfig:
         Raises:
             ValueError: If the code does not start with a country prefix.
         """
-        match = BuildingInformation.COUNTRY_CODE_PATTERN.match(building_code)
+        match = TabulaBuildingDerivation.COUNTRY_CODE_PATTERN.match(building_code)
         if match is None:
             raise ValueError(
                 f"building_code {building_code!r} names no country: a TABULA code starts with a two-letter "

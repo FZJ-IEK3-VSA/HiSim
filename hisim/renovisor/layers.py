@@ -34,7 +34,7 @@ class SimulatedEnvelope:
     The one rule for an element's area (renovisorissues #61): the ``<element>_area_in_m2`` the
     config carries, which is the request's stated area the translator wrote, and where the config
     carries none the TABULA row's area scaled to the conditioned floor area, as the Building's own
-    :class:`~hisim.components.building.BuildingInformation` computes it -- never re-derived. The
+    :class:`~hisim.components.building.BuildingModelParameters` computes it -- never re-derived. The
     economic context sizes its envelope cost subjects with it, and the result payload its layers.
 
     Args:
@@ -82,7 +82,7 @@ class SimulatedEnvelope:
         return code if isinstance(code, str) and code else None
 
     def information(self) -> Any:
-        """Return the ``BuildingInformation`` the run's ``Building`` computes, built once.
+        """Return the ``BuildingModelParameters`` the run's ``Building`` computes, built once.
 
         The configuration is rebuilt the way the run builds it: ``for_tabula_code`` with the
         archetype, the apartment count and the floor area, then every other field of the mapping
@@ -100,7 +100,7 @@ class SimulatedEnvelope:
         # the modules importing this one are translation tables a test drives without them.
         from hisim.components.building import (  # pylint: disable=import-outside-toplevel
             BuildingConfig,
-            BuildingInformation,
+            BuildingModelParameters,
         )
 
         config = BuildingConfig.for_tabula_code(
@@ -114,7 +114,7 @@ class SimulatedEnvelope:
                 setattr(config, name, value)
         if self._temperature is not None:
             config.heating_reference_temperature_in_celsius = float(self._temperature)
-        self._information = BuildingInformation(config)
+        self._information = BuildingModelParameters(config)
         return self._information
 
     def stated_area(self, element: ThermalElement) -> Optional[float]:

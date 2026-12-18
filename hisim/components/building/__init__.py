@@ -13,7 +13,9 @@ The module contains the following classes:
        Inputs of the building class are the heating device, occupancy and weather.
        Outputs are for example temperature, stored energy and solar gains through windows.
     6. class Window - taken from the RC simulator project, calculates for example solar gains through windows.
-    7. class BuildingInformation - gets important building parameters and properties
+    7. class BuildingModelParameters - computes the model parameters of the building from its building description
+    8. class BuildingDescription - every quantity the model parameters need, in final form; a TABULA building gets
+       it from the TABULA building derivation (BuildingDescription.from_tabula)
 
 Note on the EPISCOPE/TABULA project:
      Ths project involves a collection of multiple typologies of residences from 12 European countries, listing among others,
@@ -41,8 +43,10 @@ Another paper using the 5R1C model from EN ISO 13790:
 Note on the package layout:
     This module was split mechanically (zero behavior change) from a single 3,000-line
     ``building.py`` into a package: ``config.py`` holds ``BuildingConfig``,
-    ``information.py`` holds ``BuildingInformation``, ``window.py`` holds ``Window`` and
+    ``model_parameters.py`` holds ``BuildingModelParameters``, ``window.py`` holds ``Window`` and
     ``building.py`` holds ``Building`` together with its ``BuildingState``.
+    ``description.py`` holds the building description and ``tabula_derivation.py`` the TABULA
+    building derivation, which turns a TABULA code and its overrides into a description.
     ``solar_gains.py`` joined them later: the static producer of the gains-through-windows
     series, whose cache key carries a fingerprint of its own source and of the window optics
     (``roadmap/cache_service_spec.md`` §3). It is not re-exported here -- a producer is
@@ -56,7 +60,14 @@ Note on the package layout:
 
 from hisim.components.building.building import Building, BuildingState
 from hisim.components.building.config import BuildingConfig
-from hisim.components.building.information import BuildingInformation, CellarCondition, ZeroReferenceWindowAreaError
+from hisim.components.building.description import (
+    BuildingDescription,
+    ElementDescription,
+    OpaqueElementDescription,
+    WindowDescription,
+)
+from hisim.components.building.model_parameters import BuildingModelParameters, CellarCondition
+from hisim.components.building.tabula_derivation import ZeroReferenceWindowAreaError
 from hisim.components.building.window import Window
 
 __authors__ = "Vitor Hugo Bellotto Zago"
@@ -71,7 +82,11 @@ __status__ = "development"
 __all__ = [
     "Building",
     "BuildingConfig",
-    "BuildingInformation",
+    "BuildingDescription",
+    "BuildingModelParameters",
+    "ElementDescription",
+    "OpaqueElementDescription",
+    "WindowDescription",
     "CellarCondition",
     "ZeroReferenceWindowAreaError",
     "BuildingState",

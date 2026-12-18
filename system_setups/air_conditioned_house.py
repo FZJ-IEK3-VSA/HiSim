@@ -126,7 +126,7 @@ def setup_function(
         config=my_building_config,
         my_simulation_parameters=my_simulation_parameters,
     )
-    my_building_information = building.BuildingInformation(config=my_building_config)
+    my_building_model_parameters = building.BuildingModelParameters(config=my_building_config)
 
     """Room thermostat"""
     # The L2 controller that owns the room band: the building, the heating curve and the air conditioner's controller
@@ -163,8 +163,8 @@ def setup_function(
         "HeatingCurveController"
     ).resolve(
         SizingContext(
-            heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
-            conditioned_floor_area_in_m2=my_building_information.scaled_conditioned_floor_area_in_m2,
+            heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt,
+            conditioned_floor_area_in_m2=my_building_model_parameters.scaled_conditioned_floor_area_in_m2,
             heating_reference_temperature_in_celsius=my_weather_config.heating_reference_temperature_in_celsius,
             set_heating_temperature_in_celsius=my_room_thermostat_config.set_heating_temperature_in_celsius,
         )
@@ -218,8 +218,8 @@ def setup_function(
     """Air Conditioner"""
     my_air_conditioner_config = air_conditioner.AirConditionerConfig.for_building_load(
         "AirConditioner",
-        heating_load_in_watt=my_building_information.max_thermal_building_demand_in_watt,
-        heating_reference_temperature_in_celsius=my_building_information.heating_reference_temperature_in_celsius,
+        heating_load_in_watt=my_building_model_parameters.max_thermal_building_demand_in_watt,
+        heating_reference_temperature_in_celsius=my_building_model_parameters.heating_reference_temperature_in_celsius,
     )
     my_air_conditioner = air_conditioner.AirConditioner(
         config=my_air_conditioner_config,

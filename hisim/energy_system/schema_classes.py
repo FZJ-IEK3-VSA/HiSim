@@ -24,8 +24,10 @@ import dataclasses
 import enum
 import importlib
 import inspect
+import pathlib
 import pkgutil
 import sys
+import types
 import typing
 from types import NoneType
 from typing import Any, Dict, List, Optional, Tuple
@@ -196,8 +198,12 @@ class JsonTypes:
 
     Only the annotations a file can actually spell are translated. A scalar becomes its JSON
     type, an enumeration becomes the closed list of its member names — the wire spelling this
-    format uses everywhere — and an optional adds ``null``. Everything else, from a nested
-    configuration object to a mapping of catalogue references, becomes the empty schema, which
+    format uses everywhere — and an optional adds ``null``. A dataclass becomes an object with
+    its fields, whose keys are the wire names its deserializer reads, required where the field
+    has no default and closed with ``additionalProperties: false``; a list becomes an array of
+    its item schema. A dataclass an installed third-party package defines stays open, as it is
+    a catalogue reference whose wire form belongs to that package rather than to HiSim's
+    format. Everything else, such as a mapping or a tuple, becomes the empty schema, which
     accepts anything: the executor decodes those values with the class's own deserializer, and a
     schema guessing at their shape would reject valid files for the sake of a diagnostic the
     author does not need.
@@ -234,7 +240,45 @@ class JsonTypes:
             The schema accepting exactly the values that field admits, or the empty schema when
             the annotation is one this translation does not model.
         """
-        branches = cls._branches(annotation)
+        return cls._schema(annotation, sizable=sizable, nesting=())
+
+    @classmethod
+    def wire_key(cls, field: dataclasses.Field, owner: type) -> str:
+        """Returns the key a dataclass field is written and read under.
+
+        ``dataclasses_json`` resolves the json spelling from the class's ``dataclass_json_config``
+        and then the field's own ``dataclasses_json`` metadata, the latter winning. Reading the
+        same two places here is what keeps a nested object's properties the keys the codec's
+        ``from_dict`` actually accepts, including a field renamed with ``field_name``.
+
+        Args:
+            field: One field of the dataclass.
+            owner: The dataclass the field belongs to.
+
+        Returns:
+            The property name for the schema.
+        """
+        owner_config = getattr(owner, "dataclass_json_config", None) or {}
+        field_config = field.metadata.get("dataclasses_json") or {}
+        letter_case = field_config.get("letter_case", owner_config.get("letter_case"))
+        if callable(letter_case):
+            return str(letter_case(field.name))
+        return field.name
+
+    @classmethod
+    def _schema(cls, annotation: Any, *, sizable: bool, nesting: Tuple[type, ...]) -> Dict[str, Any]:
+        """Builds the schema for one annotation, carrying the dataclasses already being expanded.
+
+        Args:
+            annotation: The resolved annotation.
+            sizable: Whether a law can size the field.
+            nesting: The dataclasses whose fields are being expanded above this one, so that a
+                self-referential annotation stays open rather than recursing forever.
+
+        Returns:
+            The schema accepting the annotation's values.
+        """
+        branches = cls._branches(annotation, nesting=nesting)
         if sizable:
             branches = list(branches) + [{"const": AutoSize.WIRE_SPELLING}]
         if not branches or any(branch == cls.ANY for branch in branches):
@@ -244,7 +288,7 @@ class JsonTypes:
         return {"anyOf": branches}
 
     @classmethod
-    def _branches(cls, annotation: Any) -> List[Dict[str, Any]]:
+    def _branches(cls, annotation: Any, *, nesting: Tuple[type, ...]) -> List[Dict[str, Any]]:
         """Builds one schema per alternative an annotation admits, in declaration order.
 
         A union contributes one branch per member; a plain annotation contributes one. The
@@ -253,13 +297,14 @@ class JsonTypes:
 
         Args:
             annotation: The resolved annotation.
+            nesting: The dataclasses already being expanded above this one.
 
         Returns:
             The branches, possibly empty when nothing about the annotation is expressible.
         """
         branches: List[Dict[str, Any]] = []
         for candidate in cls._alternatives(annotation):
-            branch = cls._single(candidate)
+            branch = cls._single(candidate, nesting=nesting)
             if branch is not None and branch not in branches:
                 branches.append(branch)
         return branches
@@ -274,30 +319,145 @@ class JsonTypes:
         Returns:
             The union's members, or the annotation itself as a one-element tuple.
         """
-        if typing.get_origin(annotation) is typing.Union:
+        origin = typing.get_origin(annotation)
+        if origin is typing.Union or origin is types.UnionType:
             return typing.get_args(annotation)
         return (annotation,)
 
     @classmethod
-    def _single(cls, candidate: Any) -> Optional[Dict[str, Any]]:
+    def _single(cls, candidate: Any, *, nesting: Tuple[type, ...]) -> Optional[Dict[str, Any]]:
         """Builds the schema for one non-union alternative.
 
         Args:
             candidate: One member of a union, or a whole annotation.
+            nesting: The dataclasses already being expanded above this one.
 
         Returns:
             The schema, or ``None`` for the sizing sentinel and the law type, which are never
             written into a file.
         """
+        schema: Optional[Dict[str, Any]] = None
         if candidate is NoneType:
-            return {"type": "null"}
-        if not isinstance(candidate, type):
-            return dict(cls.ANY)
-        if candidate is AutoSize or candidate is SizingLaw:
-            return None
-        if issubclass(candidate, enum.Enum):
-            return {"enum": [member.name for member in candidate]}
+            schema = {"type": "null"}
+        elif typing.get_origin(candidate) is list:
+            schema = cls._list(candidate, nesting=nesting)
+        elif not isinstance(candidate, type):
+            schema = dict(cls.ANY)
+        elif candidate is AutoSize or candidate is SizingLaw:
+            schema = None
+        elif dataclasses.is_dataclass(candidate):
+            schema = (
+                dict(cls.ANY)
+                if cls._is_opaque_dataclass(candidate)
+                else cls._dataclass(candidate, nesting=nesting)
+            )
+        elif issubclass(candidate, enum.Enum):
+            schema = {"enum": [member.name for member in candidate]}
+        else:
+            schema = cls._scalar(candidate)
+        return schema
+
+    @classmethod
+    def _scalar(cls, candidate: type) -> Dict[str, Any]:
+        """Returns the JSON Schema of a plain scalar type, or the empty schema for any other.
+
+        Args:
+            candidate: A type neither list, dataclass nor enumeration.
+
+        Returns:
+            The matching scalar schema, or the empty schema.
+        """
         for scalar, name in cls.SCALARS:
             if candidate is scalar:
                 return {"type": name}
         return dict(cls.ANY)
+
+    @classmethod
+    def _is_opaque_dataclass(cls, dataclass_class: type) -> bool:
+        """Whether a nested dataclass belongs to a third-party package and stays open.
+
+        HiSim's own dataclasses and declarations made in this repository are rendered; a type
+        an installed library defines is left to that library's own wire format, as a catalogue
+        reference such as ``JsonReference`` also accepts a shorthand no schema can infer from
+        its fields.
+
+        Args:
+            dataclass_class: The nested dataclass candidate.
+
+        Returns:
+            ``True`` when its schema stays the empty schema.
+        """
+        if dataclass_class.__module__.split(".")[0] == "hisim":
+            return False
+        module = sys.modules.get(dataclass_class.__module__)
+        file_name = getattr(module, "__file__", None)
+        if not file_name:
+            return True
+        parts = pathlib.Path(file_name).parts
+        return "site-packages" in parts or "dist-packages" in parts
+
+    @classmethod
+    def _list(cls, annotation: Any, *, nesting: Tuple[type, ...]) -> Dict[str, Any]:
+        """Builds an array schema whose items are the list's item type.
+
+        Args:
+            annotation: A parameterised list annotation.
+            nesting: The dataclasses already being expanded above this one.
+
+        Returns:
+            The array schema, or the empty schema when the item type is not modelled.
+        """
+        arguments = typing.get_args(annotation)
+        if len(arguments) != 1:
+            return dict(cls.ANY)
+        items = cls._schema(arguments[0], sizable=False, nesting=nesting)
+        if items == cls.ANY:
+            return dict(cls.ANY)
+        return {"type": "array", "items": items}
+
+    @classmethod
+    def _dataclass(cls, dataclass_class: type, *, nesting: Tuple[type, ...]) -> Dict[str, Any]:
+        """Builds the closed object schema of a nested dataclass.
+
+        Required fields are the ones with no default, matching what the class's ``from_dict``
+        refuses when they are missing. Property names go through :meth:`wire_key`, and a field
+        metadata ``minimum`` is carried over as the schema's ``minimum``, the same bound the
+        top-level configuration uses.
+
+        Args:
+            dataclass_class: The nested dataclass.
+            nesting: The dataclasses already being expanded above this one.
+
+        Returns:
+            The object schema, or the empty schema when the class refers back to itself.
+        """
+        if dataclass_class in nesting:
+            return dict(cls.ANY)
+        try:
+            hints = typing.get_type_hints(dataclass_class)
+        except Exception:  # pylint: disable=broad-except  # an unresolvable field stays permissive
+            hints = {}
+        properties: Dict[str, Any] = {}
+        required: List[str] = []
+        for field in dataclasses.fields(dataclass_class):
+            key = cls.wire_key(field, dataclass_class)
+            schema = cls._schema(
+                hints.get(field.name, field.type), sizable=False, nesting=nesting + (dataclass_class,)
+            )
+            if "minimum" in field.metadata:
+                schema = {**schema, "minimum": field.metadata["minimum"]}
+            properties[key] = schema
+            if (
+                field.init
+                and field.default is dataclasses.MISSING
+                and field.default_factory is dataclasses.MISSING
+            ):
+                required.append(key)
+        result: Dict[str, Any] = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": properties,
+        }
+        if required:
+            result["required"] = required
+        return result

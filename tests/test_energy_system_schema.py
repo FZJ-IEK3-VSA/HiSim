@@ -15,14 +15,17 @@ ones fail only on entries whose classes are not converted yet — the same gap t
 validator pins, seen from the other side.
 """
 
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Tuple, cast
+from typing import Any, ClassVar, Dict, List, Optional, Tuple, cast
 
 import jsonschema
 import pytest
 import yaml
+from dataclasses_json import LetterCase, config as dataclasses_json_config, dataclass_json
 
 from hisim.components.building import Building
+from hisim.config import ComponentID, ConfigBase
 from hisim.energy_system.schema_classes import ComponentClassScan
 from hisim.energy_system.schema_export import (
     build_schema,
@@ -60,6 +63,60 @@ class Documents:
             "setup_kind": "demo",
             "components": {cls.ENTRY_NAME: entry},
         }
+
+
+#: The property schemas that remain empty in the committed export, and why each is open.
+OPEN_PROPERTIES: Dict[str, str] = {
+    "charging_station_set": "JsonReference is an installed utspclient dataclass, left to that package's wire format",
+    "household": "JsonReference (single or list) is an installed utspclient dataclass, left to that package's wire format",
+    "path": "ComponentID.path is a Tuple, a shape the schema export does not render",
+    "transportation_device_set": "JsonReference is an installed utspclient dataclass, left to that package's wire format",
+    "travel_route_set": "JsonReference is an installed utspclient dataclass, left to that package's wire format",
+}
+
+
+@dataclass_json
+@dataclass(frozen=True)
+class _NestedWindow:
+    """A nested dataclass with one mandatory field, one default and one optional."""
+
+    area_in_m2: float
+    tilt_angle_in_degrees: int = 90
+    azimuth_angle_in_degrees: Optional[int] = None
+
+
+@dataclass_json(letter_case=LetterCase.CAMEL)
+@dataclass(frozen=True)
+class _RenamedNested:
+    """A nested dataclass whose wire keys combine a class letter case and a field_name override."""
+
+    first_value: str
+    import_key: str = field(metadata=dataclasses_json_config(field_name="import"))
+
+
+@dataclass_json
+@dataclass
+class _NestedSchemaConfig(ConfigBase):
+    """A configuration carrying a nested dataclass, a list of one, an optional and a scalar list."""
+
+    component_id: ComponentID
+    window: Optional[_NestedWindow] = None
+    windows: List[_NestedWindow] = field(default_factory=list)
+    renamed: Optional[_RenamedNested] = None
+    numbers: List[float] = field(default_factory=list)
+
+    @classmethod
+    def get_main_classname(cls) -> str:
+        """Returns a dummy classname, as the ConfigBase contract requires."""
+        return "tests.test_energy_system_schema._NestedSchemaComponent"
+
+
+class _NestedSchemaComponent:
+    """A component-shaped holder of the nested configuration, built by the schema generator."""
+
+    def __init__(self, config: _NestedSchemaConfig) -> None:
+        """Keeps the configuration so the class-bound pairing can find it."""
+        self.config = config
 
 
 class Twins:
@@ -150,6 +207,33 @@ def errors_of(validator: Any, document: Dict[str, Any]) -> List[Any]:
     return sorted(validator.iter_errors(document), key=lambda error: list(error.absolute_path))
 
 
+def open_property_names(node: Any, path: str = "") -> Dict[str, List[str]]:
+    """Collects every property whose schema is empty, with the paths at which it occurs.
+
+    Args:
+        node: A JSON Schema document or a nested node of one.
+        path: The dotted traversal path used to record where an occurrence sits.
+
+    Returns:
+        Property name to the traversal paths where its schema is empty.
+    """
+    found: Dict[str, List[str]] = {}
+    if isinstance(node, dict):
+        properties = node.get("properties")
+        if isinstance(properties, dict):
+            for name, schema in properties.items():
+                if schema == {}:
+                    found.setdefault(name, []).append(f"{path}/properties/{name}")
+        for key, value in node.items():
+            for name, paths in open_property_names(value, f"{path}/{key}").items():
+                found.setdefault(name, []).extend(paths)
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            for name, paths in open_property_names(value, f"{path}[{index}]").items():
+                found.setdefault(name, []).extend(paths)
+    return found
+
+
 def entry_of(error: Any) -> str:
     """Names the component entry one validation error is about.
 
@@ -172,6 +256,57 @@ def entry_of(error: Any) -> str:
 def test_the_exported_schema_is_a_valid_schema_of_its_own_dialect(schema: Dict[str, Any]) -> None:
     """Catches a generated construct that no validator would accept in the first place."""
     jsonschema.Draft202012Validator.check_schema(schema)
+
+
+@pytest.mark.base
+def test_a_nested_dataclass_is_exported_as_a_closed_object_and_a_list_of_one_as_an_array() -> None:
+    """Catches a nested dataclass field becoming the empty schema an editor cannot complete.
+
+    ``window`` is optional and must add ``null``, ``windows`` is a list and must be an array of
+    the same object, and the object must name its fields, require the one without a default and
+    refuse any other key. ``numbers`` pins that a scalar list is rendered item by item too.
+    """
+    schema = build_schema([_NestedSchemaComponent])
+    config = schema["$defs"]["entry"]["allOf"][0]["then"]["properties"]["config"]["properties"]
+    window = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "area_in_m2": {"type": "number"},
+            "tilt_angle_in_degrees": {"type": "integer"},
+            "azimuth_angle_in_degrees": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+        },
+        "required": ["area_in_m2"],
+    }
+
+    assert config["window"] == {"anyOf": [window, {"type": "null"}]}
+    assert config["windows"] == {"type": "array", "items": window}
+    assert config["numbers"] == {"type": "array", "items": {"type": "number"}}
+
+
+@pytest.mark.base
+def test_a_nested_dataclass_uses_the_property_names_its_codec_reads() -> None:
+    """Catches the nested schema ignoring the class letter case or a field's field_name metadata."""
+    schema = build_schema([_NestedSchemaComponent])
+    config = schema["$defs"]["entry"]["allOf"][0]["then"]["properties"]["config"]["properties"]
+    renamed = config["renamed"]["anyOf"][0]
+
+    assert set(renamed["properties"]) == {"firstValue", "import"}
+    assert renamed["required"] == ["firstValue", "import"]
+    assert renamed["additionalProperties"] is False
+
+
+@pytest.mark.base
+def test_every_remaining_empty_property_schema_is_pinned_with_its_reason(schema: Dict[str, Any]) -> None:
+    """Catches an unnoticed annotation the export still leaves as the empty schema.
+
+    Every empty property schema in the committed file has to be one of :data:`OPEN_PROPERTIES`;
+    a new one means a dataclass or list shape rendered as nothing and an editor checking nothing.
+    """
+    open_names = open_property_names(schema)
+
+    assert sorted(open_names) == sorted(OPEN_PROPERTIES)
+    assert all(reason for reason in OPEN_PROPERTIES.values())
 
 
 @pytest.mark.base

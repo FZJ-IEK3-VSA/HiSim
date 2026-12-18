@@ -552,7 +552,9 @@ class SchemaBuilder:
         strings the description carries, because an annotation is only a type once it is
         resolved and the enumerations are what make a completion list worth having. A field
         whose metadata declares a ``minimum`` gets it as the JSON Schema ``minimum``, the
-        bound its configuration class refuses below.
+        bound its configuration class refuses below. Property keys go through
+        :meth:`JsonTypes.wire_key`, so a field renamed or letter-cased by its dataclass
+        declaration appears under the spelling the codec reads.
 
         Args:
             config_class: The configuration dataclass.
@@ -566,9 +568,10 @@ class SchemaBuilder:
         except Exception:  # pylint: disable=broad-except  # an unresolvable field stays permissive
             hints = {}
         sizable = {field.name for field in description.fields if field.sizable}
+        config_fields = {config_field.name: config_field for config_field in dataclasses.fields(config_class)}
         minimums = {
             config_field.name: config_field.metadata["minimum"]
-            for config_field in dataclasses.fields(config_class)
+            for config_field in config_fields.values()
             if "minimum" in config_field.metadata
         }
         properties = {}
@@ -577,7 +580,7 @@ class SchemaBuilder:
             if field.name in minimums:
                 # JSON Schema applies a minimum to numbers only, so it may stand beside any type the field admits
                 schema = {**schema, "minimum": minimums[field.name]}
-            properties[field.name] = schema
+            properties[JsonTypes.wire_key(config_fields[field.name], config_class)] = schema
         return {
             "type": "object",
             "additionalProperties": False,

@@ -385,12 +385,11 @@ class TestAnywayShareCaption:
         matrix = _matrix_for(database, [_BROWNFIELD], _partial_share_inputs())
         result = next(iter(matrix.results.values()))
         credit = result.anyway_credits["Envelope.Windows"]
-        share = credit.share
-        basis = credit.basis_in_euro
-        assert basis is not None
-        assert share == pytest.approx(0.4)
+        assert credit.share == pytest.approx(0.4)
+        assert credit.basis_in_euro == pytest.approx(19_507.5)
+        assert credit.credit_in_euro == pytest.approx(7_803.0)
         caption = _anyway_share_caption(matrix)
-        assert f"Envelope.Windows 40% x {basis:,.0f} EUR = {share * basis:,.0f} EUR" in caption
+        assert "Envelope.Windows 40% x 19,508 EUR = 7,803 EUR" in caption
         assert "A share below 100 % means the measure was a first-time improvement" in caption
         assert credit.basis_kind == AnywayBasisKinds.LIKE_FOR_LIKE
         assert "<b>share x like-for-like cost = credit</b>" in caption

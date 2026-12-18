@@ -16,9 +16,11 @@ from typing import Dict, List, Mapping, Tuple, cast
 import pytest
 
 from scripts import find_duplicate_purposes as duplicate_purposes
-from scripts.duplicate_purposes.models import JsonObject
+from scripts.duplicate_purposes.models import JsonObject, PurposeText, Verdict
+from scripts.duplicate_purposes.report import BeadAreaLabels, render_report
 from scripts.find_duplicate_purposes import (
     CandidatePair,
+    DuplicatePurposeError,
     FunctionPurpose,
     JudgeSettings,
     candidate_pairs,
@@ -240,14 +242,125 @@ class TestCandidates:
         ]
         assert identities == sorted(identities)
 
-    def test_threshold_filters_similar_pairs(self, tmp_path: Path) -> None:
-        """A threshold above one leaves only identical-body clones, never the similar-purpose pair."""
-        _write_tree(tmp_path, _sample_tree())
+    def test_threshold_filters_similar_pairs(self) -> None:
+        """A higher threshold drops partial matches and out-of-range thresholds are refused."""
+        left = FunctionPurpose(
+            path="hisim/a.py",
+            module="hisim.a",
+            qualname="alpha",
+            line=1,
+            signature="(value: int) -> int",
+            purpose="Compute temperature in celsius for storage.",
+            code_lines=2,
+            body_hash="h1",
+            source="def alpha(value: int) -> int:\n    return value + 1\n",
+            parameter_count=1,
+            return_annotation="int",
+        )
+        right = FunctionPurpose(
+            path="hisim/b.py",
+            module="hisim.b",
+            qualname="beta",
+            line=1,
+            signature="(value: int) -> int",
+            purpose="Compute temperature in celsius for building.",
+            code_lines=2,
+            body_hash="h2",
+            source="def beta(value: int) -> int:\n    return value + 2\n",
+            parameter_count=1,
+            return_annotation="int",
+        )
+        assert candidate_pairs([left, right], similarity_threshold_ratio=0.5)
+        assert not candidate_pairs([left, right], similarity_threshold_ratio=0.9)
+        with pytest.raises(DuplicatePurposeError, match="similarity_threshold_ratio"):
+            candidate_pairs([left, right], similarity_threshold_ratio=1.1)
+        with pytest.raises(DuplicatePurposeError, match="similarity_threshold_ratio"):
+            candidate_pairs([left, right], similarity_threshold_ratio=float("nan"))
+
+    def test_generic_subscript_base_and_trivial_stubs_and_unaliased_imports(self, tmp_path: Path) -> None:
+        """Generic bases resolve ancestors, stubs skip identical_body, and unaliased imports keep module names."""
+        _write_tree(
+            tmp_path,
+            {
+                "hisim/generic.py": (
+                    "from typing import Generic, TypeVar\n"
+                    "T = TypeVar('T')\n"
+                    "class Base(Generic[T]):\n"
+                    "    def check(self, x: T) -> None:\n"
+                    '        """Validate the input item."""\n'
+                    "        raise NotImplementedError\n"
+                    "class Sub(Base[int]):\n"
+                    "    def check(self, x: int) -> None:\n"
+                    '        """Validate the input item."""\n'
+                    "        return None\n"
+                    "def other_stub(x: int) -> None:\n"
+                    '    """Unrelated stub."""\n'
+                    "    raise NotImplementedError\n"
+                    "def use_math(x: float) -> float:\n"
+                    '    """Compute math operation."""\n'
+                    "    import math\n"
+                    "    return math.sqrt(x)\n"
+                    "def use_os(x: float) -> float:\n"
+                    '    """Compute os operation."""\n'
+                    "    import os\n"
+                    "    return os.sqrt(x)\n"
+                )
+            },
+        )
         records, _summary = extract_purposes(tmp_path)
-        pairs = candidate_pairs(records, similarity_threshold_ratio=1.1)
-        assert pairs
-        assert all(pair.kind == "identical_body" for pair in pairs)
-        assert all({pair.left.qualname, pair.right.qualname} != {"alpha", "beta"} for pair in pairs)
+        indexed = _by_qualname(records)
+        assert "hisim.generic.Base" in indexed["Sub.check"].class_ancestors
+        assert indexed["Base.check"].body_hash == ""
+        assert indexed["other_stub"].body_hash == ""
+        assert indexed["use_math"].body_hash != indexed["use_os"].body_hash
+        pairs = candidate_pairs(records)
+        assert all({pair.left.qualname, pair.right.qualname} != {"Base.check", "Sub.check"} for pair in pairs)
+        assert all(pair.kind != "identical_body" for pair in pairs)
+
+    def test_bead_area_labels_never_emit_retired_cleanup(self) -> None:
+        """Mapped directories select valid area labels and unmapped core files use the <area> placeholder."""
+        assert BeadAreaLabels.for_path("hisim/inputs/weather.py") == "data"
+        assert BeadAreaLabels.for_path("hisim/config/base.py") == "energy-systems"
+        assert BeadAreaLabels.for_path("hisim/setup_rules/engine.py") == "energy-systems"
+        assert BeadAreaLabels.for_path("hisim/component_trace/trace.py") == "components"
+        assert BeadAreaLabels.for_path("hisim/simulator.py") == "<area>"
+        left = FunctionPurpose(
+            path="hisim/simulator.py",
+            module="hisim.simulator",
+            qualname="f",
+            line=1,
+            signature="()",
+            purpose="Run a step.",
+            code_lines=2,
+            body_hash="h1",
+            source="def f(): return 1\n",
+        )
+        right = FunctionPurpose(
+            path="hisim/utils.py",
+            module="hisim.utils",
+            qualname="g",
+            line=1,
+            signature="()",
+            purpose="Run a step.",
+            code_lines=2,
+            body_hash="h2",
+            source="def g(): return 2\n",
+        )
+        pair = CandidatePair(left=left, right=right, kind="similar_purpose", similarity_ratio=1.0)
+        rendered = render_report([(pair, Verdict("confirmed", True, "yes", "Same."))])
+        assert "-l cleanup" not in rendered
+        assert "-l <area>" in rendered
+        assert "# Replace <area> with one valid area label" in rendered
+
+    def test_purpose_text_and_model_validation_edge_cases(self) -> None:
+        """Single-letter lowercase variables end sentences, invalid JSON types fail, and unknown statuses stay unparsed."""
+        assert PurposeText.first_sentence("Return x. Next sentence.") == "Return x."
+        assert PurposeText.tokens("Returning values") == PurposeText.tokens("Returns values")
+        with pytest.raises(DuplicatePurposeError, match="line"):
+            FunctionPurpose.from_dict({"line": True})
+        with pytest.raises(DuplicatePurposeError, match="similarity_ratio"):
+            CandidatePair.from_dict({"left": {}, "right": {}, "similarity_ratio": "bad"})
+        assert Verdict.from_dict({"status": "bogus", "reason": "x"}).status == "unparsed"
 
     def test_identical_body_is_a_clone_candidate(self) -> None:
         """Two different functions with the same normalised body are listed as certain clones."""
@@ -456,6 +569,24 @@ class TestJudge:
         assert "Unparsed verdicts: 1" in report
         assert "response is not JSON" in report
         assert "br create" not in report
+        assert not (tmp_path / "judge_cache.json").exists()
+
+    def test_switching_model_invalidates_cache_and_in_out_overlap_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Switching judge models requests a fresh verdict, and --in == --out is refused."""
+        answer = json.dumps({"same_purpose": "no", "could_replace": "no", "reason": "Different."})
+        candidates = _candidate_file(tmp_path)
+        output = tmp_path / "report.md"
+        with FakeJudgeServer([answer, answer]) as server:
+            monkeypatch.setenv("HISIM_DUPLICATE_JUDGE_URL", server.url)
+            monkeypatch.setenv("HISIM_DUPLICATE_JUDGE_MODEL", "model-a")
+            assert duplicate_purposes.main(["judge", "--in", str(candidates), "--out", str(output), "--root", str(tmp_path)]) == 0
+            monkeypatch.setenv("HISIM_DUPLICATE_JUDGE_MODEL", "model-b")
+            assert duplicate_purposes.main(["judge", "--in", str(candidates), "--out", str(output), "--root", str(tmp_path)]) == 0
+            assert len(server.requests) == 2
+            assert duplicate_purposes.main(["judge", "--in", str(candidates), "--out", str(candidates), "--root", str(tmp_path)]) == 2
+            assert "refusing to overwrite input file" in capsys.readouterr().err
 
     def test_changed_source_rejudges_but_unchanged_pair_uses_cache(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """The cache key is the source hash, so changed code forces a fresh judge request."""

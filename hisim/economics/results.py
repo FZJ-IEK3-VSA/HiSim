@@ -10,6 +10,7 @@ positive, revenue and support negative; display figures that show support as pos
 from __future__ import annotations
 
 import enum
+import math
 import re
 from dataclasses import dataclass, field
 from typing import ClassVar, Dict, List, Mapping, Optional, Tuple
@@ -577,39 +578,76 @@ class AnywayBasisKinds:
     #: A stored result that carries a basis but no name for it.
     UNRECORDED = "basis"
 
+    #: All valid basis-kind values.
+    ALL: ClassVar[frozenset[str]] = frozenset({LIKE_FOR_LIKE, NON_ENERGY_SHARE, UNRECORDED})
+
 
 @dataclass(frozen=True)
 class AnywayCredit:
-    """One subject's booked anyway credit: share, basis, basis kind and credit amount.
+    """One subject's booked anyway credit: share, basis, and basis kind (with derived credit amount).
 
-    An anyway credit is the avoided cost of work the building needed regardless: `share x basis = credit`. One
-    record holds all four facts together, so a basis or kind cannot stand without the share it belongs to. `basis`
-    and `credit` may be absent only for results stored before those fields existed. `basis_kind` defaults to
-    `AnywayBasisKinds.UNRECORDED` for the same legacy case; naming a kind without recording its basis is refused.
+    An anyway credit is the avoided cost of work the building needed regardless: ``share x basis = credit``. One
+    record holds share, basis and basis kind together, so a basis or kind cannot stand without the share it belongs
+    to; :attr:`credit_in_euro` computes ``share * basis_in_euro`` when a basis is recorded. ``basis_in_euro`` may be
+    absent only for legacy results stored before that field existed. ``basis_kind`` defaults to
+    ``AnywayBasisKinds.UNRECORDED`` for the same legacy case; naming a kind without recording its basis is refused.
     """
 
     share: float
     basis_in_euro: Optional[float] = None
     basis_kind: str = AnywayBasisKinds.UNRECORDED
-    credit_in_euro: Optional[float] = None
 
     def __post_init__(self) -> None:
-        """Refuse a basis kind stated without a basis, or a credit without the basis it multiplies.
+        """Refuse invalid share/basis domains, unknown basis kinds, or a basis kind stated without a basis.
 
         Raises:
-            ValueError: If `basis_kind` names a real kind while `basis_in_euro` is absent, or if
-                `credit_in_euro` is recorded without `basis_in_euro`.
+            ValueError: If ``share`` is not finite in ``(0, 1]``, ``basis_in_euro`` is non-finite or negative,
+                ``basis_kind`` is not a member of :class:`AnywayBasisKinds`, or ``basis_kind`` names a real kind
+                while ``basis_in_euro`` is absent.
         """
+        if not (math.isfinite(self.share) and 0.0 < self.share <= 1.0):
+            raise ValueError(
+                f"AnywayCredit share must be finite and in (0, 1], got {self.share!r}."
+            )
+        if self.basis_in_euro is not None and not (math.isfinite(self.basis_in_euro) and self.basis_in_euro >= 0.0):
+            raise ValueError(
+                f"AnywayCredit basis_in_euro must be finite and >= 0, got {self.basis_in_euro!r}."
+            )
+        if self.basis_kind not in AnywayBasisKinds.ALL:
+            raise ValueError(
+                f"AnywayCredit basis_kind {self.basis_kind!r} is unknown; expected one of "
+                f"{sorted(AnywayBasisKinds.ALL)}."
+            )
         if self.basis_kind != AnywayBasisKinds.UNRECORDED and self.basis_in_euro is None:
             raise ValueError(
                 f"AnywayCredit names basis kind {self.basis_kind!r} but records no basis in euro; "
                 "a basis kind has no meaning without the basis it describes."
             )
-        if self.credit_in_euro is not None and self.basis_in_euro is None:
-            raise ValueError(
-                "AnywayCredit records a credit in euro but no basis in euro; an anyway credit is "
-                "share x basis, so neither half stands alone."
-            )
+
+    @property
+    def credit_in_euro(self) -> Optional[float]:
+        """Return ``share * basis_in_euro``, or ``None`` when no basis was recorded."""
+        return self.share * self.basis_in_euro if self.basis_in_euro is not None else None
+
+    @staticmethod
+    def to_json_fields(anyway_credits: Mapping[str, "AnywayCredit"]) -> Dict[str, dict]:
+        """Serialize anyway-credit records into the three legacy JSON subject maps in canonical order."""
+        return {
+            "anyway_share_by_subject": {
+                subject: credit.share for subject, credit in anyway_credits.items()
+            },
+            "anyway_basis_by_subject": {
+                subject: credit.basis_in_euro
+                for subject, credit in anyway_credits.items()
+                if credit.basis_in_euro is not None
+            },
+            "anyway_basis_kind_by_subject": {
+                subject: credit.basis_kind
+                for subject, credit in anyway_credits.items()
+                if credit.basis_in_euro is not None
+                and credit.basis_kind != AnywayBasisKinds.UNRECORDED
+            },
+        }
 
 
 class HeatCostNaming:
@@ -697,8 +735,8 @@ class LifecycleCostResult:
     #: entry means the load was timed worse than a flat profile and is what the plausibility
     #: panel's flexibility check reads.
     raw_flexibility_value_by_carrier: Dict[str, float] = field(default_factory=dict)
-    #: The booked anyway credit per subject: the Sowieso share, the basis it was applied to, what that basis is and
-    #: the credit amount. Empty for a run without replaced assets and for results serialized before the field existed.
+    #: The booked anyway credit per subject: the Sowieso share, the basis it was applied to, and what that basis is.
+    #: Empty for a run without replaced assets and for legacy JSON results that carry no ``anyway_share_by_subject``.
     anyway_credits: Dict[str, AnywayCredit] = field(default_factory=dict)
     #: The §559/§559e rent increase and whether a statutory cap decided it. Present only for
     #: perspectives the rented-case ruleset allocated; None everywhere else.
@@ -834,9 +872,7 @@ class LifecycleCostResult:
         The ledger goes to `cost_provenance.json` and the timeline to `cash_flow_timeline.csv`, which keeps the KPI
         payload small. Fields have only been added over time, so consumers of older files keep working.
         """
-        from hisim.economics.serialization import anyway_credits_to_json_fields
-
-        anyway_fields = anyway_credits_to_json_fields(self.anyway_credits)
+        anyway_fields = AnywayCredit.to_json_fields(self.anyway_credits)
         return {
             "perspective": self.perspective_id,
             "parameters": self.parameters.to_dict(),

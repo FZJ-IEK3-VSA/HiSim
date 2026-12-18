@@ -4,6 +4,7 @@ from typing import Optional, Union, List
 import os
 import re
 from utspclient.helpers.lpgpythonbindings import JsonReference
+from hisim.building_sizer_utils.interface_configs.archetype_config import ArcheTypeConfig
 from hisim.building_sizer_utils.interface_configs.modular_household_config import (
     ModularHouseholdConfig,
     read_in_configs,
@@ -186,7 +187,7 @@ def setup_function(
     weather_datasource: Optional[weather.WeatherDataSourceEnum] = None
     if isinstance(weather_datasource_raw, str):
         weather_datasource = weather.WeatherDataSourceEnum[weather_datasource_raw]
-    weather_station = getattr(weather.LocationEnum, weather_location.strip(), None)
+    weather_station = ArcheTypeConfig.station_for_location_name(weather_location)
     if weather_station is not None:
         my_weather_config = weather.WeatherConfig.for_location(
             "Weather", weather_station, heating_reference_temperature_in_celsius

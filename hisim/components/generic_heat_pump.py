@@ -537,36 +537,36 @@ class GenericHeatPump(cp.PhysicsComponent):
         # Writes info to report
         self.write_to_report()
 
-        # Applies correction due to timestep
-        self.set_time_correction()  # self.set_time_correction(self.time_correction_factor)
+        # Initialise the one-shot scaling guard; the powers stay in W.
+        self.scale_power_values()
 
-    def set_time_correction(self, factor: float = 1) -> None:
-        """Scale heating and cooling power values by a timestep correction factor.
+    def scale_power_values(self, power_scale_factor: float = 1) -> None:
+        """Scale the stored power values, in W, by a dimensionless multiplier.
 
-        Applies ``factor`` to the maximum heating power, maximum cooling power,
-        and the corresponding power-variation restrictions.  When ``factor`` is 1
-        (the default) the component is marked as not-yet-converted and no scaling
-        occurs.
+        Multiplies the maximum heating power, maximum cooling power, and their
+        power-variation restrictions, all in W, by ``power_scale_factor``. When the
+        factor is 1 (the default) the component is marked as not-yet-scaled and no
+        scaling occurs.
 
         Args:
-            factor: Multiplicative correction factor applied to all power values.
+            power_scale_factor: Dimensionless multiplier applied to all power values.
 
         Raises:
             RuntimeError: If called a second time after a non-unit factor has
                 already been applied (power values would be double-scaled).
         """
-        if factor == 1:
+        if power_scale_factor == 1:
             self.has_been_converted = False
         if self.has_been_converted:
             raise RuntimeError(
                 "Heat pump power values have already been converted; "
-                "set_time_correction cannot be called twice."
+                "scale_power_values cannot be called twice."
             )
-        self.max_heating_power_in_watt *= factor
-        self.max_cooling_power_in_watt *= factor
-        self.max_heating_power_variation_restriction_in_watt *= factor
-        self.max_cooling_power_variation_restriction_in_watt *= factor
-        if factor != 1:
+        self.max_heating_power_in_watt *= power_scale_factor
+        self.max_cooling_power_in_watt *= power_scale_factor
+        self.max_heating_power_variation_restriction_in_watt *= power_scale_factor
+        self.max_cooling_power_variation_restriction_in_watt *= power_scale_factor
+        if power_scale_factor != 1:
             self.has_been_converted = True
 
     def calc_cop(self, t_out_in_celsius: float) -> float:

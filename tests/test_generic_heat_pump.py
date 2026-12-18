@@ -110,12 +110,12 @@ def test_generic_heat_pump() -> None:
 
 
 @pytest.mark.base
-def test_set_time_correction_raises_runtime_error_when_called_twice() -> None:
-    """Calling set_time_correction twice with a non-unit factor raises RuntimeError.
+def test_scale_power_values_raises_runtime_error_when_called_twice() -> None:
+    """Calling scale_power_values twice with a non-unit factor raises RuntimeError.
 
-    The conversion guard rejects double-application of a time-correction factor
-    because the power attributes would be scaled twice. A RuntimeError (not a
-    bare Exception) signals the runtime-state violation.
+    The conversion guard rejects double-application of a dimensionless power
+    scale factor because the power attributes in W would be scaled twice. A
+    RuntimeError (not a bare Exception) signals the runtime-state violation.
     """
     seconds_per_timestep = 60
     my_simulation_parameters = SimulationParameters.one_day_only(2017, seconds_per_timestep)
@@ -132,9 +132,9 @@ def test_set_time_correction_raises_runtime_error_when_called_twice() -> None:
     )
 
     # First application with a non-unit factor converts and marks the pump.
-    my_heat_pump.set_time_correction(2.0)
+    my_heat_pump.scale_power_values(2.0)
     assert my_heat_pump.has_been_converted is True
 
     # Second application must raise RuntimeError (the reachable guard from #966).
     with pytest.raises(RuntimeError, match="already been converted"):
-        my_heat_pump.set_time_correction(2.0)
+        my_heat_pump.scale_power_values(2.0)

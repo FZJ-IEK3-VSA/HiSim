@@ -193,9 +193,6 @@ class ExampleComponent(PhysicsComponent):
         initial_temperature: Optional[float],
     ) -> None:
         """Build load profile for entire simulation duration."""
-        self.time_correction_factor: float = 1 / self.my_simulation_parameters.seconds_per_timestep
-        self.seconds_per_timestep: float = self.my_simulation_parameters.seconds_per_timestep
-
         if electricity is None:
             self.electricity_output: float = -1e3
         else:

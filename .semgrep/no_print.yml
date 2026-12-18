@@ -4,7 +4,7 @@
 # fixed by calling hisim.log (log.information, log.warning, log.error, ... or log.console for a
 # command's result) instead.
 #
-# ALLOWLIST below: hisim/log.py itself, the one module that writes to the console. Never add another.
+# ALLOWLIST below: hisim/log.py itself, the one module that may call print() directly. Never add another.
 #
 # Run:  semgrep --config .semgrep/ --error --metrics=off hisim/
 rules:
@@ -20,5 +20,5 @@ rules:
       include:
         - /hisim/
       exclude:
-        # The logger: the one module that writes to the console.
+        # The logger: the one module that may call print() directly.
         - /hisim/log.py

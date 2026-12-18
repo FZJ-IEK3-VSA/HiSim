@@ -138,7 +138,7 @@ class SyntheticPlan:
 
 
 def write_database(directory: str, with_heat_pump_entry: bool = False) -> CostDatabase:
-    """Write a cost database that prices nothing but electricity, bought and fed in.
+    """Write a minimal synthetic cost database pricing electricity (plus an optional heat-pump entry).
 
     Args:
         directory: A directory the three JSON files are written into; normally a ``tmp_path``.

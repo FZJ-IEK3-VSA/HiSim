@@ -1019,6 +1019,9 @@
                   "enable_opening_windows": {
                     "type": "boolean"
                   },
+                  "both_set_points_every_step": {
+                    "type": "boolean"
+                  },
                   "device_co2_footprint_in_kg": {
                     "anyOf": [
                       {

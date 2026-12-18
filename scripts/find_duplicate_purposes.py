@@ -16,7 +16,7 @@ in which case it writes its default file name (``purposes.jsonl``, ``candidates.
 output path inside ``hisim/``. It creates no bead: the report contains ready-to-paste
 ``br create`` lines for a person or an agent to review and run.
 
-Stage 1, ``extract``, parses every Python file under ``hisim/`` with ``ast`` and writes one JSON
+Stage 1, ``extract``, parses tracked Python files under ``hisim/`` with ``ast`` and writes one JSON
 line per documented function or method: its location, signature, first docstring sentence,
 number of code lines, source text, a hash of its body with local names normalised, and a
 ``skip_reason`` when the function is deliberately excluded from candidate search. Dunder
@@ -97,20 +97,21 @@ __all__ = [
 ]
 
 
-def _guard_output_path(path: Path, root: Path) -> None:
+def _guard_output_path(path: Path, root: Path, package: str = ExtractionDefaults.PACKAGE) -> None:
     """Refuse an output path inside the package directory being searched.
 
     Args:
         path: Candidate output path given by the caller or derived from the defaults.
         root: Repository root containing the scanned package.
+        package: Package directory name under ``root`` being scanned.
 
     Raises:
-        DuplicatePurposeError: If the resolved output path is inside ``<root>/hisim``.
+        DuplicatePurposeError: If the resolved output path is inside ``<root>/<package>``.
     """
     resolved = path.resolve()
-    hisim_root = (root / ExtractionDefaults.PACKAGE).resolve()
-    if resolved == hisim_root or hisim_root in resolved.parents:
-        raise DuplicatePurposeError(f"refusing to write output inside {hisim_root}: {path}")
+    package_root = (root / package).resolve()
+    if resolved.is_relative_to(package_root):
+        raise DuplicatePurposeError(f"refusing to write output inside {package_root}: {path}")
 
 
 def write_jsonl(path: Path, records: Iterable[Mapping[str, JsonValue]]) -> None:
@@ -139,7 +140,7 @@ def read_jsonl(path: Path) -> List[JsonObject]:
     """
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError as error:
+    except (OSError, UnicodeDecodeError) as error:
         raise DuplicatePurposeError(f"cannot read {path}: {error}") from error
     records: List[JsonObject] = []
     for line_number, line in enumerate(lines, start=1):
@@ -158,7 +159,13 @@ def _default_output_directory(root: Path) -> Path:
     return root / ExtractionDefaults.OUTPUT_DIRECTORY
 
 
-def _resolve_output_path(out_argument: Optional[str], out_dir_argument: Optional[str], default_name: str, root: Path) -> Path:
+def _resolve_output_path(
+    out_argument: Optional[str],
+    out_dir_argument: Optional[str],
+    default_name: str,
+    root: Path,
+    package: str = ExtractionDefaults.PACKAGE,
+) -> Path:
     """Resolve the stage output path from ``--out`` or ``--out-dir`` and guard it."""
     if out_argument and out_dir_argument:
         raise DuplicatePurposeError("give either --out or --out-dir, not both")
@@ -168,7 +175,7 @@ def _resolve_output_path(out_argument: Optional[str], out_dir_argument: Optional
         path = Path(out_dir_argument) / default_name
     else:
         path = _default_output_directory(root) / default_name
-    _guard_output_path(path, root)
+    _guard_output_path(path, root, package=package)
     return path
 
 
@@ -179,10 +186,10 @@ def _resolve_input_path(
     default_name: str,
     root: Path,
 ) -> Path:
-    """Resolve a stage input path, defaulting beside the output or in the results directory.
+    """Resolve a stage input path from ``--in``, beside ``--out``/``--out-dir``, or the results directory.
 
-    An explicit ``--in`` wins; otherwise the previous stage's default file is looked for beside
-    ``--out`` or in ``--out-dir`` before falling back to the repository results directory.
+    An explicit ``--in`` wins; otherwise the previous stage's default file is taken from ``--out-dir``
+    or the parent of ``--out`` when given, or from the repository results directory when neither is set.
     """
     if input_argument:
         return Path(input_argument)
@@ -270,7 +277,7 @@ def run_extract(args: argparse.Namespace) -> int:
         Process exit code zero on success.
     """
     root: Path = args.root.resolve()
-    output_path = _resolve_output_path(args.out, args.out_dir, ExtractionDefaults.PURPOSES_FILE, root)
+    output_path = _resolve_output_path(args.out, args.out_dir, ExtractionDefaults.PURPOSES_FILE, root, package=args.package)
     records, summary = extract_purposes(root, args.package)
     write_jsonl(output_path, (record.to_dict() for record in records))
     print(
@@ -287,8 +294,8 @@ def run_extract(args: argparse.Namespace) -> int:
 def run_candidates(args: argparse.Namespace) -> int:
     """Run the candidates stage, reading purposes and writing deterministic candidate pairs.
 
-    The stage prints the number of pairs by kind and the similarity threshold ratio used, then
-    writes the sorted candidates JSON-lines file.
+    The stage writes the sorted candidates JSON-lines file and prints the number of pairs by kind
+    and the similarity threshold ratio used.
 
     Args:
         args: Parsed command-line arguments for the candidates subcommand.
@@ -301,6 +308,8 @@ def run_candidates(args: argparse.Namespace) -> int:
     input_path = _resolve_input_path(
         args.input_path, args.out, args.out_dir, ExtractionDefaults.PURPOSES_FILE, root
     )
+    if input_path.resolve() == output_path.resolve():
+        raise DuplicatePurposeError(f"refusing to overwrite input file {input_path} with output")
     records = [FunctionPurpose.from_dict(item) for item in read_jsonl(input_path)]
     pairs = candidate_pairs(records, similarity_threshold_ratio=args.similarity_threshold_ratio)
     write_jsonl(output_path, (pair.to_dict() for pair in pairs))
@@ -339,6 +348,8 @@ def run_judge(args: argparse.Namespace) -> int:
     input_path = _resolve_input_path(
         args.input_path, args.out, args.out_dir, ExtractionDefaults.CANDIDATES_FILE, root
     )
+    if input_path.resolve() == output_path.resolve():
+        raise DuplicatePurposeError(f"refusing to overwrite input file {input_path} with output")
     pairs = [CandidatePair.from_dict(item) for item in read_jsonl(input_path)]
     output_path.parent.mkdir(parents=True, exist_ok=True)
     cache_path = output_path.parent / ExtractionDefaults.CACHE_FILE
@@ -346,17 +357,26 @@ def run_judge(args: argparse.Namespace) -> int:
     judged: List[tuple[CandidatePair, Verdict]] = []
     judged_now = 0
     cached_now = 0
-    for pair in pairs:
-        key = pair_source_hash(pair.left, pair.right)
-        if key in cache:
-            verdict = cache[key]
-            cached_now += 1
-        else:
-            verdict = request_verdict(settings, pair.left, pair.right, timeout_in_seconds=args.timeout_in_seconds)
-            cache[key] = verdict
+    dirty = False
+    try:
+        for pair in pairs:
+            key = pair_source_hash(pair.left, pair.right, model=settings.model)
+            if key in cache and cache[key].status != "unparsed":
+                verdict = cache[key]
+                cached_now += 1
+            else:
+                verdict = request_verdict(settings, pair.left, pair.right, timeout_in_seconds=args.timeout_in_seconds)
+                if verdict.status != "unparsed":
+                    cache[key] = verdict
+                    dirty = True
+                judged_now += 1
+                if dirty and judged_now % 10 == 0:
+                    write_cache(cache_path, cache)
+                    dirty = False
+            judged.append((pair, verdict))
+    finally:
+        if dirty:
             write_cache(cache_path, cache)
-            judged_now += 1
-        judged.append((pair, verdict))
     report = render_report(judged)
     output_path.write_text(report, encoding="utf-8")
     confirmed = sum(1 for _pair, verdict in judged if verdict.status == "confirmed")
@@ -366,7 +386,10 @@ def run_judge(args: argparse.Namespace) -> int:
         f"Judged {len(pairs)} pairs ({judged_now} new, {cached_now} cached): "
         f"{confirmed} confirmed, {rejected} rejected, {unparsed} unparsed."
     )
-    print(f"Wrote {output_path} and cache {cache_path}.")
+    if cache_path.exists():
+        print(f"Wrote {output_path} and cache {cache_path}.")
+    else:
+        print(f"Wrote {output_path}.")
     return 0
 
 
@@ -374,18 +397,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     """Run the requested stage and return the process exit code."""
     parser = build_parser()
     args = parser.parse_args(argv)
+    handlers = {
+        "extract": run_extract,
+        "candidates": run_candidates,
+        "judge": run_judge,
+    }
     try:
-        if args.command == "extract":
-            return run_extract(args)
-        if args.command == "candidates":
-            return run_candidates(args)
-        if args.command == "judge":
-            return run_judge(args)
+        return handlers[args.command](args)
     except DuplicatePurposeError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    parser.error(f"unknown command {args.command}")
-    return 2
 
 
 if __name__ == "__main__":

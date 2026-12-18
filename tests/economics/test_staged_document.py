@@ -1014,9 +1014,14 @@ class TestSupportIsStatedOnce:
             financing=FinancingPlan(term_in_years=20, subsidized_by_scheme_id=SyntheticPlan.SOFT_LOAN_SCHEME),
         )
 
-    def test_without_a_catalogue_no_year_books_support(self, database, parameters, tmp_path):
+    @pytest.fixture
+    def database_with_heat_pump(self, tmp_path):
+        """Synthetic database carrying a priced heat-pump entry so no-catalogue runs price a real device."""
+        return write_database(str(tmp_path / "db_with_hp"), with_heat_pump_entry=True)
+
+    def test_without_a_catalogue_no_year_books_support(self, database_with_heat_pump, parameters, tmp_path):
         """No catalogue: every year's Subsidies stack is zero and the NPV carries no grant."""
-        document = self._write(database, parameters, None, tmp_path / "no_catalogue.json")
+        document = self._write(database_with_heat_pump, parameters, None, tmp_path / "no_catalogue.json")
 
         for variant in ("reference", "plan"):
             for year in document[variant]["annual"]:
@@ -1030,21 +1035,21 @@ class TestSupportIsStatedOnce:
             assert all(row["status"] == "undetermined" for row in document[variant]["subsidies"])
 
     def test_without_a_catalogue_the_plan_equals_one_priced_with_subsidies_off(
-        self, database, parameters
+        self, database_with_heat_pump, parameters
     ):
         """What "priced with subsidy_mode NONE" means, stated as an equality of NPVs."""
         stages = self._stages()
-        with_mode_on = StagedEvaluator(database).evaluate(
+        with_mode_on = StagedEvaluator(database_with_heat_pump).evaluate(
             stages, parameters, brownfield_perspective(subsidies=True)
         )
-        with_mode_off = StagedEvaluator(database).evaluate(
+        with_mode_off = StagedEvaluator(database_with_heat_pump).evaluate(
             stages, parameters, brownfield_perspective(subsidies=False)
         )
         assert with_mode_on.plan.total_npv_in_euro == with_mode_off.plan.total_npv_in_euro
 
-    def test_without_a_catalogue_the_parameters_block_says_none(self, database, parameters, tmp_path):
+    def test_without_a_catalogue_the_parameters_block_says_none(self, database_with_heat_pump, parameters, tmp_path):
         """The echo is a statement about the run, even when the caller passed a FULL perspective."""
-        document = self._write(database, parameters, None, tmp_path / "echo.json")
+        document = self._write(database_with_heat_pump, parameters, None, tmp_path / "echo.json")
         assert document["parameters"]["subsidy_mode"] == "none"
         assert document["parameters"]["subsidy_catalog"] is None
 

@@ -1040,7 +1040,7 @@ class TestTheBuildingsDevices:
                 self.ROOF_FACES: self.FACES,
                 "already_performed_measures.heating_system.type_of_system": "condensing_gas_heating",
                 "already_performed_measures.solar_thermal_system": {
-                    "supplies": "dhw_only",
+                    "supplies": "dhw_and_space_heating",
                     "faces": [{"azimuth_in_degree": 90, "tilt_in_degree": 45, "used_area_in_percent": 10}],
                 },
             }
@@ -1056,10 +1056,48 @@ class TestTheBuildingsDevices:
             line = system.report.line(f"home_inventory.already_performed_measures.solar_thermal_system.faces[0].{name}")
             assert line is not None and line.status is ReportStatus.APPROXIMATED, name
         supplies = system.report.line("home_inventory.already_performed_measures.solar_thermal_system.supplies")
-        assert supplies is not None and (supplies.status, supplies.value) == (ReportStatus.APPROXIMATED, "dhw_only")
-        assert "states its own supplies" in (supplies.note or "")
+        assert supplies is not None and (supplies.status, supplies.value) == (ReportStatus.APPROXIMATED, "dhw_and_space_heating")
+        assert "replaces the building's collector" in (supplies.note or "")
         area = system.report.line(f"home_inventory.{self.ROOF_FACES}[0].area_in_m2")
         assert area is not None and area.status is ReportStatus.USED
+
+    def test_a_planned_collector_with_dhw_and_space_heating_does_not_claim_it_was_simulated_on_the_building_line(self) -> None:
+        """When the plan states dhw_and_space_heating, the measure reports NIY and the building line only notes replacement."""
+        document = baseline(
+            {
+                "already_performed_measures.heating_system.type_of_system": "condensing_gas_heating",
+                "already_performed_measures.solar_thermal_system": {"supplies": "dhw_only"},
+            }
+        )
+        document["package"]["measures"] = [
+            {"id": "solar_thermal_system", "options": {"supplies": "dhw_and_space_heating"}}
+        ]
+        system = translate(document)
+
+        building_line = system.report.line("home_inventory.already_performed_measures.solar_thermal_system.supplies")
+        assert building_line is not None and (building_line.status, building_line.value) == (ReportStatus.APPROXIMATED, "dhw_only")
+        assert "simulated with" not in (building_line.note or "")
+        measure_supplies = [
+            option
+            for measure in system.report.measures()
+            if measure["id"] == "solar_thermal_system"
+            for option in measure["options"]
+            if option["name"] == "supplies"
+        ]
+        assert len(measure_supplies) == 1 and measure_supplies[0]["status"] == ReportStatus.NOT_IMPLEMENTED_YET.value
+
+    def test_an_explicit_null_building_supplies_defaults_instead_of_crashing(self) -> None:
+        """Explicit supplies: null is treated as unstated rather than crashing with TranslatorError."""
+        document = baseline(
+            {
+                "already_performed_measures.heating_system.type_of_system": "condensing_gas_heating",
+                "already_performed_measures.solar_thermal_system": {"supplies": None},
+            }
+        )
+        system = translate(document)
+
+        line = system.report.line("home_inventory.already_performed_measures.solar_thermal_system.supplies")
+        assert line is not None and (line.status, line.value) == (ReportStatus.DEFAULTED, "dhw_only")
 
     def test_a_planned_collector_leaving_supplies_unset_reports_the_buildings_stated_supplies(self) -> None:
         """The building's line names what the building stated, not the planned default that replaced it."""

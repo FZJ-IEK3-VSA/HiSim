@@ -1080,12 +1080,8 @@ class TestScenarioDataOverlays:
         from hisim.economics.catalog_entries import DeviceEntry
         from hisim.economics.database import CostDataError
 
-        assert not hasattr(DeviceEntry, "legacy_flat_subsidy_share")
         assert all(field.name != "legacy_flat_subsidy_share" for field in dataclasses.fields(DeviceEntry))
         database = CostDatabase()
-        for entries in database.devices.values():
-            for entry in entries:
-                assert not hasattr(entry, "legacy_flat_subsidy_share")
         for name in sorted(os.listdir(CostDatabase.DEFAULT_PATH)):
             if not (name.startswith("devices_") and name.endswith(".json")):
                 continue

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+from datetime import date
 import json
 import re
 import sys
@@ -42,13 +43,23 @@ DISPUTED_STATUS_PATTERN = re.compile(
     r"^disputed\s*\(\s*(F\d+)\s*,\s*(hisim-[A-Za-z0-9][A-Za-z0-9._-]*)\s*\)$"
 )
 #: The one-line status of a component record.
-STATUS_LINE_PATTERN = re.compile(r"^(draft|aligned|reviewed \(owner, \d{4}-\d{2}-\d{2}\))$")
+STATUS_LINE_PATTERN = re.compile(r"^(draft|aligned|reviewed \(owner, (\d{4}-\d{2}-\d{2})\))$")
+#: Exact template placeholder slugs skipped in section 6 tables.
+TEMPLATE_PLACEHOLDER_SLUGS = frozenset({"<key>/<two-to-four-words>", "<slug>"})
 #: The component key in the record's header line.
 COMPONENT_KEY_PATTERN = re.compile(r"Component key:\s*`([^`]*)`")
 #: The status value of a record's header line, also when the component key follows on the same line.
 STATUS_VALUE_PATTERN = re.compile(r"Status:\s*(.*?)(?:\.\s*Component key:|$)")
 #: Bead states that count as open for a missing or disputed criterion.
 OPEN_BEAD_STATUSES = frozenset({"open", "in_progress"})
+
+
+def _relative_path(path: Path, root: Path) -> str:
+    """Return a path relative to the repository root in POSIX form, or the absolute path if it lies outside."""
+    try:
+        return path.relative_to(root).as_posix()
+    except ValueError:
+        return str(path)
 
 
 @dataclass(frozen=True)
@@ -61,11 +72,7 @@ class Fault:
 
     def render(self, root: Path) -> str:
         """Return the fault as ``<relative path>:<line>: <message>``."""
-        try:
-            location = self.path.relative_to(root).as_posix()
-        except ValueError:
-            location = str(self.path)
-        return f"{location}:{self.line}: {self.message}"
+        return f"{_relative_path(self.path, root)}:{self.line}: {self.message}"
 
 
 @dataclass(frozen=True)
@@ -125,33 +132,25 @@ class CriteriaCheck:
 
     @staticmethod
     def resolve_root(root: Optional[Path]) -> Path:
-        """Return the repository root to check: the argument, the current repository, or the script's repository."""
+        """Return the repository root to check: the argument, or this script's repository root."""
         if root is not None:
             return root.resolve()
-        current = Path.cwd()
-        if any((current / name).exists() for name in ("tests", "hisim", ".beads")):
-            return current.resolve()
         return Path(__file__).resolve().parent.parent
 
     @staticmethod
-    def _relative(path: Path, root: Path) -> str:
-        """Return a path relative to the repository root in POSIX form, or the absolute path if it lies outside."""
-        try:
-            return path.relative_to(root).as_posix()
-        except ValueError:
-            return str(path)
-
-    @staticmethod
     def _table_cells(line: str) -> List[str]:
-        """Return the stripped cells of one Markdown table row, or an empty list for a non-row."""
+        """Return the stripped cells of one Markdown table row (honoring ``\\|``), or empty for a non-row."""
         stripped = line.strip()
         if not stripped.startswith("|"):
             return []
-        return [cell.strip() for cell in stripped.strip("|").split("|")]
+        inner = stripped[1:]
+        if inner.endswith("|") and not inner.endswith(r"\|"):
+            inner = inner[:-1]
+        return [cell.replace(r"\|", "|").strip() for cell in re.split(r"(?<!\\)\|", inner)]
 
     @staticmethod
-    def _section_lines(lines: List[str], number: int) -> List[Tuple[int, str]]:
-        """Return the numbered lines of section ``<number>`` up to the next level-two heading."""
+    def _section_lines(lines: List[str], number: int) -> Optional[List[Tuple[int, str]]]:
+        """Return the numbered lines of section ``<number>`` up to the next level-two heading, or None if absent."""
         start_index: Optional[int] = None
         heading = re.compile(rf"^##\s+{number}\.\s")
         for index, line in enumerate(lines):
@@ -159,7 +158,7 @@ class CriteriaCheck:
                 start_index = index + 1
                 break
         if start_index is None:
-            return []
+            return None
         section: List[Tuple[int, str]] = []
         for index in range(start_index, len(lines)):
             line = lines[index]
@@ -172,7 +171,7 @@ class CriteriaCheck:
     def _parse_findings(cls, lines: List[str]) -> Set[str]:
         """Return the finding ids (``F1``, ...) of the first column of section 7's table."""
         findings: Set[str] = set()
-        for _, line in cls._section_lines(lines, 7):
+        for _, line in cls._section_lines(lines, 7) or ():
             cells = cls._table_cells(line)
             if not cells:
                 continue
@@ -201,56 +200,23 @@ class CriteriaCheck:
         kind = raw_status.split(None, 1)[0].split("(", 1)[0].strip().lower() if raw_status else ""
         if kind == "missing":
             bead_match = BEAD_PATTERN.search(raw_status)
-            if bead_match is None:
-                faults.append(
-                    Fault(path, line, f"criterion '{slug}' has status '{raw_status}' that names no bead")
-                )
-            else:
-                faults.append(
-                    Fault(
-                        path,
-                        line,
-                        f"malformed status '{raw_status}' for criterion '{slug}'; expected 'missing (hisim-<bead>)'",
-                    )
-                )
+            msg = (
+                f"criterion '{slug}' has status '{raw_status}' that names no bead"
+                if bead_match is None
+                else f"malformed status '{raw_status}' for criterion '{slug}'; expected 'missing (hisim-<bead>)'"
+            )
+            faults.append(Fault(path, line, msg))
             return ("missing", bead_match.group(0) if bead_match else None, None)
         if kind == "disputed":
             bead_match = BEAD_PATTERN.search(raw_status)
             finding_match = FINDING_PATTERN.search(raw_status)
             if bead_match is None:
-                faults.append(
-                    Fault(path, line, f"criterion '{slug}' has status '{raw_status}' that names no bead")
-                )
-            if finding_match is None:
-                faults.append(
-                    Fault(
-                        path,
-                        line,
-                        f"malformed status '{raw_status}' for criterion '{slug}'; "
-                        "expected 'disputed (F<n>, hisim-<bead>)'",
-                    )
-                )
-            elif bead_match is not None:
-                faults.append(
-                    Fault(
-                        path,
-                        line,
-                        f"malformed status '{raw_status}' for criterion '{slug}'; "
-                        "expected 'disputed (F<n>, hisim-<bead>)'",
-                    )
-                )
-            return (
-                "disputed",
-                bead_match.group(0) if bead_match else None,
-                finding_match.group(0) if finding_match else None,
-            )
+                faults.append(Fault(path, line, f"criterion '{slug}' has status '{raw_status}' that names no bead"))
+            if finding_match is None or bead_match is not None:
+                faults.append(Fault(path, line, f"malformed status '{raw_status}' for criterion '{slug}'; expected 'disputed (F<n>, hisim-<bead>)'"))
+            return ("disputed", bead_match.group(0) if bead_match else None, finding_match.group(0) if finding_match else None)
         faults.append(
-            Fault(
-                path,
-                line,
-                f"malformed status '{raw_status}' for criterion '{slug}'; expected 'covered', "
-                "'missing (hisim-<bead>)' or 'disputed (F<n>, hisim-<bead>)'",
-            )
+            Fault(path, line, f"malformed status '{raw_status}' for criterion '{slug}'; expected 'covered', 'missing (hisim-<bead>)' or 'disputed (F<n>, hisim-<bead>)'")
         )
         return None
 
@@ -262,47 +228,37 @@ class CriteriaCheck:
         record_key: Optional[str],
         faults: List[Fault],
     ) -> List[Criterion]:
-        """Parse the criterion table of section 6, skipping its header, separator and placeholder row."""
+        """Parse the criterion table of section 6, skipping its header, separator and template placeholder row."""
+        section = cls._section_lines(lines, 6)
+        if section is None:
+            faults.append(Fault(path, 1, "missing '## 6. Acceptance criteria' section"))
+            return []
         criteria: List[Criterion] = []
         seen_slugs: Dict[str, int] = {}
-        for line_number, line in cls._section_lines(lines, 6):
+        for line_number, line in section:
             cells = cls._table_cells(line)
-            if len(cells) < 3:
+            if not cells:
                 continue
             slug_cell = cells[0]
             if not slug_cell or slug_cell.lower() == "slug":
                 continue
             if set(slug_cell.replace(" ", "")) <= set("-:"):
                 continue
-            if "<" in slug_cell:
-                continue
             slug = slug_cell.strip("`").strip()
+            if slug in TEMPLATE_PLACEHOLDER_SLUGS:
+                continue
+            if len(cells) < 3:
+                faults.append(Fault(path, line_number, f"malformed criterion table row for '{slug}'; expected 3 columns (Slug | Criterion | Status)"))
+                continue
             if not cls.is_valid_slug(slug):
-                faults.append(
-                    Fault(
-                        path,
-                        line_number,
-                        f"malformed criterion slug '{slug}'; expected <key>/<two-to-four-lowercase-words>",
-                    )
-                )
+                faults.append(Fault(path, line_number, f"malformed criterion slug '{slug}'; expected <key>/<two-to-four-lowercase-words>"))
                 continue
             if record_key is not None and slug.split("/", 1)[0] != record_key:
                 faults.append(
-                    Fault(
-                        path,
-                        line_number,
-                        f"criterion slug '{slug}' has key '{slug.split('/', 1)[0]}', "
-                        f"but the record's component key is '{record_key}'",
-                    )
+                    Fault(path, line_number, f"criterion slug '{slug}' has key '{slug.split('/', 1)[0]}', but the record's component key is '{record_key}'")
                 )
             if slug in seen_slugs:
-                faults.append(
-                    Fault(
-                        path,
-                        line_number,
-                        f"duplicate criterion slug '{slug}' in this record (first on line {seen_slugs[slug]})",
-                    )
-                )
+                faults.append(Fault(path, line_number, f"duplicate criterion slug '{slug}' in this record (first on line {seen_slugs[slug]})"))
                 continue
             seen_slugs[slug] = line_number
             raw_status = cells[2].strip().strip("`").strip()
@@ -314,9 +270,27 @@ class CriteriaCheck:
         return criteria
 
     @classmethod
-    def _parse_record(cls, path: Path, faults: List[Fault]) -> Record:
+    def _is_valid_status_line(cls, raw_status: str) -> bool:
+        """Return whether a record header status matches the allowed forms with a valid calendar date."""
+        match = STATUS_LINE_PATTERN.fullmatch(raw_status)
+        if match is None:
+            return False
+        reviewed_date = match.group(2)
+        if reviewed_date is not None:
+            try:
+                date.fromisoformat(reviewed_date)
+            except ValueError:
+                return False
+        return True
+
+    @classmethod
+    def _parse_record(cls, path: Path, faults: List[Fault]) -> Optional[Record]:
         """Parse one record's header, section 6 criteria and section 7 findings."""
-        lines = path.read_text(encoding="utf-8").splitlines()
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError) as error:
+            faults.append(Fault(path, 1, f"cannot read component record: {error}"))
+            return None
         header: List[Tuple[int, str]] = []
         for index, line in enumerate(lines, start=1):
             if line.startswith("## "):
@@ -334,13 +308,7 @@ class CriteriaCheck:
             if KEY_PATTERN.fullmatch(raw_key):
                 key = raw_key
             else:
-                faults.append(
-                    Fault(
-                        path,
-                        line_number,
-                        f"malformed component key '{raw_key}'; expected lowercase words joined by hyphens",
-                    )
-                )
+                faults.append(Fault(path, line_number, f"malformed component key '{raw_key}'; expected lowercase words joined by hyphens"))
             break
         else:
             faults.append(Fault(path, 1, "missing 'Component key: `<key>`' in the record header"))
@@ -353,17 +321,10 @@ class CriteriaCheck:
                 continue
             status_line = line_number
             raw_status = status_match.group(1).strip().rstrip(".").strip()
-            if STATUS_LINE_PATTERN.fullmatch(raw_status):
+            if cls._is_valid_status_line(raw_status):
                 status = raw_status
             else:
-                faults.append(
-                    Fault(
-                        path,
-                        line_number,
-                        f"malformed status 'Status: {raw_status}'; expected 'draft', "
-                        "'reviewed (owner, YYYY-MM-DD)' or 'aligned'",
-                    )
-                )
+                faults.append(Fault(path, line_number, f"malformed status 'Status: {raw_status}'; expected 'draft', 'reviewed (owner, YYYY-MM-DD)' or 'aligned'"))
             break
         else:
             faults.append(Fault(path, 1, "missing 'Status:' line in the record header"))
@@ -388,24 +349,33 @@ class CriteriaCheck:
         for path in sorted(hisim_directory.glob("**/RECORD_*.md")):
             if not path.is_file():
                 continue
-            records.append(cls._parse_record(path, faults))
+            record = cls._parse_record(path, faults)
+            if record is not None:
+                records.append(record)
         return records
 
     @classmethod
-    def _load_open_beads(cls, root: Path) -> Set[str]:
+    def _load_open_beads(cls, root: Path, faults: List[Fault]) -> Set[str]:
         """Return the ids of beads whose status is open (or in progress) in ``.beads/issues.jsonl``."""
         path = root / cls.BEADS_FILE
         if not path.is_file():
             return set()
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError) as error:
+            faults.append(Fault(path, 1, f"cannot read bead database: {error}"))
+            return set()
         open_ids: Set[str] = set()
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line_number, line in enumerate(lines, start=1):
             if not line.strip():
                 continue
             try:
                 row = json.loads(line)
-            except json.JSONDecodeError:
+            except json.JSONDecodeError as error:
+                faults.append(Fault(path, line_number, f"malformed JSON in bead database: {error}"))
                 continue
             if not isinstance(row, dict):
+                faults.append(Fault(path, line_number, "expected JSON object in bead database"))
                 continue
             bead_id = row.get("id")
             if isinstance(bead_id, str) and row.get("status") in OPEN_BEAD_STATUSES:
@@ -413,92 +383,102 @@ class CriteriaCheck:
         return open_ids
 
     @staticmethod
-    def _is_criterion_call(call: ast.Call) -> bool:
-        """Return whether a call is ``pytest.mark.criterion(...)`` or ``mark.criterion(...)``."""
-        function = call.func
-        if not isinstance(function, ast.Attribute) or function.attr != "criterion":
+    def _is_mark_attr(node: ast.AST, attr_name: str) -> bool:
+        """Return whether ``node`` is ``pytest.mark.<attr_name>`` or ``mark.<attr_name>``."""
+        if not isinstance(node, ast.Attribute) or node.attr != attr_name:
             return False
-        owner = function.value
+        owner = node.value
         if isinstance(owner, ast.Name):
             return owner.id == "mark"
-        return isinstance(owner, ast.Attribute) and owner.attr == "mark"
+        return isinstance(owner, ast.Attribute) and owner.attr == "mark" and isinstance(owner.value, ast.Name) and owner.value.id == "pytest"
 
     @classmethod
-    def _criterion_calls(cls, expression: ast.AST) -> List[ast.Call]:
-        """Return the criterion marker calls in an expression, including a list or tuple of markers."""
-        if isinstance(expression, ast.Call) and cls._is_criterion_call(expression):
+    def _criterion_nodes(cls, expression: ast.AST) -> List[ast.AST]:
+        """Return criterion marker calls or bare attributes in an expression (lists, ``+``, ``pytest.param``)."""
+        if isinstance(expression, ast.Call):
+            if cls._is_mark_attr(expression.func, "criterion"):
+                return [expression]
+            if cls._is_mark_attr(expression.func, "parametrize"):
+                argvalues = expression.args[1] if len(expression.args) >= 2 else next(
+                    (kw.value for kw in expression.keywords if kw.arg == "argvalues"), None
+                )
+                return cls._param_marks(argvalues) if argvalues is not None else []
+            return []
+        if cls._is_mark_attr(expression, "criterion"):
             return [expression]
         if isinstance(expression, (ast.List, ast.Tuple, ast.Set)):
-            calls: List[ast.Call] = []
-            for element in expression.elts:
-                calls.extend(cls._criterion_calls(element))
-            return calls
+            return [node for element in expression.elts for node in cls._criterion_nodes(element)]
+        if isinstance(expression, ast.BinOp) and isinstance(expression.op, ast.Add):
+            return cls._criterion_nodes(expression.left) + cls._criterion_nodes(expression.right)
         return []
+
+    @classmethod
+    def _param_marks(cls, argvalues: ast.AST) -> List[ast.AST]:
+        """Collect criterion markers passed inside ``pytest.param(..., marks=...)`` entries."""
+        if not isinstance(argvalues, (ast.List, ast.Tuple)):
+            return []
+        nodes: List[ast.AST] = []
+        for element in argvalues.elts:
+            if not isinstance(element, ast.Call):
+                continue
+            func = element.func
+            if not ((isinstance(func, ast.Name) and func.id == "param") or (isinstance(func, ast.Attribute) and func.attr == "param")):
+                continue
+            for keyword in element.keywords:
+                if keyword.arg == "marks":
+                    nodes.extend(cls._criterion_nodes(keyword.value))
+        return nodes
 
     @classmethod
     def _marker_slug(cls, call: ast.Call, path: Path, faults: List[Fault]) -> Optional[str]:
         """Return the string-literal slug of a criterion marker call, recording a malformed call."""
         if call.keywords or len(call.args) != 1:
-            faults.append(
-                Fault(
-                    path,
-                    call.lineno,
-                    "malformed criterion marker: expected one string-literal slug argument",
-                )
-            )
+            faults.append(Fault(path, call.lineno, "malformed criterion marker: expected one string-literal slug argument"))
             return None
         argument = call.args[0]
         if not (isinstance(argument, ast.Constant) and isinstance(argument.value, str)):
-            faults.append(
-                Fault(
-                    path,
-                    call.lineno,
-                    "malformed criterion slug: the marker argument must be a string literal, not built at run time",
-                )
-            )
+            faults.append(Fault(path, call.lineno, "malformed criterion slug: the marker argument must be a string literal, not built at run time"))
             return None
         slug = argument.value
         if not SLUG_PATTERN.fullmatch(slug):
-            faults.append(
-                Fault(
-                    path,
-                    call.lineno,
-                    f"malformed criterion slug '{slug}'; expected <key>/<two-to-four-lowercase-words>",
-                )
-            )
+            faults.append(Fault(path, call.lineno, f"malformed criterion slug '{slug}'; expected <key>/<two-to-four-lowercase-words>"))
             return None
         return slug
 
     @classmethod
-    def _resolve_marker_expressions(
-        cls,
-        expressions: Sequence[ast.AST],
-        path: Path,
-        faults: List[Fault],
-    ) -> List[Tuple[int, str]]:
+    def _resolve_marker_expressions(cls, expressions: Sequence[ast.AST], path: Path, faults: List[Fault]) -> List[Tuple[int, str]]:
         """Return the line and slug of each valid criterion marker in the given expressions."""
         marks: List[Tuple[int, str]] = []
         for expression in expressions:
-            for call in cls._criterion_calls(expression):
-                slug = cls._marker_slug(call, path, faults)
+            for node in cls._criterion_nodes(expression):
+                if not isinstance(node, ast.Call):
+                    faults.append(Fault(path, getattr(node, "lineno", 1), "malformed criterion marker: bare @pytest.mark.criterion is missing a slug argument"))
+                    continue
+                slug = cls._marker_slug(node, path, faults)
                 if slug is not None:
-                    marks.append((call.lineno, slug))
+                    marks.append((node.lineno, slug))
         return marks
 
     @staticmethod
     def _pytestmark_values(statements: Sequence[ast.stmt]) -> List[ast.AST]:
-        """Return the values assigned to ``pytestmark`` at the given scope."""
+        """Return the effective ``pytestmark`` value expressions at a scope (last assignment + any ``+=``)."""
         values: List[ast.AST] = []
         for statement in statements:
             if isinstance(statement, ast.Assign) and any(
                 isinstance(target, ast.Name) and target.id == "pytestmark" for target in statement.targets
             ):
-                values.append(statement.value)
+                values = [statement.value]
             elif (
                 isinstance(statement, ast.AnnAssign)
                 and isinstance(statement.target, ast.Name)
                 and statement.target.id == "pytestmark"
                 and statement.value is not None
+            ):
+                values = [statement.value]
+            elif (
+                isinstance(statement, ast.AugAssign)
+                and isinstance(statement.target, ast.Name)
+                and statement.target.id == "pytestmark"
             ):
                 values.append(statement.value)
         return values
@@ -509,9 +489,33 @@ class CriteriaCheck:
         marks: Sequence[Tuple[int, str]],
         tests_by_slug: Dict[str, Set[str]],
     ) -> None:
-        """Record a test against every slug it carries, ignoring duplicate slugs on one test."""
-        for slug in dict.fromkeys(slug for _, slug in marks):
+        """Record a test against every slug it carries."""
+        for _, slug in marks:
             tests_by_slug.setdefault(slug, set()).add(node_id)
+
+    @staticmethod
+    def _base_names(class_node: ast.ClassDef) -> List[str]:
+        """Return simple or dotted base class names of a class definition."""
+        names: List[str] = []
+        for base in class_node.bases:
+            if isinstance(base, ast.Name):
+                names.append(base.id)
+            elif isinstance(base, ast.Attribute):
+                names.append(base.attr)
+        return names
+
+    @staticmethod
+    def _class_skips_collection(class_node: ast.ClassDef) -> bool:
+        """Return True when a class defines ``__init__`` or ``__test__ = False`` (not collected by pytest)."""
+        for member in class_node.body:
+            if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) and member.name == "__init__":
+                return True
+            if isinstance(member, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == "__test__" for target in member.targets
+            ):
+                if isinstance(member.value, ast.Constant) and member.value.value is False:
+                    return True
+        return False
 
     @classmethod
     def _scan_test_file(
@@ -528,10 +532,61 @@ class CriteriaCheck:
             line = int(getattr(error, "lineno", 1) or 1)
             faults.append(Fault(path, line, f"cannot parse test file: {error}"))
             return
-        relative = cls._relative(path, root)
+        relative = _relative_path(path, root)
         module_marks = cls._resolve_marker_expressions(cls._pytestmark_values(tree.body), path, faults)
         for line, slug in module_marks:
             scan.occurrences.append(MarkerOccurrence(path, line, slug))
+        classes_by_name = {stmt.name: stmt for stmt in tree.body if isinstance(stmt, ast.ClassDef)}
+        class_marks_cache: Dict[str, List[Tuple[int, str]]] = {}
+        method_marks_cache: Dict[str, Dict[str, List[Tuple[int, str]]]] = {}
+        recorded_classes: Set[str] = set()
+
+        def is_testcase(class_node: ast.ClassDef, seen: Optional[Set[str]] = None) -> bool:
+            seen = seen or set()
+            if class_node.name in seen:
+                return False
+            seen.add(class_node.name)
+            for base_name in cls._base_names(class_node):
+                if base_name == "TestCase":
+                    return True
+                parent = classes_by_name.get(base_name)
+                if parent is not None and is_testcase(parent, seen):
+                    return True
+            return False
+
+        def resolve_class(class_node: ast.ClassDef, seen: Optional[Set[str]] = None) -> Tuple[List[Tuple[int, str]], Dict[str, List[Tuple[int, str]]]]:
+            if class_node.name in class_marks_cache:
+                return class_marks_cache[class_node.name], method_marks_cache[class_node.name]
+            seen = seen or set()
+            if class_node.name in seen:
+                return [], {}
+            seen.add(class_node.name)
+            inherited_marks: List[Tuple[int, str]] = []
+            inherited_methods: Dict[str, List[Tuple[int, str]]] = {}
+            for base_name in cls._base_names(class_node):
+                parent = classes_by_name.get(base_name)
+                if parent is not None:
+                    p_marks, p_methods = resolve_class(parent, seen)
+                    inherited_marks.extend(p_marks)
+                    for m_name, m_marks in p_methods.items():
+                        inherited_methods.setdefault(m_name, list(m_marks))
+            own_class_marks = cls._resolve_marker_expressions(class_node.decorator_list, path, faults)
+            own_class_marks += cls._resolve_marker_expressions(cls._pytestmark_values(class_node.body), path, faults)
+            if class_node.name not in recorded_classes:
+                recorded_classes.add(class_node.name)
+                for line, slug in own_class_marks:
+                    scan.occurrences.append(MarkerOccurrence(path, line, slug))
+            methods = dict(inherited_methods)
+            for member in class_node.body:
+                if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) and member.name.startswith("test"):
+                    m_marks = cls._resolve_marker_expressions(member.decorator_list, path, faults)
+                    for line, slug in m_marks:
+                        scan.occurrences.append(MarkerOccurrence(path, line, slug))
+                    methods[member.name] = m_marks
+            class_marks_cache[class_node.name] = [*inherited_marks, *own_class_marks]
+            method_marks_cache[class_node.name] = methods
+            return class_marks_cache[class_node.name], methods
+
         for statement in tree.body:
             if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)) and statement.name.startswith("test"):
                 own_marks = cls._resolve_marker_expressions(statement.decorator_list, path, faults)
@@ -539,44 +594,46 @@ class CriteriaCheck:
                     scan.occurrences.append(MarkerOccurrence(path, line, slug))
                 node_id = f"{relative}::{statement.name}"
                 cls._add_test_markers(node_id, [*module_marks, *own_marks], scan.tests_by_slug)
-            elif isinstance(statement, ast.ClassDef) and statement.name.startswith("Test"):
-                class_marks = cls._resolve_marker_expressions(statement.decorator_list, path, faults)
-                class_marks += cls._resolve_marker_expressions(cls._pytestmark_values(statement.body), path, faults)
-                for line, slug in class_marks:
-                    scan.occurrences.append(MarkerOccurrence(path, line, slug))
-                for member in statement.body:
-                    if not (
-                        isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) and member.name.startswith("test")
-                    ):
-                        continue
-                    method_marks = cls._resolve_marker_expressions(member.decorator_list, path, faults)
-                    for line, slug in method_marks:
-                        scan.occurrences.append(MarkerOccurrence(path, line, slug))
-                    node_id = f"{relative}::{statement.name}::{member.name}"
-                    cls._add_test_markers(
-                        node_id,
-                        [*module_marks, *class_marks, *method_marks],
-                        scan.tests_by_slug,
-                    )
+            elif isinstance(statement, ast.ClassDef):
+                testcase = is_testcase(statement)
+                if not testcase and (not statement.name.startswith("Test") or cls._class_skips_collection(statement)):
+                    continue
+                class_marks, methods = resolve_class(statement)
+                for method_name, method_marks in methods.items():
+                    node_id = f"{relative}::{statement.name}::{method_name}"
+                    cls._add_test_markers(node_id, [*module_marks, *class_marks, *method_marks], scan.tests_by_slug)
 
     @classmethod
     def _scan_tests(cls, root: Path, faults: List[Fault]) -> MarkerScan:
-        """Scan every Python file under ``tests/`` for criterion markers, without importing HiSim."""
+        """Scan pytest test modules (``test_*.py`` / ``*_test.py``) under ``tests/`` without importing HiSim."""
         scan = MarkerScan()
         tests_directory = root / cls.TESTS_DIRECTORY
         if not tests_directory.is_dir():
             return scan
         for path in sorted(tests_directory.rglob("*.py")):
-            if "__pycache__" in path.parts:
+            if not (path.name.startswith("test_") or path.name.endswith("_test.py")):
                 continue
             cls._scan_test_file(path, root, faults, scan)
         return scan
+
+    @classmethod
+    def _validate_root(cls, root: Path, faults: List[Fault]) -> bool:
+        """Verify ``root`` is a directory containing at least ``hisim/`` or ``tests/``."""
+        if not root.is_dir():
+            faults.append(Fault(root, 1, f"repository root does not exist or is not a directory: {root}"))
+            return False
+        if not (root / "hisim").is_dir() and not (root / cls.TESTS_DIRECTORY).is_dir():
+            faults.append(Fault(root, 1, f"repository root contains neither 'hisim/' nor '{cls.TESTS_DIRECTORY}/'"))
+            return False
+        return True
 
     @classmethod
     def check(cls, root: Path) -> List[Fault]:
         """Return every fault of the component records and criterion markers under ``root``, sorted by location."""
         root = root.resolve()
         faults: List[Fault] = []
+        if not cls._validate_root(root, faults):
+            return faults
         records = cls._load_records(root, faults)
 
         seen_keys: Dict[str, Tuple[Path, int]] = {}
@@ -586,120 +643,56 @@ class CriteriaCheck:
             if record.key in seen_keys:
                 first_path, first_line = seen_keys[record.key]
                 faults.append(
-                    Fault(
-                        record.path,
-                        record.key_line,
-                        f"component key '{record.key}' is already stated by "
-                        f"{cls._relative(first_path, root)}:{first_line}",
-                    )
+                    Fault(record.path, record.key_line, f"component key '{record.key}' is already stated by {_relative_path(first_path, root)}:{first_line}")
                 )
             else:
                 seen_keys[record.key] = (record.path, record.key_line)
 
         scan = cls._scan_tests(root, faults)
-        criterion_by_slug: Dict[str, Criterion] = {}
-        for record in records:
-            for criterion in record.criteria:
-                criterion_by_slug.setdefault(criterion.slug, criterion)
+        criterion_by_slug = {criterion.slug: criterion for record in records for criterion in record.criteria}
 
         for occurrence in scan.occurrences:
             if occurrence.slug not in criterion_by_slug:
-                faults.append(
-                    Fault(
-                        occurrence.path,
-                        occurrence.line,
-                        f"criterion slug '{occurrence.slug}' on a test is in no component record",
-                    )
-                )
+                faults.append(Fault(occurrence.path, occurrence.line, f"criterion slug '{occurrence.slug}' on a test is in no component record"))
 
-        open_beads = cls._load_open_beads(root)
+        open_beads = cls._load_open_beads(root, faults)
         for record in records:
             for criterion in record.criteria:
                 tests = sorted(scan.tests_by_slug.get(criterion.slug, set()))
                 if criterion.status == "covered" and not tests:
-                    faults.append(
-                        Fault(
-                            record.path,
-                            criterion.line,
-                            f"criterion '{criterion.slug}' is covered but no test carries its slug",
-                        )
-                    )
+                    faults.append(Fault(record.path, criterion.line, f"criterion '{criterion.slug}' is covered but no test carries its slug"))
                 if criterion.status in ("missing", "disputed") and tests:
+                    faults.append(Fault(record.path, criterion.line, f"criterion '{criterion.slug}' is {criterion.status} but tests carry its slug: {', '.join(tests)}"))
+                if criterion.status in ("missing", "disputed") and criterion.bead is not None and criterion.bead not in open_beads:
                     faults.append(
-                        Fault(
-                            record.path,
-                            criterion.line,
-                            f"criterion '{criterion.slug}' is {criterion.status} "
-                            f"but tests carry its slug: {', '.join(tests)}",
-                        )
+                        Fault(record.path, criterion.line, f"criterion '{criterion.slug}' names bead '{criterion.bead}', which is not open in .beads/issues.jsonl")
                     )
-                if (
-                    criterion.status in ("missing", "disputed")
-                    and criterion.bead is not None
-                    and criterion.bead not in open_beads
-                ):
-                    faults.append(
-                        Fault(
-                            record.path,
-                            criterion.line,
-                            f"criterion '{criterion.slug}' names bead '{criterion.bead}', "
-                            "which is not open in .beads/issues.jsonl",
-                        )
-                    )
-                if (
-                    criterion.status == "disputed"
-                    and criterion.finding is not None
-                    and criterion.finding not in record.findings
-                ):
-                    faults.append(
-                        Fault(
-                            record.path,
-                            criterion.line,
-                            f"criterion '{criterion.slug}' names finding '{criterion.finding}', "
-                            "which has no row in section 7",
-                        )
-                    )
+                if criterion.status == "disputed" and criterion.finding is not None and criterion.finding not in record.findings:
+                    faults.append(Fault(record.path, criterion.line, f"criterion '{criterion.slug}' names finding '{criterion.finding}', which has no row in section 7"))
 
             if record.status == "aligned":
-                contradicted = [
-                    criterion.slug
-                    for criterion in record.criteria
-                    if criterion.status in ("missing", "disputed")
-                ]
+                contradicted = [c.slug for c in record.criteria if c.status in ("missing", "disputed")]
                 if contradicted:
-                    faults.append(
-                        Fault(
-                            record.path,
-                            record.status_line,
-                            "status 'aligned' contradicts missing or disputed criteria: " + ", ".join(contradicted),
-                        )
-                    )
+                    faults.append(Fault(record.path, record.status_line, "status 'aligned' contradicts missing or disputed criteria: " + ", ".join(contradicted)))
             if record.status is not None and record.status.startswith("reviewed"):
-                without_bead = [
-                    criterion.slug
-                    for criterion in record.criteria
-                    if criterion.status == "disputed" and criterion.bead is None
-                ]
+                without_bead = [c.slug for c in record.criteria if c.status == "disputed" and c.bead is None]
                 if without_bead:
                     faults.append(
-                        Fault(
-                            record.path,
-                            record.status_line,
-                            f"status '{record.status}' requires every disputed criterion to name a bead: "
-                            + ", ".join(without_bead),
-                        )
+                        Fault(record.path, record.status_line, f"status '{record.status}' requires every disputed criterion to name a bead: " + ", ".join(without_bead))
                     )
 
-        faults.sort(key=lambda fault: (cls._relative(fault.path, root), fault.line, fault.message))
+        faults.sort(key=lambda fault: (_relative_path(fault.path, root), fault.line, fault.message))
         return faults
 
     @classmethod
-    def list_criteria(cls, root: Path, key: str) -> List[str]:
+    def list_criteria(cls, root: Path, key: str, faults: Optional[List[Fault]] = None) -> List[str]:
         """Return one line per criterion of the record with ``key``, with its status and the tests carrying its slug."""
         root = root.resolve()
-        faults: List[Fault] = []
-        records = cls._load_records(root, faults)
-        scan = cls._scan_tests(root, faults)
+        collected = faults if faults is not None else []
+        if not cls._validate_root(root, collected):
+            return []
+        records = cls._load_records(root, collected)
+        scan = cls._scan_tests(root, collected)
         lines: List[str] = []
         for record in records:
             if record.key != key:
@@ -718,7 +711,7 @@ class CriteriaCheck:
             "--root",
             type=Path,
             default=None,
-            help="repository root to check (default: current repository, else this script's repository)",
+            help="repository root to check (default: this script's repository root)",
         )
         parser.add_argument(
             "--list",
@@ -730,7 +723,12 @@ class CriteriaCheck:
         args = parser.parse_args(argv)
         root = cls.resolve_root(args.root)
         if args.list_key is not None:
-            lines = cls.list_criteria(root, args.list_key)
+            list_faults: List[Fault] = []
+            lines = cls.list_criteria(root, args.list_key, faults=list_faults)
+            if list_faults:
+                for fault in list_faults:
+                    print(fault.render(root), file=sys.stderr)
+                return 1
             if not lines:
                 print(f"No criteria found for component key '{args.list_key}' under {root}.", file=sys.stderr)
                 return 1
@@ -751,10 +749,5 @@ class CriteriaCheck:
         return 0
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
-    """Run the component-criteria check and return the process exit status."""
-    return CriteriaCheck.main(argv)
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(CriteriaCheck.main())

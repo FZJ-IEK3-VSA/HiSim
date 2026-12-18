@@ -101,12 +101,8 @@ violations are fixed bead by bead, never in one big rewrite.
    code counts: comments, docstrings and blank lines do not, so documentation is never cut to meet a limit.
    Splitting off a function only to meet the limit is no fix: the part split off must make sense on its own and be
    worth testing (§1).
-   A 468-line `i_simulate` can neither be unit-tested nor reviewed. CI: `scripts/check_file_size.py` counts code
-   lines with `tokenize` and `ast` (no blank lines, comments or docstrings; any other string counts) over tracked
-   files under `hisim/`, `tests/` and `scripts/` (not `system_setups/` or `obsolete/`), with today's offenders and
-   their counts in `.github/file_size_allowlist.txt`; a new file over 750, a grown file, a stale entry and an
-   entry higher than the file's count fail. Pylint's argument and branch checks have their own baseline
-   (hisim-repo-cleanup-o6a.12).
+   A 468-line `i_simulate` can neither be unit-tested nor reviewed. CI: a code-line count and pylint's argument
+   and branch checks, with a baseline (hisim-repo-cleanup-o6a.12).
 2. **Leave it better (the boy-scout rule).** Whoever changes a function leaves it cleaner than they found it:
    shorter, better named, tested. Every metric in this section only improves.
 3. **Typed, explicit data.** Structured data is a `@dataclass`, frozen where possible: no `dict[str, Any]` passed
@@ -154,8 +150,8 @@ violations are fixed bead by bead, never in one big rewrite.
     imports mechanically can corrupt a file without the diff looking wrong, so run
     `python scripts/check_syntax.py <changed .py files>` after the sweep (or `python scripts/check_syntax.py` for
     the source trees). The helper compiles every file on its own and names every file that fails. Textual import
-    insertion matches the complete import line (`^from module import Name$`), never a prefix: an import that
-    continues with `, OtherName` on the same line is a different statement.
+    insertion matches the complete import line (`^from module import Name$`, per line or with `re.MULTILINE`), never
+    a prefix: an import that continues with `, OtherName` on the same line is a different statement.
 
 ## 3. Design patterns
 
@@ -337,9 +333,9 @@ Before pushing, read each new docstring once as a newcomer would.
 - **Before pushing**, on the changed files: flake8, pylint with `pylintrc-critical-only` (the CI gate), the three
   mypy runs and `semgrep --config .semgrep/ --error hisim/`.
 - **All output goes through `hisim.log`** (`log.information`, `log.warning`, `log.error`, ...); a command's
-  result is written unchanged to stdout or stderr with `log.console(message, error=False)`, without a prefix or a
-  log-file copy. `hisim/log.py` is the only module in `hisim/` that calls `print`; the CI enforces it
-  (`.semgrep/no_print.yml`).
+  result is written unchanged without a prefix or a log-file copy via `log.console(message)` (stdout),
+  `log.console(message, error=True)` (stderr), or `log.console(message, stream=...)` (an explicit `TextIO`).
+  `hisim/log.py` is the only module in `hisim/` that calls `print`; the CI enforces it (`.semgrep/no_print.yml`).
 - **Exceptions**: raise a specific type, never catch everything (§2, rule 6).
 
 ## 9. Commit messages

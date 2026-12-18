@@ -868,9 +868,9 @@ class TestTheDocument:
         # the building's emitters stated as {} beside direct electric heating or a storage heater,
         # every emitter value of the plan unsupported beside each planned generator without a water circuit
         # (owner decision D15 of 2026-12-14): four values beside electric_heating and electric_storage_heater,
-        # and the building's collector supplies approximated beside a planned collector that states its own
-        # (hisim-planned-collector-beside-stated-supplies-c566).
-        assert len(found) == 11 + 2 * (15 + 2) + building + plan + 1 + 2 + 4 * 2 + 1 == 205
+        # and the building's collector supplies (dhw_only and dhw_and_space_heating) approximated beside a
+        # planned collector that states either supplies value (hisim-planned-collector-beside-stated-supplies-c566).
+        assert len(found) == 11 + 2 * (15 + 2) + building + plan + 1 + 2 + 4 * 2 + 2 * 2 == 208
 
     @pytest.mark.base
     def test_a_pair_with_the_entrys_status_but_its_own_note_is_a_condition(self) -> None:
@@ -2151,7 +2151,7 @@ class TestEveryConditionHolds:
         return bool(word == condition["status"] and (note or f"{word} when the request also states {Conditions.describe(condition['when'])}") == condition["note"])
 
     def test_every_condition_holds_for_its_terms_and_needs_each_of_them(self, document: CapabilityDocument) -> None:
-        """All 205 conditions hold on the probe they qualify plus their terms, and none holds with a term left out."""
+        """All 208 conditions hold on the probe they qualify plus their terms, and none holds with a term left out."""
         runner = ProbeRunner()
         measured = {result.probe.name: result for result in document.results}
         failures = []
@@ -2172,5 +2172,5 @@ class TestEveryConditionHolds:
                 if self._holds(without, level, leaf, condition):
                     failures.append((f"holds without {term}", probe.name, condition))
 
-        assert len(cases) == 205
+        assert len(cases) == 208
         assert not failures

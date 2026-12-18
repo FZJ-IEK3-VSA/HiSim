@@ -156,7 +156,7 @@ class SetupRuleCommands:
         findings are the last record. As in a run, the components are prepared before they are connected, and the
         executor gets the file's source line index so that a fault of an imported component names its file and line.
         The components are built with one-day simulation parameters whose result directory is a temporary one, removed
-        afterwards, so a check leaves nothing behind.
+        afterwards, so a check leaves no result directory behind.
 
         Raises:
             EnergySystemError: If the file cannot be read, expanded or built.
@@ -200,6 +200,7 @@ class SetupRuleCommands:
             EnergySystemExecutor.connect(built)
             stages.append(self.registry.findings(RuleStage.BUILD, built.simulator.added_system(), model.setup_kind))
             if not stages[-1].faults:
+                built.simulator.register_run_locations()
                 built.simulator.prepare_calculation()
                 built.simulator.connect_all_components()
                 stages.append(self.registry.findings(RuleStage.BUILD, built.simulator.built_system(), model.setup_kind))

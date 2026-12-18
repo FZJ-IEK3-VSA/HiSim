@@ -249,6 +249,28 @@ def test_check_and_a_run_report_the_same_import_fault_with_its_file_lines(
     assert "imported_fault.energy_system.yaml:9 → test/self_output.assembly.yaml:5" in fault["message"]
 
 
+def test_check_and_a_run_report_the_same_metadata_fault_on_a_plain_file(tmp_path: Path) -> None:
+    """Catches a check whose load stage diverges from a plain run on a file carrying a ``metadata:`` block (EF-09)."""
+    fixture = tmp_path / "with_metadata.energy_system.yaml"
+    fixture.write_text(
+        "schema_version: 3\nname: recorded file\nsetup_kind: demo\n"
+        "metadata:\n  hisim_version: 0.0.0\n  git_commit: abcdef123\n"
+        "  source_energy_system: example.yaml\n  source_simulation_parameters: params.yaml\n"
+        "components:\n  Weather:\n    class: tests.assemblies.mock_components.MockWeather\n    preset: standard\n",
+        encoding="utf-8",
+    )
+
+    code, printed, _ = Overview.run(["check", str(fixture), "--format", "json"], SetupRuleRegistry.collect())
+    report = json.loads(printed)
+    run_parameters = Path(__file__).resolve().parents[2] / "simulation_parameters" / "one_day_15min_export.simulation.yaml"
+    with pytest.raises(SetupRuleViolation) as refusal:
+        run_energy_system(fixture, run_parameters, result_directory=str(tmp_path / "results"))
+
+    assert code == ExitCodes.FILE_REJECTED
+    assert report["stages"][0]["faults"] == [fault.to_dict() for fault in refusal.value.faults]
+    assert [fault["code"] for fault in report["stages"][0]["faults"]] == ["EF-09"]
+
+
 def test_the_command_line_answers_from_the_package_registry(capsys: pytest.CaptureFixture[str]) -> None:
     """Catches the noun or a verb missing from the command line."""
     assert main(["setup-rules", "list"]) == ExitCodes.OK

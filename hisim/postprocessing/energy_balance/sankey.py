@@ -729,8 +729,10 @@ class SankeyDrawing:
             label = parts[0].label
             if len(parts) > 1:
                 label = "<br>".join(f"{part.label}: {cls.amount(part.kilowatt_hours)} kWh" for part in parts)
+            labels = {part.source_label for part in parts}
+            source_label = parts[0].source_label if len(labels) == 1 else ""
             result.append(
-                SankeyLink(entry[0], entry[1], sum(part.kilowatt_hours for part in parts), entry[2], label, parts[0].kind, parts[0].source_label)
+                SankeyLink(entry[0], entry[1], sum(part.kilowatt_hours for part in parts), entry[2], label, parts[0].kind, source_label)
             )
         others = [MergedNode(name, tuple(nodes), flows[name]) for name, nodes in members.items()]
         return result, others

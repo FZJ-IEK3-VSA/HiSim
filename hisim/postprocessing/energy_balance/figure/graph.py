@@ -60,7 +60,7 @@ class Flow:
         flow_id: Unique in the figure: "<node>|<label>".
         node: The drawn node the flow belongs to.
         label: The port label of the view's edge (``Building.HeatReceivedInWatt``); empty for a synthetic flow.
-        source_label: The source output's port label, for a link into a dynamic input; empty otherwise.
+        source_label: The source output's port label, for a link into a receiver input; empty otherwise.
         value_kwh: Signed energy over the run in kWh: positive into the node, negative out of it.
         carrier: The carrier's value, None for a residual.
         kind: What is at the other end.

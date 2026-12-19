@@ -734,6 +734,23 @@ class ProbeSet:
             {"already_performed_measures.heating_system.type_of_system": "conventional_oil_heating"},
             [{"id": "solar_thermal_system", "options": {"supplies": "dhw_only"}}],
         ),
+        # A building's collector that states its supplies beside a planned collector (hisim-planned-collector-beside-stated-supplies-c566).
+        "pair:solar_thermal_measure_beside_a_building_collector": (
+            {"already_performed_measures.solar_thermal_system": {"supplies": "dhw_only"}},
+            [{"id": "solar_thermal_system", "options": {"supplies": "dhw_only"}}],
+        ),
+        "pair:solar_thermal_measure_dhw_and_space_heating_beside_a_building_collector": (
+            {"already_performed_measures.solar_thermal_system": {"supplies": "dhw_only"}},
+            [{"id": "solar_thermal_system", "options": {"supplies": "dhw_and_space_heating"}}],
+        ),
+        "pair:solar_thermal_measure_beside_a_dhw_and_space_heating_building_collector": (
+            {"already_performed_measures.solar_thermal_system": {"supplies": "dhw_and_space_heating"}},
+            [{"id": "solar_thermal_system", "options": {"supplies": "dhw_only"}}],
+        ),
+        "pair:solar_thermal_measure_dhw_and_space_heating_beside_a_dhw_and_space_heating_building_collector": (
+            {"already_performed_measures.solar_thermal_system": {"supplies": "dhw_and_space_heating"}},
+            [{"id": "solar_thermal_system", "options": {"supplies": "dhw_and_space_heating"}}],
+        ),
         "pair:flow_temperature_on_heat_pump": (
             {"already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
              "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 40},

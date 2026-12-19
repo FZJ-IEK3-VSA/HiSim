@@ -31,6 +31,7 @@ components:
       - {$port: outside_air}                                # OutsideAirTemperatureInCelsius
       - {$port: hot_water_demand}                           # WaterConsumption
       - {$port: circuit}                                    # the generator's supply temperature and mass flow
+      - {$port: solar_dhw}                                  # the optional solar collector's supply temperature and mass flow
 
 interface:
   needs:
@@ -43,6 +44,10 @@ interface:
     hot_water_demand: {into: [DHWStorage], partner: UtspLpgConnector}
     circuit:          {circuit: dhw, member: DHWStorage}
                       # binds heating.dhw: supply leg and pump are the generator's, the return leg this cylinder's
+  provides:
+    solar_dhw:        {circuit: solar_dhw, member: DHWStorage, optional: true}
+                      # binds heating/solar_thermal: the collector's pump and supply leg, this cylinder's secondary coil
+                      # as its default connections wire it; optional, so a house without solar thermal leaves it unbound (D20)
 
 tests:
   # One day at 900 s beside the occupancy and the other end of the dhw circuit, the twin's heat pump (at most about
@@ -51,7 +56,7 @@ tests:
     - {output: DHWStorage.StepMeanWaterTemperatureToHeatGeneratorInCelsius, unit: CELSIUS, min: 0, max: 100}
     - {output: DHWStorage.StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius, unit: CELSIUS, min: 0, max: 100}
     - {output: DHWStorage.WaterTemperatureFromHeatGenerator, unit: CELSIUS, min: 0, max: 100}
-    - {output: DHWStorage.WaterTemperatureFromSecondaryHeatGenerator, unit: CELSIUS, min: 0, max: 100}   # no solar coil
+    - {output: DHWStorage.WaterTemperatureFromSecondaryHeatGenerator, unit: CELSIUS, min: 0, max: 100}
     - {output: DHWStorage.WaterTemperatureAtStartOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
     - {output: DHWStorage.WaterTemperatureAtEndOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
     - {output: DHWStorage.StandbyTemperatureLoss, unit: CELSIUS, min: 0, max: 10}          # a drop per step, well below 1 K

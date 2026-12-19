@@ -583,9 +583,11 @@ real one cannot show (§9.3).
 
 **The real library** (§13 steps 4 and 5) is `energy_systems/assemblies/`: `heating/air_source_heat_pump`,
 `heating/air_source_heat_pump_space_heating_only` (no DHW: a second assembly, D29),
-`heating/gas_condensing_boiler`, `heating/oil_boiler`, `heating/pellet_boiler`, `heating/wood_chip_boiler`,
-`heating/hydrogen_boiler` (one assembly per fuel), `heating/district_heating`, `heating/electric_resistive`,
-`heating/solar_thermal` (the collectors and their pump controller, charging a cylinder's solar coil),
+`heating/gas_condensing_boiler`, `heating/gas_conventional_boiler`, `heating/oil_boiler` (conventional),
+`heating/oil_condensing_boiler`, `heating/pellet_boiler`, `heating/wood_chip_boiler`,
+`heating/hydrogen_boiler` (one assembly per fuel and boiler type, D21's amendment), `heating/district_heating`,
+`heating/electric_resistive`, `heating/solar_thermal` (the collectors and their pump controller, charging a
+cylinder's solar coil),
 `dhw/indirect_cylinder`, `pv/array`, `storage/battery`, `control/ems_self_consumption`, `supply/electricity_grid`,
 `supply/gas_connection`, `supply/oil_tank`, `supply/pellet_store`, `supply/wood_chip_store`,
 `supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`, as in its twin) and
@@ -597,16 +599,18 @@ supply in place of the heat pump). `household_district_heating_building_sizer.co
 site plus seven (the connection feeding the heat distribution directly, without a buffer, and its heat meter; the
 distribution's `NO_STORAGE_MASS_FLOW_FIX` position is a site line), and
 `household_electric_heating_building_sizer.composed.energy_system.yaml` a site without heat distribution plus six (the
-direct electric heater, which the `Building` reads through a need of its own, in place of the heat pump). The two
-solar thermal twins have no composed file yet. Since 2026-10-21 (owner decision on hisim-dhw-tank-one-return-7kq2)
-their cylinder takes the generator on its primary coil and the collector on its secondary, solar coil, both through
-the cylinder's default connections, which removes the explicit wires a circuit end could not lower to; the composed
-files, their gates and the reorder of the heat-pump solar setup are still to be built (§13 step 5). The table
+direct electric heater, which the `Building` reads through a need of its own, in place of the heat pump). Of the two
+solar thermal twins, the gas-plus-solar one has its composed file
+(`household_gas_solar_thermal_building_sizer.composed.energy_system.yaml`), which imports `heating/solar_thermal`
+beside the gas boiler and binds the cylinder's optional `solar_dhw` end; the heat-pump solar composed file and the
+reorder/re-record of its twin are still to be built (§13 step 5). Since 2026-10-21 (owner decision on
+hisim-dhw-tank-one-return-7kq2) both cylinders take the generator on their primary coil and the collector on their
+secondary, solar coil, through the cylinder's default connections. The table
 `hisim/energy_system/assemblies/twins.py` names every composed file, its twin and the rename of its members to the
 twin's names. `tests/assemblies/test_twin_gates.py`, on `tests/assemblies/twin_gate.py`, runs one gate per row: it
 expands the composed file, renames its members and asserts the twin outside the listed intended differences: G7 (the
-battery's one-element `sizing_sources` list) and, where the generator has a buffer, one neutral swap of the
-sequence. It then runs both for one day: every result column and KPI equal. The golden gate's `composed` mode runs each
+battery's one-element `sizing_sources` list) and, where the generator has a buffer adjacent to the cylinder in the
+twin, one neutral swap of the sequence. It then runs both for one day: every result column and KPI equal. The golden gate's `composed` mode runs each
 composed file for the week and the full year and compares its KPIs, renamed through the same table, with the Python
 setup's goldens (`golden_references/README.md`).
 

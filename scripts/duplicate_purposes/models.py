@@ -7,6 +7,7 @@ named value holds either a physical payload or a documented technical limit with
 from __future__ import annotations
 
 import ast
+import math
 import re
 from dataclasses import dataclass
 from typing import FrozenSet, Mapping, Optional, Tuple, TypeAlias, cast
@@ -271,9 +272,24 @@ class JudgeEnvironment:
     URL_VARIABLE: str = "HISIM_DUPLICATE_JUDGE_URL"
     MODEL_VARIABLE: str = "HISIM_DUPLICATE_JUDGE_MODEL"
     API_KEY_VARIABLE: str = "HISIM_DUPLICATE_JUDGE_API_KEY"
+    TEMPERATURE_VARIABLE: str = "HISIM_DUPLICATE_JUDGE_TEMPERATURE"
+    TOP_P_VARIABLE: str = "HISIM_DUPLICATE_JUDGE_TOP_P"
+    MAX_TOKENS_VARIABLE: str = "HISIM_DUPLICATE_JUDGE_MAX_TOKENS"
     #: Request timeout in seconds (source: OpenAI Python SDK DEFAULT_TIMEOUT = 600 s, reduced to
-    #: 120 s because this tool judges one short function pair per request against a local server).
+    #: 120 s because this tool judges one short function cluster per request against a local server).
     DEFAULT_TIMEOUT_IN_SECONDS: float = 120.0
+    #: Default sampling temperature (source: DeepSeek recommended sampling parameters for reasoning models).
+    DEFAULT_TEMPERATURE: float = 1.0
+    #: Default nucleus sampling top_p (source: DeepSeek recommended sampling parameters).
+    DEFAULT_TOP_P: float = 0.95
+    #: Default completion token budget, large enough for reasoning models without silent truncation.
+    DEFAULT_MAX_TOKENS: int = 16384
+    #: Default parallel HTTP worker count for ``judge``.
+    DEFAULT_WORKER_COUNT: int = 1
+    #: Header used by the local LiteLLM proxy for sticky-session load balancing across backends.
+    SESSION_META_HEADER: str = "X-Hisim-Meta"
+    #: Source identifier recorded inside ``X-Hisim-Meta``.
+    SESSION_SOURCE: str = "duplicate-purposes"
 
 
 class CliDefaults:
@@ -520,8 +536,87 @@ class CandidatePair:
 
 
 @dataclass(frozen=True)
+class CandidateCluster:
+    """Connected component of candidate duplicate functions collapsed before judging.
+
+    Grouping identical-body clone families and overlapping similar-purpose pairs eliminates the
+    O(k^2) pairwise explosion when three or more functions duplicate the same logic.
+
+    Attributes:
+        members: Deterministically ordered function records belonging to this cluster.
+        kind: ``identical_body`` when every link in the cluster is a clone, ``similar_purpose``
+            when every link is a purpose-similarity match, or ``mixed`` when both appear.
+        max_similarity_ratio: Highest pairwise Jaccard similarity ratio observed in the cluster.
+        shared_signals: Union of structural signals shared across the cluster's links.
+        pair_count: Number of pairwise candidate edges collapsed into this cluster.
+    """
+
+    members: Tuple[FunctionPurpose, ...]
+    kind: str
+    max_similarity_ratio: float
+    shared_signals: Tuple[str, ...] = ()
+    pair_count: int = 1
+
+    def to_dict(self) -> JsonObject:
+        """Return a deterministic JSON object representing this cluster."""
+        return {
+            "members": [member.to_dict() for member in self.members],
+            "kind": self.kind,
+            "max_similarity_ratio": round(self.max_similarity_ratio, 6),
+            "shared_signals": list(self.shared_signals),
+            "pair_count": self.pair_count,
+        }
+
+    @classmethod
+    def from_pair(cls, pair: CandidatePair) -> "CandidateCluster":
+        """Wrap a single candidate pair as a two-member cluster."""
+        return cls(
+            members=(pair.left, pair.right),
+            kind=pair.kind,
+            max_similarity_ratio=pair.similarity_ratio,
+            shared_signals=pair.shared_signals,
+            pair_count=1,
+        )
+
+
+@dataclass(frozen=True)
+class ArchitectureContext:
+    """Repository architecture and open-bead context attached to one candidate cluster.
+
+    Attributes:
+        groups_by_module: Mapping from dotted module name to ``system_docs/module_graph.yaml`` group.
+        merge_legality: One of ``same_group``, ``direct_import_allowed``, ``shared_lower_group``,
+            ``cross_boundary_forbidden``, or ``unknown``.
+        direct_target_groups: Groups that every member's group may already import directly.
+        shared_lower_groups: Lower groups importable by every member's group (legal shared homes).
+        already_tracked_beads: Matching open ``(bead_id, title)`` pairs from ``.beads/issues.jsonl``.
+    """
+
+    groups_by_module: Mapping[str, str]
+    merge_legality: str = "unknown"
+    direct_target_groups: Tuple[str, ...] = ()
+    shared_lower_groups: Tuple[str, ...] = ()
+    already_tracked_beads: Tuple[Tuple[str, str], ...] = ()
+
+    def summary_line(self) -> str:
+        """Return a concise one-line description of module-graph legality and tracked beads."""
+        group_names = sorted(set(self.groups_by_module.values()))
+        parts = [f"module_graph={self.merge_legality}"]
+        if group_names:
+            parts.append(f"groups={', '.join(group_names)}")
+        if self.direct_target_groups:
+            parts.append(f"direct_target={', '.join(self.direct_target_groups)}")
+        if self.shared_lower_groups:
+            parts.append(f"shared_lower_groups={', '.join(self.shared_lower_groups)}")
+        if self.already_tracked_beads:
+            ids = ", ".join(bead_id for bead_id, _title in self.already_tracked_beads)
+            parts.append(f"matching_open_beads={ids}")
+        return "; ".join(parts)
+
+
+@dataclass(frozen=True)
 class Verdict:
-    """The judge's answer for one candidate pair.
+    """The judge's answer for one candidate pair or cluster.
 
     Attributes:
         status: ``confirmed`` when the functions share a purpose, ``rejected`` when they do
@@ -529,21 +624,34 @@ class Verdict:
         same_purpose: The model's yes/no answer, or None when unparsed.
         could_replace: ``yes``, ``no``, ``with changes`` or None when unparsed.
         reason: One-sentence reason from the model, or the parse failure description.
+        merge_value: Optional consolidation priority: ``high``, ``medium``, ``low`` or ``do_not_merge``.
+        recommended_home: Optional suggested target module path for the consolidated function.
+        already_tracked_by: Optional existing open bead ID that already tracks this cleanup.
     """
 
     status: str
     same_purpose: Optional[bool]
     could_replace: Optional[str]
     reason: str
+    merge_value: Optional[str] = None
+    recommended_home: str = ""
+    already_tracked_by: str = ""
 
     def to_dict(self) -> JsonObject:
         """Return the JSON object stored for this verdict in the judge cache."""
-        return {
+        payload: JsonObject = {
             "status": self.status,
             "same_purpose": self.same_purpose,
             "could_replace": self.could_replace,
             "reason": self.reason,
         }
+        if self.merge_value is not None:
+            payload["merge_value"] = self.merge_value
+        if self.recommended_home:
+            payload["recommended_home"] = self.recommended_home
+        if self.already_tracked_by:
+            payload["already_tracked_by"] = self.already_tracked_by
+        return payload
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> "Verdict":
@@ -552,17 +660,28 @@ class Verdict:
         could = data.get("could_replace")
         raw_status = data.get("status", "unparsed")
         status = raw_status if isinstance(raw_status, str) and raw_status in {"confirmed", "rejected", "unparsed"} else "unparsed"
+        raw_value = data.get("merge_value")
+        merge_value = (
+            raw_value
+            if isinstance(raw_value, str) and raw_value in {"high", "medium", "low", "do_not_merge"}
+            else None
+        )
+        raw_home = data.get("recommended_home")
+        raw_tracked = data.get("already_tracked_by")
         return cls(
             status=status,
             same_purpose=same if isinstance(same, bool) else None,
             could_replace=str(could) if isinstance(could, str) else None,
             reason=str(data.get("reason", "")),
+            merge_value=merge_value,
+            recommended_home=raw_home.strip() if isinstance(raw_home, str) else "",
+            already_tracked_by=raw_tracked.strip() if isinstance(raw_tracked, str) else "",
         )
 
 
 @dataclass(frozen=True)
 class JudgeSettings:
-    """Endpoint, model and optional API key read from the environment.
+    """Endpoint, model, sampling controls and optional API key read from the environment.
 
     Settings are validated once at the start of the judge stage so a missing configuration
     refuses before any network request or report file is written.
@@ -571,19 +690,32 @@ class JudgeSettings:
     url: str
     model: str
     api_key: Optional[str] = None
+    temperature: float = JudgeEnvironment.DEFAULT_TEMPERATURE
+    top_p: float = JudgeEnvironment.DEFAULT_TOP_P
+    max_tokens: int = JudgeEnvironment.DEFAULT_MAX_TOKENS
 
     @classmethod
-    def from_environment(cls, environ: Mapping[str, str]) -> "JudgeSettings":
+    def from_environment(
+        cls,
+        environ: Mapping[str, str],
+        *,
+        temperature: Optional[float] = None,
+        top_p: Optional[float] = None,
+        max_tokens: Optional[int] = None,
+    ) -> "JudgeSettings":
         """Read the judge configuration, refusing when the URL or model variable is missing.
 
         Args:
             environ: The environment mapping, normally ``os.environ``.
+            temperature: Optional CLI override for sampling temperature.
+            top_p: Optional CLI override for nucleus sampling ``top_p``.
+            max_tokens: Optional CLI override for completion token budget.
 
         Returns:
             The validated judge settings with the full chat-completions URL.
 
         Raises:
-            JudgeConfigurationError: If either required environment variable is unset or empty.
+            JudgeConfigurationError: If required variables are missing or sampling settings are invalid.
         """
         url = environ.get(JudgeEnvironment.URL_VARIABLE, "").strip()
         model = environ.get(JudgeEnvironment.MODEL_VARIABLE, "").strip()
@@ -599,7 +731,27 @@ class JudgeSettings:
                 f"(missing: {', '.join(missing)})"
             )
         api_key = environ.get(JudgeEnvironment.API_KEY_VARIABLE, "").strip() or None
-        return cls(url=cls.chat_completions_url(url), model=model, api_key=api_key)
+        resolved_temperature = _parse_optional_float(
+            temperature, environ.get(JudgeEnvironment.TEMPERATURE_VARIABLE), JudgeEnvironment.DEFAULT_TEMPERATURE, "temperature"
+        )
+        resolved_top_p = _parse_optional_float(
+            top_p, environ.get(JudgeEnvironment.TOP_P_VARIABLE), JudgeEnvironment.DEFAULT_TOP_P, "top_p"
+        )
+        resolved_max_tokens = _parse_optional_positive_int(
+            max_tokens, environ.get(JudgeEnvironment.MAX_TOKENS_VARIABLE), JudgeEnvironment.DEFAULT_MAX_TOKENS, "max_tokens"
+        )
+        if resolved_temperature < 0.0:
+            raise JudgeConfigurationError(f"temperature must be non-negative, got {resolved_temperature}")
+        if not 0.0 < resolved_top_p <= 1.0:
+            raise JudgeConfigurationError(f"top_p must lie in (0, 1], got {resolved_top_p}")
+        return cls(
+            url=cls.chat_completions_url(url),
+            model=model,
+            api_key=api_key,
+            temperature=resolved_temperature,
+            top_p=resolved_top_p,
+            max_tokens=resolved_max_tokens,
+        )
 
     @staticmethod
     def chat_completions_url(url: str) -> str:
@@ -614,3 +766,39 @@ class JudgeSettings:
         if stripped.endswith("/v1"):
             return f"{stripped}/chat/completions"
         return f"{stripped}/v1/chat/completions"
+
+
+def _parse_optional_float(
+    override: Optional[float], raw_env: Optional[str], default: float, name: str
+) -> float:
+    """Resolve a finite float setting from CLI override, environment variable, or default."""
+    if override is not None:
+        value = float(override)
+    elif raw_env is not None and raw_env.strip():
+        try:
+            value = float(raw_env.strip())
+        except ValueError as error:
+            raise JudgeConfigurationError(f"{name} must be a finite number, got {raw_env!r}") from error
+    else:
+        value = default
+    if not math.isfinite(value):
+        raise JudgeConfigurationError(f"{name} must be a finite number, got {value}")
+    return value
+
+
+def _parse_optional_positive_int(
+    override: Optional[int], raw_env: Optional[str], default: int, name: str
+) -> int:
+    """Resolve a positive integer setting from CLI override, environment variable, or default."""
+    if override is not None:
+        value = int(override)
+    elif raw_env is not None and raw_env.strip():
+        try:
+            value = int(raw_env.strip())
+        except ValueError as error:
+            raise JudgeConfigurationError(f"{name} must be a positive integer, got {raw_env!r}") from error
+    else:
+        value = default
+    if value <= 0:
+        raise JudgeConfigurationError(f"{name} must be a positive integer, got {value}")
+    return value

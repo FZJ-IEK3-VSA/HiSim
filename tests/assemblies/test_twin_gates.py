@@ -81,7 +81,7 @@ class BufferSwap:
         cylinders = names_by_class.get(cls.class_path(cls.CYLINDER_CLASS), [])
         assert len(buffers) == 1 and len(cylinders) == 1, (entry.twin, buffers, cylinders)
         names = list(components)
-        if abs(names.index(cylinders[0]) - names.index(buffers[0])) != 1:
+        if names.index(buffers[0]) - names.index(cylinders[0]) != 1:
             # The solar twin places the collector and its controller between the buffer and the cylinder, so the
             # composed file reproduces the twin's order directly and there is no swap to make.
             return ()

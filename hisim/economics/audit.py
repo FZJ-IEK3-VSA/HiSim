@@ -134,6 +134,9 @@ def build_input_audit(
                 bound = [slot for slot, is_bound in award.caps_binding_per_slot.items() if is_bound]
                 if bound:
                     caps[award.scheme_id] = bound
+        anyway_credit = (
+            result.anyway_credits.get(subject_facts.subject) if result else None
+        )
         rows.append(
             ResolvedInputRow(
                 subject=subject_facts.subject,
@@ -152,11 +155,9 @@ def build_input_audit(
                 caps_binding_by_scheme=caps,
                 # The anyway (Sowieso) share behind this subject's anyway credit and the cost it
                 # was applied to, so the audited credit is a multiplication the reader can check.
-                anyway_share=(
-                    result.anyway_share_by_subject.get(subject_facts.subject) if result else None
-                ),
+                anyway_share=anyway_credit.share if anyway_credit is not None else None,
                 anyway_basis_in_euro=(
-                    result.anyway_basis_by_subject.get(subject_facts.subject) if result else None
+                    anyway_credit.basis_in_euro if anyway_credit is not None else None
                 ),
                 flags=flags,
             )

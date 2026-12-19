@@ -64,6 +64,7 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import (
+    AnywayCredit,
     LifecycleCo2Result,
     LifecycleCostResult,
     ReferenceAreas,
@@ -2498,13 +2499,9 @@ class StagedEvaluator:
             parameters=parameters,
             annual_heat_demand_in_kwh=equivalent_heat,
         )
-        shares: Dict[str, float] = {}
-        bases: Dict[str, float] = {}
-        kinds: Dict[str, str] = {}
+        anyway_credits: Dict[str, AnywayCredit] = {}
         for result in per_stage:
-            shares.update(result.anyway_share_by_subject)
-            bases.update(result.anyway_basis_by_subject)
-            kinds.update(result.anyway_basis_kind_by_subject)
+            anyway_credits.update(result.anyway_credits)
         return LifecycleCostResult(
             perspective_id=perspective.id,
             parameters=per_stage[0].parameters,
@@ -2540,9 +2537,7 @@ class StagedEvaluator:
             annual_energy_attribution_by_subject_in_kwh=dict(
                 year_one.annual_energy_attribution_by_subject_in_kwh
             ),
-            anyway_share_by_subject=shares,
-            anyway_basis_by_subject=bases,
-            anyway_basis_kind_by_subject=kinds,
+            anyway_credits=anyway_credits,
             modernization_levy=last.modernization_levy,
             # The plan's heat demand is the one its heat-cost figure divided by — the equivalent
             # annual heat of the whole horizon, not the last stage's — so the published assumption

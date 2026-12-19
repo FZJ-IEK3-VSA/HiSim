@@ -465,16 +465,16 @@ def _timeline_detail_table(result: LifecycleCostResult) -> str:
     category cell.
     """
     rows: List[List[str]] = []
-    shares = result.anyway_share_by_subject
-    bases = result.anyway_basis_by_subject
+    credit_by_subject = result.anyway_credits
     for detail_year in views.timeline_detail_rows(result):
         for row in detail_year.rows:
             # An anyway credit is `share x basis`, so the category cell of that row carries the
             # share and the basis, and the row multiplies out to the amount beside it.
             category = row.category.value
-            if row.category == CostCategory.ANYWAY_COST_CREDIT and row.subject in shares:
+            if row.category == CostCategory.ANYWAY_COST_CREDIT and row.subject in credit_by_subject:
                 # No product: the amount is in this row's own Nominal cell, two columns right.
-                factor = anyway_credit_text(shares[row.subject], bases.get(row.subject))
+                credit = credit_by_subject[row.subject]
+                factor = anyway_credit_text(credit.share, credit.basis_in_euro)
                 category = f"{category} (anyway {factor})"
             rows.append(
                 [

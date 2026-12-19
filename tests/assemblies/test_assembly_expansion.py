@@ -660,5 +660,40 @@ def test_the_reserved_installation_year_is_authoritative_over_a_member_config_li
     flat, record = expand_text(
         site(imports="boiler: {assembly: test/aged_boiler_literal, installation_year: 1985}"), library.resolver()
     )
-    assert flat.components["boiler-Boiler"].config == {"installation_year": 1985}
+    assert flat.components["boiler-Boiler"].config == {}
     assert record.instance("boiler").reserved == {"installation_year": 1985}
+
+    overridden, overridden_record = expand_text(
+        site(imports="boiler: {assembly: test/aged_boiler_literal, installation_year: 1988}"), library.resolver()
+    )
+    assert overridden.components["boiler-Boiler"].config == {"installation_year": 1988}
+    assert overridden_record.instance("boiler").reserved == {"installation_year": 1988}
+
+
+@pytest.mark.assemblies
+def test_installation_year_handles_constructor_and_no_preset_members(tmp_path: Path) -> None:
+    """Catches constructor members dropping installation_year or no-preset members ignoring field defaults."""
+    library = Library(tmp_path)
+    library.add(
+        "test/ctor_and_default_boiler",
+        f"""
+        schema_version: 4
+        kind: assembly
+        name: test/ctor_and_default_boiler
+        description: One boiler built by constructor and one without a preset.
+        components:
+          CtorBoiler:
+            class: {Mocks.CLASSES}.MockBoiler
+            constructor:
+              preset_aged: {{name: CtorBoiler}}
+          PlainBoiler:
+            class: {Mocks.CLASSES}.MockBoiler
+        tests: {{bounds: [], monotone: []}}
+        """,
+    )
+    flat, _record = expand_text(
+        site(imports="boiler: {assembly: test/ctor_and_default_boiler, installation_year: 1985}"),
+        library.resolver(),
+    )
+    assert flat.components["boiler-CtorBoiler"].config == {"installation_year": 1985}
+    assert flat.components["boiler-PlainBoiler"].config == {"installation_year": 1985}

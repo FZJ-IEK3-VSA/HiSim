@@ -28,7 +28,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.25,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -62,7 +61,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -96,7 +94,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -130,7 +127,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -164,7 +160,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -198,7 +193,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -232,7 +226,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -266,7 +259,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -300,7 +292,6 @@
       },
       "vat_rate": 0.0,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -334,7 +325,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -368,7 +358,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -402,7 +391,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -436,7 +424,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -470,7 +457,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.3,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -504,7 +490,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -538,7 +523,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -568,7 +552,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -598,7 +581,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -632,7 +614,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -666,7 +647,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.25,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -700,7 +680,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -734,7 +713,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -768,7 +746,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -802,7 +779,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -836,7 +812,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -870,7 +845,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -904,7 +878,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -938,7 +911,6 @@
       },
       "vat_rate": 0.0,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -972,7 +944,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1006,7 +977,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1040,7 +1010,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1074,7 +1043,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1108,7 +1076,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.3,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1142,7 +1109,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1176,7 +1142,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1206,7 +1171,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1236,7 +1200,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1270,7 +1233,6 @@
       },
       "vat_rate": 0.135,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1306,7 +1268,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1342,7 +1303,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1378,7 +1338,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1414,7 +1373,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1450,7 +1408,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1486,7 +1443,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1522,7 +1478,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1558,7 +1513,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1594,7 +1548,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1630,7 +1583,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.1,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1666,7 +1618,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.1,
       "source_ids": [
         "src_renovisor_contract_measure_costs_36af54a",
         "src_ai_estimates",
@@ -1713,7 +1664,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1753,7 +1703,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1789,7 +1738,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1825,7 +1773,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1861,7 +1808,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1897,7 +1843,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1933,7 +1878,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -1969,7 +1913,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -2005,7 +1948,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -2041,7 +1983,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -2077,7 +2018,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -2113,7 +2053,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.1,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -2149,7 +2088,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.1,
       "source_ids": [
         "src_renovisor_contract_measure_costs_36af54a",
         "src_ai_estimates",
@@ -2197,7 +2135,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.0,
       "source_ids": [
         "src_ai_estimates"
       ],
@@ -2237,7 +2174,6 @@
       "price_basis": "AS_LEGACY",
       "energy_related_cost_share": 1.0,
       "anyway_threshold_years_override": 5.0,
-      "legacy_flat_subsidy_share": 0.2,
       "source_ids": [
         "src_ai_estimates"
       ],

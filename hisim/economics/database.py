@@ -288,7 +288,6 @@ class CostDatabase:
                     if item.get("anyway_threshold_years_override") is not None
                     else None
                 ),
-                legacy_flat_subsidy_share=float(item.get("legacy_flat_subsidy_share", 0.0)),
                 price_basis=item.get("price_basis", "NET"),
                 notes=item.get("notes"),
                 data_file=file_name,

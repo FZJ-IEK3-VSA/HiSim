@@ -460,7 +460,6 @@ rather than editing an old one — old basis years keep reproducing their publis
   "embodied_co2": {"value": 165.0, "per_unit": "kW"},
   "vat_rate": 0.19,
   "price_basis": "AS_LEGACY",                // see assumptions below
-  "legacy_flat_subsidy_share": 0.30,         // RETIRED SHIM, read by no pricing — see below
   "energy_related_cost_share": 1.0,          // coupled-cost share for envelope measures, see §3.2b
   "anyway_threshold_years_override": null,   // per-class anyway threshold; envelope ships 5.0
   "source_ids": ["src_ai_estimates"],        // mandatory
@@ -475,24 +474,15 @@ rather than editing an old one — old basis years keep reproducing their publis
 absolute yearly fee (a metering fee, a chimney sweep) belongs in
 `fixed_operation_cost_in_euro_per_year` instead.
 
-#### 3.2a Retired shim field: `legacy_flat_subsidy_share` (§10.1, W2.6)
+#### 3.2a Retired flat subsidy shim (§10.1, W2.6)
 
-**This is the one field of the device schema that is not device data, and nothing that prices
-reads it any more.** It carries the flat percentage subsidy the pre-catalog implementation applied
-to a device's investment. Until 2026-09-24 a flat shim in `calculators/subsidy_application.py`
-booked it as a grant whenever no subsidy catalog was loaded; that shim is **retired** (owner
-decision on the PR #799 review): with no catalog, no subsidy is booked on any path — the
-evaluator, the postprocessing bridge, `python -m hisim.economics evaluate`, the reports and the
-scenario cube alike. Properties a reviewer should know:
-
-- still loaded into `DeviceEntry` and validated, and kept in the `devices_*.json` files until its
-  removal, but read by no calculation;
-- **not scenario-overlayable** (§3.10): sweeping a subsidy level is a subsidy axis, expressed
-  through the catalog and the perspective's subsidy mode, not through a device price;
-- results archived before the retirement may still carry its `LEGACY_FLAT` support entries and
-  `LEGACY_MIGRATION_SHIM` provenance records; both still load and render, and nothing new emits
-  them;
-- do not add it to new entries; add a scheme to `subsidy_catalog/<COUNTRY>.json` instead.
+The pre-catalog flat-percentage subsidy shim is **retired** (owner decision on the PR #799
+review): with no subsidy catalog, no subsidy is booked on any path — the evaluator, the
+postprocessing bridge, `python -m hisim.economics evaluate`, the reports and the scenario cube
+alike. The retired device field has been removed from the data files and `DeviceEntry`. Results
+archived before the retirement may still carry its `LEGACY_FLAT` support entries and
+`LEGACY_MIGRATION_SHIM` provenance records; both still load and render, and nothing new emits
+them. Support is priced from `subsidy_catalog/<COUNTRY>.json` only.
 
 #### 3.2b Building envelope measures (spec Q7)
 
@@ -641,9 +631,8 @@ as `ComponentCostFacts.size_unit` spells it (`"kW"`, `"kWh"`, `"L"`, `"m2"`, `"-
 a measure sized in another unit, and `validate` checks it against the cost database's unit for the
 scheme's asset classes. The shipped `DE.json` encodes BEG EM (base 30 % +
 speed/income/efficiency bonuses, 70 % cap), §35c EStG (mutually exclusive with BEG) and the
-KfW supplementary loan; `AT.json` a lump-sum boiler-replacement grant. The rough SEAI-like flat
-shares the Irish device entries carry in `legacy_flat_subsidy_share` are no longer priced (the
-§10.1 shim is retired, §3.2a); support is priced from `subsidy_catalog/<COUNTRY>.json` only.
+KfW supplementary loan; `AT.json` a lump-sum boiler-replacement grant. Support is priced from
+`subsidy_catalog/<COUNTRY>.json` only.
 
 Every context field a scheme's conditions reference must have a localized (de + en) entry in
 `questions_<COUNTRY>.json`, or validation fails — that's what keeps the user questionnaire
@@ -662,7 +651,7 @@ can overlay individual datapoints by dotted path:
 
 Overlaid values enter the provenance ledger as `SCENARIO_OVERLAY`, so an explained result names
 exactly which numbers were counterfactual. `country` and the dataset paths are deliberately not
-sweepable, and neither is the retired `legacy_flat_subsidy_share` shim field (§3.2a).
+sweepable.
 
 ---
 

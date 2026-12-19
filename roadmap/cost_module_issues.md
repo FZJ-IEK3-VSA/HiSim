@@ -195,8 +195,8 @@ were resolved with a documented default to keep the implementation moving; they 
       something meaningful.
     All values are placeholders to be replaced by reviewed sources; the bands are honest
     guesses of market spreads, not survey data. Ireland has **no subsidy catalog yet** (SEAI
-    grants would be the natural content) — the legacy flat shim fields carry rough SEAI-like
-    shares (HP 25 %, solar 30 %, PV 20 %) so `*_net` perspectives differ from `*_gross`.
+    grants would be the natural content); the retired legacy flat shim fields were removed in
+    `hisim-orsv`, so `*_net` currently matches `*_gross` until an Irish subsidy catalog ships.
 
 26. **Report layer (LIFECYCLE_COST_REPORT, added 2026-07-07)**: `reporting.py` + → hisim-economics-engine-cyc.23
     `report_plots.py` write `cost_summary.md`, `lifecycle_report.html` and five PNGs; the flag

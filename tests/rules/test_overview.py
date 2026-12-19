@@ -271,6 +271,44 @@ def test_check_and_a_run_report_the_same_metadata_fault_on_a_plain_file(tmp_path
     assert [fault["code"] for fault in report["stages"][0]["faults"]] == ["EF-09"]
 
 
+def test_check_and_a_run_refuse_an_invalid_entry_in_a_disabled_group(tmp_path: Path) -> None:
+    """Catches ``hisim setup-rules check`` skipping declared LOAD rules before group expansion."""
+    fixture = tmp_path / "disabled_fault.energy_system.yaml"
+    fixture.write_text(
+        "schema_version: 3\nname: disabled fault\nsetup_kind: demo\n"
+        "components:\n"
+        "  weather:\n"
+        "    class: tests.assemblies.mock_components.MockWeather\n"
+        "    preset: standard\n"
+        "groups:\n"
+        "  optional_pv:\n"
+        "    enabled: false\n"
+        "    components:\n"
+        "      pv:\n"
+        "        class: tests.assemblies.mock_components.MockWeather\n"
+        "        preset: standard\n"
+        "        constructor:\n"
+        "          get_default: {}\n",
+        encoding="utf-8",
+    )
+
+    load_code, load_out, _ = Overview.run(
+        ["check", str(fixture), "--stage", "load", "--format", "json"], SetupRuleRegistry.collect()
+    )
+    build_code, build_out, _ = Overview.run(
+        ["check", str(fixture), "--format", "json"], SetupRuleRegistry.collect()
+    )
+    load_report = json.loads(load_out)
+    build_report = json.loads(build_out)
+
+    assert load_code == ExitCodes.FILE_REJECTED
+    assert build_code == ExitCodes.FILE_REJECTED
+    assert len(load_report["stages"]) == 1
+    assert len(build_report["stages"]) == 1
+    assert [fault["code"] for fault in load_report["stages"][0]["faults"]] == ["EF-11"]
+    assert build_report["stages"][0]["faults"] == load_report["stages"][0]["faults"]
+
+
 def test_the_command_line_answers_from_the_package_registry(capsys: pytest.CaptureFixture[str]) -> None:
     """Catches the noun or a verb missing from the command line."""
     assert main(["setup-rules", "list"]) == ExitCodes.OK

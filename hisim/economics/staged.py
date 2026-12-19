@@ -83,13 +83,7 @@ from hisim.economics.staged_parameters import (
     PlanYearBounds,
 )
 from hisim.economics.subsidies import PayoutKind, SubsidyCatalog
-from hisim.economics.timeline import (
-    CashFlowEntry,
-    CashFlowTimeline,
-    CategorySpecs,
-    CostCategory,
-    StagedSpliceSource,
-)
+from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CategorySpecs, CostCategory, StagedSpliceSource
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
 
@@ -156,31 +150,25 @@ class StagedCategories:
 
     #: Booked in the year the stage starts, escalated to it, for the subjects the stage pays for.
     STAGE_START: FrozenSet[CostCategory] = frozenset(
-        category
-        for category, spec in CategorySpecs.BY_CATEGORY.items()
-        if spec.staged_splice_source is StagedSpliceSource.STAGE_START
+        cat for cat, spec in CategorySpecs.BY_CATEGORY.items() if spec.staged_splice_source is StagedSpliceSource.STAGE_START
     )
 
     #: The stage's own debt service, which the splice replaces by the loan on the booked figures.
     LOAN_SCHEDULE: FrozenSet[CostCategory] = frozenset(
-        category
-        for category, spec in CategorySpecs.BY_CATEGORY.items()
-        if spec.staged_splice_source is StagedSpliceSource.LOAN_SCHEDULE
+        cat for cat, spec in CategorySpecs.BY_CATEGORY.items() if spec.staged_splice_source is StagedSpliceSource.LOAN_SCHEDULE
     )
 
     #: Shifted by the stage's start year and escalated to it, but only for the subjects the stage
     #: pays for: the wear-out of its own purchases.
     OWN_PURCHASE_AGEING: FrozenSet[CostCategory] = frozenset(
-        category
-        for category, spec in CategorySpecs.BY_CATEGORY.items()
-        if spec.staged_splice_source is StagedSpliceSource.OWN_PURCHASE_AGEING
+        cat for cat, spec in CategorySpecs.BY_CATEGORY.items() if spec.staged_splice_source is StagedSpliceSource.OWN_PURCHASE_AGEING
     )
 
     #: The entries a residual value is written down from: the installations the plan charged.
     #: A purchase is split over an INVESTMENT and a PLANNING entry, and their sum in the purchase
     #: year is the gross investment the engine's own write-down uses.
     RESIDUAL_BASIS: FrozenSet[CostCategory] = frozenset(
-        category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.residual_basis
+        cat for cat, spec in CategorySpecs.BY_CATEGORY.items() if spec.residual_basis
     )
 
 

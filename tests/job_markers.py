@@ -41,7 +41,7 @@ class MarkedTest(Protocol):
 class JobMarkers:
     """The job markers of the table in ``system_docs/testing.md`` §2, and the rule that a test carries one.
 
-    The two group markers carried beside a job marker, ``worked_examples`` and ``xdist_group``
+    The group markers carried beside a job marker, ``worked_examples``, ``xdist_group`` and ``criterion``
     (:attr:`GROUP_NAMES`), are not job markers and are not counted. Every marker ``pytest.ini`` declares is
     one or the other, which ``tests/test_job_markers.py`` keeps true.
     """
@@ -67,7 +67,7 @@ class JobMarkers:
     )
     #: The guide's group markers: they select a group inside a job, are carried beside a job marker, and are
     #: not counted. A marker pytest.ini declares that is in neither set fails ``tests/test_job_markers.py``.
-    GROUP_NAMES: ClassVar[FrozenSet[str]] = frozenset({"worked_examples", "xdist_group"})
+    GROUP_NAMES: ClassVar[FrozenSet[str]] = frozenset({"worked_examples", "xdist_group", "criterion"})
 
     @classmethod
     def of(cls, test: MarkedTest) -> List[str]:

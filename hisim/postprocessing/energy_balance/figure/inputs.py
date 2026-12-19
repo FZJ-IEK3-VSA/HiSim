@@ -41,6 +41,7 @@ class ViewLink:
         carrier: The carrier's value (``electricity``, ``space_heating_heat``, ...), None for a residual.
         kind: The edge kind (``transfer``, ``metered``, ``loss``, ``storage``, ``boundary``, ``residual``, ...).
         label: The port the edge comes from, for example ``Building.HeatReceivedInWatt``.
+        source_label: The source output's port label, for a link into a receiver input; empty otherwise.
     """
 
     source: str
@@ -49,6 +50,7 @@ class ViewLink:
     carrier: Optional[str]
     kind: str
     label: str
+    source_label: str = ""
 
 
 @dataclass(frozen=True)
@@ -156,6 +158,7 @@ class SankeyInputs:
                     carrier=link.get("carrier"),
                     kind=str(link["kind"]),
                     label=str(link["label"]),
+                    source_label=str(link.get("source_label", "")),
                 )
             )
         return nodes, tuple(links)

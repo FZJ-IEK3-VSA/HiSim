@@ -548,7 +548,9 @@ class PlacementSearch:
         links = {}
         for link in graph.links:
             flow = next(f for f in graph.node(link.source).flows if f.link_id == link.link_id)
-            name = context.style.flow_name(flow, FigureTexts.owner_class(flow, context.inputs.class_of))
+            owner_class = FigureTexts.owner_class(flow, context.inputs.class_of)
+            source_class = FigureTexts.source_class(flow, context.inputs.class_of)
+            name = context.style.flow_name(flow, owner_class, source_class)
             lines = (*name.split("\n"), "00,000 kWh")
             links[link.link_id] = context.measure.size(TextBlock(lines, constants.font_pt, len(lines)))[0]
         return TextSizes(titles, links)

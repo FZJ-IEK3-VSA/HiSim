@@ -4,6 +4,7 @@ Every test builds a small synthetic view (``tests/sankey_test_systems.py``), so 
 the figures of the real twins are laid out in the golden jobs.
 """
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -12,10 +13,15 @@ import json
 import pytest
 
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
+from hisim.postprocessing.energy_balance.figure.geometry import Side
 from hisim.postprocessing.energy_balance.figure.graph import Chains, DrawnGraph, DrawnNode, Flow, FlowKind, GraphBuilder, Link, Role, Roles, TreeEdge, Trees
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputError, SankeyInputs, ViewLink, ViewNode
+from hisim.postprocessing.energy_balance.figure.labels import TextBlock, TextMeasure
 from hisim.postprocessing.energy_balance.figure.metrics import Metrics
+from hisim.postprocessing.energy_balance.figure.parameters import FlowParams, LayoutConstants
+from hisim.postprocessing.energy_balance.figure.search import PlacementSearch
 from hisim.postprocessing.energy_balance.figure.style import NodeStyle, SankeyStyle
+from hisim.postprocessing.energy_balance.figure.texts import FigureTexts, TextContext
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
 from hisim import cli
 from tests.sankey_test_systems import Edge, Kpi, SankeySystems
@@ -466,6 +472,78 @@ def test_style_from_document_and_lookups() -> None:
     assert style.flow_name(charge, "Battery") == "Battery charging"
     with pytest.raises(ValueError):
         SankeyStyle.from_document({"kinds": {"X": {"title": "t"}}})
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "target_label",
+    ("Building.Input_PV_HeatToHeatedZoneInWatt_0", "Building.HeatToHeatedZoneInWattFromPV"),
+)
+def test_a_link_into_a_dynamic_input_is_named_by_its_source_port(target_label: str) -> None:
+    """Both dynamic input names read the class-qualified source port through parse_view, flow_name and text_sizes."""
+    view = {
+        "nodes": [{"name": "PV", "kind": "component"}, {"name": "Building", "kind": "component"}],
+        "links": [
+            {
+                "source": 0,
+                "target": 1,
+                "value_kwh": 5.7,
+                "carrier": "room_heat",
+                "kind": "transfer",
+                "label": target_label,
+                "source_label": "PV.HeatToHeatedZoneInWatt",
+            }
+        ],
+    }
+    nodes, links = SankeyInputs.parse_view(view)
+    assert links[0].source_label == "PV.HeatToHeatedZoneInWatt"
+    inputs = replace(
+        SankeySystems.inputs({}, []),
+        nodes=nodes,
+        links=links,
+        class_of={"PV": "PVSystem", "Building": "Building"},
+    )
+    graph = GraphBuilder.build(inputs)
+    assert {flow.source_label for node in graph.nodes for flow in node.flows if flow.kind is FlowKind.LINK} == {"PV.HeatToHeatedZoneInWatt"}
+    style = SankeyStyle.from_document({"port_names": {"PVSystem.HeatToHeatedZoneInWatt": "Heat released into the rooms"}})
+    constants = LayoutConstants()
+    measure = TextMeasure(constants)
+    context = TextContext(graph, inputs, style, measure, constants)
+    display_name = "Heat released into the rooms"
+    params = FlowParams("", 2.0, 2.0, 0, 1.0, Side.TAIL)
+    for node_name in ("PV", "Building"):
+        flow = next(f for f in graph.node(node_name).flows if f.kind is FlowKind.LINK)
+        assert FigureTexts.flow_name(context, flow, params) == display_name
+    sizes = PlacementSearch.text_sizes(context, {name: (name, "#888888") for name in ("PV", "Building")})
+    expected_width = measure.size(TextBlock((display_name, "00,000 kWh"), constants.font_pt, 2))[0]
+    assert sizes.link_label_width[0] == pytest.approx(expected_width)
+
+
+@pytest.mark.base
+def test_a_source_class_wins_over_the_plain_source_port_and_an_own_port_wins_over_the_source() -> None:
+    """A Battery-specific source name beats the plain port; a target port with its own entry keeps it."""
+    style = SankeyStyle.from_document(
+        {
+            "port_names": {
+                "HeatToHeatedZoneInWatt": "Heat released into the rooms",
+                "Battery.HeatToHeatedZoneInWatt": "Battery heat to the rooms",
+                "HeatReceivedInWatt": "Heat to the rooms",
+            }
+        }
+    )
+    battery = Flow(
+        "B|Building.Input_Battery_HeatToHeatedZoneInWatt_0",
+        "B",
+        "Building.Input_Battery_HeatToHeatedZoneInWatt_0",
+        2.0,
+        "room_heat",
+        FlowKind.LINK,
+        "Battery",
+        source_label="Battery.HeatToHeatedZoneInWatt",
+    )
+    assert style.flow_name(battery, "Building", "Battery") == "Battery heat to the rooms"
+    own = replace(battery, label="Building.HeatReceivedInWatt")
+    assert style.flow_name(own, "Building", "Battery") == "Heat to the rooms"
 
 
 @pytest.mark.base

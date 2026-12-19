@@ -60,6 +60,7 @@ class Flow:
         flow_id: Unique in the figure: "<node>|<label>".
         node: The drawn node the flow belongs to.
         label: The port label of the view's edge (``Building.HeatReceivedInWatt``); empty for a synthetic flow.
+        source_label: The source output's port label, for a link into a dynamic input; empty otherwise.
         value_kwh: Signed energy over the run in kWh: positive into the node, negative out of it.
         carrier: The carrier's value, None for a residual.
         kind: What is at the other end.
@@ -77,6 +78,7 @@ class Flow:
     other_end: str
     link_id: Optional[int] = None
     synthetic: bool = False
+    source_label: str = ""
 
     @property
     def is_input(self) -> bool:
@@ -91,7 +93,7 @@ class Flow:
 
 @dataclass(frozen=True)
 class Link:
-    """A flow between two drawn nodes, in kWh over the run (positive), with its port label and carrier."""
+    """A flow between two drawn nodes, in kWh over the run (positive), with its port label, source port label and carrier."""
 
     link_id: int
     source: str
@@ -99,6 +101,7 @@ class Link:
     value_kwh: float
     carrier: Optional[str]
     label: str
+    source_label: str = ""
 
 
 @dataclass(frozen=True)
@@ -242,10 +245,10 @@ class GraphBuilder:
             source_drawn, target_drawn = edge.source in drawn_set, edge.target in drawn_set
             residual = edge.kind == EdgeKind.RESIDUAL.value
             if source_drawn and target_drawn:
-                link = Link(len(links), edge.source, edge.target, edge.value_kwh, edge.carrier, edge.label)
+                link = Link(len(links), edge.source, edge.target, edge.value_kwh, edge.carrier, edge.label, edge.source_label)
                 links.append(link)
-                GraphBuilder.append(flows_of, edge.source, edge, -edge.value_kwh, FlowKind.LINK, edge.target, link.link_id)
-                GraphBuilder.append(flows_of, edge.target, edge, edge.value_kwh, FlowKind.LINK, edge.source, link.link_id)
+                GraphBuilder.append(flows_of, edge.source, edge, -edge.value_kwh, FlowKind.LINK, edge.target, link.link_id, edge.source_label)
+                GraphBuilder.append(flows_of, edge.target, edge, edge.value_kwh, FlowKind.LINK, edge.source, link.link_id, edge.source_label)
             elif source_drawn:
                 kind = FlowKind.RESIDUAL if residual else GraphBuilder.TERMINAL_KIND_OF_NODE.get(kind_of.get(edge.target, ""), FlowKind.BOUNDARY)
                 GraphBuilder.append(flows_of, edge.source, edge, -edge.value_kwh, kind, edge.target, None)
@@ -255,14 +258,23 @@ class GraphBuilder:
         return links, flows_of
 
     @staticmethod
-    def append(flows_of: Dict[str, List[Flow]], node: str, edge: ViewLink, value_kwh: float, kind: FlowKind, other: str, link_id: Optional[int]) -> None:
+    def append(
+        flows_of: Dict[str, List[Flow]],
+        node: str,
+        edge: ViewLink,
+        value_kwh: float,
+        kind: FlowKind,
+        other: str,
+        link_id: Optional[int],
+        source_label: str = "",
+    ) -> None:
         """Append one flow to a node's list, giving it an id unique within the node ("<node>|<label>", then "#2")."""
         base = f"{node}|{edge.label}"
         taken = {flow.flow_id for flow in flows_of[node]}
         flow_id, number = base, 2
         while flow_id in taken:
             flow_id, number = f"{base}#{number}", number + 1
-        flows_of[node].append(Flow(flow_id, node, edge.label, value_kwh, edge.carrier, kind, other, link_id))
+        flows_of[node].append(Flow(flow_id, node, edge.label, value_kwh, edge.carrier, kind, other, link_id, source_label=source_label))
 
     @staticmethod
     def cut_solar(flows: Sequence[Flow]) -> List[Flow]:

@@ -5,6 +5,7 @@ hisim-sankey-readability-8e20). Every function of :class:`SankeyDrawing` is test
 can be read off the test; ``energy_sankey.json`` is never changed by the drawing.
 """
 
+from dataclasses import replace
 from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 import pytest
@@ -264,6 +265,14 @@ def diagram_of(links: List[SankeyLink], kinds: Dict[str, NodeKind]) -> Dict[str,
 def test_links_read_back_from_the_json_are_the_links_written() -> None:
     """:meth:`SankeyDrawing.links_of` is the inverse of :meth:`SankeyDiagram.data`."""
     links, kinds = house_with_small_flows()
+    assert SankeyDrawing.links_of(diagram_of(links, kinds)) == (links, kinds)
+
+
+@pytest.mark.base
+def test_links_keep_their_source_label_through_the_json() -> None:
+    """A link's source port label is written to the view and read back unchanged."""
+    links = [replace(link("PV", "Building", 5.7, K.ROOM_HEAT, label="Building.HeatToHeatedZoneInWattFromPV"), source_label="PV.HeatToHeatedZoneInWatt")]
+    kinds = {"PV": K.C, "Building": K.C}
     assert SankeyDrawing.links_of(diagram_of(links, kinds)) == (links, kinds)
 
 

@@ -306,9 +306,12 @@ class SignalCollisions:
     BATTERY_WEIGHT: ClassVar[int] = 6
 
     #: The PV peak power the batteries below are sized from. This file's batteries exist to be
-    #: wired, not to store anything in particular, so the array is a round ten kilowatts -- which
-    #: gives the ten-kilowatt-hour battery the deleted `get_default_config` factory used to pin.
+    #: wired, not to store anything in particular, so the array is a round ten kilowatts.
     PV_PEAK_POWER_IN_WATT: ClassVar[float] = 10000.0
+
+    #: The household's yearly electricity the battery capacity law reads, in kWh: 6,083.33 kWh
+    #: gives a 10 kWh capacity at 0.6 of its mean daily use, below the PV cap.
+    HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR: ClassVar[float] = 6_083.333_333_333_333
 
     @classmethod
     def battery(cls, name: str) -> Battery:
@@ -324,6 +327,9 @@ class SignalCollisions:
             my_simulation_parameters=SimulationParameters.one_day_only(2021, 900),
             config=BatteryConfig.preset_sized_to_pv(name).resolve(
                 SizingContext(
+                    household_electricity_consumption_in_kwh_per_year=(
+                        cls.HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR
+                    ),
                     pv_peak_power_in_watt=(cls.PV_PEAK_POWER_IN_WATT,),
                     technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
                 )

@@ -169,7 +169,10 @@ def test_parameters_are_substituted_and_the_lowered_items_land_at_their_placehol
 @pytest.mark.assemblies
 def test_a_parameter_at_its_presets_value_auto_or_none_writes_no_config_line() -> None:
     """Catches the expansion writing a line the twin has not (G9, D28): a value the preset gives, AUTO or none."""
-    house = site(Real.WEATHER) + imports("pv: {assembly: pv/array}", "battery: {assembly: storage/battery}")
+    house = (
+        site(Real.WEATHER, Real.OCCUPANCY)
+        + imports("pv: {assembly: pv/array}", "battery: {assembly: storage/battery}")
+    )
     flat, _record = expand_text(house)
     # azimuth 180 and tilt 30 are the rooftop preset's, the share 1.0 too, and the power resolves to AUTO; the
     # location is a literal of the assembly, not a parameter.
@@ -429,8 +432,10 @@ def test_an_import_writing_two_members_of_an_exactly_one_of_is_refused(parameter
 
 
 def battery(parameters: str) -> str:
-    """A house of a weather station, a real PV array at a stated power and a real battery with the given parameters."""
-    return site(Real.WEATHER) + imports(Real.PV, f"battery: {{assembly: storage/battery, parameters: {parameters}}}")
+    """A house of a weather station, residents, a real PV array and a real battery with the given parameters."""
+    return site(Real.WEATHER, Real.OCCUPANCY) + imports(
+        Real.PV, f"battery: {{assembly: storage/battery, parameters: {parameters}}}"
+    )
 
 
 @pytest.mark.assemblies

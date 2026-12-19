@@ -1,7 +1,8 @@
 """Several PV arrays in one energy system: each array generates alone, and everything downstream sees their sum.
 
 The fixture ``tests/energy_systems/two_pv_arrays.energy_system.yaml`` is a household with a south array of 4 kWp
-and a west array of 2 kWp, a battery sized to the arrays and the energy manager maximising self-consumption. No
+and a west array of 2 kWp, a battery sized from the household's consumption and capped by the arrays, and the energy
+manager maximising self-consumption. No
 component knows how many arrays there are: each array is an ordinary ``PVSystem`` entry with a name of its own, the
 manager and the meter sum every production input they are given, the battery's laws sum the peak power of every
 array (``Sum(Many(Size.PV_PEAK_POWER_IN_WATT))``) and the cost engine prices every array as a subject of its own.
@@ -32,11 +33,78 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
+from dataclasses_json import dataclass_json
 
+from hisim.component import Component, SingleTimeStepValues
+from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, preset
 from hisim.energy_system.assemblies.twins import rename_column
 from hisim.energy_system.comments import ProvenanceComments
-from hisim.energy_system.configure import ConfiguredSystem
+from hisim.energy_system.configure import ConfiguredSystem, configure_energy_system
 from hisim.energy_system.executor import run_energy_system
+from hisim.energy_system.loader import load_energy_system
+from hisim.simulationparameters import SimulationParameters
+
+
+HOUSEHOLD_FACT = "household_electricity_consumption_in_kwh_per_year"
+
+
+@dataclass_json
+@dataclass
+class _FixedHouseholdConfig(ConfigBase):
+    """A fixture occupancy contributing a chosen yearly electricity consumption, without a load profile."""
+
+    component_id: ComponentID
+    consumption_in_kwh_per_year: float = 8_000.0
+
+    SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
+        FactContribution(
+            facts=(HOUSEHOLD_FACT,),
+            compute=lambda config, ctx: {HOUSEHOLD_FACT: config.consumption_in_kwh_per_year},
+        ),
+    )
+
+    @classmethod
+    def get_main_classname(cls) -> str:
+        """Returns the fixture component's class name."""
+        return _FixedHousehold.get_full_classname()
+
+    @preset
+    @classmethod
+    def preset_standard(cls, name: str) -> "_FixedHouseholdConfig":
+        """Builds the fixture occupancy with its default consumption."""
+        return cls(component_id=ComponentID(name=name))
+
+
+class _FixedHousehold(Component):
+    """A no-op component carrying :class:`_FixedHouseholdConfig` so a file can name it."""
+
+    def __init__(
+        self,
+        my_simulation_parameters: SimulationParameters,
+        config: _FixedHouseholdConfig,
+    ) -> None:
+        """Builds the component without inputs or outputs."""
+        super().__init__(
+            name=config.component_id.key,
+            my_simulation_parameters=my_simulation_parameters,
+            my_config=config,
+            my_display_config=DisplayConfig(),
+        )
+
+    def i_simulate(self, timestep: int, stsv: SingleTimeStepValues, force_convergence: bool) -> None:
+        """No-op."""
+
+    def i_prepare_simulation(self) -> None:
+        """No-op."""
+
+    def i_save_state(self) -> None:
+        """No-op."""
+
+    def i_restore_state(self) -> None:
+        """No-op."""
+
+    def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
+        """No-op."""
 
 
 @dataclass
@@ -390,17 +458,36 @@ def test_the_building_kpis_report_the_sum_of_the_arrays(runs: Dict[str, ArrayRun
     assert metered.general_kpi("PV production") == both.general_kpi("PV production")
 
 
-@pytest.mark.extendedbase
-def test_the_battery_is_sized_to_the_sum_of_the_arrays(runs: Dict[str, ArrayRun]) -> None:
-    """Catches the battery law reading one array of two, or refusing two providers of its fact."""
-    total_in_watt = sum(TwoArrays.PEAK_POWER_IN_WATT.values())
-    battery = runs["both"].configured.config_of(TwoArrays.BATTERY)
-    assert battery.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(total_in_watt * 1e-3)
-    assert battery.custom_pv_inverter_power_generic_in_watt == pytest.approx(total_in_watt * 0.5)
-    alone = runs[TwoArrays.SOUTH].configured.config_of(TwoArrays.BATTERY)
-    assert alone.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(
-        TwoArrays.PEAK_POWER_IN_WATT[TwoArrays.SOUTH] * 1e-3
-    )
+@pytest.mark.base
+def test_the_battery_is_sized_to_the_sum_of_the_arrays() -> None:
+    """Catches the battery law reading one array of two, or dropping the PV cap.
+
+    A household consuming 8,000 kWh/a has a 13.1 kWh consumption term, above the PV caps here.
+    The two arrays of 4 + 2 kWp cap it at 9.0 kWh (4,500 W), south alone at 6.0 kWh (3,000 W),
+    and west alone at the 5.0 kWh floor (2,500 W): the sum is above the floor and distinct from
+    either array read alone.
+    """
+    def battery_of(document: Dict[str, Any]) -> Any:
+        """Configures the variant with the chosen household consumption and returns its battery."""
+        document = copy.deepcopy(document)
+        document["components"][TwoArrays.RESIDENTS] = {
+            "class": "tests.test_multiple_pv_arrays._FixedHousehold",
+            "config": {"consumption_in_kwh_per_year": 8_000.0},
+        }
+        configured = configure_energy_system(
+            load_energy_system(yaml.safe_dump(document, sort_keys=False)), year=2021
+        )
+        return configured.config_of(TwoArrays.BATTERY)
+
+    both = battery_of(TwoArrays.document())
+    assert both.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(9.0)
+    assert both.custom_pv_inverter_power_generic_in_watt == pytest.approx(4_500.0)
+    south = battery_of(TwoArrays.alone(TwoArrays.SOUTH))
+    assert south.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(6.0)
+    assert south.custom_pv_inverter_power_generic_in_watt == pytest.approx(3_000.0)
+    west = battery_of(TwoArrays.alone(TwoArrays.WEST))
+    assert west.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(5.0)
+    assert west.custom_pv_inverter_power_generic_in_watt == pytest.approx(2_500.0)
 
 
 @pytest.mark.extendedbase
@@ -438,9 +525,12 @@ def test_the_composed_file_with_two_array_instances_reproduces_the_flat_file(run
     assert set(composed.columns) == set(flat.columns), sorted(set(composed.columns) ^ set(flat.columns))
     pd.testing.assert_frame_equal(composed[list(flat.columns)], flat, check_exact=False, rtol=1e-12, atol=1e-9)
     battery = runs["composed"].configured.config_of("battery-Battery")
-    assert battery.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(
-        sum(TwoArrays.PEAK_POWER_IN_WATT.values()) * 1e-3
-    )
+    assert battery.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(5.0)
+    record = yaml.safe_load(runs["composed"].record_text)
+    assert record["components"]["battery-Battery"]["sizing_sources"]["pv_peak_power_in_watt"] == [
+        "pv-south-PVSystem.pv_peak_power_in_watt",
+        "pv-west-PVSystem.pv_peak_power_in_watt",
+    ]
 
 
 @pytest.mark.extendedbase

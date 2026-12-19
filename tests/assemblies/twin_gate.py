@@ -7,8 +7,9 @@ names by the rename map of its entry in the library table
 :data:`~hisim.energy_system.assemblies.twins.COMPOSED_TWINS`, which the golden gate's ``composed`` mode reads too.
 The renamed file must equal the recorded twin of the Python setup outside exactly the gate's intended differences:
 
-- **G7** (owner, 2026-10-04): the battery's many fact port writes its one-element ``sizing_sources`` list, where the
-  twin writes no line;
+- **G7** (owner, 2026-10-04): the battery's fact ports write their ``sizing_sources`` lines -- the one-element list
+  of arrays and the scalar household consumption source -- where the twin writes no line (the scalar read crosses by
+  the bare-fact rule);
 - **the neutral swaps** of the sequence (dry run §9.1), each two components adjacent in the twin that read nothing from
   each other, so every pass stays bit-identical;
 - the composed file's schema version 4 and the record metadata the expansion writes beside the flat file.
@@ -48,7 +49,7 @@ class TwinGate:
         entry: The twin, its composed file and the rename map, from
             :data:`~hisim.energy_system.assemblies.twins.COMPOSED_TWINS`; the site entries keep the twin's names.
         neutral_swaps: The neutral swaps of the sequence, each a pair of twin names adjacent in the twin's sequence.
-        g7_component: The twin's name of the component whose many fact port writes the one-element list (G7).
+        g7_component: The twin's name of the component whose fact ports write the ``sizing_sources`` lines (G7).
         g7_line: That component's ``sizing_sources`` as the composed file writes it, renamed.
     """
 
@@ -184,7 +185,7 @@ def check_components(gate: TwinGate, runs: Dict[str, Run]) -> None:
         twin["description"],
     )
     components = {gate.renamed(name): gate.renamed_entry(entry) for name, entry in composed["components"].items()}
-    # G7, the one intended difference inside a component: the one-element list, where the twin writes none.
+    # G7, the one intended difference inside a component: the fact ports' sizing lines, where the twin writes none.
     assert components[gate.g7_component].pop("sizing_sources") == gate.g7_line
     assert "sizing_sources" not in twin["components"][gate.g7_component]
     # The twin's names are no addresses, so renaming leaves them as they are and only sorts the feeds.

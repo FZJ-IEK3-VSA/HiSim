@@ -92,7 +92,7 @@ def gate(stem: str) -> TwinGate:
     """The gate of the composed twin ``stem`` of :data:`~hisim.energy_system.assemblies.twins.COMPOSED_TWINS`.
 
     Example: ``gate("household_oil_building_sizer")`` compares the oil boiler's composed file with its twin under the
-    table's rename map, with G7 (the battery's one-element list) and the cylinder and the buffer as its one neutral
+    table's rename map, with G7 (the battery's fact-port sizing lines) and the cylinder and the buffer as its one neutral
     swap; ``gate("household_district_heating_building_sizer")`` has G7 and no swap. Every composed file is the same
     household site around another generator, so G7 is common to all of them. The swap exists only where the generator
     has a buffer, a twin component of the buffer's class (:class:`BufferSwap`).
@@ -108,7 +108,12 @@ def gate(stem: str) -> TwinGate:
         entry,
         neutral_swaps=BufferSwap.of(entry),
         g7_component="Battery",
-        g7_line={"pv_peak_power_in_watt": ["PVSystem.pv_peak_power_in_watt"]},
+        g7_line={
+            "pv_peak_power_in_watt": ["PVSystem.pv_peak_power_in_watt"],
+            "household_electricity_consumption_in_kwh_per_year": (
+                "UTSPConnector.household_electricity_consumption_in_kwh_per_year"
+            ),
+        },
     )
 
 

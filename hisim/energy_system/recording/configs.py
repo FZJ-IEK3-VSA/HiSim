@@ -55,6 +55,7 @@ from hisim.config import (
     AUTO,
     Cardinality,
     ConfigBuilder,
+    SizedTogether,
     SizingLaw,
     declared_facts_of,
     preset_provenance,
@@ -157,6 +158,11 @@ class TwinComments:
         "{fact}: the law summed {count} value(s), {total} components declare it ({providers}), and a twin "
         "writes no sizing_sources"
     )
+
+    #: Reason a sibling field of a ``SIZED_TOGETHER`` group is pinned: the class states the group all
+    #: together or not at all, so pinning one member while leaving its sibling to its law would write a
+    #: twin that sizing refuses.
+    SIZED_TOGETHER: ClassVar[str] = "{field} is sized together with {pinned}, which is pinned"
 
     #: Separator between the several providers of one fact.
     SEPARATOR: ClassVar[str] = ", "
@@ -344,11 +350,58 @@ class EntryConfigWriter:
         baseline = self.writer.block(name, self.unresolved(fresh))
         current = self.writer.block(name, config)
         block = {key: value for key, value in current.items() if key not in baseline or baseline[key] != value}
-        decisions = self.decide(name, config, block, self.many_read_facts(config, fresh))
+        decisions = list(self.decide(name, config, block, self.many_read_facts(config, fresh)))
+        decisions = self.pin_sized_together(config, block, decisions)
         for decision in decisions:
             if decision.auto:
                 block.pop(decision.field, None)
-        return EntryConfiguration(block, decisions)
+        return EntryConfiguration(block, tuple(decisions))
+
+    @staticmethod
+    def pin_sized_together(
+        config: Any,
+        block: Mapping[str, Any],
+        decisions: List[SizedFieldDecision],
+    ) -> List[SizedFieldDecision]:
+        """Pins every member of a ``SIZED_TOGETHER`` group when any member would be pinned.
+
+        A class such as the battery states its capacity and inverter power all together or not at
+        all. The inverter law reads the sibling capacity field (``Self``), so its own law reads no
+        fact and would otherwise be omitted as recomputable while the capacity stays pinned --
+        writing a twin that sizing refuses with "state both or neither". A member already pinned
+        stays as it is; an omitted sibling becomes pinned with the reason naming the pinned member.
+
+        Args:
+            config: The live configuration that declares the groups.
+            block: The sparse block before auto fields are dropped.
+            decisions: The decisions made from the sizing record.
+
+        Returns:
+            The decisions with every auto member of a group pinned when a sibling is pinned.
+        """
+        groups = SizedTogether.groups_of(type(config))
+        if not groups:
+            return decisions
+        auto_fields = {decision.field for decision in decisions if decision.auto}
+        pinned_fields = {field for field in block if field not in auto_fields}
+        forced: Dict[str, SizedFieldDecision] = {}
+        for group in groups:
+            pinned = [field for field in group if field in pinned_fields]
+            if not pinned:
+                continue
+            for field in group:
+                if field not in auto_fields:
+                    continue
+                decision = next(item for item in decisions if item.field == field)
+                forced[field] = dataclasses.replace(
+                    decision,
+                    reason=TwinComments.SIZED_TOGETHER.format(
+                        field=field, pinned=TwinComments.SEPARATOR.join(pinned)
+                    ),
+                )
+        if not forced:
+            return decisions
+        return [forced.get(decision.field, decision) for decision in decisions]
 
     def decide(
         self,

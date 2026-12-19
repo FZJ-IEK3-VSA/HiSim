@@ -484,7 +484,9 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   building's area and orientation. `battery_system.state_of_health_in_percent` is, by the
   catalogue's definition, the usable capacity in percent of the rated one: the translator writes rated
   capacity × share into `Battery`'s capacity, which the capacity line reports as its value, and keeps the
-  inverter at the rated battery's 0.5 C. The battery is priced, and its embodied CO2 counted, at the rated
+  inverter at the rated battery's 0.5 C. The translator pins both numbers itself, unchanged by the class's
+  consumption-and-PV sizing law (`hisim-battery-sizing-plausible-c0e1`), so a run it writes keeps the
+  translator's stated or days-based capacity. The battery is priced, and its embodied CO2 counted, at the rated
   capacity, the size bought: the economic context declares it to the engine (`purchased_sizes_by_subject`),
   for a battery the plan installs and for the building's own. A building's battery stating it as null is
   simulated as new, `defaulted` with 100. A planned `cavity_wall_insulation` states no thickness (contract

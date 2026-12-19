@@ -25,6 +25,8 @@ from hisim.config import (
     ConfigBase,
     DisplayConfig,
     Many,
+    Min,
+    Self,
     Sizable,
     Size,
     SizingLaw,
@@ -58,15 +60,16 @@ from hisim.postprocessing.cost_and_emission_computation.capex_computation import
 class BatteryConfig(ConfigBase):
     """Battery Configuration.
 
-    Both power numbers are sizable. The class laws size the battery to **every** PV array it
-    stands beside: :data:`CAPACITY_LAW` and :data:`INVERTER_POWER_LAW` sum the peak power of the
-    arrays its ``sizing_sources`` list names (``Sum(Many(...))``, ``assemblies_spec.md`` §6, D10),
-    which is what an assembly's ``many: true`` fact port lowers to; without a ``sizing_sources``
-    line they read every array of the system. The named default battery, :meth:`preset_sized_to_pv`,
-    leaves both fields ``AUTO`` to these laws (D27). Over one array the sum is that array's peak
-    power, so a battery beside one array — every recorded twin — is sized as before. An author who
-    knows the device pins the two fields instead, always both: a battery that states one of them and
-    leaves the other ``AUTO`` is refused at sizing (:data:`SIZED_TOGETHER`).
+    Both power numbers are sizable. The class laws size the battery to the household's mean daily
+    electricity consumption and to **every** PV array it stands beside: :data:`CAPACITY_LAW` caps the
+    consumption term at the PV peak power summed over the arrays its ``sizing_sources`` list names
+    (``Sum(Many(...))``, ``assemblies_spec.md`` §6, D10), which is what an assembly's ``many: true``
+    fact port lowers to; without a ``sizing_sources`` line they read every array of the system. The
+    capacity is floored at the smallest usual home storage and rounded to half a kilowatt hour, and
+    :data:`INVERTER_POWER_LAW` follows that rounded capacity at a C-rate of 0.5. The named default
+    battery, :meth:`preset_sized_to_pv`, leaves both fields ``AUTO`` to these laws (D27). An author
+    who knows the device pins the two fields instead, always both: a battery that states one of them
+    and leaves the other ``AUTO`` is refused at sizing (:data:`SIZED_TOGETHER`).
 
     Where the battery stands is sizable too: ``installation_location`` follows the building's technical room unless a
     file pins it, for example ``OUTDOORS`` for a battery in the garage. It decides where the battery's losses go, into
@@ -76,28 +79,54 @@ class BatteryConfig(ConfigBase):
     MAIN_CLASS = "hisim.components.advanced_battery_bslib.Battery"
 
     #: The capacity and the inverter power are stated together or not at all (owner, 2026-10-15). Each
-    #: has its own law from the PV peak power, so a capacity stated alone would be built with the power
-    #: the array gives, a C-rate nobody chose; the sizing kernel refuses it with "state both or neither"
-    #: (``hisim.config.sizing.SizedTogether``, ``EF-4J`` in an energy-system file).
+    #: has its own law from the household and PV, so a capacity stated alone would be built with a power
+    #: derived from the rounded capacity that the capacity changes, a C-rate nobody chose; the sizing
+    #: kernel refuses it with "state both or neither" (``hisim.config.sizing.SizedTogether``, ``EF-4J``
+    #: in an energy-system file).
     SIZED_TOGETHER: ClassVar[Tuple[Tuple[str, ...], ...]] = (
         ("custom_battery_capacity_generic_in_kilowatt_hour", "custom_pv_inverter_power_generic_in_watt"),
     )
 
-    #: Sizing law of the battery's capacity: one kilowatt hour of storage per kilowatt peak of
-    #: every PV array the battery is sized to, summed, rounded to two decimals. Named as a ClassVar
-    #: so the field declaration reads as one line and the rule of thumb is written down in one place.
-    #: See https://www.energieinstitut.at/die-richtige-groesse-von-batteriespeichern/
-    CAPACITY_LAW: ClassVar[SizingLaw] = (Sum(Many(Size.PV_PEAK_POWER_IN_WATT)) * 1e-3).rounded(2)
+    #: Share of the household's mean daily electricity consumption the battery is sized to, dimensionless:
+    #: 0.6. Owner decision 2026-12-10, amended 2026-12-19 (Option A).
+    CAPACITY_SHARE_OF_MEAN_DAILY_CONSUMPTION: ClassVar[float] = 0.6
 
-    #: Sizing law of the charging and discharging power: a C-rate of 0.5 (half the capacity per
-    #: hour) on the capacity the law above gives, which is the summed peak power in watt times
-    #: 0.5. Source: the 0.5 C rate is HiSim's rule for an unset battery power (the vendored RenoVisor
-    #: contract's ``measures.yaml``, battery_system measure: "power from the capacity at the usual
-    #: 0.5 C, HiSim's rule for an unset power"; a modelling convention, not a datasheet rating).
-    #: It reads the fact rather than the sibling capacity field on purpose: the capacity is
-    #: rounded to two decimals before it is stored, and inverting that rounding into the inverter
-    #: power would move the number by about a watt on a fleet-sized array.
-    INVERTER_POWER_LAW: ClassVar[SizingLaw] = (Sum(Many(Size.PV_PEAK_POWER_IN_WATT)) * 0.5).rounded(2)
+    #: Most storage per kilowatt peak of every PV array, in kWh per kWp: 1.5. Owner decision 2026-12-10,
+    #: amended 2026-12-19 (Option A).
+    PV_CAPACITY_CAP_IN_KILOWATT_HOUR_PER_KILOWATT_PEAK: ClassVar[float] = 1.5
+
+    #: Smallest battery the law sizes, in kWh: 5.0, the lower end of usual home storage; it wins over the
+    #: PV cap. Owner decision 2026-12-10, amended 2026-12-19 (Option A).
+    CAPACITY_FLOOR_IN_KILOWATT_HOUR: ClassVar[float] = 5.0
+
+    #: Step the capacity is rounded to, in kWh: 0.5, the usual marketed half-kilowatt-hour steps. Owner
+    #: decision 2026-12-10, amended 2026-12-19 (Option A).
+    CAPACITY_ROUNDING_STEP_IN_KILOWATT_HOUR: ClassVar[float] = 0.5
+
+    #: Charging and discharging power per kilowatt hour of capacity, in W per kWh: 500, the 0.5 C rate the
+    #: catalogue and the translator use for an unstated power. Owner decision 2026-12-19 (Option A);
+    #: the vendored RenoVisor contract's ``measures.yaml``, battery_system measure, states the same rule.
+    INVERTER_POWER_PER_CAPACITY_IN_WATT_PER_KILOWATT_HOUR: ClassVar[float] = 500.0
+
+    #: Sizing law of the battery's capacity: the smaller of 0.6 of the household's mean daily electricity
+    #: consumption (the year's consumption from the sizing fact over 365 days) and 1.5 kWh per kWp of every
+    #: PV array the battery is sized to, floored at 5 kWh (the floor wins over the PV cap) and rounded to
+    #: 0.5 kWh. Owner decision 2026-12-10, amended 2026-12-19 (Option A). Named as a ClassVar so the field
+    #: declaration reads as one line and the rule is written down in one place.
+    CAPACITY_LAW: ClassVar[SizingLaw] = Min(
+        CAPACITY_SHARE_OF_MEAN_DAILY_CONSUMPTION
+        * (Size.HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR * (1.0 / 365.0)),
+        PV_CAPACITY_CAP_IN_KILOWATT_HOUR_PER_KILOWATT_PEAK
+        * (Sum(Many(Size.PV_PEAK_POWER_IN_WATT)) * 1e-3),
+    ).at_least(CAPACITY_FLOOR_IN_KILOWATT_HOUR).rounded_to(CAPACITY_ROUNDING_STEP_IN_KILOWATT_HOUR)
+
+    #: Sizing law of the charging and discharging power: 500 W per kWh of the rounded capacity, a C-rate of
+    #: 0.5 (half the capacity per hour). Owner decision 2026-12-19 (Option A). It reads the sibling capacity
+    #: field so that the inverter follows the rounded capacity the battery is actually built with.
+    INVERTER_POWER_LAW: ClassVar[SizingLaw] = (
+        Self("custom_battery_capacity_generic_in_kilowatt_hour")
+        * INVERTER_POWER_PER_CAPACITY_IN_WATT_PER_KILOWATT_HOUR
+    )
 
     #: structured identity (name, building, unit) of the component
     component_id: ComponentID
@@ -138,10 +167,10 @@ class BatteryConfig(ConfigBase):
     #: https://pv-held.de/wie-lange-haelt-batteriespeicher-photovoltaik/
     lifetime_in_cycles: float = 5e3
     #: charging and discharging power in Watt. Sizable: left ``AUTO`` it is computed by
-    #: :data:`INVERTER_POWER_LAW` from the peak power the arrays contribute.
+    #: :data:`INVERTER_POWER_LAW` from the resolved capacity.
     custom_pv_inverter_power_generic_in_watt: Sizable[float] = sized_field(rule=INVERTER_POWER_LAW, unit=Units.WATT)
     #: battery capacity in kWh. Sizable: left ``AUTO`` it is computed by :data:`CAPACITY_LAW`
-    #: from the same facts. Marked as the capacity field for the cost engine.
+    #: from the household's yearly electricity consumption and the arrays' peak power. Marked as the capacity field for the cost engine.
     custom_battery_capacity_generic_in_kilowatt_hour: Sizable[float] = sized_field(
         rule=CAPACITY_LAW, unit=Units.KWH, metadata={"capacity": True}
     )
@@ -156,16 +185,18 @@ class BatteryConfig(ConfigBase):
     @preset
     @classmethod
     def preset_sized_to_pv(cls, name: str) -> "BatteryConfig":
-        """The fleet's home battery, scaled to the PV arrays it is installed beside.
+        """The fleet's home battery, sized to the household's consumption and the PV arrays it stands beside.
 
         The field defaults are this battery: a single ``SG1`` lithium-ion system from the bslib
         database, first in the energy management hierarchy, starting half charged and rated for five
         thousand full cycles. What the preset does not fix is how big the device is:
         ``custom_battery_capacity_generic_in_kilowatt_hour`` and
         ``custom_pv_inverter_power_generic_in_watt`` stay ``AUTO`` so that :data:`CAPACITY_LAW`
-        and :data:`INVERTER_POWER_LAW` derive them from the summed peak power of the arrays, and an
-        author who knows the device pins the two fields instead. Nor does it fix where the battery stands:
-        ``installation_location`` stays ``AUTO`` and follows the building's technical room.
+        derives the capacity from the household's mean daily electricity and the summed peak power of
+        the arrays (floored at 5 kWh and rounded to 0.5 kWh) and :data:`INVERTER_POWER_LAW` follows
+        that capacity at 500 W per kWh, and an author who knows the device pins the two fields
+        instead. Nor does it fix where the battery stands: ``installation_location`` stays ``AUTO``
+        and follows the building's technical room.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
@@ -1005,8 +1036,8 @@ class Battery(PhysicsComponent):
     def refuse_an_impossible_size(config: BatteryConfig) -> Tuple[float, float]:
         """Return the battery's capacity and inverter power, refusing either if it is not finite or not above 0.
 
-        Both fields have sizing laws from the PV peak power, but a size stated in a configuration replaces the
-        law, so nothing else checks it. bslib's generic systems take both numbers as they are: with a capacity of
+        Both fields have sizing laws from the household and PV facts, but a size stated in a configuration replaces
+        the law, so nothing else checks it. bslib's generic systems take both numbers as they are: with a capacity of
         0 kWh the first step divides by zero, with an inverter power of 0 W the battery never charges or
         discharges, and with -5000 W it charges 5000 W when offered 3000 W. For example, 10 kWh with 5000 W
         returns ``(10.0, 5000.0)``; 0 kWh, -5000 W or a NaN capacity is refused.

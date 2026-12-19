@@ -5,10 +5,10 @@ This module holds the *law* half of the declarative sizing design: the
 (so a linear law reads like the formula it is, describes itself in error messages and
 names what it reads), the sibling term :func:`Self`, the many read :func:`Many` with its one
 aggregation :func:`Sum`,
-the wrapper for genuinely computational function laws, and the :func:`law` normalizer
-that turns any of the three allowed spellings — expression, function, constant — into a
-law object. The sizing errors live here too, at the bottom of the package's import
-chain, because the laws and everything above them raise them.
+the wrapper for genuinely computational function laws, the binary :func:`Min` operator,
+and the :func:`law` normalizer that turns any of the three allowed spellings — expression,
+function, constant — into a law object. The sizing errors live here too, at the bottom of
+the package's import chain, because the laws and everything above them raise them.
 
 What laws *read* — the :class:`~hisim.config.context.SizingContext` and its ``Size.*``
 term vocabulary — lives next door in :mod:`hisim.config.context`; how fields *declare*
@@ -166,6 +166,10 @@ class SizingLaw:
         """Rounds the law's value to the given number of digits."""
         return _RoundedLaw(self, digits)
 
+    def rounded_to(self, step: float) -> "SizingLaw":
+        """Rounds the law's value to the nearest multiple of the given step."""
+        return _StepRoundedLaw(self, step)
+
 
 class _FactTerm(SizingLaw):
     """A law that passes one context fact through unchanged.
@@ -302,6 +306,31 @@ class _SelfTerm(SizingLaw):
         return (self.field_name,)
 
 
+class _MinimumLaw(SizingLaw):
+    """The smaller of two laws' values, written :func:`Min`."""
+
+    def __init__(self, first: SizingLaw, second: SizingLaw) -> None:
+        """Stores the two laws compared."""
+        self.first = first
+        self.second = second
+
+    def evaluate(self, ctx: "SizingContext", own: Optional[OwnFieldsView] = None) -> Any:
+        """Evaluates both laws and returns the smaller value."""
+        return min(self.first.evaluate(ctx, own), self.second.evaluate(ctx, own))
+
+    def describe(self) -> str:
+        """Renders as ``Min(first, second)``."""
+        return f"Min({self.first.describe()}, {self.second.describe()})"
+
+    def facts_read(self) -> Tuple[Tuple[str, Cardinality], ...]:
+        """Names the facts both laws read, in order and without repeats."""
+        return tuple(dict.fromkeys(self.first.facts_read() + self.second.facts_read()))
+
+    def fields_read(self) -> Tuple[str, ...]:
+        """Names the sibling fields both laws read, in order and without repeats."""
+        return tuple(dict.fromkeys(self.first.fields_read() + self.second.fields_read()))
+
+
 class _ScaledLaw(_UnaryLaw):
     """A law multiplied by a constant factor."""
 
@@ -366,6 +395,26 @@ class _RoundedLaw(_UnaryLaw):
     def describe(self) -> str:
         """Renders as a ``.rounded(n)`` suffix."""
         return f"{self.inner.describe_as_operand()}.rounded({self.digits})"
+
+
+class _StepRoundedLaw(_UnaryLaw):
+    """A law whose value is rounded to the nearest multiple of a step."""
+
+    def __init__(self, inner: SizingLaw, step: float) -> None:
+        """Stores the wrapped law and the positive step."""
+        if step <= 0:
+            raise SizingError(f"rounded_to() needs a positive step; got {step!r}")
+        super().__init__(inner)
+        self.step = step
+
+    def evaluate(self, ctx: "SizingContext", own: Optional[OwnFieldsView] = None) -> Any:
+        """Evaluates the inner law and rounds the result to the nearest step."""
+        value = self.inner.evaluate(ctx, own)
+        return round(value / self.step) * self.step
+
+    def describe(self) -> str:
+        """Renders as a ``.rounded_to(step)`` suffix."""
+        return f"{self.inner.describe_as_operand()}.rounded_to({self.step})"
 
 
 class _ConstantLaw(SizingLaw):
@@ -464,6 +513,21 @@ def Self(field_name: str) -> SizingLaw:  # noqa: N802  # pylint: disable=invalid
     return _SelfTerm(field_name)
 
 
+def Min(first: SizingLaw, second: SizingLaw) -> SizingLaw:  # noqa: N802  # pylint: disable=invalid-name
+    """Returns the smaller of two laws' values, the binary minimum of the law algebra.
+
+    Written in title case like :func:`Sum` and :func:`Self`. For example,
+    ``Min(0.6 * Size.HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR, cap).at_least(5.0)``
+    takes the consumption term unless the cap is smaller, then floors the result at 5.
+
+    Raises:
+        SizingError: If either operand is not a :class:`SizingLaw`.
+    """
+    if not isinstance(first, SizingLaw) or not isinstance(second, SizingLaw):
+        raise SizingError(f"Min() takes two laws; got {first!r} and {second!r}")
+    return _MinimumLaw(first, second)
+
+
 def Many(term: SizingLaw) -> SizingLaw:  # noqa: N802  # pylint: disable=invalid-name
     """Wraps one fact term so that the law reads it from *every* provider of the fact.
 
@@ -492,18 +556,27 @@ def Sum(term: SizingLaw) -> SizingLaw:  # noqa: N802  # pylint: disable=invalid-
     return _SumLaw(term)
 
 
+def _unaggregated_many(rule: SizingLaw) -> Optional[_ManyTerm]:
+    """Finds a many read standing anywhere under ``rule`` outside a :func:`Sum`."""
+    if isinstance(rule, _ManyTerm):
+        return rule
+    if isinstance(rule, _MinimumLaw):
+        return _unaggregated_many(rule.first) or _unaggregated_many(rule.second)
+    if isinstance(rule, _UnaryLaw) and not isinstance(rule, _SumLaw):
+        return _unaggregated_many(rule.inner)
+    return None
+
+
 def _reject_unaggregated_many(rule: SizingLaw) -> None:
     """Rejects a law that reads a fact many-fold outside :func:`Sum`, at declaration time.
 
     Raises:
         SizingError: Naming the stray many read and the spelling that aggregates it.
     """
-    inner: Any = rule
-    while isinstance(inner, _UnaryLaw) and not isinstance(inner, _SumLaw):
-        inner = inner.inner
-    if isinstance(inner, _ManyTerm):
+    stray = _unaggregated_many(rule)
+    if stray is not None:
         raise SizingError(
-            f"the law {rule.describe()} reads {inner.describe()} without an aggregation; write Sum({inner.describe()})"
+            f"the law {rule.describe()} reads {stray.describe()} without an aggregation; write Sum({stray.describe()})"
         )
 
 

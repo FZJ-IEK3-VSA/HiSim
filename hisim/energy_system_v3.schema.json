@@ -426,6 +426,7 @@
                 "$ref": "#/$defs/sizing_sources",
                 "propertyNames": {
                   "enum": [
+                    "household_electricity_consumption_in_kwh_per_year",
                     "pv_peak_power_in_watt",
                     "technical_room_location"
                   ]

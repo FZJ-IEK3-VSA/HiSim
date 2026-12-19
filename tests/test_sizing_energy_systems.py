@@ -29,7 +29,9 @@ def test_energy_system_scalability() -> None:
     Sizes the energy system with a scaling factor of 1 and again with 5, then asserts
     that PV output, heat-pump thermal power, space-heating storage volume, and battery
     capacity scale by ~5×, while the DHW storage scales with the
-    number of apartments (within 1 % relative tolerance).
+    number of apartments (within 1 % relative tolerance). The household's yearly
+    electricity scales with the floor area too, so the consumption term drives the
+    battery at both sizes rather than capping at the same value.
     """
 
     scaling_factor = 5
@@ -185,8 +187,16 @@ def simulation_for_one_timestep(
     )
 
     # Set Battery
+    # 3,650 kWh/a gives 0.6 * 3650 / 365 = 6.0 kWh on the original house, a half-kWh rounding
+    # step, so the scaled house lands on exactly 5 * 6.0 = 30.0 kWh rather than on a rounding edge.
+    household_electricity_consumption_in_kwh_per_year = (
+        3_650.0 * scaling_factor_for_absolute_conditioned_floor_area
+    )
     my_battery_config = advanced_battery_bslib.BatteryConfig.preset_sized_to_pv("Battery").resolve(
         SizingContext(
+            household_electricity_consumption_in_kwh_per_year=(
+                household_electricity_consumption_in_kwh_per_year
+            ),
             pv_peak_power_in_watt=(concrete(my_pv_config.power_in_watt),),
             technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
         )

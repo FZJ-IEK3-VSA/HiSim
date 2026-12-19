@@ -74,6 +74,7 @@ class ComponentSweep:
         minimal_thermal_power_in_watt=3000.0,
         set_heating_temperature_in_celsius=20.0,
         roof_area_in_m2=168.9,
+        household_electricity_consumption_in_kwh_per_year=4_000.0,
         pv_peak_power_in_watt=(10000.0,),
         energy_carrier=lt.LoadTypes.GAS,
         heating_value_of_fuel_in_kwh_per_liter=None,

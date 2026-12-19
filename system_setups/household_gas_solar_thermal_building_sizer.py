@@ -10,7 +10,7 @@ from hisim.building_sizer_utils.interface_configs.modular_household_config impor
     read_in_configs,
 )
 from hisim.simulator import SimulationParameters
-from hisim.config import SizingContext, concrete
+from hisim.config import ContributionContext, SizingContext, concrete
 from hisim.components import heating_curve
 from hisim.components import room_thermostat
 from hisim.components import (
@@ -516,6 +516,15 @@ def setup_function(
         # Build Battery
         my_advanced_battery_config = advanced_battery_bslib.BatteryConfig.preset_sized_to_pv("Battery").resolve(
             SizingContext(
+                household_electricity_consumption_in_kwh_per_year=(
+                    loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.household_electricity_facts(
+                        my_occupancy_config,
+                        ContributionContext(
+                            simulation_year=my_simulation_parameters.year,
+                            simulation_repository=my_sim.simulation_repository,
+                        ),
+                    )["household_electricity_consumption_in_kwh_per_year"]
+                ),
                 pv_peak_power_in_watt=(concrete(my_photovoltaic_system_config.power_in_watt),),
                 technical_room_location=concrete(my_building_config.technical_room_location),
             )

@@ -57,15 +57,25 @@ _REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPOSITORY_ROOT))
 
-from scripts.duplicate_purposes.candidates import candidate_pairs  # noqa: E402  # pylint: disable=wrong-import-position
+from scripts.duplicate_purposes.candidates import candidate_pairs, cluster_candidates  # noqa: E402  # pylint: disable=wrong-import-position
+from scripts.duplicate_purposes.context import (  # noqa: E402  # pylint: disable=wrong-import-position
+    ModuleGraphPolicy,
+    OpenBeadIndex,
+    build_architecture_context,
+)
 from scripts.duplicate_purposes.extract import extract_purposes  # noqa: E402  # pylint: disable=wrong-import-position
 from scripts.duplicate_purposes.judge import (  # noqa: E402  # pylint: disable=wrong-import-position
+    cluster_source_hash,
+    judge_clusters,
     load_cache,
     pair_source_hash,
+    request_cluster_verdict,
     request_verdict,
     write_cache,
 )
 from scripts.duplicate_purposes.models import (  # noqa: E402  # pylint: disable=wrong-import-position
+    ArchitectureContext,
+    CandidateCluster,
     CandidatePair,
     CliDefaults,
     DuplicatePurposeError,
@@ -80,9 +90,11 @@ from scripts.duplicate_purposes.models import (  # noqa: E402  # pylint: disable
     Verdict,
     as_json_object,
 )
-from scripts.duplicate_purposes.report import render_report  # noqa: E402  # pylint: disable=wrong-import-position
+from scripts.duplicate_purposes.report import render_cluster_report, render_report  # noqa: E402  # pylint: disable=wrong-import-position
 
 __all__ = [
+    "ArchitectureContext",
+    "CandidateCluster",
     "CandidatePair",
     "DuplicatePurposeError",
     "FunctionPurpose",
@@ -91,9 +103,16 @@ __all__ = [
     "JudgeSettings",
     "Verdict",
     "candidate_pairs",
+    "cluster_candidates",
+    "cluster_source_hash",
     "extract_purposes",
     "main",
+    "pair_source_hash",
+    "render_cluster_report",
     "render_report",
+    "request_cluster_verdict",
+    "request_verdict",
+    "write_cache",
 ]
 
 
@@ -261,6 +280,40 @@ def build_parser() -> argparse.ArgumentParser:
         default=JudgeEnvironment.DEFAULT_TIMEOUT_IN_SECONDS,
         help=f"HTTP timeout in seconds (default: {JudgeEnvironment.DEFAULT_TIMEOUT_IN_SECONDS})",
     )
+    judge_parser.add_argument(
+        "--workers",
+        dest="workers",
+        type=int,
+        default=JudgeEnvironment.DEFAULT_WORKER_COUNT,
+        help=f"concurrent HTTP judge workers (default: {JudgeEnvironment.DEFAULT_WORKER_COUNT})",
+    )
+    judge_parser.add_argument(
+        "--temperature",
+        dest="temperature",
+        type=float,
+        default=None,
+        help=f"sampling temperature (default: {JudgeEnvironment.TEMPERATURE_VARIABLE} or {JudgeEnvironment.DEFAULT_TEMPERATURE})",
+    )
+    judge_parser.add_argument(
+        "--top-p",
+        dest="top_p",
+        type=float,
+        default=None,
+        help=f"nucleus sampling top_p (default: {JudgeEnvironment.TOP_P_VARIABLE} or {JudgeEnvironment.DEFAULT_TOP_P})",
+    )
+    judge_parser.add_argument(
+        "--max-tokens",
+        dest="max_tokens",
+        type=int,
+        default=None,
+        help=f"completion token budget (default: {JudgeEnvironment.MAX_TOKENS_VARIABLE} or {JudgeEnvironment.DEFAULT_MAX_TOKENS})",
+    )
+    judge_parser.add_argument(
+        "--no-cluster",
+        dest="no_cluster",
+        action="store_true",
+        help="judge every candidate pair individually instead of collapsing clone families into clusters",
+    )
     return parser
 
 
@@ -342,7 +395,12 @@ def run_judge(args: argparse.Namespace) -> int:
     Raises:
         JudgeConfigurationError: If the endpoint or model environment variable is missing.
     """
-    settings = JudgeSettings.from_environment(os.environ)
+    settings = JudgeSettings.from_environment(
+        os.environ,
+        temperature=args.temperature,
+        top_p=args.top_p,
+        max_tokens=args.max_tokens,
+    )
     root: Path = args.root.resolve()
     output_path = _resolve_output_path(args.out, args.out_dir, ExtractionDefaults.REPORT_FILE, root)
     input_path = _resolve_input_path(
@@ -351,40 +409,32 @@ def run_judge(args: argparse.Namespace) -> int:
     if input_path.resolve() == output_path.resolve():
         raise DuplicatePurposeError(f"refusing to overwrite input file {input_path} with output")
     pairs = [CandidatePair.from_dict(item) for item in read_jsonl(input_path)]
+    clusters = [CandidateCluster.from_pair(pair) for pair in pairs] if args.no_cluster else cluster_candidates(pairs)
+    graph_policy = ModuleGraphPolicy.from_root(root)
+    bead_index = OpenBeadIndex.from_root(root)
+    items = [
+        (cluster, build_architecture_context(cluster.members, graph_policy, bead_index))
+        for cluster in clusters
+    ]
     output_path.parent.mkdir(parents=True, exist_ok=True)
     cache_path = output_path.parent / ExtractionDefaults.CACHE_FILE
     cache: Dict[str, Verdict] = load_cache(cache_path)
-    judged: List[tuple[CandidatePair, Verdict]] = []
-    judged_now = 0
-    cached_now = 0
-    dirty = False
-    try:
-        for pair in pairs:
-            key = pair_source_hash(pair.left, pair.right, model=settings.model)
-            if key in cache and cache[key].status != "unparsed":
-                verdict = cache[key]
-                cached_now += 1
-            else:
-                verdict = request_verdict(settings, pair.left, pair.right, timeout_in_seconds=args.timeout_in_seconds)
-                if verdict.status != "unparsed":
-                    cache[key] = verdict
-                    dirty = True
-                judged_now += 1
-                if dirty and judged_now % 10 == 0:
-                    write_cache(cache_path, cache)
-                    dirty = False
-            judged.append((pair, verdict))
-    finally:
-        if dirty:
-            write_cache(cache_path, cache)
-    report = render_report(judged)
+    judged, judged_now, cached_now = judge_clusters(
+        settings,
+        items,
+        cache,
+        cache_path,
+        timeout_in_seconds=args.timeout_in_seconds,
+        worker_count=args.workers,
+    )
+    report = render_cluster_report(judged)
     output_path.write_text(report, encoding="utf-8")
-    confirmed = sum(1 for _pair, verdict in judged if verdict.status == "confirmed")
-    rejected = sum(1 for _pair, verdict in judged if verdict.status == "rejected")
-    unparsed = sum(1 for _pair, verdict in judged if verdict.status == "unparsed")
+    confirmed = sum(1 for _cluster, verdict, _context in judged if verdict.status == "confirmed")
+    rejected = sum(1 for _cluster, verdict, _context in judged if verdict.status == "rejected")
+    unparsed = sum(1 for _cluster, verdict, _context in judged if verdict.status == "unparsed")
     print(
-        f"Judged {len(pairs)} pairs ({judged_now} new, {cached_now} cached): "
-        f"{confirmed} confirmed, {rejected} rejected, {unparsed} unparsed."
+        f"Judged {len(clusters)} clusters from {len(pairs)} pairs ({judged_now} new, {cached_now} cached, "
+        f"workers={args.workers}): {confirmed} confirmed, {rejected} rejected, {unparsed} unparsed."
     )
     if cache_path.exists():
         print(f"Wrote {output_path} and cache {cache_path}.")

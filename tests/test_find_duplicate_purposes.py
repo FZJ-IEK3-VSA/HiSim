@@ -9,21 +9,23 @@ from __future__ import annotations
 import json
 import shlex
 import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Dict, List, Mapping, Tuple, cast
+from typing import Dict, List, Mapping, Optional, Tuple, cast
 
 import pytest
 
 from scripts import find_duplicate_purposes as duplicate_purposes
-from scripts.duplicate_purposes.models import JsonObject, PurposeText, Verdict
-from scripts.duplicate_purposes.report import BeadAreaLabels, render_report
+from scripts.duplicate_purposes.context import ModuleGraphPolicy, OpenBeadIndex, build_architecture_context
+from scripts.duplicate_purposes.models import CandidateCluster, JsonObject, PurposeText, Verdict
+from scripts.duplicate_purposes.report import BeadAreaLabels, render_cluster_report, render_report
 from scripts.find_duplicate_purposes import (
     CandidatePair,
     DuplicatePurposeError,
     FunctionPurpose,
     JudgeSettings,
     candidate_pairs,
+    cluster_candidates,
     extract_purposes,
 )
 
@@ -399,11 +401,21 @@ class TestCandidates:
 class FakeJudgeServer:
     """A tiny in-process OpenAI-compatible chat-completions server returning canned answers."""
 
-    def __init__(self, contents: List[str]) -> None:
+    def __init__(
+        self,
+        contents: List[str],
+        *,
+        finish_reason: str = "stop",
+        reasoning_content: Optional[str] = None,
+    ) -> None:
         """Store the message contents to answer with, one per request."""
         self.contents = contents
+        self.finish_reason = finish_reason
+        self.reasoning_content = reasoning_content
         self.requests: List[Tuple[str, JsonObject]] = []
-        self.server: HTTPServer | None = None
+        self.request_headers: List[Dict[str, str]] = []
+        self._lock = threading.Lock()
+        self.server: ThreadingHTTPServer | None = None
         self.thread: threading.Thread | None = None
         self.url = ""
 
@@ -418,9 +430,14 @@ class FakeJudgeServer:
                 """Record the request and answer with the next canned assistant content."""
                 length = int(self.headers.get("Content-Length", "0"))
                 body = self.rfile.read(length).decode("utf-8")
-                owner.requests.append((self.path, cast(JsonObject, json.loads(body))))
-                index = min(len(owner.requests) - 1, len(owner.contents) - 1)
-                payload = {"choices": [{"message": {"content": owner.contents[index]}}]}
+                with owner._lock:  # pylint: disable=protected-access
+                    owner.requests.append((self.path, cast(JsonObject, json.loads(body))))
+                    owner.request_headers.append({k.lower(): v for k, v in self.headers.items()})
+                    index = min(len(owner.requests) - 1, len(owner.contents) - 1)
+                message: Dict[str, object] = {"content": owner.contents[index]}
+                if owner.reasoning_content is not None:
+                    message["reasoning_content"] = owner.reasoning_content
+                payload = {"choices": [{"finish_reason": owner.finish_reason, "message": message}]}
                 encoded = json.dumps(payload).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -432,7 +449,7 @@ class FakeJudgeServer:
                 """Keep the test output free of HTTP access log lines."""
                 del format, args
 
-        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
@@ -501,7 +518,7 @@ class TestJudge:
         assert not output.exists()
 
     def test_confirmed_pair_report_and_cache(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A confirmed answer writes a bead line, sends temperature 0 and is not requested twice."""
+        """A confirmed answer writes a bead line, sends default sampling/session headers and caches the result."""
         verdict = {"same_purpose": "yes", "could_replace": "with changes", "reason": "Both return a shifted temperature."}
         candidates = _candidate_file(tmp_path)
         output = tmp_path / "report.md"
@@ -514,7 +531,12 @@ class TestJudge:
             path, body = server.requests[0]
             assert path == "/v1/chat/completions"
             assert body["model"] == "local-test-model"
-            assert body["temperature"] == 0
+            assert body["temperature"] == 1.0
+            assert body["top_p"] == 0.95
+            assert body["max_tokens"] == 16384
+            meta = json.loads(server.request_headers[0]["x-hisim-meta"])
+            assert meta["source"] == "duplicate-purposes"
+            assert str(meta["task"]).startswith("dup-")
         report = output.read_text(encoding="utf-8")
         assert "hisim/components/a.py:1" in report
         assert "hisim/components/b.py:1" in report
@@ -644,3 +666,212 @@ def test_cli_default_outputs_go_to_results_directory(tmp_path: Path) -> None:
     assert (results_dir / "candidates.jsonl").exists()
     assert not (tmp_path / "purposes.jsonl").exists()
     assert not (tmp_path / "candidates.jsonl").exists()
+
+
+def _make_function(path: str, module: str, qualname: str, body_hash: str, source: str) -> FunctionPurpose:
+    """Build a synthetic FunctionPurpose record for clustering and context tests."""
+    return FunctionPurpose(
+        path=path,
+        module=module,
+        qualname=qualname,
+        line=10,
+        signature="(x: float) -> float",
+        purpose="Compute water enthalpy in joule per kg.",
+        code_lines=3,
+        body_hash=body_hash,
+        source=source,
+        parameter_count=1,
+        return_annotation="float",
+    )
+
+
+def test_clone_family_collapses_into_single_cluster_and_one_bead(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Four identical copies (6 pairwise edges) collapse into 1 cluster, 1 LLM call and 1 bead line."""
+    members = [
+        _make_function(f"hisim/components/c{i}.py", f"hisim.components.c{i}", f"enthalpy_{i}", "same-hash", f"def enthalpy_{i}(x):\n    return x * 4184\n")
+        for i in range(4)
+    ]
+    pairs = candidate_pairs(members)
+    assert len(pairs) == 6
+    clusters = cluster_candidates(pairs)
+    assert len(clusters) == 1
+    assert len(clusters[0].members) == 4
+    assert clusters[0].pair_count == 6
+    assert clusters[0].kind == "identical_body"
+
+    cand_file = tmp_path / "candidates.jsonl"
+    cand_file.write_text("\n".join(json.dumps(pair.to_dict(), sort_keys=True) for pair in pairs) + "\n", encoding="utf-8")
+    out_file = tmp_path / "report.md"
+    verdict = {
+        "same_purpose": "yes",
+        "could_replace": "yes",
+        "merge_value": "high",
+        "recommended_home": "hisim/components/shared/water.py",
+        "already_tracked_by": "",
+        "reason": "All four functions compute identical water enthalpy.",
+    }
+    with FakeJudgeServer([json.dumps(verdict)]) as server:
+        monkeypatch.setenv("HISIM_DUPLICATE_JUDGE_URL", server.url)
+        monkeypatch.setenv("HISIM_DUPLICATE_JUDGE_MODEL", "deepseek-test")
+        assert duplicate_purposes.main(["judge", "--in", str(cand_file), "--out", str(out_file), "--root", str(tmp_path)]) == 0
+        assert len(server.requests) == 1
+    report = out_file.read_text(encoding="utf-8")
+    assert report.count("br create") == 1
+    for i in range(4):
+        assert f"hisim/components/c{i}.py:10" in report
+    assert "hisim/components/shared/water.py" in report
+
+
+def test_truncated_completion_fails_hard_without_caching(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A response with finish_reason='length' must fail hard with a diagnostic tail instead of becoming unparsed."""
+    candidates = _candidate_file(tmp_path)
+    output = tmp_path / "report.md"
+    with FakeJudgeServer([""], finish_reason="length", reasoning_content="Still comparing the two formulas...") as server:
+        monkeypatch.setenv("HISIM_DUPLICATE_JUDGE_URL", server.url)
+        monkeypatch.setenv("HISIM_DUPLICATE_JUDGE_MODEL", "deepseek-test")
+        exit_code = duplicate_purposes.main(["judge", "--in", str(candidates), "--out", str(output), "--root", str(tmp_path)])
+    stderr = capsys.readouterr().err
+    assert exit_code == 2
+    assert "truncated" in stderr
+    assert "Still comparing" in stderr
+    assert not (tmp_path / "judge_cache.json").exists()
+
+
+def test_parallel_workers_sampling_overrides_and_sticky_session_headers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Parallel --workers spreads requests with distinct X-Hisim-Meta keys and honors sampling overrides."""
+    pairs = [
+        CandidatePair(
+            left=_make_function(f"hisim/components/a{i}.py", f"hisim.components.a{i}", f"fn_a{i}", f"h_a{i}", f"def fn_a{i}(x): return x + {i}\n"),
+            right=_make_function(f"hisim/components/b{i}.py", f"hisim.components.b{i}", f"fn_b{i}", f"h_b{i}", f"def fn_b{i}(x): return x + {i} + 1\n"),
+            kind="similar_purpose",
+            similarity_ratio=0.9,
+            shared_signals=("parameter_count",),
+        )
+        for i in range(3)
+    ]
+    cand_file = tmp_path / "candidates.jsonl"
+    cand_file.write_text("\n".join(json.dumps(pair.to_dict(), sort_keys=True) for pair in pairs) + "\n", encoding="utf-8")
+    out_file = tmp_path / "report.md"
+    answer = json.dumps({"same_purpose": "no", "could_replace": "no", "reason": "Distinct formulas."})
+    with FakeJudgeServer([answer]) as server:
+        monkeypatch.setenv("HISIM_DUPLICATE_JUDGE_URL", server.url)
+        monkeypatch.setenv("HISIM_DUPLICATE_JUDGE_MODEL", "deepseek-test")
+        exit_code = duplicate_purposes.main(
+            [
+                "judge",
+                "--in",
+                str(cand_file),
+                "--out",
+                str(out_file),
+                "--root",
+                str(tmp_path),
+                "--workers",
+                "3",
+                "--temperature",
+                "0.2",
+                "--top-p",
+                "0.8",
+                "--max-tokens",
+                "4096",
+            ]
+        )
+        assert exit_code == 0
+        assert len(server.requests) == 3
+        for _path, body in server.requests:
+            assert body["temperature"] == 0.2
+            assert body["top_p"] == 0.8
+            assert body["max_tokens"] == 4096
+        task_keys = {json.loads(hdr["x-hisim-meta"])["task"] for hdr in server.request_headers}
+        assert len(task_keys) == 3
+
+
+def test_module_graph_open_bead_context_and_ranked_report(tmp_path: Path) -> None:
+    """ModuleGraphPolicy, OpenBeadIndex, and render_cluster_report rank high-value merges and suppress tracked/forbidden ones."""
+    (tmp_path / "system_docs").mkdir()
+    (tmp_path / "system_docs" / "module_graph.yaml").write_text(
+        "groups:\n"
+        "  leaves:\n"
+        "    modules: [hisim.utils]\n"
+        "    may_import: []\n"
+        "  components:\n"
+        "    modules: [hisim.components]\n"
+        "    may_import: [leaves]\n"
+        "  economics:\n"
+        "    modules: [hisim.economics]\n"
+        "    may_import: [leaves]\n"
+        "  isolated_a:\n"
+        "    modules: [hisim.iso_a]\n"
+        "    may_import: []\n"
+        "  isolated_b:\n"
+        "    modules: [hisim.iso_b]\n"
+        "    may_import: []\n",
+        encoding="utf-8",
+    )
+    (tmp_path / ".beads").mkdir()
+    (tmp_path / ".beads" / "issues.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "id": "hisim-open-1",
+                        "status": "open",
+                        "issue_type": "chore",
+                        "title": "Merge water_enthalpy helper",
+                        "description": "Deduplicate hisim/components/boiler.py",
+                    }
+                ),
+                json.dumps(
+                    {
+                        "id": "hisim-closed-1",
+                        "status": "closed",
+                        "issue_type": "chore",
+                        "title": "Old water_enthalpy bead",
+                        "description": "hisim/components/boiler.py",
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    policy = ModuleGraphPolicy.from_root(tmp_path)
+    beads = OpenBeadIndex.from_root(tmp_path)
+
+    f_comp = _make_function("hisim/components/boiler.py", "hisim.components.boiler", "water_enthalpy", "h1", "def water_enthalpy(x): return x\n")
+    f_econ = _make_function("hisim/economics/calc.py", "hisim.economics.calc", "water_enthalpy", "h1", "def water_enthalpy(x): return x\n")
+    ctx_shared = build_architecture_context((f_comp, f_econ), policy, beads)
+    assert ctx_shared.merge_legality == "shared_lower_group"
+    assert ctx_shared.shared_lower_groups == ("leaves",)
+    assert ctx_shared.already_tracked_beads == (("hisim-open-1", "Merge water_enthalpy helper"),)
+
+    f_iso_a = _make_function("hisim/iso_a/x.py", "hisim.iso_a.x", "alpha_calc", "h2", "def alpha_calc(x): return x\n")
+    f_iso_b = _make_function("hisim/iso_b/y.py", "hisim.iso_b.y", "beta_calc", "h2", "def beta_calc(x): return x\n")
+    ctx_forbidden = build_architecture_context((f_iso_a, f_iso_b), policy, beads)
+    assert ctx_forbidden.merge_legality == "cross_boundary_forbidden"
+
+    cluster_low = CandidateCluster(members=(f_comp, f_econ), kind="similar_purpose", max_similarity_ratio=0.9, pair_count=1)
+    cluster_high = CandidateCluster(members=(f_comp, f_econ, f_iso_a), kind="identical_body", max_similarity_ratio=1.0, pair_count=3)
+    cluster_tracked = CandidateCluster(members=(f_comp, f_econ), kind="identical_body", max_similarity_ratio=1.0, pair_count=1)
+    cluster_forbidden = CandidateCluster(members=(f_iso_a, f_iso_b), kind="identical_body", max_similarity_ratio=1.0, pair_count=1)
+
+    report = render_cluster_report(
+        [
+            (cluster_low, Verdict("confirmed", True, "with changes", "Low value duplicate.", merge_value="low"), ctx_shared),
+            (cluster_high, Verdict("confirmed", True, "yes", "High value clone.", merge_value="high", recommended_home="hisim/utils.py"), ctx_shared),
+            (cluster_tracked, Verdict("confirmed", True, "yes", "Tracked already.", merge_value="high", already_tracked_by="hisim-open-1"), ctx_shared),
+            (cluster_forbidden, Verdict("confirmed", True, "no", "Forbidden cross-boundary.", merge_value="do_not_merge"), ctx_forbidden),
+        ]
+    )
+    assert report.index("High value clone.") < report.index("Low value duplicate.")
+    assert "## Already tracked by open beads" in report
+    assert "hisim-open-1" in report
+    assert "## Confirmed same-purpose (do not merge)" in report
+    # Only the 2 actionable clusters (high and low) emit `br create`; tracked & do_not_merge do NOT.
+    assert report.count("br create") == 2

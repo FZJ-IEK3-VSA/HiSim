@@ -399,7 +399,18 @@ Before anything else sees the file, the expansion of imports turns every import 
 components of one flat version-3 file: the members are named by their structured address,
 `pv-east-PVSystem` (`ComponentID.path`). It writes only overrides, as the recorder does for a twin: a
 parameter substituted into a config field writes no line when it equals the value the member's preset
-gives that field (without a preset: the field's default), nor when it is `AUTO` or `none` (G9, D28). The sequence in which the simulator adds them is set by an
+gives that field (without a preset: the field's default), nor when it is `AUTO` or `none` (G9, D28). The
+reserved `installation_year` on an import or instance is recorded for the economics and, under the same G9
+rule, written as a config override to every member whose configuration class declares an
+`installation_year` field (such as `GenericBoilerConfig.installation_year`, which selects the efficiency
+row). It is authoritative over an `installation_year` the member's own config or constructor states, and
+for a preset or default member no line is written when it already resolves to that year; a parameter
+named `installation_year` stays refused, so one device never carries two years (D18). The reserved year
+must be a plausible calendar year from 1900 to 2100, a typo guard shared with `plan_start_year` and the
+simulation's weather year; the schema states the same bounds.
+An import with `instances` carries neither import-level parameters nor the reserved fields; each instance
+states its own `installation_year` and `quote`, and states at least one instance.
+The sequence in which the simulator adds them is set by an
 optional flat integer `order:` on a site entry or an import, and nowhere else: the entries carrying
 one come first, ascending (a number used twice is refused, `EF-7P`), then the others in file order,
 site entries before imports; an import is one block, its instances in written order and its members

@@ -23,6 +23,7 @@ import pytest
 import yaml
 
 from hisim.components.building import Building
+from hisim.energy_system.imports_model import ImportEntry, InstallationYearBounds
 from hisim.energy_system.schema_classes import ComponentClassScan
 from hisim.energy_system.schema_export import (
     build_schema,
@@ -186,6 +187,82 @@ def test_the_committed_schema_is_what_an_export_writes_today() -> None:
         "hisim/energy_system_v3.schema.json is out of date; regenerate it with "
         "'hisim energy-system schema'."
     )
+
+
+@pytest.mark.base
+def test_the_committed_schema_refuses_import_level_fields_beside_instances(validator: Any) -> None:
+    """Catches a schema that accepts imports the reader refuses with EF-70 for instances beside import-level fields."""
+    def document(extra: Dict[str, Any]) -> Dict[str, Any]:
+        """Build a schema v4 import document carrying extra import-level keys beside instances."""
+        return {
+            "schema_version": 4,
+            "name": "imports under test",
+            "setup_kind": "demo",
+            "imports": {
+                "pv": {
+                    "assembly": "mock/labelled_array",
+                    "instances": {"east": {}},
+                    **extra,
+                }
+            },
+        }
+
+    assert errors_of(validator, document({})) == []
+    for extra in (
+        {"parameters": {"power_in_watt": 3000}},
+        {"installation_year": 2025},
+        {"quote": {"source": "mock"}},
+    ):
+        with pytest.raises(jsonschema.ValidationError):
+            validator.validate(document(extra))
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("reserved", ImportEntry.RESERVED_KEYS)
+def test_the_committed_schema_refuses_reserved_keys_inside_import_parameters(
+    validator: Any, reserved: str
+) -> None:
+    """Catches the schema accepting a reserved field written as an ordinary import parameter."""
+    document = {
+        "schema_version": 4,
+        "name": "imports under test",
+        "setup_kind": "demo",
+        "imports": {
+            "boiler": {
+                "assembly": "mock/labelled_array",
+                "parameters": {reserved: 2025},
+            }
+        },
+    }
+    with pytest.raises(jsonschema.ValidationError):
+        validator.validate(document)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("form", ["import", "instance"])
+@pytest.mark.parametrize(
+    "year", [0, -1, 199, InstallationYearBounds.MINIMUM - 1, InstallationYearBounds.MAXIMUM + 1]
+)
+def test_the_committed_schema_bounds_an_installation_year(validator: Any, form: str, year: int) -> None:
+    """Catches the published schema accepting a typo year the reader refuses."""
+    def document(installation_year: int) -> Dict[str, Any]:
+        """Build a schema v4 import or instance document carrying ``installation_year``."""
+        entry: Dict[str, Any] = {"assembly": "mock/labelled_array"}
+        if form == "import":
+            entry["installation_year"] = installation_year
+        else:
+            entry["instances"] = {"east": {"installation_year": installation_year}}
+        return {
+            "schema_version": 4,
+            "name": "imports under test",
+            "setup_kind": "demo",
+            "imports": {"boiler": entry},
+        }
+
+    with pytest.raises(jsonschema.ValidationError):
+        validator.validate(document(year))
+    assert errors_of(validator, document(InstallationYearBounds.MINIMUM)) == []
+    assert errors_of(validator, document(InstallationYearBounds.MAXIMUM)) == []
 
 
 @pytest.mark.base

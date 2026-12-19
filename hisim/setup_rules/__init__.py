@@ -3,8 +3,8 @@
 A setup rule (``SetupRule``, ``rule.py``) is one named check on one subject at one stage, with a stable code
 (``EP-06``), a kebab-case name (``room-heat-needs-receiver``), a docstring in the template "What it checks / Why /
 Example of a fault / How to fix", and a pure ``check`` method that returns every fault it finds. The stages
-(``RuleStage``) are ``LOAD`` (an energy-system document: as the reader built it, or, in a run, after its imports and
-groups were expanded), ``BUILD`` (a file's imports during their expansion, its bound, configured and built
+(``RuleStage``) are ``LOAD`` (an energy-system document: as the reader built it, and in a run both
+as declared before expansion and again after its imports and groups were expanded), ``BUILD`` (a file's imports during their expansion, its bound, configured and built
 documents, and the simulator's components as added and after connection, before the first step) and
 ``AFTER_RUN`` (the result table, in the post-processing). Each stage has its subjects (``subjects.py``).
 
@@ -21,8 +21,9 @@ rule family. Hooks call it in the order a calculation meets them:
   schema-3 file only on its recorded sequence (``ExpandedImports``). This runs before the expanded document's
   ``LOAD`` rules, and expanding a schema-4 file's imports may import component classes to resolve a member's
   configuration;
-- the declarative build on the expanded document after its imports and groups were expanded (``LoadedDocument``,
-  stage ``LOAD``), on its entries bound to their classes (``BoundDocument``), on its configured and sized entries
+- the declarative build on the declared document before expansion and again on the expanded document
+  after its imports and groups were expanded (``LoadedDocument``, stage ``LOAD``), on its entries
+  bound to their classes (``BoundDocument``), on its configured and sized entries
   (``ConfiguredDocument``), and on its constructed and wired components before they are connected
   (``BuiltDocument``), the last three in stage ``BUILD``;
 - the simulator on its components as added (``AddedSystem``) and after they are connected (``BuiltSystem``), both

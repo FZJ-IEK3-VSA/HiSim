@@ -37,9 +37,11 @@ class BufferSwap:
 
     The twin evaluates the cylinder before the buffer, the composed file the buffer before the cylinder; the two read
     nothing from each other, so the pair is a neutral swap. A twin without a buffer (district heating, direct electric
-    heating) has none. The members are found by the class each twin component names, not by their names, so a twin
-    calling its buffer differently still gets its swap. Example: the oil twin has ``DHWStorage``
-    (``SimpleDHWStorage``) and ``SimpleHotWaterStorage`` (``SimpleHotWaterStorage``), which gives
+    heating) has none, and neither has one whose buffer and cylinder are not adjacent in the twin (the solar twins place
+    the collector and its controller between them), where the composed file reproduces the twin's order directly. The
+    members are found by the class each twin component names, not by their names, so a twin calling its buffer
+    differently still gets its swap. Example: the oil twin has ``DHWStorage`` (``SimpleDHWStorage``) and
+    ``SimpleHotWaterStorage`` (``SimpleHotWaterStorage``), which gives
     ``(("DHWStorage", "SimpleHotWaterStorage"),)``.
     """
 
@@ -61,7 +63,8 @@ class BufferSwap:
             entry: The twin's row of the table.
 
         Returns:
-            The swaps, as pairs of twin names.
+            The swaps, as pairs of twin names: the one cylinder-and-buffer swap when they are adjacent in the twin,
+            else none.
 
         Raises:
             AssertionError: When the twin has a buffer but not exactly one cylinder, or more than one buffer, for
@@ -76,6 +79,11 @@ class BufferSwap:
             return ()
         cylinders = names_by_class.get(cls.class_path(cls.CYLINDER_CLASS), [])
         assert len(buffers) == 1 and len(cylinders) == 1, (entry.twin, buffers, cylinders)
+        names = list(components)
+        if abs(names.index(cylinders[0]) - names.index(buffers[0])) != 1:
+            # The solar twin places the collector and its controller between the buffer and the cylinder, so the
+            # composed file reproduces the twin's order directly and there is no swap to make.
+            return ()
         return ((cylinders[0], buffers[0]),)
 
 

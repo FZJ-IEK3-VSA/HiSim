@@ -6,7 +6,7 @@ on:
     branches: [ main ]
     paths:
       - Dockerfile.test
-      - requirements.txt
+      - requirements*.txt
       - setup.py
       - setup.cfg
       - pyproject.toml

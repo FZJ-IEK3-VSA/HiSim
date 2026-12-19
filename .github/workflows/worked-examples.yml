@@ -8,9 +8,10 @@
 # to make a test pass without touching the xlsx.
 #
 # The converter deliberately imports nothing but openpyxl and PyYAML, so this job
-# needs neither HiSim nor its dependencies. The examples themselves are checked
-# against the engine by the normal test suite (marker `worked_examples`, part of
-# `base`), not here.
+# needs neither HiSim nor its dependencies. It runs in the prebuilt test image, where
+# openpyxl and PyYAML (from requirements.txt) are baked in, so no per-PR pip install
+# runs. The examples themselves are checked against the engine by the normal test
+# suite (marker `worked_examples`, part of `base`), not here.
 
 name: worked-examples
 
@@ -21,6 +22,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: worked-examples-${{ github.ref }}
@@ -45,6 +47,11 @@ jobs:
     if: needs.changes.outputs.run_worked_examples == 'true'
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
+    container:
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v7
       # Wall time, CPU time and peak memory for this job; see the action.
@@ -52,11 +59,6 @@ jobs:
         uses: ./.github/actions/resource-monitor
         with:
           mode: start
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-      - name: Install converter dependencies
-        run: pip install openpyxl pyyaml
       - name: Check the generated YAML against the workbooks
         run: python tools/convert_worked_examples.py --check
       # Kept on failure too: a job killed for running out of memory is the one

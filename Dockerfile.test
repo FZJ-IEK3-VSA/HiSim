@@ -19,6 +19,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt requirements.txt
+COPY requirements-ci-linters.txt requirements-ci-linters.txt
 COPY setup.py setup.py
 COPY setup.cfg setup.cfg
 COPY pyproject.toml pyproject.toml
@@ -27,6 +28,17 @@ COPY README.md README.md
 RUN python -m pip install --upgrade pip \
     && python -m pip install uv coverage \
     && uv pip install --system -r requirements.txt
+
+# The CI linters, pinned with their full dependency closure and baked into the image so quality
+# jobs install nothing from PyPI on every pull request and a new linter or transitive release
+# cannot break open PRs mid-week. The weekly rebuild by docker-test-image.yml refreshes the base
+# packages; bumps of the pins and the lock are reviewed here. Until the rebuilt :py311 image is
+# published on main, quality.yml keeps a guarded transition install of these exact pins.
+RUN uv pip install --system \
+        --constraint requirements-ci-linters.txt \
+        mypy==2.5.0 \
+        pylint==4.2.0 \
+        prospector==1.21.0
 
 # The LoadProfileGenerator binaries, so no CI job downloads the 65 MB zip from
 # loadprofilegenerator.de (a cache miss used to, and failed whenever that server was down).

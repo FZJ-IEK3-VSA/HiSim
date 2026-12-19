@@ -1556,7 +1556,7 @@ class TestOnePlanYearZero:
         year is read off the modernisation-levy basis, which still deducts it: it is due, in the
         year the old unit would have been replaced, only because its age is 5.
         """
-        database = write_database(str(tmp_path / "with_a_heat_pump_entry"), heat_pump_legacy_flat_subsidy_share=0.1)
+        database = write_database(str(tmp_path / "with_a_heat_pump_entry"), with_heat_pump_entry=True)
         replacing = state_inputs(
             [
                 (

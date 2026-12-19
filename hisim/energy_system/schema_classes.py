@@ -129,15 +129,7 @@ class ComponentClassScan:
         Returns:
             The paths, shortest first, always at least the defining module's own.
         """
-        name = component_class.__qualname__
-        parts = component_class.__module__.split(".")
-        paths = [f"{component_class.__module__}.{name}"]
-        for depth in range(len(parts) - 1, 0, -1):
-            package_name = ".".join(parts[:depth])
-            package = sys.modules.get(package_name)
-            if package is not None and getattr(package, name, None) is component_class:
-                paths.append(f"{package_name}.{name}")
-        return tuple(sorted(set(paths), key=lambda path: (len(path), path)))
+        return component_class_paths(component_class)
 
     @classmethod
     def path_of(cls, component_class: type) -> str:
@@ -149,7 +141,54 @@ class ComponentClassScan:
         Returns:
             The shortest reachable spelling, which is the one an author writes.
         """
-        return cls.paths_of(component_class)[0]
+        return recorded_class_path(component_class)
+
+
+def component_class_paths(component_class: type) -> Tuple[str, ...]:
+    """Returns every reachable dotted spelling of a component class, shortest first.
+
+    Candidate packages are the defining module and its parents up to and including
+    :data:`ComponentClassScan.COMPONENTS_PACKAGE`; a package exports the class when the
+    class object is reachable as its own attribute.  A class defined in a plain module directly
+    under ``hisim.components`` therefore has only its module spelling, while a class defined in a
+    submodule of a component folder also has the folder's package spelling.  Nothing above
+    ``hisim.components`` is considered, so ``hisim.Weather`` is never a component spelling.
+
+    Args:
+        component_class: The component class.
+
+    Returns:
+        The reachable paths, ordered by length and then alphabetically.
+    """
+    name = component_class.__qualname__
+    module_parts = component_class.__module__.split(".")
+    paths = {f"{component_class.__module__}.{name}"}
+    boundary = ComponentClassScan.COMPONENTS_PACKAGE.split(".")
+    lowest_depth = len(boundary) if module_parts[: len(boundary)] == boundary else 1
+    for depth in range(len(module_parts) - 1, lowest_depth - 1, -1):
+        package_name = ".".join(module_parts[:depth])
+        package = sys.modules.get(package_name)
+        if package is not None and getattr(package, name, None) is component_class:
+            paths.add(f"{package_name}.{name}")
+    return tuple(sorted(paths, key=lambda path: (len(path), path)))
+
+
+def recorded_class_path(component_class: type) -> str:
+    """Returns the dotted path the energy-system recorder writes for a component class.
+
+    It is the shortest package path whose module exports the class, falling back to the defining
+    module's path for a class defined directly in a module under ``hisim.components`` or in a
+    package whose ``__init__`` does not export it.  Using the package path means a class defined
+    in a submodule of a component folder is recorded by the folder's public name, so moving the
+    submodule inside the folder does not re-record every twin.
+
+    Args:
+        component_class: The component class.
+
+    Returns:
+        The shortest exporting package path, or the defining module's path.
+    """
+    return component_class_paths(component_class)[0]
 
 
 class JsonTypes:

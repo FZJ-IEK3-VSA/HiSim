@@ -1164,7 +1164,10 @@ Not in v1 as staged (D26): v1 is built as one branch from `main` (§13.1), and t
    4. the cylinder's heat-transfer coefficient and the collector's azimuth and tilt —
       hisim-cylinder-collector-parameters-afb3;
    5. every range against its request bound, per parameter (D35) — hisim-ranges-cover-request-bounds-cea6;
-   6. the solar composed files and their gates, the cylinder's `solar_dhw` end (D20) —
+   6. the solar composed files and their gates, split into two M-sized PRs (2026-12-19):
+      (6a) the cylinder's optional `solar_dhw` end (D20) and the gas-plus-solar composed file & gate (zero golden
+      movement) — hisim-gas-solar-thermal-composed-7d4a;
+      (6b) the heat-pump-plus-solar twin reorder/re-record, composed file & gate (golden re-bless via CI) —
       hisim-solar-thermal-composed-files-e271, which hisim-assemblies-lt0b.23 waits for;
    7. build-only gates for the `metered_directly` shape of every family — hisim-metered-directly-gates-b480;
    8. the site Building's four heat ports become one tag selector (D39) — hisim-building-device-heat-selector-b168;
@@ -1557,7 +1560,8 @@ and cannot name the per-array subjects D38 needs.
 | 3 | hisim-heat-pump-assembly-parameters-c42b | the heat pumps' flow temperature and heating rod | — |
 | 4 | hisim-cylinder-collector-parameters-afb3 | the cylinder's heat-transfer coefficient, the collector's azimuth and tilt | — |
 | 5 | hisim-ranges-cover-request-bounds-cea6 | every range against its request bound, and the test that pins it (D35) | — |
-| 6 | hisim-solar-thermal-composed-files-e271 | the two solar composed files and their gates, the cylinder's `solar_dhw` end; unblocks hisim-assemblies-lt0b.23 | — |
+| 6a | hisim-gas-solar-thermal-composed-7d4a | the cylinder's optional `solar_dhw` end (D20) and the gas-plus-solar composed file & gate (no golden delta) | — |
+| 6b | hisim-solar-thermal-composed-files-e271 | the heat-pump-plus-solar twin reorder/re-record, composed file & gate (CI golden re-bless); unblocks hisim-assemblies-lt0b.23 | — |
 | 7 | hisim-metered-directly-gates-b480 | build-only gates for the `metered_directly` shape of every family (D34) | — |
 | 8 | hisim-building-device-heat-selector-b168 | the site Building's four heat ports become one selector (D39, D19) | — |
 | 9 | hisim-renovisor-translator-epc.2 | the battery's PV fact optional; a file without a `pv` import builds (D36) | — |

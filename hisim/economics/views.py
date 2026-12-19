@@ -53,7 +53,9 @@ from hisim.economics.timeline import (
     Actor,
     CashFlowEntry,
     CategoryRules,
+    CategorySpecs,
     CostCategory,
+    FlowCounterparty,
     SubjectKind,
     discount_factor,
 )
@@ -72,13 +74,13 @@ class ViewCategories:
     #: agree on what a bill is.
     BILL_CATEGORIES = CategoryRules.BILL_CATEGORIES
 
-    #: The year-0 build-up steps, in the order the investment waterfall shows them.
-    YEAR_ZERO_CATEGORIES = (
-        CostCategory.INVESTMENT,
-        CostCategory.PLANNING,
-        CostCategory.REMOVAL,
-        CostCategory.SUBSIDY,
-        CostCategory.LOAN_DISBURSEMENT,
+    #: The year-0 build-up steps, in the order the investment waterfall shows them, derived from
+    #: `timeline.CategorySpecs.BY_CATEGORY`.
+    YEAR_ZERO_CATEGORIES = tuple(
+        sorted(
+            (category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.year_zero_order is not None),
+            key=lambda category: CategorySpecs.BY_CATEGORY[category].year_zero_order or 0,
+        )
     )
 
 
@@ -899,50 +901,32 @@ class FlowCounterparties:
     """
 
     #: Contractors and vendors: the capital side, including the residual value written back.
-    MARKET = "market"
+    MARKET = FlowCounterparty.MARKET
     #: Energy, maintenance, fixed operation and insurance suppliers.
-    SUPPLIERS = "suppliers"
+    SUPPLIERS = FlowCounterparty.SUPPLIERS
     #: Taxes, carbon charges and public support.
-    STATE = "state"
+    STATE = FlowCounterparty.STATE
     #: The lender: disbursement in, debt service out.
-    BANK = "bank"
+    BANK = FlowCounterparty.BANK
     #: The buyer of exported electricity.
-    GRID_OPERATOR = "grid operator"
+    GRID_OPERATOR = FlowCounterparty.GRID_OPERATOR
 
-    #: Cost category -> counterparty node. Total over the categories that are not transfers;
-    #: anything missing is a defect and raises (see `counterparty_of`).
+    #: Cost category -> counterparty node, derived from `timeline.CategorySpecs.BY_CATEGORY`. The one transfer
+    #: category has no external counterparty and is listed in `TRANSFER_CATEGORIES` instead.
     BY_CATEGORY: Dict[CostCategory, str] = {
-        CostCategory.INVESTMENT: MARKET,
-        CostCategory.PLANNING: MARKET,
-        CostCategory.REMOVAL: MARKET,
-        CostCategory.REPLACEMENT: MARKET,
-        CostCategory.RESIDUAL_VALUE: MARKET,
-        CostCategory.ANYWAY_COST_CREDIT: MARKET,
-        # The §4.2 sinking fund pre-funds a future purchase from the market; it is money set
-        # aside rather than paid out, and the market end is where it is destined.
-        CostCategory.REPLACEMENT_RESERVE: MARKET,
-        CostCategory.MAINTENANCE: SUPPLIERS,
-        CostCategory.FIXED_OPERATION: SUPPLIERS,
-        CostCategory.ENERGY_WORKING: SUPPLIERS,
-        CostCategory.ENERGY_STANDING: SUPPLIERS,
-        CostCategory.ENERGY_CAPACITY_CHARGE: SUPPLIERS,
-        CostCategory.ENERGY_CO2_PRICE: STATE,
-        # A macroeconomic damage charge is not a payment at all; society is the counterparty, and
-        # "state" is the node that stands for it here (the perspective that carries it says so).
-        CostCategory.CO2_DAMAGE: STATE,
-        CostCategory.SUBSIDY: STATE,
-        CostCategory.LOAN_DISBURSEMENT: BANK,
-        CostCategory.LOAN_INTEREST: BANK,
-        CostCategory.LOAN_PRINCIPAL: BANK,
-        CostCategory.FEED_IN_REVENUE: GRID_OPERATOR,
+        category: spec.actor_flow_counterparty
+        for category, spec in CategorySpecs.BY_CATEGORY.items()
+        if spec.actor_flow_counterparty is not None
     }
 
     #: Categories booked as *matched pairs* between two payers by the allocation rulesets. They
     #: are drawn payer-to-payer instead of as two external stubs, and the view validates that
     #: they net to zero across payers. This is the narrow, Sankey sense of
     #: "transfer" — both legs are on the timeline — and is deliberately *not*
-    #: `StatementPartitions.SOCIETY_TRANSFER_CATEGORIES`, which is the wider macroeconomic sense.
-    TRANSFER_CATEGORIES = frozenset({CostCategory.MODERNIZATION_LEVY})
+    #: the wider macroeconomic sense in `StatementPartitions.SOCIETY_TRANSFER_CATEGORIES`.
+    TRANSFER_CATEGORIES = frozenset(
+        category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.actor_flow_transfer
+    )
 
     #: Ribbons smaller than this share of the gross flow volume are folded per node pair.
     SMALL_FLOW_SHARE = 0.005
@@ -954,15 +938,14 @@ class FlowCounterparties:
     def counterparty_of(cls, category: CostCategory) -> str:
         """Return the counterparty node of one category.
 
-        Raises `CostDataError` naming the category and this class if none is declared, since inventing a node would
-        misattribute real money.
+        A transfer category has no external counterparty and raises `CostDataError`: drawing it as an external stub
+        would misattribute real money.
         """
         counterparty = cls.BY_CATEGORY.get(category)
         if counterparty is None:
             raise CostDataError(
-                f"No actor-flow counterparty declared for cost category {category.value!r}; add it "
-                "to views.FlowCounterparties.BY_CATEGORY (or to TRANSFER_CATEGORIES if it is an "
-                "inter-actor transfer) before it can be drawn."
+                f"Cost category {category.value!r} is an inter-actor transfer and has no external "
+                "counterparty; draw its matched payer-to-payer pair from TRANSFER_CATEGORIES instead."
             )
         return counterparty
 
@@ -1140,31 +1123,12 @@ class LandlordStatementCategories:
     `ACCOUNTING_CREDIT_CATEGORIES` and `LABELS` for the other parties.
     """
 
-    ACCOUNTING_CREDIT_CATEGORIES = (CostCategory.RESIDUAL_VALUE, CostCategory.ANYWAY_COST_CREDIT)
-    #: Labels for the statement rows, so the table reads as a statement rather than as an enum
-    #: dump. A category with no entry here falls back to its own name.
-    LABELS = {
-        CostCategory.INVESTMENT: "investment paid",
-        CostCategory.PLANNING: "planning paid",
-        CostCategory.REMOVAL: "removal of the old system",
-        CostCategory.REPLACEMENT: "replacements paid",
-        CostCategory.MAINTENANCE: "maintenance paid",
-        CostCategory.FIXED_OPERATION: "fixed operation paid",
-        CostCategory.MODERNIZATION_LEVY: "levy income (from the tenant)",
-        CostCategory.SUBSIDY: "subsidies received",
-        CostCategory.ENERGY_WORKING: "energy, working price",
-        CostCategory.ENERGY_STANDING: "energy, standing charge",
-        CostCategory.ENERGY_CO2_PRICE: "energy, CO2 price",
-        CostCategory.ENERGY_CAPACITY_CHARGE: "energy, capacity charge",
-        CostCategory.REPLACEMENT_RESERVE: "replacement reserve paid in",
-        CostCategory.CO2_DAMAGE: "CO2 at damage cost",
-        CostCategory.FEED_IN_REVENUE: "feed-in revenue",
-        CostCategory.LOAN_INTEREST: "loan interest paid",
-        CostCategory.LOAN_PRINCIPAL: "loan principal repaid",
-        CostCategory.LOAN_DISBURSEMENT: "loan disbursed",
-        CostCategory.RESIDUAL_VALUE: "residual value at the horizon",
-        CostCategory.ANYWAY_COST_CREDIT: "anyway credit (avoided renovation)",
-    }
+    ACCOUNTING_CREDIT_CATEGORIES = tuple(
+        category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.accounting_credit
+    )
+    #: Labels for the statement rows, derived from `timeline.CategorySpecs.BY_CATEGORY`, so the table reads
+    #: as a statement rather than as an enum dump.
+    LABELS = {category: spec.statement_label for category, spec in CategorySpecs.BY_CATEGORY.items()}
     #: The node id of the party the income Sankey centres on, and of the terminal node the
     #: leftover ribbon runs into.
     LANDLORD_NODE = "landlord"
@@ -1202,6 +1166,16 @@ class StatementPartition:
         return category in self.secondary_categories
 
 
+def _partition_label_overrides(partition_id: str) -> Dict[CostCategory, str]:
+    """Return the statement row label overrides one party takes from `timeline.CategorySpecs.BY_CATEGORY`."""
+    return {
+        category: label
+        for category, spec in CategorySpecs.BY_CATEGORY.items()
+        for party_id, label in spec.statement_label_overrides
+        if party_id == partition_id
+    }
+
+
 class StatementPartitions:
     """The four party statements the report publishes: owner-occupier, landlord, tenant and society.
 
@@ -1217,11 +1191,11 @@ class StatementPartitions:
     #: single category whose *both* legs are booked on the timeline and can be drawn payer to
     #: payer — a subsidy or a feed-in tariff is a transfer to society without the state's leg
     #: ever appearing as an entry.
-    SOCIETY_TRANSFER_CATEGORIES = (
-        CostCategory.SUBSIDY,
-        CostCategory.MODERNIZATION_LEVY,
-        CostCategory.FEED_IN_REVENUE,
-        CostCategory.ENERGY_CO2_PRICE,
+    SOCIETY_TRANSFER_CATEGORIES = tuple(
+        sorted(
+            (category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.society_transfer),
+            key=lambda category: CategorySpecs.BY_CATEGORY[category].society_transfer_order or 0,
+        )
     )
 
     LANDLORD = StatementPartition(
@@ -1237,14 +1211,10 @@ class StatementPartitions:
         primary_label="cash flows",
         secondary_label="accounting credits",
         secondary_categories=LandlordStatementCategories.ACCOUNTING_CREDIT_CATEGORIES,
-        labels={
-            # The two halves are separate rows rather than one netted figure: the prose speaks of
-            # "the investment net of subsidies", and the honest way to show a net is to show both
-            # numbers that make it.
-            CostCategory.INVESTMENT: "investment paid (gross)",
-            CostCategory.SUBSIDY: "subsidies received (deducted from the investment)",
-            CostCategory.MODERNIZATION_LEVY: "modernization levy",
-        },
+        # The two halves are separate rows rather than one netted figure: the prose speaks of
+        # "the investment net of subsidies", and the honest way to show a net is to show both
+        # numbers that make it.
+        labels=_partition_label_overrides("owner"),
     )
     TENANT = StatementPartition(
         id="tenant",
@@ -1252,14 +1222,7 @@ class StatementPartitions:
         primary_label="what the tenant pays",
         secondary_label="credits (none in this ledger)",
         secondary_categories=(),
-        labels={
-            CostCategory.MODERNIZATION_LEVY: "modernization levy (added to the rent)",
-            CostCategory.ENERGY_WORKING: "energy, working price",
-            CostCategory.ENERGY_STANDING: "energy, standing charge",
-            CostCategory.ENERGY_CO2_PRICE: "energy, CO2 price",
-            CostCategory.MAINTENANCE: "apportioned operating costs",
-            CostCategory.FIXED_OPERATION: "apportioned fixed operation",
-        },
+        labels=_partition_label_overrides("tenant"),
     )
     SOCIETY = StatementPartition(
         id="society",
@@ -1268,18 +1231,7 @@ class StatementPartitions:
         secondary_label="transfers",
         secondary_categories=SOCIETY_TRANSFER_CATEGORIES,
         secondary_is_transfer=True,
-        labels={
-            CostCategory.INVESTMENT: "hardware and installation",
-            CostCategory.REPLACEMENT: "replacements",
-            CostCategory.MAINTENANCE: "maintenance performed",
-            CostCategory.RESIDUAL_VALUE: "residual value at the horizon",
-            CostCategory.ANYWAY_COST_CREDIT: "anyway credit (avoided renovation)",
-            CostCategory.CO2_DAMAGE: "CO2 at damage cost",
-            CostCategory.SUBSIDY: "subsidies (transfer)",
-            CostCategory.MODERNIZATION_LEVY: "modernization levy (transfer)",
-            CostCategory.FEED_IN_REVENUE: "feed-in remuneration (transfer)",
-            CostCategory.ENERGY_CO2_PRICE: "CO2 price on the bill (transfer)",
-        },
+        labels=_partition_label_overrides("society"),
     )
 
 
@@ -3442,24 +3394,15 @@ class BurdenCategories:
     """
 
     RECURRING = frozenset(
-        {
-            CostCategory.LOAN_INTEREST,
-            CostCategory.LOAN_PRINCIPAL,
-            CostCategory.ENERGY_WORKING,
-            CostCategory.ENERGY_STANDING,
-            CostCategory.ENERGY_CAPACITY_CHARGE,
-            CostCategory.ENERGY_CO2_PRICE,
-            CostCategory.MAINTENANCE,
-            CostCategory.FIXED_OPERATION,
-            CostCategory.MODERNIZATION_LEVY,
-            CostCategory.FEED_IN_REVENUE,
-        }
+        category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.recurring
     )
 
     #: The capital events that leave the bars and come back as the reserve line — the display
     #: group "Replacements", named here as categories so the view never has to consult a display
     #: grouping to decide what a number *is*.
-    REPLACEMENT = frozenset({CostCategory.REPLACEMENT, CostCategory.REPLACEMENT_RESERVE})
+    REPLACEMENT = frozenset(
+        category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.replacement_capital
+    )
 
 
 @dataclass(frozen=True)

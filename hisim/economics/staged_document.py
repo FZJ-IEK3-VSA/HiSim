@@ -31,7 +31,13 @@ from hisim.economics.results import LifecycleCostResult, VariantComparison
 from hisim.economics.staged import IncrementSubjects, InvestmentOverride, StagedEvaluator, StagedResult
 from hisim.economics.staged_parameters import StagedParameters, StatedQuote
 from hisim.economics.subsidies import PayoutKind, SchemeMaximum, SchemeMaximumNotes, SubsidyDecision
-from hisim.economics.timeline import CashFlowEntry, CategoryRules, CostCategory
+from hisim.economics.timeline import (
+    CashFlowEntry,
+    CategoryRules,
+    CategorySpecs,
+    CostCategory,
+    CostGroup,
+)
 from hisim.economics.uncertainty import UncertainValue
 from hisim.hisim_commit import HiSimCommit
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
@@ -84,28 +90,11 @@ class InvestmentTotalError(ValueError):
     """
 
 
-class CostGroup(str, enum.Enum):
-    """The eight cost groups every stacked chart draws, in drawing order.
-
-    The order is fixed and published under the document's `groups` key, so the baseline and the plan show the same
-    segments in the same sequence. The names are ids the frontend translates.
-    """
-
-    INVESTMENT_AND_FINANCING = "Investment & financing"
-    RESIDUAL_VALUE_AND_ANYWAY_CREDIT = "Residual value & anyway credit"
-    SUBSIDIES = "Subsidies"
-    REPLACEMENTS = "Replacements"
-    ENERGY = "Energy"
-    CO2 = "CO2"
-    MAINTENANCE_AND_OPERATION = "Maintenance & operation"
-    LEVY_AND_TRANSFERS = "Levy & transfers"
-
-
 class CostGroups:
     """The table mapping every engine cost category onto one of the document's eight groups.
 
-    Each `CostCategory` appears exactly once, so the groups sum to the total by construction; `assert_total` fails at
-    import if a category is missing.
+    Derived from `timeline.CategorySpecs.BY_CATEGORY`, where every `CostCategory` declares its `document_cost_group`, so the
+    groups sum to the total by construction.
 
     Example::
 
@@ -114,26 +103,7 @@ class CostGroups:
 
     #: Category -> the group its money is shown under. Exhaustive over ``CostCategory``.
     BY_CATEGORY: ClassVar[Dict[CostCategory, CostGroup]] = {
-        CostCategory.INVESTMENT: CostGroup.INVESTMENT_AND_FINANCING,
-        CostCategory.PLANNING: CostGroup.INVESTMENT_AND_FINANCING,
-        CostCategory.REMOVAL: CostGroup.INVESTMENT_AND_FINANCING,
-        CostCategory.LOAN_INTEREST: CostGroup.INVESTMENT_AND_FINANCING,
-        CostCategory.LOAN_PRINCIPAL: CostGroup.INVESTMENT_AND_FINANCING,
-        CostCategory.LOAN_DISBURSEMENT: CostGroup.INVESTMENT_AND_FINANCING,
-        CostCategory.RESIDUAL_VALUE: CostGroup.RESIDUAL_VALUE_AND_ANYWAY_CREDIT,
-        CostCategory.ANYWAY_COST_CREDIT: CostGroup.RESIDUAL_VALUE_AND_ANYWAY_CREDIT,
-        CostCategory.SUBSIDY: CostGroup.SUBSIDIES,
-        CostCategory.REPLACEMENT: CostGroup.REPLACEMENTS,
-        CostCategory.REPLACEMENT_RESERVE: CostGroup.REPLACEMENTS,
-        CostCategory.ENERGY_WORKING: CostGroup.ENERGY,
-        CostCategory.ENERGY_STANDING: CostGroup.ENERGY,
-        CostCategory.ENERGY_CAPACITY_CHARGE: CostGroup.ENERGY,
-        CostCategory.FEED_IN_REVENUE: CostGroup.ENERGY,
-        CostCategory.ENERGY_CO2_PRICE: CostGroup.CO2,
-        CostCategory.CO2_DAMAGE: CostGroup.CO2,
-        CostCategory.MAINTENANCE: CostGroup.MAINTENANCE_AND_OPERATION,
-        CostCategory.FIXED_OPERATION: CostGroup.MAINTENANCE_AND_OPERATION,
-        CostCategory.MODERNIZATION_LEVY: CostGroup.LEVY_AND_TRANSFERS,
+        category: spec.document_cost_group for category, spec in CategorySpecs.BY_CATEGORY.items()
     }
 
     @classmethod
@@ -145,28 +115,8 @@ class CostGroups:
 
         Returns:
             Its group.
-
-        Raises:
-            KeyError: If the category is not in the table.
         """
         return cls.BY_CATEGORY[category]
-
-    @classmethod
-    def assert_total(cls) -> None:
-        """Raise unless every cost category has a group; called once at import.
-
-        Raises:
-            ValueError: Naming the categories with no group.
-        """
-        missing = sorted(category.value for category in CostCategory if category not in cls.BY_CATEGORY)
-        if missing:
-            raise ValueError(
-                f"cost categories {missing} have no document group; every category must be in "
-                "exactly one of the eight stacks or the groups no longer sum to the total."
-            )
-
-
-CostGroups.assert_total()
 
 
 class SubsidyStatus(str, enum.Enum):
@@ -449,9 +399,10 @@ class StagedDocument:
     #: The JSON Schema this module validates every written document against.
     SCHEMA_FILE_NAME: ClassVar[str] = "economics_result.schema.json"
 
-    #: Categories whose year-0 entries make up the headline "what does it cost to build" figure.
+    #: Categories whose year-0 entries make up the headline "what does it cost to build" figure,
+    #: derived from `timeline.CategorySpecs.BY_CATEGORY`.
     INVESTMENT_TOTAL_CATEGORIES: ClassVar[FrozenSet[CostCategory]] = frozenset(
-        {CostCategory.INVESTMENT, CostCategory.PLANNING, CostCategory.REMOVAL}
+        category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.investment_gross
     )
 
     #: Which revision of the engine's cost rules produced the numbers, echoed into

@@ -63,7 +63,7 @@ class PlausibilityCategories:
     """
 
     #: The categories that make up an energy carrier's bill, the numerator of the effective
-    #: price check. The kernel's set itself; `views.ViewCategories` binds the same object.
+    #: price check. The kernel's derived set itself; `views.ViewCategories` binds the same object.
     BILL_CATEGORIES = CategoryRules.BILL_CATEGORIES
 
 

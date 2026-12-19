@@ -35,15 +35,9 @@ components:
       - {$port: heating}
       - UTSPConnector
       - HeatingCurveController
-      - {$port: battery_heat}
-      - {$port: cylinder_heat}
-      - {$port: pv_heat}
     ports:
-      pv_heat: {partner: PVSystem}                    # the inverter's HeatToHeatedZoneInWatt, 0 while it stands in an unheated cellar
       heating: {partner: ElectricHeating}                   # the heater's space-heating heat; no water circuit
-      battery_heat: {partner: Battery, optional: true}     # the battery's HeatToHeatedZoneInWatt, 0 while it stands in an unheated cellar
-      cylinder_heat: {partner: SimpleDHWStorage}          # the cylinder's HeatToHeatedZoneInWatt, 0 while it stands in an unheated cellar
-    optional-bind: {battery_heat: battery}
+    observes: [{flow: HEAT_TO_BUILDING}]                 # heat devices release into the heated zone, by EnergyPort
   RoomThermostat:
     order: 2
     class: hisim.components.room_thermostat.RoomThermostat

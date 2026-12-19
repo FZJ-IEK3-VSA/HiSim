@@ -79,9 +79,12 @@ class TwinGate:
         """One component of a document, every reference renamed, its feeds sorted by source.
 
         An input item is a bare name, an explicit wire (``input`` and ``from``) or a feed (``from`` without
-        ``input``); the feeds are compared as a set, since feed resolution sorts them.
+        ``input``); the feeds are compared as a set, since feed resolution sorts them. A selected feed of the
+        building's device-heat channel is compared as the bare source name it lowers to: the twin records those
+        defaults as bare names, and the selector emits the same single feed the bare name declares.
         """
         inputs: List[Any] = []
+        heat_defaults: List[str] = []
         feeds: List[Dict[str, Any]] = []
         for item in entry.get("inputs", []):
             if isinstance(item, str):
@@ -90,10 +93,19 @@ class TwinGate:
                 inputs.append({**item, "from": self.renamed(item["from"])})
             else:
                 feed = {**item, "from": self.renamed(item["from"])}
+                if (
+                    feed.get("tags") == ["HEAT_TO_BUILDING"]
+                    and feed.get("weight") == 999
+                    and feed["from"].endswith(".HeatToHeatedZoneInWatt")
+                    and set(feed) == {"from", "tags", "weight"}
+                ):
+                    heat_defaults.append(feed["from"].split(".", 1)[0])
+                    continue
                 dispatch = feed.get("dispatch")
                 if isinstance(dispatch, dict) and "target_component" in dispatch:
                     feed["dispatch"] = {**dispatch, "target_component": self.renamed(dispatch["target_component"])}
                 feeds.append(feed)
+        inputs.extend(sorted(heat_defaults))
         result = {key: value for key, value in entry.items() if key not in ("inputs", "sizing_sources")}
         if inputs or feeds:
             result["inputs"] = inputs + sorted(feeds, key=lambda feed: feed["from"])

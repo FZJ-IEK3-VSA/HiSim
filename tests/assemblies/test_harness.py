@@ -72,11 +72,11 @@ from hisim.energy_system.assemblies.testing.samples import (
     sweeps,
 )
 from hisim.energy_system.errors import EnergySystemAssemblyError
-from hisim.energy_system.model import ComponentEntry
+from hisim.energy_system.model import AggregatorFeed, ComponentEntry
 from hisim.postprocessing.kpi_computation import tolerances
 from hisim.simulationparameters import SimulationParameters
 from scripts import golden_kpis
-from tests.assemblies.helpers import Library, Mocks, Real, expand_text
+from tests.assemblies.helpers import Library, Mocks, Real, build_text, expand_text
 from tests.assemblies.mock_components import (
     MockBoiler,
     MockBoilerConfig,
@@ -476,51 +476,69 @@ def test_the_test_building_reads_the_space_heating_of_the_one_heater_or_distribu
         assert (document["components"]["Building"].get("optional-bind") or {}).get("heating") == expected, path
 
 
+def selected_heat_sources(
+    document: Dict[str, Any], directory: Path, resolver: AssemblyResolver
+) -> List[str]:
+    """The sources the Building selects through its heat tag in an isolation document, as built."""
+    built = build_text(str(yaml.safe_dump(document, sort_keys=False)), directory, resolver=resolver)
+    return [
+        feed.source
+        for feed in built.model.components["Building"].inputs
+        if isinstance(feed, AggregatorFeed) and feed.tags == ("HEAT_TO_BUILDING",)
+    ]
+
+
 @pytest.mark.assemblies
-def test_the_test_building_reads_the_heat_every_located_device_beside_it_releases_into_the_heated_zone() -> None:
-    """The test building reads the heated-zone heat of every tank and battery beside it.
+def test_the_test_building_reads_the_heat_every_located_device_beside_it_releases_into_the_heated_zone(
+    tmp_path: Path,
+) -> None:
+    """The test building selects the heated-zone heat of every tank and battery beside it.
 
     Catches a tank or a battery whose ``HeatToHeatedZoneInWatt`` the test building does not read, which the run
     refuses (D-h).
 
-    Beside a boiler the building's ``buffer_heat`` port binds the subject's buffer and its ``cylinder_heat`` port the
-    partner cylinder; beside the cylinder under test the subject's cylinder and the heat pump's partner buffer; beside
-    the battery under test its ``battery_heat`` port binds the subject; beside a PV array none of these three ports
-    binds (its inverter's heat is the ``pv_heat`` port's, tested below).
+    Beside a boiler the building selects the subject's buffer and the partner cylinder; beside the cylinder under
+    test the subject's cylinder and the heat pump's partner buffer; beside the battery under test it selects the
+    subject; beside a PV array it selects the array's inverter instead.
     """
     resolver = AssemblyResolver([Real.LIBRARY])
     registry = TestPartnerRegistry.from_directories(resolver.directories)
     for path, expected in (
-        ("heating/gas_condensing_boiler", {"buffer_heat": SUBJECT, "cylinder_heat": "DHWStorage"}),
-        ("dhw/indirect_cylinder", {"buffer_heat": "Buffer", "cylinder_heat": SUBJECT}),
-        ("heating/district_heating", {"cylinder_heat": "DHWStorage"}),
-        ("storage/battery", {"battery_heat": SUBJECT}),
-        ("pv/array", {}),
+        ("heating/gas_condensing_boiler", {"subject-Buffer", "DHWStorage"}),
+        ("dhw/indirect_cylinder", {"Buffer", "subject-DHWStorage"}),
+        ("heating/district_heating", {"DHWStorage"}),
+        ("storage/battery", {"PVArray", "subject-Battery"}),
+        ("pv/array", {"subject-PVSystem"}),
     ):
         assembly = resolver.resolve(path, "test")
         document = isolation_document(assembly, ParameterSpace(assembly.model).defaults(), registry)
-        verbs = document["components"]["Building"].get("optional-bind") or {}
-        ports = ("battery_heat", "buffer_heat", "cylinder_heat")
-        assert {port: verbs[port] for port in ports if port in verbs} == expected, path
+        assert document["components"]["Building"]["observes"] == [{"flow": "HEAT_TO_BUILDING"}], path
+        assert "optional-bind" not in {
+            port
+            for port in (document["components"]["Building"].get("optional-bind") or {})
+            if port.endswith("_heat")
+        }, path
+        assert set(selected_heat_sources(document, tmp_path / path.replace("/", "_"), resolver)) == expected, path
 
 
 @pytest.mark.assemblies
-def test_the_test_building_reads_the_heat_of_the_pv_inverter_beside_it() -> None:
-    """Catches a PV array whose ``HeatToHeatedZoneInWatt`` the test building does not read, which the run refuses (D-h).
+def test_the_test_building_reads_the_heat_of_the_pv_inverter_beside_it(tmp_path: Path) -> None:
+    """Catches a PV array whose ``HeatToHeatedZoneInWatt`` the test building does not select, which the run refuses (D-h).
 
-    Beside the PV array under test the building's ``pv_heat`` port binds the subject; beside a battery the partner
-    ``PVArray`` it is sized from; beside a boiler there is no array and the port stays unbound.
+    Beside the PV array under test the building selects the subject inverter; beside a battery it selects the
+    partner ``PVArray`` it is sized from; beside a boiler it selects the buffer and cylinder, no array.
     """
     resolver = AssemblyResolver([Real.LIBRARY])
     registry = TestPartnerRegistry.from_directories(resolver.directories)
     for path, expected in (
-        ("pv/array", SUBJECT),
-        ("storage/battery", "PVArray"),
-        ("heating/gas_condensing_boiler", None),
+        ("pv/array", {"subject-PVSystem"}),
+        ("storage/battery", {"PVArray"}),
+        ("heating/gas_condensing_boiler", set()),
     ):
         assembly = resolver.resolve(path, "test")
         document = isolation_document(assembly, ParameterSpace(assembly.model).defaults(), registry)
-        assert (document["components"]["Building"].get("optional-bind") or {}).get("pv_heat") == expected, path
+        selected = set(selected_heat_sources(document, tmp_path / path.replace("/", "_"), resolver))
+        assert {source for source in selected if "PV" in source} == expected, path
 
 
 @pytest.mark.assemblies
@@ -553,10 +571,7 @@ def test_the_test_building_reading_no_heat_beside_the_electric_heater_fails_both
     resolver = AssemblyResolver([Real.LIBRARY])
     real = TestPartnerRegistry.from_directories(resolver.directories)
     unheated = dict(real.partners["Building"].component)
-    unheated["inputs"] = [
-        "Weather", "RoomThermostat", "UTSPConnector", "HeatingCurveController", {"$port": "battery_heat"}, {"$port": "pv_heat"},
-        {"$port": "buffer_heat"}, {"$port": "cylinder_heat"}
-    ]
+    unheated["inputs"] = ["Weather", "RoomThermostat", "UTSPConnector", "HeatingCurveController"]
     unheated["ports"] = {name: port for name, port in unheated["ports"].items() if name != "heating"}
     registry = TestPartnerRegistry(
         [
@@ -633,6 +648,26 @@ def test_the_real_site_entries_of_the_test_helpers_equal_the_real_test_partners(
         shared = set(entry) & set(partner)
         assert "class" in shared and shared & {"preset", "config"}, (name, shared)
         assert {key: entry[key] for key in shared} == {key: partner[key] for key in shared}, name
+
+
+@pytest.mark.assemblies
+def test_the_test_building_observes_as_every_composed_building_does() -> None:
+    """Catches the test partner Building keeping an obsolete heat port or diverging from the composed files (D39)."""
+    registry = TestPartnerRegistry.from_directories([Real.LIBRARY])
+    partner = dict(registry.partners["Building"].component)
+    obsolete = {"pv_heat", "battery_heat", "cylinder_heat", "buffer_heat"}
+    assert partner["observes"] == [{"flow": "HEAT_TO_BUILDING"}]
+    assert not obsolete & set(partner.get("ports") or {})
+    assert not any(isinstance(item, Mapping) and item.get("$port") in obsolete for item in partner.get("inputs") or [])
+    composed = sorted(Real.ENERGY_SYSTEMS.glob("*.composed.energy_system.yaml"))
+    assert composed
+    for path in composed:
+        building = yaml.safe_load(path.read_text(encoding="utf-8"))["components"]["Building"]
+        assert building["observes"] == partner["observes"], path
+        assert not obsolete & set(building.get("ports") or {}), path
+        assert not any(
+            isinstance(item, Mapping) and item.get("$port") in obsolete for item in building.get("inputs") or []
+        ), path
 
 
 @pytest.mark.assemblies

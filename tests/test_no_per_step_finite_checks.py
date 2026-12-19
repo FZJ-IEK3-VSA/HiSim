@@ -44,8 +44,8 @@ class HotPathScan:
     #: - The PV and solar-thermal irradiance functions replace NaN by 0 for a dark sky: logic, not validation.
     #: - The window's solar gain runs in the solar-gains cache producer, once per step when the cache is built and
     #:   never per pass, and names the weather gap that caused a NaN.
-    #: - The heat pump's minimum output and nominal flow are its configuration's sizing laws, evaluated once when the
-    #:   component is sized, and refuse a rated power that is not a finite positive power.
+    #: - The heat pump's minimum output, nominal flow and defrost sizing factory are its configuration's sizing laws,
+    #:   evaluated once when the component is sized, and refuse a rated power that is not a finite positive power.
     #: - The buffer's heat capacity is evaluated once, when the buffer is sized and built, and refuses a volume that
     #:   is not a finite positive volume.
     EXCEPTIONS: ClassVar[FrozenSet[Tuple[str, str]]] = frozenset(
@@ -54,6 +54,7 @@ class HotPathScan:
             ("hisim/components/generic_pv_system/calculation.py", "simulate_cec"),
             ("hisim/components/solar_thermal_system.py", "plane_of_array_irradiance_w_m2"),
             ("hisim/components/building/window.py", "calc_solar_heat_gains"),
+            ("hisim/components/more_advanced_heat_pump/defrost.py", "for_rated_thermal_power"),
             ("hisim/components/more_advanced_heat_pump/heat_pump.py", "minimum_thermal_output_power_in_watt_of"),
             ("hisim/components/more_advanced_heat_pump/heat_pump.py", "nominal_mass_flow_in_kg_per_second_of"),
             ("hisim/components/simple_water_storage.py", "heat_capacity_in_joule_per_kelvin_of"),

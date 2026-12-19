@@ -555,7 +555,9 @@ def resample_to_one_minute(raw_data: pd.DataFrame, inputs: WeatherSeriesInputs) 
 
     The sub-hourly sources are interpolated between their own samples. The hourly ones go through
     :func:`interpolate`, which first pads the series at both ends of the year so that the
-    interpolation covers the whole of it.
+    interpolation covers the whole of it. The relative humidity and the station pressure are padded at
+    midnight with their first sample, not with zero: a humidity of 0 % or a pressure of 0 Pa is no outdoor
+    air, and the heat pump's defrost refuses a pressure of 0 Pa in its first step.
 
     Args:
         raw_data: the raw frame from :func:`read_source_data`.
@@ -571,7 +573,7 @@ def resample_to_one_minute(raw_data: pd.DataFrame, inputs: WeatherSeriesInputs) 
         }
     return {
         column: interpolate(
-            raw_data[column], inputs.year, pad_start_with_first_sample=column == RelativeHumidity.COLUMN
+            raw_data[column], inputs.year, pad_start_with_first_sample=column in (RelativeHumidity.COLUMN, "Pressure")
         )
         for column in RAW_COLUMNS
     }
@@ -632,7 +634,8 @@ def interpolate(pd_database: Any, year: int, pad_start_with_first_sample: bool =
     (Berlin for the German and the hourly NSRDB sources, a fixed UTC offset for an EPW), so the
     one-minute series always starts at the station's own 1 January 00:00. A zero is prepended at midnight
     (the first sample instead when ``pad_start_with_first_sample`` is set: a zero is the irradiance of
-    the night before, but a relative humidity of zero would be air drier than any outdoor air),
+    the night before, but a relative humidity of zero would be air drier than any outdoor air, and a
+    pressure of zero no air at all),
     and the last sample is repeated at the end of the hour it stands for -- 29 minutes after it, which
     for a source that covers the year is the year's last minute, 23:59. The end padding never reaches
     past that hour: a source of 365 days laid onto a leap year ends on 30 December, and padding it to

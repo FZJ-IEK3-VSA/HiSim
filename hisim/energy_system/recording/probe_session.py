@@ -82,7 +82,7 @@ class ProbeRunner:
             except OSError as refusal:
                 # A leftover directory must at least be named: it sits untracked in the checkout
                 # and holds probe recordings that must not be committed.
-                log.console(f"warning: the probe work directory {directory} could not be removed: {refusal}")
+                log.warning(f"The probe work directory {directory} could not be removed: {refusal}")
 
     @classmethod
     def run(

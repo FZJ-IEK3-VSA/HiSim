@@ -19,19 +19,15 @@ import inspect
 import json
 import tempfile
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, TextIO, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, List, Optional, TextIO, Tuple
 
 from hisim.cli_exit import ExitCodes
-from hisim.energy_system.document import RawDocument
-from hisim.energy_system.executor import EnergySystemExecutor
-from hisim.energy_system.loader import EnergySystemReader
-from hisim.energy_system.model import EnergySystemFile
-from hisim.energy_system.source_lines import LineIndex
-from hisim.setup_rules.inventory import Inventory, RuleRecord
 from hisim.setup_rules.kinds import SetupKind
-from hisim.setup_rules.registry import RuleClass, SetupRuleRegistry, StageFindings
-from hisim.setup_rules.rule import RuleCodes, RuleStage, SetupRuleViolation
-from hisim.simulationparameters import SimulationParameters
+from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
+
+if TYPE_CHECKING:  # pragma: no cover - imported for type checking only
+    from hisim.setup_rules.inventory import RuleRecord
+    from hisim.setup_rules.registry import RuleClass, SetupRuleRegistry, StageFindings
 
 #: The signature every verb of the command line shares: the parsed arguments, the output and the error stream.
 Verb = Callable[[argparse.Namespace, TextIO, TextIO], int]
@@ -54,12 +50,17 @@ class SetupRuleCommands:
     @classmethod
     def verbs(cls) -> Dict[str, Verb]:
         """Return the verbs by name, each answered from the registry of the rules package collected when it runs."""
-        return {
-            "list": lambda arguments, out, error: cls(SetupRuleRegistry.collect()).list(arguments, out, error),
-            "waivers": lambda arguments, out, error: cls(SetupRuleRegistry.collect()).waivers(arguments, out, error),
-            "show": lambda arguments, out, error: cls(SetupRuleRegistry.collect()).show(arguments, out, error),
-            "check": lambda arguments, out, error: cls(SetupRuleRegistry.collect()).check(arguments, out, error),
-        }
+
+        def _dispatch(method_name: str) -> Verb:
+            def _run(arguments: argparse.Namespace, out: TextIO, error: TextIO) -> int:
+                from hisim.setup_rules.registry import SetupRuleRegistry  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
+                handler: Verb = getattr(cls(SetupRuleRegistry.collect()), method_name)
+                return handler(arguments, out, error)
+
+            return _run
+
+        return {name: _dispatch(name) for name in ("list", "waivers", "show", "check")}
 
     @staticmethod
     def add_parser(nouns: argparse._SubParsersAction) -> None:  # pylint: disable=protected-access  # argparse's own type
@@ -83,6 +84,8 @@ class SetupRuleCommands:
 
     def list(self, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Print every rule in code order: one line of declarations, then one line per waiver."""
+        from hisim.setup_rules.inventory import Inventory  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         del arguments, error_stream  # every verb shares one signature; this one takes no option
         if not self.registry.rules:
             moving = sum(record.moves for record in Inventory.RECORDS)
@@ -156,11 +159,18 @@ class SetupRuleCommands:
         findings are the last record. As in a run, the components are prepared before they are connected, and the
         executor gets the file's source line index so that a fault of an imported component names its file and line.
         The components are built with one-day simulation parameters whose result directory is a temporary one, removed
-        afterwards, so a check leaves nothing behind.
+        afterwards, so a check leaves no result directory behind.
 
         Raises:
             EnergySystemError: If the file cannot be read, expanded or built.
         """
+        from hisim.energy_system.document import RawDocument  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.executor import EnergySystemExecutor  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.loader import EnergySystemReader  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.model import EnergySystemFile  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.source_lines import LineIndex  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.simulationparameters import SimulationParameters  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         document, origin = RawDocument.read(path)
         model = EnergySystemReader.build(document, origin)
         source_lines = (
@@ -181,6 +191,9 @@ class SetupRuleCommands:
                 document=document,
                 source_lines=source_lines,
             )
+            declared = self.registry.findings(RuleStage.LOAD, executor.declared_document(), model.setup_kind)
+            if declared.faults:
+                return [declared]
             expanded, _expansion, imports = executor.expand()
             stages = [self.registry.findings(RuleStage.LOAD, executor.loaded_document(expanded, imports), model.setup_kind)]
             if last_stage == RuleStage.LOAD or stages[0].faults:
@@ -200,6 +213,7 @@ class SetupRuleCommands:
             EnergySystemExecutor.connect(built)
             stages.append(self.registry.findings(RuleStage.BUILD, built.simulator.added_system(), model.setup_kind))
             if not stages[-1].faults:
+                built.simulator.register_run_locations()
                 built.simulator.prepare_calculation()
                 built.simulator.connect_all_components()
                 stages.append(self.registry.findings(RuleStage.BUILD, built.simulator.built_system(), model.setup_kind))
@@ -236,6 +250,8 @@ class SetupRuleCommands:
         Example: ``EP-06 room-heat-needs-receiver  family=energy_ports stage=build nature=D enforced=yes requires=EP-05``.
         The nature comes from the rule's record in the inventory, ``?`` when it has none.
         """
+        from hisim.setup_rules.rule import RuleCodes  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         family = RuleCodes.family_of(rule.__module__) or rule.__module__
         record = cls.record_of(rule)
         nature = record.nature.value if record is not None else "?"
@@ -246,6 +262,9 @@ class SetupRuleCommands:
     @staticmethod
     def record_of(rule: RuleClass) -> Optional[RuleRecord]:
         """Return the inventory's record of a rule, found by ``<family>.<snake_name>``, or ``None``."""
+        from hisim.setup_rules.inventory import Inventory  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.setup_rules.rule import RuleCodes  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         family = RuleCodes.family_of(rule.__module__) or rule.__module__
         return Inventory.record(f"{family}.{rule.NAME.replace('-', '_')}")
 

@@ -16,7 +16,7 @@ in which case it writes its default file name (``purposes.jsonl``, ``candidates.
 output path inside ``hisim/``. It creates no bead: the report contains ready-to-paste
 ``br create`` lines for a person or an agent to review and run.
 
-Stage 1, ``extract``, parses every Python file under ``hisim/`` with ``ast`` and writes one JSON
+Stage 1, ``extract``, parses tracked Python files under ``hisim/`` with ``ast`` and writes one JSON
 line per documented function or method: its location, signature, first docstring sentence,
 number of code lines, source text, a hash of its body with local names normalised, and a
 ``skip_reason`` when the function is deliberately excluded from candidate search. Dunder
@@ -57,15 +57,25 @@ _REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPOSITORY_ROOT))
 
-from scripts.duplicate_purposes.candidates import candidate_pairs  # noqa: E402  # pylint: disable=wrong-import-position
+from scripts.duplicate_purposes.candidates import candidate_pairs, cluster_candidates  # noqa: E402  # pylint: disable=wrong-import-position
+from scripts.duplicate_purposes.context import (  # noqa: E402  # pylint: disable=wrong-import-position
+    ModuleGraphPolicy,
+    OpenBeadIndex,
+    build_architecture_context,
+)
 from scripts.duplicate_purposes.extract import extract_purposes  # noqa: E402  # pylint: disable=wrong-import-position
 from scripts.duplicate_purposes.judge import (  # noqa: E402  # pylint: disable=wrong-import-position
+    cluster_source_hash,
+    judge_clusters,
     load_cache,
     pair_source_hash,
+    request_cluster_verdict,
     request_verdict,
     write_cache,
 )
 from scripts.duplicate_purposes.models import (  # noqa: E402  # pylint: disable=wrong-import-position
+    ArchitectureContext,
+    CandidateCluster,
     CandidatePair,
     CliDefaults,
     DuplicatePurposeError,
@@ -80,9 +90,11 @@ from scripts.duplicate_purposes.models import (  # noqa: E402  # pylint: disable
     Verdict,
     as_json_object,
 )
-from scripts.duplicate_purposes.report import render_report  # noqa: E402  # pylint: disable=wrong-import-position
+from scripts.duplicate_purposes.report import render_cluster_report, render_report  # noqa: E402  # pylint: disable=wrong-import-position
 
 __all__ = [
+    "ArchitectureContext",
+    "CandidateCluster",
     "CandidatePair",
     "DuplicatePurposeError",
     "FunctionPurpose",
@@ -91,26 +103,34 @@ __all__ = [
     "JudgeSettings",
     "Verdict",
     "candidate_pairs",
+    "cluster_candidates",
+    "cluster_source_hash",
     "extract_purposes",
     "main",
+    "pair_source_hash",
+    "render_cluster_report",
     "render_report",
+    "request_cluster_verdict",
+    "request_verdict",
+    "write_cache",
 ]
 
 
-def _guard_output_path(path: Path, root: Path) -> None:
+def _guard_output_path(path: Path, root: Path, package: str = ExtractionDefaults.PACKAGE) -> None:
     """Refuse an output path inside the package directory being searched.
 
     Args:
         path: Candidate output path given by the caller or derived from the defaults.
         root: Repository root containing the scanned package.
+        package: Package directory name under ``root`` being scanned.
 
     Raises:
-        DuplicatePurposeError: If the resolved output path is inside ``<root>/hisim``.
+        DuplicatePurposeError: If the resolved output path is inside ``<root>/<package>``.
     """
     resolved = path.resolve()
-    hisim_root = (root / ExtractionDefaults.PACKAGE).resolve()
-    if resolved == hisim_root or hisim_root in resolved.parents:
-        raise DuplicatePurposeError(f"refusing to write output inside {hisim_root}: {path}")
+    package_root = (root / package).resolve()
+    if resolved.is_relative_to(package_root):
+        raise DuplicatePurposeError(f"refusing to write output inside {package_root}: {path}")
 
 
 def write_jsonl(path: Path, records: Iterable[Mapping[str, JsonValue]]) -> None:
@@ -139,7 +159,7 @@ def read_jsonl(path: Path) -> List[JsonObject]:
     """
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError as error:
+    except (OSError, UnicodeDecodeError) as error:
         raise DuplicatePurposeError(f"cannot read {path}: {error}") from error
     records: List[JsonObject] = []
     for line_number, line in enumerate(lines, start=1):
@@ -158,7 +178,13 @@ def _default_output_directory(root: Path) -> Path:
     return root / ExtractionDefaults.OUTPUT_DIRECTORY
 
 
-def _resolve_output_path(out_argument: Optional[str], out_dir_argument: Optional[str], default_name: str, root: Path) -> Path:
+def _resolve_output_path(
+    out_argument: Optional[str],
+    out_dir_argument: Optional[str],
+    default_name: str,
+    root: Path,
+    package: str = ExtractionDefaults.PACKAGE,
+) -> Path:
     """Resolve the stage output path from ``--out`` or ``--out-dir`` and guard it."""
     if out_argument and out_dir_argument:
         raise DuplicatePurposeError("give either --out or --out-dir, not both")
@@ -168,7 +194,7 @@ def _resolve_output_path(out_argument: Optional[str], out_dir_argument: Optional
         path = Path(out_dir_argument) / default_name
     else:
         path = _default_output_directory(root) / default_name
-    _guard_output_path(path, root)
+    _guard_output_path(path, root, package=package)
     return path
 
 
@@ -179,10 +205,10 @@ def _resolve_input_path(
     default_name: str,
     root: Path,
 ) -> Path:
-    """Resolve a stage input path, defaulting beside the output or in the results directory.
+    """Resolve a stage input path from ``--in``, beside ``--out``/``--out-dir``, or the results directory.
 
-    An explicit ``--in`` wins; otherwise the previous stage's default file is looked for beside
-    ``--out`` or in ``--out-dir`` before falling back to the repository results directory.
+    An explicit ``--in`` wins; otherwise the previous stage's default file is taken from ``--out-dir``
+    or the parent of ``--out`` when given, or from the repository results directory when neither is set.
     """
     if input_argument:
         return Path(input_argument)
@@ -254,6 +280,40 @@ def build_parser() -> argparse.ArgumentParser:
         default=JudgeEnvironment.DEFAULT_TIMEOUT_IN_SECONDS,
         help=f"HTTP timeout in seconds (default: {JudgeEnvironment.DEFAULT_TIMEOUT_IN_SECONDS})",
     )
+    judge_parser.add_argument(
+        "--workers",
+        dest="workers",
+        type=int,
+        default=JudgeEnvironment.DEFAULT_WORKER_COUNT,
+        help=f"concurrent HTTP judge workers (default: {JudgeEnvironment.DEFAULT_WORKER_COUNT})",
+    )
+    judge_parser.add_argument(
+        "--temperature",
+        dest="temperature",
+        type=float,
+        default=None,
+        help=f"sampling temperature (default: {JudgeEnvironment.TEMPERATURE_VARIABLE} or {JudgeEnvironment.DEFAULT_TEMPERATURE})",
+    )
+    judge_parser.add_argument(
+        "--top-p",
+        dest="top_p",
+        type=float,
+        default=None,
+        help=f"nucleus sampling top_p (default: {JudgeEnvironment.TOP_P_VARIABLE} or {JudgeEnvironment.DEFAULT_TOP_P})",
+    )
+    judge_parser.add_argument(
+        "--max-tokens",
+        dest="max_tokens",
+        type=int,
+        default=None,
+        help=f"completion token budget (default: {JudgeEnvironment.MAX_TOKENS_VARIABLE} or {JudgeEnvironment.DEFAULT_MAX_TOKENS})",
+    )
+    judge_parser.add_argument(
+        "--no-cluster",
+        dest="no_cluster",
+        action="store_true",
+        help="judge every candidate pair individually instead of collapsing clone families into clusters",
+    )
     return parser
 
 
@@ -270,7 +330,7 @@ def run_extract(args: argparse.Namespace) -> int:
         Process exit code zero on success.
     """
     root: Path = args.root.resolve()
-    output_path = _resolve_output_path(args.out, args.out_dir, ExtractionDefaults.PURPOSES_FILE, root)
+    output_path = _resolve_output_path(args.out, args.out_dir, ExtractionDefaults.PURPOSES_FILE, root, package=args.package)
     records, summary = extract_purposes(root, args.package)
     write_jsonl(output_path, (record.to_dict() for record in records))
     print(
@@ -287,8 +347,8 @@ def run_extract(args: argparse.Namespace) -> int:
 def run_candidates(args: argparse.Namespace) -> int:
     """Run the candidates stage, reading purposes and writing deterministic candidate pairs.
 
-    The stage prints the number of pairs by kind and the similarity threshold ratio used, then
-    writes the sorted candidates JSON-lines file.
+    The stage writes the sorted candidates JSON-lines file and prints the number of pairs by kind
+    and the similarity threshold ratio used.
 
     Args:
         args: Parsed command-line arguments for the candidates subcommand.
@@ -301,6 +361,8 @@ def run_candidates(args: argparse.Namespace) -> int:
     input_path = _resolve_input_path(
         args.input_path, args.out, args.out_dir, ExtractionDefaults.PURPOSES_FILE, root
     )
+    if input_path.resolve() == output_path.resolve():
+        raise DuplicatePurposeError(f"refusing to overwrite input file {input_path} with output")
     records = [FunctionPurpose.from_dict(item) for item in read_jsonl(input_path)]
     pairs = candidate_pairs(records, similarity_threshold_ratio=args.similarity_threshold_ratio)
     write_jsonl(output_path, (pair.to_dict() for pair in pairs))
@@ -333,40 +395,51 @@ def run_judge(args: argparse.Namespace) -> int:
     Raises:
         JudgeConfigurationError: If the endpoint or model environment variable is missing.
     """
-    settings = JudgeSettings.from_environment(os.environ)
+    settings = JudgeSettings.from_environment(
+        os.environ,
+        temperature=args.temperature,
+        top_p=args.top_p,
+        max_tokens=args.max_tokens,
+    )
     root: Path = args.root.resolve()
     output_path = _resolve_output_path(args.out, args.out_dir, ExtractionDefaults.REPORT_FILE, root)
     input_path = _resolve_input_path(
         args.input_path, args.out, args.out_dir, ExtractionDefaults.CANDIDATES_FILE, root
     )
+    if input_path.resolve() == output_path.resolve():
+        raise DuplicatePurposeError(f"refusing to overwrite input file {input_path} with output")
     pairs = [CandidatePair.from_dict(item) for item in read_jsonl(input_path)]
+    clusters = [CandidateCluster.from_pair(pair) for pair in pairs] if args.no_cluster else cluster_candidates(pairs)
+    graph_policy = ModuleGraphPolicy.from_root(root)
+    bead_index = OpenBeadIndex.from_root(root)
+    items = [
+        (cluster, build_architecture_context(cluster.members, graph_policy, bead_index))
+        for cluster in clusters
+    ]
     output_path.parent.mkdir(parents=True, exist_ok=True)
     cache_path = output_path.parent / ExtractionDefaults.CACHE_FILE
     cache: Dict[str, Verdict] = load_cache(cache_path)
-    judged: List[tuple[CandidatePair, Verdict]] = []
-    judged_now = 0
-    cached_now = 0
-    for pair in pairs:
-        key = pair_source_hash(pair.left, pair.right)
-        if key in cache:
-            verdict = cache[key]
-            cached_now += 1
-        else:
-            verdict = request_verdict(settings, pair.left, pair.right, timeout_in_seconds=args.timeout_in_seconds)
-            cache[key] = verdict
-            write_cache(cache_path, cache)
-            judged_now += 1
-        judged.append((pair, verdict))
-    report = render_report(judged)
-    output_path.write_text(report, encoding="utf-8")
-    confirmed = sum(1 for _pair, verdict in judged if verdict.status == "confirmed")
-    rejected = sum(1 for _pair, verdict in judged if verdict.status == "rejected")
-    unparsed = sum(1 for _pair, verdict in judged if verdict.status == "unparsed")
-    print(
-        f"Judged {len(pairs)} pairs ({judged_now} new, {cached_now} cached): "
-        f"{confirmed} confirmed, {rejected} rejected, {unparsed} unparsed."
+    judged, judged_now, cached_now = judge_clusters(
+        settings,
+        items,
+        cache,
+        cache_path,
+        timeout_in_seconds=args.timeout_in_seconds,
+        worker_count=args.workers,
     )
-    print(f"Wrote {output_path} and cache {cache_path}.")
+    report = render_cluster_report(judged)
+    output_path.write_text(report, encoding="utf-8")
+    confirmed = sum(1 for _cluster, verdict, _context in judged if verdict.status == "confirmed")
+    rejected = sum(1 for _cluster, verdict, _context in judged if verdict.status == "rejected")
+    unparsed = sum(1 for _cluster, verdict, _context in judged if verdict.status == "unparsed")
+    print(
+        f"Judged {len(clusters)} clusters from {len(pairs)} pairs ({judged_now} new, {cached_now} cached, "
+        f"workers={args.workers}): {confirmed} confirmed, {rejected} rejected, {unparsed} unparsed."
+    )
+    if cache_path.exists():
+        print(f"Wrote {output_path} and cache {cache_path}.")
+    else:
+        print(f"Wrote {output_path}.")
     return 0
 
 
@@ -374,18 +447,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     """Run the requested stage and return the process exit code."""
     parser = build_parser()
     args = parser.parse_args(argv)
+    handlers = {
+        "extract": run_extract,
+        "candidates": run_candidates,
+        "judge": run_judge,
+    }
     try:
-        if args.command == "extract":
-            return run_extract(args)
-        if args.command == "candidates":
-            return run_candidates(args)
-        if args.command == "judge":
-            return run_judge(args)
+        return handlers[args.command](args)
     except DuplicatePurposeError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    parser.error(f"unknown command {args.command}")
-    return 2
 
 
 if __name__ == "__main__":

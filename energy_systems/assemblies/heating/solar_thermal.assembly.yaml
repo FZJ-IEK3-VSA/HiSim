@@ -25,7 +25,8 @@ parameters:
      description: "Collector aperture area; AUTO is the class law, 4 m² per apartment."}
      # range: one small collector (2 m²) up to a combi system of a large house (20 m²)
   azimuth_in_degree:
-    {type: float, unit: DEGREES, default: 180, range: {min: 0, max: 360}, description: "Orientation; 180 is south."}
+    {type: float, unit: DEGREES, default: 180, range: {min: 0, max: 360},
+     description: "Orientation in degrees clockwise from north; 180 is south."}
   tilt_in_degree:
     {type: float, unit: DEGREES, default: 30, range: {min: 0, max: 90}, description: Tilt from horizontal.}
 

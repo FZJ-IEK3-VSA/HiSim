@@ -6,8 +6,8 @@
 # all (D31): the component refuses a capacity without its power and the other way round ("state both or neither", EF-4J),
 # so an import stating one is refused here already (EF-77), and the harness always samples them as a pair. Where it
 # stands follows the building's technical room (its installation_location stays AUTO, roadmap/device_location_spec.md)
-# unless an import states location, so its losses go into the heated zone or out of the house; the building reads its HeatToHeatedZoneInWatt by a port
-# of its own in every location.
+# unless an import states location, so its losses go into the heated zone or out of the house; the Building selects its
+# HeatToHeatedZoneInWatt through its HEAT_TO_BUILDING selector in every location.
 
 schema_version: 4
 kind: assembly

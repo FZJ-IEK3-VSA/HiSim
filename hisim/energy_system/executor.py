@@ -1,13 +1,13 @@
 """Running an energy-system file: the lifecycle from a path on disk to a finished simulation.
 
-This is the module that puts the whole package together. Reading a file, expanding its imports
-and then its groups, running the setup rules of the ``LOAD`` stage on the expanded file, binding
-its entries to their classes, building and sizing every configuration, constructing the
-components and planning their connections, running the setup rules of the built file, connecting
-the components and finally running the simulation are separate stages with separate failure
-modes, each owned by its own module. What lives here is the order they run in, the small number
-of decisions that only make sense once the whole sequence is in view, and the two entry points a
-caller reaches for.
+This is the module that puts the whole package together. Reading a file, running the setup rules
+of the ``LOAD`` stage on the declared file, expanding its imports and then its groups, running the
+``LOAD`` rules again on the expanded file, binding its entries to their classes, building and
+sizing every configuration, constructing the components and planning their connections, running the
+setup rules of the built file, connecting the components and finally running the simulation are
+separate stages with separate failure modes, each owned by its own module. What lives here is the
+order they run in, the small number of decisions that only make sense once the whole sequence is in
+view, and the two entry points a caller reaches for.
 
 The order is not arbitrary. The structural rules (``hisim/setup_rules/document.py``) run first on
 the file as declared, so a disabled group or an unselected option cannot hide an invalid entry that
@@ -403,9 +403,9 @@ class EnergySystemExecutor:
     def construct(self) -> BuiltEnergySystem:
         """Runs every stage from the loaded file to a registered simulator, without the build rules of the built file.
 
-        It runs the assembly rules during import expansion, the ``LOAD`` rules on the expanded
-        document, the binding rules of the class-bound document and the binding and sizing rules of
-        the configured document. :meth:`build` is this followed by the build rules of the
+        It runs the ``LOAD`` rules on the declared document, the assembly rules during import
+        expansion, the ``LOAD`` rules again on the expanded document, the binding rules of the
+        class-bound document and the binding and sizing rules of the configured document. :meth:`build` is this followed by the build rules of the
         ``BuiltDocument`` and the connection of the planned wires; ``hisim setup-rules check`` calls
         it to run the rules itself, so that it can report every fault instead of stopping at the
         first stage that refuses. The wires are planned, not connected: what the wiring could not do

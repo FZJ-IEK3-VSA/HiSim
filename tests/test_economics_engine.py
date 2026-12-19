@@ -482,20 +482,19 @@ class TestBrownfieldAndStatusQuo:
         assert any("anyway credit = 30% x like-for-like cost" in detail for detail in details), details
 
     def test_an_illegal_anyway_credit_combination_cannot_be_built(self):
-        """The one record per subject makes a basis or kind without its share impossible.
-
-        A share is a required field, so a basis cannot exist without one. Naming a basis kind
-        without recording its basis is refused when the record is built, rather than left to the
-        caption to discover.
-        """
-        with pytest.raises(TypeError):
-            AnywayCredit(  # type: ignore[call-arg]  # pylint: disable=no-value-for-parameter
-                basis_in_euro=9000.0
-            )
+        """Verify AnywayCredit computes credit_in_euro on the fly and refuses invalid domains or kind-without-basis."""
+        assert AnywayCredit(share=0.3, basis_in_euro=9000.0).credit_in_euro == pytest.approx(2700.0)
+        assert AnywayCredit(share=0.3).credit_in_euro is None
         with pytest.raises(ValueError, match="no basis"):
             AnywayCredit(share=0.3, basis_kind=AnywayBasisKinds.LIKE_FOR_LIKE)
-        with pytest.raises(ValueError, match="no basis"):
-            AnywayCredit(share=0.3, credit_in_euro=2700.0)
+        with pytest.raises(ValueError, match="unknown"):
+            AnywayCredit(share=0.3, basis_in_euro=9000.0, basis_kind="bogus")
+        for bad_share in (0.0, -0.1, 1.5, float("nan")):
+            with pytest.raises(ValueError, match="share"):
+                AnywayCredit(share=bad_share, basis_in_euro=9000.0)
+        for bad_basis in (-1.0, float("nan"), float("inf")):
+            with pytest.raises(ValueError, match="basis_in_euro"):
+                AnywayCredit(share=0.3, basis_in_euro=bad_basis)
 
     def test_an_anyway_share_outside_the_unit_interval_is_refused(self):
         """A share of 0, a negative one or one above 1 is a data error, named at the asset."""

@@ -114,6 +114,14 @@ class BuildingConfig(ConfigBase):
     door_u_value_in_watt_per_m2_per_kelvin: Optional[float] = None
     door_area_in_m2: Optional[float] = None
     enable_opening_windows: bool = False
+    #: Whether the building's theoretical thermal demand holds both set temperatures on every day: heated below the
+    #: heating set temperature and cooled above the cooling one in every step, as ISO 13790 C.4 and ANSI/ASHRAE
+    #: Standard 140 have it. Off, the heating season decides: heated only in it, cooled only outside it. On needs a
+    #: heating set temperature at or below the cooling one in every step, the energy manager's raise included; a
+    #: step above it stops the run. Scope: applies to the building's theoretical heating/cooling demand (ideal-load /
+    #: ASHRAE 140 runs); hydronic and L1 space-heating controllers (such as ``HeatDistributionController``), window
+    #: opening and heating-season comfort KPIs still follow ``HeatingSeason``.
+    both_set_points_every_step: bool = False
     #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
     #: postprocessing look the building up in the cost database instead.
     device_co2_footprint_in_kg: Optional[float] = None
@@ -151,19 +159,26 @@ class BuildingConfig(ConfigBase):
     )
 
     def __post_init__(self) -> None:
-        """Refuse a technical room outdoors.
+        """Refuse a technical room outdoors or a non-bool ``both_set_points_every_step``.
 
         A technical room is under the house's roof, in the heated zone or in an unheated space; a device that stands
         outdoors says so in its own configuration.
 
         Raises:
-            ValueError: If ``technical_room_location`` is ``OUTDOORS``.
+            ValueError: If ``technical_room_location`` is ``OUTDOORS`` or ``both_set_points_every_step`` is not a
+                ``bool``.
         """
         if self.technical_room_location is lt.InstallationLocation.OUTDOORS:
             raise ValueError(
                 f"The building {self.component_id.name!r} has technical_room_location 'outdoors', but a technical room "
                 "is under the house's roof: pin 'heated_zone' or 'unheated_space', or name 'outdoors' on the device "
                 "that stands outside."
+            )
+        if not isinstance(self.both_set_points_every_step, bool):
+            raise ValueError(
+                f"The building {self.component_id.name!r} has both_set_points_every_step="
+                f"{self.both_set_points_every_step!r} ({type(self.both_set_points_every_step).__name__}), "
+                "which must be a bool (True or False)."
             )
 
     @staticmethod

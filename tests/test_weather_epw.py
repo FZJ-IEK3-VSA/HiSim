@@ -216,7 +216,7 @@ def fixture_denver_day(tmp_path_factory: pytest.TempPathFactory) -> weather.Weat
 
 
 def test_the_weather_component_reads_a_denver_day_from_the_catalogue(denver_day: weather.Weather) -> None:
-    """The run finds 1 January at row 0 of the produced year, publishes 24 values and the first hour's humidity.
+    """The run finds 1 January at row 0 of the produced year, publishes 24 values and the first hour's humidity and pressure.
 
     Catches: a catalogue entry, a content hash, a header read or a window lookup that does not fit the EPW reader.
     """
@@ -229,6 +229,9 @@ def test_the_weather_component_reads_a_denver_day_from_the_catalogue(denver_day:
     expected_first_hour_in_percent = 85.0 + (83.0 - 85.0) * 14.5 / 120.0
     # An exact linear interpolation and mean; 1e-9 leaves room for the summation order only.
     assert denver_day.relative_humidity_list_in_percent[0] == pytest.approx(expected_first_hour_in_percent, rel=1e-9)
+    # The station pressure is padded with its first sample too: padded with zero, the first hour's mean would be about
+    # three quarters of the next hour's, and the heat pump's defrost would read a pressure of 0 Pa in a 60 s run's first step.
+    assert denver_day.pressure_list[0] == pytest.approx(denver_day.pressure_list[1], rel=0.01)
 
 
 def test_the_produced_denver_year_puts_the_sun_where_denver_has_it(denver_day: weather.Weather) -> None:

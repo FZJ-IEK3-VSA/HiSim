@@ -41,7 +41,8 @@ from hisim.components.more_advanced_heat_pump.seasonal_cop import (
 from hisim.config import SizingContext
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
 from hisim.simulationparameters import SimulationParameters
-from tests.test_heat_pump_flow_booking import SingleStep, dhw_controller_with_fake_inputs
+from tests.test_heat_pump_dhw_controller import dhw_controller_with_fake_inputs
+from tests.test_heat_pump_flow_booking import SingleStep
 
 pytestmark = pytest.mark.base
 

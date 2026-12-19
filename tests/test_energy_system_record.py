@@ -35,6 +35,13 @@ import pytest
 import yaml
 from ruamel.yaml import YAML
 
+from hisim.components.building import Building
+from hisim.components.generic_boiler import GenericBoiler
+from hisim.components.more_advanced_heat_pump import (
+    MoreAdvancedHeatPumpHPLib,
+    MoreAdvancedHeatPumpHPLibControllerDHW,
+    MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
+)
 from hisim.energy_system.audit import AuditWriter, build_audit
 from hisim.energy_system.classes import validate_classes
 from hisim.energy_system.comments import (
@@ -55,6 +62,8 @@ from hisim.energy_system.executor import (
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
 from hisim.energy_system.metadata import RunMetadata
 from hisim.energy_system.record import ConfigBlockWriter, realize
+from hisim.energy_system.recording import build as build_recording, observe
+from hisim.energy_system.schema_classes import recorded_class_path
 from hisim.energy_system.sizing_bridge import sizing_sources_bridge
 from hisim.postprocessingoptions import PostProcessingOptions
 
@@ -908,3 +917,67 @@ def test_an_override_of_a_field_the_preset_left_open_is_auditable(tmp_path: Path
     assert override.preset_default == "AUTO"
     assert override.value == 5000.0
     assert "maximal_thermal_power_in_watt: 5000.0" in rendered
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("component_class", "expected"),
+    [
+        (Building, "hisim.components.building.Building"),
+        (
+            MoreAdvancedHeatPumpHPLib,
+            "hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLib",
+        ),
+        (
+            MoreAdvancedHeatPumpHPLibControllerDHW,
+            "hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLibControllerDHW",
+        ),
+        (
+            MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
+            "hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLibControllerSpaceHeating",
+        ),
+        (GenericBoiler, "hisim.components.generic_boiler.GenericBoiler"),
+    ],
+    ids=["building", "heat-pump", "heat-pump-dhw", "heat-pump-sh", "flat-module"],
+)
+def test_the_recorded_class_path_is_the_shortest_exporting_package(
+    component_class: type, expected: str
+) -> None:
+    """Pins the rule for a class defined in a submodule of a component folder.
+
+    The recorder names a packaged class by its folder's public path rather than its defining
+    submodule, so moving the submodule inside the folder does not re-record every twin; a class in
+    a plain module directly under ``hisim.components`` keeps its module spelling.
+    """
+    assert recorded_class_path(component_class) == expected
+
+
+@pytest.mark.base
+def test_a_file_with_the_defining_module_spelling_loads_and_records_the_package_path(tmp_path: Path) -> None:
+    """Catches the reader losing the old spelling or the recorder writing it back.
+
+    Files outside this repository may still name a packaged class by its defining module. The
+    reader resolves that spelling to the same class, and observing the built system records the
+    package path the recorder now writes.
+    """
+    defining_path = "hisim.components.building.building.Building"
+    package_path = "hisim.components.building.Building"
+    source = Fixtures.MINIMAL.read_text(encoding="utf-8")
+    assert package_path in source
+    old_spelling = tmp_path / "old_spelling.energy_system.yaml"
+    old_spelling.write_text(source.replace(package_path, defining_path), encoding="utf-8")
+
+    built = Fixtures.build(old_spelling, tmp_path / "results")
+    assert built.model.all_components()["building"].class_path == defining_path
+
+    recorded = build_recording(observe(built.simulator, setup="tests"), "old_spelling")
+    assert recorded.components["building"].class_path == package_path
+
+
+@pytest.mark.base
+def test_recorded_class_path_stops_at_hisim_components_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Re-exporting a component on top-level ``hisim`` must never shorten its recorded path above ``hisim.components``."""
+    import hisim
+
+    monkeypatch.setattr(hisim, "Building", Building, raising=False)
+    assert recorded_class_path(Building) == "hisim.components.building.Building"

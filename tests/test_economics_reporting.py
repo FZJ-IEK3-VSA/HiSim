@@ -154,10 +154,10 @@ class TestPlausibilityChecks:
         assert rendered == PANEL_BEFORE_W42
 
     def test_without_a_catalog_no_perspective_books_support(self, matrix):
-        """What removed the eligible-basis row: the retired §10.1 shim no longer grants anything.
+        """What removed the eligible-basis row: the retired §10.1 shim and its field are gone.
 
-        The DE heat-pump entry still carries a legacy flat share and ``greenfield_net`` still admits
-        every scheme, but with no catalog there is no scheme, so no SUBSIDY entry is booked.
+        ``greenfield_net`` still admits every scheme, but with no catalog there is no scheme, so
+        no SUBSIDY entry is booked.
         """
         from hisim.economics.timeline import CostCategory
 

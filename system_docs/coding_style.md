@@ -101,8 +101,12 @@ violations are fixed bead by bead, never in one big rewrite.
    code counts: comments, docstrings and blank lines do not, so documentation is never cut to meet a limit.
    Splitting off a function only to meet the limit is no fix: the part split off must make sense on its own and be
    worth testing (§1).
-   A 468-line `i_simulate` can neither be unit-tested nor reviewed. CI: a code-line count and pylint's argument
-   and branch checks, with a baseline (hisim-repo-cleanup-o6a.12).
+   A 468-line `i_simulate` can neither be unit-tested nor reviewed. CI: `scripts/check_file_size.py` counts code
+   lines with `tokenize` and `ast` (no blank lines, comments or docstrings; any other string counts) over tracked
+   files under `hisim/`, `tests/` and `scripts/` (not `system_setups/` or `obsolete/`), with today's offenders and
+   their counts in `.github/file_size_allowlist.txt`; a new file over 750, a grown file, a stale entry and an
+   entry higher than the file's count fail. When the check fails, split the file; never raise an allowlist number.
+   Pylint's argument and branch checks will follow in hisim-repo-cleanup-o6a.12.
 2. **Leave it better (the boy-scout rule).** Whoever changes a function leaves it cleaner than they found it:
    shorter, better named, tested. Every metric in this section only improves.
 3. **Typed, explicit data.** Structured data is a `@dataclass`, frozen where possible: no `dict[str, Any]` passed

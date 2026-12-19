@@ -1075,12 +1075,20 @@ class TestScenarioDataOverlays:
         assert base.interest_rate == EconomicParameters(price_basis_year=2024).interest_rate
         assert apply_parameter_overrides(base, {"interest_rate": 0.05}).interest_rate == 0.05
 
-    def test_legacy_flat_subsidy_share_is_not_overlayable(self):
-        """W2.6: the §10.1 shim is subsidy data and left the device overlay surface."""
+    def test_legacy_flat_subsidy_share_is_gone_from_the_device_schema_and_data(self):
+        """hisim-orsv: the retired §10.1 shim field left the device schema, files and overlay surface."""
+        from hisim.economics.catalog_entries import DeviceEntry
         from hisim.economics.database import CostDataError
 
+        assert all(field.name != "legacy_flat_subsidy_share" for field in dataclasses.fields(DeviceEntry))
         database = CostDatabase()
-        with pytest.raises(CostDataError, match="is not overlayable"):
+        for name in sorted(os.listdir(CostDatabase.DEFAULT_PATH)):
+            if not (name.startswith("devices_") and name.endswith(".json")):
+                continue
+            with open(os.path.join(CostDatabase.DEFAULT_PATH, name), encoding="utf-8") as file:
+                raw = json.load(file)
+            assert all("legacy_flat_subsidy_share" not in item for item in raw["entries"]), name
+        with pytest.raises(CostDataError, match="has no field"):
             database.with_overlays({"devices_DE.HEAT_PUMP.legacy_flat_subsidy_share": 0.0}, "no_subsidy")
 
 

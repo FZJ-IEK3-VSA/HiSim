@@ -1,20 +1,14 @@
-# Pinned dependency closure for the CI linters baked into Dockerfile.test (Python 3.11).
-# Roots: mypy==2.5.0, pylint==4.2.0, prospector==1.21.0. Update this file together with the
-# root pins in Dockerfile.test and the guarded transition installs in quality.yml so image
-# rebuilds cannot pick up a new transitive dependency (for example astroid) mid-week.
-ast_serialize==0.13.1
+# Pinned linter-only dependency closure for pylint==4.2.0 and prospector==1.21.0 baked into
+# Dockerfile.test (Python 3.11). mypy stays unpinned (refreshed weekly on Monday rebuilds),
+# and shared runtime dependencies (PyYAML, typing_extensions, packaging, dill, mypy_extensions,
+# snowballstemmer) are intentionally excluded so the unified install with requirements.txt
+# never downgrades or conflicts with runtime packages.
 astroid==4.4.1
-dill==0.4.1
 dodgy==0.2.1
 flake8==7.5.0
 flake8-polyfill==1.0.2
 isort==9.0.2
-librt==0.17.0
 mccabe==0.7.0
-mypy==2.5.0
-mypy_extensions==1.2.0
-packaging==26.4
-pathspec==1.1.1
 pep8-naming==0.10.0
 platformdirs==4.15.1
 prospector==1.21.0
@@ -25,11 +19,8 @@ pylint==4.2.0
 pylint-celery==0.3
 pylint-django==2.8.0
 pylint-plugin-utils==0.9.0
-PyYAML==6.0.5
 requirements-detector==1.6.0
 semver==3.2.2
 setoptconf-tmp==0.3.1
-snowballstemmer==3.2.1
 toml==0.10.2
 tomlkit==0.15.3
-typing_extensions==4.16.0

@@ -12,6 +12,7 @@ import pickle
 import types
 from typing import Any, Dict
 
+import numpy as np
 import pandas as pd
 import pvlib
 import pytest
@@ -26,6 +27,7 @@ from hisim.energy_system.loader import EnergySystemReader
 from hisim.simulationparameters import SimulationParameters
 from hisim.config import DisplayConfig
 from tests import functions_for_testing as fft
+from tests.producer_probe import ProducerCopy
 
 
 @pytest.mark.base
@@ -465,3 +467,70 @@ def test_a_weather_named_as_a_file_in_an_energy_system_file_builds_the_same_conf
     # the label, and the stem of the pair as the stored path.
     assert origins["Weather"].location == "aachen_center"
     assert origins["Weather"].source_path.endswith("aachen_center")
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "weather_file",
+    sorted(
+        (
+            pathlib.Path(__file__).resolve().parent.parent
+            / "hisim"
+            / "inputs"
+            / "weather"
+            / "NSRDB_15min"
+        ).glob("*/*.csv")
+    ),
+    ids=lambda path: path.parent.name,
+)
+def test_every_shipped_nsrdb_15min_file_closes_its_irradiance_balance(weather_file: pathlib.Path) -> None:
+    """Direct normal x cos(zenith) + diffuse equals global horizontal at HiSim's timestamps.
+
+    The NSRDB 15-minute headers state whether their rows are UTC or UTC+1 in ``Time Zone``. Reading the
+    rows as UTC when the header states UTC+1 puts the sun an hour late, so the closure fails by tens of
+    W/m2 on a clear day. The tolerance covers the files' integer irradiance rounding on every row.
+    """
+    station = calculation.get_coordinates(
+        str(weather_file), weather.WeatherDataSourceEnum.NSRDB_15MIN
+    )
+    raw = calculation.read_nsrdb_15min_data(str(weather_file), 2019)
+    zenith = pvlib.solarposition.get_solarposition(
+        raw.index, float(station["latitude"]), float(station["longitude"])
+    )["apparent_zenith"]
+    direct_horizontal = raw["DNI"].to_numpy() * np.cos(np.radians(zenith.to_numpy()))
+    reconstructed = direct_horizontal + raw["DHI"].to_numpy()
+    mismatch = np.abs(reconstructed - raw["GHI"].to_numpy())
+    tolerance_in_watt_per_square_meter = 2.0
+    worst = int(mismatch.argmax())
+    assert float(mismatch[worst]) < tolerance_in_watt_per_square_meter, (
+        f"{weather_file.parent.name}: direct normal x cos(zenith) + diffuse differs from global horizontal "
+        f"by {mismatch[worst]:.2f} W/m2 at {raw.index[worst]}, tolerance "
+        f"{tolerance_in_watt_per_square_meter} W/m2"
+    )
+
+
+@pytest.mark.base
+def test_the_nsrdb_time_zone_handling_moves_the_weather_cache_key(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reader's time-zone line is in the producer fingerprint, so old Amsterdam/Stockholm cache entries are not hit.
+
+    The series cache key is built from the producer's source closure. If the line that reads ``Time Zone``
+    is not part of what changes when the reader changes, a cache written when every file was labelled UTC
+    would still be served for the two UTC+1 cities.
+    """
+    probe = ProducerCopy(
+        tmp_path,
+        monkeypatch,
+        root="weather_timezone_probe",
+        modules={ProducerCopy.PRODUCER: calculation},
+    )
+    before = probe.code_fingerprint()
+    source = probe.source(ProducerCopy.PRODUCER)
+    edited = source.replace(
+        'time_zone_offset_in_hours = float(header["Time Zone"])',
+        "time_zone_offset_in_hours = 0.0",
+    )
+    assert edited != source, "the time-zone line moved; point this test at the line that reads it"
+    probe.write(ProducerCopy.PRODUCER, edited)
+    assert probe.code_fingerprint() != before

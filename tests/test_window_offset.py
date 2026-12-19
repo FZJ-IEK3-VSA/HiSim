@@ -323,6 +323,95 @@ def test_a_utc_source_whose_last_sample_is_before_midnight_refuses_a_minutely_fu
 
 
 @pytest.mark.base
+def test_a_zone_zero_nsrdb_15min_file_keeps_its_frame_bit_for_bit() -> None:
+    """A file whose header says Time Zone 0 gets exactly the frame the reader produced before.
+
+    The old reader stamped every row onto a UTC index by position. For a UTC file the header conversion
+    must be a no-op, value for value and label for label.
+    """
+    path = ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/Dublin/165308_53.37_-6.26_2019.csv"
+    source = pd.read_csv(path, encoding="utf-8", skiprows=[0, 1])
+    source.index = pd.date_range("2019-01-01 00:00", periods=24 * 4 * 365, freq="900s", tz="UTC")
+    expected = source.rename(
+        columns={
+            "Temperature": "T",
+            "Wind Speed": "Wspd",
+            calculation.RelativeHumidity.FILE_COLUMNS[WeatherDataSourceEnum.NSRDB_15MIN]: (
+                calculation.RelativeHumidity.COLUMN
+            ),
+        }
+    )
+
+    raw = calculation.read_nsrdb_15min_data(str(path), 2019)
+
+    pd.testing.assert_frame_equal(raw, expected)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "relative_path",
+    [
+        "NSRDB_15min/Amsterdam/469536_52.37_4.90_2019.csv",
+        "NSRDB_15min/Stockholm/984998_59.33_18.06_2019.csv",
+    ],
+    ids=["Amsterdam", "Stockholm"],
+)
+def test_a_utc_plus_one_nsrdb_file_drops_the_hour_before_the_year_and_repeats_its_last_hour(
+    relative_path: str,
+) -> None:
+    """A Time Zone 1 file's rows are shifted an hour earlier to UTC, then aligned to the full year.
+
+    The rows are local time, so local 00:00 on 1 January is 23:00 on 31 December before the UTC year and
+    is dropped; the last hour the file never reaches is filled by repeating the hour before it.
+    """
+    path = ShippedSources.WEATHER_DIRECTORY / relative_path
+    source = pd.read_csv(path, encoding="utf-8", skiprows=[0, 1])
+    renamed = source.rename(
+        columns={
+            "Temperature": "T",
+            "Wind Speed": "Wspd",
+            calculation.RelativeHumidity.FILE_COLUMNS[WeatherDataSourceEnum.NSRDB_15MIN]: (
+                calculation.RelativeHumidity.COLUMN
+            ),
+        }
+    )
+    expected = pd.concat([renamed.iloc[4:], renamed.iloc[-4:]], ignore_index=True)
+
+    raw = calculation.read_nsrdb_15min_data(str(path), 2019)
+
+    assert raw.index[0] == pd.Timestamp("2019-01-01 00:00", tz="UTC")
+    assert raw.index[-1] == pd.Timestamp("2019-12-31 23:45", tz="UTC")
+    assert len(raw.index) == 24 * 4 * 365
+    pd.testing.assert_frame_equal(raw.reset_index(drop=True), expected)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("time_zone", ["not-a-number", "1.5", "15", "-15", "24", "8760"])
+def test_the_nsrdb_15min_reader_refuses_a_malformed_or_implausible_time_zone(
+    tmp_path: pathlib.Path, time_zone: str
+) -> None:
+    """A corrupt ``Time Zone`` header is refused by name instead of fabricating a year or crashing.
+
+    Catches: accepting any whole-hour offset, which repeats a boundary hour until the index fills the year,
+    and an offset past the year end, which raised a bare IndexError after emptying the slice.
+    """
+    source = ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/Dublin/165308_53.37_-6.26_2019.csv"
+    lines = source.read_text(encoding="utf-8").splitlines()
+    names = lines[0].split(",")
+    values = lines[1].split(",")
+    values[names.index("Time Zone")] = time_zone
+    lines[1] = ",".join(values)
+    target = tmp_path / f"nsrdb_time_zone_{time_zone}.csv"
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Time Zone") as error:
+        calculation.read_nsrdb_15min_data(str(target), 2019)
+
+    assert str(target) in str(error.value)
+    assert time_zone in str(error.value)
+
+
+@pytest.mark.base
 def test_the_dst_phase_pins_on_a_profile_anchored_at_half_past() -> None:
     """On a minutely Berlin profile from 00:30, 1 July is row 260 610; 260 550 and 260 640 are the wrong answers.
 

@@ -445,6 +445,10 @@ PRODUCED_COLUMNS: Tuple[str, ...] = (
 #: Source: owner decision of 2026-12-10.
 PREVIOUS_DAYS_AVERAGE_WINDOW_IN_DAYS: int = 3
 
+#: The widest UTC offset a weather file's ``Time Zone`` can plausibly state, in hours. Real zones run
+#: from UTC-12 to UTC+14; a numeric value beyond +/-14 is a corrupt or foreign header, not a clock.
+MAX_TIME_ZONE_OFFSET_IN_HOURS: float = 14.0
+
 
 class ProducedFrame:
     """What the produced frame carries besides its columns: the name of its index.
@@ -1138,19 +1142,120 @@ def read_nsrdb_data(filepath: str, year: int) -> pd.DataFrame:
     return data
 
 
+def _nsrdb_15min_utc_frame(
+    data: pd.DataFrame, year: int, time_zone_offset_in_hours: float, filepath: str
+) -> pd.DataFrame:
+    """Lay an NSRDB 15-minute file's rows onto the simulated year in UTC.
+
+    The file's rows are local standard time, at the offset its header states in ``Time Zone``: rows in
+    UTC+1 start an hour before the year in UTC, so the first hour is dropped, and the last hour the
+    file does not reach is filled by repeating the hour before it. A UTC file keeps its rows and index
+    unchanged, and a negative offset is handled symmetrically by repeating the first hour at the start.
+
+    Args:
+        data: the rows read from the file, without a time index.
+        year: the simulated year.
+        time_zone_offset_in_hours: the header's ``Time Zone`` in hours from UTC.
+        filepath: the file, for error messages.
+
+    Returns:
+        pd.DataFrame: the same rows, indexed from 1 January 00:00 to 31 December 23:45 UTC.
+
+    Raises:
+        ValueError: if the file does not hold a 365-day quarter-hourly year, its time zone is not a
+            whole number of hours from UTC or lies outside +/-14 hours, or no row falls inside the
+            simulated UTC year.
+    """
+    rows_per_year = 24 * 4 * 365
+    if len(data) != rows_per_year:
+        raise ValueError(
+            f"The NSRDB 15-minute weather file {filepath!r} holds {len(data)} rows, not the {rows_per_year} "
+            "of a 365-day year at quarter-hourly resolution."
+        )
+    target_index = pd.date_range(f"{year}-01-01 00:00:00", periods=rows_per_year, freq="900s", tz="UTC")
+    if not math.isfinite(time_zone_offset_in_hours) or not time_zone_offset_in_hours.is_integer():
+        raise ValueError(
+            f"The NSRDB 15-minute weather file {filepath!r} states Time Zone "
+            f"{time_zone_offset_in_hours!r}, which is not a whole number of hours from UTC."
+        )
+    if abs(time_zone_offset_in_hours) > MAX_TIME_ZONE_OFFSET_IN_HOURS:
+        raise ValueError(
+            f"The NSRDB 15-minute weather file {filepath!r} states Time Zone "
+            f"{time_zone_offset_in_hours!r}, outside the plausible range of "
+            f"+/-{MAX_TIME_ZONE_OFFSET_IN_HOURS:g} hours from UTC."
+        )
+    if time_zone_offset_in_hours == 0:
+        data.index = target_index
+        return data
+    local_index = pd.date_range(f"{year}-01-01 00:00:00", periods=rows_per_year, freq="900s")
+    utc_index = (local_index - pd.Timedelta(hours=time_zone_offset_in_hours)).tz_localize("UTC")
+    data.index = utc_index
+    inside = data.loc[target_index[0] : target_index[-1]].copy()
+    if inside.empty:
+        raise ValueError(
+            f"The NSRDB 15-minute weather file {filepath!r} states Time Zone "
+            f"{time_zone_offset_in_hours!r}, which leaves no row inside the UTC year {year}."
+        )
+    first_position = int(target_index.get_loc(inside.index[0]))
+    last_position = int(target_index.get_loc(inside.index[-1]))
+    missing_head = first_position
+    missing_tail = rows_per_year - 1 - last_position
+    pieces = []
+    if missing_head:
+        first_hour = inside.iloc[:4]
+        for hour_back in range(missing_head // 4, 0, -1):
+            repeated = first_hour.copy()
+            repeated.index = first_hour.index - pd.Timedelta(hours=hour_back)
+            pieces.append(repeated)
+    pieces.append(inside)
+    if missing_tail:
+        last_hour = inside.iloc[-4:]
+        for hour_forward in range(1, missing_tail // 4 + 1):
+            repeated = last_hour.copy()
+            repeated.index = last_hour.index + pd.Timedelta(hours=hour_forward)
+            pieces.append(repeated)
+    aligned = pd.concat(pieces)
+    if not aligned.index.equals(target_index):
+        raise ValueError(
+            f"The NSRDB 15-minute weather file {filepath!r} states Time Zone "
+            f"{time_zone_offset_in_hours!r}, which does not align its rows to the UTC year {year}."
+        )
+    return aligned
+
+
 def read_nsrdb_15min_data(filepath: str, year: int) -> pd.DataFrame:
-    """Reads a set of NSRDB data in 15 min resolution.
+    """Reads a set of NSRDB data in 15 min resolution, indexed in UTC.
+
+    The header's ``Time Zone`` states the offset the rows are stamped in. The reader converts the rows
+    to UTC, laying them onto the simulated calendar year: a UTC+1 file's first hour falls before the
+    year and is dropped, and its missing last hour repeats the hour before it.
 
     Args:
         filepath: the data file.
         year: the simulated year.
 
     Returns:
-        pd.DataFrame: the quarter-hourly raw frame.
+        pd.DataFrame: the quarter-hourly raw frame, indexed in UTC from 1 January 00:00.
+
+    Raises:
+        ValueError: if the header lacks ``Time Zone`` or its value is not a number, or the file is not
+            a 365-day quarter-hourly year.
     """
+    header = StationHeader.read_csv_header(filepath)
+    if "Time Zone" not in header:
+        raise ValueError(
+            f"The NSRDB 15-minute weather file {filepath!r} states no 'Time Zone' in its header; its rows "
+            "cannot be converted to UTC without it."
+        )
+    try:
+        time_zone_offset_in_hours = float(header["Time Zone"])
+    except ValueError as error:
+        raise ValueError(
+            f"The NSRDB 15-minute weather file {filepath!r} states Time Zone {header['Time Zone']!r}, "
+            "which is not a number of hours from UTC."
+        ) from error
     data = pd.read_csv(filepath, encoding="utf-8", skiprows=[0, 1])
-    # get data
-    data.index = pd.date_range(f"{year}-01-01 00:00:00", periods=24 * 4 * 365, freq="900s", tz="UTC")
+    data = _nsrdb_15min_utc_frame(data, year, time_zone_offset_in_hours, filepath)
     data = data.rename(
         columns={
             "Temperature": "T",

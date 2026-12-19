@@ -274,8 +274,11 @@ Recorded so they are not re-proposed.
 Measured 2026-12-17 at `aec1ff8` on CPython 3.11.18 (numpy 2.4.6), Linux 6.8 x86_64, pinned to one CPU.
 Container size 141 (the measured setup's output count), scattered access stride 37, 1,000,000 elements per
 repeat, 3 warm-up passes and 15 timed repeats with `time.process_time_ns`; each figure is the fastest repeat,
-in ns per element, and the empty loop baseline (`for i in indices: pass`) is 5–6 ns. Read accumulates the
-element into a local float; write stores a Python float into the element.
+in ns per element, and the empty loop baseline (`for i in indices: pass`) is 5–6 ns (absolute ns vary with CPU
+model; the container ordering and ratios are what bear load). Read accumulates each element with `acc += c[i]`
+(staying a Python `float` for the first three containers and promoting `acc` to `numpy.float64` for numpy,
+reflecting the scalar-arithmetic contagion a Python component pays on numpy reads); write stores a Python `float`
+into the element.
 
 | Container | Read ns/element | Write ns/element |
 |---|---|---|
@@ -285,12 +288,15 @@ element into a local float; write stores a Python float into the element.
 | numpy `float64` scalar indexing | 77 | 40 |
 
 The expected ordering holds: the list is fastest for both reads and writes, every unboxed buffer is slower,
-and numpy scalar indexing is slowest (about 4× the list on reads and 3× on writes). The list stores and returns
-the boxed float directly; `array.array` and the `'d'` memoryview unbox each written Python float and allocate a
-new Python float on each read, while numpy adds its scalar wrapper on both. Among the buffers the memoryview's
-write is cheaper than `array.array`'s, but both are still slower than the list. This confirms that an unboxed
-buffer handed to Python is the wrong shape for per-element access: the conversion is better paid once per
-component in a tight Rust loop (O3), and numpy remains a poor value store (D1, D2).
+and numpy scalar indexing is slowest (about 4× the list on reads and 3× on writes; D1's earlier ~35 / ~130 ns
+figures included `SingleTimeStepValues` wrapper overhead, while M0 isolates bare indexing and confirms the same
+~3× ratio). The list stores and returns the boxed float directly; `array.array` and the `'d'` memoryview unbox
+each written Python float and allocate a new Python float on each read, while numpy wraps every read in a
+`numpy.float64` scalar (and promotes downstream arithmetic) and pays numpy scalar-indexing dispatch on writes.
+Among the buffers the memoryview's write is cheaper than `array.array`'s, but both are still slower than the
+list. This confirms that an unboxed buffer handed to Python is the wrong shape for per-element access: the
+conversion is better paid once per component in a tight Rust loop (O3), and numpy remains a poor value store
+(D1, D2).
 
 Reproduction snippet (run with `taskset -c 0 python3 ...`):
 
@@ -313,6 +319,12 @@ def best_ns(fn, warmup=3, repeats=15):
         (t1 - t0) for _ in range(repeats)
         for t0 in [time.process_time_ns()] for _ in [fn()] for t1 in [time.process_time_ns()]
     ) / total
+
+def baseline():
+    for _ in indices:
+        pass
+
+print(f"{'empty loop':16s} {best_ns(baseline):.1f} ns")
 
 for name, c in containers.items():
     def read(c=c):

@@ -114,6 +114,17 @@ COMPOSED_TWINS: Mapping[str, ComposedTwin] = MappingProxyType(
                 },
             ),
             ComposedTwin.household(
+                "household_gas_solar_thermal_building_sizer",
+                {
+                    "heating-Boiler": "CondensingGasBoiler",
+                    "heating-Controller": "ModulatingBoilerController",
+                    "heating-Buffer": "SimpleHotWaterStorage",
+                    "solar-Collector": "SolarThermalSystem",
+                    "solar-Controller": "SolarThermalSystemController",
+                    "gas-GasMeter": "GasMeter",
+                },
+            ),
+            ComposedTwin.household(
                 "household_oil_building_sizer",
                 {
                     "heating-Boiler": "ConventionalOilBoiler",

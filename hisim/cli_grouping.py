@@ -23,18 +23,13 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import ClassVar, Optional, TextIO
+from typing import TYPE_CHECKING, ClassVar, Optional, TextIO
 
 from hisim import log
-from hisim.energy_system.recording.grouping import Grouping
-from hisim.energy_system.recording.grouping_io import dump_grouping, read_grouping
-from hisim.energy_system.recording.grouping_overview import OverviewPage, OverviewSweep, write_overview
-from hisim.energy_system.recording.probe_session import GroupingPass, ProbeRunner
-from hisim.energy_system.recording.probes import ProbeList
 from hisim.energy_system.repository import RepositoryLayout
-from hisim.energy_system.recording.session import RecordingSession
-from hisim.energy_system.recording.workbook import write_workbook
-from hisim.energy_system.recording.workbook_import import read_workbook
+
+if TYPE_CHECKING:  # pragma: no cover - imported for type checking only
+    from hisim.energy_system.recording.grouping import Grouping
 
 
 class GroupingPaths:
@@ -51,14 +46,14 @@ class GroupingPaths:
     """
 
     #: Where the probe list, the decision, the workbook and the grouped file live.
-    DIRECTORY: ClassVar[str] = RecordingSession.DEFAULT_OUTPUT_DIRECTORY
+    DIRECTORY: ClassVar[str] = RepositoryLayout.ENERGY_SYSTEMS_DIRECTORY
 
     #: The simulation parameters a probe is recorded under unless the caller names another file.
     #: The shortest shipped horizon, because a probe constructs components and never simulates.
     DEFAULT_PARAMETERS: ClassVar[str] = "one_day_15min_export.simulation.yaml"
 
     #: Where that file lives: the shared library rather than the directory of twins.
-    PARAMETERS_DIRECTORY: ClassVar[str] = RecordingSession.PARAMETERS_DIRECTORY
+    PARAMETERS_DIRECTORY: ClassVar[str] = RepositoryLayout.PARAMETERS_DIRECTORY
 
     #: The suffix of the workbook, which is the only one of the four that is not committed.
     WORKBOOK_SUFFIX: ClassVar[str] = ".grouping.xlsx"
@@ -126,6 +121,8 @@ class GroupingPaths:
         Returns:
             The caller's path, or ``energy_systems/<stem>.grouping.yaml``.
         """
+        from hisim.energy_system.recording.grouping import Grouping  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         return Path(given) if given else cls.directory(setup) / f"{setup.stem}{Grouping.SUFFIX}"
 
     @classmethod
@@ -138,6 +135,8 @@ class GroupingPaths:
         Returns:
             The caller's path, or the committed page inside the checkout this HiSim belongs to.
         """
+        from hisim.energy_system.recording.grouping_overview import OverviewPage, OverviewSweep  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         return Path(given) if given else OverviewSweep.root() / OverviewPage.DEFAULT_OUTPUT
 
     @classmethod
@@ -151,6 +150,8 @@ class GroupingPaths:
         Returns:
             The directory the committed grouping files live in.
         """
+        from hisim.energy_system.recording.grouping_overview import OverviewSweep  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         return OverviewSweep.root() / cls.DIRECTORY
 
 
@@ -171,6 +172,10 @@ class GroupingCommands:
         and, when the setup already has a committed decision, from that too, so that re-probing a
         setup that grew a component asks about the new row and no other.
         """
+        from hisim.energy_system.recording.probe_session import GroupingPass, ProbeRunner  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.recording.probes import ProbeList  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.recording.workbook import write_workbook  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         del error_stream  # every command shares one signature; a refusal propagates to main()
         setup = Path(arguments.setup)
         probe_list = ProbeList.read(Path(arguments.probes))
@@ -192,6 +197,10 @@ class GroupingCommands:
     @classmethod
     def import_workbook(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Normalises a filled-in workbook into the grouping file that is committed."""
+        from hisim.energy_system.recording.grouping import Grouping  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.recording.grouping_io import dump_grouping  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.recording.workbook_import import read_workbook  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         del error_stream  # every command shares one signature; a refusal propagates to main()
         workbook = Path(arguments.workbook)
         decision = read_workbook(workbook)
@@ -221,6 +230,8 @@ class GroupingCommands:
         the grouped files they produced and the flat twins of every setup, grouped or not, which is
         why running it twice on an unchanged checkout writes the same bytes.
         """
+        from hisim.energy_system.recording.grouping_overview import write_overview  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         del error_stream  # every command shares one signature; a refusal propagates to main()
         path, grouped, recorded = write_overview(
             GroupingPaths.committed_directory(), GroupingPaths.overview(arguments.out)
@@ -239,6 +250,10 @@ class GroupingCommands:
         that it reproduces what the setup builds *today*, and a cached recording would let the claim
         go stale without anybody noticing.
         """
+        from hisim.energy_system.recording.grouping_io import read_grouping  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.recording.probe_session import GroupingPass, ProbeRunner  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.recording.probes import ProbeList  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         del error_stream  # every command shares one signature; a refusal propagates to main()
         setup = Path(arguments.setup)
         decision = read_grouping(Path(arguments.grouping))
@@ -266,5 +281,7 @@ class GroupingCommands:
         Returns:
             The decision, or ``None`` when the setup has none yet.
         """
+        from hisim.energy_system.recording.grouping_io import read_grouping  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
         path = GroupingPaths.grouping(setup, given)
         return read_grouping(path) if path.exists() else None

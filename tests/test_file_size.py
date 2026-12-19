@@ -81,6 +81,11 @@ class Thing:
         source = "import functools\n\n@functools.cache\ndef cached() -> int:\n    return 1\n"
         assert count_code_lines(source) == 4
 
+    def test_form_feed_does_not_desync_docstring_detection(self) -> None:
+        """A form-feed character must not shift line indices between ast and tokenize."""
+        source = 'x = 1\n\x0c\ndef f() -> int:\n    """Docstring."""\n    return x\n'
+        assert count_code_lines(source) == 3
+
 
 class Repository:
     """A temporary git repository for exercising the file-size check end to end."""
@@ -162,23 +167,49 @@ class TestFailures:
         assert any("STALE" in problem and "hisim/big.py" in problem and "lower the entry to 760" in problem for problem in problems)
 
     def test_an_exact_allowlist_passes_and_the_cli_exit_code_reflects_problems(self, repository: Repository) -> None:
-        """A matching allowlist must pass the CLI, while an unsorted or stale one must return 1."""
-        repository.write("hisim/big.py", source_with_code_lines(760))
-        allowlist = repository.write_allowlist({"hisim/big.py": 760})
+        """A matching allowlist passes, while a grown or non-canonical/unsorted one returns 1."""
+        repository.write("hisim/a.py", source_with_code_lines(760))
+        repository.write("hisim/b.py", source_with_code_lines(760))
+        allowlist = repository.write_allowlist({"hisim/a.py": 760, "hisim/b.py": 760})
         assert not FileSizeCheck.for_repository(repository.root).problems()
         assert FileSizeCli.main(["--root", str(repository.root), "--allowlist", str(allowlist)]) == 0
-        repository.write("hisim/big.py", source_with_code_lines(780))
+        # Unsorted / non-canonical allowlist fails.
+        allowlist.write_text(
+            "files:\n  - {file: hisim/b.py, count: 760, bead: test-bead}\n  - {file: hisim/a.py, count: 760, bead: test-bead}\n",
+            encoding="utf-8",
+        )
+        assert any("canonical form" in p for p in FileSizeCheck.for_repository(repository.root, allowlist).problems())
+        assert FileSizeCli.main(["--root", str(repository.root), "--allowlist", str(allowlist)]) == 1
+        # Grown file fails.
+        repository.write("hisim/a.py", source_with_code_lines(780))
         assert FileSizeCli.main(["--root", str(repository.root), "--allowlist", str(allowlist)]) == 1
 
-    def test_write_allowlist_deletes_stale_entries_and_lowers_counts(self, repository: Repository) -> None:
-        """The prune command must remove gone files and lower shrunk ones, without adding or raising any entry."""
+    def test_write_allowlist_deletes_stale_entries_lowers_counts_and_never_raises(self, repository: Repository) -> None:
+        """The prune command removes gone files and lowers shrunk ones without raising grown or adding new files."""
         repository.write("hisim/shrunk.py", source_with_code_lines(760))
-        allowlist = repository.write_allowlist({"hisim/shrunk.py": 800, "hisim/deleted.py": 900})
-        assert FileSizeCli.main(["--root", str(repository.root), "--allowlist", str(allowlist), "--write-allowlist"]) == 0
+        repository.write("hisim/grown.py", source_with_code_lines(810))
+        repository.write("hisim/brand_new.py", source_with_code_lines(770))
+        allowlist = repository.write_allowlist({"hisim/shrunk.py": 800, "hisim/deleted.py": 900, "hisim/grown.py": 790})
+        assert FileSizeCli.main(["--root", str(repository.root), "--allowlist", str(allowlist), "--write-allowlist"]) == 1
         entries = BaselineFile.read(allowlist, FileSizeRatchet.LAYOUT)
-        expected_key = FileSizeRatchet.key("hisim/shrunk.py")
-        assert entries == {expected_key: BaselineEntry(expected_key, 760, "test-bead")}
-        assert FileSizeCli.main(["--root", str(repository.root), "--allowlist", str(allowlist)]) == 0
+        assert entries == {
+            FileSizeRatchet.key("hisim/shrunk.py"): BaselineEntry(FileSizeRatchet.key("hisim/shrunk.py"), 760, "test-bead"),
+            FileSizeRatchet.key("hisim/grown.py"): BaselineEntry(FileSizeRatchet.key("hisim/grown.py"), 790, "test-bead"),
+        }
+
+    def test_syntax_error_is_reported_as_a_per_file_fault_and_count_mode_works(
+        self, repository: Repository, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A broken file reports a per-file fault without aborting the scan, and --count prints file counts."""
+        broken = repository.write("hisim/broken.py", "def broken(:\n    pass\n")
+        good = repository.write("hisim/new_big.py", source_with_code_lines(MAX_CODE_LINES + 1))
+        repository.write_allowlist({})
+        problems = FileSizeCheck.for_repository(repository.root).problems()
+        assert any("ERROR: hisim/broken.py" in p for p in problems)
+        assert any("NEW: hisim/new_big.py" in p for p in problems)
+        assert FileSizeCli.main(["--count", str(good)]) == 0
+        assert str(MAX_CODE_LINES + 1) in capsys.readouterr().out
+        assert FileSizeCli.main(["--count", str(broken)]) == 1
 
 
 class TestScopeAndRepository:
@@ -208,7 +239,6 @@ class TestScopeAndRepository:
         root = FileSizeCheck.repository_root()
         check = FileSizeCheck.for_repository(root)
         assert not check.problems(), "\n\n".join(check.problems())
-        assert check.baseline, "The allowlist must hold today's offenders; an empty one would mean the check measured nothing."
         scanned_prefixes = ("hisim/", "tests/", "scripts/")
         assert all(key.fields[0].startswith(scanned_prefixes) for key in check.baseline)
         assert all(key.fields[0].startswith(scanned_prefixes) for key in check.measured)

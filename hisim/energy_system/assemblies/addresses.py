@@ -138,7 +138,11 @@ def sequence(blocks: Sequence[Block]) -> Tuple[List[Unit], Tuple[ImportRefusal, 
 
 
 def member_units(
-    assembly: ResolvedAssembly, selection: Selection, step: AddressStep, origin: SourceLocation
+    assembly: ResolvedAssembly,
+    selection: Selection,
+    step: AddressStep,
+    origin: SourceLocation,
+    installation_year: Optional[int] = None,
 ) -> Tuple[List[Unit], Tuple[ImportRefusal, ...]]:
     """The members of one import instance, in their assembly's written order.
 
@@ -150,6 +154,8 @@ def member_units(
         selection: The instance's resolved parameters and selected members.
         step: The instance's address step.
         origin: Where the import (or instance) is written in the energy-system file.
+        installation_year: The import's or instance's reserved installation year, passed to a member whose config
+            declares a field of that name (D18).
 
     Returns:
         One unit per selected member, and what was refused.
@@ -196,7 +202,11 @@ def member_units(
         substituted = entry.model_copy(
             update={
                 "config": config_overrides(
-                    name, entry.model_copy(update={"preset": preset}), selection.resolved, location
+                    name,
+                    entry.model_copy(update={"preset": preset}),
+                    selection.resolved,
+                    location,
+                    installation_year=installation_year,
                 ),
                 "constructor": constructor,
                 "preset": preset,
@@ -217,7 +227,13 @@ def member_units(
     return sorted(units, key=lambda unit: unit.lines.location(*unit.block_path).line), tuple(refusals)
 
 
-def config_overrides(name: str, entry: ComponentEntry, resolved: Mapping[str, Any], location: str) -> Dict[str, Any]:
+def config_overrides(
+    name: str,
+    entry: ComponentEntry,
+    resolved: Mapping[str, Any],
+    location: str,
+    installation_year: Optional[int] = None,
+) -> Dict[str, Any]:
     """A member's config block with its parameters substituted, every fed field written only as an override.
 
     G9 (owner, 2026-10-07, D28): a top-level field written ``{$param: …}`` gets no line when the
@@ -226,12 +242,19 @@ def config_overrides(name: str, entry: ComponentEntry, resolved: Mapping[str, An
     the field's default). The expansion writes only overrides, as the recorder does for a twin. A
     member configured by a named constructor has no origin before its arguments are decoded, so its
     fed fields are written whenever they carry a value. Every other value is substituted as written.
+    When the import states an ``installation_year`` (D18), it is the one source of the year: it is
+    written under the same G9 rule to a member whose config class declares an ``installation_year``
+    field, and it is authoritative over an ``installation_year`` the member states itself in its
+    config or constructor. For a preset or default member no line is written when the member already
+    resolves to that year; a constructor member receives the override, since its result is known only
+    once it is called.
 
     Args:
         name: The member's local name.
         entry: The member's entry, its preset resolved.
         resolved: The instance's resolved parameters.
         location: The member in its assembly file, for messages.
+        installation_year: The import's or instance's reserved installation year, if stated.
 
     Returns:
         The config block the flat file writes.
@@ -254,6 +277,22 @@ def config_overrides(name: str, entry: ComponentEntry, resolved: Mapping[str, An
             if key in base and decoded == base[key]:
                 continue
         config[key] = value
+    if installation_year is not None:
+        if origin is None:
+            origin = _origin_of(name, entry)
+        base, codec = origin
+        if "installation_year" in codec.fields:
+            decoded = codec.decode(
+                "installation_year", installation_year, f"{location}.config.installation_year", name
+            )
+            if entry.constructor is not None:
+                # The constructor's result is only known once it is called, so the config override is always
+                # written and supersedes any installation_year the constructor would put there (D18).
+                config["installation_year"] = installation_year
+            elif "installation_year" in base and base["installation_year"] == decoded:
+                config.pop("installation_year", None)
+            else:
+                config["installation_year"] = installation_year
     return config
 
 

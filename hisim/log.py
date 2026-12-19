@@ -155,8 +155,15 @@ class Logger:
 logger: Logger = Logger()
 
 
-def console(message: str, error: bool = False, stream: TextIO | None = None) -> None:
-    """Write command output unchanged to stdout or stderr, without a prefix or a log-file copy."""
+def console(message: str, *, error: bool = False, stream: TextIO | None = None) -> None:
+    """Write a command's output line unchanged, without a log prefix or a log-file copy.
+
+    Appends a trailing newline (as ``print`` does). Pass ``error=True`` to write to ``sys.stderr``
+    instead of ``sys.stdout``, or pass ``stream`` to write to an explicit ``TextIO`` handle;
+    combining ``error=True`` with an explicit ``stream`` raises ``ValueError``.
+    """
+    if error and stream is not None:
+        raise ValueError("log.console() accepts either error=True or stream=..., not both")
     if stream is not None:
         print(message, file=stream)
     else:

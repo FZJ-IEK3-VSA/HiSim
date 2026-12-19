@@ -6,14 +6,15 @@ uses ``tokenize`` for the tokens (so a ``#`` inside a string still counts as cod
 ranges of modules, classes and functions. Every other string counts, including a multi-line string that is not a
 docstring.
 
-Today's offenders are listed with their counts in ``.github/file_size_allowlist.txt``, each with the bead that will
-split it. The ratchet core of ``scripts/ratchet.py`` fails on a new file over the limit, an allowlisted file that
+Today's offenders are listed with their counts in ``.github/file_size_allowlist.txt``, each with the owning bead
+or epic. The ratchet core of ``scripts/ratchet.py`` fails on a new file over the limit, an allowlisted file that
 grew, a stale entry (the file is gone or now at most 750 code lines), or an entry higher than the file's count.
 
 Usage::
 
     python scripts/check_file_size.py                    # check the repository
     python scripts/check_file_size.py --write-allowlist  # delete stale entries and lower counts; never add or raise
+    python scripts/check_file_size.py --count FILE...    # print the code-line count of each given file
 """
 from __future__ import annotations
 
@@ -24,16 +25,18 @@ import io
 import subprocess
 import sys
 import tokenize
+from collections import defaultdict
 from pathlib import Path
-from typing import ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
+from typing import ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
 try:
-    from scripts.ratchet import BaselineEntry, BaselineFile, BaselineLayout, EntryKey, Finding, FindingKind, Ratchet
+    from scripts.ratchet import BaselineEntry, BaselineFile, BaselineLayout, BeadIds, EntryKey, Finding, FindingKind, Ratchet
 except ImportError:  # pragma: no cover - only when run as a plain script
     from ratchet import (  # type: ignore[no-redef, import-not-found]  # the same module under its script-mode name
         BaselineEntry,
         BaselineFile,
         BaselineLayout,
+        BeadIds,
         EntryKey,
         Finding,
         FindingKind,
@@ -68,10 +71,15 @@ def _byte_column(line: str, character_column: int) -> int:
     return len(line[:character_column].encode("utf-8"))
 
 
-def _docstring_spans(source: str) -> Tuple[Tuple[int, int, int, int], ...]:
-    """Return the ``(start_line, start_byte, end_line, end_byte)`` spans of every docstring in a source text."""
-    tree = ast.parse(source)
-    spans: List[Tuple[int, int, int, int]] = []
+def _split_python_lines(source: str) -> List[str]:
+    """Split source on newline boundaries matching Python's ``tokenize``/``ast`` (not ``\\x0c``/Unicode breaks)."""
+    return [line.rstrip("\r") for line in source.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+
+
+def _docstring_spans(source: str, filename: str = "<unknown>") -> Dict[int, List[Tuple[int, int, int, int]]]:
+    """Return docstring ``(start_line, start_byte, end_line, end_byte)`` spans indexed by start line."""
+    tree = ast.parse(source, filename=filename)
+    spans_by_line: Dict[int, List[Tuple[int, int, int, int]]] = defaultdict(list)
     definition_nodes = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
     for node in ast.walk(tree):
         if not isinstance(node, definition_nodes) or not node.body:
@@ -81,27 +89,30 @@ def _docstring_spans(source: str) -> Tuple[Tuple[int, int, int, int], ...]:
             value = first.value
             if value.end_lineno is None or value.end_col_offset is None:
                 continue
-            spans.append((value.lineno, value.col_offset, value.end_lineno, value.end_col_offset))
-    return tuple(spans)
+            span = (value.lineno, value.col_offset, value.end_lineno, value.end_col_offset)
+            for line_num in range(value.lineno, value.end_lineno + 1):
+                spans_by_line[line_num].append(span)
+    return spans_by_line
 
 
 def _is_docstring_token(
     token: tokenize.TokenInfo,
     lines: Sequence[str],
-    spans: Sequence[Tuple[int, int, int, int]],
+    spans_by_line: Mapping[int, Sequence[Tuple[int, int, int, int]]],
 ) -> bool:
     """Return whether a string token lies inside one of the docstring spans of its module."""
-    if token.type != tokenize.STRING:
+    candidate_spans = spans_by_line.get(token.start[0])
+    if not candidate_spans:
         return False
     start = (token.start[0], _byte_column(lines[token.start[0] - 1], token.start[1]))
     end = (token.end[0], _byte_column(lines[token.end[0] - 1], token.end[1]))
     return any(
         (span_start_line, span_start_col) <= start and end <= (span_end_line, span_end_col)
-        for span_start_line, span_start_col, span_end_line, span_end_col in spans
+        for span_start_line, span_start_col, span_end_line, span_end_col in candidate_spans
     )
 
 
-def count_code_lines(source: str) -> int:
+def count_code_lines(source: str, *, filename: str = "<unknown>") -> int:
     """Return the number of source lines that carry code, excluding blank lines, comments and docstrings.
 
     A line counts when it carries any token other than a comment, whitespace/newline, indentation or end marker.
@@ -110,20 +121,23 @@ def count_code_lines(source: str) -> int:
 
     Args:
         source: The Python source text.
+        filename: Optional file name attached to ``SyntaxError`` messages.
 
     Returns:
         The number of lines of code.
 
     Raises:
         SyntaxError: If the source is not valid Python.
+        tokenize.TokenError: If the source has an unclosed string or bracket.
     """
-    lines = source.splitlines()
-    spans = _docstring_spans(source)
-    code_lines = set()
-    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+    normalised = source.replace("\r\n", "\n").replace("\r", "\n")
+    lines = _split_python_lines(normalised)
+    spans_by_line = _docstring_spans(normalised, filename=filename)
+    code_lines: Set[int] = set()
+    for token in tokenize.generate_tokens(io.StringIO(normalised).readline):
         if token.type in _IGNORED_TOKEN_TYPES:
             continue
-        if _is_docstring_token(token, lines, spans):
+        if token.type == tokenize.STRING and _is_docstring_token(token, lines, spans_by_line):
             continue
         code_lines.update(range(token.start[0], token.end[0] + 1))
     return len(code_lines)
@@ -139,8 +153,8 @@ class FileSizeRatchet:
         sections=(FILES,),
         key_fields=("file",),
         header=(
-            "Today's Python files over 750 lines of code under hisim/, tests/ and scripts/, each with the bead that will split it.",
-            "Checked by tests/test_file_size.py and the file-size job of .github/workflows/quality.yml: a new file over the",
+            "Today's Python files over 750 lines of code under hisim/, tests/ and scripts/, each with the owning bead or epic.",
+            "Checked by tests/test_file_size.py and the config-attrs job of .github/workflows/quality.yml: a new file over the",
             "limit, a listed file that grew, a stale entry and an entry higher than the file's count all fail.",
             "A line counts when it carries a code token; blank lines, comments and docstrings do not (any other string does).",
             "Update stale entries with `python scripts/check_file_size.py --write-allowlist` (it deletes or lowers, never adds).",
@@ -153,28 +167,28 @@ class FileSizeRatchet:
         return EntryKey(FileSizeRatchet.FILES, (file_path,))
 
     @staticmethod
-    def describe(finding: Finding) -> str:
+    def describe(finding: Finding, allowlist_label: str = ALLOWLIST_PATH) -> str:
         """Return the failure message of one finding: what was measured, what was allowed, and the remedy."""
         path = finding.key.fields[0]
         if finding.kind == FindingKind.NEW:
             return (
                 f"NEW: {path} has {finding.measured_count} lines of code, over the limit of {MAX_CODE_LINES}.\n"
-                f"  Remedy: split the file into smaller modules or a package; do not add it to {ALLOWLIST_PATH} without the owner's approval in review."
+                f"  Remedy: split the file into smaller modules or a package; do not add it to {allowlist_label} without the owner's approval in review."
             )
         if finding.kind == FindingKind.GREW:
             return (
-                f"GREW: {path} has {finding.measured_count} lines of code, but {ALLOWLIST_PATH} allows {finding.baseline_count} "
+                f"GREW: {path} has {finding.measured_count} lines of code, but {allowlist_label} allows {finding.baseline_count} "
                 f"(bead {finding.bead}).\n"
                 "  Remedy: split the file instead of raising the allowlisted count."
             )
         if finding.kind == FindingKind.GONE:
             return (
-                f"STALE: the entry for {path} in {ALLOWLIST_PATH} allows {finding.baseline_count} lines (bead {finding.bead}), "
+                f"STALE: the entry for {path} in {allowlist_label} allows {finding.baseline_count} lines (bead {finding.bead}), "
                 f"but the file is missing or has at most {MAX_CODE_LINES} lines of code.\n"
                 f"  Remedy: delete the entry with python scripts/check_file_size.py --write-allowlist."
             )
         return (
-            f"STALE: {path} has {finding.measured_count} lines of code, but {ALLOWLIST_PATH} allows {finding.baseline_count} "
+            f"STALE: {path} has {finding.measured_count} lines of code, but {allowlist_label} allows {finding.baseline_count} "
             f"(bead {finding.bead}).\n"
             f"  Remedy: lower the entry to {finding.measured_count} with python scripts/check_file_size.py --write-allowlist."
         )
@@ -182,11 +196,14 @@ class FileSizeRatchet:
 
 @dataclasses.dataclass(frozen=True)
 class FileSizeCheck:
-    """One run of the file-size check over a repository: the measured offenders and the parsed allowlist."""
+    """One run of the file-size check over a repository: the measured offenders, faults and parsed allowlist."""
 
     measured: Mapping[EntryKey, int]
     baseline: Mapping[EntryKey, BaselineEntry]
     baseline_text: str
+    root: Optional[Path] = None
+    allowlist_label: str = ALLOWLIST_PATH
+    read_errors: Tuple[str, ...] = ()
 
     @staticmethod
     def repository_root() -> Path:
@@ -197,7 +214,7 @@ class FileSizeCheck:
     def tracked_python_files(root: Path) -> List[str]:
         """Return the tracked ``.py`` files under the scanned directories, relative to ``root`` and sorted.
 
-        Only files known to git are returned, so an untracked scratch file never enters the check.
+        Uses ``git ls-files -z`` so non-ASCII paths are never C-quoted or skipped.
 
         Args:
             root: The repository root.
@@ -206,67 +223,110 @@ class FileSizeCheck:
             The repository-relative paths with forward slashes.
 
         Raises:
-            subprocess.CalledProcessError: If ``root`` is not a git work tree.
+            RuntimeError: If ``git ls-files`` fails (including its stderr in the message).
         """
         result = subprocess.run(
-            ["git", "-C", str(root), "ls-files", "--", *SCANNED_DIRECTORIES],
-            check=True,
+            ["git", "-C", str(root), "ls-files", "-z", "--", *SCANNED_DIRECTORIES],
+            check=False,
             capture_output=True,
             text=True,
         )
-        return sorted(path for path in result.stdout.splitlines() if path.endswith(".py"))
+        if result.returncode != 0:
+            detail = result.stderr.strip() or f"exit code {result.returncode}"
+            raise RuntimeError(f"git ls-files failed in {root}: {detail}")
+        return sorted(path for path in result.stdout.split("\x00") if path.endswith(".py"))
+
+    @staticmethod
+    def measure_with_errors(root: Path) -> Tuple[Dict[EntryKey, int], List[str]]:
+        """Measure tracked Python files, reporting unreadable or syntactically invalid files as faults."""
+        measured: Dict[EntryKey, int] = {}
+        errors: List[str] = []
+        for relative_path in FileSizeCheck.tracked_python_files(root):
+            file_path = root / relative_path
+            try:
+                source = file_path.read_text(encoding="utf-8")
+                count = count_code_lines(source, filename=relative_path)
+            except (SyntaxError, tokenize.TokenError, UnicodeDecodeError, OSError) as error:
+                errors.append(f"ERROR: {relative_path}: could not count code lines ({type(error).__name__}: {error})")
+                continue
+            if count > MAX_CODE_LINES:
+                measured[FileSizeRatchet.key(relative_path)] = count
+        return measured, errors
 
     @staticmethod
     def measure(root: Path) -> Dict[EntryKey, int]:
-        """Return the code-line count of every tracked Python file over the limit, by baseline key.
-
-        Args:
-            root: The repository root.
-
-        Returns:
-            The files over :data:`MAX_CODE_LINES`, each mapped to its code-line count.
-        """
-        measured: Dict[EntryKey, int] = {}
-        for relative_path in FileSizeCheck.tracked_python_files(root):
-            source = (root / relative_path).read_text(encoding="utf-8")
-            count = count_code_lines(source)
-            if count > MAX_CODE_LINES:
-                measured[FileSizeRatchet.key(relative_path)] = count
+        """Return the code-line count of every tracked Python file over the limit, by baseline key."""
+        measured, errors = FileSizeCheck.measure_with_errors(root)
+        if errors:
+            raise ValueError("\n".join(errors))
         return measured
 
     @staticmethod
+    def resolve_allowlist_path(root: Path, allowlist_path: Optional[Path]) -> Path:
+        """Resolve an explicit allowlist path relative to ``root`` when not absolute."""
+        if allowlist_path is None:
+            return root / ALLOWLIST_PATH
+        return allowlist_path if allowlist_path.is_absolute() else root / allowlist_path
+
+    @staticmethod
     def for_repository(root: Path, allowlist_path: Optional[Path] = None) -> "FileSizeCheck":
-        """Read and measure one repository.
-
-        Args:
-            root: The repository root.
-            allowlist_path: The allowlist to compare against; the committed one when None.
-
-        Returns:
-            The check, ready for :meth:`problems` or to write a pruned allowlist.
-        """
-        path = allowlist_path or root / ALLOWLIST_PATH
+        """Read and measure one repository."""
+        path = FileSizeCheck.resolve_allowlist_path(root, allowlist_path)
+        try:
+            label = path.relative_to(root).as_posix()
+        except ValueError:
+            label = str(path)
         baseline_text = path.read_text(encoding="utf-8")
+        measured, read_errors = FileSizeCheck.measure_with_errors(root)
         return FileSizeCheck(
-            measured=FileSizeCheck.measure(root),
+            measured=measured,
             baseline=BaselineFile.parse(baseline_text, FileSizeRatchet.LAYOUT),
             baseline_text=baseline_text,
+            root=root,
+            allowlist_label=label,
+            read_errors=tuple(read_errors),
         )
 
     def problems(self) -> List[str]:
         """Return every failure message of the check; an empty list when the files and the allowlist agree."""
-        problems: List[str] = []
+        problems: List[str] = list(self.read_errors)
         if BaselineFile.render(self.baseline, FileSizeRatchet.LAYOUT) != self.baseline_text:
             problems.append(
-                f"{ALLOWLIST_PATH} is not in its canonical form (sorted, one entry per line); "
+                f"{self.allowlist_label} is not in its canonical form (sorted, one entry per line); "
                 "rewrite it with python scripts/check_file_size.py --write-allowlist."
             )
-        problems += [FileSizeRatchet.describe(finding) for finding in Ratchet.compare(self.measured, self.baseline)]
+        if self.root is not None:
+            beads_file = self.root / ".beads" / "issues.jsonl"
+            if beads_file.is_file():
+                for unknown_bead in Ratchet.unknown_beads(self.baseline, BeadIds.read(beads_file)):
+                    problems.append(
+                        f"UNKNOWN BEAD: {self.allowlist_label} references bead '{unknown_bead}', "
+                        "which is not in .beads/issues.jsonl."
+                    )
+        problems += [
+            FileSizeRatchet.describe(finding, self.allowlist_label)
+            for finding in Ratchet.compare(self.measured, self.baseline)
+        ]
         return problems
 
 
 class FileSizeCli:
-    """The command line: check the repository, or prune the allowlist to today's measured counts."""
+    """The command line: check the repository, prune the allowlist, or count given files."""
+
+    @staticmethod
+    def _run_count(paths: Sequence[Path]) -> int:
+        """Print the code-line count of each given Python file; return 1 if any file fails."""
+        exit_code = 0
+        for path in paths:
+            try:
+                source = path.read_text(encoding="utf-8")
+                count = count_code_lines(source, filename=str(path))
+            except (SyntaxError, tokenize.TokenError, UnicodeDecodeError, OSError) as error:
+                sys.stderr.write(f"ERROR: {path}: {type(error).__name__}: {error}\n")
+                exit_code = 1
+                continue
+            sys.stdout.write(f"{count:5d} {path}\n")
+        return exit_code
 
     @staticmethod
     def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -279,9 +339,19 @@ class FileSizeCli:
             action="store_true",
             help="delete stale entries and lower counts to the measured values; never adds or raises an entry",
         )
+        parser.add_argument(
+            "--count",
+            nargs="+",
+            type=Path,
+            metavar="FILE",
+            default=None,
+            help="print the code-line count of one or more Python files and exit",
+        )
         arguments = parser.parse_args(argv)
+        if arguments.count is not None:
+            return FileSizeCli._run_count(arguments.count)
         root: Path = arguments.root
-        allowlist_path: Path = arguments.allowlist or root / ALLOWLIST_PATH
+        allowlist_path = FileSizeCheck.resolve_allowlist_path(root, arguments.allowlist)
         check = FileSizeCheck.for_repository(root, allowlist_path)
         if arguments.write_allowlist:
             pruned = Ratchet.pruned(check.baseline, check.measured)
@@ -289,7 +359,14 @@ class FileSizeCli:
             removed = len(check.baseline) - len(pruned)
             lowered = sum(1 for key, entry in pruned.items() if entry.count < check.baseline[key].count)
             sys.stdout.write(f"{allowlist_path}: {removed} entries deleted, {lowered} lowered, {len(pruned)} left.\n")
-            return 0
+            remaining = [
+                FileSizeRatchet.describe(finding, check.allowlist_label)
+                for finding in Ratchet.compare(check.measured, pruned)
+                if finding.kind in (FindingKind.NEW, FindingKind.GREW)
+            ]
+            for problem in (*check.read_errors, *remaining):
+                sys.stdout.write(problem + "\n\n")
+            return 1 if (remaining or check.read_errors) else 0
         problems = check.problems()
         for problem in problems:
             sys.stdout.write(problem + "\n\n")

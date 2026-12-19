@@ -22,13 +22,15 @@ raising the first; :func:`select` raises the first, for a caller that selects on
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
-from hisim.config.sizing import AutoSize
+from hisim.config.presets import presets_of
+from hisim.config.sizing import AutoSize, sizable_fields
 from hisim.energy_system.assemblies.model import AssemblyFile, MemberTemplate, ParameterDeclaration, ParameterType
 from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemErrorId, ImportRefusal
-from hisim.energy_system.imports_model import Port, PortState
+from hisim.energy_system.imports_model import ParameterReference, Port, PortState
 
 
 class ParameterChecks:
@@ -124,6 +126,145 @@ class ParameterChecks:
             + f" {'is' if len(stated) == 1 else 'are'} stated but {', '.join(unstated)} "
             + f"{'is' if len(unstated) == 1 else 'are'} not; {remedy}"
         )
+
+
+#: Sentinel indicating a member configured via a named constructor, whose static field origin is unknown.
+_CONSTRUCTOR_ORIGIN: object = object()
+
+
+def _field_origin_value(
+    member: MemberTemplate, config_class: type, field_name: str, resolved: Mapping[str, Any]
+) -> Any:
+    """The value a member's preset (or the field's default) gives one config field.
+
+    Args:
+        member: The member whose preset may set the field.
+        config_class: The member's configuration class.
+        field_name: The top-level config field.
+        resolved: The instance's resolved parameter set, for a parametrised preset.
+
+    Returns:
+        The preset's or field's default value, ``_CONSTRUCTOR_ORIGIN`` for a named constructor, or ``None``.
+    """
+    if member.entry.constructor is not None:
+        return _CONSTRUCTOR_ORIGIN
+    preset_name = member.entry.preset
+    if member.preset_parameter is not None:
+        preset_name = resolved.get(member.preset_parameter)
+    if isinstance(preset_name, str):
+        builder = presets_of(config_class).get(preset_name)
+        if builder is not None:
+            return getattr(builder.build(member.name), field_name)
+    for field in dataclasses.fields(config_class):
+        if field.name != field_name:
+            continue
+        if field.default is not dataclasses.MISSING:
+            return field.default
+        if field.default_factory is not dataclasses.MISSING:
+            return field.default_factory()
+        return None
+    return None
+
+
+def _unstated_field_problem(
+    member: MemberTemplate, config_class: type, field_name: str, value: Any, resolved: Mapping[str, Any]
+) -> Optional[str]:
+    """Describes why an unstated numeric parameter value cannot feed ``config_class.field_name``, or ``None``."""
+    is_sizable = field_name in sizable_fields(config_class)
+    if value == ParameterChecks.AUTO_SPELLING:
+        return (
+            None
+            if is_sizable
+            else f"{config_class.__name__}.{field_name} (member '{member.name}') declares no sizing law, so "
+            "nothing would fill an AUTO in"
+        )
+    origin = _field_origin_value(member, config_class, field_name, resolved)
+    if origin is None:
+        return None
+    if origin is _CONSTRUCTOR_ORIGIN:
+        ctor_name = member.entry.constructor.name if member.entry.constructor is not None else "constructor"
+        return (
+            f"{config_class.__name__}.{field_name} (member '{member.name}') is set by constructor "
+            f"'{ctor_name}', so none would leave it unchanged"
+        )
+    if is_sizable:
+        detail = (
+            "is sized automatically when omitted (AUTO), so none would size it instead of disabling it"
+            if isinstance(origin, AutoSize)
+            else f"has default {origin!r}, so none would leave it unchanged"
+        )
+        return (
+            f"{config_class.__name__}.{field_name} (member '{member.name}') {detail}; "
+            "write AUTO to size it or an explicit value"
+        )
+    return (
+        f"{config_class.__name__}.{field_name} (member '{member.name}') is a fixed field whose value "
+        f"is {origin!r}, so none would leave it unchanged"
+    )
+
+
+def _unstated_parameter_refusals(
+    assembly: AssemblyFile,
+    members: Iterable[MemberTemplate],
+    values: Mapping[str, Any],
+    label: str,
+    where: str,
+) -> List[ImportRefusal]:
+    """Refuse ``AUTO`` and ``none`` on numeric parameters whose fed config fields cannot honour them (G9, §2.6).
+
+    ``AUTO`` asks a member's sizing law to fill the field in, so it is refused on a field with no law. ``none`` writes
+    no line, so it is refused on a field whose preset or default is not ``None`` (including sizable fields that default
+    to ``AUTO``), where it would silently leave that value or sizing law in place; an optional field already ``None``
+    keeps its meaning, and ``exactly_one_of`` members keep ``none`` as explicit unstatement (D27).
+    """
+    exactly_one = {name for names in assembly.exactly_one_of for name in names}
+    unstated = {
+        name
+        for name, value in values.items()
+        if value == ParameterChecks.AUTO_SPELLING or (value is None and name not in exactly_one)
+    }
+    if not unstated:
+        return []
+    from hisim.energy_system.classes import ClassBinder  # pylint: disable=import-outside-toplevel  # avoid collection-time component-base import
+
+    configs: Dict[str, type] = {}
+    refusals: List[ImportRefusal] = []
+    for member in members:
+        for parameter, path in ParameterReference.walk(member.entry.config):
+            declaration = assembly.parameters.get(parameter)
+            if parameter not in unstated or declaration is None or not declaration.type.is_numeric:
+                continue
+            value = values[parameter]
+            spelling = "none" if value is None else str(value)
+            if len(path) != 1:
+                refusals.append(
+                    ImportRefusal(
+                        EnergySystemErrorId.PARAMETER_INVALID,
+                        where,
+                        f"the import sets the {declaration.type.value} parameter '{parameter}' of '{label}' to "
+                        f"{spelling}, but it feeds the nested config value '{'.'.join(path)}' of member "
+                        f"'{member.name}', which declares no top-level config field with a unit or sizing law.",
+                    )
+                )
+                continue
+            field_name = path[0]
+            config_class = configs.get(member.name)
+            if config_class is None:
+                config_class = ClassBinder.config_class_of(member.name, member.entry)
+                configs[member.name] = config_class
+            if field_name not in getattr(config_class, "__dataclass_fields__", {}):
+                continue
+            problem = _unstated_field_problem(member, config_class, field_name, value, values)
+            if problem is not None:
+                refusals.append(
+                    ImportRefusal(
+                        EnergySystemErrorId.PARAMETER_INVALID,
+                        where,
+                        f"the import sets the {declaration.type.value} parameter '{parameter}' of '{label}' to "
+                        f"{spelling}, but {problem}.",
+                    )
+                )
+    return refusals
 
 
 @dataclass(frozen=True)
@@ -286,11 +427,15 @@ def resolve_selection(
     if refusals:
         return None, tuple(refusals)
     ordered = {member.name: member for member in assembly.all_members() if member.name in members}
+    selected_members = {name: members[name] for name in ordered}
+    refusals.extend(_unstated_parameter_refusals(assembly, selected_members.values(), values, label, where))
+    if refusals:
+        return None, tuple(refusals)
     selection = Selection(
         given=dict(given),
         resolved=values,
         variants=variants,
-        members={name: members[name] for name in ordered},
+        members=selected_members,
         dropped=tuple(sorted(offered - set(members))),
     )
     return selection, ()

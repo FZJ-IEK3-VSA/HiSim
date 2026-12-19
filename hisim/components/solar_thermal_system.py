@@ -270,8 +270,8 @@ class SolarThermalSystemConfig(ConfigBase):
     #: collector sizing law: a building with three flats gets three times the collector of a
     #: single-family house, the law assuming that hot water demand scales with the number of
     #: dwellings. Source: an estimate carried over from the household solar-thermal setups'
-    #: original "4 m² per apartment" value, adopted as the sizing law by the owner decision of
-    #: 2026-09-10 (roadmap/declarative_energy_systems/p4_class_survey.md, D-7).
+    #: original "4 m² per apartment" value, adopted as the sizing law by owner decision D-7
+    #: (2026-09-10).
     COLLECTOR_AREA_IN_M2_PER_APARTMENT: ClassVar[float] = 4.0
 
     component_id: ComponentID
@@ -279,14 +279,11 @@ class SolarThermalSystemConfig(ConfigBase):
     #: Compass direction the collector plane faces, in degrees clockwise from north; 180 is south.
     #: Source: an estimate, due south (180°), the usual fixed-collector orientation for maximum
     #: annual yield in the northern hemisphere and the original household solar-thermal setup
-    #: default, kept by the owner's preset conversion of 2026-09-15
-    #: (roadmap/declarative_energy_systems/p4_component_sweep_requirements.md).
+    #: default.
     azimuth: float = dataclasses.field(default=180.0, metadata={"unit": loadtypes.Units.DEGREES})
     #: Inclination of the collector plane against the horizontal, in degrees. Source: an estimate,
     #: 30°, a common roof pitch and the usual tilt for a fixed domestic-hot-water collector at
-    #: central-European latitudes, the original household solar-thermal setup default kept by the
-    #: owner's preset conversion of 2026-09-15
-    #: (roadmap/declarative_energy_systems/p4_component_sweep_requirements.md).
+    #: central-European latitudes, the original household solar-thermal setup default.
     tilt: float = dataclasses.field(default=30.0, metadata={"unit": loadtypes.Units.DEGREES})
 
     # Source for the three efficiency-curve numbers (eta_0, a_1 and a_2): the Solar Keymark
@@ -322,9 +319,9 @@ class SolarThermalSystemConfig(ConfigBase):
     #: Subsidies as a percentage of the investment costs. Left None, as the footprint above.
     subsidy_as_percentage_of_investment_costs: Optional[float] = None
 
-    #: Weight of the component, which defines its place in the control hierarchy. Source: 1, the
-    #: EMS priority the original household solar-thermal setups used, kept by the owner's preset
-    #: conversion of 2026-09-15 (roadmap/declarative_energy_systems/p4_component_sweep_requirements.md).
+    #: Weight of the component, which defines its place in the control hierarchy. Source: an
+    #: implementation convention, not a physical quantity -- 1 is the default rank of
+    #: ``SolarThermalSystemConfig`` and the recorded fleet.
     source_weight: int = 1
 
     #: Collector area in m2, sized to the building it serves.
@@ -407,13 +404,10 @@ class SolarThermalSystemConfig(ConfigBase):
         The field defaults are the whole installation: the efficiency curve fitted to the typical
         flat-plate curve (Solar Keymark certified collector performance parameters, ESTIF; an
         estimate, see the field comments), a south-facing plane inclined 30 degrees and a new
-        solar pump (the original household solar-thermal setup defaults, kept by the owner's
-        preset conversion of 2026-09-15,
-        ``roadmap/declarative_energy_systems/p4_component_sweep_requirements.md``). The collector
-        area is the one thing the preset does not state, because it follows from the building: it
-        stays ``AUTO`` and ``.resolve(context)`` turns it into four square metres per dwelling
-        (owner decision of 2026-09-10, D-7 of
-        ``roadmap/declarative_energy_systems/p4_component_sweep_requirements.md``).
+        solar pump (estimates carried over from the original household solar-thermal setups). The
+        collector area is the one thing the preset does not state, because it follows from the
+        building: it stays ``AUTO`` and ``.resolve(context)`` turns it into four square metres per
+        dwelling (owner decision D-7, 2026-09-10).
 
         Example::
 
@@ -1046,15 +1040,11 @@ class SolarThermalSystem(PhysicsComponent):
     SECONDS_PER_HOUR: ClassVar[float] = 3600.0
     #: The electricity of the solar pump while it runs, in W, for a current high-efficiency circulator.
     #: Source: an estimate, 10 W, typical of a wet-rotor solar circulation pump at a domestic
-    #: collector circuit's low flow and head; the original household solar-thermal setup's
-    #: new-pump value, kept by the owner's preset conversion of 2026-09-15
-    #: (roadmap/declarative_energy_systems/p4_component_sweep_requirements.md).
+    #: collector circuit's low flow and head (original household solar-thermal setup default).
     PUMP_POWER_IN_WATT: ClassVar[float] = 10.0
     #: The electricity of an old, uncontrolled solar pump while it runs, in W. Source: an estimate,
-    #: 35 W, a conventional wet-rotor circulation pump of the kind older solar installations use;
-    #: the original household solar-thermal setup's old-pump value, kept by the owner's preset
-    #: conversion of 2026-09-15
-    #: (roadmap/declarative_energy_systems/p4_component_sweep_requirements.md).
+    #: 35 W, a conventional wet-rotor circulation pump of the kind older solar installations use
+    #: (original household solar-thermal setup default).
     OLD_PUMP_POWER_IN_WATT: ClassVar[float] = 35.0
 
     @staticmethod
@@ -1464,8 +1454,8 @@ class SolarThermalSystemController(L1ControllerComponent):
 
     #: How far below the maximum storage temperature the storage must start a step before a pump the full storage
     #: stopped runs again, in K. Solar controllers restart the pump a few kelvin below their maximum storage
-    #: temperature, typically 3 to 5 K; 3 K is the lower end. The owner chose 3 K on 2026-10-11
-    #: (roadmap/hydronic_coupling_spec.md §5.3). Without it the part-load rule, which ends a charging step
+    #: temperature, typically 3 to 5 K; 3 K is the lower end. The owner chose 3 K on 2026-10-11.
+    #: Without it the part-load rule, which ends a charging step
     #: just above the maximum, and the standby loss of the next step switch the pump every second step.
     FULL_STORAGE_RESTART_BELOW_MAXIMUM_IN_KELVIN: ClassVar[float] = 3.0
 

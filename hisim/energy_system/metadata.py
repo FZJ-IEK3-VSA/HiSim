@@ -50,11 +50,6 @@ class RunMetadata:
     #: HiSim runs from a plain source checkout that was never installed.
     UNKNOWN_VERSION: ClassVar[str] = "unknown"
 
-    #: Seconds after which the git query is abandoned. Collecting metadata must never stall a
-    #: simulation, so a timeout simply means "no commit". The same limit as :class:`HiSimCommit`'s
-    #: lookup, so the two git queries of a run give up after the same time.
-    GIT_TIMEOUT_SECONDS: ClassVar[int] = HiSimCommit.GIT_TIMEOUT_SECONDS
-
     #: Key holding the version of HiSim that wrote the record.
     HISIM_VERSION_KEY: ClassVar[str] = "hisim_version"
 
@@ -88,10 +83,10 @@ class RunMetadata:
     def git_commit(cls) -> Optional[str]:
         """Returns the commit of the HiSim checkout the running package comes from.
 
-        The lookup lives in :class:`HiSimCommit`, whose guard requires git's reported top level
+        The git lookup lives in :class:`HiSimCommit`, whose guard requires git's reported top level
         to be the directory holding the ``hisim`` package, so an installation inside an unrelated
-        working tree answers ``None`` rather than that tree's commit and the two resolvers cannot
-        disagree.
+        working tree answers ``None`` rather than that tree's commit. Unlike :meth:`HiSimCommit.of`,
+        this method queries git only (not ``hisim/COMMIT`` or ``HISIM_COMMIT``).
 
         Returns:
             The full commit hash, or ``None`` when it cannot be determined honestly.

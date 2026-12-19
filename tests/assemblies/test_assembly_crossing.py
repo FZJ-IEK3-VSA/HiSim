@@ -850,7 +850,7 @@ def test_the_two_array_house_sizes_its_battery_to_both_arrays_and_its_record_rer
             Real.OCCUPANCY,
             Real.ROOM_THERMOSTAT,
             Real.HEATING_CURVE_BESIDE_BUILDING,
-            Real.building_beside_batteries("battery"),
+            Real.BUILDING,
         )
         + imports(arrays, "battery: {assembly: storage/battery}", Real.CONTROL, Real.GRID),
         encoding="utf-8",

@@ -35,7 +35,9 @@
           {
             "not": {
               "enum": [
-                "priorities"
+                "priorities",
+                "installation_year",
+                "quote"
               ]
             }
           }

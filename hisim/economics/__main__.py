@@ -383,7 +383,7 @@ def _load_or_evaluate(
     """
     flags = _repricing_flags(args)
     if flags:
-        log.console(
+        log.information(
             f"{' and '.join(flags)} given: re-evaluating {label} under those assumptions instead "
             "of rendering its stored results."
         )
@@ -391,7 +391,7 @@ def _load_or_evaluate(
     stored = read_results(results_dir)
     if stored is not None and stored.results:
         return stored, read_input_audit(results_dir)
-    log.console(f"No stored results in {label}: re-evaluating from economic_inputs.json.")
+    log.information(f"No stored results in {label}: re-evaluating from economic_inputs.json.")
     return _evaluate_directory(results_dir, args)
 
 
@@ -465,7 +465,7 @@ def _print_plot_skips(plots: "PlotsWritten") -> None:
         plots: The `report_plots.PlotsWritten` a writer returned.
     """
     for line in plots.lines():
-        log.console(f"Chart not drawn: {line}")
+        log.information(f"Chart not drawn: {line}")
 
 
 def _cmd_validate(_args: argparse.Namespace) -> int:

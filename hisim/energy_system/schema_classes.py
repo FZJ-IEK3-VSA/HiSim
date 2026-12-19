@@ -20,11 +20,11 @@ structural validator, and never re-exported from the package.
 
 from __future__ import annotations
 
+import collections.abc
 import dataclasses
 import enum
 import importlib
 import inspect
-import pathlib
 import pkgutil
 import sys
 import types
@@ -69,7 +69,7 @@ class ComponentClassScan:
             ordered by their dotted path so that two exports of the same repository state
             produce byte-identical files.
         """
-        from hisim.component import Component  # noqa: PLC0415  (component tree, imported on demand)
+        from hisim.component import Component  # noqa: PLC0415  # pylint: disable=import-outside-toplevel  # component tree imported on demand
 
         package = importlib.import_module(cls.COMPONENTS_PACKAGE)
         found: Dict[str, type] = {}
@@ -199,14 +199,15 @@ class JsonTypes:
     Only the annotations a file can actually spell are translated. A scalar becomes its JSON
     type, an enumeration becomes the closed list of its member names — the wire spelling this
     format uses everywhere — and an optional adds ``null``. A dataclass becomes an object with
-    its fields, whose keys are the wire names its deserializer reads, required where the field
-    has no default and closed with ``additionalProperties: false``; a list becomes an array of
-    its item schema. A dataclass an installed third-party package defines stays open, as it is
-    a catalogue reference whose wire form belongs to that package rather than to HiSim's
-    format. Everything else, such as a mapping or a tuple, becomes the empty schema, which
-    accepts anything: the executor decodes those values with the class's own deserializer, and a
-    schema guessing at their shape would reject valid files for the sake of a diagnostic the
-    author does not need.
+    its init fields, whose keys are the wire names its deserializer reads, required where the
+    field has no default and closed with ``additionalProperties: false``; a self-referential
+    inner occurrence stays open so expansion always terminates. ``List[X]``, ``Sequence[X]`` and
+    homogeneous ``Tuple[X, ...]`` become arrays of their item schema (or a plain array when the
+    item type is unmodelled), and string-keyed ``Dict[str, X]`` / ``Mapping[str, X]`` become
+    objects whose ``additionalProperties`` follow ``X``. Anything still unmodelled becomes the
+    empty schema, which accepts anything: the executor decodes those values with the class's own
+    deserializer, and a schema guessing at their shape would reject valid files for the sake of
+    a diagnostic the author does not need.
 
     The asymmetry is deliberate. A schema that is too strict makes an editor lie about a correct
     file; one that is too loose merely leaves a mistake to the executor, which catches it with a
@@ -339,18 +340,14 @@ class JsonTypes:
         schema: Optional[Dict[str, Any]] = None
         if candidate is NoneType:
             schema = {"type": "null"}
-        elif typing.get_origin(candidate) is list:
-            schema = cls._list(candidate, nesting=nesting)
-        elif not isinstance(candidate, type):
-            schema = dict(cls.ANY)
         elif candidate is AutoSize or candidate is SizingLaw:
             schema = None
+        elif (collection := cls._collection(candidate, nesting=nesting)) is not None:
+            schema = collection
+        elif not isinstance(candidate, type):
+            schema = dict(cls.ANY)
         elif dataclasses.is_dataclass(candidate):
-            schema = (
-                dict(cls.ANY)
-                if cls._is_opaque_dataclass(candidate)
-                else cls._dataclass(candidate, nesting=nesting)
-            )
+            schema = cls._dataclass(candidate, nesting=nesting)
         elif issubclass(candidate, enum.Enum):
             schema = {"enum": [member.name for member in candidate]}
         else:
@@ -362,7 +359,7 @@ class JsonTypes:
         """Returns the JSON Schema of a plain scalar type, or the empty schema for any other.
 
         Args:
-            candidate: A type neither list, dataclass nor enumeration.
+            candidate: A type neither collection, dataclass nor enumeration.
 
         Returns:
             The matching scalar schema, or the empty schema.
@@ -373,56 +370,60 @@ class JsonTypes:
         return dict(cls.ANY)
 
     @classmethod
-    def _is_opaque_dataclass(cls, dataclass_class: type) -> bool:
-        """Whether a nested dataclass belongs to a third-party package and stays open.
+    def _collection(cls, annotation: Any, *, nesting: Tuple[type, ...]) -> Optional[Dict[str, Any]]:
+        """Builds the schema of a modelled collection annotation, or ``None`` for any other type.
 
-        HiSim's own dataclasses and declarations made in this repository are rendered; a type
-        an installed library defines is left to that library's own wire format, as a catalogue
-        reference such as ``JsonReference`` also accepts a shorthand no schema can infer from
-        its fields.
-
-        Args:
-            dataclass_class: The nested dataclass candidate.
-
-        Returns:
-            ``True`` when its schema stays the empty schema.
-        """
-        if dataclass_class.__module__.split(".")[0] == "hisim":
-            return False
-        module = sys.modules.get(dataclass_class.__module__)
-        file_name = getattr(module, "__file__", None)
-        if not file_name:
-            return True
-        parts = pathlib.Path(file_name).parts
-        return "site-packages" in parts or "dist-packages" in parts
-
-    @classmethod
-    def _list(cls, annotation: Any, *, nesting: Tuple[type, ...]) -> Dict[str, Any]:
-        """Builds an array schema whose items are the list's item type.
+        ``list`` / ``List[X]``, ``Sequence[X]`` and homogeneous ``Tuple[X, ...]`` become JSON
+        arrays; string-keyed ``Dict[str, X]`` and ``Mapping[str, X]`` become JSON objects with
+        ``additionalProperties``. When the element or value type is unmodelled, the container
+        type itself is still enforced (``{"type": "array"}`` or ``{"type": "object"}``) rather
+        than collapsing to the empty schema.
 
         Args:
-            annotation: A parameterised list annotation.
+            annotation: One non-union type annotation.
             nesting: The dataclasses already being expanded above this one.
 
         Returns:
-            The array schema, or the empty schema when the item type is not modelled.
+            The collection schema, or ``None`` when ``annotation`` is not a modelled collection.
         """
+        origin = typing.get_origin(annotation)
         arguments = typing.get_args(annotation)
-        if len(arguments) != 1:
-            return dict(cls.ANY)
-        items = cls._schema(arguments[0], sizable=False, nesting=nesting)
+        if annotation in (list, collections.abc.Sequence) or origin in (list, collections.abc.Sequence):
+            return cls._array(arguments[0] if len(arguments) == 1 else Any, nesting=nesting)
+        if origin is tuple and len(arguments) == 2 and arguments[1] is Ellipsis:
+            return cls._array(arguments[0], nesting=nesting)
+        if origin in (dict, collections.abc.Mapping) and len(arguments) == 2 and arguments[0] is str:
+            values = cls._schema(arguments[1], sizable=False, nesting=nesting)
+            if values == cls.ANY:
+                return {"type": "object"}
+            return {"type": "object", "additionalProperties": values}
+        return None
+
+    @classmethod
+    def _array(cls, item_annotation: Any, *, nesting: Tuple[type, ...]) -> Dict[str, Any]:
+        """Builds a JSON array schema for one item annotation.
+
+        Args:
+            item_annotation: The element annotation, or ``Any`` for an unparameterised sequence.
+            nesting: The dataclasses already being expanded above this one.
+
+        Returns:
+            ``{"type": "array", "items": ...}``, or ``{"type": "array"}`` when items are open.
+        """
+        items = cls._schema(item_annotation, sizable=False, nesting=nesting)
         if items == cls.ANY:
-            return dict(cls.ANY)
+            return {"type": "array"}
         return {"type": "array", "items": items}
 
     @classmethod
     def _dataclass(cls, dataclass_class: type, *, nesting: Tuple[type, ...]) -> Dict[str, Any]:
         """Builds the closed object schema of a nested dataclass.
 
-        Required fields are the ones with no default, matching what the class's ``from_dict``
-        refuses when they are missing. Property names go through :meth:`wire_key`, and a field
-        metadata ``minimum`` is carried over as the schema's ``minimum``, the same bound the
-        top-level configuration uses.
+        Only ``init=True`` fields are included: non-init fields are computed after construction
+        and rejected by a plain dataclass constructor. Required fields are the ones with no
+        default, matching what ``from_dict`` refuses when they are missing. Property names go
+        through :meth:`wire_key`, and a field metadata ``minimum`` is carried over as the
+        schema's ``minimum``, the same bound the top-level configuration uses.
 
         Args:
             dataclass_class: The nested dataclass.
@@ -440,6 +441,8 @@ class JsonTypes:
         properties: Dict[str, Any] = {}
         required: List[str] = []
         for field in dataclasses.fields(dataclass_class):
+            if not field.init:
+                continue
             key = cls.wire_key(field, dataclass_class)
             schema = cls._schema(
                 hints.get(field.name, field.type), sizable=False, nesting=nesting + (dataclass_class,)
@@ -448,8 +451,7 @@ class JsonTypes:
                 schema = {**schema, "minimum": field.metadata["minimum"]}
             properties[key] = schema
             if (
-                field.init
-                and field.default is dataclasses.MISSING
+                field.default is dataclasses.MISSING
                 and field.default_factory is dataclasses.MISSING
             ):
                 required.append(key)

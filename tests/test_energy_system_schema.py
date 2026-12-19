@@ -17,7 +17,7 @@ validator pins, seen from the other side.
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Optional, Tuple, cast
+from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, cast
 
 import jsonschema
 import pytest
@@ -66,24 +66,21 @@ class Documents:
         }
 
 
-#: The property schemas that remain empty in the committed export, and why each is open.
-OPEN_PROPERTIES: Dict[str, str] = {
-    "charging_station_set": "JsonReference is an installed utspclient dataclass, left to that package's wire format",
-    "household": "JsonReference (single or list) is an installed utspclient dataclass, left to that package's wire format",
-    "path": "ComponentID.path is a Tuple, a shape the schema export does not render",
-    "transportation_device_set": "JsonReference is an installed utspclient dataclass, left to that package's wire format",
-    "travel_route_set": "JsonReference is an installed utspclient dataclass, left to that package's wire format",
-}
+#: The property schemas that remain empty in the committed export, keyed by property name with
+#: ``(occurrence_count, reason)``. None remain today; adding one requires pinning both its count
+#: and why the export cannot model it.
+OPEN_PROPERTIES: Dict[str, Tuple[int, str]] = {}
 
 
 @dataclass_json
 @dataclass(frozen=True)
 class _NestedWindow:
-    """A nested dataclass with one mandatory field, one default and one optional."""
+    """A nested dataclass with one mandatory field, one default, one optional and one non-init."""
 
     area_in_m2: float
     tilt_angle_in_degrees: int = 90
     azimuth_angle_in_degrees: Optional[int] = None
+    computed_flag: bool = field(init=False, default=False)
 
 
 @dataclass_json(letter_case=LetterCase.CAMEL)
@@ -96,15 +93,50 @@ class _RenamedNested:
 
 
 @dataclass_json
+@dataclass(frozen=True)
+class _SelfReferencingNode:
+    """A dataclass referring to itself both directly and inside a list."""
+
+    label: str
+    child: Optional["_SelfReferencingNode"] = None
+    children: List["_SelfReferencingNode"] = field(default_factory=list)
+
+
+@dataclass_json
+@dataclass(frozen=True)
+class _MutualA:
+    """First dataclass of a mutually recursive pair."""
+
+    name: str
+    partner: Optional["_MutualB"] = None
+
+
+@dataclass_json
+@dataclass(frozen=True)
+class _MutualB:
+    """Second dataclass of a mutually recursive pair."""
+
+    value: int
+    back: Optional[_MutualA] = None
+
+
+@dataclass_json
 @dataclass
 class _NestedSchemaConfig(ConfigBase):
-    """A configuration carrying a nested dataclass, a list of one, an optional and a scalar list."""
+    """A configuration carrying nested dataclasses, collections and recursive references."""
 
     component_id: ComponentID
     window: Optional[_NestedWindow] = None
-    windows: List[_NestedWindow] = field(default_factory=list)
+    windows: Optional[List[_NestedWindow]] = None
+    window_sequence: Sequence[_NestedWindow] = ()
+    window_tuple: Tuple[_NestedWindow, ...] = ()
+    windows_by_facade: Dict[str, _NestedWindow] = field(default_factory=dict)
     renamed: Optional[_RenamedNested] = None
     numbers: List[float] = field(default_factory=list)
+    untyped_items: List[Any] = field(default_factory=list)
+    bare_list: list = field(default_factory=list)
+    self_tree: Optional[_SelfReferencingNode] = None
+    mutual_tree: Optional[_MutualA] = None
 
     @classmethod
     def get_main_classname(cls) -> str:
@@ -136,6 +168,11 @@ class Twins:
 
     #: A recorded twin whose building entry carries a sparse ``config`` block.
     WITH_BUILDING_CONFIG: ClassVar[Path] = DIRECTORY / "household_gas_building_sizer.energy_system.yaml"
+
+    #: A recorded twin whose car charge controller carries a nested ``JsonReference``.
+    WITH_CAR_CHARGING_STATION: ClassVar[Path] = (
+        DIRECTORY / "household_heatpump_car_building_sizer.energy_system.yaml"
+    )
 
     #: The class path the recorder writes for the building: its package path.
     BUILDING_CLASS_PATH: ClassVar[str] = ComponentClassScan.path_of(Building)
@@ -261,15 +298,17 @@ def test_the_exported_schema_is_a_valid_schema_of_its_own_dialect(schema: Dict[s
 
 @pytest.mark.base
 def test_a_nested_dataclass_is_exported_as_a_closed_object_and_a_list_of_one_as_an_array() -> None:
-    """Catches a nested dataclass field becoming the empty schema an editor cannot complete.
+    """Catches nested dataclasses or collections becoming open schemas an editor cannot check.
 
-    ``window`` is optional and must add ``null``, ``windows`` is a list and must be an array of
-    the same object, and the object must name its fields, require the one without a default and
-    refuse any other key. ``numbers`` pins that a scalar list is rendered item by item too.
+    Covers ``Optional[Nested]``, ``Optional[List[Nested]]``, ``Sequence[Nested]``,
+    ``Tuple[Nested, ...]``, ``Dict[str, Nested]``, scalar lists, untyped lists (``{"type": "array"}``),
+    omission of ``init=False`` fields on nested dataclasses, and omission of ``component_id`` from
+    ``config.properties``.
     """
     schema = build_schema([_NestedSchemaComponent])
+    jsonschema.Draft202012Validator.check_schema(schema)
     config = schema["$defs"]["entry"]["allOf"][0]["then"]["properties"]["config"]["properties"]
-    window = {
+    window: Dict[str, Any] = {
         "type": "object",
         "additionalProperties": False,
         "properties": {
@@ -280,9 +319,116 @@ def test_a_nested_dataclass_is_exported_as_a_closed_object_and_a_list_of_one_as_
         "required": ["area_in_m2"],
     }
 
+    assert "component_id" not in config
+    assert "computed_flag" not in window["properties"]
     assert config["window"] == {"anyOf": [window, {"type": "null"}]}
-    assert config["windows"] == {"type": "array", "items": window}
+    assert config["windows"] == {"anyOf": [{"type": "array", "items": window}, {"type": "null"}]}
+    assert config["window_sequence"] == {"type": "array", "items": window}
+    assert config["window_tuple"] == {"type": "array", "items": window}
+    assert config["windows_by_facade"] == {"type": "object", "additionalProperties": window}
     assert config["numbers"] == {"type": "array", "items": {"type": "number"}}
+    assert config["untyped_items"] == {"type": "array"}
+    assert config["bare_list"] == {"type": "array"}
+
+
+@pytest.mark.base
+def test_nested_dataclass_and_collection_schemas_validate_valid_and_reject_invalid_values() -> None:
+    """Catches nested object or collection schemas failing to reject bad keys, missing fields or bad items."""
+    schema = build_schema([_NestedSchemaComponent])
+    nested_validator = jsonschema.Draft202012Validator(schema)
+    class_path = ComponentClassScan.path_of(_NestedSchemaComponent)
+
+    def doc_with(config_block: Dict[str, Any]) -> Dict[str, Any]:
+        return Documents.with_entry({"class": class_path, "config": config_block})
+
+    valid = {
+        "window": {"area_in_m2": 2.4, "tilt_angle_in_degrees": 90, "azimuth_angle_in_degrees": None},
+        "windows": [{"area_in_m2": 1.8}],
+        "window_sequence": [{"area_in_m2": 3.0}],
+        "window_tuple": [{"area_in_m2": 1.2, "azimuth_angle_in_degrees": 180}],
+        "windows_by_facade": {"south": {"area_in_m2": 4.0}},
+        "renamed": {"firstValue": "a", "import": "b"},
+        "untyped_items": [1, "x", {"any": True}],
+        "bare_list": [],
+    }
+    assert errors_of(nested_validator, doc_with(valid)) == []
+    assert errors_of(nested_validator, doc_with({"windows": None})) == []
+
+    invalid_cases: List[Dict[str, Any]] = [
+        {"component_id": {"name": "under_test"}},
+        {"window": {"area_in_m2": 2.0, "unknown_key": 1}},
+        {"window": {"area_in_m2": 2.0, "computed_flag": True}},
+        {"window": {"tilt_angle_in_degrees": 90}},
+        {"windows": ["not_an_object"]},
+        {"window_sequence": [42]},
+        {"window_tuple": [True]},
+        {"windows_by_facade": {"south": {"tilt_angle_in_degrees": 90}}},
+        {"windows_by_facade": {"south": {"area_in_m2": 2.0, "extra": 1}}},
+        {"untyped_items": "not_a_list"},
+        {"bare_list": 123},
+    ]
+    for bad_config in invalid_cases:
+        assert errors_of(nested_validator, doc_with(bad_config)), f"Expected rejection for {bad_config!r}"
+
+
+@pytest.mark.base
+def test_recursive_dataclasses_export_without_recursion_error_and_validate_outer_levels() -> None:
+    """Catches a self-referential or mutually recursive dataclass looping during schema export."""
+    schema = build_schema([_NestedSchemaComponent])
+    jsonschema.Draft202012Validator.check_schema(schema)
+    nested_validator = jsonschema.Draft202012Validator(schema)
+    class_path = ComponentClassScan.path_of(_NestedSchemaComponent)
+    config = schema["$defs"]["entry"]["allOf"][0]["then"]["properties"]["config"]["properties"]
+
+    self_node = config["self_tree"]["anyOf"][0]
+    assert self_node == {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "label": {"type": "string"},
+            "child": {},
+            "children": {"type": "array"},
+        },
+        "required": ["label"],
+    }
+
+    mutual_a = config["mutual_tree"]["anyOf"][0]
+    mutual_b = mutual_a["properties"]["partner"]["anyOf"][0]
+    assert mutual_a["additionalProperties"] is False
+    assert mutual_b == {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "value": {"type": "integer"},
+            "back": {},
+        },
+        "required": ["value"],
+    }
+
+    valid = Documents.with_entry(
+        {
+            "class": class_path,
+            "config": {
+                "self_tree": {"label": "root", "child": {"label": "leaf"}, "children": [{"label": "c1"}]},
+                "mutual_tree": {"name": "a", "partner": {"value": 3, "back": {"name": "a2"}}},
+            },
+        }
+    )
+    assert errors_of(nested_validator, valid) == []
+    assert errors_of(
+        nested_validator,
+        Documents.with_entry({"class": class_path, "config": {"self_tree": {"label": "root", "extra": 1}}}),
+    )
+    assert errors_of(
+        nested_validator,
+        Documents.with_entry({"class": class_path, "config": {"self_tree": {"label": "root", "children": "bad"}}}),
+    )
+    assert errors_of(
+        nested_validator,
+        Documents.with_entry(
+            {"class": class_path, "config": {"mutual_tree": {"name": "a", "partner": {"value": 3, "bad": 1}}}}
+        ),
+    )
 
 
 @pytest.mark.base
@@ -301,13 +447,74 @@ def test_a_nested_dataclass_uses_the_property_names_its_codec_reads() -> None:
 def test_every_remaining_empty_property_schema_is_pinned_with_its_reason(schema: Dict[str, Any]) -> None:
     """Catches an unnoticed annotation the export still leaves as the empty schema.
 
-    Every empty property schema in the committed file has to be one of :data:`OPEN_PROPERTIES`;
-    a new one means a dataclass or list shape rendered as nothing and an editor checking nothing.
+    Every empty property schema in the committed file has to match :data:`OPEN_PROPERTIES` in both
+    name and occurrence count; a new one means a dataclass or collection shape rendered as nothing
+    and an editor checking nothing.
     """
     open_names = open_property_names(schema)
+    observed = {name: len(paths) for name, paths in open_names.items()}
+    expected = {name: count for name, (count, _reason) in OPEN_PROPERTIES.items()}
 
-    assert sorted(open_names) == sorted(OPEN_PROPERTIES)
-    assert all(reason for reason in OPEN_PROPERTIES.values())
+    assert observed == expected
+    assert all(reason for _count, reason in OPEN_PROPERTIES.values())
+
+
+@pytest.mark.base
+def test_component_id_is_omitted_from_config_properties_and_refused_by_the_schema(
+    validator: Any, converted: Tuple[Tuple[str, Dict[str, Any]], ...]
+) -> None:
+    """Catches ``component_id`` leaking into ``config.properties`` in contradiction to rule EF-17."""
+    for class_path, properties in converted:
+        assert "component_id" not in properties["config"]["properties"], (
+            f"{class_path} exposes component_id inside config.properties"
+        )
+        entry: Dict[str, Any] = {"class": class_path, "config": {"component_id": {"name": "under_test"}}}
+        if properties["preset"] is not False:
+            entry["preset"] = list(properties["preset"]["enum"])[0]
+        assert errors_of(validator, Documents.with_entry(entry)), (
+            f"{class_path} accepts component_id inside config"
+        )
+
+
+@pytest.mark.base
+def test_car_twin_charging_station_set_and_json_reference_fields_are_validated(validator: Any) -> None:
+    """Catches ``JsonReference`` fields accepting unknown keys or scalar shorthands on real components."""
+    twin = Twins.load(Twins.WITH_CAR_CHARGING_STATION)
+    assert errors_of(validator, twin) == []
+
+    bad_outer = Twins.load(Twins.WITH_CAR_CHARGING_STATION)
+    bad_outer["components"]["L1EVChargeControl_1"]["config"]["charging_station_set"]["UnknownKey"] = "bad"
+    assert errors_of(validator, bad_outer)
+
+    bad_guid = Twins.load(Twins.WITH_CAR_CHARGING_STATION)
+    bad_guid["components"]["L1EVChargeControl_1"]["config"]["charging_station_set"]["Guid"]["BadKey"] = "bad"
+    assert errors_of(validator, bad_guid)
+
+    shorthand = Twins.load(Twins.WITH_CAR_CHARGING_STATION)
+    shorthand["components"]["L1EVChargeControl_1"]["config"]["charging_station_set"] = "Charging At Home with 11 kW"
+    assert errors_of(validator, shorthand)
+
+    utsp = "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector"
+    valid_list = Documents.with_entry(
+        {
+            "class": utsp,
+            "preset": "couple_both_at_work",
+            "config": {
+                "household": [
+                    {"Name": "CHR01 Couple both at Work", "Guid": {"StrVal": "00000000-0000-0000-0000-000000000001"}}
+                ]
+            },
+        }
+    )
+    bad_list_item = Documents.with_entry(
+        {
+            "class": utsp,
+            "preset": "couple_both_at_work",
+            "config": {"household": ["CHR01 Couple both at Work"]},
+        }
+    )
+    assert errors_of(validator, valid_list) == []
+    assert errors_of(validator, bad_list_item)
 
 
 @pytest.mark.base
@@ -415,16 +622,22 @@ def test_the_large_mockups_fail_only_on_entries_the_class_pin_lists(validator: A
 
     The two large mockups are written against classes P4 has still to convert, so a rejection of
     one of their entries is expected; a rejection of any *other* entry would mean the schema is
-    stricter than the executor, which is the one thing a schema must never be. The weather entry
-    of the heat-pump mockup is the sanctioned exception: it names a location the enumeration does
-    not carry, which the schema can see and the class-bound validator — which checks argument
-    names and not yet their values — cannot.
+    stricter than the executor, which is the one thing a schema must never be. Two value-level
+    mismatches in the normative mockups are sanctioned exceptions because the schema checks
+    constructor argument values while the class-bound validator only checks argument names:
+    ``weather`` names a location not in the enumeration, and the ``*occupancy`` entries write a
+    bare string shorthand for ``household`` that ``ConfigValueCodec`` refuses with ``EF-1A``
+    (it expects a ``JsonReference`` mapping).
 
     The two sides look at different sets, which the comparison has to account for: a schema reads
     the file as written, switched-off groups included, while the class-bound validator runs after
     group expansion and never sees them. So the entries of a disabled group join the accepted set
     rather than the pin.
     """
+    value_level_exceptions: Dict[str, set[str]] = {
+        "energy_system_mockup.yaml": {"weather", "occupancy"},
+        "energy_system_mockup_mfh.yaml": {"apt1_occupancy", "apt2_occupancy", "apt3_occupancy"},
+    }
     document = yaml.safe_load(Mockups.path(name).read_text(encoding="utf-8"))
     pinned = set(ExpectedFailures.BY_MOCKUP[name])
     switched_off = {
@@ -433,9 +646,13 @@ def test_the_large_mockups_fail_only_on_entries_the_class_pin_lists(validator: A
         if not group["enabled"]
         for entry in group["components"]
     }
-    rejected = {entry_of(error) for error in errors_of(validator, document)}
+    errors = errors_of(validator, document)
+    rejected = {entry_of(error) for error in errors}
 
-    assert rejected - {"weather"} - switched_off <= pinned
+    for error in errors:
+        if entry_of(error) in value_level_exceptions[name] - {"weather"}:
+            assert tuple(error.absolute_path)[-3:] == ("constructor", "for_household", "household")
+    assert rejected - value_level_exceptions[name] - switched_off <= pinned
     assert pinned - rejected == set()
 
 
@@ -581,8 +798,8 @@ def test_a_schema_of_two_classes_carries_one_conditional_branch_each() -> None:
     Built over two classes rather than over the repository, so that the shape of what the
     generator produces is checked without the result depending on how far the conversion has got.
     """
-    from hisim.components.generic_boiler import GenericBoiler  # noqa: PLC0415  (one test only)
-    from hisim.components.weather import Weather  # noqa: PLC0415  (one test only)
+    from hisim.components.generic_boiler import GenericBoiler  # noqa: PLC0415  # pylint: disable=import-outside-toplevel  # one test only
+    from hisim.components.weather import Weather  # noqa: PLC0415  # pylint: disable=import-outside-toplevel  # one test only
 
     schema = build_schema([GenericBoiler, Weather])
     entry = schema["$defs"]["entry"]

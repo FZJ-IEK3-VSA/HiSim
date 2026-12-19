@@ -29,7 +29,7 @@ description: Basic household new system setup.
 components:
   Building:
     order: 1
-    class: hisim.components.building.building.Building
+    class: hisim.components.building.Building
     preset: german_single_family_home
     config:
       number_of_apartments: 1.0

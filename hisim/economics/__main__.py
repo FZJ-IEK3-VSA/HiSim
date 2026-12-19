@@ -29,6 +29,7 @@ import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, List, Optional, Tuple
 
+from hisim import log
 from hisim.calculation_scope import CalculationScope
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import (
@@ -255,7 +256,7 @@ def _cmd_evaluate(args: argparse.Namespace) -> int:
     context = _build_context(args.results_dir, args)
     if args.scenarios:
         cube = _write_scenario_cube(context, args.scenarios, args.results_dir)
-        print(f"Wrote scenario_cube.csv/.json for {sum(len(v) for v in cube.results.values())} cells.")
+        log.console(f"Wrote scenario_cube.csv/.json for {sum(len(v) for v in cube.results.values())} cells.")
         return 0
     matrix = _evaluate_perspectives(context)
     write_lifecycle_costs_json(matrix, args.results_dir)
@@ -278,7 +279,7 @@ def _cmd_evaluate(args: argparse.Namespace) -> int:
         # The ledger heatmap travels with the audit tables, so it is refreshed exactly when the
         # audit is. The renderer returns what it did not draw; the CLI prints it.
         _print_plot_skips(write_audit_plots(first, args.results_dir))
-    print(f"Re-evaluated {len(matrix.results)} perspectives into {args.results_dir}.")
+    log.console(f"Re-evaluated {len(matrix.results)} perspectives into {args.results_dir}.")
     return 0
 
 
@@ -295,20 +296,20 @@ def _cmd_explain(args: argparse.Namespace) -> int:
             this directory.
     """
     if "/" not in args.value:
-        print("--value must have the form '<perspective>/<field-path>'", file=sys.stderr)
+        log.console("--value must have the form '<perspective>/<field-path>'", error=True)
         return 2
     perspective_id, value_path = args.value.split("/", 1)
     context = _build_context(args.results_dir, args)
     matching = [perspective for perspective in context.perspectives if perspective.id == perspective_id]
     if not matching:
-        print(f"Unknown perspective {perspective_id!r}.", file=sys.stderr)
+        log.console(f"Unknown perspective {perspective_id!r}.", error=True)
         return 2
     result = context.evaluator.evaluate(context.inputs, matching[0])
     report = result.explain(value_path)
     if args.json:
-        print(json.dumps(report.to_json(), indent=2))
+        log.console(json.dumps(report.to_json(), indent=2))
     else:
-        print(report.render_text())
+        log.console(report.render_text())
     return 0
 
 
@@ -382,7 +383,7 @@ def _load_or_evaluate(
     """
     flags = _repricing_flags(args)
     if flags:
-        print(
+        log.information(
             f"{' and '.join(flags)} given: re-evaluating {label} under those assumptions instead "
             "of rendering its stored results."
         )
@@ -390,7 +391,7 @@ def _load_or_evaluate(
     stored = read_results(results_dir)
     if stored is not None and stored.results:
         return stored, read_input_audit(results_dir)
-    print(f"No stored results in {label}: re-evaluating from economic_inputs.json.")
+    log.information(f"No stored results in {label}: re-evaluating from economic_inputs.json.")
     return _evaluate_directory(results_dir, args)
 
 
@@ -417,7 +418,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
 
     matrix, audit = _load_or_evaluate(args.results_dir, args, args.results_dir)
     if not matrix.results:
-        print(f"No results to report in {args.results_dir}.", file=sys.stderr)
+        log.console(f"No results to report in {args.results_dir}.", error=True)
         return 2
 
     comparison = None
@@ -426,7 +427,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
         reference_matrix, _reference_audit = _load_or_evaluate(args.compare, args, args.compare)
         shared = [pid for pid in matrix.results if pid in reference_matrix.results]
         if not shared:
-            print("No shared perspective between the two result directories.", file=sys.stderr)
+            log.console("No shared perspective between the two result directories.", error=True)
             return 2
         chosen = next((pid for pid in ("brownfield_net", "greenfield_net") if pid in shared), shared[0])
         reference_result = reference_matrix.results[chosen]
@@ -450,7 +451,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
     # curve as part of that set. The comparison is passed in because it carries the two
     # directories as reference and variant ids, which recomputing it would lose.
     _print_plot_skips(write_report_plots(matrix, args.results_dir, reference_result, comparison))
-    print(
+    log.console(
         f"Wrote cost_summary.md, lifecycle_report.html and PNG charts to {args.results_dir} "
         f"({len(plausibility)} plausibility checks, {len(plausibility.flagged())} flagged)."
     )
@@ -464,7 +465,7 @@ def _print_plot_skips(plots: "PlotsWritten") -> None:
         plots: The `report_plots.PlotsWritten` a writer returned.
     """
     for line in plots.lines():
-        print(f"Chart not drawn: {line}")
+        log.information(f"Chart not drawn: {line}")
 
 
 def _cmd_validate(_args: argparse.Namespace) -> int:
@@ -479,10 +480,10 @@ def _cmd_validate(_args: argparse.Namespace) -> int:
     """
     report = validate_all()
     for warning in report.warnings:
-        print(f"WARNING: {warning}")
+        log.console(f"WARNING: {warning}")
     for error in report.errors:
-        print(f"ERROR: {error}")
-    print(f"{len(report.errors)} errors, {len(report.warnings)} warnings.")
+        log.console(f"ERROR: {error}")
+    log.console(f"{len(report.errors)} errors, {len(report.warnings)} warnings.")
     return 0 if report.ok else 1
 
 
@@ -554,7 +555,7 @@ def main(argv=None) -> int:
     if args.command == "staged" and StagedCli.out_directory(args.out) is None:
         # Refused before the calculation opens, and without a problems.json: the refusal is exactly
         # that there is no directory to write one to (StagedCli.out_directory).
-        print(StagedCli.BARE_OUT_MESSAGE.format(out=args.out), file=sys.stderr)
+        log.console(StagedCli.BARE_OUT_MESSAGE.format(out=args.out), error=True)
         return StagedCli.PLAN_REFUSED
     try:
         # One calculation, as a simulation run is one (hisim.calculation_scope): whatever the
@@ -565,17 +566,17 @@ def main(argv=None) -> int:
     except UnresolvableSubjectsError as err:
         # An unresolvable subject: no partial cost results; the message the bridge logs goes to
         # stderr with exit code 2.
-        print(str(err), file=sys.stderr)
+        log.console(str(err), error=True)
         return 2
     except CostDataError as err:
         # Everything else the data layer refuses (an unloadable database, a missing
         # `--parameters` file): same channel, same exit code, never a result built on defaults.
-        print(str(err), file=sys.stderr)
+        log.console(str(err), error=True)
         return 2
     except (OSError, json.JSONDecodeError, ValueError) as err:
         # The ordinary shapes of a bad invocation: a missing directory, a JSON file that will not
         # parse, a rejected parameter value. The caller mistyped something; no traceback.
-        print(f"{type(err).__name__}: {err}", file=sys.stderr)
+        log.console(f"{type(err).__name__}: {err}", error=True)
         return 2
 
 

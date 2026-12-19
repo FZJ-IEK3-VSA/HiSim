@@ -11,16 +11,17 @@ loaded and checked to contain finite numeric KPI values, including the
 tests verify real post-processing output rather than only that the run did not
 crash.
 
-Four test families in this file run no simulation at all. Every building-sizer setup
-refuses a zero rooftop photovoltaic share while the energy manager is switched on, and
-every one of them refuses an LPG household name the profile registry does not define
-instead of quietly dropping it; one setup also stands in for the fleet in refusing a
-module-config path it cannot read. A fourth family checks with ``git grep`` that no
-source tree names a cluster cache path or private cache variable and verifies that
-``SimulationParameters.cache_locations()`` routes occupancy entries into the run's
-declared cache directory. A fifth test (marked ``utsp``) runs one setup twice against a
-fresh cache directory to pin cold creation and warm cache reuse end to end.
+Five base-marked test families in this file run no simulation at all. Every building-sizer setup
+refuses a zero rooftop photovoltaic share while the energy manager is switched on, every one of them
+refuses an LPG household name the profile registry does not define instead of quietly dropping it,
+the custom-weather setups route a custom weather file through ``WeatherConfig.for_data_file``, and
+one setup also stands in for the fleet in refusing a module-config path it cannot read. Another
+family checks with ``git grep`` that no source tree names a cluster cache path or private cache
+variable and verifies that ``SimulationParameters.cache_locations()`` routes occupancy entries into
+the run's declared cache directory. A ``utsp``-marked test runs one setup twice against a fresh
+cache directory to pin cold creation and warm cache reuse end to end.
 """
+import importlib
 import json
 import math
 import os
@@ -299,8 +300,8 @@ def test_household_heatpump_car(building_sizer_result_directory: str) -> None:
 #: The eleven building-sizer setups paired with the ``ModularHouseholdConfig`` factory whose
 #: heating system each one accepts. Every setup refuses a heating system other than its own before
 #: it reaches anything else, so a test that wants to drive a setup past that check has to start
-#: from this setup's own default configuration. Shared by the two configuration-refusal tests
-#: below so a new setup is added to both at once.
+#: from this setup's own default configuration. Shared by the configuration-refusal and
+#: module-config tests below so a new setup is added to all of them at once.
 BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS: list[tuple[str, str]] = [
     ("household_district_heating_building_sizer.py", "get_default_config_for_household_district_heating"),
     ("household_electric_heating_building_sizer.py", "get_default_config_for_household_electric_heating"),
@@ -317,6 +318,68 @@ BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS: list[tuple[str, str]] = [
     ("household_pellets_building_sizer.py", "get_default_config_for_household_pellet"),
     ("household_wood_chips_building_sizer.py", "get_default_config_for_household_wood_chips"),
 ]
+
+
+class _StopAfterConfigResolution(Exception):
+    """Signal that a setup resolved its config and reached the first simulator mutation."""
+
+
+class _ConfigOnlySimulator:
+    """Minimal simulator stub covering setup kind declaration, config resolution and parameter setup."""
+
+    def __init__(self, my_module_config: str | None) -> None:
+        self.my_module_config = my_module_config
+
+    def declare_setup_kind(self, setup_kind: object) -> None:
+        """Accept the setup kind without recording it on this config-only stub."""
+        del setup_kind
+
+    def set_simulation_parameters(self, simulation_parameters: object) -> None:
+        """Stop the setup before it builds a component."""
+        del simulation_parameters
+        raise _StopAfterConfigResolution
+
+
+def _load_setup_function(setup_file_name: str):
+    """Import a setup module from ``system_setups`` and return its ``setup_function``."""
+    module = importlib.import_module(f"system_setups.{setup_file_name.removesuffix('.py')}")
+    return module.setup_function
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "setup_file_name, default_config_getter_name",
+    BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS,
+    ids=[setup_file_name for setup_file_name, _ in BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS],
+)
+def test_building_sizer_setup_keeps_module_config_a_path_string_or_none(
+    setup_file_name: str, default_config_getter_name: str, tmp_path: Path
+) -> None:
+    """All eleven household building-sizer setups leave ``my_module_config`` a path string or ``None``.
+
+    Nine setups used to overwrite ``my_sim.my_module_config`` with the decoded default config
+    dict on the fallback path while ``household_heatpump_building_sizer.py`` and
+    ``household_heatpump_car_building_sizer.py`` left it alone, so downstream readers saw a
+    different type depending on the sibling. The attribute holds only the caller's path string
+    or ``None``: on the fallback it stays ``None`` and with a config file it stays the same path
+    string. The stub stops each setup as soon as its config is resolved, before any component is
+    built, so the test stays fast while exercising the real setup code.
+    """
+    setup_function = _load_setup_function(setup_file_name)
+    one_day_parameters = SimulationParameters.one_day_only(2021, 60 * 15)
+
+    fallback_simulator = _ConfigOnlySimulator(my_module_config=None)
+    with pytest.raises(_StopAfterConfigResolution):
+        setup_function(fallback_simulator, one_day_parameters)
+    assert fallback_simulator.my_module_config is None
+
+    household_config = getattr(ModularHouseholdConfig, default_config_getter_name)()
+    config_path = tmp_path / "configured_household.json"
+    config_path.write_text(json.dumps(household_config.to_dict()), encoding="utf8")
+    configured_simulator = _ConfigOnlySimulator(my_module_config=str(config_path))
+    with pytest.raises(_StopAfterConfigResolution):
+        setup_function(configured_simulator, one_day_parameters)
+    assert configured_simulator.my_module_config == str(config_path)
 
 
 @pytest.mark.base
@@ -405,6 +468,107 @@ def test_building_sizer_setup_refuses_an_unknown_lpg_household(
     message = str(refusal.value)
     assert "CHR01_Couple_both_at_Wrok" in message
     assert "utspclient.helpers.lpgdata.Households" in message
+
+
+#: The six building-sizer setups whose weather selection is checked with a custom weather file:
+#: the pellet setup that used to parse its data source after the weather block, and the five
+#: setups that indexed ``LocationEnum`` directly without a custom-file fallback.
+BUILDING_SIZER_SETUPS_WITH_CUSTOM_WEATHER: list[tuple[str, str]] = [
+    ("household_pellets_building_sizer.py", "get_default_config_for_household_pellet"),
+    ("household_gas_solar_thermal_building_sizer.py", "get_default_config_for_household_gas_solar_thermal"),
+    ("household_heatpump_car_building_sizer.py", "get_default_config_for_household_heatpump"),
+    (
+        "household_heatpump_solar_thermal_building_sizer.py",
+        "get_default_config_for_household_heatpump_solar_thermal",
+    ),
+    ("household_hydrogen_boiler_building_sizer.py", "get_default_config_for_household_hydrogen"),
+    ("simple_air_conditioner_household_building_sizer.py", "get_default_config_for_household_heatpump"),
+]
+
+
+class _ReachedBuildingConstruction(Exception):
+    """Sentinel raised where the setup starts building components, after its weather config."""
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "setup_file_name, default_config_getter_name",
+    BUILDING_SIZER_SETUPS_WITH_CUSTOM_WEATHER,
+    ids=[setup_file_name for setup_file_name, _ in BUILDING_SIZER_SETUPS_WITH_CUSTOM_WEATHER],
+)
+def test_building_sizer_setup_reads_a_custom_weather_file(
+    setup_file_name: str,
+    default_config_getter_name: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A custom weather file must reach ``WeatherConfig.for_data_file`` in every one of these setups.
+
+    The pellet setup parsed ``weather_datasource`` only after the weather config had already
+    looked for a fallback file, so its custom-file branch could never run. The other five setups
+    indexed ``LocationEnum[weather_location]`` directly, which raises ``KeyError`` for the
+    non-catalogue label a custom weather file gets. Each setup is stopped at the building-config
+    preset, after its weather config is created, so this test stays fast and proves the weather
+    selection rather than only that a later component was reached.
+    """
+    from hisim.components import building, weather
+
+    weather_file = tmp_path / "mro.epw"
+    weather_file.write_text("custom weather placeholder", encoding="utf8")
+    household_config = getattr(ModularHouseholdConfig, default_config_getter_name)()
+    assert household_config.archetype_config_ is not None
+    household_config.archetype_config_.weather_location = None
+    household_config.archetype_config_.weather_try_region = None
+    household_config.archetype_config_.weather_filepath = str(weather_file)
+    household_config.archetype_config_.weather_datasource = weather.WeatherDataSourceEnum.EPW.name
+    config_path = tmp_path / "custom_weather.json"
+    config_path.write_text(json.dumps(household_config.to_dict()), encoding="utf8")
+
+    recorded_configs: list[weather.WeatherConfig] = []
+    original_for_data_file = weather.WeatherConfig.for_data_file
+
+    def record_for_data_file(
+        cls: type[weather.WeatherConfig],
+        name: str,
+        path: str,
+        data_source: weather.WeatherDataSourceEnum,
+        heating_reference_temperature_in_celsius: float,
+    ) -> weather.WeatherConfig:
+        del cls
+        config = original_for_data_file(
+            name, path, data_source, heating_reference_temperature_in_celsius
+        )
+        recorded_configs.append(config)
+        return config
+
+    def stop_at_building_construction(*args: object, **kwargs: object) -> None:
+        raise _ReachedBuildingConstruction()
+
+    monkeypatch.setattr(
+        weather.WeatherConfig, "for_data_file", classmethod(record_for_data_file)
+    )
+    monkeypatch.setattr(
+        building.BuildingConfig,
+        "preset_german_single_family_home",
+        stop_at_building_construction,
+    )
+
+    setup_path = Path(__file__).resolve().parents[1] / "system_setups" / setup_file_name
+    simulation_parameters = SimulationParameters.one_day_only(2021, 60 * 15)
+    simulation_parameters.result_directory = str(tmp_path / "results")
+    with pytest.raises(_ReachedBuildingConstruction):
+        hisim_main.initialize_from_python(
+            str(setup_path),
+            my_simulation_parameters=simulation_parameters,
+            my_module_config=str(config_path),
+        )
+
+    assert len(recorded_configs) == 1
+    weather_config = recorded_configs[0]
+    assert weather_config.data_source is weather.WeatherDataSourceEnum.EPW
+    assert weather_config.source_path == str(weather_file)
+    assert weather_config.location == "mro"
+    assert weather_config.heating_reference_temperature_in_celsius == -7.0
 
 
 @pytest.mark.base

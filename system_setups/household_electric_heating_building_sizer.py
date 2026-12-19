@@ -77,7 +77,6 @@ def setup_function(
 
     if my_config is None:
         my_config = ModularHouseholdConfig().get_default_config_for_household_electric_heating()
-        my_sim.my_module_config = my_config.to_dict()
         log.warning(
             "No modular household config was given. Using the electric heating household default config instead."
         )

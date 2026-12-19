@@ -17,6 +17,7 @@ from typing import Any, ClassVar, Dict
 
 from hisim import loadtypes as lt
 from hisim.energy_system.assemblies.model import AssemblyFile, ConstraintKind, MonotoneDirection, ParameterType
+from hisim.energy_system.imports_model import ImportEntry
 from hisim.energy_system.model import ComponentEntry
 from hisim.energy_system.schema_export import SchemaBuilder, default_schema_path, render_schema
 
@@ -83,7 +84,12 @@ class AssemblySchemaBuilder:
                 "description": {"type": "string"},
                 "parameters": {
                     "type": "object",
-                    "propertyNames": {"allOf": [{"$ref": "#/$defs/name"}, {"not": {"enum": ["priorities"]}}]},
+                    "propertyNames": {
+                        "allOf": [
+                            {"$ref": "#/$defs/name"},
+                            {"not": {"enum": ["priorities", *ImportEntry.RESERVED_KEYS]}},
+                        ]
+                    },
                     "additionalProperties": {"$ref": "#/$defs/parameter"},
                 },
                 "constraints": {"type": "array", "items": {"$ref": "#/$defs/constraint"}},

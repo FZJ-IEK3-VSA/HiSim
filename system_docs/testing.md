@@ -48,8 +48,16 @@ split, and has no `renovisor_probes` job: its `pytest-others` takes those tests.
 | `upstream_history` | Tests that need the unsquashed upstream history of `golden_references/`; carried instead of `base`. | `pytest (others)`, whose checkout fetches the full history |
 | `verification` | The building-model verification suite under `tests/verification/`: full-year runs of the ANSI/ASHRAE 140 cases at three step lengths, compared with reference ranges that stay outside the repository. Each test skips unless `HISIM_VERIFICATION_DATA` names that private folder. The unit tests of the suite's own helpers (schema, parameter derivation, aggregation) carry the base marker instead. | `pytest (others)`, where every test skips: the data is private; the suite runs where the folder is mounted |
 
-Two markers select a group inside a job and are carried beside a job marker: `worked_examples` (the cost
-module's hand-computed examples, inside `base`) and `xdist_group` (pytest-xdist's grouping).
+Three markers select a group inside a job and are carried beside a job marker: `worked_examples` (the cost
+module's hand-computed examples, inside `base`), `xdist_group` (pytest-xdist's grouping) and `criterion`.
+
+The `criterion` marker ties a test to an acceptance criterion of a component record
+(`roadmap/templates/component_record_template.md`): `@pytest.mark.criterion("<key>/<two-to-four-words>")` on
+a test or class, or in a module's `pytestmark`, where the slug is the record's component key and two to four
+lowercase hyphenated words. A test may carry several criteria. `python scripts/check_criteria.py` runs in CI and
+as a `base` test and checks both directions: every slug on a test is in a record, and every `covered` criterion
+has a test, while a `missing` or `disputed` criterion has none; `--list <key>` prints a record's criteria with
+the tests carrying each slug. The test's name and docstring still state the rule in words.
 
 Rules:
 
@@ -58,7 +66,7 @@ Rules:
   `tests/job_markers.py`, registered by `tests/conftest.py`, fails the collection of every run, `-m base`
   included, naming each test that carries none or more than one, after `tests/assemblies/conftest.py` has added
   its marker. Its list `JobMarkers.NAMES` is this table; `tests/test_job_markers.py` keeps the two equal, keeps
-  every marker of `pytest.ini` a job marker or one of the two group markers (`JobMarkers.GROUP_NAMES`), and keeps
+  every marker of `pytest.ini` a job marker or one of the group markers (`JobMarkers.GROUP_NAMES`), and keeps
   the `marker:` of each `tests.yml` job, and the markers `pytest (others)` excludes, in step with the table's CI
   job column. So a new job marker goes into the table, `pytest.ini`, that list and `tests.yml` together.
   Under pytest-xdist (`-n`, which most `tests.yml` jobs use) a collection guard's refusal loses its message: the

@@ -12,6 +12,7 @@ import subprocess
 
 import pytest
 
+from hisim.energy_system.metadata import RunMetadata
 from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor.capabilities import CapabilityDocument
 
@@ -122,11 +123,68 @@ class TestHiSimCommit:
         assert seen["timeout"] == HiSimCommit.GIT_TIMEOUT_SECONDS
 
     @pytest.mark.base
+    def test_an_enclosing_repository_answers_none_for_both_resolvers(self, tmp_path, monkeypatch):
+        """An installed package inside another working tree must not report that tree's commit.
+
+        A virtual environment inside a project checkout is the common case: ``git -C`` on
+        ``site-packages`` succeeds and names the enclosing project's HEAD. Both provenance
+        resolvers must share one guarded lookup and reject a repository whose top level is not
+        the directory holding ``hisim``.
+        """
+        project = tmp_path / "project"
+        package_root = project / ".venv" / "lib" / "python3" / "site-packages"
+        package = package_root / "hisim"
+        package.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(project)], check=True)
+        (project / "README").write_text("unrelated project\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(project), "add", "README"], check=True)
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(project),
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-q",
+                "--no-gpg-sign",
+                "--no-verify",
+                "-m",
+                "unrelated project",
+            ],
+            check=True,
+        )
+        enclosing_commit = subprocess.run(
+            ["git", "-C", str(project), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        assert enclosing_commit
+
+        monkeypatch.delenv(HiSimCommit.COMMIT_VARIABLE, raising=False)
+        monkeypatch.setattr(HiSimCommit, "ROOT", project)
+        HiSimCommit.forget()
+        assert HiSimCommit.of() == enclosing_commit[: HiSimCommit.SHORT_LENGTH]
+        HiSimCommit.forget()
+        assert RunMetadata.git_commit() == enclosing_commit
+
+        monkeypatch.setattr(HiSimCommit, "ROOT", package_root)
+        HiSimCommit.forget()
+        assert HiSimCommit.of() is None
+        HiSimCommit.forget()
+        assert RunMetadata.git_commit() is None
+
+    @pytest.mark.base
     def test_a_full_hash_from_any_source_is_shortened_to_one_spelling(self, tmp_path, monkeypatch):
-        """Forty hexadecimal characters become seven, so the three sources agree on one form."""
+        """Full 40-char SHA-1 and 64-char SHA-256 hashes become 9 chars across all sources."""
         monkeypatch.setattr(HiSimCommit, "ROOT", tmp_path)
         monkeypatch.setenv(HiSimCommit.COMMIT_VARIABLE, "0" * 39 + "f")
-        assert HiSimCommit.of() == "0" * 7
+        assert HiSimCommit.of() == "0" * 9
+        monkeypatch.setenv(HiSimCommit.COMMIT_VARIABLE, "a" * 63 + "b")
+        assert HiSimCommit.of() == "a" * 9
 
     @pytest.mark.renovisor_probes
     def test_the_capability_document_stays_valid_without_a_commit(

@@ -39,7 +39,6 @@ from hisim.economics.carriers import EnergyCarrier, EnergyFlowRole, bill_subject
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.numerics import bisect_root
 from hisim.economics.results import (
-    AnywayBasisKinds,
     EvaluationMatrix,
     LifecycleCostResult,
     ModernizationLevySummary,
@@ -4296,23 +4295,21 @@ def anyway_credit_facts(result: LifecycleCostResult) -> Tuple[AnywayCreditFact, 
     """Return every anyway credit this perspective booked, by subject, as a checkable product.
 
     Args:
-        result: The perspective whose recorded shares, bases and kinds are read.
+        result: The perspective whose recorded anyway credits are read.
 
     Returns:
         One fact per credited subject, sorted by subject; empty for a run that credits nothing.
     """
-    bases = result.anyway_basis_by_subject
-    kinds = result.anyway_basis_kind_by_subject
     facts = []
-    for subject, share in sorted(result.anyway_share_by_subject.items()):
-        basis = bases.get(subject) or None
+    for subject, credit in sorted(result.anyway_credits.items()):
+        basis = credit.basis_in_euro or None
         facts.append(
             AnywayCreditFact(
                 subject=subject,
-                share=share,
+                share=credit.share,
                 basis_in_euro=basis,
-                basis_kind=kinds.get(subject, AnywayBasisKinds.UNRECORDED),
-                credit_in_euro=share * basis if basis is not None else None,
+                basis_kind=credit.basis_kind,
+                credit_in_euro=credit.credit_in_euro if basis is not None else None,
             )
         )
     return tuple(facts)

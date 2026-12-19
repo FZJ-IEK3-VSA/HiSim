@@ -29,6 +29,7 @@ from hisim.components import simple_air_conditioner
 from hisim.components import electricity_meter
 from hisim.result_path_provider import ResultPathProviderSingleton, SortingOptionEnum
 from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.building_sizer_utils.interface_configs.archetype_config import ArcheTypeConfig
 from hisim.building_sizer_utils.interface_configs.modular_household_config import (
     read_in_configs,
     ModularHouseholdConfig,
@@ -104,9 +105,28 @@ def setup_function(
     # The weather config is created first: the building and PV configs copy its identity
     # (weather_identity) and must have it before those components are built. The weather
     # component itself is still added further down, so the simulator's component order is unchanged.
-    my_weather_config = weather.WeatherConfig.for_location(
-        "Weather", weather.LocationEnum[weather_location], heating_reference_temperature_in_celsius
-    )
+    weather_filepath = arche_type_config_.weather_filepath
+    weather_datasource_raw = arche_type_config_.weather_datasource
+    weather_datasource: Optional[weather.WeatherDataSourceEnum] = None
+    if isinstance(weather_datasource_raw, str):
+        weather_datasource = weather.WeatherDataSourceEnum[weather_datasource_raw]
+    weather_station = ArcheTypeConfig.station_for_location_name(weather_location)
+    if weather_station is not None:
+        my_weather_config = weather.WeatherConfig.for_location(
+            "Weather", weather_station, heating_reference_temperature_in_celsius
+        )
+    elif weather_filepath is not None and weather_datasource is not None:
+        my_weather_config = weather.WeatherConfig.for_data_file(
+            "Weather",
+            weather_filepath,
+            weather_datasource,
+            heating_reference_temperature_in_celsius,
+        )
+    else:
+        raise ValueError(
+            f"Weather location '{weather_location}' is no station of LocationEnum, and the "
+            "archetype names no weather file with its data source to read instead."
+        )
 
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
     my_building_config.building_code = building_code

@@ -25,6 +25,7 @@ import argparse
 from pathlib import Path
 from typing import ClassVar, Optional, TextIO
 
+from hisim import log
 from hisim.energy_system.recording.grouping import Grouping
 from hisim.energy_system.recording.grouping_io import dump_grouping, read_grouping
 from hisim.energy_system.recording.grouping_overview import OverviewPage, OverviewSweep, write_overview
@@ -181,10 +182,10 @@ class GroupingCommands:
                 GroupingPaths.workbook(setup, arguments.out), matrix, probe_list, decision
             )
         undecided = len(matrix.decided_rows())
-        print(
+        log.console(
             f"Probed {setup} under {len(matrix.columns)} configurations and wrote {path}: "
             f"{len(matrix.rows)} components, {undecided} of them not the same everywhere.",
-            file=out,
+            stream=out,
         )
         return 0
 
@@ -205,10 +206,10 @@ class GroupingCommands:
         )
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(dump_grouping(decision), encoding="utf-8")
-        print(
+        log.console(
             f"Imported {workbook} as {path}: {len(decision.assignments)} assignment(s) over "
             f"{len(decision.configurations)} configuration(s). The workbook is not committed.",
-            file=out,
+            stream=out,
         )
         return 0
 
@@ -224,9 +225,9 @@ class GroupingCommands:
         path, grouped, recorded = write_overview(
             GroupingPaths.committed_directory(), GroupingPaths.overview(arguments.out)
         )
-        print(
+        log.console(
             f"Wrote {path}: {recorded} recorded setup(s), {grouped} of them grouped.",
-            file=out,
+            stream=out,
         )
         return 0
 
@@ -251,7 +252,7 @@ class GroupingCommands:
                 decision, matrix, probe_list, setup, parameters, directory
             )
         for line in report.describe():
-            print(line, file=out)
+            log.console(line, stream=out)
         return 0
 
     @classmethod

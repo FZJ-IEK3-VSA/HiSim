@@ -21,6 +21,7 @@ from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatEr
 from hisim.energy_system.imports_model import (
     BindingVerbs,
     ImportEntry,
+    InstallationYearBounds,
     InstanceEntry,
     ParameterReference,
     PlacedPlaceholder,
@@ -456,6 +457,14 @@ class ImportsReader:
         block = RawDocument.mapping(raw, location)
         cls.check_keys(block, location, ImportEntry.IMPORT_KEYS, "an import")
         parameters = RawDocument.mapping(block.get("parameters"), f"{location}.parameters")
+        reserved_in_parameters = [key for key in ImportEntry.RESERVED_KEYS if key in parameters]
+        if reserved_in_parameters:
+            named = ", ".join(repr(key) for key in reserved_in_parameters)
+            raise cls.shape_error(
+                f"{location}.parameters",
+                f"the reserved field{'s' if len(reserved_in_parameters) != 1 else ''} {named} cannot also be a "
+                "parameter; state it beside the parameters.",
+            )
         CutConstructs.refuse_values(parameters, f"{location}.parameters")
         if ParameterReference.walk(parameters):
             raise cls.shape_error(f"{location}.parameters", "an energy-system file has no parameters to refer to.")
@@ -465,6 +474,14 @@ class ImportsReader:
                 raise cls.shape_error(
                     location,
                     f"the import '{name}' has instances and import-level parameters; each instance states its own.",
+                )
+            reserved_at_import = [key for key in ImportEntry.RESERVED_KEYS if key in block]
+            if reserved_at_import:
+                raise cls.shape_error(
+                    location,
+                    f"the import '{name}' has instances and the import-level reserved field"
+                    f"{'s' if len(reserved_at_import) != 1 else ''} {', '.join(repr(key) for key in reserved_at_import)}; "
+                    "each instance states its own.",
                 )
             written = RawDocument.mapping(block["instances"], f"{location}.instances")
             if not written:
@@ -504,12 +521,22 @@ class ImportsReader:
 
     @classmethod
     def _reserved(cls, block: Mapping[str, Any], location: str) -> Dict[str, Any]:
-        """Reads ``installation_year`` (an integer) and ``quote`` (a mapping), recorded only (D18, D22)."""
+        """Reads ``installation_year`` (an integer) and ``quote`` (a mapping).
+
+        The year is recorded for the economics and passed by the expansion to a member whose config
+        declares it (D18); the quote is recorded for the economics (D22).
+        """
         reserved: Dict[str, Any] = {}
         year = block.get("installation_year")
         if year is not None:
             if isinstance(year, bool) or not isinstance(year, int):
                 raise RawDocument.malformed(f"{location}.installation_year", year, "a year, as an integer")
+            if not InstallationYearBounds.MINIMUM <= year <= InstallationYearBounds.MAXIMUM:
+                raise cls.shape_error(
+                    f"{location}.installation_year",
+                    f"the installation year {year} lies outside {InstallationYearBounds.MINIMUM}"
+                    f"..{InstallationYearBounds.MAXIMUM}; write a plausible calendar year.",
+                )
             reserved["installation_year"] = year
         if block.get("quote") is not None:
             reserved["quote"] = RawDocument.mapping(block["quote"], f"{location}.quote")

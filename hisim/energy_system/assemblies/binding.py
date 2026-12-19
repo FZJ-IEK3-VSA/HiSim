@@ -9,7 +9,9 @@
 - a **circuit end** ``{circuit: c, member: X | [X, Y]}`` binds to the one other end of circuit
   ``c`` and lowers, in both directions, to a bare name of every member of the other end at every
   placeholder of the port (D25: a member that neither owns nor reads a circuit output is refused by
-  the wiring as a bare name without default connections);
+  the wiring as a bare name without default connections). An optional circuit end under ``provides``
+  is an offered end that stays unbound unless a required other end or a written verb binds it (D20);
+  it is neither a candidate for another optional offer nor refused for having one in scope;
 - a **carrier need** ``{carrier: c, outputs: [Member.Output]}`` needs the one provider of ``c`` in
   scope; for a fuel each named output lands at the provider meter's placeholder as the feed the
   meter's class declares for it, written explicitly by the wiring, which alone has the constructed
@@ -214,6 +216,7 @@ class PortBinder:
                 or PortRecord(name, owner.states[name].value, "refused")
                 for name, port in owner.ports.items()
             ]
+        self._revise_joined_offers(records)
         if self.refusals:
             return records
         for carrier, providers in self.providers.items():
@@ -234,6 +237,26 @@ class PortBinder:
             ]
         self._plan_controllables(records)
         return records
+
+    def _revise_joined_offers(self, records: Dict[str, List[PortRecord]]) -> None:
+        """Revises an optional provided circuit end's record when a later required end joined it.
+
+        The end was recorded ``not bound: unused`` before the later end's decision lowered the join into
+        ``self.joined``; rewriting its stored record keeps the metadata independent of the import order.
+        """
+        for owner in self.owners:
+            for name, port in owner.ports.items():
+                if (
+                    port.kind == PortKind.CIRCUIT
+                    and port.section == "provides"
+                    and owner.states[name] == PortState.OPTIONAL
+                    and owner.verbs.verb_for(name) is None
+                    and (owner.reference, name) in self.joined
+                ):
+                    joined = self._joined(owner, port, owner.states[name], None)
+                    records[owner.reference] = [
+                        joined if item.port == name else item for item in records[owner.reference]
+                    ]
 
     def attempt(self, decide: Callable[[], DecidedT]) -> Optional[DecidedT]:
         """Runs one decision; a port it refuses is recorded in :attr:`refusals`, and ``None`` is returned for it.
@@ -312,6 +335,8 @@ class PortBinder:
             return self._many_fact(owner, port, state)
         if (owner.reference, name) in self.joined:
             return self._joined(owner, port, state, written)
+        if port.kind == PortKind.CIRCUIT and port.section == "provides" and state == PortState.OPTIONAL and written is None:
+            return PortRecord(name, state.value, "not bound: unused")
         optional = state == PortState.OPTIONAL
         what = f"the {state.value} port '{name}' ({self.wants(port)})"
         if written is not None:

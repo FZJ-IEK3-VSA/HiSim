@@ -312,7 +312,10 @@ class SingleStep:
 
     @staticmethod
     def heat_pump(
-        position: PositionHotWaterStorageInSystemSetup, seconds_per_timestep: int = 60, cycling_mode: bool = False
+        position: PositionHotWaterStorageInSystemSetup,
+        seconds_per_timestep: int = 60,
+        cycling_mode: bool = False,
+        heating_rod_rated_electrical_power_in_watt: float = 9000.0,
     ) -> MoreAdvancedHeatPumpHPLib:
         """A 10 kW generic air/water heat pump with hot-water preparation, running for ten minutes already.
 
@@ -322,10 +325,11 @@ class SingleStep:
             cycling_mode: Whether it keeps a minimum running and idle time, 3600 s each; off by default, so a step
                 runs the mode the inputs command. 3600 s rather than the preset's 600 s, so that the times outlast a
                 900 s step and a test sees whether a step started them.
+            heating_rod_rated_electrical_power_in_watt: The backup heating rod's rated electrical power, in W.
         """
         config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump")
         config.set_thermal_output_power_in_watt = 10000.0
-        config.heating_rod_rated_electrical_power_in_watt = 9000.0
+        config.heating_rod_rated_electrical_power_in_watt = heating_rod_rated_electrical_power_in_watt
         config.compressor_control = CompressorControl.INVERTER
         config.heating_reference_temperature_in_celsius = -7.0
         config.flow_temperature_in_celsius = 52.0

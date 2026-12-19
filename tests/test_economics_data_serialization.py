@@ -763,6 +763,7 @@ class TestSerializationRoundtrip:
         from hisim.economics.exports import write_lifecycle_costs_json
         from hisim.economics.results import (
             AnywayBasisKinds,
+            AnywayCredit,
             EconomicAssumptions,
             EmbodiedCo2Basis,
             EvaluationMatrix,
@@ -778,9 +779,13 @@ class TestSerializationRoundtrip:
         )
         result = EconomicEvaluator(CostDatabase(), parameters).evaluate(self._inputs(), perspective)
         result.annual_energy_attribution_by_subject_in_kwh = {"PVSystem": {"PV_GENERATION": 4200.0}}
-        result.anyway_share_by_subject = {"HeatPump": 0.3}
-        result.anyway_basis_by_subject = {"HeatPump": 9000.0}
-        result.anyway_basis_kind_by_subject = {"HeatPump": AnywayBasisKinds.NON_ENERGY_SHARE}
+        result.anyway_credits = {
+            "HeatPump": AnywayCredit(
+                share=0.3,
+                basis_in_euro=9000.0,
+                basis_kind=AnywayBasisKinds.NON_ENERGY_SHARE,
+            )
+        }
         result.modernization_levy = ModernizationLevySummary(
             annual_amount_in_euro=UncertainValue.exact(1800.0),
             general_leg_in_euro=UncertainValue.exact(1200.0),
@@ -810,11 +815,11 @@ class TestSerializationRoundtrip:
         assert reloaded.annual_energy_attribution_by_subject_in_kwh == {
             "PVSystem": {"PV_GENERATION": 4200.0}
         }
-        assert reloaded.anyway_share_by_subject == {"HeatPump": 0.3}
-        assert reloaded.anyway_basis_by_subject == {"HeatPump": 9000.0}
-        assert reloaded.anyway_basis_kind_by_subject == {
-            "HeatPump": AnywayBasisKinds.NON_ENERGY_SHARE
-        }
+        reloaded_credit = reloaded.anyway_credits["HeatPump"]
+        assert reloaded_credit.share == 0.3
+        assert reloaded_credit.basis_in_euro == 9000.0
+        assert reloaded_credit.basis_kind == AnywayBasisKinds.NON_ENERGY_SHARE
+        assert reloaded_credit.credit_in_euro == pytest.approx(2700.0)
         assert reloaded.modernization_levy is not None
         assert reloaded.modernization_levy.cap_binding_in_best_estimate
         assert reloaded.modernization_levy.binding_mechanism_by_slot[Slot.BEST_ESTIMATE].startswith(
@@ -860,11 +865,73 @@ class TestSerializationRoundtrip:
         assert reloaded is not None
         older = reloaded.results["gross"]
         assert older.annual_energy_attribution_by_subject_in_kwh == {}
-        assert older.anyway_share_by_subject == {} and older.anyway_basis_by_subject == {}
-        assert older.anyway_basis_kind_by_subject == {}
+        assert older.anyway_credits == {}
         assert older.modernization_levy is None and older.assumptions is None
         assert older.lifecycle_co2_result.emission_factor_by_carrier_in_kg_per_kwh == {}
         assert older.lifecycle_co2_result.embodied_basis_by_subject == {}
+
+    def test_anyway_credits_serialize_to_the_three_legacy_json_keys_and_round_trip(self):
+        """Share-only, share+basis, and share+basis+kind emit exact legacy keys/order and load back equal."""
+        from hisim.economics.results import AnywayBasisKinds, AnywayCredit
+        from hisim.economics.serialization import anyway_credits_from_json, anyway_credits_to_json_fields
+
+        credits_map = {
+            "LegacyOnly": AnywayCredit(share=0.25),
+            "WithBasis": AnywayCredit(share=0.4, basis_in_euro=12_000.0),
+            "FullRecord": AnywayCredit(
+                share=0.3,
+                basis_in_euro=9_000.0,
+                basis_kind=AnywayBasisKinds.NON_ENERGY_SHARE,
+            ),
+        }
+        serialized = anyway_credits_to_json_fields(credits_map)
+        expected = {
+            "anyway_share_by_subject": {
+                "LegacyOnly": 0.25,
+                "WithBasis": 0.4,
+                "FullRecord": 0.3,
+            },
+            "anyway_basis_by_subject": {
+                "WithBasis": 12_000.0,
+                "FullRecord": 9_000.0,
+            },
+            "anyway_basis_kind_by_subject": {
+                "FullRecord": AnywayBasisKinds.NON_ENERGY_SHARE,
+            },
+        }
+        assert list(serialized.keys()) == list(expected.keys())
+        assert serialized == expected
+        assert anyway_credits_from_json(serialized) == credits_map
+
+    def test_anyway_credits_from_json_refuses_orphan_maps_and_null_kind_with_perspective(self):
+        """Deserialization refuses orphan basis, orphan kind, kind-without-basis, and null kind, naming perspective."""
+        from hisim.economics.results import AnywayBasisKinds
+        from hisim.economics.serialization import anyway_credits_from_json
+
+        with pytest.raises(ValueError, match="gross.*no share"):
+            anyway_credits_from_json({"anyway_basis_by_subject": {"HeatPump": 9000.0}}, perspective_id="gross")
+        with pytest.raises(ValueError, match="gross.*no share"):
+            anyway_credits_from_json(
+                {"anyway_basis_kind_by_subject": {"HeatPump": AnywayBasisKinds.LIKE_FOR_LIKE}},
+                perspective_id="gross",
+            )
+        with pytest.raises(ValueError, match="gross.*no basis"):
+            anyway_credits_from_json(
+                {
+                    "anyway_share_by_subject": {"HeatPump": 0.3},
+                    "anyway_basis_kind_by_subject": {"HeatPump": AnywayBasisKinds.LIKE_FOR_LIKE},
+                },
+                perspective_id="gross",
+            )
+        with pytest.raises(ValueError, match="gross.*must be a string"):
+            anyway_credits_from_json(
+                {
+                    "anyway_share_by_subject": {"HeatPump": 0.3},
+                    "anyway_basis_by_subject": {"HeatPump": 9000.0},
+                    "anyway_basis_kind_by_subject": {"HeatPump": None},
+                },
+                perspective_id="gross",
+            )
 
 
 class TestVariantComparison:

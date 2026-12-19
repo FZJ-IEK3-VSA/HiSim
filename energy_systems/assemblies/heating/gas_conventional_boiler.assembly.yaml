@@ -1,0 +1,157 @@
+# The conventional gas boiler with its modulating L1 controller and its space-heating buffer (D12 b, D25: the
+# assembly WITH the buffer), charging a DHW cylinder through its `dhw` circuit (D29: this assembly serves DHW; a boiler
+# for space heating only is an assembly of its own). One assembly per boiler type (owner, 2026-12-11, D21's
+# amendment): the shape of heating/gas_condensing_boiler, the boiler at the class's `condensing_gas` preset with its
+# `boiler_type` written as CONVENTIONAL in the member config (the lower heating value curve). Control is hardcoded
+# here (D21): the Controller modulates the burner on the buffer temperature against the flow temperature the site's
+# HeatingCurveController sets, and on the cylinder temperature; it reads no energy manager, so the assembly offers no
+# `ems_modifier`.
+#
+# The members expand as one block in the order their lines stand here, the twin's CondensingGasBoiler re-typed
+# CONVENTIONAL, ModulatingBoilerController, SimpleHotWaterStorage. The sizing facts the members read from the site
+# (heating load, number of apartments) bind their one provider by the engine's bare-fact rule (§6, D29); the
+# controller and the buffer read the boiler's power band inside the block. The burner's fuel goes to the one
+# natural-gas provider of the file (§5.1), whose meter observes both fuel outputs. The defaults reproduce the gas
+# building sizer's boiler with the conventional type (D9): a parameter at its preset's value, AUTO or none writes no
+# config line (G9).
+
+schema_version: 4
+kind: assembly
+name: heating/gas_conventional_boiler
+description: Conventional gas boiler with a modulating controller and a parallel space-heating buffer, for space heating and DHW.
+
+parameters:
+  power_in_watt:
+    {type: float, unit: WATT, default: AUTO, range: {min: 5000, max: 40000},
+     description: 'Maximal fuel input power (the heat delivered is this times the combustion efficiency); AUTO
+       is the class law, sized from the heating load and the apartments.'}
+     # range: wall-hung gas boilers of a flat (5 kW) up to a floor-standing one of a large old house (40 kW)
+
+  buffer_volume_in_liter:
+    {type: float, unit: LITER, default: AUTO, range: {min: 50, max: 800},
+     description: 'Buffer volume; AUTO is 20 l per kW of the boiler maximal thermal power.'}
+     # range: 20 l/kW over the boiler's power range (5 to 40 kW, 100 to 800 l), down to a 50 l separator
+
+components:
+  Boiler:
+    class: hisim.components.generic_boiler.GenericBoiler
+    preset: condensing_gas
+    config:
+      maximal_thermal_power_in_watt: {$param: power_in_watt}
+      boiler_type: CONVENTIONAL
+    inputs:
+      - Controller                                          # ControlSignal, OperatingMode, TemperatureDelta, SupplyTemperatureSetForDHWInCelsius
+      - {$port: dhw}                                        # WaterInputTemperatureDhw, the cylinder's return leg
+      - Buffer                                              # WaterInputTemperatureSh
+  Controller:
+    class: hisim.components.generic_boiler.GenericBoilerController
+    preset: modulating
+    config:
+      with_domestic_hot_water_preparation: true             # it charges the cylinder of the dhw circuit
+    inputs:
+      - Boiler                                              # ActualPartLoadRatioDhw, the actual ratio the hot-water charge ran
+      - {$port: heating_curve}                              # SpaceHeatingSupplyTemperatureSetInCelsius, HeatingSeason
+      - {$port: dhw_temperature}                            # WaterTemperatureInputFromDHWStorage
+      - Buffer                                              # WaterTemperatureInputFromWaterStorage
+  Buffer:
+    class: hisim.components.simple_water_storage.SimpleHotWaterStorage
+    preset: buffer
+    config:
+      sizing_option: SIZE_ACCORDING_TO_GAS_HEATER           # sized from the boiler's maximal thermal power
+      volume_heating_water_storage_in_liter: {$param: buffer_volume_in_liter}
+    inputs:
+      - {$port: surroundings}                               # IndoorAirTemperatureInCelsius, UnheatedCellarTemperatureInCelsius
+      - {$port: outside_air}                                # OutsideAirTemperatureInCelsius
+      - {$port: space_heating}                              # the distribution's return temperature and mass flow
+      - Boiler                                              # WaterOutputTemperatureSh, WaterOutputMassFlowSh
+
+interface:
+  needs:
+    surroundings:     {into: [Buffer], partner: Building}
+                      # the house's air at the start of the step and its unheated cellar: the buffer loses its standby
+                      # heat against the one its location picks, and the Building selects the heat it releases into
+                      # the heated zone (HeatToHeatedZoneInWatt) through its HEAT_TO_BUILDING selector
+    outside_air:      {into: [Buffer], partner: Weather}
+                      # the outside air the buffer loses against when it stands outdoors; wired in every location
+    heating_curve:    {into: [Controller], partner: HeatingCurveController}       # a set-point need (G1): supply set point and heating season
+    dhw_temperature:  {into: [Controller], partner: SimpleDHWStorage}
+                      # the controller's DHW measured variable, the cylinder temperature: a need, not a circuit end
+    fuel:             {carrier: natural_gas, outputs: [Boiler.EnergyDemandSh, Boiler.EnergyDemandDhw]}
+  provides:
+    space_heating:    {circuit: space_heating, member: Buffer}
+                      # the site's HeatDistribution owns pump and return leg, the buffer the supply leg
+    dhw:              {circuit: dhw, member: Boiler}
+                      # the boiler owns pump and supply leg, the cylinder the return leg
+
+tests:
+  # One day at 900 s beside the site partners (the building it heats, its heat distribution, the cylinder, the gas
+  # connection). The burner's fuel input is bounded by the largest rating of the box (40 kW NCV -> ~44.4 kW GCV; the
+  # LOGANO_G125_21 curve reaches 96.0 % NCV), per-step energies by ~11.1 kWh, both safely within 50 kW / 12.5 kWh.
+  # Water stays liquid; the boiler supplies at most 70 °C to the cylinder. The controller's one temperature output is
+  # the gap between set and actual water temperature.
+  bounds:
+    - {output: Boiler.TotalFuelConsumption, unit: WATT, min: 0, max: 50000}
+    - {output: Boiler.EnergyDemandSh, unit: WATT_HOUR, min: 0, max: 12500}
+    - {output: Boiler.EnergyDemandDhw, unit: WATT_HOUR, min: 0, max: 12500}
+    - {output: Boiler.ThermalOutputPowerSh, unit: WATT, min: 0, max: 50000}
+    - {output: Boiler.ThermalOutputEnergySh, unit: WATT_HOUR, min: 0, max: 12500}
+    - {output: Boiler.ThermalOutputPowerDhw, unit: WATT, min: 0, max: 50000}
+    - {output: Boiler.ThermalOutputEnergyDhw, unit: WATT_HOUR, min: 0, max: 12500}
+    - {output: Boiler.CombustionHeatLoss, unit: WATT, min: 0, max: 25000}
+      # the fuel the heat does not take: at most 40 % of 40 kW at the part-load efficiency 0.6 (measured 2.6 kW)
+    - {output: Boiler.WaterOutputTemperatureSh, unit: CELSIUS, min: 0, max: 100}
+    - {output: Boiler.WaterOutputTemperatureDhw, unit: CELSIUS, min: 0, max: 100}
+    - {output: Controller.TemperatureDelta, unit: KELVIN, min: -20, max: 80}
+      # set minus actual: a cold buffer below a 60 °C cylinder target is at most about 60 K (measured -3.1 to 25 K)
+    - {output: Controller.SupplyTemperatureSetForDHWInCelsius, unit: CELSIUS, min: 60, max: 80}
+      # the controller's hot-water target, its aim plus its hysteresis (70 °C by default)
+    - {output: Controller.TargetTemperatureDhwInCelsius, unit: CELSIUS, min: 40, max: 80}
+      # the tank temperature at which the controller ends a hot-water charge, its 60 °C warm-water aim
+    - {output: Controller.RequestedPartLoadRatioDhw, unit: FRACTION, min: 0, max: 1}
+      # the fraction of the step the hot-water charge runs: 1 at and below the part-load threshold
+    - {output: Controller.TargetTemperatureShInCelsius, unit: CELSIUS, min: 0, max: 100}
+      # the heating curve's supply temperature plus the buffer's charge offset (5 K by default), at which the space-heating
+      # charge ends the buffer
+    - {output: Controller.RequestedPartLoadRatioSh, unit: FRACTION, min: 0, max: 1}
+      # the fraction of the step the space-heating charge runs: 1 at and below the part-load threshold
+    - {output: Controller.ControlSignalForSpaceHeatingRemainder, unit: PERCENT, min: 0, max: 1}
+      # the signal of that charge: 1 (full power) while the buffer gets one, else 0
+    - {output: Controller.TemperatureDeltaForSpaceHeatingRemainderInKelvin, unit: KELVIN, min: 0, max: 80}
+      # the lift of a space-heating charge in the rest of a hot-water step: 0 without one, else at least 0.1 K
+    - {output: Boiler.ActualPartLoadRatioSh, unit: FRACTION, min: 0, max: 1}
+      # the fraction of the step the space-heating charge ran, reported back to the controller
+    - {output: Boiler.ActualPartLoadRatioDhw, unit: FRACTION, min: 0, max: 1}
+      # the fraction of the step the hot-water charge ran, reported back to the controller
+    - {output: Buffer.WaterTemperatureToHeatDistribution, unit: CELSIUS, min: 0, max: 100}
+    - {output: Buffer.WaterTemperatureToHeatGenerator, unit: CELSIUS, min: 0, max: 100}
+    - {output: Buffer.WaterTemperatureToSecondaryHeatGenerator, unit: CELSIUS, min: 0, max: 100}
+    - {output: Buffer.WaterMeanTemperatureInStorage, unit: CELSIUS, min: 0, max: 100}
+    - {output: Buffer.WaterTemperatureAtStartOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: Buffer.WaterTemperatureAtEndOfStepInCelsius, unit: CELSIUS, min: 0, max: 100}
+    - {output: Buffer.WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, unit: CELSIUS, min: -300, max: 300}
+    - {output: Buffer.WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius, unit: CELSIUS, min: -300, max: 300}
+    - {output: Buffer.WaterTemperatureAtEndOfStepWithoutHeatDistributionInCelsius, unit: CELSIUS, min: -300, max: 300}
+      # hypothetical end temperatures without one circuit, from which the controllers set their fractions: a step's
+      # whole draw or charge without its counterpart can carry them far outside the range of liquid water
+    - {output: Buffer.ThermalEnergyInStorage, unit: WATT_HOUR, min: 0, max: 150000}
+      # the gas-heater law's volume at 40 kW at 100 °C stays below this (measured 32 kWh)
+    - {output: Buffer.ThermalEnergyFromHeatGenerator, unit: WATT_HOUR, min: -12500, max: 12500}
+    - {output: Buffer.ThermalEnergyFromSecondaryHeatGenerator, unit: WATT_HOUR, min: -12500, max: 12500}  # zero here
+    - {output: Buffer.ThermalEnergyFromHeatDistribution, unit: WATT_HOUR, min: -12500, max: 12500}
+    - {output: Buffer.ThermalEnergyIncreaseInStorage, unit: WATT_HOUR, min: -25000, max: 25000}
+    - {output: Buffer.HeatLossInWatt, unit: WATT, min: -500, max: 500}
+    - {output: Buffer.HeatToHeatedZoneInWatt, unit: WATT, min: -500, max: 500}
+      # a vessel of this size loses about 100-200 W; negative while it is colder than its room (measured -9 to 150 W)
+    - {output: Buffer.SurroundingTemperatureInCelsius, unit: CELSIUS, min: -30, max: 40}
+      # the temperature of the place it stands in, in the test house its unheated cellar: between the outside air and
+      # the indoor air, within the weather's range in every location
+    - {output: Buffer.ThermalPowerConsumptionHeatDistribution, unit: WATT, min: -50000, max: 50000}
+    - {output: Buffer.ThermalPowerFromHeatGenerator, unit: WATT, min: -50000, max: 50000}
+    - {output: Buffer.ThermalPowerFromSecondaryHeatGenerator, unit: WATT, min: -50000, max: 50000}   # zero here
+  monotone:
+    - {parameter: buffer_volume_in_liter, kpi: Standby heat loss of Hot water storage, member: Buffer,
+       direction: increasing}
+      # a larger vessel has more surface
+  expect:
+    - {kpi: Total Gas consumption (energy), member: Boiler, min: 85, max: 120}
+      # 100.9 kWh measured at the defaults on the test day (1 January, Aachen)

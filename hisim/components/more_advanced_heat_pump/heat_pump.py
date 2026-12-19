@@ -167,7 +167,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     1945.19 W and 0.3723 kg/s.
     """
 
-    MAIN_CLASS = "hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib"
+    MAIN_CLASS = "hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLib"
 
     #: The supply temperatures a heat pump is built for, contributed as the sizing fact
     #: ``generator_design_supply_class``: every heat pump, air-source, ground-source or hybrid, is ``LOW_TEMPERATURE``,
@@ -299,7 +299,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     #: (hplib's database: group 4 is "Outdoor Air/Water"). Groups 1 and 4 frost and defrost.
     group_id: int = 1
     #: Outlet temperature the capacity law is rated at, on the secondary (sink) side, in °C.
-    flow_temperature_in_celsius: float = 52.0
+    flow_temperature_in_celsius: float = field(default=52.0, metadata={"unit": Units.CELSIUS})
     #: The highest supply temperature the hot-water circuit delivers, °C; the compressor has its own outlet limit. A
     #: charge whose outlet would exceed it is throttled to it. 75 °C is the highest
     #: flow temperature air/water heat pumps on the market reach (propane (R290) units' datasheets state 70-75 °C),

@@ -54,6 +54,14 @@ def test_right_edge_pt_falls_back_cleanly_for_non_quadratic_paths() -> None:
     codeless = Path([(0.0, 0.0), (3.5, 1.0), (2.0, 2.0)])
     assert TextMeasure.right_edge_pt(codeless) == pytest.approx(float(codeless.get_extents().x1), rel=0.0, abs=1e-12)
 
+    separated_curve3 = Path(
+        [(0.0, 0.0), (4.0, 1.0), (2.0, 0.0), (3.0, 1.0)],
+        [Path.MOVETO, Path.CURVE3, Path.LINETO, Path.CURVE3],
+    )
+    assert TextMeasure.right_edge_pt(separated_curve3) == pytest.approx(
+        float(separated_curve3.get_extents().x1), rel=0.0, abs=1e-12
+    )
+
 
 @pytest.mark.parametrize(
     "headings, expected",
@@ -87,3 +95,5 @@ def test_astar_guards_bounds_headings_unreachable_and_expansion_limit(monkeypatc
 
     monkeypatch.setattr(Router, "MAX_EXPANSIONS", 3)
     assert GridSearch.astar(blocked, (0, 0), (4, 4), (0, 0), 2.0) is None
+    assert GridSearch.astar(blocked, (2, 2), (2, 2), (0, 0), 2.0) == [(2, 2)]
+    assert GridSearch.astar(blocked, (2, 2), (2, 2), (0, 1), 2.0) == [(2, 2), (2, 2)]

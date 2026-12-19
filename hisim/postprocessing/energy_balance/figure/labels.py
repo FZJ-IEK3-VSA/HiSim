@@ -64,21 +64,21 @@ class TextMeasure:
         vertices = np.asarray(path.vertices, dtype=float)
         codes = np.asarray(raw_codes)
         allowed = (codes == Path.MOVETO) | (codes == Path.LINETO) | (codes == Path.CURVE3) | (codes == Path.CLOSEPOLY)
-        if len(vertices) == 0 or not np.all(allowed):
-            return float(path.get_extents().x1)
         straight = (codes == Path.MOVETO) | (codes == Path.LINETO)
-        if not np.any(straight):
+        if len(vertices) == 0 or not np.all(allowed) or not np.any(straight) or not np.all(np.isfinite(vertices)):
             return float(path.get_extents().x1)
         best = float(vertices[straight, 0].max())
         curve_indices = np.flatnonzero(codes == Path.CURVE3)
         if curve_indices.size:
-            if curve_indices.size % 2:
-                return float(path.get_extents().x1)
             control_indices, end_indices = curve_indices[0::2], curve_indices[1::2]
-            if np.any(end_indices != control_indices + 1) or np.any(control_indices == 0):
-                return float(path.get_extents().x1)
-            prev_codes = codes[control_indices - 1]
-            if np.any((prev_codes != Path.MOVETO) & (prev_codes != Path.LINETO) & (prev_codes != Path.CURVE3)):
+            prev_codes = codes[control_indices - 1] if control_indices.size and control_indices[0] > 0 else None
+            malformed = (
+                curve_indices.size % 2 != 0
+                or np.any(end_indices != control_indices + 1)
+                or prev_codes is None
+                or np.any((prev_codes != Path.MOVETO) & (prev_codes != Path.LINETO) & (prev_codes != Path.CURVE3))
+            )
+            if malformed:
                 return float(path.get_extents().x1)
             x0 = vertices[control_indices - 1, 0]
             x1 = vertices[control_indices, 0]

@@ -38,6 +38,7 @@ from hisim import loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.energy_system.executor import build_energy_system
+from hisim.energy_system.schema_classes import recorded_class_path
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
@@ -183,7 +184,7 @@ class ExplicitStateRuns:
         Returns:
             What the day showed for the class.
         """
-        full_name = f"{controller_class.__module__}.{controller_class.__name__}"
+        full_name = recorded_class_path(controller_class)
         naming = [path for path in self.systems() if full_name in path.read_text("utf-8")]
         if not naming:
             pytest.fail(f"no recorded energy system names {full_name}; an explicit-state controller needs one to be checked")

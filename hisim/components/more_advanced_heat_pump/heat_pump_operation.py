@@ -161,9 +161,12 @@ class HeatPumpOperation:
     mass_flow_space_heating_in_kg_per_second: float
     #: The hot-water circuit's mass flow, in kg/s.
     mass_flow_hot_water_in_kg_per_second: float
+    #: Whether the step runs in a cooling mode, active or passive. The mode decides, not the sign of the
+    #: space-heating heat: a reverse-cycle defrost draws heat out of the circuit in a heating mode.
+    cools: bool
     #: Heat the reverse cycle rejects outdoors to melt the ice, in W; 0 without defrosting. Its own ambient-heat
     #: loss port books it, so the step's three ambient parts stay the non-defrost exchange.
-    defrost_heat_to_ambient_in_watt: float = 0.0
+    defrost_heat_to_ambient_in_watt: float
 
     @property
     def total_thermal_power_in_watt(self) -> float:
@@ -214,19 +217,17 @@ class HeatPumpOperation:
         )
 
     @property
-    def cools(self) -> bool:
-        """Whether the step cools the building: negative space-heating heat that is not a reverse-cycle defrost."""
-        return self.thermal_power_space_heating_in_watt < 0.0 and self.defrost_heat_to_ambient_in_watt == 0.0
-
-    @property
     def heat_from_ambient_in_watt(self) -> float:
-        """Return the net heat the machine takes from its source in a step, in W, >= 0.
+        """Return the heat the machine takes from its source in a step that does not cool, in W, >= 0.
 
-        For example, 8,000 W of heat delivered for 2,000 W of electricity take 6,000 W from the outside air. Zero in
-        a pure cooling step and in a step whose electricity exceeds its heat (:attr:`electricity_lost_in_watt`). A
-        step that heats one circuit while its reverse cycle draws heat from another can still have a positive net
-        intake: the defrost heat it rejected outdoors is netted off it, so the three parts keep its balance closed.
+        For example, 8,000 W of heat delivered for 2,000 W of electricity take 6,000 W from the outside air. Zero in a
+        cooling step, and in a step whose electricity exceeds its heat (:attr:`electricity_lost_in_watt`). In a step
+        with a reverse-cycle defrost the heat that cycle draws from the water and rejects outdoors is booked on
+        :attr:`defrost_heat_to_ambient_in_watt` and added back in :attr:`thermal_power_from_environment_in_watt`, so
+        this is the intake of the heating share alone.
         """
+        if self.cools:
+            return 0.0
         return max(self.thermal_power_from_environment_in_watt, 0.0)
 
     @property
@@ -279,6 +280,8 @@ class HeatPumpOperation:
             outlet_temperature_hot_water_in_celsius=conditions.hot_water_return_temperature_in_celsius,
             mass_flow_space_heating_in_kg_per_second=heating.mass_flow_in_kg_per_second,
             mass_flow_hot_water_in_kg_per_second=0.0,
+            cools=False,
+            defrost_heat_to_ambient_in_watt=0.0,
         )
 
     @staticmethod
@@ -307,6 +310,8 @@ class HeatPumpOperation:
             outlet_temperature_hot_water_in_celsius=heating.outlet_temperature_in_celsius,
             mass_flow_space_heating_in_kg_per_second=0.0,
             mass_flow_hot_water_in_kg_per_second=heating.mass_flow_in_kg_per_second,
+            cools=False,
+            defrost_heat_to_ambient_in_watt=0.0,
         )
 
     @staticmethod
@@ -336,6 +341,8 @@ class HeatPumpOperation:
             outlet_temperature_hot_water_in_celsius=conditions.hot_water_return_temperature_in_celsius,
             mass_flow_space_heating_in_kg_per_second=mass_flow_in_kg_per_second,
             mass_flow_hot_water_in_kg_per_second=0.0,
+            cools=True,
+            defrost_heat_to_ambient_in_watt=0.0,
         )
 
     @staticmethod
@@ -358,6 +365,8 @@ class HeatPumpOperation:
             outlet_temperature_hot_water_in_celsius=conditions.hot_water_return_temperature_in_celsius,
             mass_flow_space_heating_in_kg_per_second=0.0,
             mass_flow_hot_water_in_kg_per_second=0.0,
+            cools=False,
+            defrost_heat_to_ambient_in_watt=0.0,
         )
 
 
@@ -366,7 +375,8 @@ class HeatPumpEnergyTotals:
 
     """The heat pump's thermal and electrical energies of one step and its running totals after it, in Wh.
 
-    The running totals grow by the magnitude of each step's energy.
+    A thermal running total grows by the step's heat, net of a defrost's draw, in a heating or idle step and by its
+    magnitude in a cooling step; an electrical running total grows by the step's electricity.
     """
 
     #: The heat of both circuits in the step, in Wh.

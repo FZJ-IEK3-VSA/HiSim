@@ -19,6 +19,7 @@
     "tests/test_fuel_meter.py": 1,
     "tests/test_gas_meter.py": 21,
     "tests/test_generic_pv_system.py": 8,
+    "tests/test_heat_pump_defrost_season.py": 120,
     "tests/test_heat_pump_flow_booking.py": 65,
     "tests/test_heating_meter.py": 1,
     "tests/test_hisim_main_python.py": 28,

@@ -28,7 +28,7 @@ import yaml
 from hisim import loadtypes as lt
 from hisim.config import ConfigurationRefusedError
 from hisim.energy_system.assemblies.model import MonotoneDeclaration, MonotoneDirection
-from hisim.energy_system.assemblies.parameters import ParameterChecks, select
+from hisim.energy_system.assemblies.parameters import ParameterChecks
 from hisim.energy_system.assemblies.resolver import AssemblyResolver, ResolvedAssembly
 from hisim.energy_system.assemblies.testing import checks
 from hisim.energy_system.assemblies.testing.checks import (
@@ -71,7 +71,6 @@ from hisim.energy_system.assemblies.testing.samples import (
     sweep,
     sweeps,
 )
-from hisim.energy_system.errors import EnergySystemAssemblyError
 from hisim.energy_system.model import ComponentEntry
 from hisim.postprocessing.kpi_computation import tolerances
 from hisim.simulationparameters import SimulationParameters

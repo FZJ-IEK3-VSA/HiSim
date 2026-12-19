@@ -21,6 +21,7 @@ import yaml
 from hisim.components.more_advanced_heat_pump.defrost import AirSourceDefrost, DefrostAir
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.energy_system.executor import run_energy_system
+from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERANCE, RELAXED_TOLERANCES
 
 
 class SeasonRun(NamedTuple):
@@ -188,8 +189,12 @@ def test_a_full_year_of_the_try_meets_the_defrost_and_step_length_targets(tmp_pa
         assert 1.0 <= run.defrost_share_of_heat_in_percent <= 10.0
         assert 5.0 <= run.frost_hours_defrost_share_in_percent <= 7.5
     assert 1.05 <= runs[900].space_heating_electricity_in_kilowatt_hour / dry.space_heating_electricity_in_kilowatt_hour <= 1.08
-    assert runs[900].electricity_in_kilowatt_hour == pytest.approx(runs[60].electricity_in_kilowatt_hour, rel=0.01)
-    assert runs[900].seasonal_performance_factor == pytest.approx(runs[60].seasonal_performance_factor, rel=0.01)
+    assert runs[900].electricity_in_kilowatt_hour == pytest.approx(
+        runs[60].electricity_in_kilowatt_hour, rel=COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
+    )
+    assert runs[900].seasonal_performance_factor == pytest.approx(
+        runs[60].seasonal_performance_factor, rel=COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
+    )
 
 
 @pytest.mark.extendedbase
@@ -204,6 +209,13 @@ def test_two_frosty_weeks_meet_the_step_length_rule(tmp_path: Path) -> None:
     """
     runs = Season.both(Season.FROSTY_WEEKS, tmp_path)
     assert runs[60].defrost_heat_in_kilowatt_hour > 0.0
-    assert runs[900].defrost_heat_in_kilowatt_hour == pytest.approx(runs[60].defrost_heat_in_kilowatt_hour, rel=0.03)
-    assert runs[900].electricity_in_kilowatt_hour == pytest.approx(runs[60].electricity_in_kilowatt_hour, rel=0.01)
-    assert runs[900].seasonal_performance_factor == pytest.approx(runs[60].seasonal_performance_factor, rel=0.01)
+    assert runs[900].defrost_heat_in_kilowatt_hour == pytest.approx(
+        runs[60].defrost_heat_in_kilowatt_hour,
+        rel=RELAXED_TOLERANCES["defrost_heat_two_frosty_weeks_900s"].tolerance,
+    )
+    assert runs[900].electricity_in_kilowatt_hour == pytest.approx(
+        runs[60].electricity_in_kilowatt_hour, rel=COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
+    )
+    assert runs[900].seasonal_performance_factor == pytest.approx(
+        runs[60].seasonal_performance_factor, rel=COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
+    )

@@ -45,9 +45,21 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
 from hisim import loadtypes as lt
 from hisim.setup_rules.kinds import SetupKind
 from tests.testing_utils import TestingUtils
+from tests.time_resolution_tolerances import RELAXED_TOLERANCES
 
 
-def values_are_similar(lst: List, relative_tolerance: float = 0.05) -> bool:
+LEGACY_CLUSTER_HOUSE_RELATIVE_TOLERANCE: float = RELAXED_TOLERANCES[
+    "legacy_cluster_house_yearly_similarity"
+].tolerance
+LEGACY_CLUSTER_HOUSE_ORDER_OF_MAGNITUDE_FACTOR: float = RELAXED_TOLERANCES[
+    "legacy_cluster_house_order_of_magnitude_factor"
+].tolerance
+LEGACY_CLUSTER_HOUSE_NEAR_ZERO_FLOOR: float = RELAXED_TOLERANCES[
+    "legacy_cluster_house_near_zero_floor"
+].tolerance
+
+
+def values_are_similar(lst: List, relative_tolerance: float = LEGACY_CLUSTER_HOUSE_RELATIVE_TOLERANCE) -> bool:
     """Function to check if values are similar within a certain tolerance (rel tolerance = 5%, absolute tolerance = 0.1)."""
     reference = float(lst[0])
     return all(isclose(float(value), reference, rel_tol=relative_tolerance, abs_tol=0.1) for value in lst)
@@ -64,10 +76,12 @@ class OrderOfMagnitude:
     (hisim-hydronics-fxix.18). The floor of 1.0 is ten times the absolute tolerance 0.1 of :func:`values_are_similar`.
     """
 
-    #: The largest accepted max/min ratio of the absolute values, dimensionless.
-    FACTOR: float = 15.0
-    #: The absolute value below which a yearly value counts as zero, in the output's own unit.
-    NEAR_ZERO_FLOOR: float = 1.0
+    #: The largest accepted max/min ratio of the absolute values, dimensionless; registered in
+    #: tests/time_resolution_tolerances.py.
+    FACTOR: float = LEGACY_CLUSTER_HOUSE_ORDER_OF_MAGNITUDE_FACTOR
+    #: The absolute value below which a yearly value counts as zero, in the output's own unit; registered in
+    #: tests/time_resolution_tolerances.py.
+    NEAR_ZERO_FLOOR: float = LEGACY_CLUSTER_HOUSE_NEAR_ZERO_FLOOR
     #: Outputs that are a small difference of two large heat flows, by result key: the heat flow they are a part of,
     #: and the share of that flow's largest yearly value below which the output counts as zero, dimensionless. The
     #: emitter shortfall is the building's demand less the heat its emitters deliver; on the one-day cluster-house
@@ -317,8 +331,9 @@ class StorageHeatBalance:
     RUN_DURATION_IN_HOURS: float = 24.0
     #: How far the balance of one run may miss, in Wh: the yearly values are sums of floats, nothing else.
     BALANCE_ABSOLUTE_TOLERANCE_IN_WATT_HOUR: float = 1e-3
-    #: How far the heat passed on may differ across the step lengths, relative; :func:`values_are_similar`'s 5 %.
-    PASSED_ON_RELATIVE_TOLERANCE: float = 0.05
+    #: How far the heat passed on may differ across the step lengths, relative; :func:`values_are_similar`'s
+    #: registered 5 %.
+    PASSED_ON_RELATIVE_TOLERANCE: float = LEGACY_CLUSTER_HOUSE_RELATIVE_TOLERANCE
 
     @staticmethod
     def key(storage_name: str, field_name: str) -> str:

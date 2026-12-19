@@ -1,6 +1,6 @@
 # The condensing gas boiler with its modulating L1 controller and its space-heating buffer (D12 b, D25: the assembly
 # WITH the buffer), charging a DHW cylinder through its `dhw` circuit (D29: this assembly serves DHW; a boiler for
-# space heating only is an assembly of its own). Control is hardcoded here (D21): the Controller modulates the burner
+# space heating only is an assembly of its own; the conventional gas sibling is `heating/gas_conventional_boiler`). Control is hardcoded here (D21): the Controller modulates the burner
 # on the buffer temperature against the flow temperature the site's HeatingCurveController sets, and on the
 # cylinder temperature; it reads no energy manager, so the assembly offers no `ems_modifier`.
 #

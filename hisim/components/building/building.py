@@ -338,7 +338,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             tags=frozenset({lt.InandOutputType.HEAT_TO_BUILDING}),
             load_type=lt.LoadTypes.ANY,
             unit=lt.Units.WATT,
-            dispatch=DispatchRule.FORBIDDEN,
+            dispatch=DispatchRule.FORBIDDEN, allow_empty=True,
             energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.ROOM_HEAT),
         ),
     )

@@ -20,6 +20,7 @@ import yaml
 
 from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleHotWaterStorage
 from hisim.energy_system.assemblies.twins import COMPOSED_TWINS, ComposedTwin
+from hisim.energy_system.schema_classes import recorded_class_path
 from tests.assemblies.twin_gate import (
     ENERGY_SYSTEMS,
     Run,
@@ -53,7 +54,7 @@ class BufferSwap:
     @staticmethod
     def class_path(component_class: type) -> str:
         """The dotted path a twin writes under ``class`` for a component class."""
-        return f"{component_class.__module__}.{component_class.__qualname__}"
+        return recorded_class_path(component_class)
 
     @classmethod
     def of(cls, entry: ComposedTwin) -> Tuple[Tuple[str, str], ...]:
@@ -80,7 +81,7 @@ class BufferSwap:
         cylinders = names_by_class.get(cls.class_path(cls.CYLINDER_CLASS), [])
         assert len(buffers) == 1 and len(cylinders) == 1, (entry.twin, buffers, cylinders)
         names = list(components)
-        if abs(names.index(cylinders[0]) - names.index(buffers[0])) != 1:
+        if names.index(buffers[0]) - names.index(cylinders[0]) != 1:
             # The solar twin places the collector and its controller between the buffer and the cylinder, so the
             # composed file reproduces the twin's order directly and there is no swap to make.
             return ()

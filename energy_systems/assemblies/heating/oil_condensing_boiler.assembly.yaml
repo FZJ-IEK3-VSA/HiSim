@@ -83,8 +83,8 @@ interface:
 
 tests:
   # One day at 900 s beside the site partners (the building it heats, its heat distribution, the cylinder, the oil
-  # tank). The burner's fuel input is bounded by the largest rating of the box (40 kW, the maximal power is the fuel
-  # side: the heat is at most 90 % of it), per-step energies by 40 kW x 0.25 h = 10 kWh, both with a 25 % margin. Water
+  # tank). The burner's fuel input is bounded by the largest rating of the box (40 kW; the LOGANO_PLUS_GB125_22 curve
+  # reaches 97.5 % GCV), per-step energies by 10 kWh, both safely within 50 kW / 12.5 kWh. Water
   # stays liquid; the boiler supplies at most 70 °C to the cylinder. The controller's one temperature output is the gap
   # between set and actual water temperature.
   bounds:

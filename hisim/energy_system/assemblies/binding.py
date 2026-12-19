@@ -249,7 +249,7 @@ class PortBinder:
                 if (
                     port.kind == PortKind.CIRCUIT
                     and port.section == "provides"
-                    and port.optional
+                    and owner.states[name] == PortState.OPTIONAL
                     and owner.verbs.verb_for(name) is None
                     and (owner.reference, name) in self.joined
                 ):
@@ -335,7 +335,7 @@ class PortBinder:
             return self._many_fact(owner, port, state)
         if (owner.reference, name) in self.joined:
             return self._joined(owner, port, state, written)
-        if port.kind == PortKind.CIRCUIT and port.section == "provides" and port.optional and written is None:
+        if port.kind == PortKind.CIRCUIT and port.section == "provides" and state == PortState.OPTIONAL and written is None:
             return PortRecord(name, state.value, "not bound: unused")
         optional = state == PortState.OPTIONAL
         what = f"the {state.value} port '{name}' ({self.wants(port)})"

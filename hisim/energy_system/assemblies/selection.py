@@ -217,6 +217,22 @@ class SelectionPlan:
             dispatch=dispatch,
         )
 
+    @staticmethod
+    def _allows_empty_channel(target: Any, selector: Any) -> bool:
+        """Whether ``selector`` names only flows of ``target`` channels declared ``allow_empty=True`` (D39)."""
+        channels = getattr(target, "CHANNELS", ())
+        empty_flows = {
+            tag.name for channel in channels if getattr(channel, "allow_empty", False) for tag in channel.tags
+        }
+        if selector is None:
+            return bool(channels) and all(getattr(channel, "allow_empty", False) for channel in channels)
+        return (
+            not selector.component_type
+            and not selector.output
+            and bool(selector.flow)
+            and all(flow in empty_flows for flow in selector.flow)
+        )
+
     def _select(self, observer: Observer, components: Mapping[str, Any], refusals: List[WiringRefusal]) -> List[AggregatorFeed]:
         """One observer's feeds: its candidates, filtered by its selection, ranked; none when it is refused.
 
@@ -264,7 +280,12 @@ class SelectionPlan:
 
         chosen = candidates
         if observer.selection.selectors is not None:
-            unmatched = [selector for selector in observer.selection.selectors if not any(matches(selector, feed) for feed in candidates)]
+            unmatched = [
+                selector
+                for selector in observer.selection.selectors
+                if not any(matches(selector, feed) for feed in candidates)
+                and not self._allows_empty_channel(target, selector)
+            ]
             for selector in unmatched:
                 refusals.append(
                     self.refusal(
@@ -278,6 +299,13 @@ class SelectionPlan:
                 return []
             chosen = [feed for feed in candidates if any(matches(item, feed) for item in observer.selection.selectors)]
         if not chosen:
+            empty_allowed = (
+                self._allows_empty_channel(target, None)
+                if observer.selection.selectors is None
+                else all(self._allows_empty_channel(target, item) for item in observer.selection.selectors)
+            )
+            if empty_allowed:
+                return []
             refusals.append(
                 self.refusal(
                     EnergySystemErrorId.OBSERVER_SELECTION,

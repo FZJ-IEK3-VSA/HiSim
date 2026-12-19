@@ -166,7 +166,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     1945.19 W and 0.3723 kg/s.
     """
 
-    MAIN_CLASS = "hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib"
+    MAIN_CLASS = "hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLib"
 
     #: The supply temperatures a heat pump is built for, contributed as the sizing fact
     #: ``generator_design_supply_class``: every heat pump, air-source, ground-source or hybrid, is ``LOW_TEMPERATURE``,

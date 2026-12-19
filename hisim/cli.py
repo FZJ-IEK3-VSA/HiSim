@@ -76,7 +76,7 @@ class ClassLookup:
         """
         if "." not in path:
             raise ValueError(f"'{path}' is not a dotted path; write '<module>.<ClassName>'.")
-        from hisim.energy_system.schema_classes import ComponentClassScan  # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.schema_classes import ComponentClassScan  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         module_path, class_name = path.rsplit(".", 1)
         try:
@@ -113,10 +113,10 @@ class EnergySystemCommands:
         An argument with a slash (``pv/array``) names an assembly (``assemblies_spec.md`` §9.3),
         resolved along the library search path; anything else is a dotted class path.
         """
-        from hisim.cli_render import DescriptionRenderer  # pylint: disable=import-outside-toplevel
-        from hisim.config.introspection import describe_config  # pylint: disable=import-outside-toplevel
-        from hisim.energy_system.assemblies.describe import AssemblyDescription  # pylint: disable=import-outside-toplevel
-        from hisim.energy_system.assemblies.resolver import AssemblyResolver  # pylint: disable=import-outside-toplevel
+        from hisim.cli_render import DescriptionRenderer  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.config.introspection import describe_config  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.assemblies.describe import AssemblyDescription  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.assemblies.resolver import AssemblyResolver  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         if AssemblyDescription.is_assembly_path(arguments.class_path):
             resolved = AssemblyResolver.default().resolve(arguments.class_path, "describe")
@@ -133,7 +133,7 @@ class EnergySystemCommands:
     @classmethod
     def facts(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Prints the sizing resolution of one energy-system file without running it."""
-        from hisim.cli_render import FactsRenderer  # pylint: disable=import-outside-toplevel
+        from hisim.cli_render import FactsRenderer  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         del error_stream  # every command shares one signature; this one reports nothing separately
         return FactsRenderer.render(Path(arguments.energy_system), out)
@@ -141,8 +141,8 @@ class EnergySystemCommands:
     @classmethod
     def schema(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Writes the JSON Schema of the format, either to the committed file or to a given path."""
-        from hisim.energy_system.assemblies.schema import export_assembly_schema  # pylint: disable=import-outside-toplevel
-        from hisim.energy_system.schema_export import export_schema  # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.assemblies.schema import export_assembly_schema  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.schema_export import export_schema  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         del error_stream  # every command shares one signature; this one reports nothing separately
         written = export_schema(arguments.out)
@@ -168,8 +168,8 @@ class EnergySystemCommands:
         """
         if arguments.grouping:
             return GroupingCommands.record(arguments, out, error_stream)
-        from hisim.energy_system.executor import SimulationParametersReader  # pylint: disable=import-outside-toplevel
-        from hisim.energy_system.recording.session import RecordingSession, record_setup  # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.executor import SimulationParametersReader  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.recording.session import RecordingSession, record_setup  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         del error_stream  # every command shares one signature; a refusal propagates to main()
         module = Path(arguments.setup)
@@ -208,7 +208,7 @@ class EnergySystemCommands:
     @classmethod
     def run(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Runs one energy-system file over one simulation period."""
-        from hisim.energy_system.executor import run_energy_system  # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.executor import run_energy_system  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         del error_stream  # every command shares one signature; failures propagate as exceptions
         built = run_energy_system(
@@ -233,7 +233,7 @@ class SankeyCommand:
         (every node with its role and parent, the chain, the residuals). Returns 0 when the layout has no fault, 4 when
         it has faults (``overall.layout_error.json`` lists them), 2 when the directory lacks an input.
         """
-        from hisim.postprocessing.energy_balance.figure import (  # pylint: disable=import-outside-toplevel
+        from hisim.postprocessing.energy_balance.figure import (  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
             FigureFiles,
             GraphBuilder,
             SankeyInputError,
@@ -293,8 +293,8 @@ class KpiCommands:
     @classmethod
     def list(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Prints the address, value and unit of every KPI matching the filters."""
-        from hisim.cli_render import KpiAddressRenderer  # pylint: disable=import-outside-toplevel
-        from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder  # pylint: disable=import-outside-toplevel
+        from hisim.cli_render import KpiAddressRenderer  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         try:
             path = KpiAddressRenderer.document_path(Path(arguments.path))
@@ -459,7 +459,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # `hisim/hisim_main.py` does: python-dotenv walks up from the directory of the module that
     # calls it, which is `hisim/` for both of them, so both find the same file. It is read here
     # and not at import, because importing a library should not read files.
-    from dotenv import load_dotenv  # pylint: disable=import-outside-toplevel
+    from dotenv import load_dotenv  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
     load_dotenv()
     parser = build_parser()

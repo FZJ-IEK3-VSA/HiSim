@@ -82,10 +82,14 @@ class ChildRecorder:
         suffix = f"-{os.getuid()}" if hasattr(os, "getuid") else ""
         candidate = Path(tempfile.gettempdir()).resolve() / f"{cls.BYTECODE_CACHE_DIRECTORY}{suffix}"
         package_root = Path(cls.package_root()).resolve()
-        if candidate.is_relative_to(package_root):
+        if candidate.is_relative_to(package_root) or candidate.is_symlink():
             return None
         try:
             candidate.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if candidate.is_symlink() or not candidate.is_dir():
+                return None
+            if hasattr(os, "getuid") and candidate.stat().st_uid != os.getuid():
+                return None
         except OSError:
             return None
         return str(candidate)

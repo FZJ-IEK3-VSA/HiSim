@@ -121,7 +121,7 @@ class GroupingPaths:
         Returns:
             The caller's path, or ``energy_systems/<stem>.grouping.yaml``.
         """
-        from hisim.energy_system.recording.grouping import Grouping  # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.recording.grouping import Grouping  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         return Path(given) if given else cls.directory(setup) / f"{setup.stem}{Grouping.SUFFIX}"
 
@@ -135,7 +135,7 @@ class GroupingPaths:
         Returns:
             The caller's path, or the committed page inside the checkout this HiSim belongs to.
         """
-        from hisim.energy_system.recording.grouping_overview import OverviewPage, OverviewSweep  # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.recording.grouping_overview import OverviewPage, OverviewSweep  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         return Path(given) if given else OverviewSweep.root() / OverviewPage.DEFAULT_OUTPUT
 
@@ -150,7 +150,7 @@ class GroupingPaths:
         Returns:
             The directory the committed grouping files live in.
         """
-        from hisim.energy_system.recording.grouping_overview import OverviewSweep  # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.recording.grouping_overview import OverviewSweep  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         return OverviewSweep.root() / cls.DIRECTORY
 
@@ -172,9 +172,9 @@ class GroupingCommands:
         and, when the setup already has a committed decision, from that too, so that re-probing a
         setup that grew a component asks about the new row and no other.
         """
-        from hisim.energy_system.recording.probe_session import GroupingPass, ProbeRunner  # pylint: disable=import-outside-toplevel
-        from hisim.energy_system.recording.probes import ProbeList  # pylint: disable=import-outside-toplevel
-        from hisim.energy_system.recording.workbook import write_workbook  # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.recording.probe_session import GroupingPass, ProbeRunner  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.recording.probes import ProbeList  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.recording.workbook import write_workbook  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         del error_stream  # every command shares one signature; a refusal propagates to main()
         setup = Path(arguments.setup)
@@ -197,9 +197,9 @@ class GroupingCommands:
     @classmethod
     def import_workbook(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Normalises a filled-in workbook into the grouping file that is committed."""
-        from hisim.energy_system.recording.grouping import Grouping  # pylint: disable=import-outside-toplevel
-        from hisim.energy_system.recording.grouping_io import dump_grouping  # pylint: disable=import-outside-toplevel
-        from hisim.energy_system.recording.workbook_import import read_workbook  # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.recording.grouping import Grouping  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.recording.grouping_io import dump_grouping  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.recording.workbook_import import read_workbook  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         del error_stream  # every command shares one signature; a refusal propagates to main()
         workbook = Path(arguments.workbook)
@@ -230,7 +230,7 @@ class GroupingCommands:
         the grouped files they produced and the flat twins of every setup, grouped or not, which is
         why running it twice on an unchanged checkout writes the same bytes.
         """
-        from hisim.energy_system.recording.grouping_overview import write_overview  # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.recording.grouping_overview import write_overview  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         del error_stream  # every command shares one signature; a refusal propagates to main()
         path, grouped, recorded = write_overview(
@@ -250,9 +250,9 @@ class GroupingCommands:
         that it reproduces what the setup builds *today*, and a cached recording would let the claim
         go stale without anybody noticing.
         """
-        from hisim.energy_system.recording.grouping_io import read_grouping  # pylint: disable=import-outside-toplevel
-        from hisim.energy_system.recording.probe_session import GroupingPass, ProbeRunner  # pylint: disable=import-outside-toplevel
-        from hisim.energy_system.recording.probes import ProbeList  # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.recording.grouping_io import read_grouping  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.recording.probe_session import GroupingPass, ProbeRunner  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.recording.probes import ProbeList  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         del error_stream  # every command shares one signature; a refusal propagates to main()
         setup = Path(arguments.setup)
@@ -281,7 +281,7 @@ class GroupingCommands:
         Returns:
             The decision, or ``None`` when the setup has none yet.
         """
-        from hisim.energy_system.recording.grouping_io import read_grouping  # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.recording.grouping_io import read_grouping  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         path = GroupingPaths.grouping(setup, given)
         return read_grouping(path) if path.exists() else None

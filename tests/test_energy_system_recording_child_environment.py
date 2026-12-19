@@ -88,6 +88,24 @@ def test_recording_child_never_writes_bytecode_inside_checkout(
     assert environment.get("PYTHONDONTWRITEBYTECODE") == "1"
 
 
+def test_recording_child_refuses_symlinked_bytecode_cache_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """If the per-user temp cache path is a symlink, bytecode writing stays disabled."""
+    monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
+    monkeypatch.delenv("PYTHONPYCACHEPREFIX", raising=False)
+    monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
+    target = tmp_path / "real-dir"
+    target.mkdir()
+    suffix = f"-{os.getuid()}" if hasattr(os, "getuid") else ""
+    (tmp_path / f"{ChildRecorder.BYTECODE_CACHE_DIRECTORY}{suffix}").symlink_to(target)
+
+    environment = ChildRecorder.environment()
+
+    assert "PYTHONPYCACHEPREFIX" not in environment
+    assert environment.get("PYTHONDONTWRITEBYTECODE") == "1"
+
+
 def test_importing_hisim_cli_defers_heavy_subpackages() -> None:
     """Importing ``hisim.cli`` and building its parser must not import plotting, workbook, or executor modules."""
     probe = (

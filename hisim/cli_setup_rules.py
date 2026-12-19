@@ -53,7 +53,7 @@ class SetupRuleCommands:
 
         def _dispatch(method_name: str) -> Verb:
             def _run(arguments: argparse.Namespace, out: TextIO, error: TextIO) -> int:
-                from hisim.setup_rules.registry import SetupRuleRegistry  # pylint: disable=import-outside-toplevel
+                from hisim.setup_rules.registry import SetupRuleRegistry  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
                 handler: Verb = getattr(cls(SetupRuleRegistry.collect()), method_name)
                 return handler(arguments, out, error)
@@ -84,7 +84,7 @@ class SetupRuleCommands:
 
     def list(self, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Print every rule in code order: one line of declarations, then one line per waiver."""
-        from hisim.setup_rules.inventory import Inventory  # pylint: disable=import-outside-toplevel
+        from hisim.setup_rules.inventory import Inventory  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         del arguments, error_stream  # every verb shares one signature; this one takes no option
         if not self.registry.rules:
@@ -164,12 +164,12 @@ class SetupRuleCommands:
         Raises:
             EnergySystemError: If the file cannot be read, expanded or built.
         """
-        from hisim.energy_system.document import RawDocument  # pylint: disable=import-outside-toplevel
-        from hisim.energy_system.executor import EnergySystemExecutor  # pylint: disable=import-outside-toplevel
-        from hisim.energy_system.loader import EnergySystemReader  # pylint: disable=import-outside-toplevel
-        from hisim.energy_system.model import EnergySystemFile  # pylint: disable=import-outside-toplevel
-        from hisim.energy_system.source_lines import LineIndex  # pylint: disable=import-outside-toplevel
-        from hisim.simulationparameters import SimulationParameters  # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.document import RawDocument  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.executor import EnergySystemExecutor  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.loader import EnergySystemReader  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.model import EnergySystemFile  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.energy_system.source_lines import LineIndex  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.simulationparameters import SimulationParameters  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         document, origin = RawDocument.read(path)
         model = EnergySystemReader.build(document, origin)
@@ -247,7 +247,7 @@ class SetupRuleCommands:
         Example: ``EP-06 room-heat-needs-receiver  family=energy_ports stage=build nature=D enforced=yes requires=EP-05``.
         The nature comes from the rule's record in the inventory, ``?`` when it has none.
         """
-        from hisim.setup_rules.rule import RuleCodes  # pylint: disable=import-outside-toplevel
+        from hisim.setup_rules.rule import RuleCodes  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         family = RuleCodes.family_of(rule.__module__) or rule.__module__
         record = cls.record_of(rule)
@@ -259,8 +259,8 @@ class SetupRuleCommands:
     @staticmethod
     def record_of(rule: RuleClass) -> Optional[RuleRecord]:
         """Return the inventory's record of a rule, found by ``<family>.<snake_name>``, or ``None``."""
-        from hisim.setup_rules.inventory import Inventory  # pylint: disable=import-outside-toplevel
-        from hisim.setup_rules.rule import RuleCodes  # pylint: disable=import-outside-toplevel
+        from hisim.setup_rules.inventory import Inventory  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.setup_rules.rule import RuleCodes  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         family = RuleCodes.family_of(rule.__module__) or rule.__module__
         return Inventory.record(f"{family}.{rule.NAME.replace('-', '_')}")

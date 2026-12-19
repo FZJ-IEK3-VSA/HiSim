@@ -393,6 +393,7 @@ def setup_function(
     my_heatpump_controller_sh = MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         config=my_heatpump_controller_sh_config, my_simulation_parameters=my_simulation_parameters
     )
+    my_sim.add_component(my_heatpump_controller_sh)
 
     my_heatpump_controller_dhw_config = (
         MoreAdvancedHeatPumpHPLibControllerDHWConfig.preset_standard(
@@ -404,6 +405,7 @@ def setup_function(
     my_heatpump_controller_dhw = MoreAdvancedHeatPumpHPLibControllerDHW(
         config=my_heatpump_controller_dhw_config, my_simulation_parameters=my_simulation_parameters
     )
+    my_sim.add_component(my_heatpump_controller_dhw)
 
     # Build Heat Pump
     my_heatpump = MoreAdvancedHeatPumpHPLib(
@@ -602,8 +604,6 @@ def setup_function(
     # the space-heating controller's signal tells the hot-water controller whether space heating waits for the heat pump;
     # the heat pump reports the fraction of the step its hot-water charge ran, from which the controller sets the next
     my_heatpump_controller_dhw.connect_only_predefined_connections(my_dhw_storage, my_heatpump_controller_sh, my_heatpump)
-    my_sim.add_component(my_heatpump_controller_sh)
-    my_sim.add_component(my_heatpump_controller_dhw)
 
     # Set Results Path
     # if config_filename is given, get hash number and sampling mode for result path

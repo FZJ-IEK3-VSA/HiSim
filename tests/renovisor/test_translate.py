@@ -179,6 +179,40 @@ class TestEveryGenerator:
         assert "solar_thermal" in system.base_file_name
         assert _entry(system, Targets.SOLAR_THERMAL) is not None
 
+    def test_the_heat_pump_solar_translation_keeps_the_controllers_before_the_pump(self) -> None:
+        """The re-recorded base file's order reaches RenoVisor unchanged (hisim-solar-thermal-composed-files-e271).
+
+        The translator copies the base file in file order, which is the simulation's evaluation order, so pinning
+        the translated component order keeps a future base-file reorder from silently moving translated results.
+        """
+        system = translate(
+            baseline(
+                {
+                    "already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
+                    "already_performed_measures.solar_thermal_system": {"supplies": "dhw_only"},
+                }
+            )
+        )
+
+        assert system.base_file_name == BaseFiles.select(HeatGenerator.AIR_SOURCE_HEAT_PUMP, with_solar_thermal=True)
+        assert list(system.model.components) == [
+            "Building",
+            "RoomThermostat",
+            "UTSPConnector",
+            "Weather",
+            "PVSystem",
+            "HeatDistributionController",
+            "HeatingCurveController",
+            "MoreAdvancedHeatPumpHPLibControllerSH",
+            "HeatPumpControllerDHW",
+            "MoreAdvancedHeatPumpHPLib",
+            "SimpleHotWaterStorage",
+            "HeatDistributionSystem",
+            "SolarThermalSystem",
+            "SolarThermalSystemController",
+            "DHWStorage",
+        ]
+
 
 @pytest.mark.base
 class TestEveryTargetReceivesItsValue:

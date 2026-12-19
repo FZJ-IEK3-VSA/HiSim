@@ -428,8 +428,8 @@ Recorded from `system_setups/household_heatpump_solar_thermal_building_sizer.py`
 ```mermaid
 flowchart TD
     setup["household_heatpump_solar_thermal_building_sizer"]
-    fixed["fixed in every configuration (8)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>SolarThermalSystem<br/>SolarThermalSystemController<br/>DHWStorage<br/>HeatPumpControllerDHW"]
-    knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>MoreAdvancedHeatPumpHPLib<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem<br/>MoreAdvancedHeatPumpHPLibControllerSH"]
+    fixed["fixed in every configuration (8)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>HeatPumpControllerDHW<br/>SolarThermalSystem<br/>SolarThermalSystemController<br/>DHWStorage"]
+    knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>MoreAdvancedHeatPumpHPLibControllerSH<br/>MoreAdvancedHeatPumpHPLib<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
     optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
     optB["metered_directly<br/>ElectricityMeter"]
@@ -457,10 +457,10 @@ flowchart TD
 | `Building` | `override` | Only the TABULA code moves. The envelope behind it - the U-values, the areas, the heat capacity class - is looked up by the component itself and never written into the file, so one archetype instead of another is a value a consumer picks and the component and its wiring are the same either way. |
 | `PVSystem` | `override` | Only the installed peak power moves, and only with the rooftop share. Nothing appears or disappears, so this is a number a consumer picks, not a part of the household. A share of zero is refused when the setup is built, so the knob's range is (0, 1] and no value it can take flips the household into another variant. The solar thermal collector's area is not on this axis: it is four square metres per dwelling and the rooftop share never reaches it. |
 | `HeatDistributionController` | `override` | Radiators change the flow temperature curve this controller is built from. Same component, same wiring, different numbers - a knob, not a switch. |
+| `MoreAdvancedHeatPumpHPLibControllerSH` | `override` | Follows the distribution system's temperatures for the same reason as the distribution controller above, which is why the emitter column is the only one that disagrees with it. |
 | `MoreAdvancedHeatPumpHPLib` | `override` | Its set thermal output power is the building's heating load, so a better insulated envelope buys a smaller pump. Same pump, same wiring, a different rating. Which side of the hplib Group fork the pump's primary temperature input is wired on is decided by the shipped database and not by any column here, so that wiring is identical in all five and is not part of this judgement. |
 | `SimpleHotWaterStorage` | `override` | The buffer volume is fifty litres per kilowatt of heat pump output, so it follows the same heating load one step further down. A number the building determines, not a component that comes or goes. |
 | `HeatDistributionSystem` | `override` | Radiator or floor heating is one enum plus the water mass flow rate derived from it; the emitter area comes from the building's conditioned floor area and does not move with the emitter type. The emitter is present either way. |
-| `MoreAdvancedHeatPumpHPLibControllerSH` | `override` | Follows the distribution system's temperatures for the same reason as the distribution controller above, which is why the emitter column is the only one that disagrees with it. |
 
 Ordering rule: variant assignments first, then overrides. Within the variant assignments, groups in the order the grouped file's `variants:` section lists them; within a group, the members assigned to the group as a whole before the members assigned to a single option, then the options in the order that section lists them, and within each option the order that option's `components:` block lists them. Within the overrides, the order the shared `components:` section lists them. The judgement text is the note from the grouping table in full, with the YAML line wrapping undone.
 

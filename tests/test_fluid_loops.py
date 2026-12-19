@@ -357,6 +357,12 @@ class RecordedSystems:
                     "solar-Collector.solar_dhw",
                     "HeatDistributionSystem.distribution",
                 ),
+                "household_heatpump_solar_thermal_building_sizer.composed": (
+                    "heating-HeatPump.space_heating",
+                    "heating-HeatPump.dhw",
+                    "solar-Collector.solar_dhw",
+                    "HeatDistributionSystem.distribution",
+                ),
             }
         )
         for kind in ("", ".grouped"):

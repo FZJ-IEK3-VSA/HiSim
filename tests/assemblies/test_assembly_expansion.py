@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any, Dict
 
 import pytest
+import yaml
 
 from hisim.config import AddressStep, ComponentID, DisplayConfig
 from hisim.energy_system.assemblies.expansion import expand_imports
@@ -389,7 +391,7 @@ def test_stating_one_member_of_an_exactly_one_of_unstates_the_others_defaults(tm
     half, whole = (
         dict(
             build_text(
-                array(parameters, Real.OCCUPANCY, Real.ROOM_THERMOSTAT, Real.HEATING_CURVE_BESIDE_BUILDING, Real.BUILDING_BESIDE_PV),
+                array(parameters, Real.OCCUPANCY, Real.ROOM_THERMOSTAT, Real.HEATING_CURVE_BESIDE_BUILDING, Real.BUILDING),
                 tmp_path / name,
             ).wired.components
         )[
@@ -697,3 +699,62 @@ def test_installation_year_handles_constructor_and_no_preset_members(tmp_path: P
     )
     assert flat.components["boiler-CtorBoiler"].config == {"installation_year": 1985}
     assert flat.components["boiler-PlainBoiler"].config == {"installation_year": 1985}
+
+
+def gas_house_document() -> Dict[str, Any]:
+    """The gas composed file as an editable document."""
+    document: Dict[str, Any] = yaml.safe_load(Real.GAS_HOUSE.read_text(encoding="utf-8"))
+    return document
+
+
+def without_imports(document: Dict[str, Any], *keys: str) -> str:
+    """The document without the named imports, and without binding verbs that name them."""
+    for key in keys:
+        del document["imports"][key]
+    for entry in list(document["components"].values()) + list(document["imports"].values()):
+        bindings = entry.get("optional-bind")
+        if not bindings:
+            continue
+        kept = {port: partner for port, partner in bindings.items() if partner not in keys}
+        if kept:
+            entry["optional-bind"] = kept
+        else:
+            del entry["optional-bind"]
+    return str(yaml.safe_dump(document, sort_keys=False))
+
+
+@pytest.mark.assemblies
+def test_a_composed_house_with_two_pv_instances_builds_and_reads_both_inverters_heat(tmp_path: Path) -> None:
+    """The Building's selector reads every array's heat: two instances need no port each, and both wire."""
+    document = gas_house_document()
+    document["imports"]["pv"]["instances"] = {
+        "east": {"power_in_watt": 5000},
+        "west": {"power_in_watt": 3000},
+    }
+    built = build_text(str(yaml.safe_dump(document, sort_keys=False)), tmp_path)
+    heat = [item for item in built.model.components["Building"].inputs if isinstance(item, AggregatorFeed)]
+    assert [(item.source, item.output, item.tags, item.weight) for item in heat] == [
+        ("pv-east-PVSystem", "HeatToHeatedZoneInWatt", ("HEAT_TO_BUILDING",), 999),
+        ("pv-west-PVSystem", "HeatToHeatedZoneInWatt", ("HEAT_TO_BUILDING",), 999),
+        ("heating-Buffer", "HeatToHeatedZoneInWatt", ("HEAT_TO_BUILDING",), 999),
+        ("dhw-DHWStorage", "HeatToHeatedZoneInWatt", ("HEAT_TO_BUILDING",), 999),
+        ("battery-battery-Battery", "HeatToHeatedZoneInWatt", ("HEAT_TO_BUILDING",), 999),
+    ]
+    wired = {(wire.source_name, wire.target_name, wire.source_output) for wire in built.wired.wires}
+    assert ("pv-east-PVSystem", "Building", "HeatToHeatedZoneInWatt") in wired
+    assert ("pv-west-PVSystem", "Building", "HeatToHeatedZoneInWatt") in wired
+
+
+@pytest.mark.assemblies
+def test_a_composed_house_without_a_pv_import_builds_and_wires_its_other_heat_devices(tmp_path: Path) -> None:
+    """No array import leaves the Building's selector reading the heat devices that are present, without a pv port."""
+    document = gas_house_document()
+    built = build_text(without_imports(document, "pv", "battery"), tmp_path)
+    heat = [item for item in built.model.components["Building"].inputs if isinstance(item, AggregatorFeed)]
+    assert [(item.source, item.output) for item in heat] == [
+        ("heating-Buffer", "HeatToHeatedZoneInWatt"),
+        ("dhw-DHWStorage", "HeatToHeatedZoneInWatt"),
+    ]
+    wired = {(wire.source_name, wire.target_name, wire.source_output) for wire in built.wired.wires}
+    assert ("heating-Buffer", "Building", "HeatToHeatedZoneInWatt") in wired
+    assert ("dhw-DHWStorage", "Building", "HeatToHeatedZoneInWatt") in wired

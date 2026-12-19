@@ -374,6 +374,11 @@ def test_every_port_kind_is_read_with_the_fields_it_lowers_by(tmp_path: Path) ->
     text = site(Mocks.WEATHER, imports="later: {assembly: pv/array, observes: [{component_type: PV}]}")
     observes = read_system(text)[0].imports["later"].observes
     assert observes is not None and observes.to_document() == [{"component_type": ["PV"]}]
+    entry_text = site(Mocks.WEATHER.replace("}", ", observes: [{flow: HEAT_TO_BUILDING}]}"))
+    entry_model = read_system(entry_text)[0]
+    entry_observes = entry_model.components["Weather"].observes
+    assert entry_observes is not None and entry_observes.to_document() == [{"flow": ["HEAT_TO_BUILDING"]}]
+    assert parse_energy_system(dump_energy_system(entry_model)) == entry_model
 
 
 @pytest.mark.assemblies

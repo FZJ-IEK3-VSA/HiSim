@@ -23,6 +23,15 @@ parameters:
     {type: float, unit: WATT, default: AUTO, range: {min: 2000, max: 20000},
      description: Rated thermal output; AUTO is the building's heating load.}
      # range: residential air-to-water heat pumps, a small flat (2 kW) to a large old detached house (20 kW)
+  flow_temperature_in_celsius:
+    {type: float, unit: CELSIUS, default: 52.0, range: {min: 20, max: 90},
+     description: Outlet temperature the capacity law is rated at; 52.0 is the preset's A-7/W52 rating point.}
+     # range: the request's design-day flow temperature bound (20 to 90 °C, request.Bounds)
+  heating_rod_power_in_watt:
+    {type: float, unit: WATT, default: AUTO, range: {min: 0, max: 20000},
+     description: 'Rated electrical power of the backup heating rod; AUTO is 9 kW or the rated output, whichever is
+       smaller; 0 is no rod.'}
+     # range: 0 is no rod; 20 kW covers the 9 kW AUTO cap and larger residential rods (owner decision 2026-12-17)
   scop_en14825_w35:
     {type: float, unit: ANY, default: none, range: {min: 2.5, max: 6.0},
      description: Datasheet SCOP at W35 (EN 14825); none leaves the pooled Keymark unit's Carnot-efficiency COP.}
@@ -62,6 +71,8 @@ components:
     config:
       with_domestic_hot_water_preparation: true             # it charges the cylinder of the dhw circuit
       set_thermal_output_power_in_watt: {$param: thermal_power_in_watt}
+      flow_temperature_in_celsius: {$param: flow_temperature_in_celsius}
+      heating_rod_rated_electrical_power_in_watt: {$param: heating_rod_power_in_watt}
       standardized_scop_en14825_w35: {$param: scop_en14825_w35}
       standardized_scop_en14825_w55: {$param: scop_en14825_w55}
     inputs:
@@ -86,8 +97,8 @@ interface:
   needs:
     surroundings:     {into: [Buffer], partner: Building}
                       # the house's air at the start of the step and its unheated cellar: the buffer loses its standby
-                      # heat against the one its location picks, and the house reads the heat it releases into the
-                      # heated zone (HeatToHeatedZoneInWatt) through a port of its own
+                      # heat against the one its location picks, and the Building selects the heat it releases into
+                      # the heated zone (HeatToHeatedZoneInWatt) through its HEAT_TO_BUILDING selector
     outside_air:      {into: [Buffer], partner: Weather}
                       # the outside air the buffer loses against when it stands outdoors; wired in every location
     weather:          {into: [ControllerSH], partner: Weather}
@@ -127,7 +138,7 @@ tests:
     - {output: HeatPump.ElectricalInputPowerSH, unit: WATT, min: 0, max: 20000}               # 40 kW at a COP >= 2
     - {output: HeatPump.ElectricalInputPowerForCooling, unit: WATT, min: 0, max: 20000}       # zero: heating only
     - {output: HeatPump.ElectricalInputPowerBrinePump, unit: WATT, min: 0, max: 1000}         # zero for an air source
-    - {output: HeatPump.ElectricalInputPowerHeatingRod, unit: WATT, min: 0, max: 9000}        # at most its 9 kW rating
+    - {output: HeatPump.ElectricalInputPowerHeatingRod, unit: WATT, min: 0, max: 20000}       # at most its 20 kW range
     - {output: HeatPump.ElectricalInputPowerStartUpLoss, unit: WATT, min: 0, max: 20000}  # at most the full load less the draw; in the per-mode electricity
     - {output: HeatPump.StartUpLossPowerInWatt, unit: WATT, min: 0, max: 20000}          # the same power as a loss
     - {output: HeatPump.TemperatureInputSH, unit: CELSIUS, min: 0, max: 90}

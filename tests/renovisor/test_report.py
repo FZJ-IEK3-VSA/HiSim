@@ -12,7 +12,6 @@ import subprocess
 
 import pytest
 
-import hisim
 from hisim.energy_system.metadata import RunMetadata
 from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor.capabilities import CapabilityDocument
@@ -150,6 +149,8 @@ class TestHiSimCommit:
                 "user.email=test@example.com",
                 "commit",
                 "-q",
+                "--no-gpg-sign",
+                "--no-verify",
                 "-m",
                 "unrelated project",
             ],
@@ -163,20 +164,27 @@ class TestHiSimCommit:
         ).stdout.strip()
         assert enclosing_commit
 
-        monkeypatch.setattr(HiSimCommit, "ROOT", package_root)
-        monkeypatch.setattr(hisim, "__file__", str(package / "__init__.py"))
         monkeypatch.delenv(HiSimCommit.COMMIT_VARIABLE, raising=False)
+        monkeypatch.setattr(HiSimCommit, "ROOT", project)
         HiSimCommit.forget()
+        assert HiSimCommit.of() == enclosing_commit[: HiSimCommit.SHORT_LENGTH]
+        HiSimCommit.forget()
+        assert RunMetadata.git_commit() == enclosing_commit
 
+        monkeypatch.setattr(HiSimCommit, "ROOT", package_root)
+        HiSimCommit.forget()
         assert HiSimCommit.of() is None
+        HiSimCommit.forget()
         assert RunMetadata.git_commit() is None
 
     @pytest.mark.base
     def test_a_full_hash_from_any_source_is_shortened_to_one_spelling(self, tmp_path, monkeypatch):
-        """Forty hexadecimal characters become seven, so the three sources agree on one form."""
+        """Full 40-char SHA-1 and 64-char SHA-256 hashes become 9 chars across all sources."""
         monkeypatch.setattr(HiSimCommit, "ROOT", tmp_path)
         monkeypatch.setenv(HiSimCommit.COMMIT_VARIABLE, "0" * 39 + "f")
-        assert HiSimCommit.of() == "0" * 7
+        assert HiSimCommit.of() == "0" * 9
+        monkeypatch.setenv(HiSimCommit.COMMIT_VARIABLE, "a" * 63 + "b")
+        assert HiSimCommit.of() == "a" * 9
 
     @pytest.mark.renovisor_probes
     def test_the_capability_document_stays_valid_without_a_commit(

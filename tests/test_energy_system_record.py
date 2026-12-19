@@ -972,3 +972,12 @@ def test_a_file_with_the_defining_module_spelling_loads_and_records_the_package_
 
     recorded = build_recording(observe(built.simulator, setup="tests"), "old_spelling")
     assert recorded.components["building"].class_path == package_path
+
+
+@pytest.mark.base
+def test_recorded_class_path_stops_at_hisim_components_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Re-exporting a component on top-level ``hisim`` must never shorten its recorded path above ``hisim.components``."""
+    import hisim
+
+    monkeypatch.setattr(hisim, "Building", Building, raising=False)
+    assert recorded_class_path(Building) == "hisim.components.building.Building"

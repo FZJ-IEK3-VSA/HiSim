@@ -1019,6 +1019,9 @@
                   "enable_opening_windows": {
                     "type": "boolean"
                   },
+                  "both_set_points_every_step": {
+                    "type": "boolean"
+                  },
                   "device_co2_footprint_in_kg": {
                     "anyOf": [
                       {
@@ -7166,9 +7169,25 @@
         "assembly"
       ],
       "not": {
-        "required": [
-          "instances",
-          "parameters"
+        "anyOf": [
+          {
+            "required": [
+              "instances",
+              "parameters"
+            ]
+          },
+          {
+            "required": [
+              "instances",
+              "installation_year"
+            ]
+          },
+          {
+            "required": [
+              "instances",
+              "quote"
+            ]
+          }
         ]
       },
       "properties": {
@@ -7183,7 +7202,19 @@
         "parameters": {
           "type": "object",
           "propertyNames": {
-            "$ref": "#/$defs/name"
+            "allOf": [
+              {
+                "$ref": "#/$defs/name"
+              },
+              {
+                "not": {
+                  "enum": [
+                    "installation_year",
+                    "quote"
+                  ]
+                }
+              }
+            ]
           }
         },
         "instances": {
@@ -7197,7 +7228,9 @@
             "properties": {
               "installation_year": {
                 "type": "integer",
-                "description": "Recorded for the economics, never read (D18)."
+                "minimum": 1900,
+                "maximum": 2100,
+                "description": "The installation year: recorded for the economics and passed by the expansion to every member whose config declares an installation_year field, authoritative over a member's own config or constructor year; no line is written when a preset or default member already resolves to it (D18). A plausible calendar year, 1900..2100."
               },
               "quote": {
                 "type": "object",
@@ -7237,7 +7270,9 @@
         },
         "installation_year": {
           "type": "integer",
-          "description": "Recorded for the economics, never read (D18)."
+          "minimum": 1900,
+          "maximum": 2100,
+          "description": "The installation year: recorded for the economics and passed by the expansion to every member whose config declares an installation_year field, authoritative over a member's own config or constructor year; no line is written when a preset or default member already resolves to it (D18). A plausible calendar year, 1900..2100."
         },
         "quote": {
           "type": "object",

@@ -21,6 +21,7 @@ from __future__ import annotations
 import os
 import subprocess  # nosec B404 - the only child is this repository's own command line
 import sys
+import tempfile
 from pathlib import Path
 from typing import ClassVar, Dict, Optional, Sequence, Tuple
 
@@ -56,6 +57,43 @@ class ChildRecorder:
     #: see :meth:`environment`.
     PATH_VARIABLE: ClassVar[str] = "PYTHONPATH"
 
+    #: Environment variable that suppresses writing compiled bytecode (set in ``Dockerfile.test``).
+    #: A fleet or grouped recording spawns dozens of child interpreters in sequence; when an
+    #: out-of-tree bytecode cache prefix is available, the child clears this variable so successive
+    #: children reuse compiled modules instead of recompiling HiSim from source on every probe.
+    BYTECODE_DISABLE_VARIABLE: ClassVar[str] = "PYTHONDONTWRITEBYTECODE"
+
+    #: Environment variable naming where the interpreter stores compiled bytecode. Pointing it at
+    #: a per-user directory below the system temporary directory avoids writing cache files into
+    #: the repository working tree.
+    BYTECODE_CACHE_VARIABLE: ClassVar[str] = "PYTHONPYCACHEPREFIX"
+
+    #: Base name of the per-user bytecode cache directory below the system temporary directory.
+    BYTECODE_CACHE_DIRECTORY: ClassVar[str] = "hisim-python-bytecode"
+
+    @classmethod
+    def bytecode_cache_prefix(cls) -> Optional[str]:
+        """Return a writable, per-user bytecode cache directory outside the checkout, or ``None``.
+
+        Returns:
+            The absolute path of the cache directory below the system temporary directory, or
+            ``None`` if the temporary directory lies inside the HiSim checkout or cannot be created.
+        """
+        suffix = f"-{os.getuid()}" if hasattr(os, "getuid") else ""
+        candidate = Path(tempfile.gettempdir()).resolve() / f"{cls.BYTECODE_CACHE_DIRECTORY}{suffix}"
+        package_root = Path(cls.package_root()).resolve()
+        if candidate.is_relative_to(package_root) or candidate.is_symlink():
+            return None
+        try:
+            candidate.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if candidate.is_symlink() or not candidate.is_dir():
+                return None
+            if hasattr(os, "getuid") and candidate.stat().st_uid != os.getuid():
+                return None
+        except OSError:
+            return None
+        return str(candidate)
+
     @classmethod
     def package_root(cls) -> str:
         """The directory the parent's own ``hisim`` package lives in.
@@ -72,8 +110,11 @@ class ChildRecorder:
         """Builds the child's environment: this process's own, plus the code the parent is running.
 
         The parent's environment is inherited wholesale, because a recording has to see what a
-        hand run of the same setup sees — the load profile provider's settings among it — and only
-        :attr:`LPG_INDEX_VARIABLE` is removed.
+        hand run of the same setup sees — the load profile provider's settings among it — except
+        that :attr:`LPG_INDEX_VARIABLE` is removed and, whenever an out-of-tree
+        :attr:`BYTECODE_CACHE_VARIABLE` is available (either inherited or created under the system
+        temporary directory), :attr:`BYTECODE_DISABLE_VARIABLE` is removed so successive children
+        reuse compiled bytecode without writing into the repository tree.
 
         The child must record the *parent's* HiSim, and it would not by default: a worktree with no
         editable install of its own resolves ``hisim`` to whatever checkout the environment happens
@@ -92,6 +133,16 @@ class ChildRecorder:
         environment = dict(os.environ)
         environment.pop(cls.LPG_INDEX_VARIABLE, None)
         root = cls.package_root()
+        package_root = Path(root).resolve()
+        existing_cache = environment.get(cls.BYTECODE_CACHE_VARIABLE, "").strip()
+        if existing_cache:
+            if not Path(existing_cache).resolve().is_relative_to(package_root):
+                environment.pop(cls.BYTECODE_DISABLE_VARIABLE, None)
+        else:
+            cache_prefix = cls.bytecode_cache_prefix()
+            if cache_prefix is not None:
+                environment[cls.BYTECODE_CACHE_VARIABLE] = cache_prefix
+                environment.pop(cls.BYTECODE_DISABLE_VARIABLE, None)
         inherited = [
             entry for entry in environment.get(cls.PATH_VARIABLE, "").split(os.pathsep)
             if entry and entry != root

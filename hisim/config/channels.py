@@ -183,6 +183,8 @@ class DynamicConnectionChannel:
     #: building's channel of the heat devices release into its heated zone carries
     #: ``EnergyPort(CONSUMPTION, ROOM_HEAT)``. A meter's channels carry none: a meter reads, it moves no energy.
     energy_port: Optional["EnergyPort"] = None
+    #: Whether an observer selecting this channel through ``observes:`` may legitimately match zero sources (0..N, D39).
+    allow_empty: bool = False
 
     def __post_init__(self) -> None:
         """Freezes the tag collections and rejects a declaration that cannot mean anything.

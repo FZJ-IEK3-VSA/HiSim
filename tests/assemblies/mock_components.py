@@ -780,12 +780,19 @@ class MockBoilerConfig(ConfigBase):
     component_id: ComponentID
     power_in_watt: float = field(default=3000.0, metadata={UNIT: lt.Units.WATT})
     efficiency: float = field(default=0.9, metadata={UNIT: lt.Units.ANY})
+    installation_year: Optional[int] = None
 
     @preset
     @classmethod
     def preset_condensing(cls, name: str) -> "MockBoilerConfig":
         """A 3 kW condensing boiler."""
         return cls(component_id=ComponentID(name=name))
+
+    @preset
+    @classmethod
+    def preset_aged(cls, name: str) -> "MockBoilerConfig":
+        """A 3 kW condensing boiler installed in 1985."""
+        return cls(component_id=ComponentID(name=name), installation_year=1985)
 
 
 class MockBoiler(MockComponent, PhysicsComponent):

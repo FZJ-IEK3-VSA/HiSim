@@ -769,7 +769,7 @@ class OverviewPage:
 
     #: Where the generated page is committed. Beside the rest of the pass's own documentation
     #: rather than in ``energy_systems/``, which holds files the tools read rather than pages.
-    DEFAULT_OUTPUT: ClassVar[str] = "roadmap/declarative_energy_systems/grouping_overview.md"
+    DEFAULT_OUTPUT: ClassVar[str] = RepositoryLayout.GROUPING_OVERVIEW_OUTPUT
 
     #: The comment above the title, which says the same thing to a person editing the raw file
     #: that the italic line below says to a person reading the rendered page.

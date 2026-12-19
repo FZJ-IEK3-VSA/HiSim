@@ -34,6 +34,7 @@ from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequ
 
 from hisim import loadtypes as lt
 from hisim.config.contributions import declared_facts_of
+from hisim.config.presets import presets_of
 from hisim.config.sizing import declared_field_unit
 from hisim.energy_system.assemblies.model import (
     AssemblyFile,
@@ -396,19 +397,31 @@ class LibraryChecker:
             for key in ("required_when", "active_when"):
                 for parameter, values in getattr(port, key).items():
                     declaration = self.model.parameters.get(parameter)
-                    if declaration is None or declaration.allowed_values is None:
+                    if declaration is None:
                         self.add(
                             path + (key,),
-                            f"the port '{name}' {key} names '{parameter}', which is no enum or bool parameter.",
+                            f"the port '{name}' {key} names '{parameter}', which is no parameter.",
                         )
                         continue
                     self.uses[parameter].add(f"condition:{name}.{key}")
                     for value in values:
-                        if not declaration.admits(value):
+                        if not ParameterChecks.condition_value_fits(declaration, value):
+                            detail = (
+                                f"which is neither one of its allowed values nor none or {ParameterChecks.AUTO_SPELLING}"
+                                if declaration.type.is_numeric
+                                else "which it does not allow"
+                            )
                             self.add(
                                 path + (key,),
-                                f"the port '{name}' {key} lists {parameter}={value!r}, which it does not allow.",
+                                f"the port '{name}' {key} lists {parameter}={value!r}, {detail}.",
                             )
+                        elif declaration.type.is_numeric:
+                            problem = self._unstated_condition_problem(parameter, value)
+                            if problem is not None:
+                                self.add(
+                                    path + (key,),
+                                    f"the port '{name}' {key} lists {parameter}={value!r}, {problem}.",
+                                )
             named = (
                 port.into
                 if port.kind == PortKind.NEED
@@ -454,6 +467,76 @@ class LibraryChecker:
                             f"the port '{name}' provides '{port.fact}', which {config.__name__} (member "
                             f"'{member.name}') does not declare in its SIZING_CONTRIBUTIONS.",
                         )
+
+    def _unstated_condition_problem(self, parameter: str, value: Any) -> Optional[str]:
+        """Why a numeric parameter's ``none``/``AUTO`` condition holds at no value, or ``None`` when reachable.
+
+        A parameter in an ``exactly_one_of`` can always resolve to ``none`` (stating another member
+        unstates it, D27); otherwise the value must be one the config fields the parameter feeds
+        accept, as the expansion reads them: ``AUTO`` needs a sized field, ``none`` a field whose
+        preset or default is ``None``. A member whose preset is selected by a parameter is inspected
+        under every preset that selector admits, not only its default: the condition is reachable when
+        any of those selections accepts it.
+        """
+        declaration = self.model.parameters[parameter]
+        written = declaration.type.written(value)
+        if written is None and any(parameter in names for names in self.model.exactly_one_of):
+            return None
+        defaults = {name: item.default for name, item in self.model.parameters.items()}
+        for member in self.model.all_members():
+            for name, value_path in ParameterReference.walk(member.entry.config):
+                if name != parameter:
+                    continue
+                if len(value_path) != 1:
+                    return (
+                        f"which feeds the nested config value '{'.'.join(value_path)}' of member "
+                        f"'{member.name}', which declares no top-level config field with a unit or sizing law"
+                    )
+                config_class = self.config_class(member)
+                if config_class is None:
+                    continue
+                field_name = value_path[0]
+                if field_name not in getattr(config_class, "__dataclass_fields__", {}):
+                    continue
+                problem: Optional[str] = None
+                for resolved in self._condition_resolutions(member, parameter, written, config_class, defaults):
+                    candidate = ParameterChecks.unstated_field_problem(
+                        member, config_class, field_name, written, resolved
+                    )
+                    if candidate is None:
+                        problem = None
+                        break
+                    problem = problem or candidate
+                if problem is not None:
+                    return f"which {problem}"
+        return None
+
+    def _condition_resolutions(
+        self,
+        member: MemberTemplate,
+        parameter: str,
+        written: Any,
+        config_class: type,
+        defaults: Mapping[str, Any],
+    ) -> List[Mapping[str, Any]]:
+        """The resolved parameter maps a condition's member is inspected under.
+
+        A fixed preset or a static member has one map, the defaults. A member whose preset comes from
+        a parameter has one map per preset its selector admits: the selector is independent of the
+        numeric parameter the condition names, so any of its admitted values can accompany it.
+        """
+        selector = member.preset_parameter
+        if selector is None:
+            return [defaults]
+        if selector == parameter:
+            return [{**defaults, parameter: written}]
+        declaration = self.model.parameters.get(selector)
+        names = list(presets_of(config_class))
+        if declaration is not None and declaration.allowed_values is not None:
+            names = [name for name in names if declaration.admits(name)]
+        if not names:
+            return [defaults]
+        return [{**defaults, selector: name} for name in names]
 
     def _present_where_active(self, path: Tuple[Any, ...], port: Port, member: str) -> None:
         """A need's, an observer port's or a provision's member exists in every option where the port can be active."""
@@ -526,12 +609,19 @@ class LibraryChecker:
                     "on the parameters the sweep holds fixed.",
                 )
             for value in values:
-                if value not in ("none", ParameterChecks.AUTO_SPELLING) and not declaration.admits(value):
+                if not ParameterChecks.condition_value_fits(declaration, value):
                     self.add(
                         where,
                         f"the monotone entry's applies_when lists {parameter}={value!r}, which is neither one of its "
                         f"allowed values nor none or {ParameterChecks.AUTO_SPELLING}.",
                     )
+                elif declaration.type.is_numeric:
+                    problem = self._unstated_condition_problem(parameter, value)
+                    if problem is not None:
+                        self.add(
+                            where,
+                            f"the monotone entry's applies_when lists {parameter}={value!r}, {problem}.",
+                        )
 
     def _tests(self) -> None:
         """The test contract (§9.4, D24): present, names that resolve, units of ``lt.Units``, a monotone entry."""

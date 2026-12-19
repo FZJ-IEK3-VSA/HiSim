@@ -454,14 +454,16 @@ def test_a_battery_import_stating_one_size_is_refused(parameters: str, stated: s
 @pytest.mark.assemblies
 def test_a_battery_import_stating_both_sizes_or_neither_expands() -> None:
     """Regression: both sizes stated write both lines; neither stated leaves both fields to their laws."""
-    flat, record = expand_text(battery("{capacity_in_kwh: 10, power_in_watt: 5000}"))
-    assert flat.components["battery-Battery"].config == {
+    stated, record = expand_text(battery("{capacity_in_kwh: 10, power_in_watt: 5000}"))
+    assert stated.components["battery-Battery"].config == {
         "custom_battery_capacity_generic_in_kilowatt_hour": 10,
         "custom_pv_inverter_power_generic_in_watt": 5000,
     }
+    assert "pv_peak_power_in_watt" not in stated.components["battery-Battery"].sizing_sources
     assert record.instance("battery").parameters_resolved["power_in_watt"] == 5000
-    flat, _record = expand_text(battery("{}"))
-    assert flat.components["battery-Battery"].config == {}
+    auto, _record = expand_text(battery("{}"))
+    assert auto.components["battery-Battery"].config == {}
+    assert "pv_peak_power_in_watt" in auto.components["battery-Battery"].sizing_sources
 
 
 @pytest.mark.assemblies

@@ -15,7 +15,7 @@ from hisim.config.sizing import declared_field_unit
 from hisim.setup_rules.assemblies import LibraryChecker
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.energy_system.errors import EnergySystemAssemblyError
-from tests.assemblies.helpers import Library, Mocks, expand_text, site
+from tests.assemblies.helpers import Library, Mocks, Real, expand_text, site
 
 #: A valid assembly every case of the library check changes in one place.
 BASE = f"""\
@@ -469,6 +469,151 @@ def test_a_monotone_condition_names_a_held_parameter_at_a_value_it_takes(
 def test_a_monotone_condition_on_an_allowed_or_unstated_value_is_accepted(tmp_path: Path, condition: str) -> None:
     """Catches the check refusing a valid condition: one of the closed set's values, or ``none``/``AUTO``."""
     assert "applies_when" not in problems_of(tmp_path, conditioned(condition))
+
+
+@pytest.mark.assemblies
+def test_a_port_condition_on_an_enum_parameter_accepts_none_and_refuses_another_value(tmp_path: Path) -> None:
+    """Catches ``none`` being refused on a closed set, or a value outside it being accepted (D36)."""
+    source = (Real.LIBRARY / "storage" / "battery.assembly.yaml").read_text(encoding="utf-8")
+    accepted = source.replace(
+        "required_when: {capacity_in_kwh: [AUTO], power_in_watt: [AUTO]}",
+        "required_when: {location: [none]}",
+    ).replace("name: storage/battery", "name: test/battery_none")
+    assert problems_of(tmp_path / "accepted", accepted, "test/battery_none") == ""
+    refused = accepted.replace("location: [none]", "location: [GARAGE]")
+    assert "lists location='GARAGE', which it does not allow" in problems_of(
+        tmp_path / "refused", refused, "test/battery_none"
+    )
+
+
+@pytest.mark.assemblies
+@pytest.mark.parametrize(
+    ("condition", "problem"),
+    [
+        ("{volume_in_liter: [AUTO]}", "MockTankConfig.volume_in_liter (member 'Tank') declares no sizing law"),
+        (
+            "{volume_in_liter: [none]}",
+            "MockTankConfig.volume_in_liter (member 'Tank') is a fixed field whose value is 150.0",
+        ),
+    ],
+)
+def test_a_port_condition_on_an_unreachable_unstated_numeric_value_is_refused(
+    tmp_path: Path, condition: str, problem: str
+) -> None:
+    """Catches ``AUTO``/``none`` accepted on a numeric field that can never take it, leaving the port inactive."""
+    text = BASE.replace(
+        "demand: {into: [Tank], partner: MockOccupancy}",
+        f"demand: {{into: [Tank], partner: MockOccupancy, required_when: {condition}}}",
+    )
+    problems = problems_of(tmp_path, text)
+    assert "lists volume_in_liter=" in problems and problem in problems
+
+
+@pytest.mark.assemblies
+@pytest.mark.parametrize(
+    ("name", "parameter", "declaration", "component", "condition", "monotone"),
+    [
+        (
+            "test/sized_auto",
+            "capacity_in_kwh",
+            "{type: float, unit: KWH, default: AUTO, range: {min: 1, max: 10}, description: Capacity.}",
+            f"""  Battery:
+    class: {Mocks.CLASSES}.MockBattery
+    preset: sized_to_pv
+    config:
+      capacity_in_kwh: {{$param: capacity_in_kwh}}
+    inputs:
+      - {{$port: demand}}""",
+            "demand: {into: [Battery], partner: MockOccupancy, required_when: {capacity_in_kwh: [AUTO]}}",
+            "{parameter: capacity_in_kwh, kpi: Battery capacity, member: Battery, direction: increasing}",
+        ),
+        (
+            "test/optional_none",
+            "power_in_watt",
+            "{type: float, unit: WATT, default: none, range: {min: 0, max: 10000}, description: Power.}",
+            f"""  PV:
+    class: {Mocks.CLASSES}.MockPVSystem
+    preset: rooftop
+    config:
+      power_in_watt: {{$param: power_in_watt}}
+    inputs:
+      - {{$port: demand}}""",
+            "demand: {into: [PV], partner: MockOccupancy, required_when: {power_in_watt: [none]}}",
+            "{parameter: power_in_watt, kpi: PV production, member: PV, direction: increasing}",
+        ),
+    ],
+    ids=["sized-auto", "optional-none"],
+)
+def test_a_port_condition_on_a_reachable_unstated_numeric_value_is_accepted(
+    tmp_path: Path,
+    name: str,
+    parameter: str,
+    declaration: str,
+    component: str,
+    condition: str,
+    monotone: str,
+) -> None:
+    """Catches a numeric condition refused when its fed field really takes ``AUTO`` or ``none``."""
+    text = f"""\
+schema_version: 4
+kind: assembly
+name: {name}
+parameters:
+  {parameter}: {declaration}
+components:
+{component}
+interface:
+  needs:
+    {condition}
+tests:
+  bounds: []
+  monotone: [{monotone}]
+"""
+    assert problems_of(tmp_path, text, name) == ""
+
+
+@pytest.mark.assemblies
+def test_a_port_condition_on_a_numeric_parameter_refuses_an_arbitrary_number(tmp_path: Path) -> None:
+    """Catches an arbitrary number slipping into a numeric parameter's condition as if it were a closed value."""
+    text = BASE.replace(
+        "demand: {into: [Tank], partner: MockOccupancy}",
+        "demand: {into: [Tank], partner: MockOccupancy, required_when: {volume_in_liter: [100]}}",
+    )
+    assert "lists volume_in_liter=100, which is neither one of its allowed values nor none or AUTO" in problems_of(
+        tmp_path, text
+    )
+
+
+@pytest.mark.assemblies
+def test_a_numeric_condition_under_a_parameter_selected_preset_checks_every_selector_value(
+    tmp_path: Path,
+) -> None:
+    """Catches inspecting a dynamic preset only under the selector's default, refusing a reachable none."""
+    text = f"""\
+schema_version: 4
+kind: assembly
+name: test/preset_condition
+parameters:
+  power_in_watt:
+    {{type: float, unit: WATT, default: none, range: {{min: 0, max: 10000}}, description: Power.}}
+  array:
+    {{type: enum, values: [pinned, rooftop], default: pinned, description: Array preset.}}
+components:
+  PV:
+    class: {Mocks.CLASSES}.MockPVSystem
+    preset: {{$param: array}}
+    config:
+      power_in_watt: {{$param: power_in_watt}}
+    inputs:
+      - {{$port: demand}}
+interface:
+  needs:
+    demand: {{into: [PV], partner: MockOccupancy, required_when: {{power_in_watt: [none]}}}}
+tests:
+  bounds: []
+  monotone: [{{parameter: power_in_watt, kpi: PV production, member: PV, direction: increasing}}]
+"""
+    assert problems_of(tmp_path, text, "test/preset_condition") == ""
 
 
 @pytest.mark.assemblies

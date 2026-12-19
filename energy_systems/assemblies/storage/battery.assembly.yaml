@@ -4,7 +4,9 @@
 # capacity and inverter power to the class laws, which sum the peak power of every array (D10, D27): the fact port
 # lists them in instance order, a one-element list beside one array (G7). The two sizes are stated together or not at
 # all (D31): the component refuses a capacity without its power and the other way round ("state both or neither", EF-4J),
-# so an import stating one is refused here already (EF-77), and the harness always samples them as a pair. Where it
+# so an import stating one is refused here already (EF-77), and the harness always samples them as a pair. The PV fact
+# port is required only while both sizes are AUTO (D36): a stated pair needs no array, so a house without photovoltaics
+# imports no pv and states both sizes, while AUTO beside no array is refused at expansion by the port's name. Where it
 # stands follows the building's technical room (its installation_location stays AUTO, roadmap/device_location_spec.md)
 # unless an import states location, so its losses go into the heated zone or out of the house; the Building selects its
 # HeatToHeatedZoneInWatt through its HEAT_TO_BUILDING selector in every location.
@@ -13,8 +15,8 @@ schema_version: 4
 kind: assembly
 name: storage/battery
 description: >-
-  AC-coupled home battery, sized to the PV arrays unless pinned; it always needs one or more arrays and one
-  energy manager.
+  AC-coupled home battery, sized to the PV arrays unless pinned; it needs arrays only while its sizes are AUTO,
+  and always needs one energy manager.
 
 parameters:
   capacity_in_kwh:
@@ -49,8 +51,10 @@ components:
 
 interface:
   needs:
-    pv_peak_power: {fact: pv_peak_power_in_watt, many: true, into: [Battery]}
-                   # required, pinned or not: a battery without an array is refused, as one without an energy manager
+    pv_peak_power:
+      {fact: pv_peak_power_in_watt, many: true, into: [Battery],
+       required_when: {capacity_in_kwh: [AUTO], power_in_watt: [AUTO]}}
+      # required only while both sizes are AUTO (D31, D36): the laws read the fact; stated sizes need no array
   provides:
     electricity:   {output: Battery.AcBatteryPowerUsed,
                     controllable: {target_input: ElectricityOfferFromEMSInWatt, target_component: BatteryController}}

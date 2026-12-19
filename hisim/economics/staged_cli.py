@@ -16,11 +16,11 @@ import argparse
 import json
 import os
 import re
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
+from hisim import log
 from hisim.calculation_progress import Phase, ProgressWriter
 from hisim.economics.calculators.energy import StatedPriceError
 from hisim.economics.database import CostDatabase, CostDataError
@@ -831,7 +831,7 @@ class StagedCli:
             parameters, perspective = parsed.applied_to(cls.perspective(perspective_id))
         except StagedEvaluationError as error:
             path = cls.write_problems(args.out, error)
-            print(f"{error} (problems written to {path})", file=sys.stderr)
+            log.console(f"{error} (problems written to {path})", error=True)
             return cls.PLAN_REFUSED
 
         # Which catalogue a plan is priced under: `--subsidy-catalog` wins, then a path the stages'
@@ -847,7 +847,7 @@ class StagedCli:
             )
             database = CostDatabase(parameters.cost_database_path)
         except CostDataError as error:
-            print(str(error), file=sys.stderr)
+            log.console(str(error), error=True)
             return cls.ENGINE_FAILED
 
         progress.enter(Phase.EVALUATING)
@@ -864,7 +864,7 @@ class StagedCli:
             )
         except StagedEvaluationError as error:
             path = cls.write_problems(args.out, error)
-            print(f"{error} (problems written to {path})", file=sys.stderr)
+            log.console(f"{error} (problems written to {path})", error=True)
             return cls.PLAN_REFUSED
         except (
             UnresolvableSubjectsError,
@@ -875,7 +875,7 @@ class StagedCli:
         ) as error:
             # A stated price the evaluator's own checks let through and the calculator then refused
             # (`StatedPriceError`) is the engine disagreeing with itself, like a `StagedEngineError`.
-            print(str(error), file=sys.stderr)
+            log.console(str(error), error=True)
             return cls.ENGINE_FAILED
         document = StagedDocument(
             result=result,
@@ -894,14 +894,14 @@ class StagedCli:
         except (SubsidyReconciliationError, BandOrderError, MeasureWithoutRowError) as error:
             # All three are ValueErrors, which `main` would report as a mistyped invocation (exit 2).
             # They are engine errors, and write() refuses before the file exists.
-            print(str(error), file=sys.stderr)
+            log.console(str(error), error=True)
             return cls.ENGINE_FAILED
         # `write` created the directory; the ledger goes beside the document it explains.
         ledger = result.ledger
         write_provenance_ledgers(
             {perspective.id: ledger} if ledger is not None else {}, os.path.dirname(os.path.abspath(args.out))
         )
-        print(f"Wrote {args.out} for {len(stages)} stages under perspective {perspective.id}.")
+        log.console(f"Wrote {args.out} for {len(stages)} stages under perspective {perspective.id}.")
         return 0
 
     @classmethod

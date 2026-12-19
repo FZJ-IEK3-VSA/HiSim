@@ -29,6 +29,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar, Dict, Iterator, List, Optional, Tuple
 
+from hisim import log
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemRecordingError
 from hisim.energy_system.loader import dump_energy_system, load_energy_system, parse_energy_system
 from hisim.energy_system.model import EnergySystemFile
@@ -81,7 +82,7 @@ class ProbeRunner:
             except OSError as refusal:
                 # A leftover directory must at least be named: it sits untracked in the checkout
                 # and holds probe recordings that must not be committed.
-                print(f"warning: the probe work directory {directory} could not be removed: {refusal}")
+                log.warning(f"The probe work directory {directory} could not be removed: {refusal}")
 
     @classmethod
     def run(

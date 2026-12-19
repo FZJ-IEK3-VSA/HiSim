@@ -20,13 +20,15 @@ description: >-
 
 parameters:
   capacity_in_kwh:
-    {type: float, unit: KWH, default: AUTO, range: {min: 1, max: 30},
+    {type: float, unit: KWH, default: AUTO, range: {min: 0.008, max: 200},
      description: Usable capacity; AUTO is 1 kWh per kWp of all arrays.}
-     # range: home batteries on the market, 1 to 30 kWh
+     # range: covers the request's 0.2 to 200 kWh rated capacity scaled by the 4 to 100 % state of health,
+     # down to the measured 0.008 kWh edge (D35)
   power_in_watt:
-    {type: float, unit: WATT, default: AUTO, range: {min: 500, max: 15000},
+    {type: float, unit: WATT, default: AUTO, range: {min: 100, max: 100000},
      description: Charge and discharge power; AUTO is 0.5 W per Wp of all arrays.}
-     # range: 0.5 W per Wp over the PV box, up to a 15 kW hybrid inverter
+     # range: the request's 100 W to 100 kW box, covering the 0.5 C default power of a 0.2 to 200 kWh battery
+     # and the AUTO law over the PV array's 200 W to 100 kW range (D35)
   location:
     {type: enum, values: [HEATED_ZONE, UNHEATED_SPACE, OUTDOORS], default: none,
      description: "Where the battery stands; none follows the building's technical room."}
@@ -61,29 +63,28 @@ interface:
 
 tests:
   # One day at 900 s beside a PV array (the fact provider, the test building's whole roof) and the energy manager
-  # charging it. AC and DC power stay within the box's 15 kW inverter, with margin; signed: charging is positive.
+  # charging it. AC and DC power stay within the box's 100 kW inverter, with margin; signed: charging is positive.
   bounds:
-    - {output: BatteryController.LoadingPowerSetpointInWatt, unit: WATT, min: -20000, max: 20000}
+    - {output: BatteryController.LoadingPowerSetpointInWatt, unit: WATT, min: -125000, max: 125000}
       # the L1 passes the manager's offer through; on the test day the household surplus stays within the box
-    - {output: Battery.AcBatteryPowerUsed, unit: WATT, min: -20000, max: 20000}
-    - {output: Battery.DcBatteryPowerUsed, unit: WATT, min: -20000, max: 20000}
-    - {output: Battery.ChargingPower, unit: WATT, min: 0, max: 20000}
-    - {output: Battery.DischargingPower, unit: WATT, min: -20000, max: 0}
+    - {output: Battery.AcBatteryPowerUsed, unit: WATT, min: -125000, max: 125000}
+    - {output: Battery.DcBatteryPowerUsed, unit: WATT, min: -125000, max: 125000}
+    - {output: Battery.ChargingPower, unit: WATT, min: 0, max: 125000}
+    - {output: Battery.DischargingPower, unit: WATT, min: -125000, max: 0}
     - {output: Battery.StandbyPowerInWatt, unit: WATT, min: 0, max: 20}
       # the standby draw while it idles: 16 W empty / 4 W charged for the generic system; lab values for tested systems
-    - {output: Battery.MaximumChargingPowerInWatt, unit: WATT, min: 0, max: 20000}
-      # the largest power it can take in the step: zero when full, at most the box's 15 kW inverter
+    - {output: Battery.MaximumChargingPowerInWatt, unit: WATT, min: 0, max: 125000}
+      # the largest power it can take in the step: zero when full, at most the box's 100 kW inverter
     - {output: Battery.MinimumChargingPowerInWatt, unit: WATT, min: 0, max: 1000}
       # the minimum charging power: fixed 30 W idle loss for the generic system; lab value for tested systems
-    - {output: Battery.StoredEnergyIncreaseInWattHour, unit: WATT_HOUR, min: -5000, max: 5000}
-      # the cells' energy change in one 900 s step at the box's 15 kW: charging, the cells gain less than the 3750 Wh
-      # taken in (3470 Wh measured); discharging, they give up the 3750 Wh delivered plus the inverter losses
-      # (4053 Wh measured), so 5000 Wh keeps a margin on both sides
-    - {output: Battery.InverterLossInWatt, unit: WATT, min: 0, max: 20000}
-    - {output: Battery.CellLossInWatt, unit: WATT, min: 0, max: 20000}
-      # each loss is a part of the power passing it, at most the box's 15 kW inverter; neither runs negative
-    - {output: Battery.HeatLossInWatt, unit: WATT, min: 0, max: 20000}
-    - {output: Battery.HeatToHeatedZoneInWatt, unit: WATT, min: 0, max: 20000}
+    - {output: Battery.StoredEnergyIncreaseInWattHour, unit: WATT_HOUR, min: -30000, max: 30000}
+      # the cells' energy change in one 900 s step at the box's 100 kW: charging, the cells gain less than the 25000 Wh
+      # taken in; discharging, they give up the 25000 Wh delivered plus the inverter losses, so 30000 Wh keeps a margin
+    - {output: Battery.InverterLossInWatt, unit: WATT, min: 0, max: 125000}
+    - {output: Battery.CellLossInWatt, unit: WATT, min: 0, max: 125000}
+      # each loss is a part of the power passing it, at most the box's 100 kW inverter; neither runs negative
+    - {output: Battery.HeatLossInWatt, unit: WATT, min: 0, max: 125000}
+    - {output: Battery.HeatToHeatedZoneInWatt, unit: WATT, min: 0, max: 125000}
       # the sum of the two losses on the output of where the battery stands, the other 0: in the test house its
       # unheated cellar, so the loss leaves the house
   monotone:

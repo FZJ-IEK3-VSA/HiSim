@@ -209,13 +209,20 @@ def test_the_battery_samples_and_sweeps_always_state_both_sizes() -> None:
     sweep runs at a stated power from every base, never beside an AUTO power.
     """
     _, space = mock("storage/battery", Real.LIBRARY)
+    capacity = space.model.parameters["capacity_in_kwh"].range
+    power = space.model.parameters["power_in_watt"].range
+    assert capacity is not None and power is not None
+    capacity_low, capacity_high = capacity
+    power_low, power_high = power
+    capacity_middle = (capacity_low + capacity_high) / 2.0
+    power_middle = (power_low + power_high) / 2.0
     samples = deterministic_samples(space)
     assert [(sample.values["capacity_in_kwh"], sample.values["power_in_watt"]) for sample in samples] == [
         ("AUTO", "AUTO"),
-        (1.0, 7750.0),
-        (30.0, 7750.0),
-        (15.5, 500.0),
-        (15.5, 15000.0),
+        (capacity_low, power_middle),
+        (capacity_high, power_middle),
+        (capacity_middle, power_low),
+        (capacity_middle, power_high),
         ("AUTO", "AUTO"),
         ("AUTO", "AUTO"),
         ("AUTO", "AUTO"),
@@ -223,7 +230,9 @@ def test_the_battery_samples_and_sweeps_always_state_both_sizes() -> None:
     assert [sample.values.get("location") for sample in samples][-3:] == ["HEATED_ZONE", "UNHEATED_SPACE", "OUTDOORS"]
     swept = sweeps(space, samples, space.model.tests.monotone[0])  # type: ignore[union-attr]
     # the three location bases sweep the capacity at the middle power, like the defaults' base
-    assert sorted(points[0]["power_in_watt"] for _, points in swept) == [500.0, 7750.0, 7750.0, 7750.0, 7750.0, 15000.0]
+    assert sorted(points[0]["power_in_watt"] for _, points in swept) == [
+        power_low, power_middle, power_middle, power_middle, power_middle, power_high,
+    ]
     assert all(ParameterChecks.is_stated(point["power_in_watt"]) for _, points in swept for point in points)
 
 
@@ -251,8 +260,11 @@ def test_the_deterministic_samples_cover_boundaries_values_and_variants_within_t
     swept = sweeps(array, deterministic_samples(array), array.model.tests.monotone[0])  # type: ignore[union-attr]
     assert swept and all(ParameterChecks.is_stated(base.values["power_in_watt"]) for base, _ in swept)
     assert all(not ParameterChecks.is_stated(base.values["share_of_maximum_pv_potential"]) for base, _ in swept)
+    power_low, power_high = array.model.parameters["power_in_watt"].range  # type: ignore[misc]
     points = [point["power_in_watt"] for point in swept[0][1]]
-    assert points == pytest.approx([500.0, 500 + 29500 / 3, 500 + 59000 / 3, 30000.0])
+    assert points == pytest.approx([
+        power_low, power_low + (power_high - power_low) / 3, power_low + 2 * (power_high - power_low) / 3, power_high,
+    ])
 
 
 @pytest.mark.assemblies

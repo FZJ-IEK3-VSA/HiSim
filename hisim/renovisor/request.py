@@ -50,7 +50,6 @@ from referencing.jsonschema import DRAFT202012
 
 from hisim import loadtypes as lt
 from hisim.components.generic_boiler import BoilerType
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import (
@@ -2033,6 +2032,24 @@ class Bounds:
     #: A face record's share of its face's area, from the catalogue's note: from 0.1 to 100 percent.
     FACE_SHARE: ClassVar[Bound] = Bound(0.1, 100, origin="the catalogue's note")
 
+    #: One photovoltaic face record's peak power, and the summed power of an installation's records:
+    #: the assembly range of ``pv/array.power_in_watt``, whose lower end keeps the battery AUTO
+    #: sizing laws (0.5 W/Wp and 1 kWh/kWp) inside their assembly ranges (D35).
+    PV_FACE_POWER_IN_WATT: ClassVar[Bound] = Bound(
+        200,
+        100000,
+        origin="the catalogue's note; the array assembly's power box keeps battery AUTO sizing in range (D35)",
+    )
+
+    #: The collector area a set of collector face records derives (each record's share of its face's
+    #: area, summed): the assembly range of ``heating/solar_thermal.area_in_m2`` (D35). A face's
+    #: area has no positive maximum in the contract, so the derived sum is validated here.
+    COLLECTOR_AREA_IN_M2: ClassVar[Bound] = Bound(
+        0.01,
+        100,
+        origin="measured against the collector assembly's area range (D35)",
+    )
+
     #: Measure options, for the building's occurrences and the plan's alike.
     BY_ITEM: ClassVar[Dict[str, Bound]] = {
         **{
@@ -2050,18 +2067,18 @@ class Bounds:
         "external_doors.u_value_in_watt_per_m2_per_kelvin": U_VALUE,
         "temperature_setpoints.heating_setpoint_in_celsius": Bound(12, 28),
         "heat_distribution_system.design_flow_temperature_in_celsius": Bound(20, 90),
-        "heating_system.scop_en14825_w35": Bound(1, 10, low_exclusive=True),
-        "heating_system.scop_en14825_w55": Bound(1, 10, low_exclusive=True),
-        "heating_system.power_in_watt": Bound(0, None, low_exclusive=True, origin="HiSim: a rated output is a power above 0 W"),
+        "heating_system.scop_en14825_w35": Bound(2.5, 10, origin="measured against the W35 assembly range (D35)"),
+        "heating_system.scop_en14825_w55": Bound(2.0, 10, origin="measured against the W55 assembly range (D35)"),
+        "heating_system.power_in_watt": Bound(2000, 40000, origin="HiSim: tested at the request's generator-power edges (D35)"),
         **{
             f"heating_system.{name}": Bound(
-                MoreAdvancedHeatPumpHPLib.MINIMAL_SET_THERMAL_OUTPUT_POWER_IN_WATT,
-                None,
-                origin="HiSim: the rated capacity is a power of at least MINIMAL_SET_THERMAL_OUTPUT_POWER_IN_WATT",
+                1,
+                40000,
+                origin="HiSim: tested at the request's heat-pump power edges (D35)",
             )
             for name in ("power_w35_in_watt", "power_w55_in_watt")
         },
-        "heating_system.storage_volume_in_liter": Bound(0, None, low_exclusive=True, origin="HiSim: a buffer holds a volume above 0 l"),
+        "heating_system.storage_volume_in_liter": Bound(50, 1000, origin="HiSim: tested at the request's buffer-volume edges (D35)"),
         "hot_water_system.storage_volume_in_liter": Bound(5, 500, origin="the catalogue's note"),
         "ventilation_system.heat_recovery_efficiency_in_percent": Bound(0, 100, origin="the catalogue's note"),
         "photovoltaic_system.faces.azimuth_in_degree": FACE_AZIMUTH,
@@ -2070,12 +2087,14 @@ class Bounds:
         "solar_thermal_system.faces.azimuth_in_degree": FACE_AZIMUTH,
         "solar_thermal_system.faces.tilt_in_degree": FACE_TILT,
         "solar_thermal_system.faces.used_area_in_percent": FACE_SHARE,
-        "photovoltaic_system.faces.power_in_watt": Bound(1, 100000, origin="the catalogue's note; v1's request schema above"),
+        "photovoltaic_system.faces.power_in_watt": PV_FACE_POWER_IN_WATT,
         "photovoltaic_system.faces.remaining_performance_in_percent": Bound(0, 100, low_exclusive=True, origin="the catalogue's note"),
-        "battery_system.capacity_in_kwh": Bound(0, 200, low_exclusive=True),
-        "battery_system.power_in_watt": Bound(0, 100000, low_exclusive=True),
+        "battery_system.capacity_in_kwh": Bound(0.2, 200, origin="HiSim: tested at the request's capacity edges (D35)"),
+        "battery_system.power_in_watt": Bound(100, 100000, origin="HiSim: tested at the request's power edges (D35)"),
         "battery_system.state_of_health_in_percent": Bound(
-            0, 100, low_exclusive=True, origin="HiSim: a battery with no usable capacity left is no battery"
+            4,
+            100,
+            origin="HiSim: keeps a rated 0.2 kWh battery's usable capacity at the measured 0.008 kWh minimum (D35)",
         ),
         "solar_thermal_system.faces.power_in_watt": Bound(1, None, origin="the catalogue's note"),
         "air_conditioners.cooling_rating_points.capacity_in_watt": Bound(0, 50000),
@@ -2263,7 +2282,8 @@ class FaceRecords:
         at the missing field; a face the roof does not list is ``inventory.contradiction``. For a
         collector (:attr:`AREA_MEASURES`), whose area is its share of the face, a share on a record that
         names no face is ``measure.option.missing`` at its azimuth, and a share of a face whose area is 0
-        is ``inventory.contradiction``.
+        is ``inventory.contradiction``. The collector's known areas are summed as the translator sums
+        them and refused with ``range.exceeded`` when the total leaves :attr:`Bounds.COLLECTOR_AREA_IN_M2`.
 
         Args:
             inventory: The request's ``home_inventory``.
@@ -2324,7 +2344,56 @@ class FaceRecords:
                         message=f"a share of a face that can carry no collector (beside {InventoryPaths.ROOF_FACES}[{found}].{cls.FACE_AREA} = 0)",
                     )
                 )
+        if measure_id in cls.AREA_MEASURES:
+            problems.extend(cls._derived_area_problems(faces, records, path))
         return problems
+
+    @classmethod
+    def _derived_area_problems(cls, faces: Sequence[Mapping[str, Any]], records: Any, path: str) -> List[Problem]:
+        """Refuse a collector's summed face-record area outside the solar-thermal assembly's area range.
+
+        The translator sums each record's share of its face's ``area_in_m2`` into one collector area
+        (``MeasureRegistry.collector_faces``); a face's area has no positive maximum in the contract,
+        so a sum of valid individual records can still leave the assembly range. A record whose
+        share names no face, states no share, or whose face states no positive finite area adds no
+        known area here, as it adds none to the translator's sum; its own problem is reported above.
+        """
+        if not isinstance(records, list):
+            return []
+        areas: List[float] = []
+        for record in records:
+            if not isinstance(record, Mapping):
+                continue
+            share = record.get(cls.SHARE)
+            found = cls.find(faces, record)
+            if not _is_number(share) or found is None:
+                continue
+            share_in_percent = _as_float(cast(Union[int, float], share))
+            if not Bounds.FACE_SHARE.holds(share_in_percent):
+                continue
+            area = faces[found].get(cls.FACE_AREA)
+            if not _is_number(area):
+                continue
+            area_in_m2 = _as_float(cast(Union[int, float], area))
+            if not math.isfinite(area_in_m2) or area_in_m2 <= 0.0:
+                continue
+            areas.append(share_in_percent / 100.0 * area_in_m2)
+        if not areas:
+            return []
+        total_in_m2 = math.fsum(areas)
+        bound = Bounds.COLLECTOR_AREA_IN_M2
+        if bound.holds(total_in_m2):
+            return []
+        return [
+            Problem(
+                path=path,
+                code=ProblemCode.RANGE_EXCEEDED,
+                message=(
+                    f"the collector's face records cover {total_in_m2:g} m2, outside HiSim's bound "
+                    f"{bound.describe()} ({bound.origin})"
+                ),
+            )
+        ]
 
 
 class InventoryRules:
@@ -3296,7 +3365,8 @@ class SemanticChecks:
             measures: The package's measures.
 
         Returns:
-            One ``measure.option.missing`` problem per record without a power.
+            One ``measure.option.missing`` problem per record without a power, and one
+            ``range.exceeded`` problem when an installation's legal record powers sum past the array range.
         """
         measure_id, option, field_name = cls.PHOTOVOLTAIC_RECORD_POWER
         found: List[Tuple[str, Any]] = []
@@ -3306,7 +3376,7 @@ class SemanticChecks:
         for index, entry in enumerate(measures):
             if str(entry.get("id")) == measure_id:
                 found.append((f"{InventoryPaths.package_measure(index)}.options.{option}", (entry.get("options") or {}).get(option)))
-        return [
+        problems = [
             Problem(
                 path=f"{path}[{index}].{field_name}",
                 code=ProblemCode.MEASURE_OPTION_MISSING,
@@ -3320,6 +3390,54 @@ class SemanticChecks:
             for index, record in enumerate(records)
             if isinstance(record, Mapping) and field_name not in record
         ]
+        problems.extend(cls._photovoltaic_sum_problems(found, field_name))
+        return problems
+
+    @classmethod
+    def _photovoltaic_sum_problems(cls, found: Sequence[Tuple[str, Any]], field_name: str) -> List[Problem]:
+        """Refuse a photovoltaic installation whose face records' powers sum outside the array range.
+
+        The translator writes the records' summed power into ``pv/array.power_in_watt``
+        (:meth:`hisim.renovisor.apply.MeasureRegistry.photovoltaic_system`). Each record's own bound
+        leaves a legal sum above the assembly maximum (two 60 kW records make 120 kW); the assembly
+        range is the bound for the sum. A missing or individually out-of-bound power is reported on its
+        own record and is not summed here, so one fault does not also produce a sum problem.
+        """
+        bound = Bounds.PV_FACE_POWER_IN_WATT
+        problems: List[Problem] = []
+        for path, records in found:
+            if not isinstance(records, list) or not records:
+                continue
+            powers: List[float] = []
+            for record in records:
+                if not isinstance(record, Mapping):
+                    powers = []
+                    break
+                power = record.get(field_name)
+                if not _is_number(power):
+                    powers = []
+                    break
+                value_in_watt = _as_float(cast(Union[int, float], power))
+                if not bound.holds(value_in_watt):
+                    powers = []
+                    break
+                powers.append(value_in_watt)
+            if not powers:
+                continue
+            total_in_watt = math.fsum(powers)
+            if bound.holds(total_in_watt):
+                continue
+            problems.append(
+                Problem(
+                    path=path,
+                    code=ProblemCode.RANGE_EXCEEDED,
+                    message=(
+                        f"the photovoltaic face records sum to {total_in_watt:g} W, outside HiSim's bound "
+                        f"{bound.describe()} ({bound.origin})"
+                    ),
+                )
+            )
+        return problems
 
     @classmethod
     def _options(cls, measure_id: str, options: Mapping[str, Any], path: str) -> List[Problem]:

@@ -11,9 +11,9 @@ description: Indirectly heated DHW cylinder charged by the heating assembly's dh
 
 parameters:
   volume_in_liter:
-    {type: float, unit: LITER, default: AUTO, range: {min: 100, max: 1000},
+    {type: float, unit: LITER, default: AUTO, range: {min: 5, max: 1000},
      description: Usable volume; AUTO is the class law per apartment.}
-     # range: a flat's 100 l cylinder up to a multi-apartment 1000 l one
+     # range: widened down to the request's 5 l lower edge (D35) up to a multi-apartment 1000 l one
   heat_transfer_coefficient_in_watt_per_m2_per_kelvin:
     {type: float, unit: WATT_PER_SQUARE_METER_PER_KELVIN, default: 0.36, range: {min: 0.1, max: 2.0},
      description: Heat-transfer coefficient of the cylinder surface to its surroundings.}

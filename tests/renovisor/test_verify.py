@@ -46,7 +46,7 @@ PANES = "field:already_performed_measures.windows.glazing_panes=3"
 #: A leaf that lands on exactly one configuration field and nothing else, below an occurrence its base adds: a
 #: battery's state of health scales the usable capacity alone (the roof share that was this probe left with
 #: contract a2dc2f4).
-SHARE = "field:already_performed_measures.battery_system.state_of_health_in_percent=0.1"
+SHARE = "field:already_performed_measures.battery_system.state_of_health_in_percent=4"
 
 #: A leaf that lands on exactly one configuration field, measured from the heat pump its prelude states: the rated W35 SCOP.
 RATING = "field:already_performed_measures.heating_system.scop_en14825_w35=10"
@@ -248,7 +248,7 @@ class TestTheThreeStages:
         original = Translator.translate
 
         def refusing_the_share(self: Translator, request: Request, applied: Any) -> Any:
-            if (request.house_document.get("battery") or {}).get("state_of_health_in_percent") == 0.1:
+            if (request.house_document.get("battery") or {}).get("state_of_health_in_percent") == 4:
                 raise TranslatorError("broken on purpose")
             return original(self, request, applied)
 
@@ -358,7 +358,7 @@ class TestRefusals:
 
     def test_a_subset_of_one_refused_pair_is_verified(self, runner: VerificationRunner) -> None:
         """A SCOP beside a gas boiler is refused, and its field has no entry in the subset; the run gives a verdict all the same."""
-        name = "pair:already_performed_measures.heating_system.scop_en14825_w35=1.009,type_of_system=conventional_gas_heating"
+        name = "pair:already_performed_measures.heating_system.scop_en14825_w35=2.5,type_of_system=conventional_gas_heating"
         [pair] = [probe for probe in ProbeSet.build() if probe.name == name]
         report = runner.run([pair])
 

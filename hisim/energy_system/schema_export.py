@@ -47,6 +47,7 @@ from hisim.energy_system.assemblies.model import AssemblyFile
 from hisim.energy_system.bindings import facts_read_by
 from hisim.energy_system.model import ComponentEntry, EnergySystemFile, Group, Variant, VariantOption
 from hisim.energy_system.names import NameRules
+from hisim.energy_system.repository import RepositoryLayout
 from hisim.energy_system.schema_classes import ComponentClassScan, JsonTypes
 from hisim.setup_rules.kinds import SetupKind
 
@@ -69,7 +70,7 @@ class SchemaBuilder:
     DIALECT: str = "https://json-schema.org/draft/2020-12/schema"
 
     #: Name of the committed schema file, which is what the mockups' editor line points at.
-    FILENAME: str = "energy_system_v3.schema.json"
+    FILENAME: str = RepositoryLayout.ENERGY_SYSTEM_SCHEMA_FILENAME
 
     #: Indentation of the written file, and a trailing newline, so that a diff of two exports
     #: reads line by line rather than as one changed line.
@@ -642,7 +643,7 @@ def default_schema_path() -> Path:
     Returns:
         ``hisim/energy_system_v3.schema.json``, which is what the mockups' editor line names.
     """
-    return Path(__file__).resolve().parents[1] / SchemaBuilder.FILENAME
+    return RepositoryLayout.default_schema_path()
 
 
 def export_schema(path: Any = None) -> Path:

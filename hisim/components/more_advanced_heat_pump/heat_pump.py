@@ -297,7 +297,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     #: Device group: 1 air/water, 2 brine/water, 3 water/water, 4 air/air.
     group_id: int = 1
     #: Outlet temperature the capacity law is rated at, on the secondary (sink) side, in °C.
-    flow_temperature_in_celsius: float = 52.0
+    flow_temperature_in_celsius: float = field(default=52.0, metadata={"unit": Units.CELSIUS})
     #: The highest supply temperature the hot-water circuit delivers, °C; the compressor has its own outlet limit. A
     #: charge whose outlet would exceed it is throttled to it. 75 °C is the highest
     #: flow temperature air/water heat pumps on the market reach (propane (R290) units' datasheets state 70-75 °C),

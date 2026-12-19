@@ -12,8 +12,10 @@ battery with bslib and check its energy ports: it charges from the electricity m
 into its car past every meter, and closes its balance with its inverter and cell losses and its stored change.
 """
 
+import copy
 from typing import Dict
 
+import pandas as pd
 import pytest
 
 from hisim import component as cp
@@ -39,8 +41,6 @@ def test_preset_standard_returns_expected_defaults() -> None:
     assert cfg.p_inv_custom == 1e4
     assert cfg.e_bat_custom == 30
     assert cfg.source_weight == 1
-    assert cfg.total_charged_energy_in_kilowatthour == 0
-    assert cfg.total_discharged_energy_in_kilowatthour == 0
 
 
 @pytest.mark.base
@@ -56,8 +56,6 @@ def test_an_assigned_component_id_overrides_building_and_name() -> None:
     assert cfg.p_inv_custom == 1e4
     assert cfg.e_bat_custom == 30
     assert cfg.source_weight == 1
-    assert cfg.total_charged_energy_in_kilowatthour == 0
-    assert cfg.total_discharged_energy_in_kilowatthour == 0
 
 
 @pytest.mark.base
@@ -102,15 +100,16 @@ def test_ev_battery_state_clone_edge_cases() -> None:
 
 
 class OneStep:
-    """One step of a standard car battery at 900 s, driven by a fake charge controller's command."""
+    """One step of a standard car battery at the configured step length, 900 s by default, driven by a fake charge controller's command."""
 
-    #: The step's duration, in s.
+    #: The default step's duration, in s.
     SECONDS_PER_TIMESTEP: int = 900
 
-    def __init__(self) -> None:
+    def __init__(self, seconds_per_timestep: int = SECONDS_PER_TIMESTEP) -> None:
         """Build the battery and the fake command output, and index both for one step's values."""
+        self.seconds_per_timestep = seconds_per_timestep
         self.battery = CarBattery(
-            my_simulation_parameters=SimulationParameters.one_day_only(2021, self.SECONDS_PER_TIMESTEP),
+            my_simulation_parameters=SimulationParameters.one_day_only(2021, seconds_per_timestep),
             config=CarBatteryConfig.preset_standard("CarBattery"),
         )
         self.command = cp.ComponentOutput(
@@ -197,3 +196,102 @@ def test_a_discharging_step_loses_nothing_and_drains_the_store_by_what_the_car_t
     assert values[CarBattery.InverterLossInWatt] == 0.0
     assert values[CarBattery.CellLossInWatt] == pytest.approx(0.0, abs=1e-9)
     assert OneStep.residual_in_watt(values) == pytest.approx(0.0, abs=1e-9)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("seconds_per_timestep", "expected_charged_in_kwh", "expected_discharged_in_kwh", "expected_losses_in_kwh"),
+    [(900, 6.0, 4.0, 2.0), (1800, 12.0, 8.0, 4.0)],
+)
+def test_post_processing_leaves_the_car_battery_configuration_as_it_was_built(
+    seconds_per_timestep: int,
+    expected_charged_in_kwh: float,
+    expected_discharged_in_kwh: float,
+    expected_losses_in_kwh: float,
+) -> None:
+    """Catches post-processing writing totals back onto the config, mis-wiring values, or using the wrong time base."""
+    run = OneStep(seconds_per_timestep)
+    config_before_run = copy.deepcopy(run.battery.battery_config)
+    rows = []
+    for command_in_watt in [1000.0] * 24 + [0.0] * 48 + [-1000.0] * 16:
+        values = run.run(command_in_watt)
+        rows.append([values[output.field_name] for output in run.battery.outputs])
+    postprocessing_results = pd.DataFrame(rows)
+    all_outputs = list(run.battery.outputs)
+
+    opex = run.battery.get_cost_opex(all_outputs=all_outputs, postprocessing_results=postprocessing_results)
+    kpi_entries = run.battery.get_component_kpi_entries(
+        all_outputs=all_outputs, postprocessing_results=postprocessing_results
+    )
+    kpi_values_by_name = {entry.name: entry.value for entry in kpi_entries}
+
+    assert opex.total_consumption_in_kwh == expected_losses_in_kwh
+    assert kpi_values_by_name == {
+        "Total charged electricity for electric car": expected_charged_in_kwh,
+        "Total discharged electricity for electric car": expected_discharged_in_kwh,
+        "Total losses of car battery": expected_losses_in_kwh,
+    }
+    assert run.battery.battery_config == config_before_run
+
+
+@pytest.mark.base
+def test_compute_energy_totals_in_kwh_sums_the_two_power_outputs_with_the_published_rounding() -> None:
+    """Catches totals from the wrong output, wrong time base, or without the 0.1 kWh rounding."""
+    battery = OneStep().battery
+    all_outputs = list(battery.outputs)
+    columns = {index: [0.0] * 4 for index in range(len(all_outputs))}
+    columns[all_outputs.index(battery.p_bs)] = [1000.0] * 4  # 4 * 1000 W * 900 s = 1.0 kWh
+    columns[all_outputs.index(battery.p_bs_discharge)] = [240.0] * 4  # 0.24 kWh rounds to 0.2 kWh
+    frame = pd.DataFrame(columns)
+
+    totals = CarBattery.compute_energy_totals_in_kwh(
+        all_outputs=all_outputs,
+        postprocessing_results=frame,
+        component_name=battery.component_name,
+        seconds_per_timestep=OneStep.SECONDS_PER_TIMESTEP,
+    )
+
+    assert totals.charged_energy_in_kwh == pytest.approx(1.0)
+    assert totals.discharged_energy_in_kwh == pytest.approx(0.2)
+
+
+@pytest.mark.base
+def test_compute_energy_totals_in_kwh_ignores_other_components_and_reports_missing_outputs_as_none() -> None:
+    """Catches a total read from another component's output or invented when an output is absent."""
+    battery = OneStep().battery
+    charging, discharging = battery.p_bs, battery.p_bs_discharge
+    noise = cp.ComponentOutput(
+        "OtherBattery",
+        CarBattery.AcBatteryChargingPower,
+        lt.LoadTypes.ELECTRICITY,
+        lt.Units.WATT,
+        postprocessing_flag=[lt.InandOutputType.CHARGE],
+        component_id=ComponentID("OtherBattery"),
+    )
+    frame = pd.DataFrame({0: [5000.0], 1: [400.0], 2: [1200.0]})
+
+    totals = CarBattery.compute_energy_totals_in_kwh(
+        all_outputs=[noise, discharging, charging],
+        postprocessing_results=frame,
+        component_name=battery.component_name,
+        seconds_per_timestep=OneStep.SECONDS_PER_TIMESTEP,
+    )
+    without_charging = CarBattery.compute_energy_totals_in_kwh(
+        all_outputs=[noise, discharging],
+        postprocessing_results=frame.loc[:, [0, 1]],
+        component_name=battery.component_name,
+        seconds_per_timestep=OneStep.SECONDS_PER_TIMESTEP,
+    )
+    without_discharging = CarBattery.compute_energy_totals_in_kwh(
+        all_outputs=[noise, charging],
+        postprocessing_results=frame.loc[:, [0, 2]],
+        component_name=battery.component_name,
+        seconds_per_timestep=OneStep.SECONDS_PER_TIMESTEP,
+    )
+
+    assert totals.charged_energy_in_kwh == pytest.approx(0.3)  # 1200 W * 900 s = 0.3 kWh
+    assert totals.discharged_energy_in_kwh == pytest.approx(0.1)  # 400 W * 900 s = 0.1 kWh
+    assert without_charging.charged_energy_in_kwh is None
+    assert without_charging.discharged_energy_in_kwh == pytest.approx(0.1)
+    assert without_discharging.charged_energy_in_kwh == pytest.approx(0.3)
+    assert without_discharging.discharged_energy_in_kwh is None

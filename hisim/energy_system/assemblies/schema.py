@@ -19,6 +19,7 @@ from hisim import loadtypes as lt
 from hisim.energy_system.assemblies.model import AssemblyFile, ConstraintKind, MonotoneDirection, ParameterType
 from hisim.energy_system.imports_model import ImportEntry
 from hisim.energy_system.model import ComponentEntry
+from hisim.energy_system.repository import RepositoryLayout
 from hisim.energy_system.schema_export import SchemaBuilder, default_schema_path, render_schema
 
 
@@ -26,7 +27,7 @@ class AssemblySchemaBuilder:
     """Assembles the JSON Schema of the assembly file."""
 
     #: The committed file, written next to the energy-system schema.
-    FILENAME: ClassVar[str] = "assembly_v4.schema.json"
+    FILENAME: ClassVar[str] = RepositoryLayout.ASSEMBLY_SCHEMA_FILENAME
 
     #: The definitions taken from the energy-system schema.
     SHARED: ClassVar[tuple] = (

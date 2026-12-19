@@ -3,6 +3,7 @@
 # Owned
 from dataclasses import dataclass, field
 import logging
+import math
 from typing import ClassVar, List, Optional, Tuple
 
 import pandas as pd
@@ -39,7 +40,9 @@ from hisim.config import (
     Sizable,
     Size,
     SizingContext,
+    SizingLaw,
     concrete,
+    is_auto,
     preset,
     sized_field,
 )
@@ -57,6 +60,26 @@ from hisim.postprocessing.kpi_computation.kpi_structure import (
 )
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.economics.facts import CostRelevance
+
+
+def _require_finite_positive_power_in_watt(power_in_watt: float) -> float:
+    """Return a heater power above 0 W, refusing a non-finite or non-positive value.
+
+    Args:
+        power_in_watt: The heater's maximum electric power, in W.
+
+    Returns:
+        The validated power, in W.
+
+    Raises:
+        ValueError: If the power is not finite or not above 0 W.
+    """
+    if not math.isfinite(power_in_watt) or power_in_watt <= 0.0:
+        raise ValueError(
+            f"The electric heater's maximum_electric_power_w must be a finite power above 0 W, "
+            f"got {power_in_watt!r} W."
+        )
+    return power_in_watt
 
 
 @dataclass_json
@@ -105,6 +128,13 @@ class ElectricHeatingConfig(ConfigBase):
     #: domestic electric water heater, whose safety cut-out acts above it (EN 60335-2-21); it lies above the
     #: controller's 75 °C hot-water supply aim (the 60 °C aim plus its 15 K hysteresis).
     maximal_dhw_supply_temperature_in_celsius: float = field(default=80.0, metadata={"unit": Units.CELSIUS})
+
+    def __post_init__(self) -> None:
+        """Refuse a concrete maximum electric power that is not finite or not above 0 W."""
+        if not is_auto(self.maximum_electric_power_w) and not isinstance(
+            self.maximum_electric_power_w, SizingLaw
+        ):
+            _require_finite_positive_power_in_watt(concrete(self.maximum_electric_power_w))
 
     @staticmethod
     def sizing_facts(config: "ElectricHeatingConfig", ctx: SizingContext) -> dict:
@@ -158,8 +188,8 @@ class SpaceHeatingDelivery:
 
     """The heat an electric heater delivers to the rooms in one step.
 
-    A value object, so the power and the energy cannot be swapped by position. The energy is the building's stated
-    demand energy, or the available power over the step when that is lower.
+    A value object, so the power and the energy cannot be swapped by position. Both are the building's stated
+    demand, capped at the appliance's electric limit over the step.
     """
 
     #: The heat flow into the rooms, in W.
@@ -227,6 +257,7 @@ class ElectricHeating(PhysicsComponent):
             my_config=config,
             my_display_config=my_display_config,
         )
+        _require_finite_positive_power_in_watt(concrete(self.config.maximum_electric_power_w))
         #: The hot-water circuit's pump: it carries the power the heater regulates over the lift the controller asks
         #: for, ``m = P / (c lift)``, without bounds. For example, 1.5 kW over a 25 K lift pump 0.0144 kg/s. The rooms
         #: are heated directly, without a pump.
@@ -543,9 +574,9 @@ class ElectricHeating(PhysicsComponent):
     ) -> "SpaceHeatingDelivery":
         """Return the heat the heater delivers to the rooms in this step, as power and energy.
 
-        In space-heating mode the heater covers the building's heating demand; in parallel mode it covers it up to
-        the power the hot water leaves; otherwise it delivers nothing. A negative demand (a cooling demand) gets no
-        heat.
+        In space-heating mode the heater covers the building's heating demand up to its maximal electric power; in
+        parallel mode it covers it up to the power the hot water leaves; otherwise it delivers nothing. A negative
+        demand (a cooling demand) gets no heat.
 
         Raises:
             ValueError: If the hot water takes the whole maximal power in parallel mode.
@@ -556,15 +587,17 @@ class ElectricHeating(PhysicsComponent):
         demand_in_watt_hour = stsv.get_input_value(self.theoretical_thermal_building_energy_channel)
         if demand_in_watt < 0:
             return SpaceHeatingDelivery(power_in_watt=0.0, energy_in_watt_hour=0.0)
-        if heating_mode == HeatingMode.SPACE_HEATING:
-            return SpaceHeatingDelivery(power_in_watt=demand_in_watt, energy_in_watt_hour=demand_in_watt_hour)
-        maximum_electric_power_in_watt = concrete(self.config.maximum_electric_power_w)
-        if maximum_electric_power_in_watt - hot_water_power_in_watt <= 0:
-            raise ValueError(
-                f"Electric load for DHW {hot_water_power_in_watt}W is equal or higher "
-                f"than maximal electric load {maximum_electric_power_in_watt}. "
-            )
-        available_electric_load_in_watt = maximum_electric_power_in_watt - hot_water_power_in_watt
+        maximum_electric_power_in_watt = _require_finite_positive_power_in_watt(
+            concrete(self.config.maximum_electric_power_w)
+        )
+        available_electric_load_in_watt = maximum_electric_power_in_watt
+        if heating_mode == HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL:
+            if maximum_electric_power_in_watt - hot_water_power_in_watt <= 0:
+                raise ValueError(
+                    f"Electric load for DHW {hot_water_power_in_watt}W is equal or higher "
+                    f"than maximal electric load {maximum_electric_power_in_watt}. "
+                )
+            available_electric_load_in_watt = maximum_electric_power_in_watt - hot_water_power_in_watt
         if demand_in_watt > available_electric_load_in_watt:
             logging.debug("The needed thermal power for space heating is higher than the maximum connected load.")
         return SpaceHeatingDelivery(
@@ -647,6 +680,7 @@ class ElectricHeating(PhysicsComponent):
         Returns:
             The circuit's mass flow, supply temperature and heat.
         """
+        maximal_power_in_watt = _require_finite_positive_power_in_watt(maximal_power_in_watt)
         if lift_in_kelvin <= 0:
             return hydronics.FluidStream.idle(t_return_c=return_temperature_in_celsius)
         regulated_power_in_watt = min(

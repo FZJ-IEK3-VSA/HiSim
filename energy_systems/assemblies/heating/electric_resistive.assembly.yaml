@@ -25,9 +25,8 @@ parameters:
   power_in_watt:
     {type: float, unit: WATT, default: AUTO, range: {min: 2000, max: 40000},
      description: 'Maximal electric power and so the maximal heat; AUTO is the building''s heating load. The heater
-       caps only the steps that also heat water; a space-heating-only step follows the building''s demand.'}
+       caps both space-heating-only and parallel steps at this power.'}
      # range: the request's generator-power box, 2 to 40 kW (D35)
-     # the uncapped space-heating-only steps are a component bug, hisim-component-physics-4g9.30
 
 components:
   Controller:

@@ -20,7 +20,7 @@ import pytest
 from hisim import hydronics
 from hisim import loadtypes as lt
 from hisim.component import ComponentOutput
-from hisim.config import DisplayConfig
+from hisim.config import ComponentID, DisplayConfig, Size, SizingContext
 from hisim.components.dual_circuit_system import HeatingMode
 from hisim.components.generic_electric_heating import ElectricHeating, ElectricHeatingConfig
 from hisim.simulationparameters import SimulationParameters
@@ -37,7 +37,9 @@ _SECONDS_PER_TIMESTEP = 3600
 _N_TIMESTEPS = 2
 
 
-def _make_electric_heating() -> ElectricHeating:
+def _make_electric_heating(
+    seconds_per_timestep: int = _SECONDS_PER_TIMESTEP,
+) -> ElectricHeating:
     """Build an :class:`ElectricHeating` with DHW preparation enabled.
 
     Enabling domestic-hot-water preparation ensures both the space-heating and
@@ -45,7 +47,7 @@ def _make_electric_heating() -> ElectricHeating:
     searches for in ``all_outputs``.
     """
     my_simulation_parameters = SimulationParameters.one_day_only(
-        year=2021, seconds_per_timestep=_SECONDS_PER_TIMESTEP
+        year=2021, seconds_per_timestep=seconds_per_timestep
     )
     config = ElectricHeatingConfig.preset_resistive("ElectricHeating")
     config.with_domestic_hot_water_preparation = True
@@ -308,6 +310,153 @@ def test_the_idle_hot_water_circuit_supplies_its_return_while_the_rooms_are_heat
     assert outputs[ElectricHeating.WaterOutputDhwMassFlowRate] == 0.0
     assert outputs[ElectricHeating.ThermalOutputShPower] == 3000.0
     assert outputs[ElectricHeating.ElectricOutputShPower] == 3000.0
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    (
+        "seconds_per_timestep",
+        "demand_in_watt",
+        "demand_in_watt_hour",
+        "expected_power_in_watt",
+        "expected_energy_in_watt_hour",
+    ),
+    [
+        (3600, 5000.0, 5000.0, 2000.0, 2000.0),  # both demand and step energy above the 2 kW cap
+        (3600, 3000.0, 1500.0, 2000.0, 1500.0),  # power capped, the building's step energy already below the cap
+        (3600, 1500.0, 1500.0, 1500.0, 1500.0),  # below the cap: the full demand is delivered
+        (900, 3000.0, 750.0, 2000.0, 500.0),  # the 900 s energy cap: 2 kW over 900 s is 500 Wh
+    ],
+)
+def test_space_heating_only_steps_are_capped_at_the_maximum_electric_power(
+    seconds_per_timestep: int,
+    demand_in_watt: float,
+    demand_in_watt_hour: float,
+    expected_power_in_watt: float,
+    expected_energy_in_watt_hour: float,
+) -> None:
+    """Catches a space-heating-only step that follows the building demand past the appliance's electric limit."""
+    heater = _make_electric_heating(seconds_per_timestep=seconds_per_timestep)
+    heater.config.maximum_electric_power_w = 2000.0
+    outputs = AllInputsRig.step_once(
+        heater,
+        {
+            ElectricHeating.HeatingMode: HeatingMode.SPACE_HEATING.value,
+            ElectricHeating.TheoreticalHeatingDemand: demand_in_watt,
+            ElectricHeating.TheoreticalHeatingEnergyDemand: demand_in_watt_hour,
+            ElectricHeating.WaterInputTemperatureDhw: 52.5,
+            ElectricHeating.SupplyTemperatureSetForDHWInCelsius: 75.0,
+        },
+    )
+    assert outputs[ElectricHeating.ThermalOutputShPower] == pytest.approx(expected_power_in_watt, abs=1e-9)
+    assert outputs[ElectricHeating.ThermalOutputShEnergy] == pytest.approx(expected_energy_in_watt_hour, abs=1e-9)
+    assert outputs[ElectricHeating.ElectricOutputShPower] == pytest.approx(expected_power_in_watt, abs=1e-9)
+    assert outputs[ElectricHeating.ElectricOutputShEnergy] == pytest.approx(expected_energy_in_watt_hour, abs=1e-9)
+
+
+@pytest.mark.base
+def test_maximum_electric_power_accepts_a_per_preset_sizing_law() -> None:
+    """A per-preset SizingLaw on maximum_electric_power_w is unresolved, not an invalid concrete value."""
+    config = ElectricHeatingConfig(
+        component_id=ComponentID(name="ElectricHeating"),
+        maximum_electric_power_w=Size.HEATING_LOAD_IN_WATT * 1.0,
+    )
+    resolved = config.resolve(SizingContext(heating_load_in_watt=3000.0))
+    assert resolved.maximum_electric_power_w == pytest.approx(3000.0)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("invalid_power_in_watt", [0.0, -8000.0, float("nan")])
+def test_invalid_maximum_electric_power_is_refused_when_built_and_before_use(
+    invalid_power_in_watt: float,
+) -> None:
+    """Refuses a zero, negative or NaN maximum at config build, component build and before a step."""
+    with pytest.raises(ValueError, match="maximum_electric_power_w"):
+        ElectricHeatingConfig(
+            component_id=ComponentID(name="ElectricHeating"),
+            maximum_electric_power_w=invalid_power_in_watt,
+        )
+
+    config = ElectricHeatingConfig.preset_resistive("ElectricHeating")
+    config.maximum_electric_power_w = invalid_power_in_watt
+    my_simulation_parameters = SimulationParameters.one_day_only(
+        year=2021, seconds_per_timestep=_SECONDS_PER_TIMESTEP
+    )
+    with pytest.raises(ValueError, match="maximum_electric_power_w"):
+        ElectricHeating(
+            my_simulation_parameters=my_simulation_parameters,
+            config=config,
+        )
+
+    heater = _make_electric_heating()
+    heater.config.maximum_electric_power_w = invalid_power_in_watt
+    with pytest.raises(ValueError, match="maximum_electric_power_w"):
+        AllInputsRig.step_once(
+            heater,
+            {
+                ElectricHeating.HeatingMode: HeatingMode.SPACE_HEATING.value,
+                ElectricHeating.TheoreticalHeatingDemand: 3000.0,
+                ElectricHeating.TheoreticalHeatingEnergyDemand: 750.0,
+                ElectricHeating.WaterInputTemperatureDhw: 52.5,
+                ElectricHeating.SupplyTemperatureSetForDHWInCelsius: 75.0,
+            },
+        )
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("seconds_per_timestep", [3600, 900])
+def test_parallel_steps_leave_the_hot_water_power_to_space_heating(
+    seconds_per_timestep: int,
+) -> None:
+    """Parallel mode caps space heating at the maximum minus the 500 W hot-water circuit."""
+    heater = _make_electric_heating(seconds_per_timestep=seconds_per_timestep)
+    heater.config.maximum_electric_power_w = 2000.0
+    demand_in_watt_hour = 3000.0
+    expected_power_in_watt = 1500.0
+    expected_energy_in_watt_hour = min(
+        demand_in_watt_hour,
+        expected_power_in_watt * seconds_per_timestep / 3600.0,
+    )
+    outputs = AllInputsRig.step_once(
+        heater,
+        {
+            ElectricHeating.HeatingMode: HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL.value,
+            ElectricHeating.TheoreticalHeatingDemand: 3000.0,
+            ElectricHeating.TheoreticalHeatingEnergyDemand: demand_in_watt_hour,
+            ElectricHeating.DeltaTemperatureNeededForDHW: 25.0,
+            ElectricHeating.WaterInputTemperatureDhw: 50.0,
+            ElectricHeating.SupplyTemperatureSetForDHWInCelsius: 75.0,
+        },
+    )
+    assert outputs[ElectricHeating.ThermalOutputDhwPower] == pytest.approx(500.0, abs=1e-9)
+    assert outputs[ElectricHeating.ElectricOutputDhwPower] == pytest.approx(500.0, abs=1e-9)
+    assert outputs[ElectricHeating.ThermalOutputShPower] == pytest.approx(expected_power_in_watt, abs=1e-9)
+    assert outputs[ElectricHeating.ThermalOutputShEnergy] == pytest.approx(expected_energy_in_watt_hour, abs=1e-9)
+    assert outputs[ElectricHeating.ElectricOutputShPower] == pytest.approx(expected_power_in_watt, abs=1e-9)
+    assert outputs[ElectricHeating.ElectricOutputShEnergy] == pytest.approx(expected_energy_in_watt_hour, abs=1e-9)
+    assert outputs[ElectricHeating.ElectricOutputShPower] + outputs[ElectricHeating.ElectricOutputDhwPower] == pytest.approx(
+        2000.0, abs=1e-9
+    )
+
+
+@pytest.mark.base
+def test_parallel_step_refuses_hot_water_power_that_takes_the_whole_maximum() -> None:
+    """A hot-water circuit at the full 2 kW leaves no space-heating power and raises."""
+    heater = _make_electric_heating()
+    heater.config.maximum_electric_power_w = 2000.0
+    heater.config.maximal_dhw_supply_temperature_in_celsius = 200.0
+    with pytest.raises(ValueError, match="equal or higher"):
+        AllInputsRig.step_once(
+            heater,
+            {
+                ElectricHeating.HeatingMode: HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL.value,
+                ElectricHeating.TheoreticalHeatingDemand: 3000.0,
+                ElectricHeating.TheoreticalHeatingEnergyDemand: 750.0,
+                ElectricHeating.DeltaTemperatureNeededForDHW: 100.0,
+                ElectricHeating.WaterInputTemperatureDhw: 50.0,
+                ElectricHeating.SupplyTemperatureSetForDHWInCelsius: 200.0,
+            },
+        )
 
 
 @pytest.mark.base

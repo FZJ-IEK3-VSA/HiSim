@@ -45,6 +45,7 @@ from hisim.config.introspection import ConfigDescription, describe_config
 from hisim.config.presets import constructors_of
 from hisim.energy_system.assemblies.model import AssemblyFile
 from hisim.energy_system.bindings import facts_read_by
+from hisim.energy_system.imports_model import ImportEntry, InstallationYearBounds
 from hisim.energy_system.model import ComponentEntry, EnergySystemFile, Group, Variant, VariantOption
 from hisim.energy_system.names import NameRules
 from hisim.energy_system.schema_classes import ComponentClassScan, JsonTypes
@@ -346,7 +347,15 @@ class SchemaBuilder:
         }
         site_keys = ("partner", "wires", "circuit", "carrier", "outputs", "optional")
         reserved = {
-            "installation_year": {"type": "integer", "description": "Recorded for the economics, never read (D18)."},
+            "installation_year": {
+                "type": "integer",
+                "minimum": InstallationYearBounds.MINIMUM,
+                "maximum": InstallationYearBounds.MAXIMUM,
+                "description": "The installation year: recorded for the economics and passed by the expansion to every "
+                "member whose config declares an installation_year field, authoritative over a member's own config "
+                "or constructor year; no line is written when a preset or default member already resolves to it "
+                f"(D18). A plausible calendar year, {InstallationYearBounds.MINIMUM}..{InstallationYearBounds.MAXIMUM}.",
+            },
             "quote": {"type": "object", "description": "Recorded for the economics, never read (D22)."},
         }
         return {
@@ -370,11 +379,25 @@ class SchemaBuilder:
                 "type": "object",
                 "additionalProperties": False,
                 "required": ["assembly"],
-                "not": {"required": ["instances", "parameters"]},
+                "not": {
+                    "anyOf": [
+                        {"required": ["instances", "parameters"]},
+                        {"required": ["instances", "installation_year"]},
+                        {"required": ["instances", "quote"]},
+                    ]
+                },
                 "properties": {
                     "assembly": {"type": "string", "pattern": cls.ASSEMBLY_PATTERN},
                     "order": cls.ORDER,
-                    "parameters": {"type": "object", "propertyNames": {"$ref": "#/$defs/name"}},
+                    "parameters": {
+                        "type": "object",
+                        "propertyNames": {
+                            "allOf": [
+                                {"$ref": "#/$defs/name"},
+                                {"not": {"enum": list(ImportEntry.RESERVED_KEYS)}},
+                            ]
+                        },
+                    },
                     "instances": {
                         "type": "object",
                         "minProperties": 1,

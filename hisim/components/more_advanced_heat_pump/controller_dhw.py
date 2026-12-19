@@ -68,7 +68,7 @@ class MoreAdvancedHeatPumpHPLibControllerDHWConfig(ConfigBase):
     field is sizable and the preset takes nothing but the instance name.
     """
 
-    MAIN_CLASS = "hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW"
+    MAIN_CLASS = "hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLibControllerDHW"
 
     component_id: ComponentID
     #: lower set temperature of DHW Storage, given in °C

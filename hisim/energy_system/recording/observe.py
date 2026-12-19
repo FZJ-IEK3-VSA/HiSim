@@ -29,6 +29,7 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 from hisim.component import Component, PhysicsComponent
 from hisim.dynamic_component import DynamicComponent
 from hisim.energy_system.parity import ResolvedWire, WiringSnapshot
+from hisim.energy_system.schema_classes import recorded_class_path
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 from hisim.setup_rules.kinds import SetupKind
@@ -271,7 +272,7 @@ class SystemObserver:
             )
         return ObservedComponent(
             name=component.component_name,
-            class_path=f"{type(component).__module__}.{type(component).__qualname__}",
+            class_path=recorded_class_path(type(component)),
             class_name=component.get_classname(),
             config=component.config,
             connect_automatically=connect_automatically,

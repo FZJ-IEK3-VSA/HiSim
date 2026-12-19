@@ -65,23 +65,22 @@ class Documents:
 class Twins:
     """Locates the committed energy-system documents the schema is checked against.
 
-    A recorded twin is the file a setup records as its declarative form. It names each class by the
-    spelling of the module that defines it (``hisim.components.building.building.Building``),
-    which is not the shorter package spelling the mockups use. The one hand-written reference
-    file, ``gas_boiler_household``, writes the building in the shorter spelling as well. The schema
-    has to check an entry under either spelling equally strictly.
+    A recorded twin is the file a setup records as its declarative form. It names a packaged class
+    by its package path (``hisim.components.building.Building``), and the schema also keeps the
+    defining-module spelling (``hisim.components.building.building.Building``) that files written
+    before the package-path rule carry. The schema has to check an entry under either spelling
+    equally strictly.
     """
 
     #: The directory of the committed documents, found from this file so that the tests do not
     #: depend on the directory pytest is started from.
     DIRECTORY: ClassVar[Path] = Path(__file__).resolve().parent.parent / "energy_systems"
 
-    #: A recorded twin whose building entry carries a sparse ``config`` block, under the long
-    #: spelling.
+    #: A recorded twin whose building entry carries a sparse ``config`` block.
     WITH_BUILDING_CONFIG: ClassVar[Path] = DIRECTORY / "household_gas_building_sizer.energy_system.yaml"
 
-    #: The class path the recorder writes for the building: its defining module and class name.
-    BUILDING_CLASS_PATH: ClassVar[str] = Building.get_full_classname()
+    #: The class path the recorder writes for the building: its package path.
+    BUILDING_CLASS_PATH: ClassVar[str] = ComponentClassScan.path_of(Building)
 
     @classmethod
     def all_paths(cls) -> List[Path]:
@@ -408,9 +407,9 @@ def test_every_class_spelling_the_schema_accepts_carries_exactly_one_class_branc
 def test_a_recorded_twin_with_a_bad_building_config_is_refused(validator: Any) -> None:
     """Catches the building entry of a twin escaping the schema's check of its ``config``.
 
-    The recorded twins name the building by its defining module's path, which is not the spelling
-    the mockups use. The unchanged twin has to validate, and the same twin with a field the building
-    does not have and a number written as a word has to be refused at exactly those two places.
+    The recorded twins name the building by its package path. The unchanged twin has to validate,
+    and the same twin with a field the building does not have and a number written as a word has to
+    be refused at exactly those two places.
     """
     twin = Twins.load(Twins.WITH_BUILDING_CONFIG)
     building = twin["components"]["Building"]

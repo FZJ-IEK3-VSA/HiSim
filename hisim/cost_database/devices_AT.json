@@ -20,7 +20,6 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
       "source_ids": [
         "src_capex_38",
         "src_capex_39",
@@ -49,7 +48,6 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
       "source_ids": [
         "src_capex_39",
         "src_capex_41",
@@ -78,7 +76,6 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
       "source_ids": [
         "src_capex_37",
         "src_capex_41",
@@ -107,7 +104,6 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
       "source_ids": [
         "src_capex_37",
         "src_capex_41",
@@ -136,7 +132,6 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
       "source_ids": [
         "src_capex_37",
         "src_capex_41",
@@ -164,7 +159,6 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
       "source_ids": [
         "src_capex_20",
         "src_capex_37",
@@ -193,7 +187,6 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
       "source_ids": [
         "src_capex_37",
         "src_capex_41",
@@ -222,7 +215,6 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
       "source_ids": [
         "src_capex_41",
         "src_capex_45",
@@ -250,7 +242,6 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
       "source_ids": [
         "src_capex_19",
         "src_capex_20",
@@ -279,7 +270,6 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
       "source_ids": [
         "src_capex_19",
         "src_capex_20",
@@ -308,7 +298,6 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
       "source_ids": [
         "src_capex_19",
         "src_capex_20",
@@ -337,7 +326,6 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
       "source_ids": [
         "src_capex_46",
         "src_capex_20",
@@ -366,7 +354,6 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
       "source_ids": [
         "src_capex_34",
         "src_capex_23"
@@ -393,7 +380,6 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
       "source_ids": [
         "src_capex_34",
         "src_capex_35",
@@ -422,7 +408,6 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
       "source_ids": [
         "src_capex_26",
         "src_expert_migration"
@@ -449,7 +434,6 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
       "source_ids": [
         "src_capex_27",
         "src_expert_migration"
@@ -476,7 +460,6 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
       "source_ids": [
         "src_capex_28"
       ],

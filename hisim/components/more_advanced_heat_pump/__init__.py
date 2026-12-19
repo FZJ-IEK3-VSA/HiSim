@@ -28,7 +28,43 @@ The modules import each other in one direction only: ``backup_rod`` <- ``heat_pu
 ``heat_pump`` imports all of them; the two ways back, the two controllers' default connections to the heat pump,
 import ``heat_pump`` inside the method that needs it.
 
-This ``__init__`` re-exports nothing: every name is imported from the module that defines it, and an energy-system
-file names a class by that module, for example
-``hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib``.
+This ``__init__`` re-exports the component classes, their configurations and their public nouns, so
+``hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLib`` and the two controllers are the package
+paths an energy-system file records; the defining modules keep importing under their own names.
 """
+
+from hisim.components.more_advanced_heat_pump.controller_space_heating import (
+    AccumulatedStarts,
+    HeatPumpSpaceHeatingControllerState,
+    HeatPumpSpaceHeatingMode,
+    MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
+    MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
+)
+from hisim.components.more_advanced_heat_pump.controller_dhw import (
+    HeatPumpDhwControllerState,
+    HeatPumpDhwState,
+    MoreAdvancedHeatPumpHPLibControllerDHW,
+    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
+)
+from hisim.components.more_advanced_heat_pump.heat_pump import (
+    MoreAdvancedHeatPumpHPLib,
+    MoreAdvancedHeatPumpHPLibConfig,
+    MoreAdvancedHeatPumpHPLibState,
+    PositionHotWaterStorageInSystemSetup,
+)
+
+__all__ = [
+    "AccumulatedStarts",
+    "HeatPumpDhwControllerState",
+    "HeatPumpDhwState",
+    "HeatPumpSpaceHeatingControllerState",
+    "HeatPumpSpaceHeatingMode",
+    "MoreAdvancedHeatPumpHPLib",
+    "MoreAdvancedHeatPumpHPLibConfig",
+    "MoreAdvancedHeatPumpHPLibControllerDHW",
+    "MoreAdvancedHeatPumpHPLibControllerDHWConfig",
+    "MoreAdvancedHeatPumpHPLibControllerSpaceHeating",
+    "MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig",
+    "MoreAdvancedHeatPumpHPLibState",
+    "PositionHotWaterStorageInSystemSetup",
+]

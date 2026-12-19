@@ -266,34 +266,45 @@ class SolarThermalSystemConfig(ConfigBase):
 
     MAIN_CLASS = "hisim.components.solar_thermal_system.SolarThermalSystem"
 
-    #: How much collector a solar thermal system gets per apartment it serves. The whole of the
+    #: How much collector a solar thermal system gets per apartment it serves, in m². The whole of the
     #: collector sizing law: a building with three flats gets three times the collector of a
     #: single-family house, the law assuming that hot water demand scales with the number of
-    #: dwellings.
+    #: dwellings. Source: an estimate carried over from the household solar-thermal setups'
+    #: original "4 m² per apartment" value, adopted as the sizing law by owner decision D-7
+    #: (2026-09-10).
     COLLECTOR_AREA_IN_M2_PER_APARTMENT: ClassVar[float] = 4.0
 
     component_id: ComponentID
 
     #: Compass direction the collector plane faces, in degrees clockwise from north; 180 is south.
+    #: Source: an estimate, due south (180°), the usual fixed-collector orientation for maximum
+    #: annual yield in the northern hemisphere and the original household solar-thermal setup
+    #: default.
     azimuth: float = dataclasses.field(default=180.0, metadata={"unit": loadtypes.Units.DEGREES})
-    #: Inclination of the collector plane against the horizontal, in degrees.
+    #: Inclination of the collector plane against the horizontal, in degrees. Source: an estimate,
+    #: 30°, a common roof pitch and the usual tilt for a fixed domestic-hot-water collector at
+    #: central-European latitudes, the original household solar-thermal setup default.
     tilt: float = dataclasses.field(default=30.0, metadata={"unit": loadtypes.Units.DEGREES})
 
-    # The three numbers of the efficiency curve are taken from the Excel sheet that can be
-    # downloaded from
-    # http://www.estif.org/solarkeymarknew/the-solar-keymark-scheme-rules/21-certification-bodies/certified-products/58-collector-performance-parameters
-    # Values were determined by changing eta_0, a_1 and a_2 so that the curve fits with the
-    # typical flat plate curve.
+    # Source for the three efficiency-curve numbers (eta_0, a_1 and a_2): the Solar Keymark
+    # certified collector performance parameters (ESTIF, Solar Keymark scheme rules,
+    # http://www.estif.org/solarkeymarknew/the-solar-keymark-scheme-rules/21-certification-bodies/certified-products/58-collector-performance-parameters).
+    # The values are an estimate: they were determined by changing eta_0, a_1 and a_2 so that
+    # the curve fits the typical flat-plate collector curve.
     #: Optical efficiency: the share of the irradiance on the plane that reaches the fluid while
-    #: collector and ambient air are equally warm.
+    #: collector and ambient air are equally warm. Source: the Solar Keymark typical flat-plate
+    #: fit above.
     eta_0: float = 0.78
-    #: First-order thermal loss coefficient, in W/(m2*K).
+    #: First-order thermal loss coefficient, in W/(m2*K). Source: the Solar Keymark typical
+    #: flat-plate fit above.
     a_1_w_m2_k: float = 3.2
-    #: Second-order thermal loss coefficient, in W/(m2*K2).
+    #: Second-order thermal loss coefficient, in W/(m2*K2). Source: the Solar Keymark typical
+    #: flat-plate fit above.
     a_2_w_m2_k: float = 0.015
 
     #: Whether an old solar pump is installed rather than a new one. An old one draws 35 W while
-    #: it runs, a new one 10 W.
+    #: it runs, a new one 10 W (the estimates of SolarThermalSystem.OLD_PUMP_POWER_IN_WATT and
+    #: SolarThermalSystem.PUMP_POWER_IN_WATT).
     old_solar_pump: bool = False
 
     #: CO2 footprint of investment in kg. Left None, so that the capex computation derives it
@@ -308,7 +319,9 @@ class SolarThermalSystemConfig(ConfigBase):
     #: Subsidies as a percentage of the investment costs. Left None, as the footprint above.
     subsidy_as_percentage_of_investment_costs: Optional[float] = None
 
-    #: Weight of the component, which defines its place in the control hierarchy.
+    #: Weight of the component, which defines its place in the control hierarchy. Source: an
+    #: implementation convention, not a physical quantity -- 1 is the default rank of
+    #: ``SolarThermalSystemConfig`` and the recorded fleet.
     source_weight: int = 1
 
     #: Collector area in m2, sized to the building it serves.
@@ -389,10 +402,12 @@ class SolarThermalSystemConfig(ConfigBase):
         """A Solar Keymark flat-plate collector at the weather's location, facing south at 30 degrees.
 
         The field defaults are the whole installation: the efficiency curve fitted to the typical
-        flat-plate curve, a south-facing plane inclined 30 degrees and a new solar pump. The collector
-        area is the one thing the preset does not state, because it
-        follows from the building: it stays ``AUTO`` and ``.resolve(context)`` turns it into four
-        square metres per dwelling.
+        flat-plate curve (Solar Keymark certified collector performance parameters, ESTIF; an
+        estimate, see the field comments), a south-facing plane inclined 30 degrees and a new
+        solar pump (estimates carried over from the original household solar-thermal setups). The
+        collector area is the one thing the preset does not state, because it follows from the
+        building: it stays ``AUTO`` and ``.resolve(context)`` turns it into four square metres per
+        dwelling (owner decision D-7, 2026-09-10).
 
         Example::
 
@@ -1020,11 +1035,16 @@ class SolarThermalSystem(PhysicsComponent):
         """
         self.plane_of_array_key = None
 
-    #: Seconds in an hour, to turn the pump's flows per hour into flows per second.
+    #: Seconds in an hour, to turn the pump's flows per hour into flows per second. Source: the SI
+    #: definition of the hour (60 min x 60 s = 3600 s).
     SECONDS_PER_HOUR: ClassVar[float] = 3600.0
     #: The electricity of the solar pump while it runs, in W, for a current high-efficiency circulator.
+    #: Source: an estimate, 10 W, typical of a wet-rotor solar circulation pump at a domestic
+    #: collector circuit's low flow and head (original household solar-thermal setup default).
     PUMP_POWER_IN_WATT: ClassVar[float] = 10.0
-    #: The electricity of an old, uncontrolled solar pump while it runs, in W.
+    #: The electricity of an old, uncontrolled solar pump while it runs, in W. Source: an estimate,
+    #: 35 W, a conventional wet-rotor circulation pump of the kind older solar installations use
+    #: (original household solar-thermal setup default).
     OLD_PUMP_POWER_IN_WATT: ClassVar[float] = 35.0
 
     @staticmethod
@@ -1415,8 +1435,10 @@ class SolarThermalSystemController(L1ControllerComponent):
 
     #: How far the collector's sensor must read above the storage for a pump that ran in the previous step to keep
     #: running, in K. Below it the heat gained no longer pays for the pipe losses and the pump's electricity;
-    #: differential controllers switch off at about 3 to 4 K (the DeltaSol ES's factory setting is 4 K). Without the
-    #: band between the two differences a pump whose start cools the sensor would switch off and on every few steps.
+    #: differential controllers switch off at about 3 to 4 K (the RESOL DeltaSol A and DeltaSol ES manuals,
+    #: https://www.heizungsdiscount24.de/pdf/Resol-DeltaSol-A-Anleitung.pdf; the DeltaSol ES's factory setting is
+    #: 4 K). The owner chose 7 K switch-on and 3 K switch-off on 2026-10-14. Without the band between the two
+    #: differences a pump whose start cools the sensor would switch off and on every few steps.
     SWITCH_OFF_TEMPERATURE_DIFFERENCE_IN_KELVIN: ClassVar[float] = 3.0
 
     #: The maximum storage temperature: the storage temperature above which the pump stops, in °C. It is the solar
@@ -1432,7 +1454,8 @@ class SolarThermalSystemController(L1ControllerComponent):
 
     #: How far below the maximum storage temperature the storage must start a step before a pump the full storage
     #: stopped runs again, in K. Solar controllers restart the pump a few kelvin below their maximum storage
-    #: temperature, typically 3 to 5 K; 3 K is the lower end. Without it the part-load rule, which ends a charging step
+    #: temperature, typically 3 to 5 K; 3 K is the lower end. The owner chose 3 K on 2026-10-11.
+    #: Without it the part-load rule, which ends a charging step
     #: just above the maximum, and the standby loss of the next step switch the pump every second step.
     FULL_STORAGE_RESTART_BELOW_MAXIMUM_IN_KELVIN: ClassVar[float] = 3.0
 

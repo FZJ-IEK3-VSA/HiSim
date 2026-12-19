@@ -121,6 +121,12 @@ directory binds to with its first line. The schema is generated from the same de
 `describe` reads — regenerate it with `hisim energy-system schema` whenever a component gains a
 preset, a constructor or a field.
 
+A component that lives in a folder is named by its package path `hisim.components.<folder>.<Class>`,
+the shortest path whose package `__init__` exports the class; the recorder writes that spelling so
+reorganising the folder's submodules does not re-record its twins. The reader also accepts the
+defining-module spelling `hisim.components.<folder>.<module>.<Class>` that older files may carry,
+resolving it to the same class.
+
 ### Stating a size instead of letting the system size it
 
 A preset that leaves a sizable field `AUTO` sizes the device from the system around it: the heat
@@ -132,7 +138,7 @@ not evaluated and the number reaches the component unchanged. In
 
 ```yaml
   MoreAdvancedHeatPumpHPLib:
-    class: hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib
+    class: hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLib
     preset: air_water
     config:
       with_domestic_hot_water_preparation: true  # recorded

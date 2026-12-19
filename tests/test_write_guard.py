@@ -335,6 +335,42 @@ def test_a_result_directory_below_hisim_inputs_is_refused(tmp_path: Path, clean_
 
 
 @pytest.mark.base
+def test_the_windows_nul_device_is_allowed_like_dev_null(
+    clean_provider: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r"""``WriteGuard.permits`` and ``_is_windows_null_device`` admit Windows NUL only on Windows.
+
+    Catches: the guard refusing numpy.testing's NUL open when pvlib is imported inside a calculation,
+    or leaking NUL allowances onto POSIX, UNC shares, or non-NUL paths.
+    """
+    del clean_provider
+    guard = WriteGuard("test", CalculationDirectories(), mode=GuardMode.ENFORCE)
+
+    # POSIX must refuse Windows NUL spellings.
+    monkeypatch.setattr(os, "name", "posix")
+    for path in ("nul", "NUL", r"\\.\nul", r"C:\workspace\nul"):
+        assert not guard.permits(path, "open"), path
+
+    # Windows admits NUL spellings and refuses extended-length, UNC, other devices, and suffix lookalikes.
+    monkeypatch.setattr(os, "name", "nt")
+    allowed = ("nul", "NUL", r"\\.\nul", r"\\.\NUL", r"C:\workspace\nul", "C:/workspace/nul")
+    refused = (
+        r"\\?\C:\workspace\nul",
+        r"\\?\nul",
+        r"\\.\PhysicalDrive0",
+        r"\\server\share\nul",
+        r"C:\workspace\null",
+        r"C:\workspace\annul",
+    )
+    for path in allowed:
+        assert WriteGuard._is_windows_null_device(path), path  # pylint: disable=protected-access
+        assert guard.permits(path, "open"), path
+    for path in refused:
+        assert not WriteGuard._is_windows_null_device(path), path  # pylint: disable=protected-access
+        assert not guard.permits(path, "open"), path
+
+
+@pytest.mark.base
 def test_device_files_are_allowed_and_the_rest_of_dev_is_not(tmp_path: Path, clean_provider: None) -> None:
     """``/dev/null`` is a device; ``/dev/shm`` is a directory like any other."""
     del clean_provider

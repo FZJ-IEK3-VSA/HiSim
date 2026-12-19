@@ -289,21 +289,10 @@ def config_overrides(
                 # The constructor's result is only known once it is called, so the config override is always
                 # written and supersedes any installation_year the constructor would put there (D18).
                 config["installation_year"] = installation_year
+            elif "installation_year" in base and base["installation_year"] == decoded:
+                config.pop("installation_year", None)
             else:
-                member_has_year = "installation_year" in config or "installation_year" in base
-                if "installation_year" in config:
-                    resolved_member_year = codec.decode(
-                        "installation_year",
-                        config["installation_year"],
-                        f"{location}.config.installation_year",
-                        name,
-                    )
-                elif "installation_year" in base:
-                    resolved_member_year = base["installation_year"]
-                else:
-                    resolved_member_year = None
-                if not member_has_year or resolved_member_year != decoded:
-                    config["installation_year"] = installation_year
+                config["installation_year"] = installation_year
     return config
 
 

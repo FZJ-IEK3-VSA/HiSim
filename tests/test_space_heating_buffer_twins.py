@@ -353,7 +353,9 @@ def test_every_energy_system_file_with_a_buffer_is_checked() -> None:
             f"heating/{assembly}" in text
             for assembly in (
                 "gas_condensing_boiler",
+                "gas_conventional_boiler",
                 "oil_boiler",
+                "oil_condensing_boiler",
                 "pellet_boiler",
                 "wood_chip_boiler",
                 "hydrogen_boiler",

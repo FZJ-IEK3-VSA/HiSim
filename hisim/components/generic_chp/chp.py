@@ -51,7 +51,7 @@ class CHPConfig(ConfigBase):
     rather than left at the preset's numbers.
     """
 
-    MAIN_CLASS = "hisim.components.generic_chp.chp.SimpleCHP"
+    MAIN_CLASS = "hisim.components.generic_chp.SimpleCHP"
 
     #: Share of the fuel energy a gas-driven CHP delivers as heat and electricity together.
     GAS_OVERALL_EFFICIENCY: ClassVar[float] = 0.5

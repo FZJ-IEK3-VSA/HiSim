@@ -193,6 +193,7 @@ def test_the_committed_schema_is_what_an_export_writes_today() -> None:
 def test_the_committed_schema_refuses_import_level_fields_beside_instances(validator: Any) -> None:
     """Catches a schema that accepts imports the reader refuses with EF-70 for instances beside import-level fields."""
     def document(extra: Dict[str, Any]) -> Dict[str, Any]:
+        """Build a schema v4 import document carrying extra import-level keys beside instances."""
         return {
             "schema_version": 4,
             "name": "imports under test",
@@ -245,6 +246,7 @@ def test_the_committed_schema_refuses_reserved_keys_inside_import_parameters(
 def test_the_committed_schema_bounds_an_installation_year(validator: Any, form: str, year: int) -> None:
     """Catches the published schema accepting a typo year the reader refuses."""
     def document(installation_year: int) -> Dict[str, Any]:
+        """Build a schema v4 import or instance document carrying ``installation_year``."""
         entry: Dict[str, Any] = {"assembly": "mock/labelled_array"}
         if form == "import":
             entry["installation_year"] = installation_year

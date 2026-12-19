@@ -356,8 +356,8 @@ class DeclaredPortRenamings:
             # the two batteries carry 1 and 2, the two fuel cells 3 and 4.
             "ElectricityTarget1": "DispatchToBattery1_ElectricityOfferFromEMSInWatt",
             "ElectricityTarget2": "DispatchToBattery2_ElectricityOfferFromEMSInWatt",
-            "ElectricityTarget3": "DispatchToCHP1_ElectricityFromCHPTarget",
-            "ElectricityTarget4": "DispatchToCHP2_ElectricityFromCHPTarget",
+            "ElectricityTarget3": "DispatchToCHP1_ElectricityOfferFromEMSInWatt",
+            "ElectricityTarget4": "DispatchToCHP2_ElectricityOfferFromEMSInWatt",
             # The car sizer steers two participants and passes a prefix of its own for each: the
             # car's charge control on weight 5, the house battery on weight 6. That setup is
             # therefore the one place where the battery target is not spelled

@@ -581,6 +581,11 @@ def test_an_aggregator_feed_carries_its_tags_weight_kind_and_back_channel(
     assert battery.dispatch is not None
     assert battery.dispatch.target_input == "ElectricityOfferFromEMSInWatt"
     assert battery.dispatch.target_component == "BatteryController1"
+    chp = next(item for item in feeds if item.source == "CHP1")
+    assert isinstance(chp, AggregatorFeed)
+    assert chp.dispatch is not None
+    assert chp.dispatch.target_input == "ElectricityOfferFromEMSInWatt"
+    assert chp.dispatch.target_component == "CHPController1"
 
     built = build_energy_system(result.path, Fixtures.parameters(tmp_path / "results"))
     aggregator = next(

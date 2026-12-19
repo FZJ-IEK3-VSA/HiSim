@@ -1325,6 +1325,7 @@ _ENERGY_BALANCE_MODULES = {
     "ElectricityMeter": "electricity_meter",
     "L2GenericEnergyManagementSystem": "controller_l2_energy_management_system",
     "BatteryController": "controller_l1_battery",
+    "CHPController": "controller_l1_chp",
     "MoreAdvancedHeatPumpHPLibControllerSpaceHeating": "more_advanced_heat_pump.controller_space_heating",
     "FuelCellController": "controller_l1_fuel_cell",
     "L1Controller": "controller_l1_generic_ev_charge",

@@ -528,6 +528,99 @@ def test_the_manager_s_offer_reaches_the_battery_s_controller_and_the_controller
 
 
 @pytest.mark.base
+def test_a_chp_controller_no_manager_offers_to_is_refused_at_build(tmp_path: Path) -> None:
+    """Catches a CHP that builds and idles a whole run because its controller is offered nothing.
+
+    Like the battery's controller, the CHP controller's offer input is mandatory, so a feed with ``dispatch: {}``
+    is refused at build time and the refusal names the controller's input where the missing wire would end.
+    """
+    text = ControlledHousehold.TWO_BATTERY_DEMO.read_text(encoding="utf-8")
+    chp_feed = """      - from: CHP1.ElectricityOutput
+        component_type: FUEL_CELL
+        tags:
+          - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+        weight: 3
+        dispatch:
+          target_input: ElectricityOfferFromEMSInWatt
+          target_component: CHPController1
+"""
+    assert chp_feed in text
+    text = text.replace(
+        chp_feed,
+        """      - from: CHP1.ElectricityOutput
+        component_type: FUEL_CELL
+        tags:
+          - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+        weight: 3
+        dispatch: {}
+""",
+        1,
+    )
+    path = tmp_path / "chp_without_offer.energy_system.yaml"
+    path.write_text(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+
+    with pytest.raises(EnergySystemWiringError) as caught:
+        build_energy_system(path, Household.parameters(tmp_path))
+
+    message = str(caught.value)
+    assert "EF-31" in message
+    assert "CHPController1.ElectricityOfferFromEMSInWatt" in message
+
+
+@pytest.mark.base
+def test_a_chp_without_its_controller_is_refused_at_build(tmp_path: Path) -> None:
+    """Catches a CHP whose mandatory target is left unwired, which would idle for the whole run."""
+    text = ControlledHousehold.TWO_BATTERY_DEMO.read_text(encoding="utf-8")
+    entries = [
+        """  CHPController1:
+    class: hisim.components.controller_l1_chp.CHPController
+    preset: pass_through
+""",
+        """  CHP1:
+    class: hisim.components.advanced_fuel_cell.CHP
+    preset: hydrogen
+    inputs:
+      - CHPController1
+""",
+        """      - from: CHP1.ElectricityOutput
+        component_type: FUEL_CELL
+        tags:
+          - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+        weight: 3
+        dispatch:
+          target_input: ElectricityOfferFromEMSInWatt
+          target_component: CHPController1
+""",
+    ]
+    replacements = [
+        "",
+        """  CHP1:
+    class: hisim.components.advanced_fuel_cell.CHP
+    preset: hydrogen
+""",
+        """      - from: CHP1.ElectricityOutput
+        component_type: FUEL_CELL
+        tags:
+          - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+        weight: 3
+        dispatch: {}
+""",
+    ]
+    for old, new in zip(entries, replacements):
+        assert old in text
+        text = text.replace(old, new, 1)
+    path = tmp_path / "chp_without_controller.energy_system.yaml"
+    path.write_text(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+
+    with pytest.raises(EnergySystemWiringError) as caught:
+        build_energy_system(path, Household.parameters(tmp_path))
+
+    message = str(caught.value)
+    assert "EF-31" in message
+    assert "CHP1.ElectricityFromCHPTarget" in message
+
+
+@pytest.mark.base
 def test_a_battery_controller_no_manager_offers_to_is_refused_at_build(tmp_path: Path) -> None:
     """Catches a battery that builds and idles a whole run because its controller is offered nothing.
 

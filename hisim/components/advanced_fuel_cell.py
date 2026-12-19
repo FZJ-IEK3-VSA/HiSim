@@ -12,6 +12,7 @@ from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
 from hisim.component import (
     CapexCostDataClass,
     PhysicsComponent,
+    ComponentConnection,
     ComponentInput,
     ComponentOutput,
     OpexCostDataClass,
@@ -20,6 +21,7 @@ from hisim.component import (
 from hisim import loadtypes as lt
 
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig, PhysicsConfig
+from hisim.components.controller_l1_chp import CHPController
 from hisim.energy_port import EnergyPort
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
@@ -142,6 +144,11 @@ class CHP(PhysicsComponent):
     Simulate chp efficiency (cop) as well as electrical (p_el) &
     thermal power (p_th), massflow (m_dot) and output temperature (t_out).
 
+    Components to connect to:
+    (1) CHPController, its L1 controller, which commands :attr:`ElectricityFromCHPTarget`. That
+    target input is mandatory: a CHP without its controller is refused at build time rather than
+    idling for a whole run at 0 W.
+
     Its energy ports: the fuel it burns, hydrogen or natural gas, ``GasDemandReal`` in kg/s (``CONSUMPTION``, counted
     by the fuel's lower heating value: a port on a mass-flow channel, :mod:`hisim.energy_port`), the electricity it
     produces, ``ElectricityOutput``, and the heat it gives its water, ``ThermalOutputPower`` (both ``PRODUCTION``), and
@@ -259,7 +266,7 @@ class CHP(PhysicsComponent):
             CHP.ElectricityFromCHPTarget,
             lt.LoadTypes.ELECTRICITY,
             lt.Units.WATT,
-            False,
+            mandatory=True,
         )
         self.hydrogen_not_released_channel: ComponentInput = self.add_input(
             self.component_name,
@@ -268,6 +275,7 @@ class CHP(PhysicsComponent):
             lt.Units.KG,
             False,
         )
+        self.add_default_connections(self.get_default_connections_from_chp_controller())
 
         # Outputs
         self.mass_out_channel: ComponentOutput = self.add_output(
@@ -349,6 +357,26 @@ class CHP(PhysicsComponent):
             ),
             energy_port=EnergyPort(lt.EnergyRole.LOSS, fuel_carrier),
         )
+
+    @staticmethod
+    def get_default_connections_from_chp_controller() -> List["ComponentConnection"]:
+        """Return the one connection that lets the CHP's L1 controller command its power target.
+
+        The CHP is physics and takes no dispatch from the energy manager; its target comes from the L1 controller
+        that reads the manager's offer. The target is mandatory, so a system without a controller is refused at
+        build time. Because the connection is keyed by the controller's class, a system with more than one
+        matching controller must wire the intended one explicitly instead of relying on automatic defaults.
+
+        Returns:
+            The connection from the controller's target output to :attr:`ElectricityFromCHPTarget`.
+        """
+        return [
+            ComponentConnection(
+                CHP.ElectricityFromCHPTarget,
+                CHPController.get_classname(),
+                CHPController.ElectricityTargetInWatt,
+            )
+        ]
 
     def get_fuel_load_type(self) -> lt.LoadTypes:
         """Translate the configured gas type into the load type of the fuel ports.

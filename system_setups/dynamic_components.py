@@ -18,6 +18,7 @@ from hisim.components import gas_meter
 
 # from hisim.components import building
 from hisim.components import advanced_fuel_cell
+from hisim.components import controller_l1_chp
 
 # from hisim.components.random_numbers import RandomNumbers
 # from hisim.components.example_transformer import ExampleTransformer
@@ -89,6 +90,14 @@ def setup_function(my_sim: Simulator, my_simulation_parameters: Optional[Simulat
     my_advanced_fuel_cell_2 = advanced_fuel_cell.CHP(
         my_simulation_parameters=my_simulation_parameters,
         config=my_advanced_fuel_cell_config_2,
+    )
+    my_chp_controller_1 = controller_l1_chp.CHPController(
+        my_simulation_parameters=my_simulation_parameters,
+        config=controller_l1_chp.CHPControllerConfig.preset_pass_through("CHPController1"),
+    )
+    my_chp_controller_2 = controller_l1_chp.CHPController(
+        my_simulation_parameters=my_simulation_parameters,
+        config=controller_l1_chp.CHPControllerConfig.preset_pass_through("CHPController2"),
     )
     my_cl2_config = cl2.EMSConfig.preset_optimize_own_consumption("L2EMSElectricityController")
     my_cl2 = cl2.L2GenericEnergyManagementSystem(
@@ -244,13 +253,22 @@ def setup_function(my_sim: Simulator, my_simulation_parameters: Optional[Simulat
         output_description="Target electricity for fuel cell (II). ",
     )
 
+    # Each CHP has its own L1 controller: the energy manager offers the target to it, and it commands its CHP.
+    my_chp_controller_1.connect_dynamic_input(
+        input_fieldname=controller_l1_chp.CHPController.ElectricityOfferFromEMSInWatt,
+        src_object=electricity_from_fuel_cell_target_1,
+    )
+    my_chp_controller_2.connect_dynamic_input(
+        input_fieldname=controller_l1_chp.CHPController.ElectricityOfferFromEMSInWatt,
+        src_object=electricity_from_fuel_cell_target_2,
+    )
     my_advanced_fuel_cell_1.connect_dynamic_input(
         input_fieldname=advanced_fuel_cell.CHP.ElectricityFromCHPTarget,
-        src_object=electricity_from_fuel_cell_target_1,
+        src_object=my_chp_controller_1.electricity_target_channel,
     )
     my_advanced_fuel_cell_2.connect_dynamic_input(
         input_fieldname=advanced_fuel_cell.CHP.ElectricityFromCHPTarget,
-        src_object=electricity_from_fuel_cell_target_2,
+        src_object=my_chp_controller_2.electricity_target_channel,
     )
 
     # The hydrogen the CHPs burn is bought, so it passes a meter: each CHP publishes it as a mass flow in kg/s, which
@@ -279,6 +297,8 @@ def setup_function(my_sim: Simulator, my_simulation_parameters: Optional[Simulat
 
     my_sim.add_component(my_battery_controller_1)
     my_sim.add_component(my_battery_controller_2)
+    my_sim.add_component(my_chp_controller_1)
+    my_sim.add_component(my_chp_controller_2)
     my_sim.add_component(my_advanced_battery_1)
     my_sim.add_component(my_advanced_battery_2)
     my_sim.add_component(my_advanced_fuel_cell_1)

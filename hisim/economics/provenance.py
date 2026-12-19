@@ -37,10 +37,9 @@ class ParameterOrigin(str, enum.Enum):
     #: fixtures. No source registry stands behind it, so the record cites none and `detail` names
     #: the definition. Never used for shipped catalog data.
     IN_MEMORY_DEFINITION = "IN_MEMORY_DEFINITION"
-    #: A value from the pre-catalog implementation kept by a migration shim: only
-    #: `DeviceEntry.legacy_flat_subsidy_share`, whose file's sources document the device price
-    #: rather than the subsidy. Nothing records it any more; the origin stays so archived ledgers
-    #: still load.
+    #: A value from the pre-catalog implementation kept by a migration shim: the retired §10.1 flat
+    #: subsidy share, whose file's sources document the device price rather than the subsidy.
+    #: Nothing records it any more; the origin stays so archived ledgers still load.
     LEGACY_MIGRATION_SHIM = "LEGACY_MIGRATION_SHIM"
 
     # Origins that legitimately carry no source ids:

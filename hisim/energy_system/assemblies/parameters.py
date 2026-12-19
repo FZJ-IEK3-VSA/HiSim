@@ -172,10 +172,10 @@ def _unstated_field_problem(
     """Describes why an unstated numeric parameter value cannot feed ``config_class.field_name``, or ``None``."""
     is_sizable = field_name in sizable_fields(config_class)
     if value == ParameterChecks.AUTO_SPELLING:
-        if is_sizable:
-            return None
         return (
-            f"{config_class.__name__}.{field_name} (member '{member.name}') declares no sizing law, so "
+            None
+            if is_sizable
+            else f"{config_class.__name__}.{field_name} (member '{member.name}') declares no sizing law, so "
             "nothing would fill an AUTO in"
         )
     origin = _field_origin_value(member, config_class, field_name, resolved)
@@ -188,15 +188,14 @@ def _unstated_field_problem(
             f"'{ctor_name}', so none would leave it unchanged"
         )
     if is_sizable:
-        if isinstance(origin, AutoSize):
-            return (
-                f"{config_class.__name__}.{field_name} (member '{member.name}') is sized automatically when "
-                "omitted (AUTO), so none would size it instead of disabling it; write AUTO to size it or an "
-                "explicit value"
-            )
+        detail = (
+            "is sized automatically when omitted (AUTO), so none would size it instead of disabling it"
+            if isinstance(origin, AutoSize)
+            else f"has default {origin!r}, so none would leave it unchanged"
+        )
         return (
-            f"{config_class.__name__}.{field_name} (member '{member.name}') has default {origin!r}, so none "
-            "would leave it unchanged; write AUTO to size it or an explicit value"
+            f"{config_class.__name__}.{field_name} (member '{member.name}') {detail}; "
+            "write AUTO to size it or an explicit value"
         )
     return (
         f"{config_class.__name__}.{field_name} (member '{member.name}') is a fixed field whose value "

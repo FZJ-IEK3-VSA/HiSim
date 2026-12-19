@@ -577,9 +577,11 @@ real one cannot show (§9.3).
 
 **The real library** (§13 steps 4 and 5) is `energy_systems/assemblies/`: `heating/air_source_heat_pump`,
 `heating/air_source_heat_pump_space_heating_only` (no DHW: a second assembly, D29),
-`heating/gas_condensing_boiler`, `heating/oil_boiler`, `heating/pellet_boiler`, `heating/wood_chip_boiler`,
-`heating/hydrogen_boiler` (one assembly per fuel), `heating/district_heating`, `heating/electric_resistive`,
-`heating/solar_thermal` (the collectors and their pump controller, charging a cylinder's solar coil),
+`heating/gas_condensing_boiler`, `heating/gas_conventional_boiler`, `heating/oil_boiler` (conventional),
+`heating/oil_condensing_boiler`, `heating/pellet_boiler`, `heating/wood_chip_boiler`,
+`heating/hydrogen_boiler` (one assembly per fuel and boiler type, D21's amendment), `heating/district_heating`,
+`heating/electric_resistive`, `heating/solar_thermal` (the collectors and their pump controller, charging a
+cylinder's solar coil),
 `dhw/indirect_cylinder`, `pv/array`, `storage/battery`, `control/ems_self_consumption`, `supply/electricity_grid`,
 `supply/gas_connection`, `supply/oil_tank`, `supply/pellet_store`, `supply/wood_chip_store`,
 `supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`, as in its twin) and

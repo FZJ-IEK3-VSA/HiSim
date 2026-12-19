@@ -22,13 +22,15 @@ raising the first; :func:`select` raises the first, for a caller that selects on
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
-from hisim.config.sizing import AutoSize
+from hisim.config.presets import presets_of
+from hisim.config.sizing import AutoSize, sizable_fields
 from hisim.energy_system.assemblies.model import AssemblyFile, MemberTemplate, ParameterDeclaration, ParameterType
 from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemErrorId, ImportRefusal
-from hisim.energy_system.imports_model import Port, PortState
+from hisim.energy_system.imports_model import ParameterReference, Port, PortState
 
 
 class ParameterChecks:
@@ -124,6 +126,120 @@ class ParameterChecks:
             + f" {'is' if len(stated) == 1 else 'are'} stated but {', '.join(unstated)} "
             + f"{'is' if len(unstated) == 1 else 'are'} not; {remedy}"
         )
+
+
+def _unstated_spelling(value: Any) -> str:
+    """How a refusal spells an unstated parameter value: ``none`` or ``AUTO``."""
+    return "none" if value is None else str(value)
+
+
+def _field_origin_value(
+    member: MemberTemplate, config_class: type, field_name: str, resolved: Mapping[str, Any]
+) -> Any:
+    """The value a member's preset (or the field's default) gives one config field.
+
+    Args:
+        member: The member whose preset may set the field.
+        config_class: The member's configuration class.
+        field_name: The top-level config field.
+        resolved: The instance's resolved parameter set, for a parametrised preset.
+
+    Returns:
+        The preset's or field's default value, or ``None`` when the field has none.
+    """
+    preset_name = member.entry.preset
+    if member.preset_parameter is not None:
+        preset_name = resolved.get(member.preset_parameter)
+    if isinstance(preset_name, str):
+        builder = presets_of(config_class).get(preset_name)
+        if builder is not None:
+            return getattr(builder.build(member.name), field_name)
+    for field in dataclasses.fields(config_class):
+        if field.name != field_name:
+            continue
+        if field.default is not dataclasses.MISSING:
+            return field.default
+        if field.default_factory is not dataclasses.MISSING:
+            return field.default_factory()
+        return None
+    return None
+
+
+def _unstated_parameter_refusals(
+    assembly: AssemblyFile, values: Mapping[str, Any], label: str, where: str
+) -> List[ImportRefusal]:
+    """Refuse ``AUTO`` and ``none`` on numeric parameters whose fed config fields cannot honour them (G9, §2.6).
+
+    ``AUTO`` asks a member's sizing law to fill the field in, so it is refused on a field with no law. ``none`` writes
+    no line, so it is refused on a fixed field whose preset or default is not ``None``, where it would silently leave
+    that value in place; an optional field already ``None`` keeps its meaning. Example: the heat pump's
+    ``flow_temperature_in_celsius`` is a fixed 52 °C field and refuses both spellings, while the SCOP fields stay
+    ``None`` and accept ``none``.
+    """
+    # A constrained parameter's ``none`` or ``AUTO`` is the explicit unstatement of its constraint (D27, D31);
+    # the constraint rule judges whether the remaining members still satisfy it.
+    constrained = {name for names in (*assembly.exactly_one_of, *assembly.all_or_none_of) for name in names}
+    unstated = {
+        name
+        for name, value in values.items()
+        if name not in constrained and (value is None or value == ParameterChecks.AUTO_SPELLING)
+    }
+    if not unstated:
+        return []
+    # The class binder imports the component base, which the assemblies package does not import at collection.
+    from hisim.energy_system.classes import ClassBinder  # pylint: disable=import-outside-toplevel
+
+    configs: Dict[str, type] = {}
+    refusals: List[ImportRefusal] = []
+    for member in assembly.all_members():
+        for parameter, path in ParameterReference.walk(member.entry.config):
+            declaration = assembly.parameters.get(parameter)
+            if parameter not in unstated or declaration is None or not declaration.type.is_numeric:
+                continue
+            value = values[parameter]
+            spelling = _unstated_spelling(value)
+            if len(path) != 1:
+                refusals.append(
+                    ImportRefusal(
+                        EnergySystemErrorId.PARAMETER_INVALID,
+                        where,
+                        f"the import sets the {declaration.type.value} parameter '{parameter}' of '{label}' to "
+                        f"{spelling}, but it feeds the nested config value '{'.'.join(path)}' of member "
+                        f"'{member.name}', which declares no top-level config field with a unit or sizing law.",
+                    )
+                )
+                continue
+            field_name = path[0]
+            config_class = configs.get(member.name)
+            if config_class is None:
+                config_class = ClassBinder.config_class_of(member.name, member.entry)
+                configs[member.name] = config_class
+            if field_name not in getattr(config_class, "__dataclass_fields__", {}):
+                continue
+            if field_name in sizable_fields(config_class):
+                continue
+            if value == ParameterChecks.AUTO_SPELLING:
+                problem = (
+                    f"{config_class.__name__}.{field_name} (member '{member.name}') declares no sizing law, so "
+                    "nothing would fill an AUTO in"
+                )
+            else:
+                origin = _field_origin_value(member, config_class, field_name, values)
+                if origin is None:
+                    continue
+                problem = (
+                    f"{config_class.__name__}.{field_name} (member '{member.name}') is a fixed field whose value "
+                    f"is {origin!r}, so none would leave it unchanged"
+                )
+            refusals.append(
+                ImportRefusal(
+                    EnergySystemErrorId.PARAMETER_INVALID,
+                    where,
+                    f"the import sets the {declaration.type.value} parameter '{parameter}' of '{label}' to "
+                    f"{spelling}, but {problem}.",
+                )
+            )
+    return refusals
 
 
 @dataclass(frozen=True)
@@ -238,6 +354,9 @@ def resolve_selection(
             )
             continue
         values[name] = written
+    if refusals:
+        return None, tuple(refusals)
+    refusals.extend(_unstated_parameter_refusals(assembly, values, label, where))
     if refusals:
         return None, tuple(refusals)
     for names in assembly.exactly_one_of:

@@ -36,29 +36,18 @@ import importlib
 import json
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, TextIO
-
-from dotenv import load_dotenv
+from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, TextIO
 
 from hisim import log
 from hisim.cli_exit import ExitCodes
 from hisim.cli_grouping import GroupingCommands, GroupingPaths
-from hisim.config.introspection import describe_config
-from hisim.cli_render import DescriptionRenderer, FactsRenderer, KpiAddressRenderer
 from hisim.cli_setup_rules import SetupRuleCommands, Verb
-from hisim.energy_system.assemblies.describe import AssemblyDescription
-from hisim.energy_system.assemblies.resolver import AssemblyResolver
-from hisim.energy_system.assemblies.schema import AssemblySchemaBuilder, export_assembly_schema
 from hisim.energy_system.errors import EnergySystemError
-from hisim.energy_system.executor import run_energy_system
-from hisim.energy_system.executor import SimulationParametersReader
-from hisim.energy_system.recording.grouping_overview import OverviewPage
-from hisim.energy_system.recording.session import RecordingSession, record_setup
-from hisim.energy_system.schema_classes import ComponentClassScan
-from hisim.energy_system.schema_export import default_schema_path, export_schema
-from hisim.postprocessing.energy_balance.figure import DrawnGraph, FigureFiles, GraphBuilder, SankeyInputError, SankeyInputs, draw_overall
-from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
+from hisim.energy_system.repository import RepositoryLayout
 from hisim.setup_rules.rule import SetupRuleViolation
+
+if TYPE_CHECKING:  # pragma: no cover - imported for type checking only
+    from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph
 
 
 class ClassLookup:
@@ -87,6 +76,8 @@ class ClassLookup:
         """
         if "." not in path:
             raise ValueError(f"'{path}' is not a dotted path; write '<module>.<ClassName>'.")
+        from hisim.energy_system.schema_classes import ComponentClassScan  # pylint: disable=import-outside-toplevel
+
         module_path, class_name = path.rsplit(".", 1)
         try:
             module = importlib.import_module(module_path)
@@ -122,6 +113,11 @@ class EnergySystemCommands:
         An argument with a slash (``pv/array``) names an assembly (``assemblies_spec.md`` §9.3),
         resolved along the library search path; anything else is a dotted class path.
         """
+        from hisim.cli_render import DescriptionRenderer  # pylint: disable=import-outside-toplevel
+        from hisim.config.introspection import describe_config  # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.assemblies.describe import AssemblyDescription  # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.assemblies.resolver import AssemblyResolver  # pylint: disable=import-outside-toplevel
+
         if AssemblyDescription.is_assembly_path(arguments.class_path):
             resolved = AssemblyResolver.default().resolve(arguments.class_path, "describe")
             AssemblyDescription.render(resolved, out)
@@ -137,12 +133,17 @@ class EnergySystemCommands:
     @classmethod
     def facts(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Prints the sizing resolution of one energy-system file without running it."""
+        from hisim.cli_render import FactsRenderer  # pylint: disable=import-outside-toplevel
+
         del error_stream  # every command shares one signature; this one reports nothing separately
         return FactsRenderer.render(Path(arguments.energy_system), out)
 
     @classmethod
     def schema(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Writes the JSON Schema of the format, either to the committed file or to a given path."""
+        from hisim.energy_system.assemblies.schema import export_assembly_schema  # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.schema_export import export_schema  # pylint: disable=import-outside-toplevel
+
         del error_stream  # every command shares one signature; this one reports nothing separately
         written = export_schema(arguments.out)
         log.console(
@@ -167,6 +168,9 @@ class EnergySystemCommands:
         """
         if arguments.grouping:
             return GroupingCommands.record(arguments, out, error_stream)
+        from hisim.energy_system.executor import SimulationParametersReader  # pylint: disable=import-outside-toplevel
+        from hisim.energy_system.recording.session import RecordingSession, record_setup  # pylint: disable=import-outside-toplevel
+
         del error_stream  # every command shares one signature; a refusal propagates to main()
         module = Path(arguments.setup)
         directory = Path(arguments.out) if arguments.out else RecordingSession.default_output_directory(module)
@@ -204,6 +208,8 @@ class EnergySystemCommands:
     @classmethod
     def run(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Runs one energy-system file over one simulation period."""
+        from hisim.energy_system.executor import run_energy_system  # pylint: disable=import-outside-toplevel
+
         del error_stream  # every command shares one signature; failures propagate as exceptions
         built = run_energy_system(
             arguments.energy_system,
@@ -219,9 +225,6 @@ class EnergySystemCommands:
 class SankeyCommand:
     """The ``energy-system sankey`` verb: redraw the Sankey figure of a finished run without simulating again."""
 
-    #: The sub-directory of a result directory the figure goes to by default.
-    DEFAULT_SUBDIRECTORY = FigureFiles.SUBDIRECTORY
-
     @classmethod
     def sankey(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Draws the overall Sankey of a result directory into ``--out`` (default: its ``energy_sankeys``).
@@ -230,6 +233,14 @@ class SankeyCommand:
         (every node with its role and parent, the chain, the residuals). Returns 0 when the layout has no fault, 4 when
         it has faults (``overall.layout_error.json`` lists them), 2 when the directory lacks an input.
         """
+        from hisim.postprocessing.energy_balance.figure import (  # pylint: disable=import-outside-toplevel
+            FigureFiles,
+            GraphBuilder,
+            SankeyInputError,
+            SankeyInputs,
+            draw_overall,
+        )
+
         directory = Path(arguments.result_directory)
         try:
             inputs = SankeyInputs.from_result_directory(directory)
@@ -240,7 +251,7 @@ class SankeyCommand:
             for line in cls.graph_lines(GraphBuilder.build(inputs)):
                 log.console(line, stream=out)
             return ExitCodes.OK
-        target = Path(arguments.out) if arguments.out else directory / cls.DEFAULT_SUBDIRECTORY
+        target = Path(arguments.out) if arguments.out else directory / FigureFiles.SUBDIRECTORY
         layout, written = draw_overall(inputs, target, Path(arguments.pins) if arguments.pins else None)
         if layout.nothing_to_draw:
             log.console(f"{directory}: the overall view has no component to draw; no figure written.", stream=out)
@@ -282,6 +293,9 @@ class KpiCommands:
     @classmethod
     def list(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
         """Prints the address, value and unit of every KPI matching the filters."""
+        from hisim.cli_render import KpiAddressRenderer  # pylint: disable=import-outside-toplevel
+        from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder  # pylint: disable=import-outside-toplevel
+
         try:
             path = KpiAddressRenderer.document_path(Path(arguments.path))
         except FileNotFoundError as error:
@@ -335,8 +349,8 @@ def build_parser() -> argparse.ArgumentParser:
     schema.add_argument(
         "--out",
         default=None,
-        help=f"where to write the energy-system schema (default: {default_schema_path()}); the assembly "
-        f"schema, {AssemblySchemaBuilder.FILENAME}, goes beside it",
+        help=f"where to write the energy-system schema (default: {RepositoryLayout.default_schema_path()}); the assembly "
+        f"schema, {RepositoryLayout.ASSEMBLY_SCHEMA_FILENAME}, goes beside it",
     )
 
     record = verbs.add_parser("record", help="write a Python setup out as an energy-system file")
@@ -349,7 +363,7 @@ def build_parser() -> argparse.ArgumentParser:
     record.add_argument(
         "--out",
         default=None,
-        help=f"where the recorded file goes (default: the repository's {RecordingSession.DEFAULT_OUTPUT_DIRECTORY}/)",
+        help=f"where the recorded file goes (default: the repository's {RepositoryLayout.ENERGY_SYSTEMS_DIRECTORY}/)",
     )
     record.add_argument(
         "--grouping",
@@ -388,7 +402,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     overview = actions.add_parser("overview", help="render the committed page describing every decision")
     overview.add_argument(
-        "--out", default=None, help=f"where the page goes (default: the repository's {OverviewPage.DEFAULT_OUTPUT})"
+        "--out", default=None, help=f"where the page goes (default: the repository's {RepositoryLayout.GROUPING_OVERVIEW_OUTPUT})"
     )
 
     run = verbs.add_parser("run", help="run a file over a simulation period")
@@ -445,6 +459,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # `hisim/hisim_main.py` does: python-dotenv walks up from the directory of the module that
     # calls it, which is `hisim/` for both of them, so both find the same file. It is read here
     # and not at import, because importing a library should not read files.
+    from dotenv import load_dotenv  # pylint: disable=import-outside-toplevel
+
     load_dotenv()
     parser = build_parser()
     try:

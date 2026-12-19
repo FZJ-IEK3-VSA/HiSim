@@ -710,7 +710,11 @@ class ElectricHeating(PhysicsComponent):
         all_outputs: List,
         postprocessing_results: pd.DataFrame,
     ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
+        """Calculate OPEX costs, consisting of energy and maintenance costs.
+
+        The total electricity consumption is rounded once from the unrounded sum of both parts; each
+        part is rounded separately for its own KPI.
+        """
         total_consumption_in_kwh = None
         sh_consumption_in_kwh = None
         dhw_consumption_in_kwh = None
@@ -721,11 +725,10 @@ class ElectricHeating(PhysicsComponent):
                 and output.field_name == self.ElectricOutputShPower
                 and output.unit == Units.WATT
             ):
-                sh_consumption_in_kwh = round(
+                sh_consumption_in_kwh = (
                     sum(postprocessing_results.iloc[:, index])
                     * self.my_simulation_parameters.seconds_per_timestep
-                    / 3.6e6,
-                    1,
+                    / 3.6e6
                 )
             if (
                 output.component_name == self.component_name
@@ -733,11 +736,10 @@ class ElectricHeating(PhysicsComponent):
                 and output.field_name == self.ElectricOutputDhwPower
                 and output.unit == Units.WATT
             ):
-                dhw_consumption_in_kwh = round(
+                dhw_consumption_in_kwh = (
                     sum(postprocessing_results.iloc[:, index])
                     * self.my_simulation_parameters.seconds_per_timestep
-                    / 3.6e6,
-                    1,
+                    / 3.6e6
                 )
 
         if sh_consumption_in_kwh is None:
@@ -749,7 +751,9 @@ class ElectricHeating(PhysicsComponent):
                 f"Could not find {self.ElectricOutputDhwPower} output for component {self.component_name}"
             )
 
-        total_consumption_in_kwh = sh_consumption_in_kwh + dhw_consumption_in_kwh
+        total_consumption_in_kwh = round(sh_consumption_in_kwh + dhw_consumption_in_kwh, 1)
+        sh_consumption_in_kwh = round(sh_consumption_in_kwh, 1)
+        dhw_consumption_in_kwh = round(dhw_consumption_in_kwh, 1)
 
         emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
             self.my_simulation_parameters.year, self.my_simulation_parameters.country

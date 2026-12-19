@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pandas as pd
 import pytest
 
 from hisim.components.generic_district_heating import (
@@ -317,3 +318,34 @@ def test_the_controller_decides_every_pass_from_the_start_of_step_mode() -> None
     second_pass = AllInputsRig.step(controller, stsv, fakes, step_values)
     assert HeatingMode(second_pass[DistrictHeatingController.OperatingMode]) is HeatingMode.OFF
     assert controller.previous_controller_mode is HeatingMode.OFF
+
+
+@pytest.mark.base
+def test_get_cost_opex_rounds_the_total_heat_once_not_each_part() -> None:
+    """Catches district heating summing two rounded parts instead of rounding the total once.
+
+    76.531 kWh of space heat and 10.635 kWh of hot water total 87.166 kWh: rounding each part first gave
+    76.5 + 10.6 = 87.1 kWh; rounding the unrounded total once gives 87.2 kWh.
+    """
+    simulation_parameters = sim.SimulationParameters.one_day_only(2021, 3600)
+    config = DistrictHeatingConfig.preset_standard("DistrictHeating")
+    config.with_domestic_hot_water_preparation = True
+    config.connected_load_in_w = 20000.0
+    district_heating = DistrictHeating(simulation_parameters, config)
+    all_outputs = list(district_heating.outputs)
+
+    def output_index(field_name: str) -> int:
+        for index, output in enumerate(all_outputs):
+            if output.component_name == district_heating.component_name and output.field_name == field_name:
+                return index
+        raise AssertionError(f"Expected output {field_name} not found in all_outputs")
+
+    data = {index: [0.0, 0.0] for index in range(len(all_outputs))}
+    data[output_index(DistrictHeating.ThermalOutputShPower)] = [38000.0, 38531.0]
+    data[output_index(DistrictHeating.ThermalOutputDhwPower)] = [10000.0, 635.0]
+
+    opex = district_heating.get_cost_opex(all_outputs=all_outputs, postprocessing_results=pd.DataFrame(data))
+
+    assert opex.consumption_for_space_heating_in_kwh == pytest.approx(76.5)
+    assert opex.consumption_for_domestic_hot_water_in_kwh == pytest.approx(10.6)
+    assert opex.total_consumption_in_kwh == pytest.approx(87.2)

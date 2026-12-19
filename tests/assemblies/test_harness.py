@@ -75,7 +75,7 @@ from hisim.energy_system.model import ComponentEntry
 from hisim.postprocessing.kpi_computation import tolerances
 from hisim.simulationparameters import SimulationParameters
 from scripts import golden_kpis
-from tests.assemblies.helpers import Library, Mocks, Real, build_text, expand_text
+from tests.assemblies.helpers import Library, Mocks, Real, expand_text
 from tests.assemblies.mock_components import (
     MockBoiler,
     MockBoilerConfig,

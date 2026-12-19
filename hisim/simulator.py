@@ -143,7 +143,9 @@ class Simulator:
             my_simulation_parameters: Simulation parameters controlling timesteps,
                 duration, etc. May be None if set later via set_simulation_parameter.
             setup_function: Name of the setup function to call within the module.
-            my_module_config: Optional module configuration identifier.
+            my_module_config: Optional path to the module configuration JSON file, as a string,
+                or None when no module configuration was given. A setup reads it through
+                ``read_in_configs`` and leaves it unchanged; it never holds a decoded config.
             force_log_connections: If True, forces logging of component connections.
             simulation_repository: The run's repository, which every added component shares
                 (:meth:`add_component`). A caller that sizes the system before it builds the simulator creates it first
@@ -176,7 +178,10 @@ class Simulator:
         self.setup_function = setup_function
         self.module_filename = module_filename
         self.module_directory = module_directory
-        self.my_module_config = my_module_config
+        #: The path to the module configuration JSON file, or ``None`` when no configuration was
+        #: given. It holds only a path string or ``None``, never a decoded configuration: a setup
+        #: reads it through ``read_in_configs`` and does not replace it.
+        self.my_module_config: Optional[str] = my_module_config
         #: Name of the scenario this run represents, carried into post-processing as the
         #: pyam "scenario" column. A Python setup
         #: function sets it on the simulator it is handed (the building-sizer setups write

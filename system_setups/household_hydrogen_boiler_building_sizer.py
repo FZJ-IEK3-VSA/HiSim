@@ -77,7 +77,6 @@ def setup_function(
     my_config = read_in_configs(my_sim.my_module_config)
     if my_config is None:
         my_config = ModularHouseholdConfig().get_default_config_for_household_hydrogen()
-        my_sim.my_module_config = my_config.to_dict()
         log.warning(
             "No modular household config was given. Using the hydrogen household default config instead."
         )

@@ -9,7 +9,7 @@ import pytest
 from hisim.config import AddressStep, ComponentID, DisplayConfig
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
-from hisim.energy_system.errors import EnergySystemAssemblyError
+from hisim.energy_system.errors import EnergySystemAssemblyError, EnergySystemFormatError
 from hisim.energy_system.loader import dump_energy_system, parse_energy_system
 from hisim.energy_system.model import AggregatorFeed, DefaultInputs, ExplicitWire
 from hisim.energy_system.source_lines import LineIndex
@@ -521,3 +521,144 @@ def test_a_written_dispatch_target_component_is_renamed_to_the_expanded_member(t
     assert isinstance(feed, AggregatorFeed) and feed.dispatch is not None
     assert feed.source == "storage-Battery"
     assert feed.dispatch.target_component == "storage-Controller"
+
+
+def boiler_assembly_library(tmp_path: Path) -> Library:
+    """A temporary library with the real GenericBoiler and a controller that declares no installation_year field."""
+    library = Library(tmp_path)
+    library.add(
+        "test/boiler_and_controller",
+        """
+        schema_version: 4
+        kind: assembly
+        name: test/boiler_and_controller
+        description: A boiler declaring installation_year and a controller that does not.
+        components:
+          Boiler:
+            class: hisim.components.generic_boiler.GenericBoiler
+            preset: condensing_gas
+          Controller:
+            class: hisim.components.generic_boiler.GenericBoilerController
+            preset: modulating
+        tests: {bounds: [], monotone: []}
+        """,
+    )
+    return library
+
+
+@pytest.mark.assemblies
+def test_an_imports_installation_year_reaches_only_the_member_declaring_the_field(tmp_path: Path) -> None:
+    """Catches the reserved year dropped before the boiler or written to a member without the field (D18)."""
+    library = boiler_assembly_library(tmp_path)
+    flat, record = expand_text(
+        site(imports="boiler: {assembly: test/boiler_and_controller, installation_year: 1985}"),
+        library.resolver(),
+    )
+    assert flat.components["boiler-Boiler"].config == {"installation_year": 1985}
+    assert flat.components["boiler-Controller"].config == {}
+    assert record.instance("boiler").reserved == {"installation_year": 1985}
+
+
+@pytest.mark.assemblies
+def test_each_instance_passes_its_own_installation_year_and_leaves_an_unstated_one_out(tmp_path: Path) -> None:
+    """Catches an instance sharing another's year, or an unstated year writing a line to the boiler."""
+    library = boiler_assembly_library(tmp_path)
+    flat, record = expand_text(
+        site(
+            imports=(
+                "boiler:\n"
+                "  assembly: test/boiler_and_controller\n"
+                "  instances:\n"
+                "    old: {installation_year: 1985}\n"
+                "    current: {}\n"
+            )
+        ),
+        library.resolver(),
+    )
+    assert flat.components["boiler-old-Boiler"].config == {"installation_year": 1985}
+    assert flat.components["boiler-current-Boiler"].config == {}
+    assert flat.components["boiler-old-Controller"].config == {}
+    assert record.instance("boiler", "old").reserved == {"installation_year": 1985}
+    assert record.instance("boiler", "current").reserved == {}
+
+
+@pytest.mark.assemblies
+@pytest.mark.parametrize("reserved", ["installation_year: 1985", "quote: {source: mock}"], ids=lambda value: value.split(":")[0])
+def test_an_import_with_instances_refuses_import_level_reserved_fields(tmp_path: Path, reserved: str) -> None:
+    """Catches an import-level year or quote silently discarded beside instances (D18)."""
+    library = boiler_assembly_library(tmp_path)
+    imports_text = (
+        "boiler:\n"
+        "  assembly: test/boiler_and_controller\n"
+        "  instances:\n"
+        "    old: {}\n"
+        f"  {reserved}\n"
+    )
+    with pytest.raises(EnergySystemFormatError, match="EF-70") as refusal:
+        expand_text(site(imports=imports_text), library.resolver())
+    key = reserved.split(":")[0]
+    assert key in str(refusal.value) and "each instance states its own" in str(refusal.value)
+
+
+@pytest.mark.assemblies
+def test_an_installation_year_equal_to_the_members_preset_writes_no_override_but_a_different_one_does(tmp_path: Path) -> None:
+    """Catches G9's override suppression dropped or inverted for the reserved year (D18, D28)."""
+    library = Library(tmp_path)
+    library.add(
+        "test/aged_boiler",
+        f"""
+        schema_version: 4
+        kind: assembly
+        name: test/aged_boiler
+        description: A boiler whose preset already carries an installation year.
+        components:
+          Boiler:
+            class: {Mocks.CLASSES}.MockBoiler
+            preset: aged
+        tests: {{bounds: [], monotone: []}}
+        """,
+    )
+    equal_flight, equal_record = expand_text(
+        site(imports="boiler: {assembly: test/aged_boiler, installation_year: 1985}"), library.resolver()
+    )
+    assert equal_flight.components["boiler-Boiler"].config == {}
+    assert equal_record.instance("boiler").reserved == {"installation_year": 1985}
+
+    different_flight, different_record = expand_text(
+        site(imports="boiler: {assembly: test/aged_boiler, installation_year: 1990}"), library.resolver()
+    )
+    assert different_flight.components["boiler-Boiler"].config == {"installation_year": 1990}
+    assert different_record.instance("boiler").reserved == {"installation_year": 1990}
+
+    unstated_flight, unstated_record = expand_text(
+        site(imports="boiler: {assembly: test/aged_boiler}"), library.resolver()
+    )
+    assert unstated_flight.components["boiler-Boiler"].config == {}
+    assert unstated_record.instance("boiler").reserved == {}
+
+
+@pytest.mark.assemblies
+def test_the_reserved_installation_year_is_authoritative_over_a_member_config_literal(tmp_path: Path) -> None:
+    """Catches G9 suppression leaving a member literal year or the record and member carrying different years (D18)."""
+    library = Library(tmp_path)
+    library.add(
+        "test/aged_boiler_literal",
+        f"""
+        schema_version: 4
+        kind: assembly
+        name: test/aged_boiler_literal
+        description: A boiler whose preset and literal config both carry an installation year.
+        components:
+          Boiler:
+            class: {Mocks.CLASSES}.MockBoiler
+            preset: aged
+            config:
+              installation_year: 1990
+        tests: {{bounds: [], monotone: []}}
+        """,
+    )
+    flat, record = expand_text(
+        site(imports="boiler: {assembly: test/aged_boiler_literal, installation_year: 1985}"), library.resolver()
+    )
+    assert flat.components["boiler-Boiler"].config == {"installation_year": 1985}
+    assert record.instance("boiler").reserved == {"installation_year": 1985}

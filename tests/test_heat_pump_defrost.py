@@ -309,16 +309,32 @@ class TestTheSizeAndTheDerate:
         with pytest.raises(ValueError, match="rated thermal power above 0 W"):
             AirSourceDefrost.for_rated_thermal_power(rated_thermal_power_in_watt)
 
+    @pytest.mark.parametrize(
+        ("threshold", "evaporator_heat", "message"),
+        [
+            (0.0, 5840.0, "ice-mass threshold"),
+            (math.nan, 5840.0, "ice-mass threshold"),
+            (2.0, 0.0, "rated evaporator heat"),
+            (2.0, math.inf, "rated evaporator heat"),
+        ],
+    )
+    def test_direct_construction_refuses_non_positive_or_non_finite_parameters(
+        self, threshold: float, evaporator_heat: float, message: str
+    ) -> None:
+        """Direct construction guards the same build-time invariants as for_rated_thermal_power."""
+        with pytest.raises(ValueError, match=message):
+            AirSourceDefrost(ice_mass_threshold_in_kilogram=threshold, rated_evaporator_heat_in_watt=evaporator_heat)
+
     @pytest.mark.parametrize(("ice_mass_in_kilogram", "expected"), [(0.0, 1.0), (0.5, 0.995), (2.0, 0.98), (4.0, 0.98)])
     def test_the_capacity_and_cop_fall_linearly_to_the_threshold(self, ice_mass_in_kilogram: float, expected: float) -> None:
         """2 % at the threshold, derived from the Keymark A2 dip of about 1 %; capped beyond it."""
         assert eight_kilowatt().capacity_and_cop_factor(ice_mass_in_kilogram) == pytest.approx(expected, abs=1e-12)
 
-    @pytest.mark.parametrize("ice_mass_in_kilogram", [-0.1, math.nan, math.inf])
-    def test_an_ice_mass_that_is_negative_or_not_finite_is_refused(self, ice_mass_in_kilogram: float) -> None:
-        """A NaN ice mass would otherwise return NaN, an infinite one a silent 0.98."""
-        with pytest.raises(ValueError, match="finite mass of 0 kg or more"):
-            eight_kilowatt().capacity_and_cop_factor(ice_mass_in_kilogram)
+    def test_a_negative_ice_mass_is_refused_and_nan_propagates_to_post_run_ar_01(self) -> None:
+        """Negative ice is refused immediately; NaN is not swallowed by the cap so AR-01 catches it after the run."""
+        with pytest.raises(ValueError, match="mass of 0 kg or more"):
+            eight_kilowatt().capacity_and_cop_factor(-0.1)
+        assert math.isnan(eight_kilowatt().capacity_and_cop_factor(math.nan))
 
     def test_a_coarse_step_runs_at_the_average_derate_where_frost_grows(self) -> None:
         """The mean of a linear derate over a build-up from a clean coil is half its maximum."""
@@ -468,21 +484,31 @@ class TestTheFineStep:
             eight_kilowatt().fine_step(state=DefrostState.idle(), frost=Air.A2_FROST, evaporator_heat_in_watt=5764.2, duration_in_seconds=0.0)
 
     @pytest.mark.parametrize(
-        ("state", "outdoor_temperature_in_celsius", "expected"),
+        ("state", "outdoor_temperature_in_celsius", "running", "expected"),
         [
-            (DefrostState(1.2), 6.0, DefrostState.idle()),
-            (DefrostState(1.2), 5.0, DefrostState.idle()),
-            (DefrostState(1.2), 2.0, DefrostState(1.2)),
-            (DefrostState(2.1, 120.0, 1e6), 6.0, DefrostState(2.1, 120.0, 1e6)),
-            (DefrostState.idle(), 6.0, DefrostState.idle()),
+            (DefrostState(1.2), 6.0, True, DefrostState.idle()),
+            (DefrostState(1.2), 5.0, True, DefrostState.idle()),
+            (DefrostState(1.2), 2.0, True, DefrostState(1.2)),
+            (DefrostState(2.1, 120.0, 1e6), 6.0, True, DefrostState(2.1, 120.0, 1e6)),
+            (DefrostState(2.1, 120.0, 1e6), 6.0, False, DefrostState.idle()),
+            (DefrostState(2.1, 120.0, 1e6), 2.0, False, DefrostState(2.1, 120.0, 1e6)),
+            (DefrostState.idle(), 6.0, True, DefrostState.idle()),
         ],
-        ids=["above 5 °C", "at 5 °C", "in the frost window", "a running event", "a clean coil"],
+        ids=[
+            "above 5 °C",
+            "at 5 °C",
+            "in the frost window",
+            "a running event",
+            "a paused event while off above 5 °C",
+            "a paused event while off below 5 °C",
+            "a clean coil",
+        ],
     )
     def test_the_air_clears_the_coil_at_and_above_five_degrees(
-        self, state: DefrostState, outdoor_temperature_in_celsius: float, expected: DefrostState
+        self, state: DefrostState, outdoor_temperature_in_celsius: float, running: bool, expected: DefrostState
     ) -> None:
-        """Without it the last frosty step's ice would stay on the coil all summer, costing up to 2 % capacity and COP."""
-        melted = AirSourceDefrost.passively_melted(state, outdoor_temperature_in_celsius)
+        """Without it the last frosty step's ice or a paused defrost would stay on the coil all summer."""
+        melted = AirSourceDefrost.passively_melted(state, outdoor_temperature_in_celsius, running=running)
         assert melted == expected
         if expected == state:
             assert melted is state
@@ -709,6 +735,20 @@ class TestTheMachine:
         assert frost[1.0] > 0.0
         assert frost[0.5] == pytest.approx(frost[1.0] / 2.0, rel=1e-9)
 
+    def test_inverter_modulation_at_full_running_share_reduces_coarse_defrost_fraction(self) -> None:
+        """Inverter modulation at running_share=1 lowers evaporator_load_ratio and cuts coarse defrost time."""
+        full = SteadyAir(seconds_per_timestep=900, relative_humidity_in_percent=84.0, part_load_ratio=1.0)
+        modulated = SteadyAir(seconds_per_timestep=900, relative_humidity_in_percent=84.0, part_load_ratio=1.0)
+        modulated.values[MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH] = 32.5
+        modulated.values[MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureWithoutRaiseInCelsius] = 32.5
+        modulated.publish_values()
+        full_outputs = full.step()
+        modulated_outputs = modulated.step()
+        full_time = full_outputs[MoreAdvancedHeatPumpHPLib.DefrostTimeInSeconds]
+        modulated_time = modulated_outputs[MoreAdvancedHeatPumpHPLib.DefrostTimeInSeconds]
+        assert full_time > 0.0
+        assert 0.4 * full_time < modulated_time < 0.6 * full_time
+
     @pytest.mark.parametrize("part_load_ratio", [0.5, 0.25])
     def test_the_two_step_lengths_agree_at_part_load(self, part_load_ratio: float) -> None:
         """The 1 % step-length rule holds at part load too: the relative defrost cost of 60 s and 900 s agree."""
@@ -770,6 +810,20 @@ class TestTheMachine:
         outputs = steady.step()
         assert outputs[MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt] == 0.0
         assert steady.heat_pump.state.defrost == DefrostState(1.2, 60.0, 5e5)
+
+    def test_an_off_machine_clears_a_paused_defrost_above_five_degrees(self) -> None:
+        """A paused fine-step defrost melts passively once the idle machine sees outdoor air at or above 5 °C."""
+        steady = SteadyAir(seconds_per_timestep=60, relative_humidity_in_percent=84.0, outdoor_temperature_in_celsius=6.0)
+        steady.values[MoreAdvancedHeatPumpHPLib.OnOffSwitchSH] = 0.0
+        steady.publish_values()
+        steady.heat_pump.state.on_off_previous = 0
+        steady.heat_pump.state.published_on_off_previous = 0
+        steady.heat_pump.state.time_on_heating = 0
+        steady.heat_pump.state.time_off = 3600
+        steady.heat_pump.state.defrost = DefrostState(2.1, 180.0, Air.A2_EVENT_COIL_HEAT_IN_JOULE)
+        outputs = steady.step()
+        assert outputs[MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt] == 0.0
+        assert steady.heat_pump.state.defrost == DefrostState.idle()
 
     def test_a_defrost_event_counts_as_running_time_and_not_as_a_start(self) -> None:
         """The reverse cycle keeps the compressor on: TimeOnHeating grows and the start counter does not."""

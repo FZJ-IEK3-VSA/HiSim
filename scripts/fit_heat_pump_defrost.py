@@ -64,7 +64,8 @@ class Fit:
 
     #: The target of spec decision 3 (A2 about x0.90 of the defrost-free COP; owner decision D5 of 2026-12-14).
     TARGET_COP_MULTIPLIER: ClassVar[float] = 0.90
-    #: The field defrost heat share of spec decision 3, which the seasonal estimate is printed against.
+    #: Historical field-study defrost heat share range (pre-decision-19 reference); owner decision 19 of 2026-12-18
+    #: evaluates the simulated full year on +5..+8 % SH electricity and ~6 % defrost share in frost hours.
     TARGET_DEFROST_HEAT_SHARE_IN_PERCENT: ClassVar[Tuple[float, float]] = (4.0, 7.0)
 
     #: The balance point of the linear heating-load proxy of the seasonal estimate, in °C.
@@ -245,7 +246,10 @@ def seasonal_share(verbose: bool = False) -> float:
     if verbose:
         lower, upper = Fit.TARGET_DEFROST_HEAT_SHARE_IN_PERCENT
         print("Seasonal estimate on the Aachen TRY (hourly, load-weighted, at the rated power)")
-        print(f"  defrost heat share                    {share:.2f} %  (field studies {lower:.0f} to {upper:.0f} %)")
+        print(
+            f"  defrost heat share                    {share:.2f} %  "
+            f"(field-study reference {lower:.0f} to {upper:.0f} %; see decision 19 for simulated frost-hour targets)"
+        )
     return share
 
 

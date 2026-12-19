@@ -13,7 +13,7 @@ files:
 - {file: "hisim/components/heat_distribution_system.py", count: 1318, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/loadprofilegenerator_utsp_connector.py", count: 1432, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/more_advanced_heat_pump/controller_space_heating.py", count: 783, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/more_advanced_heat_pump/heat_pump.py", count: 2916, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/more_advanced_heat_pump/heat_pump.py", count: 2886, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/simple_water_storage.py", count: 2169, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/solar_thermal_system.py", count: 1052, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/evaluator.py", count: 805, bead: "hisim-repo-cleanup-o6a"}

@@ -73,15 +73,17 @@ jobs:
       # Every sample is one xdist_group, so loadgroup keeps the checks of one isolation run on
       # one worker, which makes the run once.
       - name: Assembly test contracts, nightly tier
+        id: contracts
         run: >-
           python -m pytest -m nightly -n 4 --dist loadgroup tests/assemblies/test_library_contracts.py
           --samples 16 --seed 20261003
-      # The heat pump's full-year defrost season test: a 60 s and a 900 s year of the recorded heat-pump
-      # twin, about 15 minutes and 4.5 GB. It stretched one extendedbase shard of tests.yml from 17 to 51
-      # minutes, so it runs here; two frosty January weeks of the same comparison stay in tests.yml. It
-      # runs even when the step above failed, so one failure does not hide the other.
+      # The heat pump's full-year defrost season test: a 60 s, a 900 s and a defrost-free 900 s year
+      # of the recorded heat-pump twin, about 10 to 15 minutes and 4.5 GB. It stretched one
+      # extendedbase shard of tests.yml from 17 to 51 minutes, so it runs here; two frosty January
+      # weeks of the same comparison stay in tests.yml. It runs even when the step above failed, so
+      # one failure does not hide the other, but stays skipped if setup/install failed.
       - name: Heat-pump defrost season test, nightly tier
-        if: success() || failure()
+        if: steps.contracts.outcome == 'success' || steps.contracts.outcome == 'failure'
         run: python -m pytest -m nightly tests/test_heat_pump_defrost_season.py
       # This job's additions merged into the most recent shared entry and saved there, in this job:
       # it is the workflow's only user of the cache, so it needs no merge job. Kept even when the

@@ -2577,7 +2577,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         """Return the ice state after the step and the defrost share of an air-source machine's step.
 
         A brine or water source never defrosts. An off machine neither grows ice nor advances an event: its ice and a
-        pending reverse cycle wait for the next step in which it heats. At steps up to the part-load threshold (600 s
+        pending reverse cycle wait for the next step in which it heats while the outdoor air stays below 5 °C, and
+        clear once the outdoor air reaches 5 °C. At steps up to the part-load threshold (600 s
         by default) the ice-mass model resolves discrete events; above it the EnergyPlus time fraction averages them
         over the time the machine runs. Ice grows with the heat the evaporator takes from the air in the step, the
         heating operation's heat less its electricity, so a machine modulated down collects less frost (owner decision
@@ -2593,7 +2594,16 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         Returns:
             The ice state at the end of the step and the step's defrost contribution.
         """
-        if frost is None or running_share <= 0.0:
+        if frost is None:
+            return start_state, DefrostContribution.none()
+        if running_share <= 0.0:
+            if not self.my_simulation_parameters.runs_part_load():
+                return (
+                    self.defrost_model.passively_melted(
+                        start_state, frost.outdoor_temperature_in_celsius, running=False
+                    ),
+                    DefrostContribution.none(),
+                )
             return start_state, DefrostContribution.none()
         seconds_per_timestep = self.my_simulation_parameters.seconds_per_timestep
         if self.my_simulation_parameters.runs_part_load():

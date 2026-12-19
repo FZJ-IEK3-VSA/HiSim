@@ -122,7 +122,7 @@ class AirSourceDefrost(Subcomponent):
 
     Frost is the water the coil takes out of the air it cools, and the air it cools in a step is the air that gives
     the evaporator its heat: a machine that modulates down to half its heat draws half the heat from the air and
-    collects half the frost (owner decision of 2026-12-15; the spec's "proportional to the evaporator heat flow").
+    collects half the frost (owner decision of 2026-12-15: frost grows in proportion to the evaporator heat flow).
     The ice mass that starts a defrost scales with the machine's rated thermal power, the size of its coil (owner
     decision D1 of 2026-12-14). So a machine of any size at full load defrosts as often as one of 8 kW in the same
     weather, and its defrost heat grows with its size in both modes.
@@ -180,7 +180,7 @@ class AirSourceDefrost(Subcomponent):
     #: grows linearly with the ice mass (AixLib's ice-mass approach). Derived from the A2 points of the Keymark
     #: population: an EN 14511 A2 test runs inside its window without a defrost (Nordsyn 2019), so a certified A2 point
     #: carries the frost build-up of the window, and the certified A2 points sit within about 1 % (median) of the line
-    #: between A-7 and A7 (decision 3 of ``roadmap/heat_pump_model_rework_spec.md``; tag
+    #: between A-7 and A7 (owner decision 3 of 2026-10-21; tag
     #: ``measurements/heat-pump-model-rework``, ``keymark_eval/a2_dip.txt``). A linear loss that averages 1 % over a
     #: build-up from a clean coil to the threshold is 2 % at the threshold. An estimate: the window need not cover a
     #: whole build-up, so 2 % is an upper reading of that 1 %.
@@ -211,6 +211,17 @@ class AirSourceDefrost(Subcomponent):
     #: The melting point of ice, in °C: the temperature of the outdoor coil the reversed cycle heats, and the lowest
     #: temperature of the water circuit it draws from.
     ICE_MELTING_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 0.0
+
+    def __post_init__(self) -> None:
+        """Refuse a non-finite or non-positive threshold or rated evaporator heat."""
+        if not math.isfinite(self.ice_mass_threshold_in_kilogram) or self.ice_mass_threshold_in_kilogram <= 0.0:
+            raise ValueError(
+                f"An ice-mass threshold is a finite mass above 0 kg, got {self.ice_mass_threshold_in_kilogram!r} kg."
+            )
+        if not math.isfinite(self.rated_evaporator_heat_in_watt) or self.rated_evaporator_heat_in_watt <= 0.0:
+            raise ValueError(
+                f"A rated evaporator heat is a finite power above 0 W, got {self.rated_evaporator_heat_in_watt!r} W."
+            )
 
     @classmethod
     def for_rated_thermal_power(cls, rated_thermal_power_in_watt: float) -> "AirSourceDefrost":
@@ -404,10 +415,10 @@ class AirSourceDefrost(Subcomponent):
             The factor, from 0.98 to 1.
 
         Raises:
-            ValueError: If the ice mass is negative or not finite.
+            ValueError: If the ice mass is negative.
         """
-        if not math.isfinite(ice_mass_in_kilogram) or ice_mass_in_kilogram < 0.0:
-            raise ValueError(f"An ice mass is a finite mass of 0 kg or more, got {ice_mass_in_kilogram!r} kg.")
+        if ice_mass_in_kilogram < 0.0:
+            raise ValueError(f"An ice mass is a mass of 0 kg or more, got {ice_mass_in_kilogram!r} kg.")
         share_of_threshold = min(ice_mass_in_kilogram / self.ice_mass_threshold_in_kilogram, 1.0)
         return 1.0 - self.MAXIMUM_FROST_DERATE_DIMENSIONLESS * share_of_threshold
 
@@ -572,27 +583,32 @@ class AirSourceDefrost(Subcomponent):
         return coil_power_in_watt - electrical_power_in_watt, electrical_power_in_watt
 
     @classmethod
-    def passively_melted(cls, state: DefrostState, outdoor_temperature_in_celsius: float) -> DefrostState:
+    def passively_melted(
+        cls, state: DefrostState, outdoor_temperature_in_celsius: float, *, running: bool = True
+    ) -> DefrostState:
         """Return the ice state after the outdoor air has cleared the coil, where it does.
 
         At and above :attr:`MAXIMUM_DEFROST_OUTDOOR_TEMPERATURE_IN_CELSIUS` no frost grows, and the air, above 5 °C,
         melts what is left on the coil while the compressor stands still between its runs; EnergyPlus treats a coil
         there as frost-free. So the ice of the last frosty step does not stay on the coil, costing capacity and COP,
-        until the next frost. A running event ends as it would: its heat is already committed. For example, 1.2 kg
-        of ice at 6 °C outdoor become 0 kg; at 2 °C they stay.
+        until the next frost. An actively running event ends as it would: its heat is already committed; a paused
+        event while the machine is off (``running=False``) melts passively too so it cannot fire later in warm weather.
+        For example, 1.2 kg of ice at 6 °C outdoor become 0 kg; at 2 °C they stay.
 
         Args:
             state: The ice and the running event at the start of the step.
             outdoor_temperature_in_celsius: The outdoor air temperature, in °C.
+            running: Whether the machine is running in this step. When ``False``, a paused defrost event is cleared at
+                or above 5 °C as well.
 
         Returns:
             The state with the ice cleared at or above 5 °C, else ``state`` itself.
         """
-        if (
-            outdoor_temperature_in_celsius >= cls.MAXIMUM_DEFROST_OUTDOOR_TEMPERATURE_IN_CELSIUS
-            and state.ice_mass_in_kilogram > 0.0
-            and not state.defrosts
-        ):
+        if outdoor_temperature_in_celsius < cls.MAXIMUM_DEFROST_OUTDOOR_TEMPERATURE_IN_CELSIUS:
+            return state
+        if state.defrosts and running:
+            return state
+        if state.ice_mass_in_kilogram > 0.0 or state.defrosts:
             return DefrostState.idle()
         return state
 
@@ -678,7 +694,7 @@ class AirSourceDefrost(Subcomponent):
         The fraction ``f`` of :meth:`defrost_time_fraction` is a share of the time the machine runs: a machine that is
         off does not defrost. It reads the evaporator load of the running time, the step's evaporator heat over the
         running share and the rated evaporator heat. So the reverse cycle runs ``f r`` of the step at running share
-        ``r``, the heating operation keeps ``1 - f`` of its heat (spec §3.3), and the heat and electricity use the
+        ``r``, the heating operation keeps ``1 - f`` of its heat, and the heat and electricity use the
         rates of a fine-step event at the threshold ice mass (:meth:`defrost_rates_in_watt`), so the two modes draw the
         same heat per defrost second. For example, an 8 kW machine at A2/84 % running 0.4 of a 900 s step at the
         rated evaporator load defrosts for 32.9 s and draws 175.0 W from the water on average over the step.

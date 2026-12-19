@@ -27,6 +27,7 @@ from hisim.result_path_provider import ResultPathProviderSingleton, SortingOptio
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim import loadtypes as lt
 from hisim.loadtypes import HeatingSystems, ComponentType
+from hisim.building_sizer_utils.interface_configs.archetype_config import ArcheTypeConfig
 from hisim.building_sizer_utils.interface_configs.modular_household_config import (
     read_in_configs,
     ModularHouseholdConfig,
@@ -145,6 +146,8 @@ def setup_function(
     weather_filepath = arche_type_config_.weather_filepath
     weather_datasource_raw = arche_type_config_.weather_datasource
     weather_datasource: Optional[weather.WeatherDataSourceEnum] = None
+    if isinstance(weather_datasource_raw, str):
+        weather_datasource = weather.WeatherDataSourceEnum[weather_datasource_raw]
 
     # Set Photovoltaic System
     azimuth = arche_type_config_.pv_azimuth
@@ -177,7 +180,7 @@ def setup_function(
     # component itself is still added further down, so the simulator's component order is unchanged.
     # A catalogue station wins when the archetype names one; the archetype's weather file is
     # the fallback, for a climate LocationEnum does not carry.
-    weather_station = getattr(weather.LocationEnum, weather_location.strip(), None)
+    weather_station = ArcheTypeConfig.station_for_location_name(weather_location)
     if weather_station is not None:
         my_weather_config = weather.WeatherConfig.for_location(
             "Weather", weather_station, heating_reference_temperature_in_celsius
@@ -256,9 +259,6 @@ def setup_function(
     my_sim.add_component(my_occupancy)
 
     # Build Weather
-    if isinstance(weather_datasource_raw, str):
-        weather_datasource = weather.WeatherDataSourceEnum[weather_datasource_raw]
-
     my_weather = weather.Weather(config=my_weather_config, my_simulation_parameters=my_simulation_parameters)
     # Add to simulator
     my_sim.add_component(my_weather)

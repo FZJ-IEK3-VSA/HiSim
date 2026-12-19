@@ -40,8 +40,8 @@ pytest -m "not buildingtest and not system_setups"  # exclude slow tests
 Test markers: `base`, `buildingtest`, `system_setups`, `mpc`, `utsp`, `assemblies` (every test under
 `tests/assemblies/` but the nightly tier; needs the local LPG; its own CI job), `nightly` (the assembly
 Latin hypercube tier; run daily at 02:00 UTC by `.github/workflows/assemblies-nightly.yml`, not per PR), `renovisor_probes` (the
-tests that read RenoVisor's capability document or translation map; its own CI job, one process, so the
-document is built once), `verification` (the building-model verification suite; skips unless
+tests that read RenoVisor's capability document, translation map or path-verification report; its own CI job,
+one process, so the whole probe set is translated once), `verification` (the building-model verification suite; skips unless
 `HISIM_VERIFICATION_DATA` names the private reference-data folder)
 
 ### Run an energy system (declarative YAML — the declarative input)
@@ -189,7 +189,8 @@ Commands: `python -m hisim.renovisor {run|translate|validate|capabilities|varian
 (a RenoVisor run requires the costs: `SimulationParameters.require_lifecycle_costs`; plain HiSim only logs). `verify --out DIR` is tier 1
 of the path verification (`hisim/renovisor/verify/`): every capability probe translated and diffed against
 its base (request, mapping report, energy system), written as `report.json` + an HTML matrix; it exits 4 when
-the report lists a failure. CI uploads it as the artifact `path-verification-report`.
+the report lists a failure. CI writes it from the one shared probe pass of the `pytest (renovisor-probes)`
+job (`tests.yml`) and uploads it as the artifact `path-verification-report`.
 
 Layers: `contract/` (vendored measure catalogue, material database `materials.yaml`, home inventory schema
 `homeinventory.yaml` with the contract's resolver and the resolved document it writes, request wrapper schema,
@@ -227,10 +228,10 @@ has not implemented is a note in the mapping report and the calculation runs, bu
 `tests/renovisor/test_capabilities.py` keeps that list honest in both directions.
 
 Tests: `tests/renovisor/test_*.py`, all `base` except `test_run.py` (`system_setups`) and the tests that read
-the session fixtures `capability_document`, `independent_capability_document` or `translation_map_page` of
-`tests/renovisor/conftest.py` (`renovisor_probes`: each build runs the whole probe set, about 100 s, so they
-run in one process in their own CI job). The conftest refuses such a test marked `base` or unmarked, and the
-marker on a test that reads none of them.
+the session fixtures `verification_report`, `capability_document` or `translation_map_page` of
+`tests/renovisor/conftest.py` (`renovisor_probes`: one shared pass translates the whole probe set once, about
+250 s measured, so they run in one process in their own CI job). The conftest refuses such a test marked
+`base` or unmarked, and the marker on a test that reads none of them.
 
 ## Adding a new component
 

@@ -2905,6 +2905,7 @@ class CapabilityDocument:
         cls,
         measures_path: Optional[Path] = None,
         base_files_directory: Optional[Path] = None,
+        probes: Optional[Sequence[Probe]] = None,
     ) -> "CapabilityDocument":
         """Read the catalogue, check the frozen table against it, run the probes and aggregate.
 
@@ -2919,6 +2920,8 @@ class CapabilityDocument:
             measures_path: A ``measures.yaml`` to check the frozen table against; the vendored
                 copy when omitted.
             base_files_directory: Where the recorded twins live.
+            probes: The probes to run; the whole committed probe set when omitted. A subset is
+                for tests of the assembly path, not a published document.
 
         Returns:
             The document, with the probe results beside it.
@@ -2931,11 +2934,38 @@ class CapabilityDocument:
                 its own leaf is not listed ``unsupported`` (:meth:`Refusals.assert_announced`), or a
                 refused pair's problems land on no leaf the document lists (:meth:`Conditions.assert_landed`).
         """
-        assert_catalogue_matches(measures_path)
         runner = ProbeRunner(base_files_directory)
-        results = runner.run()
+        results = runner.run(probes)
+        return cls.from_results(results, runner.whitelist, measures_path)
+
+    @classmethod
+    def from_results(
+        cls,
+        results: Tuple[ProbeResult, ...],
+        whitelist: Whitelist,
+        measures_path: Optional[Path] = None,
+    ) -> "CapabilityDocument":
+        """Check a finished probe run and aggregate it into the document.
+
+        :meth:`build` is the probe run plus this; the path-verification harness feeds the results
+        of its single shared translation pass here instead of running the probes again.
+
+        Args:
+            results: What every probe produced, in probe order.
+            whitelist: The list the probes were run against.
+            measures_path: A ``measures.yaml`` to check the frozen table against; the vendored
+                copy when omitted.
+
+        Returns:
+            The document, with the probe results beside it.
+
+        Raises:
+            AssertionError: When the frozen catalogue table does not equal the file (T-CAT).
+            ValueError: As in :meth:`build`.
+        """
+        assert_catalogue_matches(measures_path)
         Refusals.assert_unconditional(results)
-        document = cls.assemble(results, runner.whitelist)
+        document = cls.assemble(results, whitelist)
         Refusals.assert_announced(results, document.body)
         Conditions.assert_landed(results, document.body)
         return document

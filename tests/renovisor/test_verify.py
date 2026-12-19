@@ -1,9 +1,10 @@
 """Tier 1 of the path verification: the anchor, one-change bases, the three stages and the report.
 
-Every test runs a handful of probes, never the whole set: ``python -m hisim.renovisor verify``
-runs all of them in CI (``.github/workflows/path-verification.yml``), and what is tested here is
-that the harness tells a probe that works from one that does not. The broken cases are made by breaking
-the translator or the probe on purpose, one at a time.
+Every test runs a handful of probes, never the whole set except the one sharing the
+``verification_report`` session fixture: the ``pytest (renovisor-probes)`` job of ``tests.yml``
+runs the whole set once alongside the capability-document tests, and what is tested here is that
+the harness tells a probe that works from one that does not. The broken cases are made by
+breaking the translator or the probe on purpose, one at a time.
 """
 
 import dataclasses
@@ -36,6 +37,7 @@ from hisim.renovisor.verify.runner import (
     VerificationRunner,
 )
 from hisim.renovisor.whitelist import TranslatorError
+from tests.renovisor.conftest import REPORT_DIRECTORY
 
 #: The probe of the spec's own worked example: the external insulation's thickness.
 THICKNESS = "option:external_insulation.thickness_in_mm=500"
@@ -253,7 +255,8 @@ class TestTheThreeStages:
             return original(self, request, applied)
 
         monkeypatch.setattr(Translator, "translate", refusing_the_share)
-        report = _run(VerificationRunner(), SHARE)
+        runner = VerificationRunner()
+        report = runner.run(_probes(SHARE))
         verdict = _verdict(report, SHARE)
 
         assert verdict.cells[Stage.MAPPING] is CellState.FAILED
@@ -263,6 +266,8 @@ class TestTheThreeStages:
         assert row["error"] == "TranslatorError: broken on purpose"
         assert "Traceback (most recent call last)" in row["traceback"]
         assert "refusing_the_share" in row["traceback"]
+        with pytest.raises(RuntimeError, match=SHARE):
+            tuple(runner.results)
 
     def test_a_base_that_does_not_translate_is_a_failure(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The state-of-health probe translates, its base block:battery_system raises: ✖ in sys and a failure naming the base."""
@@ -721,3 +726,18 @@ class TestTheReport:
             page.read_text(encoding="utf-8") for page in (tmp_path / "conditional").rglob("*.html")
         )
         assert f"(where {GENERATOR_PATH} = &quot;electric_heating&quot;)" in pages
+
+
+@pytest.mark.renovisor_probes
+class TestTheWholeProbeSet:
+    """The renovisor-probes job runs the whole set once, for both the document and the path report."""
+
+    def test_the_whole_probe_set_verifies_without_failure(self, verification_report: VerificationReport) -> None:
+        """Every probe path holds on the shared pass; the report and its log are on disk as the CI artifact."""
+        written = json.loads((REPORT_DIRECTORY / ReportWriter.JSON_FILE).read_text(encoding="utf-8"))
+
+        assert len(verification_report.verdicts) == len(ProbeSet.build())
+        assert verification_report.completeness_checked
+        assert written["failures"] == []
+        assert verification_report.failures() == ()
+        assert (REPORT_DIRECTORY / LOG_DIRECTORY / "hisim_simulation.log").is_file()

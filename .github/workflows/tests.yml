@@ -142,9 +142,10 @@ jobs:
           - name: renovisor-probes
             marker: "renovisor_probes"
             # The tests that read RenoVisor's capability document or the translation map rendered from it
-            # (tests/renovisor/conftest.py). The session fixture builds the whole probe set, about 90 s; in
-            # base each of the four workers that picked up one of the three modules built it again (five
-            # 85-92 s setups in base's --durations). One process builds it once, plus the determinism build.
+            # (tests/renovisor/conftest.py). The session fixture translates the whole probe set once through
+            # one ArtefactCache for the path-verification report, the capability document and the translation
+            # map (about 250 s measured); in base each of the four workers that picked up one of the
+            # modules built it again, and path verification translated the same set a second time.
             workers: 0
             coverage: "false"
           - name: system-setups
@@ -238,6 +239,17 @@ jobs:
         name: coverage-${{ matrix.name }}
         path: tests/.coverage.*
         include-hidden-files: true
+        if-no-files-found: warn
+    # The tier-1 path-verification report (tests/renovisor/test_verify.py), written from the same single
+    # probe pass as the capability document. Diagnostics like coverage, so a refused artifact upload must
+    # not turn a passing probe run red; the verdict is the pytest job.
+    - name: Upload the path-verification report
+      if: always() && matrix.name == 'renovisor-probes' && needs.changes.outputs.run_renovisor == 'true'
+      continue-on-error: true
+      uses: actions/upload-artifact@v7
+      with:
+        name: path-verification-report
+        path: results/path-verification-report/
         if-no-files-found: warn
     # The iterations per step of every energy-system file with a hot-water tank, one JSON per file, written by
     # tests/test_dhw_chain_twins.py (hydronic coupling spec §6), so a drift of the convergence is seen.

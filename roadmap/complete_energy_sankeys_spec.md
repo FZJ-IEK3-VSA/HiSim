@@ -79,6 +79,22 @@ per sink, and labels are one line, "name · 1,234 kWh", with display names. `ene
 every edge, unmerged: it is what tests and tools read, so it stays the whole graph, and a drawing step can change
 without touching a number. Q-D stands for the graph: the PV starts at the sun in the JSON and in the `solar` view.
 
+**Cooling-subsystem view (owner decision, 2026-12-17, bead hisim-i7yq).** The existing `cooling` key stays the
+pure `COOLING`-carrier filter of §4.5. When a run has a `COOLING` link, `SankeyDiagram.views()` adds a separate
+`cooling_subsystem` view (and `cooling_subsystem.html`) under its own key. It keeps every `COOLING` link, each cooling
+device's outgoing ambient-heat rejection links (to `ambient heat sink` or a ground source, not its losses), and the
+cooling electricity the device explicitly marks. Cooling electricity is never identified by a port label and never
+falls back to all electricity of the device: an `EnergyPort` of electricity says it with `cooling_only=True` on a
+cooling-only port (hplib's `ElectricalInputPowerForCooling`, `SimpleAirConditioner.ElectricalPowerConsumption`), or
+names an unported companion output of the same component with `cooling_share_output` for the cooling share of a shared
+port (AirConditioner `ElectricalPowerConsumptionForCoolingInWatt`, GenericHeatPump
+`ElectricityOutputForCoolingInWatt`, MoreAdvancedHeatPumpHPLib `ElectricalPowerBrinePumpForCoolingInWatt` and
+`StartUpLossPowerForCoolingInWatt`; `IdealizedElectricHeater` has no cooling electricity). The shared port remains the
+one metered port the balance reads, so no balance number, report schema or golden moves; the view draws a shared
+electricity link at its cooling share, and `COOLING / cooling electricity` is the seasonal EER. Passive brine cooling
+thus shows only the brine pump's cooling share, not its space-heating, hot-water, heating-rod or non-cooling pump
+electricity.
+
 The epic's earlier decisions stand: the tolerance (decision 6 of hisim-energy-sankeys-9uoo: 0.1 % of the run's throughput, per step
 `max(1e-6 kWh, 0.1 %)`), and every failing balance or one-sided link fails the run (owner, 2026-10-02).
 
@@ -271,7 +287,9 @@ A component converts carriers inside its node: its in-edges and out-edges may ca
 total over all carriers balances (as `BalanceCheck.balance` does today; the per-carrier totals stay in the report).
 The one connected graph is `overall`. A per-carrier view keeps the edges of one carrier; a converting node then shows
 only one side, which is expected, and the view draws no residual for it (today's `single_carrier` rule). The
-storyline of D2 is the connected graph; the filters are for reading one carrier's flows.
+storyline of D2 is the connected graph; the filters are for reading one carrier's flows. Beside them,
+`cooling_subsystem` is the explicit multi-carrier cooling-subsystem view of the decision in §2 (bead hisim-i7yq),
+while `cooling` remains the pure `COOLING` filter.
 
 ### 4.6 Signs
 
@@ -314,8 +332,9 @@ through the wire that carries the fuel (owner, 2026-10-28):
 
 ### 4.8 Drawing a view (D4 amendment, 2026-11-06, hisim-sankey-readability-8e20)
 
-`energy_sankey.json` is the graph: every view, `overall` and one filter per carrier, with every edge of §4.2, which
-nothing below changes. The HTML of a view is a drawing of it (`SankeyDrawing` in
+`energy_sankey.json` is the graph: every view, `overall`, one filter per carrier and, when cooling runs, the
+`cooling_subsystem` view, with every edge of §4.2, which nothing below changes. The HTML of a view is a drawing of it
+(`SankeyDrawing` in
 `hisim/postprocessing/energy_balance/sankey.py`), made readable in four steps, in this order:
 
 1. **`overall` starts a solar converter at what it makes of the sunlight.** In the drawing of `overall` only, a
@@ -423,7 +442,7 @@ The generators' circuit ends (boiler, heat pump, district heating, electric heat
 | Component | `IN` | `OUT` | `LOSS` | Change in PR 1 |
 |---|---|---|---|---|
 | `GenericBoiler` | fuel (`EnergyDemandSh`, `EnergyDemandDhw`, Wh) | SH and DHW circuits | `CombustionHeatLoss` (W) | fuel peer: the gas or fuel meter that reads it (Q-J) |
-| `MoreAdvancedHeatPumpHPLib` | `ElectricalInputPowerSH`, `...DHW`, `...ForCooling`, `...BrinePump` (W); `HeatFromAmbientInWatt` (W, from `ambient heat source`; until hisim-hplib-cooling-rejection-node-q4m7 the signed `ThermalPowerInputFromEnvironment`, which keeps no port) | SH, DHW circuits; `ThermalPowerDrawnForCooling` (`COOLING` `IN`); `HeatToAmbientInWatt` (W, the drawn heat plus the electricity while cooling, to `ambient heat sink`) | `ElectricityLostInWatt` (electricity beyond the heat at a calibrated COP below 1, to `heat loss to outdoors`; hplib is a converter: heat = electricity + ambient) | electricity peer: the electricity meter, which reads all four by their role (Q-J; `...ForCooling` and `...BrinePump` since hisim-component-physics-4g9.39) |
+| `MoreAdvancedHeatPumpHPLib` | `ElectricalInputPowerSH`, `...DHW`, `...ForCooling`, `...BrinePump` (W); `HeatFromAmbientInWatt` (W, from `ambient heat source`; until hisim-hplib-cooling-rejection-node-q4m7 the signed `ThermalPowerInputFromEnvironment`, which keeps no port) | SH, DHW circuits; `ThermalPowerDrawnForCooling` (`COOLING` `IN`); `HeatToAmbientInWatt` (W, the drawn heat plus the electricity while cooling, to `ambient heat sink`) | `ElectricityLostInWatt` (electricity beyond the heat at a calibrated COP below 1, to `heat loss to outdoors`; hplib is a converter: heat = electricity + ambient) | electricity peer: the electricity meter, which reads all four by their role (Q-J; `...ForCooling` and `...BrinePump` since hisim-component-physics-4g9.39); for the cooling subsystem `...ForCooling` is `cooling_only` and `...BrinePump` and `StartUpLossPowerInWatt` name the unported cooling-share outputs `ElectricalPowerBrinePumpForCoolingInWatt` and `StartUpLossPowerForCoolingInWatt` (hisim-i7yq) |
 | `DistrictHeating` | `ThermalOutputShEnergy`, `ThermalOutputDhwEnergy` as `DISTRICT_HEAT` (Wh) | SH, DHW | none today; the substation's pipe water is hisim-pnw7 | district heat peer: the fuel meter |
 | `ElectricHeating` | `ElectricOutputShPower`, `...DhwPower` (W) | `ThermalOutputShPower` to the building, DHW circuit | none (efficiency 1) | electricity peer: the electricity meter |
 | `SolarThermalSystem` | `SolarPowerOnCollector` (W, `SOLAR`), `ElectricityConsumptionOutput` (W) | DHW circuit | `CollectorHeatLoss` (`SOLAR`), `SolarPumpHeatLoss` (`ELECTRICITY`) | electricity peer: the electricity meter; sun node renamed |
@@ -513,7 +532,9 @@ Notes:
   solver's by up to 7.96 K in 1,986 steps of the heat-pump year. Q-E asks how to treat it.
 - **Cooling** by an air conditioner arrives as a negative `ThermalPowerDelivered` and leaves the building as
   `COOLING` `OUT` to the cooling device; the device takes it in as `COOLING` `IN` and rejects it with its
-  electricity to `ambient heat sink` (Q-M). The cooling view of hisim-i7yq is the filter of these edges.
+  electricity to `ambient heat sink` (Q-M). The pure `cooling` filter is just these `COOLING` edges; the
+  `cooling_subsystem` view of hisim-i7yq keeps them beside each cooling device's marked cooling electricity and
+  ambient rejection (§2).
 
 ### 5.5 The rest, and every component's verdict (PR 5)
 
@@ -525,7 +546,7 @@ has ports after this epic; "exempt" means it is never a node.
 | `Battery` (advanced_battery_bslib) | physics | declares | §5.3 | 2 |
 | `CarBattery` (advanced_ev_battery_bslib) | physics | declares | el in from its meter (`AcBatteryChargingPower`, which also takes the KPI consumption flag from the charge controller's copy), vehicle electricity out to the car (`AcBatteryDischargingPower`, carrier `VEHICLE_ELECTRICITY`, Q-K: the car reads it, no meter does), new `InverterLossInWatt` and `CellLossInWatt` (el), new `StoredEnergyIncreaseInWattHour` (el) (built in 5b) | 5b |
 | `CHP` (advanced_fuel_cell) | physics | declares | hydrogen or natural gas in (`GasDemandReal` in kg/s, by the fuel's lower heating value, §4.7; PR 5c's `FuelConsumptionInWatt` went with Q-P), el out (`ElectricityOutput`), SH heat out (`ThermalOutputPower`, an `EnergyPort`: its water circuit is wired in no setup, hisim-hydrogen-transfer-links-m4tx), new `ConversionLossInWatt` (fuel) (built in 5c) | 5c |
-| `AirConditioner` (air_conditioner) | physics | declares | el in (`ElectricalPowerConsumption`, to its meter); heating: new `HeatFromAmbientInWatt` (ambient, from `ambient heat source`) in, new `HeatDeliveredInWatt` (SH heat) out to the building; cooling: new `HeatDrawnForCoolingInWatt` (`COOLING`) in from the building, new `HeatToAmbientInWatt` (ambient, the drawn heat plus the electricity, to `ambient heat sink`, Q-M) out; the signed `ThermalPowerDelivered` carries no port (D20) (built in 5a) | 5a |
+| `AirConditioner` (air_conditioner) | physics | declares | el in (`ElectricalPowerConsumption`, to its meter; since hisim-i7yq its cooling share is the unported `ElectricalPowerConsumptionForCoolingInWatt`); heating: new `HeatFromAmbientInWatt` (ambient, from `ambient heat source`) in, new `HeatDeliveredInWatt` (SH heat) out to the building; cooling: new `HeatDrawnForCoolingInWatt` (`COOLING`) in from the building, new `HeatToAmbientInWatt` (ambient, the drawn heat plus the electricity, to `ambient heat sink`, Q-M) out; the signed `ThermalPowerDelivered` carries no port (D20) (built in 5a) | 5a |
 | `AirConditionerController` | L1 | exempt (kind) | controller | – |
 | `Building` (building.building) | physics | declares | §5.4 | 4 |
 | `ElectrolyzerController`, `SimpleController`, `FuelCellController`, `L1Controller` (EV charge), `GenericBoilerController`, `L1CHPController`, `DistrictHeatingController`, `ElectricHeatingController`, `GenericHeatPumpController`, `HeatDistributionController`, `IdealizedElectricHeaterController`, `MoreAdvancedHeatPumpHPLibControllerDHW`, `...SpaceHeating`, `SimpleAirConditionerController`, `SolarThermalSystemController` | L1 | exempt (kind) | controllers decide, move no energy (D1) | – |
@@ -544,12 +565,12 @@ has ports after this epic; "exempt" means it is never a node.
 | `AdvancedElectrolyzer`, `Electrolyzer` | physics | declare | el in (`ElectricityRealNeeded`, `CurrentLoad`); hydrogen out: the advanced one on `HydrogenOutput` in kg/s (§4.7), which a tank's `ChargingHydrogenAmount` reads, `Electrolyzer` on `CurrentHydrogenFlowRate` in kg/s since Q-Q (its hydrogen, oxygen and water flows published in kg/s, B11; the W copy `HydrogenProductionInWatt` went), which its hydrogen meter reads; `CurrentLoad` carries the consumption flag since Q-Q; loss: `EnergyLosses` (advanced, does not close: B6), new `ConversionLossInWatt` (el) (built in 5c) | 5c |
 | `HydrogenStorage` | physics | declares | hydrogen in on its input `ChargingHydrogenAmount` (kg/s, §4.7: the offered flow it reads, its peer the component that hands it over), new `HydrogenReleasedInWatt` out (what it releases from its fill plus what is offered and asked for in the same step and passes straight through; a W output, because the consumer's wire to it, `DischargingHydrogenAmountTarget`, carries a request answered on `HydrogenNotReleased`), `HydrogenLossInWatt` loss, `StoredEnergyIncreaseInWattHour` stored (from the fill carried into the next step; `HydrogenLosses` and `StorageDelta` are in kg and kg/s); el in (`HydrogenStorageEnergyDemand`) and new `CompressionLossInWatt` (el) (built in 5c; B7) | 5c |
 | `FuelCell` (generic_fuel_cell) | physics | declares | hydrogen in (new `HydrogenConsumptionInWatt`, because its `CurrentHydrogenFlowRate` carries kg/h under a kg/s declaration, B11); el out (`PowerOutput`); heat as new `ConversionLossInWatt` (hydrogen) (built in 5c; B8) | 5c |
-| `GenericHeatPump` (generic_heat_pump) | physics | declares | el in (`ElectricityOutput`, to its meter); heating: new `HeatFromAmbientInWatt` in from `ambient heat source`, `Heating` (SH heat) out to the building; cooling: new `HeatDrawnForCoolingInWatt` (`COOLING`) in, new `HeatToAmbientInWatt` out to `ambient heat sink` (Q-M); the signed `ThermalPowerDelivered` carries no port (D20) (built in 5a) | 5a |
+| `GenericHeatPump` (generic_heat_pump) | physics | declares | el in (`ElectricityOutput`, to its meter; since hisim-i7yq its cooling share is the unported `ElectricityOutputForCoolingInWatt`); heating: new `HeatFromAmbientInWatt` in from `ambient heat source`, `Heating` (SH heat) out to the building; cooling: new `HeatDrawnForCoolingInWatt` (`COOLING`) in, new `HeatToAmbientInWatt` out to `ambient heat sink` (Q-M); the signed `ThermalPowerDelivered` carries no port (D20) (built in 5a) | 5a |
 | `HeatDistribution` | physics | declares | §5.1 | 3 |
 | `IdealizedElectricHeater` | physics | declares | el in (new `ElectricityConsumptionInWatt`, equal to its heating: a resistance heater without losses; since 5d it carries the consumption flag, and the tests that run it meter it), SH heat out (`HeatingPowerDelivered`); cooling: new `HeatDrawnForCoolingInWatt` (`COOLING`) in, new `HeatToAmbientInWatt` out to `ambient heat sink` (Q-M), without electricity (an idealized cooler); electricity = heat kept (Q-N) (built in 5a) | 5a |
 | `MoreAdvancedHeatPumpHPLib` | physics | declares (built) | §5.2 | 1, 3 |
 | `PVSystem` | physics | declares | §5.3 | 2 |
-| `SimpleAirConditioner` | physics | declares | as `AirConditioner`, cooling only: `ElectricalPowerConsumption` in, new `HeatDrawnForCoolingInWatt` in, new `HeatToAmbientInWatt` out to `ambient heat sink` (Q-M) (built in 5a) | 5a |
+| `SimpleAirConditioner` | physics | declares | as `AirConditioner`, cooling only: `ElectricalPowerConsumption` in (since hisim-i7yq `cooling_only`), new `HeatDrawnForCoolingInWatt` in, new `HeatToAmbientInWatt` out to `ambient heat sink` (Q-M) (built in 5a) | 5a |
 | `SimpleHeatSource` | physics | declares | the supplier of a brine fluid loop (`FluidLoop` "brine", fluid `BRINE`, carrier `AMBIENT_HEAT`, which `FluidLoop.LOOP_CARRIERS` admits since 5a) on `MassFlowOutput`, `TemperatureInput` and `TemperatureOutput`; the heat it gives the brine from its own boundary node `heat source` (new `HeatFromAmbientInWatt`), heat the returning brine gives back to it (new `HeatToAmbientInWatt`), both naming `lt.EnvironmentNode.HEAT_SOURCE` (Q-O; the loop keeps the carrier `AMBIENT_HEAT`) (built in 5a; runs in no setup) | 5a |
 | `SimpleDHWStorage`, `SimpleHotWaterStorage` | physics | declare | §5.1 | 3 |
 | `SimpleWaterStorage` | physics | n/a | abstract base of the two storages, never instantiated | – |
@@ -774,8 +795,8 @@ beads in its own branch.
 
 Order: PR 1 first, because every later PR's links resolve through it. PR 2 before PR 4, because the building's
 internal gains come from the occupancy. PR 3 before PR 4, because the building's heat comes from the HDS. The
-special views (hisim-svh4 hydrogen, hisim-cw22 car, hisim-i7yq cooling) are filters of the connected graph after
-PRs 5a to 5c. The arrow renderer (hisim-energy-sankeys-9uoo.19, D4) comes after PR 6.
+special views (hisim-svh4 hydrogen, hisim-cw22 car) are filters of the connected graph after PRs 5a to 5c;
+hisim-i7yq's `cooling_subsystem` is the explicit multi-carrier view beside the `cooling` filter (§2). The arrow renderer (hisim-energy-sankeys-9uoo.19, D4) comes after PR 6.
 
 **Foundation beads already built** (checked on 4ae6eb82):
 

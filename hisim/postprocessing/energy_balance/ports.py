@@ -311,6 +311,8 @@ class PortSeries:
     loop_columns: Optional[LoopColumns] = None
     #: For an input port, the output connected to the input as ``(component, output)``; None for any other port.
     reads: Optional[Tuple[str, str]] = None
+    #: The cooling part of an electricity port's flow per step, in kWh; None when the port names no cooling share.
+    cooling_kilowatt_hours: Optional[np.ndarray] = None
 
     @property
     def annual_kilowatt_hours(self) -> float:
@@ -522,6 +524,7 @@ class DeclaredPorts:
         wiring = Wiring(components, exempt, metered_carriers)
         declared = cls(index=results.index, exempt=exempt)
         columns = [column for column, output in enumerate(all_outputs) if output.energy_port is not None]
+        position_of = {(output.component_name, output.field_name): column for column, output in enumerate(all_outputs)}
         # only the declared columns are copied: the check costs what the ports are, not the whole table
         values = results.iloc[:, columns].to_numpy(dtype=float) if columns else np.empty((len(results), 0))
         for position, column in enumerate(columns):
@@ -535,13 +538,25 @@ class DeclaredPorts:
                 continue
             factor = EnergyPort.kilowatt_hours_per_step(output.unit, seconds_per_timestep, port.carrier)
             sign = -1.0 if port.negated else 1.0
+            kilowatt_hours = values[:, position] * (factor * sign)
+            cooling_kilowatt_hours = cls.cooling_kilowatt_hours(
+                output=output,
+                port=port,
+                kilowatt_hours=kilowatt_hours,
+                factor=factor * sign,
+                results=results,
+                all_outputs=all_outputs,
+                position_of=position_of,
+                column_faults=declared.column_faults,
+            )
             series = PortSeries(
                 component=output.component_name,
                 channel=output.field_name,
                 unit=output.unit,
                 port=port,
                 peer=wiring.peer_of(output.component_name, output.field_name, port),
-                kilowatt_hours=values[:, position] * (factor * sign),
+                kilowatt_hours=kilowatt_hours,
+                cooling_kilowatt_hours=cooling_kilowatt_hours,
             )
             declared.by_component.setdefault(output.component_name, []).append(series)
         declared.add_input_ports(results, all_outputs, components, wiring, seconds_per_timestep)
@@ -555,6 +570,79 @@ class DeclaredPorts:
         declared.meters, meter_faults = cls.read_meters(results, all_outputs, components, seconds_per_timestep)
         declared.column_faults.extend(meter_faults)
         return declared
+
+    @classmethod
+    def cooling_kilowatt_hours(
+        cls,
+        *,
+        output: ComponentOutput,
+        port: EnergyPort,
+        kilowatt_hours: np.ndarray,
+        factor: float,
+        results: pd.DataFrame,
+        all_outputs: Sequence[ComponentOutput],
+        position_of: Mapping[Tuple[str, str], int],
+        column_faults: List[ReadingFault],
+    ) -> Optional[np.ndarray]:
+        """Return the cooling part of an electricity port's flow per step, in kWh, or None when it names none.
+
+        A ``cooling_only`` port is its own cooling part. A port naming a ``cooling_share_output`` reads that companion
+        output from the result table, in the same unit and with the same sign as the port; a missing companion, one of
+        another unit, or one that declares an energy port of its own (which would double-book it in the balance) is a
+        reading fault for the setup rules to refuse.
+
+        Args:
+            output: The output carrying the port.
+            port: The declared port.
+            kilowatt_hours: The port's whole flow per step, in kWh.
+            factor: The port's unit-and-sign conversion factor into kWh per step.
+            results: The result table.
+            all_outputs: The run's outputs, in table order.
+            position_of: Each ``(component, output)`` column index.
+            column_faults: The faults to append to.
+
+        Returns:
+            The cooling share per step, in kWh, or None for a port that marks no cooling electricity.
+        """
+        if port.cooling_only:
+            return kilowatt_hours
+        if port.cooling_share_output is None:
+            return None
+        companion_column = position_of.get((output.component_name, port.cooling_share_output))
+        if companion_column is None:
+            column_faults.append(
+                ReadingFault(
+                    output.component_name,
+                    f"{output.component_name}.{output.field_name} names the cooling share output "
+                    f"{port.cooling_share_output}, which the run does not have.",
+                    output.field_name,
+                )
+            )
+            return None
+        companion = all_outputs[companion_column]
+        if companion.unit != output.unit:
+            column_faults.append(
+                ReadingFault(
+                    output.component_name,
+                    f"{output.component_name}.{output.field_name} names {port.cooling_share_output} as its cooling "
+                    f"share, but that output is in {companion.unit.value}, not {output.unit.value}.",
+                    output.field_name,
+                )
+            )
+            return None
+        if companion.energy_port is not None:
+            column_faults.append(
+                ReadingFault(
+                    output.component_name,
+                    f"{output.component_name}.{port.cooling_share_output} is the cooling share of "
+                    f"{output.field_name} and cannot declare an energy port of its own: the shared port already "
+                    "books that electricity in the balance.",
+                    port.cooling_share_output,
+                )
+            )
+            return None
+        column = results.iloc[:, companion_column].to_numpy(dtype=float)
+        return np.asarray(column * factor, dtype=float)
 
     @staticmethod
     def node_port_fault(

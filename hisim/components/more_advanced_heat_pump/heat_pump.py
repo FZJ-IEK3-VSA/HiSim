@@ -694,12 +694,16 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     ElectricalInputPowerTotal = "ElectricalInputPowerTotalHeatpump"  # W
     #: The brine or well pump's electricity, the part of the total that is neither SH, DHW nor cooling (W).
     ElectricalInputPowerBrinePump = "ElectricalInputPowerBrinePump"
+    #: The cooling part of ElectricalInputPowerBrinePump, in W, >= 0; unported, it marks the cooling share for the Sankey.
+    ElectricalPowerBrinePumpForCoolingInWatt = "ElectricalPowerBrinePumpForCoolingInWatt"
     #: The backup heating rod's electricity, in space heating or hot water, part of the total (W).
     ElectricalInputPowerHeatingRod = "ElectricalInputPowerHeatingRod"
     #: The extra electricity the compressor's starts draw in this step, part of the total (W).
     ElectricalInputPowerStartUpLoss = "ElectricalInputPowerStartUpLoss"
     #: That same electricity as heat lost to the outdoors, because it never becomes heat in a circuit (W).
     StartUpLossPowerInWatt = "StartUpLossPowerInWatt"
+    #: The cooling part of StartUpLossPowerInWatt, in W, >= 0; unported, it marks the cooling share for the Sankey.
+    StartUpLossPowerForCoolingInWatt = "StartUpLossPowerForCoolingInWatt"
     COP = "COP"  # -
     EER = "EER"  # -
     HeatPumpOnOffState = "OnOffStateHeatpump"
@@ -1183,7 +1187,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 "Electricity of the compressor for active cooling in W, with the start-up loss the step books for "
                 "active-cooling starts (StartUpLossLedger)."
             ),
-            energy_port=EnergyPort(EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY),
+            energy_port=EnergyPort(EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, cooling_only=True),
         )
         self.p_el_brine_pump: ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -1194,7 +1198,22 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 "Electricity of the brine or well pump of a ground- or water-source heat pump in W, part of "
                 "ElectricalInputPowerTotalHeatpump; zero for an air-source heat pump."
             ),
-            energy_port=EnergyPort(EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY),
+            energy_port=EnergyPort(
+                EnergyRole.CONSUMPTION,
+                EnergyBalanceCarrier.ELECTRICITY,
+                cooling_share_output=self.ElectricalPowerBrinePumpForCoolingInWatt,
+            ),
+        )
+        self.p_el_brine_pump_for_cooling: ComponentOutput = self.add_output(
+            object_name=self.component_name,
+            field_name=self.ElectricalPowerBrinePumpForCoolingInWatt,
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT,
+            output_description=(
+                f"The cooling part of {self.ElectricalInputPowerBrinePump}, in W, >= 0: the brine pump's electricity "
+                "in a step that cools, else 0. Unported: the shared brine-pump port already books it in the balance "
+                "and the meter, and this output only gives the cooling-subsystem Sankey its cooling electricity."
+            ),
         )
 
         self.p_el_heating_rod: ComponentOutput = self.add_output(
@@ -1238,7 +1257,22 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 "energy balance books it as a loss beside the loss of a step whose COP falls below 1, "
                 "ElectricityLostInWatt."
             ),
-            energy_port=EnergyPort(EnergyRole.LOSS, EnergyBalanceCarrier.ELECTRICITY),
+            energy_port=EnergyPort(
+                EnergyRole.LOSS,
+                EnergyBalanceCarrier.ELECTRICITY,
+                cooling_share_output=self.StartUpLossPowerForCoolingInWatt,
+            ),
+        )
+        self.start_up_loss_for_cooling: ComponentOutput = self.add_output(
+            object_name=self.component_name,
+            field_name=self.StartUpLossPowerForCoolingInWatt,
+            load_type=LoadTypes.ELECTRICITY,
+            unit=Units.WATT,
+            output_description=(
+                f"The cooling part of {self.StartUpLossPowerInWatt}, in W, >= 0: the start-up loss electricity booked "
+                "on ElectricalInputPowerForCooling in the step, else 0. Unported: StartUpLossPowerInWatt already books "
+                "it as a loss in the balance, and this output only gives the cooling-subsystem Sankey its cooling loss."
+            ),
         )
 
         self.cop: ComponentOutput = self.add_output(
@@ -3460,10 +3494,17 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             self.p_el_cooling, operation.electrical_power_cooling_in_watt + start_up_loss.cooling_in_joule / seconds_per_timestep
         )
         stsv.set_output_value(self.p_el_brine_pump, operation.electrical_power_brine_pump_in_watt)
+        stsv.set_output_value(
+            self.p_el_brine_pump_for_cooling,
+            operation.electrical_power_brine_pump_in_watt if operation.cools else 0.0,
+        )
         stsv.set_output_value(self.p_el_heating_rod, operation.electrical_power_heating_rod_in_watt)
         start_up_loss_power_in_watt = start_up_loss.total_in_joule / seconds_per_timestep
         stsv.set_output_value(self.p_el_start_up_loss, start_up_loss_power_in_watt)
         stsv.set_output_value(self.start_up_loss, start_up_loss_power_in_watt)
+        stsv.set_output_value(
+            self.start_up_loss_for_cooling, start_up_loss.cooling_in_joule / seconds_per_timestep
+        )
         stsv.set_output_value(self.p_el_tot, operation.total_electrical_power_in_watt + start_up_loss_power_in_watt)
         stsv.set_output_value(self.cop, operation.cop)
         stsv.set_output_value(self.eer, operation.eer)

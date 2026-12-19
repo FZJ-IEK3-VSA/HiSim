@@ -229,6 +229,14 @@ def energy_in_kilowatt_hour(results: Path, component: str, output: str, seconds_
     return float(result_column(results, component, output).sum() * seconds_per_timestep / 3600.0 / 1000.0)
 
 
+def report_port_total(report: Dict[str, Any], component: str, output: str) -> float:
+    """Return one component port's total over the run from the balance report, in kWh."""
+    entries = [entry for entry in report["components"] if entry["component"] == component]
+    assert len(entries) == 1, report["components"]
+    ports = {port["output"]: port["total_kwh"] for port in entries[0]["ports"]}
+    return float(ports[output])
+
+
 @pytest.mark.base
 def test_the_cooling_target_is_the_switch_off_temperature_raised_to_the_condensation_floor() -> None:
     """A 20 °C set with a 5 K lower offset would end cooling at 15 °C; the floor raises that target to 19 °C."""
@@ -421,6 +429,10 @@ def test_the_passive_branch_runs_the_requested_ratio_of_its_flow_heat_and_brine_
     assert part[hp.MassFlowOutputSH] == pytest.approx(0.4 * whole[hp.MassFlowOutputSH])
     assert part[hp.ThermalOutputPowerSH] == pytest.approx(0.4 * whole[hp.ThermalOutputPowerSH])
     assert part[hp.ElectricalInputPowerBrinePump] == pytest.approx(0.4 * whole[hp.ElectricalInputPowerBrinePump])
+    assert part[hp.ElectricalPowerBrinePumpForCoolingInWatt] == pytest.approx(
+        part[hp.ElectricalInputPowerBrinePump]
+    )
+    assert whole[hp.StartUpLossPowerForCoolingInWatt] == 0.0
 
 
 @pytest.mark.base
@@ -611,6 +623,64 @@ def test_the_buffer_the_cooling_outlet_and_the_distribution_supply_hold_the_cond
     assert np.all(buffer_end_in_celsius[cooling] >= target_in_celsius[cooling] - Expected.TARGET_TOLERANCE_IN_KELVIN)
     assert outlet_in_celsius.min() >= Expected.FLOOR_IN_CELSIUS
     assert distribution_supply_in_celsius.min() >= Expected.FLOOR_IN_CELSIUS
+
+
+@pytest.mark.extendedbase2
+@pytest.mark.parametrize("seconds_per_timestep", Expected.STEP_LENGTHS_IN_SECONDS)
+def test_the_cooling_subsystem_view_closes_and_shows_the_cooling_electricity_and_eer(
+    seconds_per_timestep: int, cooling_weeks: Dict[int, Path]
+) -> None:
+    """The cooling heat-pump fixture writes the cooling_subsystem view with its cooling electricity and EER.
+
+    The view keeps the COOLING links from the building through the distribution system and buffer to the heat pump,
+    the cooling electricity the meter feeds it (active cooling plus the brine pump's cooling share) and its ambient
+    rejection and cooling start-up loss, so the heat-pump node closes within tolerance; the seasonal EER is the
+    cooling width over that cooling electricity width. The pure ``cooling`` key stays the COOLING-carrier filter. Catches
+    a view that repurposes ``cooling``, includes all the device's space-heating and hot-water electricity, or shows a
+    wrong EER on the recorded fixture.
+    """
+    results = cooling_weeks[seconds_per_timestep]
+    hp = MoreAdvancedHeatPumpHPLib
+    report = report_of(results)
+    diagrams = json.loads((results / "energy_sankeys" / "energy_sankey.json").read_text(encoding="utf-8"))
+    assert "cooling" in diagrams and "cooling_subsystem" in diagrams
+    assert all(link["carrier"] == "cooling" for link in diagrams["cooling"]["links"])
+    names = [node["name"] for node in diagrams["cooling_subsystem"]["nodes"]]
+    links = [
+        (names[link["source"]], names[link["target"]], link["carrier"], link["value_kwh"])
+        for link in diagrams["cooling_subsystem"]["links"]
+    ]
+    component = "MoreAdvancedHeatPumpHPLib"
+    inflow = sum(value for source, target, _, value in links if target == component)
+    outflow = sum(value for source, _, _, value in links if source == component)
+    throughput = inflow + outflow
+    assert abs(inflow - outflow) <= max(1e-6, 1e-3 * throughput)
+    cooling = sum(
+        value
+        for source, target, carrier, value in links
+        if carrier == "cooling" and target == component and source == "SimpleHotWaterStorage"
+    )
+    electricity = sum(
+        value
+        for source, target, carrier, value in links
+        if carrier == "electricity" and target == component and source == "ElectricityMeter"
+    )
+    rejected = sum(
+        value
+        for source, target, carrier, value in links
+        if carrier == "ambient_heat" and source == component and target == "ambient heat sink"
+    )
+    expected_electricity = energy_in_kilowatt_hour(
+        results, component, hp.ElectricalInputPowerForCooling, seconds_per_timestep
+    ) + energy_in_kilowatt_hour(
+        results, component, hp.ElectricalPowerBrinePumpForCoolingInWatt, seconds_per_timestep
+    )
+    assert cooling > 0.0
+    assert rejected > cooling
+    assert electricity > 0.0
+    assert electricity == pytest.approx(expected_electricity, rel=1e-9)
+    assert report_port_total(report, component, hp.ElectricalInputPowerDHW) > 0.0
+    assert 1.0 < cooling / electricity < 15.0
 
 
 @pytest.mark.extendedbase2

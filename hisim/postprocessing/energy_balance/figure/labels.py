@@ -49,13 +49,67 @@ class TextMeasure:
     #: Added to every measured width, in u: the rendered glyphs reach up to about 0.05 u past the path's advance.
     WIDTH_PAD_IN_UNITS: ClassVar[float] = 0.08
 
+    @staticmethod
+    def right_edge_pt(path: Path) -> float:
+        """Return the rightmost x of a text path's outline, in pt (the ``x1`` of ``Path.get_extents``).
+
+        A DejaVu glyph path is quadratic: its right edge is the largest x over line endpoints, CURVE3 endpoints, and
+        CURVE3 x-extrema, which this reads straight from the vertices instead of computing full 2D Bézier bounding
+        boxes. Paths with cubic segments (``CURVE4``), ``STOP``, missing codes, or any other unexpected encoding fall
+        back to ``Path.get_extents()``.
+        """
+        raw_codes = path.codes
+        if raw_codes is None:
+            return float(path.get_extents().x1)
+        vertices = np.asarray(path.vertices, dtype=float)
+        codes = np.asarray(raw_codes)
+        allowed = (codes == Path.MOVETO) | (codes == Path.LINETO) | (codes == Path.CURVE3) | (codes == Path.CLOSEPOLY)
+        if len(vertices) == 0 or not np.all(allowed):
+            return float(path.get_extents().x1)
+        straight = (codes == Path.MOVETO) | (codes == Path.LINETO)
+        if not np.any(straight):
+            return float(path.get_extents().x1)
+        best = float(vertices[straight, 0].max())
+        curve_indices = np.flatnonzero(codes == Path.CURVE3)
+        if curve_indices.size:
+            if curve_indices.size % 2:
+                return float(path.get_extents().x1)
+            control_indices, end_indices = curve_indices[0::2], curve_indices[1::2]
+            if np.any(end_indices != control_indices + 1) or np.any(control_indices == 0):
+                return float(path.get_extents().x1)
+            prev_codes = codes[control_indices - 1]
+            if np.any((prev_codes != Path.MOVETO) & (prev_codes != Path.LINETO) & (prev_codes != Path.CURVE3)):
+                return float(path.get_extents().x1)
+            x0 = vertices[control_indices - 1, 0]
+            x1 = vertices[control_indices, 0]
+            x2 = vertices[end_indices, 0]
+            # Polynomial coefficients of the quadratic curve, as matplotlib's _get_coeff_matrix(2) computes them.
+            c1 = -2.0 * x0 + 2.0 * x1
+            c2 = x0 - 2.0 * x1 + x2
+            d1 = 2.0 * c2
+            valid = np.abs(d1) >= 1e-12
+            roots = np.full(x0.shape, np.nan)
+            roots[valid] = -c1[valid] / d1[valid]
+            in_range = valid & (roots >= 0.0) & (roots <= 1.0)
+            best = max(best, float(x0.max()), float(x2.max()))
+            if np.any(in_range):
+                t = roots[in_range]
+                one_minus_t = 1.0 - t
+                values = (
+                    (one_minus_t * one_minus_t) * x0[in_range]
+                    + (one_minus_t * t) * (2.0 * x1[in_range])
+                    + (t * t) * x2[in_range]
+                )
+                best = max(best, float(values.max()))
+        return best
+
     def line_width_pt(self, text: str, font_pt: float, bold: bool) -> float:
         """Return the advance width of one line of text, in pt."""
         key = (text, font_pt, bold)
         if key not in self.cache:
             prop = FontProperties(family=TextMeasure.FONT_FAMILY, weight="bold" if bold else "normal")
-            extents = TextPath((0, 0), text, size=font_pt, prop=prop).get_extents() if text.strip() else None
-            self.cache[key] = float(extents.x1) if extents is not None else 0.0
+            path = TextPath((0, 0), text, size=font_pt, prop=prop) if text.strip() else None
+            self.cache[key] = TextMeasure.right_edge_pt(path) if path is not None else 0.0
         return self.cache[key]
 
     def size(self, block: TextBlock) -> Tuple[float, float]:

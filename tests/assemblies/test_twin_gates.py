@@ -20,6 +20,7 @@ import yaml
 
 from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleHotWaterStorage
 from hisim.energy_system.assemblies.twins import COMPOSED_TWINS, ComposedTwin
+from hisim.energy_system.schema_classes import recorded_class_path
 from tests.assemblies.twin_gate import (
     ENERGY_SYSTEMS,
     Run,
@@ -53,7 +54,7 @@ class BufferSwap:
     @staticmethod
     def class_path(component_class: type) -> str:
         """The dotted path a twin writes under ``class`` for a component class."""
-        return f"{component_class.__module__}.{component_class.__qualname__}"
+        return recorded_class_path(component_class)
 
     @classmethod
     def of(cls, entry: ComposedTwin) -> Tuple[Tuple[str, str], ...]:

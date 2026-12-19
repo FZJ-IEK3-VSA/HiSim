@@ -119,11 +119,6 @@ class DeviceEntry:
     # Per-asset-class anyway-cost threshold in remaining-life years; envelope measures ship
     # ~5 a, None falls back to EconomicParameters.anyway_threshold_years (2 a).
     anyway_threshold_years_override: Optional[float] = None
-    # `legacy_flat_subsidy_share` is subsidy data in the device catalog (§10.1 migration): the flat
-    # percentage the pre-catalog implementation applied. Nothing that prices reads it; it is loaded
-    # and validated until it leaves the data files, and is not scenario-overlayable.
-    legacy_flat_subsidy_share: float = 0.0
-    # -------------------------------------------------------------- end of the migration field
     # "AS_LEGACY" marks entries migrated 1:1 from configuration.py whose VAT status is
     # undocumented; the FINANCIAL gross-up is a no-op for them (see roadmap/cost_module_issues.md).
     price_basis: str = "NET"

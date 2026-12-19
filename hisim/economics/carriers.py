@@ -52,19 +52,6 @@ class EnergyFlowRole(str, enum.Enum):
     GRID_EXPORT = "GRID_EXPORT"
 
 
-@enum.unique
-class UsefulHeatKind(str, enum.Enum):
-    """What a measured useful heat is spent on: the rooms, or the hot water drawn at the tap.
-
-    The two kinds are the denominator of the system cost per kWh of heat (`adapter.UsefulHeatSources`) and are recorded
-    apart in `economic_inputs.json`. A run with no hot-water source divides by the rooms' heat alone, and the split
-    lets the engine say so instead of publishing a figure that reads too high.
-    """
-
-    ROOM_HEATING = "ROOM_HEATING"
-    HOT_WATER = "HOT_WATER"
-
-
 #: The carriers whose sold kilowatt hours are booked under a subject other than their own: the
 #: electricity fed into the grid is priced by the ``ELECTRICITY_FEED_IN`` row and booked under that
 #: subject. Every other carrier books a feed-in credit, if its contract grants one, under itself.

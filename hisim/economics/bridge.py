@@ -22,7 +22,7 @@ import pandas as pd
 
 from hisim import log
 from hisim.contracts.port_energies import PortEnergies
-from hisim.economics import adapter
+from hisim.economics import adapter, heat_flows
 from hisim.economics.audit import build_input_audit, write_cost_audit, write_parity_report
 from hisim.economics.carriers import EnergyCarrier, validate_energy_attribution
 from hisim.economics.input_audit import write_input_audit
@@ -432,109 +432,6 @@ def _sum_output_column(
     )
 
 
-class UsefulHeatExtraction:
-    """The numerical tolerance for reading useful heat off the columns `adapter.UsefulHeatSources` names.
-
-    A timestep against the source's sign convention is refused, because heat flowing the wrong way is not heat the
-    house used; the tolerance keeps rounding noise from triggering that refusal.
-    """
-
-    #: Largest wrong-signed energy one timestep may carry and still count as zero, in kWh (1 mWh).
-    #: Rounding noise is of the order of 1e-12 of a timestep's Wh; the smallest physical hot-water
-    #: draw is some Wh (one litre warmed by 1 K is 1.16 Wh), well above this bound.
-    SIGN_TOLERANCE_IN_KWH: ClassVar[float] = 1e-6
-
-
-def _useful_heat_of_component(
-    component: Any,
-    all_outputs: List[Any],
-    results: pd.DataFrame,
-    seconds_per_timestep: int,
-) -> Optional[Tuple[str, float]]:
-    """Return one component's useful heat over the simulated period, as (`UsefulHeatKind` value, kWh).
-
-    Args:
-        component: The finished simulation's component; its class name and `component_name` are read.
-        all_outputs: The run's output declarations, in the frame's column order.
-        results: The per-timestep results frame.
-        seconds_per_timestep: Passed to the unit conversion, needed for a power column.
-
-    Returns:
-        The kind and the heat in kWh (positive by the source's sign convention), or None for a class
-            `adapter.UsefulHeatSources` does not list.
-
-    Raises:
-        CostDataError: For a row naming a constant the class does not declare, a listed column this run did not
-            produce, a column in an unknown unit, or a timestep that is not finite or runs against the sign convention
-            beyond `UsefulHeatExtraction.SIGN_TOLERANCE_IN_KWH`.
-    """
-    source = adapter.resolve_useful_heat_source(component)
-    if source is None:
-        return None
-    column = f"{component.component_name}.{source.field_name}"
-    found = _output_column_and_unit(component.component_name, source.field_name, all_outputs, results)
-    if found is None:
-        raise CostDataError(
-            f"Useful heat: component {component.component_name} is listed in "
-            f"adapter.UsefulHeatSources with output {source.field_name!r}, which this run did not "
-            "produce. The levelized cost of heat would divide by a sum missing that source and "
-            "publish a cost per kWh that is too high."
-        )
-    series, unit = found
-    kwh_per_unit = EnergyUnitConversion.to_kwh(1.0, unit, seconds_per_timestep, column)
-    heat = series.astype(float) * (source.sign * kwh_per_unit)
-    # Written as the valid set and negated, so a NaN (which compares false both ways) is refused too.
-    wrong = heat[~((heat >= -UsefulHeatExtraction.SIGN_TOLERANCE_IN_KWH) & (heat < float("inf")))]
-    if not wrong.empty:
-        position = wrong.index[0]
-        direction = "into the house" if source.sign > 0 else "leaving the component"
-        raise CostDataError(
-            f"Useful heat: output {column} states heat {direction}, so its sign is "
-            f"{'+' if source.sign > 0 else '-'} or zero, but {len(wrong)} timestep(s) are not: the "
-            f"first is {series[position]!r} {unit} at row {position!r}. Heat flowing the wrong way "
-            "is not heat the house used, and neither its magnitude nor a netted sum is a "
-            "denominator the levelized cost of heat can stand behind."
-        )
-    return source.kind.value, float(heat.sum())
-
-
-def _useful_heat_by_kind(
-    wrapped_components: List[Any],
-    all_outputs: List[Any],
-    results: pd.DataFrame,
-    seconds_per_timestep: int,
-) -> Tuple[Dict[str, float], List[UnresolvedSubject]]:
-    """Return the simulated period's useful heat by kind, and the listed sources that failed to state it.
-
-    Every component listed in `adapter.UsefulHeatSources` contributes its kind, a zero included, so the record also
-    shows which kinds the run has (a missing hot-water source is what `EvaluationInputs.heat_cost_omits_hot_water`
-    reports). A listed source whose column is missing, unconvertible or wrong-signed comes back as an
-    `UnresolvedSubject`, since a partial sum would overstate the cost per kWh.
-
-    Args:
-        wrapped_components: The simulator's `ComponentWrapper` list.
-        all_outputs: The run's output declarations, in the frame's column order.
-        results: The per-timestep results frame.
-        seconds_per_timestep: Passed to the unit conversion, needed for a power column.
-
-    Returns:
-        `UsefulHeatKind` value -> kWh of the simulated period, not annualized, and the failures.
-    """
-    by_kind: Dict[str, float] = {}
-    failures: List[UnresolvedSubject] = []
-    for wrapper in wrapped_components:
-        component = wrapper.my_component
-        try:
-            heat = _useful_heat_of_component(component, all_outputs, results, seconds_per_timestep)
-        except CostDataError as err:
-            failures.append(UnresolvedSubject(subject=component.component_name, reason=str(err)))
-            continue
-        if heat is not None:
-            kind, kwh = heat
-            by_kind[kind] = by_kind.get(kind, 0.0) + kwh
-    return by_kind, failures
-
-
 def _power_series(
     component_name: str, field_name: str, all_outputs: List[Any], results: pd.DataFrame
 ) -> Optional[pd.Series]:
@@ -734,6 +631,8 @@ def build_evaluation_inputs(
     all_outputs: List[Any],
     postprocessing_results: pd.DataFrame,
     simulation_parameters: Any,
+    *,
+    port_energies: Optional[PortEnergies],
 ) -> EvaluationInputs:
     """Collect cost facts and billing determinants from a finished simulation into `EvaluationInputs`.
 
@@ -743,10 +642,10 @@ def build_evaluation_inputs(
 
     These become an `UnresolvedSubject`, which later aborts the evaluation: energy-balance flows that cannot be placed;
     an `UNDECLARED` component; a recognized component whose facts cannot be built; a meter whose declared column
-    is missing; a not-installed component whose meter reported energy (`_non_zero_energy_flows`); a useful-heat source
-    whose column is missing, unconvertible or wrong-signed. A run with no metered flows at all only warns. The
-    simulated period becomes `simulated_period_fraction`; runs longer than a year are clamped to one year with a
-    warning. Finally the setup's `EconomicContext`, if any, is merged in.
+    is missing; a not-installed component whose meter reported energy (`_non_zero_energy_flows`). A run with no
+    metered flows at all only warns. The useful heat the levelized cost of heat divides by is the delivered heat
+    read from `port_energies`. The simulated period becomes `simulated_period_fraction`; runs longer than a year are
+    clamped to one year with a warning. Finally the setup's `EconomicContext`, if any, is merged in.
 
     Args:
         wrapped_components: The simulator's `ComponentWrapper` list, in registration order.
@@ -754,6 +653,9 @@ def build_evaluation_inputs(
         postprocessing_results: The in-memory per-timestep results frame.
         simulation_parameters: The run's `SimulationParameters`: year, timestep, simulated period and optional
             `economic_context`.
+        port_energies: The energy balance's record of every declared port, loop tag and meter exchange. Required
+            so a caller with a run cannot forget it and silently lose the delivered-heat denominator; pass an
+            explicit `PortEnergies()` when there is no run, or None for inputs that state no useful heat.
 
     Returns:
         The `EvaluationInputs` that gets written to `economic_inputs.json`.
@@ -838,13 +740,12 @@ def build_evaluation_inputs(
             # Configured at zero size and, per the check above, metering nothing: absent from the
             # cost model. A warning, because an asset leaving the cost model must be noticed.
             not_installed.append(f"{subject}: {extraction.not_installed_reason}")
-    # The heat the levelized cost of heat divides by. A listed source that cannot state it is an
-    # unresolved subject, so the evaluation aborts rather than dividing by a partial sum.
-    useful_heat_by_kind, heat_failures = _useful_heat_by_kind(
-        wrapped_components, all_outputs, postprocessing_results, simulation_parameters.seconds_per_timestep
+    # The heat the levelized cost of heat divides by, read from the delivered-heat ports of
+    # the energy balance rather than from an ideal demand or a class-name table.
+    heat_by_carrier = heat_flows.delivered_heat_by_carrier_in_kwh(
+        PortEnergies() if port_energies is None else port_energies
     )
-    unresolved.extend(heat_failures)
-    measured_heat = sum(useful_heat_by_kind.values())
+    measured_heat = sum(heat_by_carrier.values())
     if not_installed:
         log.warning(
             "Lifecycle cost engine: components configured at zero size, excluded from the cost "
@@ -889,22 +790,22 @@ def build_evaluation_inputs(
         energy_attribution_by_subject_in_kwh=attribution,
         unresolved_subjects=unresolved,
         # A measured total of zero states no heat, not a denominator of zero: the KPI is omitted.
-        # (`> 0` rather than `!= 0`: the per-timestep tolerance admits rounding noise below zero.)
+        # (`> 0` rather than `!= 0`: the port totals admit rounding noise below zero.)
         useful_heat_of_simulated_period_in_kwh=measured_heat if measured_heat > 0 else None,
-        useful_heat_of_simulated_period_by_kind_in_kwh=useful_heat_by_kind,
+        useful_heat_of_simulated_period_by_kind_in_kwh=heat_by_carrier,
         component_sources=component_sources,
+        port_energies=port_energies,
     )
     context: Optional[EconomicContext] = getattr(simulation_parameters, "economic_context", None)
     if context is not None:
         _merge_context(inputs, context)
     if inputs.heat_cost_omits_hot_water():
-        # `adapter.UsefulHeatSources` lists only SimpleDHWStorage as a hot-water source, so a
-        # combi boiler or an electric water heater leaves the denominator at the rooms' heat. The
-        # plausibility panel carries the same statement into the report.
+        # No hot-water port delivers to the taps in this run, so the denominator is the rooms'
+        # heat only. The plausibility panel carries the same statement into the report.
         log.warning(
-            "Lifecycle cost engine: the run has a building but no hot-water source of "
-            "adapter.UsefulHeatSources, so the system cost per unit of heat divides by the rooms' "
-            "heat only and reads too high by the hot water's share (hisim-4wlu)."
+            "Lifecycle cost engine: the run delivered room heat but no hot water to the taps, so "
+            "the system cost per unit of heat divides by the rooms' heat only and reads too high "
+            "by the hot water's share (hisim-4wlu)."
         )
     return inputs
 
@@ -1099,8 +1000,11 @@ def compute_lifecycle_costs(
     # A database that will not load is a CostDataError and propagates: a run that asked for
     # lifecycle costs must fail, not finish without cost files.
     database = CostDatabase(parameters.cost_database_path)
-    inputs = replace(
-        build_evaluation_inputs(wrapped_components, all_outputs, postprocessing_results, simulation_parameters),
+    inputs = build_evaluation_inputs(
+        wrapped_components,
+        all_outputs,
+        postprocessing_results,
+        simulation_parameters,
         port_energies=port_energies,
     )
     # The faithful extract goes to disk before anything economic touches it; its content depends

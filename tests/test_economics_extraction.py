@@ -53,6 +53,7 @@ import pandas as pd
 import pytest
 
 from hisim import loadtypes as lt
+from hisim.contracts.port_energies import PortEnergies
 from hisim.economics import adapter, bridge
 from hisim.economics.bridge import (
     _peaks_from_power_series,
@@ -386,7 +387,8 @@ class TestFactsExtraction:
         """The adopted API is used verbatim, keyed by the component name."""
         component = FakeHeatPump()
         inputs = build_evaluation_inputs(
-            [_Wrapper(component)], [], pd.DataFrame(), _SimulationParameters()
+            [_Wrapper(component)], [], pd.DataFrame(), _SimulationParameters(),
+            port_energies=PortEnergies(),
         )
         assert [subject_facts.subject for subject_facts in inputs.cost_facts] == ["FakeHeatPump"]
         facts = inputs.cost_facts[0].facts
@@ -404,7 +406,8 @@ class TestFactsExtraction:
         becomes an `UnresolvedSubject` and the downstream D7 check turns it into a hard failure.
         """
         inputs = build_evaluation_inputs(
-            [_Wrapper(FakeController())], [], pd.DataFrame(), _SimulationParameters()
+            [_Wrapper(FakeController())], [], pd.DataFrame(), _SimulationParameters(),
+            port_energies=PortEnergies(),
         )
         assert inputs.cost_facts == []
         assert inputs.billing == []
@@ -425,7 +428,8 @@ class TestFactsExtraction:
         break every controller in the fleet.
         """
         inputs = build_evaluation_inputs(
-            [_Wrapper(FakeFreeOfCostController())], [], pd.DataFrame(), _SimulationParameters()
+            [_Wrapper(FakeFreeOfCostController())], [], pd.DataFrame(), _SimulationParameters(),
+            port_energies=PortEnergies(),
         )
         assert inputs.cost_facts == []
         assert inputs.billing == []
@@ -441,7 +445,8 @@ class TestFactsExtraction:
         """
         component = FakeHeatPump(component_name="ZeroSizedPv", size=0.0)
         inputs = build_evaluation_inputs(
-            [_Wrapper(component)], [], pd.DataFrame(), _SimulationParameters()
+            [_Wrapper(component)], [], pd.DataFrame(), _SimulationParameters(),
+            port_energies=PortEnergies(),
         )
         assert inputs.cost_facts == []
         assert inputs.unresolved_subjects == []
@@ -460,6 +465,7 @@ class TestFactsExtraction:
             [],
             pd.DataFrame(),
             _SimulationParameters(),
+            port_energies=PortEnergies(),
         )
         assert inputs.cost_facts == []
         assert inputs.unresolved_subjects == []
@@ -481,6 +487,7 @@ class TestFactsExtraction:
             [],
             pd.DataFrame(),
             _SimulationParameters(),
+            port_energies=PortEnergies(),
         )
         assert inputs.cost_facts == []
         assert inputs.billing == []  # not billed, which is the whole point
@@ -507,13 +514,13 @@ class TestFactsExtraction:
 
     def test_simulated_period_fraction_follows_the_date_range(self):
         """One simulated day of a 365-day year -> 1/365; a full year -> 1.0."""
-        one_day = build_evaluation_inputs([], [], pd.DataFrame(), _SimulationParameters(days=1))
+        one_day = build_evaluation_inputs([], [], pd.DataFrame(), _SimulationParameters(days=1), port_energies=PortEnergies())
         assert one_day.simulated_period_fraction == pytest.approx(1.0 / 365.0)
         assert one_day.simulation_year == 2024
-        full_year = build_evaluation_inputs([], [], pd.DataFrame(), _SimulationParameters(days=365))
+        full_year = build_evaluation_inputs([], [], pd.DataFrame(), _SimulationParameters(days=365), port_energies=PortEnergies())
         assert full_year.simulated_period_fraction == pytest.approx(1.0)
         # Longer runs are clamped to the first simulated year (roadmap/cost_module_issues.md #15).
-        two_years = build_evaluation_inputs([], [], pd.DataFrame(), _SimulationParameters(days=730))
+        two_years = build_evaluation_inputs([], [], pd.DataFrame(), _SimulationParameters(days=730), port_energies=PortEnergies())
         assert two_years.simulated_period_fraction == pytest.approx(1.0)
 
 
@@ -592,7 +599,8 @@ class TestMeterExtraction:
         power = [4000.0] * 23 + [8000.0]  # W, one peak interval at the end
         results = _results_frame([("bought", bought), ("sold", sold), ("power", power)])
         inputs = build_evaluation_inputs(
-            [_Wrapper(meter)], all_outputs, results, _SimulationParameters(seconds_per_timestep=900)
+            [_Wrapper(meter)], all_outputs, results, _SimulationParameters(seconds_per_timestep=900),
+            port_energies=PortEnergies(),
         )
         assert len(inputs.billing) == 1
         determinants = inputs.billing[0]
@@ -615,7 +623,8 @@ class TestMeterExtraction:
         all_outputs = [_Output("FuelMeter", "HeatConsumption")]
         results = _results_frame([("heat", [1000.0] * 20)])  # 1 kWh per step -> 20 kWh
         inputs = build_evaluation_inputs(
-            [_Wrapper(FuelMeter())], all_outputs, results, _SimulationParameters()
+            [_Wrapper(FuelMeter())], all_outputs, results, _SimulationParameters(),
+            port_energies=PortEnergies(),
         )
         assert inputs.billing[0].carrier is EnergyCarrier.HEATING_OIL
         assert inputs.billing[0].energy_bought_in_kwh == pytest.approx(20.0)
@@ -624,7 +633,8 @@ class TestMeterExtraction:
     def test_missing_meter_output_leaves_the_carrier_unbilled(self):
         """A meter whose bought-field is absent produces no billing determinants."""
         inputs = build_evaluation_inputs(
-            [_Wrapper(ElectricityMeter())], [], pd.DataFrame(), _SimulationParameters()
+            [_Wrapper(ElectricityMeter())], [], pd.DataFrame(), _SimulationParameters(),
+            port_energies=PortEnergies(),
         )
         assert inputs.billing == []
 
@@ -682,7 +692,8 @@ class TestUnresolvedSubjects:
         """
         boiler = GenericBoiler(energy_carrier=lt.LoadTypes.ELECTRICITY, component_name="MysteryBoiler")
         inputs = build_evaluation_inputs(
-            [_Wrapper(boiler)], [], pd.DataFrame(), _SimulationParameters()
+            [_Wrapper(boiler)], [], pd.DataFrame(), _SimulationParameters(),
+            port_energies=PortEnergies(),
         )
         assert inputs.cost_facts == []
         assert [item.subject for item in inputs.unresolved_subjects] == ["MysteryBoiler"]
@@ -698,6 +709,7 @@ class TestUnresolvedSubjects:
             [],
             pd.DataFrame(),
             _SimulationParameters(),
+            port_energies=PortEnergies(),
         )
         assert inputs.unresolved_subjects == []
         assert inputs.cost_facts[0].facts.asset_class is ComponentType.OIL_HEATER
@@ -712,6 +724,7 @@ class TestUnresolvedSubjects:
             [_Output("FuelMeter", "HeatConsumption")],
             _results_frame([("heat", [1000.0] * 20)]),
             _SimulationParameters(),
+            port_energies=PortEnergies(),
         )
         assert inputs.billing == []  # nothing was billed at a guessed carrier
         assert [item.subject for item in inputs.unresolved_subjects] == ["FuelMeter"]
@@ -754,6 +767,7 @@ class TestUnresolvedSubjects:
             [_Output("ElectricityMeter", "ElectricityToGrid")],  # the bought column is missing
             _results_frame([("sold", [500.0] * 24)]),
             _SimulationParameters(seconds_per_timestep=900),
+            port_energies=PortEnergies(),
         )
         assert inputs.billing == []
         assert [item.subject for item in inputs.unresolved_subjects] == ["ElectricityMeter"]
@@ -776,6 +790,7 @@ class TestUnresolvedSubjects:
             ],
             _results_frame([("bought", [1000.0] * 24), ("sold", [500.0] * 24)]),
             _SimulationParameters(seconds_per_timestep=900),
+            port_energies=PortEnergies(),
         )
         assert inputs.billing == []
         assert "ElectricityFromGridInWatt" in _fail_evaluation(inputs)
@@ -789,6 +804,7 @@ class TestUnresolvedSubjects:
             [],
             pd.DataFrame(),
             _SimulationParameters(),
+            port_energies=PortEnergies(),
         )
         write_inputs(inputs, str(tmp_path))
         with open(tmp_path / "economic_inputs.json", encoding="utf-8") as file:
@@ -828,6 +844,7 @@ class TestEnergyFlowHookAdoption:
             self._ALL_OUTPUTS,
             self._frame(),
             _SimulationParameters(seconds_per_timestep=900),
+            port_energies=PortEnergies(),
         )
         assert meter.get_energy_flow_facts.calls == 1
         determinants = inputs.billing[0]
@@ -844,6 +861,7 @@ class TestEnergyFlowHookAdoption:
             self._ALL_OUTPUTS,
             self._frame(),
             _SimulationParameters(seconds_per_timestep=900),
+            port_energies=PortEnergies(),
         )
         assert inputs.billing[0].annual_peak_in_kw == pytest.approx(8.0)
 
@@ -854,6 +872,7 @@ class TestEnergyFlowHookAdoption:
             self._ALL_OUTPUTS,
             self._frame(),
             _SimulationParameters(seconds_per_timestep=900),
+            port_energies=PortEnergies(),
         )
         determinants = inputs.billing[0]
         assert determinants.energy_bought_in_kwh == pytest.approx(24.0)
@@ -872,7 +891,8 @@ class TestEnergyFlowHookAdoption:
             carrier=EnergyCarrier.HEATING_OIL, energy_bought_in_kwh=50.0
         )
         inputs = build_evaluation_inputs(
-            [_Wrapper(meter)], [], pd.DataFrame(), _SimulationParameters()
+            [_Wrapper(meter)], [], pd.DataFrame(), _SimulationParameters(),
+            port_energies=PortEnergies(),
         )
         assert inputs.billing[0].energy_bought_in_kwh == pytest.approx(50.0)
 
@@ -897,7 +917,7 @@ class TestFaithfulness:
             _Wrapper(FakeHeatPump("Priceable")),
             _Wrapper(FakeHeatPump("Unpriceable", asset_class=ComponentType.WINDTURBINE)),
         ]
-        inputs = build_evaluation_inputs(components, [], pd.DataFrame(), _SimulationParameters())
+        inputs = build_evaluation_inputs(components, [], pd.DataFrame(), _SimulationParameters(), port_energies=PortEnergies())
         write_inputs(inputs, str(tmp_path))
 
         with open(tmp_path / "economic_inputs.json", encoding="utf-8") as file:
@@ -1227,7 +1247,8 @@ class TestDeviceEnergyFlows:
             ]
         )
         inputs = bridge.build_evaluation_inputs(
-            [_Wrapper(meter)], outputs, frame, _SimulationParameters(days=1)
+            [_Wrapper(meter)], outputs, frame, _SimulationParameters(days=1),
+            port_energies=PortEnergies(),
         )
         attribution = inputs.energy_attribution_by_subject_in_kwh["ElectricityMeter"]
         assert attribution["GRID_IMPORT"] == pytest.approx(96.0)
@@ -1248,6 +1269,7 @@ class TestDeviceEnergyFlows:
             outputs,
             _results_frame([("generation", [1000.0] * 96)]),
             _SimulationParameters(days=1),
+            port_energies=PortEnergies(),
         )
         assert inputs.cost_facts == [] and inputs.unresolved_subjects == []
         assert inputs.energy_attribution_by_subject_in_kwh == {
@@ -1263,6 +1285,7 @@ class TestDeviceEnergyFlows:
             [_Output("PVSystem", "SomethingElse", unit=lt.Units.WATT_HOUR)],
             _results_frame([("other", [1000.0])]),
             _SimulationParameters(days=1),
+            port_energies=PortEnergies(),
         )
         assert [item.subject for item in inputs.unresolved_subjects] == ["PVSystem"]
         assert "ElectricityEnergyOutput" in _fail_evaluation(inputs)
@@ -1283,6 +1306,7 @@ class TestDeviceEnergyFlows:
             ],
             _results_frame([("power", [4000.0])]),
             _SimulationParameters(days=1),
+            port_energies=PortEnergies(),
         )
         assert [item.subject for item in inputs.unresolved_subjects] == ["SomeBrandNewInverter"]
         assert "DeviceEnergySpecs" in _fail_evaluation(inputs)

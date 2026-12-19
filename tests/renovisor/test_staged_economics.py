@@ -52,6 +52,24 @@ PRICED_PARAMETERS = {
     ],
 }
 
+#: Independently recorded annual delivered heat of the mockup's gas reference and heat-pump package
+#: runs (the one-day run annualized by its simulated period fraction), in kWh by carrier. Pinned so
+#: the LCOH regression does not take its denominator from the same ``economic_inputs.json`` it checks.
+DELIVERED_HEAT_ORACLE_IN_KWH = {
+    "reference": {
+        "SPACE_HEATING_HEAT": 39158.87132327387,
+        "DOMESTIC_HOT_WATER_HEAT": 4666.607733333979,
+    },
+    "plan": {
+        "SPACE_HEATING_HEAT": 23715.98930308013,
+        "DOMESTIC_HOT_WATER_HEAT": 4635.923394910298,
+    },
+}
+
+#: Allowed relative delta against the pinned delivered-heat oracle so a dropped or double-counted
+#: port fails while immaterial floating-point or weather-cache noise does not.
+DELIVERED_HEAT_RELATIVE_TOLERANCE = 0.01
+
 
 def _document(with_measures: bool) -> Dict[str, Any]:
     """The vendored mockup, with its package or with an empty one."""
@@ -496,7 +514,7 @@ class TestTheEndToEndDocument:
             (inputs_file,) = job.rglob("economic_inputs.json")
             inputs = json.loads(inputs_file.read_text(encoding="utf-8"))
             by_kind = inputs["useful_heat_of_simulated_period_by_kind_in_kwh"]
-            assert set(by_kind) == {"ROOM_HEATING", "HOT_WATER"}, variant
+            assert set(by_kind) == {"SPACE_HEATING_HEAT", "DOMESTIC_HOT_WATER_HEAT"}, variant
             measured = inputs["useful_heat_of_simulated_period_in_kwh"]
             assert measured == pytest.approx(sum(by_kind.values()), rel=1e-12), variant
             annual_heat[variant] = measured / inputs["simulated_period_fraction"]
@@ -508,6 +526,41 @@ class TestTheEndToEndDocument:
             for slot in ("min", "best", "max"):
                 assert heat_cost[slot] == pytest.approx(
                     totals["equivalent_annual_cost_in_euro"][slot] / heat, rel=1e-9
+                ), (variant, slot)
+
+    def test_the_gas_and_heat_pump_slices_match_pinned_delivered_heat_and_lcoh(self, priced_document, runs) -> None:
+        """Independent LCOH oracle: gas reference and heat-pump package heat and published cost.
+
+        Catches a wiring or heat-flows defect that drops or double-counts a delivered-heat port:
+        the denominator and the published levelized cost are checked against pinned real-run heat,
+        not against the run's own ``economic_inputs.json``.
+        """
+        _directory, baseline, package = runs
+        for variant, job in (("reference", baseline), ("plan", package)):
+            (inputs_file,) = job.rglob("economic_inputs.json")
+            inputs = json.loads(inputs_file.read_text(encoding="utf-8"))
+            fraction = inputs["simulated_period_fraction"]
+            measured_by_carrier = {
+                carrier: kwh / fraction
+                for carrier, kwh in inputs["useful_heat_of_simulated_period_by_kind_in_kwh"].items()
+            }
+            expected_by_carrier = DELIVERED_HEAT_ORACLE_IN_KWH[variant]
+            assert set(measured_by_carrier) == set(expected_by_carrier), variant
+            for carrier, expected in expected_by_carrier.items():
+                assert measured_by_carrier[carrier] == pytest.approx(
+                    expected, rel=DELIVERED_HEAT_RELATIVE_TOLERANCE
+                ), (variant, carrier)
+            expected_total = sum(expected_by_carrier.values())
+            assert sum(measured_by_carrier.values()) == pytest.approx(
+                expected_total, rel=DELIVERED_HEAT_RELATIVE_TOLERANCE
+            ), variant
+            totals = priced_document[variant]["totals"]
+            heat_cost = totals["levelized_cost_of_heat_in_euro_per_kwh"]
+            assert heat_cost is not None and heat_cost["best"] > 0, variant
+            for slot in ("min", "best", "max"):
+                assert heat_cost[slot] == pytest.approx(
+                    totals["equivalent_annual_cost_in_euro"][slot] / expected_total,
+                    rel=DELIVERED_HEAT_RELATIVE_TOLERANCE,
                 ), (variant, slot)
 
     def test_the_subsidy_stack_is_the_awarded_rows(self, priced_document) -> None:

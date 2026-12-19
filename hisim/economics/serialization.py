@@ -17,8 +17,9 @@ import os
 from typing import Any, Dict, Optional
 
 from hisim.contracts.port_energies import PortEnergies
+from hisim.economics import heat_flows
 from hisim.economics.calculators.aggregation import TimelineAggregation
-from hisim.economics.carriers import EnergyCarrier, UsefulHeatKind, validate_energy_attribution
+from hisim.economics.carriers import EnergyCarrier, validate_energy_attribution
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts, UnresolvedSubject
 from hisim.economics.exports import ExportFileNames
 from hisim.economics.facts import (
@@ -479,12 +480,9 @@ def inputs_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> Eval
         consumed_tariff_ids=raw.get("consumed_tariff_ids", []),
         annual_heat_demand_in_kwh=raw.get("annual_heat_demand_in_kwh"),
         useful_heat_of_simulated_period_in_kwh=raw.get("useful_heat_of_simulated_period_in_kwh"),
-        # Optional key; older files lack it. `UsefulHeatKind(...)` refuses an unknown kind rather than carrying it
-        # into `heat_cost_omits_hot_water`.
-        useful_heat_of_simulated_period_by_kind_in_kwh={
-            UsefulHeatKind(kind).value: float(kwh)
-            for kind, kwh in (raw.get("useful_heat_of_simulated_period_by_kind_in_kwh") or {}).items()
-        },
+        # Optional key; older files lack it. Carriers use their member names; the two legacy kind
+        # names are mapped onto them, and any other key is refused rather than silently ignored.
+        useful_heat_of_simulated_period_by_kind_in_kwh=_useful_heat_by_carrier_in_kwh_from_json(raw),
         building_specific_emissions_in_kg_per_m2_a=raw.get("building_specific_emissions_in_kg_per_m2_a"),
         heated_floor_area_in_m2=raw.get("heated_floor_area_in_m2"),
         living_area_in_m2=raw.get("living_area_in_m2"),
@@ -493,6 +491,56 @@ def inputs_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> Eval
         # Optional key; an older file, and inputs built without a run, read as None.
         port_energies=None if raw.get("port_energies") is None else PortEnergies.from_json(raw["port_energies"]),
     )
+
+
+def _useful_heat_by_carrier_in_kwh_from_json(raw: dict) -> Dict[str, float]:
+    """Read the delivered-heat split of an inputs file, accepting the legacy kind names.
+
+    Files written before the ports became the heat source key the map by ``UsefulHeatKind`` value
+    (``ROOM_HEATING``, ``HOT_WATER``); current files use the carriers' member names
+    (``SPACE_HEATING_HEAT``, ``DOMESTIC_HOT_WATER_HEAT``). A legacy key is mapped onto its carrier,
+    and an unknown key or a file naming the same carrier twice is refused instead of dropped.
+
+    Args:
+        raw: The parsed ``economic_inputs.json`` payload.
+
+    Returns:
+        Carrier member name -> useful heat in kWh over the simulated period; empty when the key is absent.
+
+    Raises:
+        ValueError: If the split is not an object, names a carrier other than the two heat carriers or
+            their legacy aliases, or states the same carrier under both its current and legacy key.
+    """
+    entries = raw.get("useful_heat_of_simulated_period_by_kind_in_kwh")
+    if entries is None:
+        return {}
+    if not isinstance(entries, dict):
+        raise ValueError(
+            "economic_inputs.json: useful_heat_of_simulated_period_by_kind_in_kwh is not an object: "
+            f"{entries!r}"
+        )
+    aliases = {
+        heat_flows.ROOM_HEAT_CARRIER.name: heat_flows.ROOM_HEAT_CARRIER.name,
+        heat_flows.HOT_WATER_CARRIER.name: heat_flows.HOT_WATER_CARRIER.name,
+        "ROOM_HEATING": heat_flows.ROOM_HEAT_CARRIER.name,
+        "HOT_WATER": heat_flows.HOT_WATER_CARRIER.name,
+    }
+    by_carrier: Dict[str, float] = {}
+    for key, kwh in entries.items():
+        carrier = aliases.get(key)
+        if carrier is None:
+            raise ValueError(
+                "economic_inputs.json: unknown heat carrier key "
+                f"{key!r} in useful_heat_of_simulated_period_by_kind_in_kwh; expected one of "
+                f"{sorted(aliases)}"
+            )
+        if carrier in by_carrier:
+            raise ValueError(
+                "economic_inputs.json: useful_heat_of_simulated_period_by_kind_in_kwh states the "
+                f"carrier {carrier!r} more than once (current and legacy keys both present)"
+            )
+        by_carrier[carrier] = float(kwh)
+    return by_carrier
 
 
 def _component_sources_from_json(raw: dict) -> Optional[Dict[str, KpiSource]]:

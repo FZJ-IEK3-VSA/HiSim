@@ -233,7 +233,20 @@ class SelectionPlan:
         target = components[observer.component]
         declared = getattr(target, DynamicConnectionResolver.DEFAULT_FEEDS_ATTRIBUTE, None) or {}
         declares = getattr(target, "declares_default_connections", None)
-        if not (declares() if callable(declares) else any(declared.values())):
+        outputs = {name: {output.field_name for output in component.outputs} for name, component in components.items()}
+        declarations = [item for items in declared.values() for item in items]
+        candidates = []
+        for name, component in components.items():
+            if name == observer.component:
+                continue
+            for declaration in DynamicConnectionResolver.default_feeds_of(target, component):
+                declarations.append(declaration)
+                if declaration.source_component_field_name in outputs[name]:
+                    candidates.append(
+                        DynamicConnectionResolver.feed_from_declaration(declaration, observer.component, name)
+                    )
+        declares_feeds = declares() if callable(declares) else any(declared.values())
+        if not declares_feeds and not candidates:
             refusals.append(
                 self.refusal(
                     EnergySystemErrorId.OBSERVER_SELECTION,
@@ -243,14 +256,6 @@ class SelectionPlan:
                 )
             )
             return []
-        outputs = {name: {output.field_name for output in component.outputs} for name, component in components.items()}
-        candidates = [
-            DynamicConnectionResolver.feed_from_declaration(declaration, observer.component, name)
-            for name, component in components.items()
-            if name != observer.component
-            for declaration in DynamicConnectionResolver.default_feeds_of(target, component)
-            if declaration.source_component_field_name in outputs[name]
-        ]
         listed = ", ".join(f"{feed.source}.{feed.output}" for feed in candidates) or "none"
 
         def matches(selector: Any, feed: Any) -> bool:
@@ -282,22 +287,23 @@ class SelectionPlan:
                 )
             )
             return []
-        return self._rank(observer, chosen, declared, refusals)
+        return self._rank(observer, chosen, declarations, refusals)
 
     def _rank(
-        self, observer: Observer, chosen: List[FeedRequest], declared: Mapping[str, Any], refusals: List[WiringRefusal]
+        self, observer: Observer, chosen: List[FeedRequest], declarations: List[Any], refusals: List[WiringRefusal]
     ) -> List[AggregatorFeed]:
         """The chosen feeds as the observer's feeds: each ranked one at its participant's weight, with its dispatch.
 
         The k-th further participant (source component) of one component type is ranked at
         ``default + k``; a feed without a component type counts under its source alone. A derived weight that
         reaches another component type's base weight or the monitored-only weight is recorded in ``refusals``
-        (``EF-7V``, :meth:`collision`), every such feed.
+        (``EF-7V``, :meth:`collision`), every such feed. The bases are the class's static declarations merged
+        with the declarations its hook returns for the present sources.
         """
         measured = FeedRequest.MONITORED_ONLY_WEIGHT
         #: Each weight the class declares a ranked feed at, to the component types declared at it.
         bases: Dict[int, List[str]] = {}
-        for declaration in (item for items in declared.values() for item in items):
+        for declaration in declarations:
             request = DynamicConnectionResolver.feed_from_declaration(declaration, observer.component, "")
             if request.weight != measured and request.component_type is not None:
                 kinds = bases.setdefault(request.weight, [])

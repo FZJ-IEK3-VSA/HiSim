@@ -79,8 +79,8 @@ interface:
   needs:
     surroundings:     {into: [Buffer], partner: Building}
                       # the house's air at the start of the step and its unheated cellar: the buffer loses its standby
-                      # heat against the one its location picks, and the house reads the heat it releases into the
-                      # heated zone (HeatToHeatedZoneInWatt) through a port of its own
+                      # heat against the one its location picks, and the Building selects the heat it releases into
+                      # the heated zone (HeatToHeatedZoneInWatt) through its HEAT_TO_BUILDING selector
     outside_air:      {into: [Buffer], partner: Weather}
                       # the outside air the buffer loses against when it stands outdoors; wired in every location
     heating_curve:    {into: [Controller], partner: HeatingCurveController}       # a set-point need (G1): supply set point and heating season

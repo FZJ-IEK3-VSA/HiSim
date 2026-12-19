@@ -514,3 +514,74 @@ def test_the_controller_heats_the_rooms_only_in_the_heating_season_the_curve_pub
         },
     )
     assert HeatingMode(outputs[ElectricHeatingController.OperatingMode]) is expected_mode
+
+
+@pytest.mark.base
+def test_the_controller_commits_the_mode_it_held_after_a_forced_pass() -> None:
+    """A forced pass must not discard the mode the step decided, or the next step loses the charge latch.
+
+    A forced pass republishes the outputs of the last unforced pass. Restoring the start-of-step mode into the
+    controller on every pass and saving that instead would commit a different mode than the output shows, and the
+    next step would ignore the running hot-water charge.
+    """
+    from hisim.components.generic_electric_heating import (  # pylint: disable=import-outside-toplevel  # only here
+        ElectricHeatingController,
+        ElectricHeatingControllerConfig,
+    )
+
+    config = ElectricHeatingControllerConfig.preset_standard("ElectricHeatingController")
+    config.with_domestic_hot_water_preparation = True
+    controller = ElectricHeatingController(
+        SimulationParameters.one_day_only(year=2021, seconds_per_timestep=_SECONDS_PER_TIMESTEP), config
+    )
+    stsv, fakes = AllInputsRig.build(controller)
+    step_values = {
+        ElectricHeatingController.HeatingSeason: 0.0,
+        ElectricHeatingController.WaterTemperatureInputFromWarmWaterStorage: 40.0,
+    }
+    controller.i_save_state()
+    controller.i_restore_state()
+    unforced = AllInputsRig.step(controller, stsv, fakes, step_values)
+    assert HeatingMode(unforced[ElectricHeatingController.OperatingMode]) is HeatingMode.DOMESTIC_HOT_WATER
+    controller.i_restore_state()
+    forced = AllInputsRig.step(controller, stsv, fakes, step_values, force_convergence=True)
+    assert forced[ElectricHeatingController.OperatingMode] == unforced[ElectricHeatingController.OperatingMode]
+    controller.i_save_state()
+    assert controller.previous_controller_mode is HeatingMode.DOMESTIC_HOT_WATER
+    controller.i_restore_state()
+    step_values[ElectricHeatingController.WaterTemperatureInputFromWarmWaterStorage] = 50.0
+    next_step = AllInputsRig.step(controller, stsv, fakes, step_values)
+    assert HeatingMode(next_step[ElectricHeatingController.OperatingMode]) is HeatingMode.DOMESTIC_HOT_WATER
+
+
+@pytest.mark.base
+def test_the_controller_decides_every_pass_from_the_start_of_step_mode() -> None:
+    """A second pass in the same step must decide from the start-of-step mode, not latch the first pass's mode.
+
+    The first pass sees a 40 °C tank and starts a hot-water charge. Raising the tank to 50 °C within the same step
+    must end the charge decision because the start-of-step mode was OFF; deciding from the first pass's mode would
+    keep charging to 60 °C.
+    """
+    from hisim.components.generic_electric_heating import (  # pylint: disable=import-outside-toplevel  # only here
+        ElectricHeatingController,
+        ElectricHeatingControllerConfig,
+    )
+
+    config = ElectricHeatingControllerConfig.preset_standard("ElectricHeatingController")
+    config.with_domestic_hot_water_preparation = True
+    controller = ElectricHeatingController(
+        SimulationParameters.one_day_only(year=2021, seconds_per_timestep=_SECONDS_PER_TIMESTEP), config
+    )
+    stsv, fakes = AllInputsRig.build(controller)
+    step_values = {
+        ElectricHeatingController.HeatingSeason: 0.0,
+        ElectricHeatingController.WaterTemperatureInputFromWarmWaterStorage: 40.0,
+    }
+    controller.i_save_state()
+    controller.i_restore_state()
+    first_pass = AllInputsRig.step(controller, stsv, fakes, step_values)
+    assert HeatingMode(first_pass[ElectricHeatingController.OperatingMode]) is HeatingMode.DOMESTIC_HOT_WATER
+    step_values[ElectricHeatingController.WaterTemperatureInputFromWarmWaterStorage] = 50.0
+    second_pass = AllInputsRig.step(controller, stsv, fakes, step_values)
+    assert HeatingMode(second_pass[ElectricHeatingController.OperatingMode]) is HeatingMode.OFF
+    assert controller.previous_controller_mode is HeatingMode.OFF

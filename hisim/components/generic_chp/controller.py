@@ -51,7 +51,7 @@ class L1CHPControllerConfig(ConfigBase):
     inference alone.
     """
 
-    MAIN_CLASS = "hisim.components.generic_chp.controller.L1CHPController"
+    MAIN_CLASS = "hisim.components.generic_chp.L1CHPController"
 
     #: Julian day of the simulation year on which the heating season begins.
     DAY_OF_HEATING_SEASON_BEGIN: ClassVar[int] = 270

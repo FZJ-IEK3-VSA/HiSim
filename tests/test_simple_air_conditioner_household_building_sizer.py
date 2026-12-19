@@ -259,7 +259,7 @@ def test_recorded_twin_structure() -> None:
 
     # Eight components with the expected class names
     assert {entry["class"] for entry in components.values()} == {
-        "hisim.components.building.building.Building",
+        "hisim.components.building.Building",
         "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector",
         "hisim.components.weather.Weather",
         "hisim.components.heating_curve.HeatingCurveController",

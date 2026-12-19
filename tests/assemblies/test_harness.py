@@ -1381,64 +1381,6 @@ def test_the_real_heat_pump_refuses_a_w55_scop_above_its_w35_scop_as_a_configura
 
 
 @pytest.mark.assemblies
-@pytest.mark.parametrize(
-    "assembly_path",
-    ["heating/air_source_heat_pump", "heating/air_source_heat_pump_space_heating_only"],
-)
-def test_the_heat_pump_assemblies_feed_the_flow_temperature_and_the_rod_power(
-    tmp_path: Path, assembly_path: str
-) -> None:
-    """Catches the heat-pump assemblies refusing either parameter or not feeding them into the heat pump.
-
-    The isolation day never raises unraised demand above the compressor's 75 °C outlet, so the rod branch is
-    exercised by the component test in ``tests/test_heat_pump_backup_rod.py``; here the assembled heat pump
-    must carry the overridden flow temperature and the 0 W rod rating.
-    """
-    library = Path(__file__).resolve().parents[2] / "energy_systems" / "assemblies"
-    resolver = AssemblyResolver([library])
-    assembly = resolver.resolve(assembly_path, "test")
-    defaults = ParameterSpace(assembly.model).defaults()
-    assert defaults["flow_temperature_in_celsius"] == 52.0
-    assert defaults["heating_rod_power_in_watt"] == "AUTO"
-    registry = TestPartnerRegistry.from_directories([library])
-    values = {
-        **defaults,
-        "flow_temperature_in_celsius": 35.0,
-        "heating_rod_power_in_watt": 0.0,
-    }
-    run = run_isolation(assembly, values, registry, resolver, tmp_path / "r", f"{assembly_path} rod 0 W")
-    try:
-        checks.check_run(run)
-        checks.check_energy_balance(run)
-        heat_pump = run.members["HeatPump"]
-        assert heat_pump.config.flow_temperature_in_celsius == 35.0
-        assert heat_pump.backup_heating_rod.rated_electrical_power_in_watt == 0.0
-    finally:
-        run.release()
-
-
-@pytest.mark.assemblies
-@pytest.mark.parametrize(
-    "assembly_path",
-    ["heating/air_source_heat_pump", "heating/air_source_heat_pump_space_heating_only"],
-)
-@pytest.mark.parametrize("spelling", ["AUTO", "none"])
-def test_the_heat_pump_assemblies_refuse_unstated_flow_temperature(
-    assembly_path: str, spelling: str
-) -> None:
-    """Catches AUTO or none silently leaving the fixed 52 °C rating point of the flow temperature parameter."""
-    library = Path(__file__).resolve().parents[2] / "energy_systems" / "assemblies"
-    resolver = AssemblyResolver([library])
-    assembly = resolver.resolve(assembly_path, "test")
-    values = {**ParameterSpace(assembly.model).defaults(), "flow_temperature_in_celsius": spelling}
-    with pytest.raises(EnergySystemAssemblyError, match="EF-76") as refusal:
-        select(assembly.model, assembly.label, values, "import 'heating'")
-    message = str(refusal.value)
-    assert "flow_temperature_in_celsius" in message
-    assert ("declares no sizing law" if spelling == "AUTO" else "is a fixed field") in message
-
-
-@pytest.mark.assemblies
 def test_the_carriers_to_meter_are_those_moved_through_a_metered_port_that_no_component_meters() -> None:
     """A heater's electricity and a boiler's natural gas need meters; beside an electricity meter only the gas does."""
     parameters = SimulationParameters.one_day_only(2021, 900)

@@ -10,12 +10,14 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import hydronics
+from hisim import loadtypes as lt
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
-from hisim.components import dual_circuit_system
-from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater, HeatingMode, SetTemperatureConfig
+from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater
+from hisim.components.shared import SetTemperatureConfig
 from hisim.loadtypes import (
     EnergyBalanceCarrier,
     EnergyRole,
+    HeatingMode,
     LoadTypes,
     Units,
     InandOutputType,
@@ -570,7 +572,7 @@ class ElectricHeating(PhysicsComponent):
         )
 
     def space_heating_delivery(
-        self, stsv: SingleTimeStepValues, heating_mode: "dual_circuit_system.HeatingMode", hot_water_power_in_watt: float
+        self, stsv: SingleTimeStepValues, heating_mode: "lt.HeatingMode", hot_water_power_in_watt: float
     ) -> "SpaceHeatingDelivery":
         """Return the heat the heater delivers to the rooms in this step, as power and energy.
 

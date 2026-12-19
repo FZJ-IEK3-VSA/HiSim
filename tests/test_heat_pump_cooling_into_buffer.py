@@ -24,7 +24,6 @@ import pytest
 
 from hisim import component as cp
 from hisim import loadtypes as lt
-from hisim.components.heat_distribution_system import HeatDistributionSystemType
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     HeatPumpSpaceHeatingMode,
@@ -42,6 +41,7 @@ from hisim.setup_rules.components import MandatoryInputConnected
 from hisim.setup_rules.subjects import BuiltSystem
 from hisim.part_load import PartLoadRule, StartOfStepPartLoadRule
 from hisim.simulationparameters import SimulationParameters
+from hisim.loadtypes import HeatDistributionSystemType
 from tests import functions_for_testing as fft
 from tests.test_energy_balance_building import result_column
 from tests.test_energy_balance_generators import run_household

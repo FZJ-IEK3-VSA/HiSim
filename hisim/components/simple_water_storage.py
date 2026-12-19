@@ -43,7 +43,7 @@ from hisim.config import (
 from hisim.components.building.building import Building
 from hisim.components.configuration import PhysicsConfig
 from hisim.components.weather import Weather
-from hisim.components import configuration
+from hisim.components.shared import HouseholdWarmWaterDemandConfig
 from hisim.simulationparameters import SimulationParameters
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass, KpiEntry, KpiHelperClass
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
@@ -3012,7 +3012,7 @@ class SimpleDHWStorage(SimpleWaterStorage):
             water_mass_in_kg=self.water_mass_in_storage_in_kg, component_name=self.component_name
         )
         storage_surface_in_m2 = self.calculate_surface_area_of_storage(storage_volume_in_liter=volume_in_liter)
-        warm_water_demand = configuration.HouseholdWarmWaterDemandConfig
+        warm_water_demand = HouseholdWarmWaterDemandConfig
         self.tank = DhwTankProperties(
             heat_capacity_in_joule_per_kelvin=self.water_mass_in_storage_in_kg * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K,
             loss_coefficient_in_watt_per_kelvin=(

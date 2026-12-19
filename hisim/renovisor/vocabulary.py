@@ -27,7 +27,7 @@ from enum import Enum
 from typing import Optional, Tuple
 
 from hisim import loadtypes as lt
-from hisim.components.heating_curve import HeatDistributionSystemType
+from hisim.loadtypes import HeatDistributionSystemType
 
 
 class HeatGenerator(str, Enum):

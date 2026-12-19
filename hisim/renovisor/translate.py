@@ -31,7 +31,6 @@ from pathlib import Path
 from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
-from hisim.components.heat_distribution_system import HeatDistributionSystemType
 from hisim.components.room_thermostat import RoomThermostatConfig
 from hisim.components.weather.config import LocationEnum
 from hisim.config import concrete
@@ -71,6 +70,7 @@ from hisim.renovisor.vocabulary import (
     ThermalElement,
 )
 from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist
+from hisim.loadtypes import HeatDistributionSystemType
 
 
 class EditKind(str, Enum):

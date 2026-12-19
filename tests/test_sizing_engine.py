@@ -37,6 +37,7 @@ from hisim.config.contributions import FactContribution
 from hisim.config.engine import resolve_all
 from hisim.config.sizing import resolve_config
 from hisim.config.report import LookupMode
+from hisim.loadtypes import HeatDistributionSystemType
 
 
 @dataclass_json
@@ -216,11 +217,7 @@ def test_the_pilot_chain_resolves_without_any_sources_mapping():
     """
     from hisim.components.building import BuildingConfig
     from hisim.components.generic_boiler import GenericBoilerConfig
-    from hisim.components.heat_distribution_system import (
-        HeatDistributionConfig,
-        HeatDistributionControllerConfig,
-        HeatDistributionSystemType,
-    )
+    from hisim.components.heat_distribution_system import HeatDistributionConfig, HeatDistributionControllerConfig
     from hisim.components.room_thermostat import RoomThermostatConfig
 
     building = BuildingConfig.preset_german_single_family_home("Building")

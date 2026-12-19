@@ -26,7 +26,7 @@ from hisim.components import generic_electric_heating
 from hisim.components import generic_electrolyzer_and_h2_storage
 from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components import simple_water_storage
-from hisim.components.configuration import HouseholdWarmWaterDemandConfig
+from hisim.components.shared import HouseholdWarmWaterDemandConfig
 from hisim.config import ComponentID, SizingContext
 from hisim.simulationparameters import SimulationParameters
 

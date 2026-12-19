@@ -14,14 +14,16 @@ from typing import ClassVar, List, Optional, Tuple
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-from hisim.components import dual_circuit_system
-from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater, HeatingMode, SetTemperatureConfig
+from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater
+from hisim.components.shared import SetTemperatureConfig
 from hisim import hydronics
+from hisim import loadtypes as lt
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.loadtypes import (
     DesignSupplyClass,
     EnergyBalanceCarrier,
     EnergyRole,
+    HeatingMode,
     LoadTypes,
     Units,
     ComponentType,
@@ -656,7 +658,7 @@ class DistrictHeating(PhysicsComponent):
         self,
         stsv: SingleTimeStepValues,
         timestep: int,
-        heating_mode: "dual_circuit_system.HeatingMode",
+        heating_mode: "lt.HeatingMode",
         hot_water_power_in_watt: float,
     ) -> "SpaceHeatingCircuit":
         """Return the space-heating circuit of a step with a space-heating request.

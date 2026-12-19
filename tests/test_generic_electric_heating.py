@@ -21,7 +21,7 @@ from hisim import hydronics
 from hisim import loadtypes as lt
 from hisim.component import ComponentOutput
 from hisim.config import ComponentID, DisplayConfig, Size, SizingContext
-from hisim.components.dual_circuit_system import HeatingMode
+from hisim.loadtypes import HeatingMode
 from hisim.components.generic_electric_heating import ElectricHeating, ElectricHeatingConfig
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ControllerLiftPump

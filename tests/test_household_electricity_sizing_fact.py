@@ -28,7 +28,7 @@ from hisim import utils
 from hisim.cli import ExitCodes, main
 from hisim.components import loadprofilegenerator_utsp_connector as connector_module
 from hisim.component import Component, SingleTimeStepValues
-from hisim.components.lpg_car_information import CarProfileHandover, CarProfileKey, GenericCarInformation
+from hisim.components.shared import CarProfileHandover, CarProfileKey, GenericCarInformation
 from hisim.components.loadprofilegenerator_utsp_connector import (
     LpgDataAcquisitionMode,
     LpgMinuteProfile,

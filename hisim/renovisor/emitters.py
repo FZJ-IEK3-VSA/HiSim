@@ -37,11 +37,12 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Any, ClassVar, Mapping, NamedTuple, Optional
 
-from hisim.components.heat_distribution_system import HeatDistributionControllerConfig, HeatDistributionSystemType
+from hisim.components.heat_distribution_system import HeatDistributionControllerConfig
 from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
 from hisim.loadtypes import DesignSupplyClass
 from hisim.renovisor.layers import SimulatedEnvelope
 from hisim.renovisor.vocabulary import HeatGenerator
+from hisim.loadtypes import HeatDistributionSystemType
 
 
 class HouseDesignCondition(NamedTuple):

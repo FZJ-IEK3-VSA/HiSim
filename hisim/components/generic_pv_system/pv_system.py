@@ -906,3 +906,7 @@ class PVSystem(cp.PhysicsComponent):
         pd_database = pd_database.append(lastday)
         pd_database = pd_database.sort_index()
         return pd_database.resample("1min").asfreq().interpolate(method="linear").tolist()
+
+
+# The public name of this class is the package, not the submodule.
+PVSystem.__module__ = "hisim.components.generic_pv_system"

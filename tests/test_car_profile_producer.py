@@ -11,6 +11,8 @@ the same profile is one entry and a different one is another.
 
 import dataclasses
 import pathlib
+import subprocess
+import sys
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
@@ -18,8 +20,9 @@ import pytest
 
 from hisim.caching import CacheClient, CacheKey, ImportClosure, ProducerLayering
 from hisim.caching.keys import CanonicalJson
-from hisim.components import generic_car_profile, lpg_local_time
+from hisim.components import generic_car_profile
 from hisim.components.generic_car_profile import CarProfileInputs, produce_car_profile
+from hisim.components.shared import lpg_local_time
 from tests.producer_probe import ProducerCopy
 
 __authors__ = "Noah Pflugradt"
@@ -33,7 +36,7 @@ __status__ = "development"
 
 ROOT = "car_profile_probe"
 CONVERSION = "lpg_local_time"
-REAL_CONVERSION_IMPORT = "from hisim.components import lpg_local_time"
+REAL_CONVERSION_IMPORT = "from hisim.components.shared import lpg_local_time"
 
 
 def _probe(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> ProducerCopy:
@@ -129,13 +132,38 @@ def test_the_producer_obeys_the_layering_rule() -> None:
 
     ProducerLayering.check(closure)
     assert set(closure.package_modules) == {
-        "hisim.components.generic_car_profile",
-        "hisim.components.lpg_local_time",
+        "hisim",
+        "hisim.caching",
         "hisim.caching.keys",
+        "hisim.components",
+        "hisim.components.generic_car_profile",
+        "hisim.components.shared",
+        "hisim.components.shared.lpg_local_time",
         "hisim.window_offset",
     }
+    assert "hisim.sim_repository" not in closure.package_modules
+    assert "hisim.components.shared.lpg_car_information" not in closure.package_modules
     assert set(closure.third_party_top_levels) == {"numpy", "pandas"}
     assert not closure.dynamic_import_sites
+
+
+@pytest.mark.base
+def test_importing_the_producer_does_not_load_the_repository() -> None:
+    """Importing the producer loads neither the simulation repository nor the car handover module.
+
+    The shared package's public names resolve lazily (PEP 562), so importing the LPG time conversion
+    does not execute the car handover's ``hisim.sim_repository`` import. Checked in a fresh
+    interpreter because this test process has already imported the package for other tests.
+    """
+    probe = (
+        "import hisim.components.generic_car_profile, sys; "
+        "print(' '.join(sorted(m for m in sys.modules if m.startswith('hisim.'))))"
+    )
+    loaded = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True).stdout.split()
+
+    assert "hisim.components.generic_car_profile" in loaded
+    assert "hisim.sim_repository" not in loaded
+    assert "hisim.components.shared.lpg_car_information" not in loaded
 
 
 @pytest.mark.base

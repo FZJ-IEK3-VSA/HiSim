@@ -34,6 +34,7 @@ from hisim.config import (
     sized_field,
     sizing,
 )
+from hisim.loadtypes import HeatDistributionSystemType
 
 
 @dataclass_json
@@ -420,10 +421,7 @@ def test_boiler_presets_reproduce_the_former_factory_values():
 @pytest.mark.base
 def test_hds_preset_is_sizing_mandatory_and_enum_typed():
     """The heat distribution preset resolves its enum fact and rounds the mass flow."""
-    from hisim.components.heat_distribution_system import (
-        HeatDistributionConfig,
-        HeatDistributionSystemType,
-    )
+    from hisim.components.heat_distribution_system import HeatDistributionConfig
 
     ctx = SizingContext(
         water_mass_flow_rate_in_kg_per_second=0.2712,
@@ -451,10 +449,7 @@ def test_an_enum_typed_sizable_field_read_from_json_holds_the_member():
     and identity is what a component comparing ``is HeatDistributionSystemType.FLOORHEATING``
     relies on.
     """
-    from hisim.components.heat_distribution_system import (
-        HeatDistributionConfig,
-        HeatDistributionSystemType,
-    )
+    from hisim.components.heat_distribution_system import HeatDistributionConfig
 
     wire = HeatDistributionConfig.preset_building_derived("HeatDistributionSystem").to_dict()
     wire["heating_system"] = "FLOORHEATING"
@@ -487,10 +482,7 @@ def test_an_unknown_member_name_on_a_sizable_enum_field_is_refused_naming_field_
     The class's own ``from_dict`` is a path no energy-system codec wraps, so the decoder's message
     is the whole report: it has to say which field was wrong and which words it accepts.
     """
-    from hisim.components.heat_distribution_system import (
-        HeatDistributionConfig,
-        HeatDistributionSystemType,
-    )
+    from hisim.components.heat_distribution_system import HeatDistributionConfig
 
     wire = HeatDistributionConfig.preset_building_derived("HeatDistributionSystem").to_dict()
     wire["heating_system"] = "FLOOR"
@@ -569,10 +561,7 @@ def test_every_member_of_a_sizable_enum_field_survives_an_encode_decode_round_tr
     """
     from hisim import loadtypes as lt
     from hisim.components.gas_meter import GasMeterConfig
-    from hisim.components.heat_distribution_system import (
-        HeatDistributionConfig,
-        HeatDistributionSystemType,
-    )
+    from hisim.components.heat_distribution_system import HeatDistributionConfig
 
     heat_distribution = HeatDistributionConfig.preset_building_derived("HeatDistributionSystem")
     for member in HeatDistributionSystemType:

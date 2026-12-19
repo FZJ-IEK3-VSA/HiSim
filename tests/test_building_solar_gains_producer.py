@@ -154,9 +154,13 @@ def test_the_producer_obeys_the_layering_rule() -> None:
     ProducerLayering.check(closure)
     assert not ProducerLayering.violations(closure)
     assert set(closure.package_modules) == {
+        "hisim",
+        "hisim.caching",
+        "hisim.caching.keys",
+        "hisim.components",
+        "hisim.components.building",
         "hisim.components.building.solar_gains",
         "hisim.components.building.window",
-        "hisim.caching.keys",
         "hisim.log",
     }, (
         "every HiSim module in the closure is hashed into the gains' cache key, so adding one means its "

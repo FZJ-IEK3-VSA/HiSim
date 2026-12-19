@@ -13,7 +13,6 @@ from typing import Any, Dict, List, Tuple
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.components.heat_distribution_system import HeatDistributionSystemType
 from hisim.energy_system.loader import load_energy_system
 from hisim.renovisor.apply import MeasureRegistry
 from hisim.renovisor.contract import ContractFiles
@@ -34,6 +33,7 @@ from hisim.renovisor.vocabulary import (
     ThermalElement,
     VentilationType,
 )
+from hisim.loadtypes import HeatDistributionSystemType
 
 
 def catalogue_values(measure_id: str, option_name: str) -> List[Any]:

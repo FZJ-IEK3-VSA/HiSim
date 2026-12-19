@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from hisim import component as cp
 from hisim import loadtypes as lt
 from hisim.components import generic_boiler, simple_water_storage, solar_thermal_system
-from hisim.components.dual_circuit_system import HeatingMode
+from hisim.loadtypes import HeatingMode
 from hisim.config import ComponentID, SizingContext
 from hisim.part_load import PartLoadRule
 from hisim.simulationparameters import SimulationParameters

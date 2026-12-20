@@ -24,9 +24,12 @@ parameters:
      description: Rated thermal output; AUTO is the building's heating load.}
      # range: widened to the request's heat-pump power edges, 1 W to 40 kW (D35)
   flow_temperature_in_celsius:
-    {type: float, unit: CELSIUS, default: 52.0, range: {min: 20, max: 90},
-     description: Outlet temperature the capacity law is rated at; 52.0 is the preset's A-7/W52 rating point.}
-     # range: the request's design-day flow temperature bound (20 to 90 °C, request.Bounds)
+    {type: float, unit: CELSIUS, default: 52.0, range: {min: 12, max: 90},
+     description: Outlet temperature the capacity law is rated at; 52.0 is the preset's A-7/W52 rating point; RenoVisor writes the emitters' design-day supply T_dd here.}
+     # range: covers the request's stated design-flow bound (20 to 90 °C, request.Bounds) and the RenoVisor derived
+     # T_dd, which lies strictly above the room set point's 12 °C lower bound and below 90 °C. The capacity law is
+     # evidenced from 24 to 65 °C; outside that band it extrapolates and CarnotCopHeatPump.heating refuses a
+     # non-positive relative capacity loudly instead of clamping it (hisim-renovisor-drop-52c-rating-floor-3c7r).
   heating_rod_power_in_watt:
     {type: float, unit: WATT, default: AUTO, range: {min: 0, max: 20000},
      description: 'Rated electrical power of the backup heating rod; AUTO is 9 kW or the rated output, whichever is

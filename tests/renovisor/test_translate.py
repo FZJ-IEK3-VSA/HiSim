@@ -541,7 +541,7 @@ class TestTheGeneratorRatings:
         assert f"design temperature {DesignTemperatures.BY_COUNTRY['IE']:g} °C" in line.note
 
     def test_of_two_outputs_the_one_nearer_the_rating_flow_temperature_is_written(self) -> None:
-        """The heat pump is rated at 52 °C or more, nearer 55 than 35: W55 is written and the W35 line says why it is not."""
+        """The heat pump is rated at its 58.9 °C T_dd, nearer 55 than 35: W55 is written and the W35 line says why it is not."""
         system = translate(
             baseline(
                 {
@@ -834,6 +834,41 @@ class TestTheGeneratorRatings:
         line = system.report.line("house.heating.nominal_power_in_kw")
         assert line is not None and line.value == pytest.approx(size_in_kw)
         assert f"the rated output the request states, {option}" in (line.note or "")
+
+    def test_the_cost_register_sizes_a_kept_heat_pump_from_the_plans_rating_flow_temperature(self) -> None:
+        """A package that keeps the heat pump and adds floor heating writes W35 and sizes the register at 14 kW.
+
+        The baseline twin's radiators rate the old machine at 58.9 °C (W55, 12 kW); the plan twin's floor heating
+        rates the same kept machine at 35 °C (W35, 14 kW). Physics and the economic register must size one machine.
+        """
+        document = baseline(
+            {
+                "already_performed_measures.heating_system": {
+                    "type_of_system": "air_source_heat_pump",
+                    "power_w35_in_watt": 14000,
+                    "power_w55_in_watt": 12000,
+                }
+            }
+        )
+        document["package"]["measures"] = [
+            {"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating"}}
+        ]
+        system = translate(document)
+        component = BaseFiles.generator_component(system.base_file_name)
+        heat_pump = next(
+            config for name, _class_name, config in RealizedTwin.of(system.model).components if name == component
+        )
+        context = system.economic_context
+        assert context is not None
+        old = context.existing_assets.find(ComponentType.HEAT_PUMP)
+        line = system.report.line("house.heating.nominal_power_in_kw")
+
+        assert heat_pump.flow_temperature_in_celsius == pytest.approx(35.0, abs=0.05)
+        assert config_of(system, component)["set_thermal_output_power_in_watt"] == pytest.approx(14000.0)
+        assert old is not None and old.size == pytest.approx(14.0)
+        assert line is not None and line.value == pytest.approx(14.0)
+        assert "the rated output the request states, power_w35_in_watt" in (line.note or "")
+        assert "35.0 °C" in (line.note or "")
 
     @pytest.mark.parametrize("generator", list(HeatGenerator))
     def test_a_request_without_ratings_writes_none_of_their_fields(self, generator: HeatGenerator) -> None:

@@ -349,12 +349,12 @@ line names.
   stated or after the package, is refused (`heating.set_point.not_below_emitter_return`, exit 2):
   floor heating, and the low-temperature radiator written as it, return at 28 °C.
 - **A heat pump is rated at the supply its emitters need on the design day**, T_dd, the heating
-  curve at the design temperature, but not below the twins' 52 °C: the translator writes
-  max(T_dd, 52 °C) as its `flow_temperature_in_celsius` (owner decision 2026-12-01, kept so that the
-  recorded twins' rating point does not move with the sourced capacity law; the former capacity surface
-  rated a machine at W35 23.5 % smaller than at W52 and left floor-heating houses underheated). T_dd is reported under
-  `house.heating.design_day_supply_temperature_in_celsius`, without a target, its note naming the
-  heat pump's field and the rating written there (a derived line, in v1's spelling). A stated
+  curve at the design temperature: the translator writes T_dd as its `flow_temperature_in_celsius`
+  (bead hisim-renovisor-drop-52c-rating-floor-3c7r dropped the former 52 °C floor now that the
+  relative-capacity law replaced hplib's capacity surface, so floor-heated houses rate at 35 °C). T_dd
+  is reported under `house.heating.design_day_supply_temperature_in_celsius`, with the heat pump's
+  field as its target and its note naming the rating written there (a derived line, in v1's
+  spelling). A stated
   `heat_distribution_system.design_flow_temperature_in_celsius` is not used, for any generator: on a
   heat pump by design (`deliberate`), on a boiler until bead hisim-component-physics-4g9.4, on district
   heating by design (the substation follows the heating curve) and on direct electric heating because

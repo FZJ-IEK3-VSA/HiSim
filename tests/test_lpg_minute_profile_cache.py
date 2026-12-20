@@ -19,6 +19,8 @@ import json
 import math
 import os
 import pathlib
+import subprocess
+import sys
 from typing import ClassVar, List, Optional
 
 import pytest
@@ -41,6 +43,14 @@ __license__ = "MIT"
 __version__ = "1"
 __maintainer__ = "Noah Pflugradt"
 __status__ = "development"
+
+#: Independent SHA-256 seed literals (first four digest bytes, masked to 0x7FFFFFFF) for pinned guids.
+PINNED_SEED_OF_GUID_1 = 1803989619
+PINNED_SEED_OF_GUID_2 = 1416846906
+PINNED_SEED_OF_GUID_A = 722708702
+PINNED_SEED_OF_GUID_B = 869145478
+PINNED_SEED_OF_SHARED_1 = 127684283
+PINNED_SEED_OF_SHARED_2 = 655910220
 
 
 class FakeGenerator:
@@ -146,6 +156,88 @@ class ApartmentGenerator:
             return [self.profile_of(household_config.guid)]
 
         monkeypatch.setattr(UtspLpgConnector, "minute_profiles_from_the_generator", minute_profiles_from_the_generator)
+
+
+class SeededFakeGenerator:
+    """Stands in for the local generator with result files whose values depend on the random seed it receives.
+
+    Every calculated minute gets the same electricity and warm-water value derived from the seed, so two
+    requests with different seeds produce different cached profiles while a rerun with the same seed produces
+    the same files bit for bit. The activity files give two awake residents and no asleep residents.
+    """
+
+    #: The minutes of each profile: three days, which cover the two-day runs of the tests from 1 January 2021.
+    MINUTES_PER_PROFILE: ClassVar[int] = 3 * 24 * 60
+
+    def __init__(self, directory: pathlib.Path) -> None:
+        """Start with no request made below ``directory``.
+
+        Args:
+            directory: a scratch directory of the test.
+        """
+        self.directory = directory
+        self.seeds: List[Optional[int]] = []
+
+    @classmethod
+    def result_folder_for(cls, directory: pathlib.Path, random_seed: Optional[int]) -> pathlib.Path:
+        """Write and return the result folder of a request with ``random_seed``.
+
+        Args:
+            directory: the root below which the result folder is written.
+            random_seed: the seed the connector passed, or ``None`` for the generator default.
+
+        Returns:
+            pathlib.Path: the result folder the connector reads.
+        """
+        folder = directory / f"generator_{'default' if random_seed is None else random_seed}"
+        results = folder / "Results"
+        results.mkdir(parents=True, exist_ok=True)
+        start_time = "2021-01-01T00:00:00"
+        for filename, values in (
+            ("BodilyActivityLevel.High.HH1.json", [2.0] * cls.MINUTES_PER_PROFILE),
+            ("BodilyActivityLevel.Low.HH1.json", [0.0] * cls.MINUTES_PER_PROFILE),
+        ):
+            (results / filename).write_text(
+                json.dumps(
+                    {
+                        "Name": filename,
+                        "TimeResolution": "00:01:00",
+                        "StartTime": start_time,
+                        "Values": values,
+                    }
+                ),
+                encoding="utf-8",
+            )
+        marker = 0 if random_seed is None else random_seed
+        electricity_per_minute_in_kwh = (marker % 997 + 1) * 1e-6
+        warm_water_per_minute_in_liter = float(marker % 100 + 1)
+        heat_per_minute_in_kwh = (marker % 89 + 1) * 1e-8
+        for filename, column, value in (
+            ("SumProfiles.HH1.Electricity.csv", "Sum [kWh]", electricity_per_minute_in_kwh),
+            ("SumProfiles.HH1.Warm Water.csv", "Sum [L]", warm_water_per_minute_in_liter),
+            ("SumProfiles.HH1.Inner Device Heat Gains.csv", "Sum [kWh]", heat_per_minute_in_kwh),
+        ):
+            rows = [f"Timestep;Time;{column}\n"]
+            rows.extend(f"{minute};minute {minute};{value}\n" for minute in range(cls.MINUTES_PER_PROFILE))
+            (results / filename).write_text("".join(rows), encoding="utf-8")
+        return folder
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Make every occupancy run this fake instead of the local LoadProfileGenerator.
+
+        Args:
+            monkeypatch: pytest's monkeypatch fixture.
+        """
+
+        def execute(
+            connector: UtspLpgConnector, calculation_index: int, household: JsonReference, random_seed: Optional[int] = None
+        ) -> str:
+            """Record the random seed, write its result folder and return its path."""
+            del connector, calculation_index, household
+            self.seeds.append(random_seed)
+            return str(self.result_folder_for(self.directory, random_seed))
+
+        monkeypatch.setattr(UtspLpgConnector, "execute_local_lpg_single_household", execute)
 
 
 class Runs:
@@ -340,6 +432,256 @@ def test_the_key_names_the_household_the_mode_the_guid_and_the_year(tmp_path: pa
         dataclasses.replace(config, profile_with_washing_machine_and_dishwasher=False),
     ):
         assert UtspLpgConnector.minute_profile_key_material(other_config, week) != material
+
+
+@pytest.mark.base
+def test_seed_of_is_stable_across_processes_in_range_and_guid_dependent() -> None:
+    """Catches a seed built from Python's salted hash, outside pylpg's range, or independent of the guid."""
+    guids = ["1", "2", "guid-a", "guid-b"]
+    seeds = [UtspLpgConnector.seed_of(guid) for guid in guids]
+
+    assert seeds == [
+        PINNED_SEED_OF_GUID_1,
+        PINNED_SEED_OF_GUID_2,
+        PINNED_SEED_OF_GUID_A,
+        PINNED_SEED_OF_GUID_B,
+    ]
+    assert all(isinstance(seed, int) and 0 <= seed < 2**31 for seed in seeds)
+    assert len(set(seeds)) == len(guids)
+
+    code = "from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnector; print(UtspLpgConnector.seed_of('1'))"
+    outputs = []
+    for hash_seed in ("1", "12345"):
+        environment = dict(os.environ)
+        environment["PYTHONHASHSEED"] = hash_seed
+        completed = subprocess.run(
+            [sys.executable, "-c", code], check=True, capture_output=True, text=True, env=environment
+        )
+        outputs.append(int(completed.stdout.strip()))
+    assert outputs == [PINNED_SEED_OF_GUID_1, PINNED_SEED_OF_GUID_1]
+
+
+@pytest.mark.base
+def test_local_lpg_random_seeds_keep_the_first_occurrence_and_distinguish_duplicates() -> None:
+    """Catches a seed applied to the first occurrence, a repeated seed for a duplicate, or a silent length mismatch."""
+    household = Households.CHR01_Couple_both_at_Work
+
+    assert UtspLpgConnector.local_lpg_random_seeds_of_households([household], ["1"]) == [None]
+    assert UtspLpgConnector.local_lpg_random_seeds_of_households(
+        [household, household, household], ["3", "2", "1"]
+    ) == [None, PINNED_SEED_OF_GUID_2, PINNED_SEED_OF_GUID_1]
+    explicit = UtspLpgConnector.local_lpg_random_seeds_of_households(
+        [household, household, household], ["shared", "shared", "shared"]
+    )
+    assert explicit == [
+        None,
+        PINNED_SEED_OF_SHARED_1,
+        PINNED_SEED_OF_SHARED_2,
+    ]
+    assert explicit[1] is not None and explicit[2] is not None and explicit[1] != explicit[2]
+    with pytest.raises(ValueError, match="Expected one guid per household"):
+        UtspLpgConnector.local_lpg_random_seeds_of_households([household, household], ["1"])
+
+
+@pytest.mark.base
+def test_local_lpg_random_seeds_keep_each_household_types_first_occurrence(tmp_path: pathlib.Path) -> None:
+    """Catches a global first-occurrence rule seeding the first occurrence of every later household type.
+
+    In ``[A, B, B]`` both A's and the first B keep the generator default seed; only the second B is seeded.
+    The mixed list's first B also keeps the unseeded single-household cache key for its guid, while the
+    duplicate B gets the seed suffix.
+    """
+    household_a = Households.CHR01_Couple_both_at_Work
+    household_b = Households.CHR02_Couple_30_64_age_with_work
+
+    seeds = UtspLpgConnector.local_lpg_random_seeds_of_households(
+        [household_a, household_b, household_b], ["1", "2", "1"]
+    )
+    assert seeds == [None, None, PINNED_SEED_OF_GUID_1]
+
+    parameters = Runs.parameters(tmp_path, days=2, seconds_per_timestep=60)
+    mixed = UtspLpgConnector(
+        my_simulation_parameters=parameters,
+        config=Runs.config(household=[household_a, household_b, household_b]),
+    )
+    mixed_entries, mixed_configs = mixed.minute_profile_cache_entries_of_households()
+    single_b = UtspLpgConnector(
+        my_simulation_parameters=parameters, config=Runs.config(household=[household_b])
+    )
+    _single_b_entries, single_b_configs = single_b.minute_profile_cache_entries_of_households()
+
+    assert [config.guid for config in mixed_configs] == ["1", "2", "1"]
+    assert [config.household for config in mixed_configs] == [household_a, household_b, household_b]
+    assert [getattr(config, "_local_lpg_random_seed", None) for config in mixed_configs] == seeds
+    assert [config.guid for config in single_b_configs] == ["1"]
+
+    def old_key_material(household_config: UtspLpgConnectorConfig) -> str:
+        """Return the key material without a seed suffix, as main computed it."""
+        return (
+            household_config.cache_key_view().to_json()
+            + f":{UtspLpgConnector.MINUTE_PROFILE_CACHE_CONTENT}:version={UtspLpgConnector.MINUTE_PROFILE_CACHE_VERSION}:lpg_request="
+            + "..".join(UtspLpgConnector.lpg_request_days(parameters))
+        )
+
+    first_b_material = UtspLpgConnector.minute_profile_key_material(mixed_configs[1], parameters)
+    duplicate_b_material = UtspLpgConnector.minute_profile_key_material(mixed_configs[2], parameters)
+    single_b_config_with_first_b_guid = dataclasses.replace(single_b_configs[0], guid=mixed_configs[1].guid)
+    assert first_b_material == old_key_material(mixed_configs[1])
+    assert first_b_material == UtspLpgConnector.minute_profile_key_material(single_b_config_with_first_b_guid, parameters)
+    assert "local_lpg_random_seed" not in first_b_material
+    assert duplicate_b_material == old_key_material(mixed_configs[2]) + f":local_lpg_random_seed={PINNED_SEED_OF_GUID_1}"
+    assert mixed_entries[1].path != mixed_entries[2].path
+
+
+@pytest.mark.base
+def test_local_profile_seeds_must_align_with_households() -> None:
+    """Catches a caller passing a seed list of the wrong length, which would shift or drop seeds silently."""
+    occupancy = UtspLpgConnector.__new__(UtspLpgConnector)
+    household = Households.CHR01_Couple_both_at_Work
+
+    with pytest.raises(ValueError, match="Expected 1 random seed for one household"):
+        # The installed local duplicate-seeding wrapper adds the random_seeds parameter at class creation.
+        occupancy.get_profiles_from_local_lpg(household, random_seeds=[None, None])  # pylint: disable=unexpected-keyword-arg
+    with pytest.raises(ValueError, match="Expected one random seed per household"):
+        occupancy.get_profiles_from_local_lpg([household, household], random_seeds=[None])  # pylint: disable=unexpected-keyword-arg
+
+
+@pytest.mark.base
+def test_direct_local_lpg_calls_refuse_unseeded_duplicates() -> None:
+    """Catches direct public calls silently giving duplicated households the same default seed."""
+    occupancy = UtspLpgConnector.__new__(UtspLpgConnector)
+    household = Households.CHR01_Couple_both_at_Work
+
+    with pytest.raises(ValueError, match="duplicated household types needs explicit random_seeds"):
+        occupancy.get_profiles_from_local_lpg([household, household])
+    with pytest.raises(ValueError, match="duplicated household types needs explicit random_seeds"):
+        occupancy.calculate_multiple_lpg_request([household, household])
+
+
+@pytest.mark.base
+def test_duplicate_seeding_installer_refuses_a_moved_or_renamed_connector() -> None:
+    """Catches the installer silently no-oping if the protected connector's module or class is renamed."""
+    from hisim.config import lpg_duplicate_seeding
+
+    moved_connector = type("UtspLpgConnector", (), {"__module__": "hisim.components.somewhere_else"})
+    with pytest.raises(RuntimeError, match="Local-LPG duplicate seeding expected"):
+        lpg_duplicate_seeding.install_local_lpg_duplicate_seeding(moved_connector)
+
+
+@pytest.mark.base
+def test_a_duplicate_list_keeps_the_first_default_seed_and_seeds_later_duplicates(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Catches local duplicates all receiving the generator default seed instead of one seed from their guid."""
+    household = Households.CHR01_Couple_both_at_Work
+    parameters = Runs.parameters(tmp_path, days=2, seconds_per_timestep=60)
+    generator = SeededFakeGenerator(tmp_path)
+    generator.install(monkeypatch)
+
+    occupancy = Runs.occupancy(parameters, Runs.config(household=[household, household]))
+
+    assert generator.seeds == [None, PINNED_SEED_OF_GUID_1]
+    configs = occupancy.minute_profile_cache_entries_of_households()[1]
+    assert [config.guid for config in configs] == ["2", "1"]
+    assert [getattr(config, "_local_lpg_random_seed", None) for config in configs] == [
+        None,
+        PINNED_SEED_OF_GUID_1,
+    ]
+
+
+@pytest.mark.base
+def test_an_explicit_guid_list_seeds_its_duplicates_distinctly_and_keys_them(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Catches an explicit-guid list request computing every duplicate with the same seed or omitting seeds from its key."""
+    household = Households.CHR01_Couple_both_at_Work
+    households = [household, household, household]
+    parameters = Runs.parameters(tmp_path, days=2, seconds_per_timestep=60)
+    config = dataclasses.replace(Runs.config(household=households), guid="shared")
+    expected_seeds = [None, PINNED_SEED_OF_SHARED_1, PINNED_SEED_OF_SHARED_2]
+
+    material = UtspLpgConnector.minute_profile_key_material(config, parameters)
+    assert material.endswith(":local_lpg_random_seeds=" + ",".join(str(seed) for seed in expected_seeds))
+    assert all(str(seed) in material for seed in expected_seeds[1:])
+    assert not hasattr(config, "_local_lpg_random_seed")
+
+    generator = SeededFakeGenerator(tmp_path)
+    generator.install(monkeypatch)
+    occupancy = Runs.occupancy(parameters, config)
+
+    assert generator.seeds == expected_seeds
+    assert len(occupancy.minute_profile_cache_entries) == 1
+
+
+@pytest.mark.base
+def test_the_seed_separates_a_single_list_entry_from_a_pair_duplicate_in_the_cache_key(tmp_path: pathlib.Path) -> None:
+    """Catches a single household list and a pair's second duplicate sharing one guid '1' and one cache entry."""
+    household = Households.CHR01_Couple_both_at_Work
+    parameters = Runs.parameters(tmp_path, days=2, seconds_per_timestep=60)
+    single = UtspLpgConnector(my_simulation_parameters=parameters, config=Runs.config(household=[household]))
+    pair = UtspLpgConnector(my_simulation_parameters=parameters, config=Runs.config(household=[household, household]))
+
+    single_entries, single_configs = single.minute_profile_cache_entries_of_households()
+    pair_entries, pair_configs = pair.minute_profile_cache_entries_of_households()
+
+    assert [config.guid for config in single_configs] == ["1"]
+    assert [config.guid for config in pair_configs] == ["2", "1"]
+
+    def old_key_material(household_config: UtspLpgConnectorConfig) -> str:
+        """Return the key material without a seed suffix, as main computed it."""
+        return (
+            household_config.cache_key_view().to_json()
+            + f":{UtspLpgConnector.MINUTE_PROFILE_CACHE_CONTENT}:version={UtspLpgConnector.MINUTE_PROFILE_CACHE_VERSION}:lpg_request="
+            + "..".join(UtspLpgConnector.lpg_request_days(parameters))
+        )
+
+    material_single = UtspLpgConnector.minute_profile_key_material(single_configs[0], parameters)
+    material_pair_first = UtspLpgConnector.minute_profile_key_material(pair_configs[0], parameters)
+    material_pair_duplicate = UtspLpgConnector.minute_profile_key_material(pair_configs[1], parameters)
+    duplicate_seed = PINNED_SEED_OF_GUID_1
+
+    assert material_single == old_key_material(single_configs[0])
+    assert material_pair_first == old_key_material(pair_configs[0])
+    assert "local_lpg_random_seed" not in material_single
+    assert "local_lpg_random_seed" not in material_pair_first
+    assert material_pair_duplicate == old_key_material(pair_configs[1]) + f":local_lpg_random_seed={duplicate_seed}"
+    assert material_single != material_pair_duplicate
+    assert single_entries[0].path != pair_entries[1].path
+    assert not hasattr(single.utsp_config, "_local_lpg_random_seed")
+    assert not hasattr(pair.utsp_config, "_local_lpg_random_seed")
+    assert "_local_lpg_random_seed" not in pair_configs[1].to_json()
+
+
+@pytest.mark.base
+def test_duplicate_profiles_differ_and_cold_warm_reruns_are_bit_identical_with_a_seeded_fake(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Catches duplicate profiles staying equal and a rerun changing because the seed did not reach the generator."""
+    household = Households.CHR01_Couple_both_at_Work
+    generator = SeededFakeGenerator(tmp_path)
+    generator.install(monkeypatch)
+    parameters = Runs.parameters(tmp_path, days=2, seconds_per_timestep=60)
+    config = Runs.config(household=[household, household])
+    duplicate_seed = PINNED_SEED_OF_GUID_1
+
+    cold = Runs.occupancy(parameters, config)
+    assert generator.seeds == [None, duplicate_seed]
+    entries = cold.minute_profile_cache_entries
+    assert len(entries) == 2
+    profiles = [UtspLpgConnector.read_cached_minute_profiles(entry.path)[0] for entry in entries]
+    assert profiles[0].electricity_per_minute_in_kwh != profiles[1].electricity_per_minute_in_kwh
+    duplicate_metadata = pathlib.Path(CacheEntryMetadata.metadata_filepath(entries[1].path)).read_text(encoding="utf-8")
+    assert f":local_lpg_random_seed={duplicate_seed}" in duplicate_metadata
+
+    warm = Runs.occupancy(parameters, config)
+    assert generator.seeds == [None, duplicate_seed]
+    assert_bit_identical(Runs.series(warm), Runs.series(cold))
+
+    for entry in entries:
+        os.remove(entry.path)
+    cold_again = Runs.occupancy(parameters, config)
+    assert generator.seeds == [None, duplicate_seed, None, duplicate_seed]
+    assert_bit_identical(Runs.series(cold_again), Runs.series(cold))
 
 
 @pytest.mark.base

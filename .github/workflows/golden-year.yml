@@ -58,9 +58,10 @@ name: golden-year
 
 on:
   pull_request:
-    branches: [ main ]
-  # Runs on pull requests (main is verified nightly by nightly-main.yml and Monday mornings by
-  # weekly-cold-cache.yml). Runnable by hand as well for stacked PRs.
+    branches: [ main, 'bot/**' ]
+    types: [ opened, synchronize, reopened, ready_for_review, labeled ]
+  # Runs on pull requests targeting main, and on stacked bot/** pull requests once labeled 'run-ci'
+  # (main is verified nightly by nightly-main.yml and Monday mornings by weekly-cold-cache.yml).
   workflow_dispatch:
   # Called by weekly-cold-cache.yml, the weekly run without any cache; see there.
   workflow_call:
@@ -76,16 +77,22 @@ permissions:
 
 concurrency:
   # The weekly cold run (cold_cache) has a group of its own, so it neither waits for nor cancels a push's run.
-  group: golden-year-${{ github.ref }}${{ inputs.cold_cache && '-cold' || '' }}
+  group: golden-year-${{ github.ref }}${{ inputs.cold_cache && '-cold' || '' }}${{ (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name != 'run-ci') || (github.event.action != 'labeled' && github.base_ref != 'main' && !contains(github.event.pull_request.labels.*.name, 'run-ci')))) && '-noop' || '' }}
   # Cancel superseded runs on feature branches, but let every push to main finish.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   discover:
     name: discover full-year runs
-    # The fork guard (see the header): skipped for a pull request from a fork, and with it
-    # every job below, since they all need this one.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # The fork guard (see the header) combined with the stacked run-ci gate: skipped for fork PRs
+    # and unlabeled stacked PRs, and with it every job below, since they all need this one.
+    if: >-
+      github.event_name != 'pull_request' || (
+        github.event.pull_request.head.repo.full_name == github.repository && (
+          (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+          (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
+        )
+      )
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     outputs:

@@ -1280,7 +1280,7 @@
     },
     "tag": "Oil Boiler",
     "unit": "kg",
-    "value": 4972.8
+    "value": 4973.12
   },
   "BUI1.Oil Boiler.OPEX - Fuel costs (ConventionalOilBoiler)": {
     "building": "BUI1",
@@ -1295,7 +1295,7 @@
     },
     "tag": "Oil Boiler",
     "unit": "EUR",
-    "value": 1802.384780364
+    "value": 1802.5007639405999
   },
   "BUI1.Oil Boiler.OPEX - Maintenance costs (ConventionalOilBoiler)": {
     "building": "BUI1",
@@ -1355,7 +1355,7 @@
     },
     "tag": "Oil Boiler",
     "unit": "kg",
-    "value": 4982.02
+    "value": 4982.34
   },
   "BUI1.Oil Boiler.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (ConventionalOilBoiler)": {
     "building": "BUI1",
@@ -1370,7 +1370,7 @@
     },
     "tag": "Oil Boiler",
     "unit": "EUR",
-    "value": 2504.894780364
+    "value": 2505.0107639406
   },
   "BUI1.Oil Boiler.Total Oil consumption (energy) (ConventionalOilBoiler)": {
     "building": "BUI1",
@@ -1385,7 +1385,7 @@
     },
     "tag": "Oil Boiler",
     "unit": "kWh",
-    "value": 15263.3
+    "value": 15263.4
   },
   "BUI1.Oil Boiler.Total Oil consumption (mass) (ConventionalOilBoiler)": {
     "building": "BUI1",
@@ -1400,7 +1400,7 @@
     },
     "tag": "Oil Boiler",
     "unit": "kg",
-    "value": 1289.8
+    "value": 1289.9
   },
   "BUI1.Oil Boiler.Total Oil consumption (volume) (ConventionalOilBoiler)": {
     "building": "BUI1",
@@ -1415,7 +1415,7 @@
     },
     "tag": "Oil Boiler",
     "unit": "l",
-    "value": 1554.0
+    "value": 1554.1
   },
   "BUI1.Oil Boiler.Total thermal energy delivered (ConventionalOilBoiler)": {
     "building": "BUI1",

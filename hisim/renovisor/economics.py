@@ -424,11 +424,14 @@ class RealizedTwin:
     components: Tuple[Tuple[str, str, Any], ...]
 
     @classmethod
-    def of(cls, model: Any) -> "RealizedTwin":
+    def of(cls, model: Any, *, year: Optional[int] = None) -> "RealizedTwin":
         """Resolve one translated energy-system document.
 
         Args:
             model: The :class:`~hisim.energy_system.model.EnergySystemFile` the translator built.
+            year: Optional simulation year passed to ``configure_energy_system`` when a twin contains
+                sizing laws that read a run-year profile fact (such as household electricity consumption
+                for an ``AUTO``-sized battery).
 
         Returns:
             The twin with its configurations realized.
@@ -444,7 +447,7 @@ class RealizedTwin:
         expanded, _record = expand_groups(model)
         run_load_rules(expanded, {}, None)
         bindings = validate_classes(expanded)
-        configured = configure_energy_system(expanded, bindings=bindings)
+        configured = configure_energy_system(expanded, bindings=bindings, year=year)
         return cls(
             components=tuple(
                 (binding.name, binding.component_class.__name__, configured.config_of(binding.name))

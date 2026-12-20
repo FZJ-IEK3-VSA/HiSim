@@ -58,6 +58,7 @@ class HeatPumpTwins:
         "household_heatpump_car_building_sizer.grouped.energy_system.yaml",
         "household_heatpump_solar_thermal_building_sizer.energy_system.yaml",
         "household_heatpump_solar_thermal_building_sizer.grouped.energy_system.yaml",
+        "household_heatpump_solar_thermal_building_sizer.composed.energy_system.yaml",
         "automatic_default_connections.energy_system.yaml",
     )
 

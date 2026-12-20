@@ -49,9 +49,11 @@ name: golden-check
 
 on:
   pull_request:
-    branches: [ main ]
-  # Runs on pull requests (main is verified nightly by nightly-main.yml and Monday mornings by
-  # weekly-cold-cache.yml). Runnable by hand as well for stacked PRs or july_week/year runs.
+    branches: [ main, 'bot/**' ]
+    types: [ opened, synchronize, reopened, ready_for_review, labeled ]
+  # Runs on pull requests targeting main, and on stacked bot/** pull requests once labeled 'run-ci'
+  # (main is verified nightly by nightly-main.yml and Monday mornings by weekly-cold-cache.yml).
+  # Runnable by hand as well for july_week/year runs.
   workflow_dispatch:
     inputs:
       horizon:
@@ -73,12 +75,16 @@ permissions:
 
 concurrency:
   # The weekly cold run (cold_cache) has a group of its own, so it neither waits for nor cancels a push's run.
-  group: golden-check-${{ github.ref }}${{ inputs.cold_cache && '-cold' || '' }}
+  group: golden-check-${{ github.ref }}${{ inputs.cold_cache && '-cold' || '' }}${{ (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name != 'run-ci') || (github.event.action != 'labeled' && github.base_ref != 'main' && !contains(github.event.pull_request.labels.*.name, 'run-ci')))) && '-noop' || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   discover:
     name: discover golden shards
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+      (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     outputs:
@@ -231,7 +237,7 @@ jobs:
   summary:
     name: golden-check summary
     needs: [discover, golden]
-    if: always()
+    if: always() && needs.discover.result != 'skipped'
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     steps:

@@ -1451,30 +1451,10 @@ class TestNumericFields:
 
     @pytest.mark.renovisor_probes
     def test_the_exclusive_bounds_of_the_table_are_published(self, document: CapabilityDocument) -> None:
-        """A U-value is above 0; the measured generator, buffer and battery boxes publish their finite ends.
-
-        The pins cover every D35 bound changed here: both SCOPs, generator and heat-pump powers, the buffer
-        volume, and the battery capacity, power and state-of-health boxes.
-        """
+        """A U-value is published with exclusiveMinimum 0; finite D35 bounds are pinned in ``test_request_bounds``."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
-        stage_zero = "home_inventory.already_performed_measures"
 
         assert fields["home_inventory.building_config.envelope_details.roof.u_value_in_watt_per_m2_per_kelvin"]["exclusiveMinimum"] == 0
-        bounds = {
-            "heating_system.scop_en14825_w35": (2.5, 10),
-            "heating_system.scop_en14825_w55": (2.0, 10),
-            "heating_system.power_in_watt": (2000, 40000),
-            "heating_system.power_w35_in_watt": (1, 40000),
-            "heating_system.power_w55_in_watt": (1, 40000),
-            "heating_system.storage_volume_in_liter": (50, 1000),
-            "battery_system.power_in_watt": (100, 100000),
-            "battery_system.capacity_in_kwh": (0.2, 200),
-            "battery_system.state_of_health_in_percent": (4, 100),
-        }
-        assert bounds
-        for name, expected in bounds.items():
-            entry = fields[f"{stage_zero}.{name}"]
-            assert (entry["minimum"], entry["maximum"]) == expected, name
 
     @pytest.mark.renovisor_probes
     def test_only_a_probed_numeric_field_carries_bounds(self, document: CapabilityDocument) -> None:

@@ -10,12 +10,12 @@ carrier; fuels quoted per ton or liter are converted on the price side (`databas
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 from hisim import log
 from hisim import loadtypes as lt
 from hisim.config import concrete
-from hisim.economics.carriers import EnergyCarrier, EnergyFlowRole, UsefulHeatKind
+from hisim.economics.carriers import EnergyCarrier, EnergyFlowRole
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
 from hisim.loadtypes import ComponentType, Units
@@ -558,94 +558,6 @@ def resolve_device_energy_flows(component: Any) -> Optional[Tuple[ResolvedDevice
             ),
         )
         for spec in specs
-    )
-
-
-@dataclass(frozen=True)
-class UsefulHeatSource:
-    """Where one component class states useful heat, and the sign convention of that column.
-
-    `output_constant` is the name of the class constant holding the column name, resolved through
-    `_declared_output_name`. `sign` is `INTO_THE_HOUSE` for a column that counts delivered heat as positive and
-    `LEAVING_THE_SOURCE` for one that counts it as negative. The extraction sums `sign * column` and
-    refuses a timestep of the other sign (`bridge._useful_heat_by_kind`).
-    """
-
-    #: The column counts heat delivered into the house as positive.
-    INTO_THE_HOUSE: ClassVar[int] = 1
-    #: The column counts heat leaving the component as negative.
-    LEAVING_THE_SOURCE: ClassVar[int] = -1
-
-    kind: UsefulHeatKind
-    output_constant: str
-    sign: int
-
-    def __post_init__(self) -> None:
-        """Refuse a sign convention that is neither of the two the table knows.
-
-        Raises:
-            ValueError: If `sign` is not `INTO_THE_HOUSE` or `LEAVING_THE_SOURCE`.
-        """
-        if self.sign not in (self.INTO_THE_HOUSE, self.LEAVING_THE_SOURCE):
-            raise ValueError(
-                f"UsefulHeatSource for {self.output_constant!r} has sign {self.sign!r}; a sign "
-                f"convention is {self.INTO_THE_HOUSE} (heat into the house) or "
-                f"{self.LEAVING_THE_SOURCE} (heat leaving the component)."
-            )
-
-
-@dataclass(frozen=True)
-class ResolvedUsefulHeatSource:
-    """One `UsefulHeatSource` with its column name resolved off the component class."""
-
-    kind: UsefulHeatKind
-    field_name: str
-    sign: int
-
-
-class UsefulHeatSources:
-    """Component class name -> where it states the useful heat the levelized cost of heat divides by.
-
-    Useful heat is the heat the house uses: the rooms' heating demand plus the heat in the hot water drawn, not what a
-    generator produces, so a reference and a plan divide by the same need. Keyed by class name and naming output
-    constants like `DeviceEnergySpecs`; `tests/test_economics_bridge.py` binds every key and constant. Hot-water
-    components other than `SimpleDHWStorage` are not surveyed yet, so a run with a building and no listed
-    hot-water source is flagged (`EvaluationInputs.heat_cost_omits_hot_water`).
-    """
-
-    BY_CLASS_NAME: ClassVar[Dict[str, UsefulHeatSource]] = {
-        # The ideal heating demand of the rooms, cooling excluded: the building splits its thermal
-        # demand by sign and writes the heating half clipped at zero, so it is >= 0 by construction.
-        "Building": UsefulHeatSource(
-            UsefulHeatKind.ROOM_HEATING, "TheoreticalHeatingEnergyDemand", UsefulHeatSource.INTO_THE_HOUSE
-        ),
-        # The heat in the hot water drawn off, from the fresh-water to the tap temperature. The
-        # tank writes it as the heat its tap delivers into the house (>= 0).
-        "SimpleDHWStorage": UsefulHeatSource(
-            UsefulHeatKind.HOT_WATER, "ThermalEnergyConsumptionDHW", UsefulHeatSource.INTO_THE_HOUSE
-        ),
-    }
-
-
-def resolve_useful_heat_source(component: Any) -> Optional[ResolvedUsefulHeatSource]:
-    """Return the useful-heat column this component class publishes, or None if the class has no row.
-
-    Args:
-        component: The wrapped component; its class name selects the row and its class carries the output constant.
-
-    Returns:
-        The resolved source, or None for a class `UsefulHeatSources` does not list.
-
-    Raises:
-        CostDataError: If the row names an output constant the class does not declare.
-    """
-    source = UsefulHeatSources.BY_CLASS_NAME.get(type(component).__name__)
-    if source is None:
-        return None
-    return ResolvedUsefulHeatSource(
-        kind=source.kind,
-        field_name=_declared_output_name(component, source.output_constant, "UsefulHeatSources"),
-        sign=source.sign,
     )
 
 

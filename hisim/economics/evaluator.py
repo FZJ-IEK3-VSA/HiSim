@@ -61,7 +61,8 @@ from hisim.economics.calculators.subsidy_application import (
     build_subsidy_flows,
     nominal_support_from_entries,
 )
-from hisim.economics.carriers import EnergyCarrier, UsefulHeatKind, revenue_subject
+from hisim.economics import heat_flows
+from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.facts import (
     BillingDeterminants,
@@ -223,12 +224,13 @@ class EvaluationInputs:
     # Tariff ids whose price signal a controller consumed during the run (§4.6 boundary):
     consumed_tariff_ids: List[str] = field(default_factory=list)
     # For the system cost per unit of heat: a figure the setup declared for a whole year, and the
-    # useful heat the simulation measured over its own period (the building's room-heating demand
-    # plus the hot water drawn, `adapter.UsefulHeatSources`). `annual_heat_demand()` picks one.
+    # useful heat the simulation delivered over its own period (the heat the rooms received plus
+    # the hot water drawn at the taps, read from the energy balance's ports by `heat_flows`).
+    # `annual_heat_demand()` picks one.
     annual_heat_demand_in_kwh: Optional[float] = None
-    # The measured total, None when the run lists no source or its heat sums to zero, and the same
-    # heat split by `UsefulHeatKind` value, one entry per kind the run has a source of (a zero
-    # included). A file written before the split existed loads with an empty map.
+    # The delivered total, None when it sums to zero, and the same heat split by the heat carrier's
+    # member name (`SPACE_HEATING_HEAT`, `DOMESTIC_HOT_WATER_HEAT`), one entry per carrier the run
+    # delivered. A file written before the split existed loads with an empty map.
     useful_heat_of_simulated_period_in_kwh: Optional[float] = None
     useful_heat_of_simulated_period_by_kind_in_kwh: Dict[str, float] = field(default_factory=dict)
     # Building context for the actor model (§6.3, §6.4):
@@ -261,19 +263,15 @@ class EvaluationInputs:
         return annualize_optional(self.useful_heat_of_simulated_period_in_kwh, self.simulated_period_fraction)
 
     def heat_cost_omits_hot_water(self) -> bool:
-        """Return True when the heat-cost figure divides by the rooms' measured heat and no hot water.
+        """Return True when the heat-cost figure divides by delivered room heat and no hot water.
 
-        That is a run with a building, no hot-water source listed in `adapter.UsefulHeatSources`, and no declared
-        demand. The costs still pay for heating the water, so the heat cost reads too high by the hot water's share;
-        the bridge logs it and the plausibility panel reports it.
+        That is a run with delivered room heat, no delivered hot water at the taps, and no declared demand. The
+        costs still pay for heating the water, so the heat cost reads too high by the hot water's share; the bridge
+        logs it and the plausibility panel reports it.
         """
-        by_kind = self.useful_heat_of_simulated_period_by_kind_in_kwh
-        return (
-            self.annual_heat_demand_in_kwh is None
-            and self.useful_heat_of_simulated_period_in_kwh is not None
-            and UsefulHeatKind.ROOM_HEATING.value in by_kind
-            and UsefulHeatKind.HOT_WATER.value not in by_kind
-        )
+        if self.annual_heat_demand_in_kwh is not None:
+            return False
+        return heat_flows.omits_hot_water(self.port_energies, self.useful_heat_of_simulated_period_by_kind_in_kwh)
 
 
 @dataclass(frozen=True)

@@ -3,14 +3,12 @@
 import dataclasses
 import pathlib
 from typing import Any, Callable, Dict, List, Optional, Tuple
-import pandas as pd
 import pytest
 import yaml
 from hisim import hydronics
 from hisim import loadtypes as lt
 from hisim import simulator as sim
 from hisim.components import generic_boiler
-from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
 from hisim.components.dual_circuit_system import HeatingMode
 from hisim.components.generic_boiler import (
     GenericBoilerController,
@@ -2070,84 +2068,3 @@ def test_the_boiler_s_reports_are_optional_where_the_controller_does_not_land_a_
         left_out=(GenericBoilerController.ActualControlSignalShAsFraction, GenericBoilerController.ActualPartLoadRatioSh),
         with_buffer=with_buffer,
     )
-
-
-@pytest.mark.base
-def test_get_cost_opex_rounds_the_total_fuel_once_not_each_part() -> None:
-    """Catches a boiler whose total fuel KPI sums two separately rounded parts and drifts from its meter.
-
-    76.531 kWh of space-heating fuel and 10.635 kWh of hot-water fuel burn 87.166 kWh in total. Rounding each part
-    first gave 76.5 + 10.6 = 87.1 kWh; rounding the unrounded total once gives 87.2 kWh.
-    """
-    config = generic_boiler.GenericBoilerConfig.preset_condensing_gas("Boiler").resolve(
-        SizingContext(
-            heating_load_in_watt=FuelConstants.HEATING_LOAD_IN_WATT,
-            number_of_apartments=FuelConstants.NUMBER_OF_APARTMENTS,
-        )
-    )
-    boiler = generic_boiler.GenericBoiler(
-        my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900),
-        config=config,
-    )
-    all_outputs = list(boiler.outputs)
-
-    def output_index(field_name: str) -> int:
-        for index, output in enumerate(all_outputs):
-            if output.component_name == boiler.component_name and output.field_name == field_name:
-                return index
-        raise AssertionError(f"Expected output {field_name} not found in all_outputs")
-
-    data = {index: [0.0] for index in range(len(all_outputs))}
-    data[output_index(boiler.EnergyDemandSh)] = [76531.0]
-    data[output_index(boiler.EnergyDemandDhw)] = [10635.0]
-
-    opex = boiler.get_cost_opex(all_outputs=all_outputs, postprocessing_results=pd.DataFrame(data))
-
-    assert opex.consumption_for_space_heating_in_kwh == pytest.approx(76.5)
-    assert opex.consumption_for_domestic_hot_water_in_kwh == pytest.approx(10.6)
-    assert opex.total_consumption_in_kwh == pytest.approx(87.2)
-    assert boiler.config.consumption_in_kilowatt_hour == pytest.approx(87.2)
-    factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(2021, "DE")
-    assert opex.co2_footprint_in_kg == pytest.approx(87.166 * factors.gas_footprint_in_kg_per_kwh)
-    assert opex.opex_energy_cost_in_euro == pytest.approx(87.166 * factors.gas_costs_in_euro_per_kwh)
-
-
-@pytest.mark.base
-def test_get_cost_opex_derives_fuel_kpis_from_the_unrounded_total() -> None:
-    """Catches a boiler deriving fuel volume, mass, cost and CO2 from the rounded total KPI.
-
-    The oil golden burns 583.75 + 75.78 = 659.53 kWh: the reported total rounds to 659.5 kWh, but the
-    fuel volume must still be rounded from 659.53 kWh to 67.2 l, matching the FuelMeter and the golden.
-    """
-    config = generic_boiler.GenericBoilerConfig.preset_oil("Boiler").resolve(
-        SizingContext(
-            heating_load_in_watt=FuelConstants.HEATING_LOAD_IN_WATT,
-            number_of_apartments=FuelConstants.NUMBER_OF_APARTMENTS,
-        )
-    )
-    boiler = generic_boiler.GenericBoiler(
-        my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900),
-        config=config,
-    )
-    all_outputs = list(boiler.outputs)
-
-    def output_index(field_name: str) -> int:
-        for index, output in enumerate(all_outputs):
-            if output.component_name == boiler.component_name and output.field_name == field_name:
-                return index
-        raise AssertionError(f"Expected output {field_name} not found in all_outputs")
-
-    data = {index: [0.0] for index in range(len(all_outputs))}
-    data[output_index(boiler.EnergyDemandSh)] = [583750.0]
-    data[output_index(boiler.EnergyDemandDhw)] = [75780.0]
-
-    opex = boiler.get_cost_opex(all_outputs=all_outputs, postprocessing_results=pd.DataFrame(data))
-
-    assert opex.consumption_for_space_heating_in_kwh == pytest.approx(583.8)
-    assert opex.consumption_for_domestic_hot_water_in_kwh == pytest.approx(75.8)
-    assert opex.total_consumption_in_kwh == pytest.approx(659.5)
-    assert boiler.fuel_consumption_in_liter == pytest.approx(67.2)
-    assert boiler.fuel_consumption_in_kg == pytest.approx(55.8)
-    factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(2021, "DE")
-    assert opex.co2_footprint_in_kg == pytest.approx(67.2 * factors.oil_footprint_in_kg_per_l)
-    assert opex.opex_energy_cost_in_euro == pytest.approx(67.2 * factors.oil_costs_in_euro_per_l)

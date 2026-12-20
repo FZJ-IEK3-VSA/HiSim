@@ -708,9 +708,9 @@ class ElectricHeating(PhysicsComponent):
         """Calculate OPEX costs, consisting of energy and maintenance costs.
 
         The total electricity consumption is rounded once from the unrounded sum of both parts; each
-        part is rounded separately for its own KPI.
+        part is rounded separately for its own KPI. Energy cost and CO2 are derived from the unrounded
+        total, matching ``GenericBoiler`` and ``DistrictHeating``.
         """
-        total_consumption_in_kwh = None
         sh_consumption_in_kwh = None
         dhw_consumption_in_kwh = None
         for index, output in enumerate(all_outputs):
@@ -746,7 +746,8 @@ class ElectricHeating(PhysicsComponent):
                 f"Could not find {self.ElectricOutputDhwPower} output for component {self.component_name}"
             )
 
-        total_consumption_in_kwh = round(sh_consumption_in_kwh + dhw_consumption_in_kwh, 1)
+        unrounded_total_consumption_in_kwh = sh_consumption_in_kwh + dhw_consumption_in_kwh
+        total_consumption_in_kwh = round(unrounded_total_consumption_in_kwh, 1)
         sh_consumption_in_kwh = round(sh_consumption_in_kwh, 1)
         dhw_consumption_in_kwh = round(dhw_consumption_in_kwh, 1)
 
@@ -755,8 +756,8 @@ class ElectricHeating(PhysicsComponent):
         )
         co2_per_unit = emissions_and_cost_factors.electricity_footprint_in_kg_per_kwh
         euro_per_unit = emissions_and_cost_factors.electricity_costs_in_euro_per_kwh
-        co2_per_simulated_period_in_kg = total_consumption_in_kwh * co2_per_unit
-        opex_energy_cost_per_simulated_period_in_euro = total_consumption_in_kwh * euro_per_unit
+        co2_per_simulated_period_in_kg = unrounded_total_consumption_in_kwh * co2_per_unit
+        opex_energy_cost_per_simulated_period_in_euro = unrounded_total_consumption_in_kwh * euro_per_unit
 
         opex_cost_data_class = OpexCostDataClass(
             opex_energy_cost_in_euro=opex_energy_cost_per_simulated_period_in_euro,

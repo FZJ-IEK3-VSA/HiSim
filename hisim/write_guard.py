@@ -99,9 +99,10 @@ import sysconfig
 import tempfile
 import threading
 import urllib.parse
+from collections.abc import Hashable
 from contextvars import ContextVar
 from types import FrameType
-from typing import Any, ClassVar, Dict, Hashable, Iterable, Iterator, List, Optional, Sequence, Set, Tuple, Union
+from typing import Any, ClassVar, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple, Union
 
 from hisim import log
 

@@ -274,16 +274,7 @@ class EvaluationInputs:
         """
         if self.annual_heat_demand_in_kwh is not None:
             return False
-        if self.port_energies is not None:
-            room_heat = heat_flows.delivered_room_heat_in_kwh(self.port_energies)
-            hot_water = heat_flows.delivered_hot_water_in_kwh(self.port_energies)
-        else:
-            by_carrier = self.useful_heat_of_simulated_period_by_kind_in_kwh
-            room_heat = by_carrier.get(heat_flows.ROOM_HEAT_CARRIER.name, 0.0)
-            hot_water = by_carrier.get(heat_flows.HOT_WATER_CARRIER.name, 0.0)
-        if room_heat <= 0.0:
-            return False
-        return hot_water <= 0.0
+        return heat_flows.omits_hot_water(self.port_energies, self.useful_heat_of_simulated_period_by_kind_in_kwh)
 
 
 @dataclass(frozen=True)
@@ -449,6 +440,8 @@ class TimelineBuildResult:
     #: bought the subject starts in and has to know whose flow each one is. Collected under every
     #: perspective, including the ones that carry the REPLACEMENT entries themselves.
     replacement_flows: List[Tuple[str, int, UncertainValue]] = field(default_factory=list)
+    #: Per-subject provenance ids backing `replacement_flows`, carried onto `LifecycleCostResult`.
+    replacement_flow_provenance_ids: Dict[str, Tuple[int, ...]] = field(default_factory=dict)
 
 
 def _levy_summary(outcome: Optional[ModernizationLevyOutcome]) -> Optional[ModernizationLevySummary]:
@@ -716,6 +709,7 @@ class EconomicEvaluator:
         replacement_flows_for_reserve: List[Tuple[int, UncertainValue]] = []
         reserve_provenance_ids: List[int] = []
         replacement_flows_by_subject: List[Tuple[str, int, UncertainValue]] = []
+        replacement_flow_provenance_ids: Dict[str, Tuple[int, ...]] = {}
         subsidy_context = self._with_package(inputs, context)
         # Year 0 in the money of its own calendar year: every amount below is computed at the
         # price basis year, the side figures are shifted as they are summed, and the entries are
@@ -786,6 +780,10 @@ class EconomicEvaluator:
             replacement_flows_for_reserve.extend(reserve_flows)
             reserve_provenance_ids.extend(schedule.reserve_provenance_ids)
             replacement_flows_by_subject.extend((subject, repl_year, amount) for repl_year, amount in reserve_flows)
+            if schedule.reserve_provenance_ids:
+                replacement_flow_provenance_ids[subject] = ProvenanceLedger.union_of_ids(
+                    (replacement_flow_provenance_ids.get(subject, ()), schedule.reserve_provenance_ids)
+                )
 
             # --- replaced asset: sunk cost and anyway-cost credit (§4.1)
             if include_investment and costing.is_new_investment and costing.replaced_asset is not None:
@@ -956,6 +954,7 @@ class EconomicEvaluator:
             anyway_credits=anyway_credits,
             tariffs_applied=list(energy_result.tariffs_applied),
             replacement_flows=replacement_flows_by_subject,
+            replacement_flow_provenance_ids=replacement_flow_provenance_ids,
         )
 
     # ------------------------------------------------------------------ evaluation (§3.7)
@@ -1118,6 +1117,7 @@ class EconomicEvaluator:
             # The dated replacement schedule behind the timeline, which the staged evaluator
             # re-dates per stage and the OPERATING_ONLY reserve is levelized from.
             replacement_flows=build.replacement_flows,
+            replacement_flow_provenance_ids=build.replacement_flow_provenance_ids,
         )
 
     def _resolve_assumptions(

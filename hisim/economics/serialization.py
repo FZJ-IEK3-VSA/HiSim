@@ -530,10 +530,10 @@ def _useful_heat_by_carrier_in_kwh_from_json(raw: dict) -> Dict[str, float]:
             f"{entries!r}"
         )
     aliases = {
-        heat_flows.ROOM_HEAT_CARRIER.name: heat_flows.ROOM_HEAT_CARRIER.name,
-        heat_flows.HOT_WATER_CARRIER.name: heat_flows.HOT_WATER_CARRIER.name,
-        "ROOM_HEATING": heat_flows.ROOM_HEAT_CARRIER.name,
-        "HOT_WATER": heat_flows.HOT_WATER_CARRIER.name,
+        heat_flows.HeatFlowRules.ROOM_HEAT_CARRIER.name: heat_flows.HeatFlowRules.ROOM_HEAT_CARRIER.name,
+        heat_flows.HeatFlowRules.HOT_WATER_CARRIER.name: heat_flows.HeatFlowRules.HOT_WATER_CARRIER.name,
+        "ROOM_HEATING": heat_flows.HeatFlowRules.ROOM_HEAT_CARRIER.name,
+        "HOT_WATER": heat_flows.HeatFlowRules.HOT_WATER_CARRIER.name,
     }
     by_carrier: Dict[str, float] = {}
     for key, kwh in entries.items():

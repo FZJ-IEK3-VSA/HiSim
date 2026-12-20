@@ -395,6 +395,7 @@ class EntryConfigWriter:
                 decision = next(item for item in decisions if item.field == field)
                 forced[field] = dataclasses.replace(
                     decision,
+                    sources=(),
                     reason=TwinComments.SIZED_TOGETHER.format(
                         field=field, pinned=TwinComments.SEPARATOR.join(pinned)
                     ),
@@ -521,9 +522,12 @@ class EntryConfigWriter:
         fact read at :attr:`~hisim.config.Cardinality.MANY` is named, because only such a read is
         unambiguous beside several providers: the law sums all of them.
 
-        Example: the battery's ``sized_to_pv`` preset leaves both power fields to
-        ``Sum(Many(Size.PV_PEAK_POWER_IN_WATT))``, so both map to ``{"pv_peak_power_in_watt"}``;
-        the PV array's ``power_in_watt`` reads the roof area once and is absent.
+        Example: the battery's ``sized_to_pv`` preset leaves
+        ``custom_battery_capacity_generic_in_kilowatt_hour`` to a law containing
+        ``Sum(Many(Size.PV_PEAK_POWER_IN_WATT))``, so that field maps to
+        ``{"pv_peak_power_in_watt"}`` while ``custom_pv_inverter_power_generic_in_watt`` reads
+        ``Self(...)`` and is absent; the PV array's ``power_in_watt`` reads the roof area once and
+        is absent.
 
         Args:
             config: The live configuration, whose class declares the sizable fields and laws.

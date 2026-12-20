@@ -49,9 +49,9 @@ name: golden-check
 
 on:
   pull_request:
-    branches: [ main, 'bot/**' ]
+    branches: [ '**' ]
     types: [ opened, synchronize, reopened, ready_for_review, labeled ]
-  # Runs on pull requests targeting main, and on stacked bot/** pull requests once labeled 'run-ci'
+  # Runs on pull requests targeting main, and on stacked pull requests once labeled 'run-ci'
   # (main is verified nightly by nightly-main.yml and Monday mornings by weekly-cold-cache.yml).
   # Runnable by hand as well for july_week/year runs.
   workflow_dispatch:

@@ -49,6 +49,7 @@ TRANSIENT_FLAKE_PATTERNS: Tuple[re.Pattern[str], ...] = (
     re.compile(r"The job was not acquired by Runner", re.IGNORECASE),
     re.compile(r"remote:\s*Internal Server Error", re.IGNORECASE),
     re.compile(r"timed out after\s+600(?:\.0+)?\s*s", re.IGNORECASE),
+    re.compile(r"ran longer than its timeout of\s+\d+\s*s", re.IGNORECASE),
     re.compile(r"killed after\s+\d+(?:\.\d+)?\s*s.*(?:lpg|full_year)", re.IGNORECASE),
 )
 

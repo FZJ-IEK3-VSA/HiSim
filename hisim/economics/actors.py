@@ -676,7 +676,8 @@ class DE2024Ruleset:
         Example: at 34 kg CO2/(m2*a) the shipped table gives the tier record
         ``allocation_DE_2024.co2_cost_split_tiers.tenant_share`` = 0.5, whose detail names the tier's bound, and the
         intensity's record ``economic_context.building_specific_emissions_in_kg_per_m2_a`` = 34. Where no tier applies
-        the share is the ENGINE_DEFAULT `TENANT_CO2_SHARE_WITHOUT_TIER`, with the intensity's record if one is stated.
+        (intensity unknown or no tier table configured) the share is the ENGINE_DEFAULT `TENANT_CO2_SHARE_WITHOUT_TIER`
+        alone, since no tier lookup consumed the intensity.
 
         Args:
             emissions_in_kg_per_m2_a: The building's specific emissions in kg CO2 per m2 and year, or None if unknown.
@@ -686,21 +687,19 @@ class DE2024Ruleset:
         """
         tier = self.co2_tier_for(emissions_in_kg_per_m2_a)
         if tier is None:
-            records = [EngineDefaults.default_record(EngineParameter.TENANT_CO2_SHARE_WITHOUT_TIER)]
-        else:
-            bound = tier.max_emissions_in_kg_per_m2_a
-            records = [
-                self.rule_record(
-                    DE2024Ruleset.CO2_TIERS_KEY,
-                    "tenant_share",
-                    tier.tenant_share,
-                    "1",
-                    "the tier of buildings " + ("above every bound" if bound is None else f"below {bound:g} kg/(m2*a)"),
-                )
-            ]
-        if emissions_in_kg_per_m2_a is not None:
-            records.append(TenancyFact.BUILDING_EMISSIONS.record(emissions_in_kg_per_m2_a))
-        return records
+            return [EngineDefaults.default_record(EngineParameter.TENANT_CO2_SHARE_WITHOUT_TIER)]
+        bound = tier.max_emissions_in_kg_per_m2_a
+        assert emissions_in_kg_per_m2_a is not None
+        return [
+            self.rule_record(
+                DE2024Ruleset.CO2_TIERS_KEY,
+                "tenant_share",
+                tier.tenant_share,
+                "1",
+                "the tier of buildings " + ("above every bound" if bound is None else f"below {bound:g} kg/(m2*a)"),
+            ),
+            TenancyFact.BUILDING_EMISSIONS.record(emissions_in_kg_per_m2_a),
+        ]
 
     def maintenance_share_record(self) -> ParameterProvenance:
         """Return the record of the tenant's share of maintenance: the file's, the engine's fallback or in memory."""

@@ -721,6 +721,8 @@ def _replaced_asset_price_and_life(
             old_entry, record_ids = resolved.entry, resolved.provenance_ids
             if override is None:
                 record_ids += (ledger.record(RegisterStatement.size_record(replaced)),)
+                if old_entry.per_unit is not None and old_entry.scaling_exponent is not None:
+                    record_ids += (database.provenance_for_device(old_entry, ledger, "scaling_exponent"),)
         like_for_like = override if override is not None else old_entry.investment_for_size(replaced.size)
         old_life = old_entry.service_life_in_years
     except CostDataError as err:

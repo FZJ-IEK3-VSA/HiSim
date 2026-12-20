@@ -462,32 +462,37 @@ def test_the_building_kpis_report_the_sum_of_the_arrays(runs: Dict[str, ArrayRun
 def test_the_battery_is_sized_to_the_sum_of_the_arrays() -> None:
     """Catches the battery law reading one array of two, or dropping the PV cap.
 
-    A household consuming 8,000 kWh/a has a 13.1 kWh consumption term, above the PV caps here.
-    The two arrays of 4 + 2 kWp cap it at 9.0 kWh (4,500 W), south alone at 6.0 kWh (3,000 W),
-    and west alone at the 5.0 kWh floor (2,500 W): the sum is above the floor and distinct from
-    either array read alone.
+    A household consuming 4,000 kWh/a has a 21.9 kWh consumption term, above the PV caps here.
+    Scaling the two arrays to 8 + 4 kWp caps it at 18.0 kWh (9,000 W), south alone at 12.0 kWh
+    (6,000 W), and west alone at the 10.0 kWh floor (5,000 W): the sum is above the floor and
+    distinct from either array read alone.
     """
+    scaled_power = {TwoArrays.SOUTH: 8_000.0, TwoArrays.WEST: 4_000.0}
+
     def battery_of(document: Dict[str, Any]) -> Any:
-        """Configures the variant with the chosen household consumption and returns its battery."""
+        """Configures the variant with the chosen household consumption and scaled arrays, returning its battery."""
         document = copy.deepcopy(document)
         document["components"][TwoArrays.RESIDENTS] = {
             "class": "tests.test_multiple_pv_arrays._FixedHousehold",
-            "config": {"consumption_in_kwh_per_year": 8_000.0},
+            "config": {"consumption_in_kwh_per_year": 4_000.0},
         }
+        for name, power in scaled_power.items():
+            if name in document["components"]:
+                document["components"][name]["config"]["power_in_watt"] = power
         configured = configure_energy_system(
             load_energy_system(yaml.safe_dump(document, sort_keys=False)), year=2021
         )
         return configured.config_of(TwoArrays.BATTERY)
 
     both = battery_of(TwoArrays.document())
-    assert both.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(9.0)
-    assert both.custom_pv_inverter_power_generic_in_watt == pytest.approx(4_500.0)
+    assert both.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(18.0)
+    assert both.custom_pv_inverter_power_generic_in_watt == pytest.approx(9_000.0)
     south = battery_of(TwoArrays.alone(TwoArrays.SOUTH))
-    assert south.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(6.0)
-    assert south.custom_pv_inverter_power_generic_in_watt == pytest.approx(3_000.0)
+    assert south.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(12.0)
+    assert south.custom_pv_inverter_power_generic_in_watt == pytest.approx(6_000.0)
     west = battery_of(TwoArrays.alone(TwoArrays.WEST))
-    assert west.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(5.0)
-    assert west.custom_pv_inverter_power_generic_in_watt == pytest.approx(2_500.0)
+    assert west.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(10.0)
+    assert west.custom_pv_inverter_power_generic_in_watt == pytest.approx(5_000.0)
 
 
 @pytest.mark.extendedbase
@@ -525,7 +530,7 @@ def test_the_composed_file_with_two_array_instances_reproduces_the_flat_file(run
     assert set(composed.columns) == set(flat.columns), sorted(set(composed.columns) ^ set(flat.columns))
     pd.testing.assert_frame_equal(composed[list(flat.columns)], flat, check_exact=False, rtol=1e-12, atol=1e-9)
     battery = runs["composed"].configured.config_of("battery-Battery")
-    assert battery.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(5.0)
+    assert battery.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(10.0)
     record = yaml.safe_load(runs["composed"].record_text)
     assert record["components"]["battery-Battery"]["sizing_sources"]["pv_peak_power_in_watt"] == [
         "pv-south-PVSystem.pv_peak_power_in_watt",

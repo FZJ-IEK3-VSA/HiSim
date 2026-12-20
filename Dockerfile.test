@@ -26,17 +26,18 @@ COPY pyproject.toml pyproject.toml
 COPY README.md README.md
 
 RUN python -m pip install --upgrade pip \
-    && python -m pip install uv coverage \
-    && uv pip install --system -r requirements.txt
+    && python -m pip install uv coverage
 
-# The CI linters, pinned with their full dependency closure and baked into the image so quality
-# jobs install nothing from PyPI on every pull request and a new linter or transitive release
-# cannot break open PRs mid-week. The weekly rebuild by docker-test-image.yml refreshes the base
-# packages; bumps of the pins and the lock are reviewed here. Until the rebuilt :py311 image is
-# published on main, quality.yml keeps a guarded transition install of these exact pins.
+# Install runtime dependencies and pre-baked CI linters in one unified uv resolution so
+# shared runtime packages (PyYAML, typing_extensions, packaging, dill, etc.) are never
+# downgraded by a second install step. mypy stays unpinned and refreshes only on Monday's
+# weekly docker-test-image rebuild; pylint and prospector keep exact reviewed pins plus
+# their linter-only transitive closure in requirements-ci-linters.txt. Until the rebuilt
+# :py311 image is published on main, quality.yml keeps guarded transition installs.
 RUN uv pip install --system \
         --constraint requirements-ci-linters.txt \
-        mypy==2.5.0 \
+        -r requirements.txt \
+        mypy \
         pylint==4.2.0 \
         prospector==1.21.0
 

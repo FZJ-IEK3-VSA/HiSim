@@ -170,12 +170,16 @@ class LifecycleCo2Result:
     #: skipped rather than reconstructed by division.
     emission_factor_by_carrier_in_kg_per_kwh: Dict[str, float] = field(default_factory=dict)
     embodied_basis_by_subject: Dict[str, "EmbodiedCo2Basis"] = field(default_factory=dict)
+    #: The ledger ids of the embodied CO2 each subject books: its device row's `embodied_co2` or its override's
+    #: record, keyed like `embodied_by_subject_in_kg`. A subject whose mass no record states (priced wholly by
+    #: overrides, 0 kg) is absent, as is every subject of a result serialized before the ids were written.
+    embodied_provenance_ids_by_subject: Dict[str, List[int]] = field(default_factory=dict)
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json.
 
         The operational by-year array is kg per year indexed 0..T (year 0 is zero); the by-carrier map is kg over the
-        whole horizon.
+        whole horizon. The embodied ids point into the perspective's ledger in ``cost_provenance.json``.
         """
         return {
             "embodied_co2_in_kg": self.embodied_co2_in_kg,
@@ -186,6 +190,9 @@ class LifecycleCo2Result:
             "emission_factor_by_carrier_in_kg_per_kwh": dict(self.emission_factor_by_carrier_in_kg_per_kwh),
             "embodied_basis_by_subject": {
                 subject: basis.to_json() for subject, basis in self.embodied_basis_by_subject.items()
+            },
+            "embodied_provenance_ids_by_subject": {
+                subject: list(ids) for subject, ids in self.embodied_provenance_ids_by_subject.items()
             },
         }
 

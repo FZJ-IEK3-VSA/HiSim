@@ -940,6 +940,11 @@ def result_from_json(
                 subject: EmbodiedCo2Basis.from_json(value)
                 for subject, value in co2.get("embodied_basis_by_subject", {}).items()
             },
+            # Optional key; a file written before the embodied CO2 was recorded has none.
+            embodied_provenance_ids_by_subject={
+                subject: [int(record_id) for record_id in ids]
+                for subject, ids in co2.get("embodied_provenance_ids_by_subject", {}).items()
+            },
         ),
         subsidy_decisions=[_decision_from_json(item) for item in raw.get("subsidy_decisions", [])],
         sunk_cost_written_off_in_euro=UncertainValue.from_json(raw["sunk_cost_written_off_in_euro"]),

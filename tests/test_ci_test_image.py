@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import shlex
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Set
 
 import pytest
 import yaml
@@ -13,9 +13,13 @@ import yaml
 pytestmark = pytest.mark.base
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
-CI_LINTERS = ("mypy", "pylint", "prospector")
-CI_LINTER_VERSIONS = {"mypy": "2.5.0", "pylint": "4.2.0", "prospector": "1.21.0"}
+PINNED_LINTER_VERSIONS = {"pylint": "4.2.0", "prospector": "1.21.0"}
+UNPINNED_LINTERS = ("mypy",)
 _LINTERS_LOCK = "requirements-ci-linters.txt"
+_RUNTIME_REQS = "requirements.txt"
+_SHARED_RUNTIME_PACKAGES = frozenset(
+    {"dill", "mypy_extensions", "packaging", "pyyaml", "snowballstemmer", "typing_extensions"}
+)
 _OPTIONS_WITH_VALUES = (
     "-c",
     "--constraint",
@@ -83,9 +87,9 @@ def _uv_pip_install_args(instructions: List[str]) -> List[List[str]]:
     return installs
 
 
-def _direct_pins(args: List[str]) -> Dict[str, str]:
-    """Extracts ``name==version`` requirement arguments, ignoring option values."""
-    pins: Dict[str, str] = {}
+def _positional_requirements(args: List[str]) -> List[str]:
+    """Extracts positional requirement arguments, skipping flags and their values."""
+    requirements: List[str] = []
     index = 0
     while index < len(args):
         argument = args[index]
@@ -95,25 +99,42 @@ def _direct_pins(args: List[str]) -> Dict[str, str]:
         if argument.startswith("-"):
             index += 1
             continue
+        requirements.append(argument)
+        index += 1
+    return requirements
+
+
+def _direct_pins(args: List[str]) -> Dict[str, str]:
+    """Extracts ``name==version`` requirement arguments, ignoring option values."""
+    pins: Dict[str, str] = {}
+    for argument in _positional_requirements(args):
         match = re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9_.-]*)==([^\s;]+)", argument)
         if match:
             pins[_normalize_name(match.group(1))] = match.group(2)
-        index += 1
     return pins
 
 
-def _constraint_files(args: List[str]) -> List[str]:
-    """Returns files named by ``--constraint``/``-c`` arguments."""
+def _unpinned_names(args: List[str]) -> Set[str]:
+    """Extracts bare package names without version specifiers."""
+    names: Set[str] = set()
+    for argument in _positional_requirements(args):
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", argument):
+            names.add(_normalize_name(argument))
+    return names
+
+
+def _option_files(args: List[str], short_flag: str, long_flag: str) -> List[str]:
+    """Returns files named by a ``-x`` / ``--long`` option in ``uv pip install`` arguments."""
     files: List[str] = []
     index = 0
     while index < len(args):
         argument = args[index]
-        if argument in ("-c", "--constraint"):
-            assert index + 1 < len(args), "constraint option has no value"
+        if argument in (short_flag, long_flag):
+            assert index + 1 < len(args), f"{argument} option has no value"
             files.append(args[index + 1])
             index += 2
             continue
-        if argument.startswith("--constraint="):
+        if argument.startswith(f"{long_flag}="):
             files.append(argument.split("=", 1)[1])
         index += 1
     return files
@@ -134,80 +155,86 @@ def _read_exact_pins(path: Path) -> Dict[str, str]:
     return pins
 
 
-def _dockerfile_linter_installs() -> List[List[str]]:
-    """Returns the ``uv pip install --system`` arguments from ``Dockerfile.test``."""
-    text = (REPOSITORY_ROOT / "Dockerfile.test").read_text(encoding="utf-8")
-    return _uv_pip_install_args(_dockerfile_instructions(text))
+def _dockerfile_test_instructions() -> List[str]:
+    """Returns joined instructions from ``Dockerfile.test``."""
+    return _dockerfile_instructions((REPOSITORY_ROOT / "Dockerfile.test").read_text(encoding="utf-8"))
 
 
-def test_test_image_pins_all_ci_linters_in_uv_pip_install_instruction() -> None:
-    """``Dockerfile.test`` installs the pinned linters through ``uv pip install --system``."""
-    installs = _dockerfile_linter_installs()
-    assert installs, "Dockerfile.test has no RUN uv pip install --system instruction"
-    pins: Dict[str, str] = {}
-    for args in installs:
-        pins.update(_direct_pins(args))
+def test_test_image_unifies_runtime_and_linter_install_with_unpinned_mypy() -> None:
+    """``Dockerfile.test`` resolves ``requirements.txt``, unpinned ``mypy``, and pinned linters in one install."""
+    instructions = _dockerfile_test_instructions()
+    installs = _uv_pip_install_args(instructions)
+    assert len(installs) == 1, "expected one unified RUN uv pip install --system instruction"
+    args = installs[0]
 
-    assert set(pins) == set(CI_LINTERS)
-    for linter in CI_LINTERS:
-        assert pins[linter] == CI_LINTER_VERSIONS[linter]
+    assert _option_files(args, "-r", "--requirement") == [_RUNTIME_REQS]
+    assert _option_files(args, "-c", "--constraint") == [_LINTERS_LOCK]
+    assert _direct_pins(args) == PINNED_LINTER_VERSIONS
+    assert _unpinned_names(args) == set(UNPINNED_LINTERS)
+
+    install_index = next(
+        idx for idx, inst in enumerate(instructions) if _uv_pip_install_args([inst])
+    )
+    for req_file in (_RUNTIME_REQS, _LINTERS_LOCK):
+        copy_indices = [
+            idx
+            for idx, inst in enumerate(instructions)
+            if inst.startswith("COPY ") and req_file in shlex.split(inst)
+        ]
+        assert copy_indices and min(copy_indices) < install_index, (
+            f"COPY {req_file} must precede RUN uv pip install"
+        )
 
 
 def test_test_image_parser_requires_install_instruction_and_handles_single_line() -> None:
     """Pins echoed in a RUN echo or wrapped on one line are judged as installs, not text."""
     echoed = _dockerfile_instructions(
-        "RUN echo \\\n    mypy==2.5.0 \\\n    pylint==4.2.0 \\\n    prospector==1.21.0\n"
+        "RUN echo \\\n    mypy \\\n    pylint==4.2.0 \\\n    prospector==1.21.0\n"
     )
     assert not _uv_pip_install_args(echoed)
 
     single_line = _dockerfile_instructions(
-        "RUN uv pip install --system mypy==2.5.0 pylint==4.2.0 prospector==1.21.0\n"
+        "RUN uv pip install --system -r requirements.txt mypy pylint==4.2.0 prospector==1.21.0\n"
     )
     installs = _uv_pip_install_args(single_line)
     assert len(installs) == 1
-    assert _direct_pins(installs[0]) == CI_LINTER_VERSIONS
+    assert _direct_pins(installs[0]) == PINNED_LINTER_VERSIONS
+    assert _unpinned_names(installs[0]) == set(UNPINNED_LINTERS)
 
 
-def test_test_image_pins_full_linter_dependency_closure() -> None:
-    """The linter install constrains every transitive dependency to an exact reviewed pin."""
-    installs = _dockerfile_linter_installs()
-    assert installs, "Dockerfile.test has no RUN uv pip install --system instruction"
-    constraint_files = [name for args in installs for name in _constraint_files(args)]
-    assert constraint_files == [_LINTERS_LOCK]
+def test_test_image_constraints_pin_only_non_shared_linter_dependencies() -> None:
+    """``requirements-ci-linters.txt`` pins pylint/prospector's linter-only closure, not mypy or runtime deps."""
     lock_pins = _read_exact_pins(REPOSITORY_ROOT / _LINTERS_LOCK)
+    assert len(lock_pins) > len(PINNED_LINTER_VERSIONS), "transitive linter dependencies are not pinned"
+    for linter, version in PINNED_LINTER_VERSIONS.items():
+        assert lock_pins.get(linter) == version
+    for unpinned in UNPINNED_LINTERS:
+        assert unpinned not in lock_pins, f"{unpinned} must stay unpinned"
+    assert not (_SHARED_RUNTIME_PACKAGES & set(lock_pins)), (
+        f"shared runtime packages must not be pinned in {_LINTERS_LOCK}: "
+        f"{sorted(_SHARED_RUNTIME_PACKAGES & set(lock_pins))}"
+    )
 
-    direct_pins: Dict[str, str] = {}
-    for args in installs:
-        direct_pins.update(_direct_pins(args))
-    assert set(direct_pins) == set(CI_LINTERS)
-    assert len(lock_pins) > len(CI_LINTERS), "transitive linter dependencies are not pinned"
-    for linter in CI_LINTERS:
-        assert lock_pins.get(linter) == direct_pins[linter]
 
-
-def test_quality_jobs_use_baked_linters_with_guarded_transition_installs() -> None:
-    """Quality jobs skip installs on the rebuilt image and only guard-install exact pins until then."""
+def test_quality_jobs_use_baked_linters_with_clean_guarded_transition_installs() -> None:
+    """Quality jobs skip installs on the rebuilt image and guard-install cleanly until then."""
     workflow = _load_workflow("quality.yml")
-    for job_name in ("mypy", "pylint", "codequality"):
-        linter = "prospector" if job_name == "codequality" else job_name
-        version = CI_LINTER_VERSIONS[linter]
+
+    mypy_commands = "\n".join(_job_run_commands(workflow["jobs"]["mypy"]))
+    assert "importlib.util.find_spec('mypy')" in mypy_commands
+    assert "uv pip install --system mypy" in mypy_commands
+    assert "mypy==" not in mypy_commands
+
+    for job_name, linter in (("pylint", "pylint"), ("codequality", "prospector")):
+        version = PINNED_LINTER_VERSIONS[linter]
         commands = "\n".join(_job_run_commands(workflow["jobs"][job_name]))
-        lines = commands.splitlines()
+        assert "PackageNotFoundError" in commands, job_name
+        assert f"m.version('{linter}')" in commands, job_name
+        assert f"v == '{version}'" in commands, job_name
         expected_install = (
             f"uv pip install --system --constraint {_LINTERS_LOCK} {linter}=={version}"
         )
-        guarded_install = False
-        for index in range(len(lines) - 2):
-            if (
-                lines[index].startswith("if ! python -c ")
-                and lines[index].endswith("; then")
-                and f"metadata.version('{linter}') != '{version}'" in lines[index]
-                and lines[index + 1].strip() == expected_install
-                and lines[index + 2].strip() == "fi"
-            ):
-                guarded_install = True
-                break
-        assert guarded_install, job_name
+        assert expected_install in commands, job_name
         assert commands.count(f"{linter}==") == 1, job_name
 
 

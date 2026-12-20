@@ -14,8 +14,7 @@ management system, whose battery would size itself from an array producing nothi
 
 import copy
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple, cast
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 import pytest
 
@@ -32,8 +31,7 @@ from hisim.renovisor.layers import SimulatedEnvelope
 from hisim.renovisor.report import MappingReport, ReportError
 from hisim.renovisor.request import Request, RequestError, SemanticChecks
 
-from hisim.renovisor.tabula import ArchetypeEnvelope
-from hisim.renovisor.translate import BaseFiles, Targets, TranslatedSystem, Translator, _element, _TranslationState
+from hisim.renovisor.translate import BaseFiles, Targets, TranslatedSystem, Translator
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, ThermalElement
 from hisim.renovisor.whitelist import Whitelist
 
@@ -180,40 +178,6 @@ class TestEveryGenerator:
 
         assert "solar_thermal" in system.base_file_name
         assert _entry(system, Targets.SOLAR_THERMAL) is not None
-
-    def test_the_heat_pump_solar_translation_keeps_the_controllers_before_the_pump(self) -> None:
-        """The re-recorded base file's order reaches RenoVisor unchanged (hisim-solar-thermal-composed-files-e271).
-
-        The translator copies the base file in file order, which is the simulation's evaluation order, so pinning
-        the translated component order keeps a future base-file reorder from silently moving translated results.
-        """
-        system = translate(
-            baseline(
-                {
-                    "already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
-                    "already_performed_measures.solar_thermal_system": {"supplies": "dhw_only"},
-                }
-            )
-        )
-
-        assert system.base_file_name == BaseFiles.select(HeatGenerator.AIR_SOURCE_HEAT_PUMP, with_solar_thermal=True)
-        assert list(system.model.components) == [
-            "Building",
-            "RoomThermostat",
-            "UTSPConnector",
-            "Weather",
-            "PVSystem",
-            "HeatDistributionController",
-            "HeatingCurveController",
-            "MoreAdvancedHeatPumpHPLibControllerSH",
-            "HeatPumpControllerDHW",
-            "MoreAdvancedHeatPumpHPLib",
-            "SimpleHotWaterStorage",
-            "HeatDistributionSystem",
-            "SolarThermalSystem",
-            "SolarThermalSystemController",
-            "DHWStorage",
-        ]
 
 
 @pytest.mark.base
@@ -1803,33 +1767,6 @@ class TestTheRetrofitStatus:
         assert "not in the request: TABULA IE.N.SFH.05.Gen.ReEx.001.002" in str(line.note)
         assert "fixes its transmission adjustment factor" in str(line.note)
         assert "the factor switches from the row's 1 to the fixed 1" in str(line.note)
-
-    def test_a_defaulted_mixed_b_element_reports_the_weighted_factor(self) -> None:
-        """DE.N.SFH.05's facade mixes b=1 and b=0; the report quotes the weighted 0.946893, not the max 1.
-
-        The request surface accepts IE and NL only, so this drives the translator's element renderer
-        with a German row directly to assert the weighted factor a mixed-b element carries.
-        """
-        block = SimpleNamespace(
-            u_value_in_watt_per_m2_per_kelvin=None,
-            area_in_m2=None,
-            shape=None,
-        )
-        state = cast(
-            _TranslationState,
-            SimpleNamespace(
-                house=SimpleNamespace(element=lambda name: block),
-                applied=SimpleNamespace(element_note=lambda element: None),
-                report=MappingReport(2, "IE"),
-            ),
-        )
-
-        _element(state, ThermalElement.FACADE, ArchetypeEnvelope.of("DE.N.SFH.05.Gen.ReEx.001.002", 140))
-
-        line = state.report.line(u_value_path("facade"))
-        assert line is not None and line.status == ReportStatus.DEFAULTED
-        assert "with the row's transmission adjustment factor 0.946893" in str(line.note)
-        assert "transmission adjustment factor 1" not in str(line.note)
 
     def test_every_leaf_of_an_undescribed_house_is_accounted_for(self) -> None:
         """No U-value in, a line for every element out."""

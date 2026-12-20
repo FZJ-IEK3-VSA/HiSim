@@ -69,6 +69,31 @@ class HeatPumpStepConditions:
     #: weather source. A positive humidity at a pressure of 0 is refused by the defrost law.
     pressure_in_pascal: float = 0.0
 
+    def validate_air_source_temperatures(self, is_air_source: bool) -> "HeatPumpStepConditions":
+        """Ensure an air-source machine's source, ambient and defrost temperatures all read the same hourly air.
+
+        Args:
+            is_air_source: Whether this machine draws from outdoor air (defrosts).
+
+        Returns:
+            ``self``, unchanged, so callers can chain validation at construction.
+
+        Raises:
+            ValueError: If an air-source machine's three outdoor air inputs disagree (or are NaN).
+        """
+        if is_air_source and not (
+            self.source_temperature_in_celsius
+            == self.ambient_temperature_in_celsius
+            == self.temperature_outside_in_celsius
+        ):
+            raise ValueError(
+                "The air-source heat pump's source, ambient and defrost temperatures must all be the same hourly "
+                f"outdoor air, got TemperatureInputPrimary={self.source_temperature_in_celsius!r} °C, "
+                f"TemperatureAmbient={self.ambient_temperature_in_celsius!r} °C and "
+                f"TemperatureOutsideInCelsius={self.temperature_outside_in_celsius!r} °C."
+            )
+        return self
+
 
 @dataclass(frozen=True)
 class HeatPumpRunTimers:

@@ -9,7 +9,7 @@ files:
 - {file: "hisim/components/controller_l2_energy_management_system.py", count: 1228, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/generic_boiler.py", count: 2250, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/generic_district_heating.py", count: 1020, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/generic_electric_heating.py", count: 849, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/generic_electric_heating.py", count: 805, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/heat_distribution_system.py", count: 1318, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/loadprofilegenerator_utsp_connector.py", count: 1432, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/more_advanced_heat_pump/controller_space_heating.py", count: 783, bead: "hisim-repo-cleanup-o6a"}

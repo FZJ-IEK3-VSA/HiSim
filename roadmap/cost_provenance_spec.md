@@ -397,10 +397,18 @@ below did not list; the last pull request records them too: `vat_rate`, `energy_
 `anyway_threshold_years_override`, `scaling_exponent`, the service-life lookup of `staged.py` and the one of
 `renovisor/economics.py` (`UnknownAge.service_life`, which dates installations). Part 3c found more: the emission factor behind the
 `ENERGY_CO2_PRICE` entries, the allocation's CO2 split share and apportionable maintenance share, the living area,
-cold rent and building emissions that set the levy caps and the CO2 tiers (request or simulation values, recorded
-with that origin), and the `tax_and_levy_share` the macroeconomic view strips. Loan flows cite the loan terms and
+cold rent and building emissions that set the levy caps and the CO2 tiers (stated in the economic context, so
+recorded as `CONFIG_OVERRIDE` until the adapter that builds the context passes their origin, e.g. `REQUEST` for
+RenoVisor), and the `tax_and_levy_share` the macroeconomic view strips. Loan flows cite the loan terms and
 the year-0 entries their principal is netted from; the levy cites every parameter of its rule and its whole basis;
-emission factors are recorded for every billed carrier. After the last one, a test asserts that every `CashFlowEntry` of
+emission factors are recorded for every billed carrier. Part 3d adds four engine defaults for a subject or country without data: the VAT rate
+and the energy-related cost share without a device row (0 and 1), the tenant CO2 share without a tier (1) and the
+apportionable maintenance share without an allocation file (0). It leaves for the last two parts: a cost subject's
+size and count and the economic-context facts, whose origin only the adapter knows; the terms of an explicit tariff
+contract; the subsidy context answers that decide eligibility and caps; the energy sold under an operational
+subsidy and the staged plan's share of energy sold (`SIMULATION_OUTPUT`). Some records stand uncited in a given
+perspective (the VAT rate where no net-cost scheme applies), so the completeness test asks for at least one id per
+entry and a record for every read, not a citation of every record. After the last one, a test asserts that every `CashFlowEntry` of
 the reference setups carries at least one id and that no calculator reads a database value without a record.
 
 | Break | Where | Fix |

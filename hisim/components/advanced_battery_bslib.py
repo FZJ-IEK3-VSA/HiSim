@@ -1415,4 +1415,7 @@ class BatteryState:
 
     def clone(self) -> "BatteryState":
         """Return a copy of the battery state."""
-        return dataclasses.replace(self)
+        return BatteryState(
+            state_of_charge=self.state_of_charge,
+            recharging_is_blocked=self.recharging_is_blocked,
+        )

@@ -1573,6 +1573,53 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             self.my_building_information.heat_transfer_coeff_thermal_mass_and_internal_surface_fixed_value_in_watt_per_m2_per_kelvin
             * self.my_building_information.total_internal_surface_area_in_m2
         )
+        # The ISO 13790 conductances and the ratios and denominators of the node equations are
+        # constant for the whole run; deriving them once here keeps the same arithmetic in the
+        # same order without re-evaluating the property chain in every pass of every step.
+        self._transmission_heat_transfer_coeff_1_in_watt_per_kelvin = 1.0 / (
+            1.0 / self.thermal_conductance_by_ventilation_in_watt_per_kelvin
+            + 1.0 / self.heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin
+        )
+        self._transmission_heat_transfer_coeff_2_in_watt_per_kelvin = (
+            self._transmission_heat_transfer_coeff_1_in_watt_per_kelvin
+            + self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin
+        )
+        self._transmission_heat_transfer_coeff_3_in_watt_per_kelvin = 1.0 / (
+            1.0 / self._transmission_heat_transfer_coeff_2_in_watt_per_kelvin
+            + 1.0 / self.internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
+        )
+        effective_mass_share = (
+            self.my_building_information.effective_mass_area_in_m2
+            / self.my_building_information.total_internal_surface_area_in_m2
+        )
+        self._effective_mass_to_total_surface_ratio = effective_mass_share
+        self._surface_gain_share = 1 - effective_mass_share - self.share_of_gains_lost_through_windows
+        self._transmission_3_plus_external = (
+            self._transmission_heat_transfer_coeff_3_in_watt_per_kelvin
+            + self.external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
+        )
+        self._cached_crank_nicolson_dt_in_seconds = self.seconds_per_timestep
+        self._thermal_mass_capacity_per_timestep_in_joule_per_kelvin = (
+            self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
+            / self.seconds_per_timestep
+        )
+        self._next_thermal_mass_numerator_factor = (
+            self._thermal_mass_capacity_per_timestep_in_joule_per_kelvin
+            - 0.5 * self._transmission_3_plus_external
+        )
+        self._next_thermal_mass_denominator = (
+            self._thermal_mass_capacity_per_timestep_in_joule_per_kelvin
+            + 0.5 * self._transmission_3_plus_external
+        )
+        self._internal_surface_temperature_denominator = (
+            self.internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
+            + self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin
+            + self._transmission_heat_transfer_coeff_1_in_watt_per_kelvin
+        )
+        self._indoor_air_temperature_denominator = (
+            self.heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin
+            + self.thermal_conductance_by_ventilation_in_watt_per_kelvin
+        )
 
         # Get windows
         self.window_geometries, self.total_scaled_windows_area = self.get_windows()
@@ -2234,10 +2281,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         # (C.6) in [C.3 ISO 13790]
         Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] (** Check header)
         """
-        return 1.0 / (
-            1.0 / self.thermal_conductance_by_ventilation_in_watt_per_kelvin
-            + 1.0 / self.heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin
-        )
+        return self._transmission_heat_transfer_coeff_1_in_watt_per_kelvin
 
     @property
     def transmission_heat_transfer_coeff_2_in_watt_per_kelvin(
@@ -2248,10 +2292,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         # (C.7) in [C.3 ISO 13790]
         Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] (** Check header)
         """
-        return (
-            self.transmission_heat_transfer_coeff_1_in_watt_per_kelvin
-            + self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin
-        )
+        return self._transmission_heat_transfer_coeff_2_in_watt_per_kelvin
 
     @property
     def transmission_heat_transfer_coeff_3_in_watt_per_kelvin(
@@ -2262,10 +2303,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         # (C.8) in [C.3 ISO 13790]
         Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] (** Check header)
         """
-        return 1.0 / (
-            1.0 / self.transmission_heat_transfer_coeff_2_in_watt_per_kelvin
-            + 1.0 / self.internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
-        )
+        return self._transmission_heat_transfer_coeff_3_in_watt_per_kelvin
 
     def get_thermal_conductance_between_exterior_and_windows_and_door_in_watt_per_kelvin(
         self,
@@ -2450,20 +2488,14 @@ class Building(DynamicComponent, cp.PhysicsComponent):
 
         # Heat flow to the surface node in W, before labeled Phi_st; the share lost through the windows reaches no
         # node (GainsLostThroughWindowsInWatt)
-        heat_flux_internal_room_surface_in_watt = (
-            1
-            - (
-                self.my_building_information.effective_mass_area_in_m2
-                / self.my_building_information.total_internal_surface_area_in_m2
-            )
-            - self.share_of_gains_lost_through_windows
-        ) * (0.5 * internal_heat_gains_in_watt + solar_heat_gains_in_watt)
+        heat_flux_internal_room_surface_in_watt = self._surface_gain_share * (
+            0.5 * internal_heat_gains_in_watt + solar_heat_gains_in_watt
+        )
 
         # Heat flow to the thermal mass node in W, before labeled Phi_m
-        heat_flux_thermal_mass_in_watt = (
-            self.my_building_information.effective_mass_area_in_m2
-            / self.my_building_information.total_internal_surface_area_in_m2
-        ) * (0.5 * internal_heat_gains_in_watt + solar_heat_gains_in_watt)
+        heat_flux_thermal_mass_in_watt = self._effective_mass_to_total_surface_ratio * (
+            0.5 * internal_heat_gains_in_watt + solar_heat_gains_in_watt
+        )
 
         return (
             heat_flux_indoor_air_in_watt,
@@ -2475,6 +2507,22 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     # Determination of different temperatures T_air, T_s, T_m,t and T_m and global heat transfer Phi_m_tot which are used in crank-nicolson method.
     # (**/*** Check header)
 
+    def _refresh_crank_nicolson_factors(self) -> None:
+        """Cache Crank-Nicolson thermal-mass factors for ``self.seconds_per_timestep``."""
+        self._cached_crank_nicolson_dt_in_seconds = self.seconds_per_timestep
+        self._thermal_mass_capacity_per_timestep_in_joule_per_kelvin = (
+            self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
+            / self.seconds_per_timestep
+        )
+        self._next_thermal_mass_numerator_factor = (
+            self._thermal_mass_capacity_per_timestep_in_joule_per_kelvin
+            - 0.5 * self._transmission_3_plus_external
+        )
+        self._next_thermal_mass_denominator = (
+            self._thermal_mass_capacity_per_timestep_in_joule_per_kelvin
+            + 0.5 * self._transmission_3_plus_external
+        )
+
     def calc_next_thermal_mass_temperature_in_celsius(
         self,
         previous_thermal_mass_temperature_in_celsius: float,
@@ -2485,33 +2533,12 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         # (C.4) in [C.3 ISO 13790]
         Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] (** Check header)
         """
+        if self.seconds_per_timestep != self._cached_crank_nicolson_dt_in_seconds:
+            self._refresh_crank_nicolson_factors()
         next_thermal_mass_temperature_in_celsius = float(
-            (
-                previous_thermal_mass_temperature_in_celsius
-                * (
-                    (
-                        self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
-                        / self.seconds_per_timestep
-                    )
-                    - 0.5
-                    * (
-                        self.transmission_heat_transfer_coeff_3_in_watt_per_kelvin
-                        + self.external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
-                    )
-                )
-            )
+            previous_thermal_mass_temperature_in_celsius * self._next_thermal_mass_numerator_factor
             + equivalent_heat_flux_in_watt
-        ) / float(
-            (
-                self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
-                / self.seconds_per_timestep
-            )
-            + 0.5
-            * (
-                self.transmission_heat_transfer_coeff_3_in_watt_per_kelvin
-                + self.external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
-            )
-        )
+        ) / float(self._next_thermal_mass_denominator)
 
         return next_thermal_mass_temperature_in_celsius
 
@@ -2538,12 +2565,12 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             heat_flux_thermal_mass_in_watt
             + self.external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
             * temperature_outside_in_celsius
-            + self.transmission_heat_transfer_coeff_3_in_watt_per_kelvin
+            + self._transmission_heat_transfer_coeff_3_in_watt_per_kelvin
             * (
                 heat_flux_internal_room_surface_in_watt
                 + self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin
                 * temperature_outside_in_celsius
-                + self.transmission_heat_transfer_coeff_1_in_watt_per_kelvin
+                + self._transmission_heat_transfer_coeff_1_in_watt_per_kelvin
                 * (
                     (
                         (heat_flux_indoor_air_in_watt + thermal_power_delivered_in_watt)
@@ -2552,7 +2579,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
                     + t_supply
                 )
             )
-            / self.transmission_heat_transfer_coeff_2_in_watt_per_kelvin
+            / self._transmission_heat_transfer_coeff_2_in_watt_per_kelvin
         )
 
         return equivalent_heat_flux_in_watt
@@ -2592,17 +2619,13 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             * thermal_mass_temperature_in_celsius
             + heat_flux_internal_room_surface_in_watt
             + self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin * temperature_outside_in_celsius
-            + self.transmission_heat_transfer_coeff_1_in_watt_per_kelvin
+            + self._transmission_heat_transfer_coeff_1_in_watt_per_kelvin
             * (
                 t_supply
                 + (heat_flux_indoor_air_in_watt + thermal_power_delivered_in_watt)
                 / self.thermal_conductance_by_ventilation_in_watt_per_kelvin
             )
-        ) / float(
-            self.internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
-            + self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin
-            + self.transmission_heat_transfer_coeff_1_in_watt_per_kelvin
-        )
+        ) / float(self._internal_surface_temperature_denominator)
 
     def calc_temperature_of_the_inside_air_in_celsius(
         self,
@@ -2627,10 +2650,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             + self.thermal_conductance_by_ventilation_in_watt_per_kelvin * t_supply
             + thermal_power_delivered_in_watt
             + heat_flux_indoor_air_in_watt
-        ) / (
-            self.heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin
-            + self.thermal_conductance_by_ventilation_in_watt_per_kelvin
-        )
+        ) / self._indoor_air_temperature_denominator
 
     def calc_crank_nicolson(
         self,

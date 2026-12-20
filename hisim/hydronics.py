@@ -496,17 +496,22 @@ class MixedNode:
         Raises:
             NegativeMassFlowError: If an inflow's mass flow is negative.
         """
-        inflows = tuple(inflows)
+        inflows = inflows if isinstance(inflows, tuple) else tuple(inflows)
+        specific_heat = Water.SPECIFIC_HEAT_J_PER_KG_K
         conductances = []
         for inflow in inflows:
-            if inflow.mass_flow_kg_per_s < 0.0:
+            mass_flow_kg_per_s = inflow.mass_flow_kg_per_s
+            if mass_flow_kg_per_s < 0.0:
                 raise NegativeMassFlowError(
                     f"An inflow's mass_flow_kg_per_s must be >= 0 kg/s, got {inflow.mass_flow_kg_per_s!r}."
                 )
-            conductances.append(inflow.mass_flow_kg_per_s * Water.SPECIFIC_HEAT_J_PER_KG_K)
-        total_conductance = math.fsum(conductances + [ua_w_per_k])
+            conductances.append(mass_flow_kg_per_s * specific_heat)
+        conductances.append(ua_w_per_k)
+        total_conductance = math.fsum(conductances)
+        conductances.pop()
         if total_conductance > 0.0:
-            weighted = [g * inflow.temperature_c for g, inflow in zip(conductances, inflows)] + [ua_w_per_k * t_amb_c]
+            weighted = [g * inflow.temperature_c for g, inflow in zip(conductances, inflows)]
+            weighted.append(ua_w_per_k * t_amb_c)
             t_inf = math.fsum(weighted) / total_conductance
             a = total_conductance * dt_s / heat_capacity_j_per_k
         else:

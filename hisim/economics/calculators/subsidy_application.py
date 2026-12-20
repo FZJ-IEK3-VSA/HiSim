@@ -9,7 +9,7 @@ within the horizon, ``OPERATIONAL`` per kWh sold for the award's duration. Witho
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional, Tuple
 
 from hisim.economics.calculators.annualization import annualize
 from hisim.economics.calculators.context_resolution import DeviceCosting
@@ -21,9 +21,11 @@ from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.subsidies import (
     MeasureForSubsidy,
     PayoutKind,
+    SubsidyAward,
     SubsidyCatalog,
     SubsidyContext,
     SubsidyDecision,
+    SubsidyScheme,
     solve_cumulation,
 )
 from hisim.economics.timeline import CashFlowEntry, CostCategory
@@ -55,6 +57,33 @@ def nominal_support_from_entries(entries: Iterable[CashFlowEntry]) -> UncertainV
         entry.amount_in_euro for entry in entries if entry.category == CostCategory.SUBSIDY
     )
     return signed.as_revenue()
+
+
+def award_provenance_ids(scheme_record_id: int, award: SubsidyAward, scheme: SubsidyScheme, costing: DeviceCosting) -> Tuple[int, ...]:
+    """Return the ledger ids the SUBSIDY entries of one award cite: the scheme, and the cost its amount is a share of.
+
+    An award computed on an eligible cost (`SubsidyAward.eligible_basis_in_euro` is set) also cites the records of the
+    measure's purchase, and the removal's when the scheme counts it; a scheme that funds the cost net of VAT also cites
+    the VAT rate it strips. Example: a 30 % share of the net investment of a heat pump cites the scheme, the heat pump
+    row's price fields and its `vat_rate`; a lump sum cites the scheme only.
+
+    Args:
+        scheme_record_id: The id of the scheme's own record (`SubsidyCatalog.provenance_for_scheme`).
+        award: The solver's award.
+        scheme: The awarding scheme, for its eligible-cost rules.
+        costing: The measure's costing, holding the records of its purchase, its removal and its VAT rate.
+
+    Returns:
+        The distinct ids, ascending.
+    """
+    if award.eligible_basis_in_euro is None:
+        return (scheme_record_id,)
+    groups = [(scheme_record_id,), costing.provenance_ids]
+    if CostCategory.REMOVAL in scheme.eligible_cost.categories:
+        groups.append(costing.removal_provenance_ids)
+    if scheme.eligible_cost.basis == "NET":
+        groups.append(costing.vat_rate_provenance_ids)
+    return ProvenanceLedger.union_of_ids(groups)
 
 
 def build_subsidy_flows(
@@ -153,10 +182,15 @@ def build_subsidy_flows(
         # The scheme's own provenance, minted by the catalog that loaded and resolved it.
         scheme = subsidy_catalog.scheme_by_id(award.scheme_id)
         assert scheme is not None, f"award for unknown scheme {award.scheme_id}"
-        provenance = subsidy_catalog.provenance_for_scheme(
+        provenance_ids = award_provenance_ids(
+            subsidy_catalog.provenance_for_scheme(
+                scheme,
+                ledger,
+                award.upfront_amount if award.upfront_amount.maximum else str(award.payout_kind.value),
+            ),
+            award,
             scheme,
-            ledger,
-            award.upfront_amount if award.upfront_amount.maximum else str(award.payout_kind.value),
+            costing,
         )
         if award.payout_kind == PayoutKind.UPFRONT_GRANT and award.upfront_amount.maximum > 0:
             result.entries.append(
@@ -166,7 +200,7 @@ def build_subsidy_flows(
                     category=CostCategory.SUBSIDY,
                     subject=costing.subject,
                     subsidy_scheme_id=award.scheme_id,
-                    provenance_ids=(provenance,),
+                    provenance_ids=provenance_ids,
                 )
             )
         elif award.payout_kind == PayoutKind.TAX_CREDIT_SCHEDULE:
@@ -180,7 +214,7 @@ def build_subsidy_flows(
                         category=CostCategory.SUBSIDY,
                         subject=costing.subject,
                         subsidy_scheme_id=award.scheme_id,
-                        provenance_ids=(provenance,),
+                        provenance_ids=provenance_ids,
                     )
                 )
         elif award.payout_kind == PayoutKind.OPERATIONAL and award.operational_carrier is not None:
@@ -193,7 +227,7 @@ def build_subsidy_flows(
                         category=CostCategory.SUBSIDY,
                         subject=costing.subject,
                         subsidy_scheme_id=award.scheme_id,
-                        provenance_ids=(provenance,),
+                        provenance_ids=provenance_ids,
                     )
                 )
     return result

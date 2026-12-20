@@ -14,7 +14,7 @@ from __future__ import annotations
 import enum
 import json
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple, Union
+from typing import Any, ClassVar, Dict, Iterable, List, Mapping, Optional, Tuple, Union
 
 from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
 from hisim.economics.uncertainty import UncertainValue
@@ -139,6 +139,37 @@ class ParameterProvenance:
             "band_basis": self.band_basis.value if self.band_basis is not None else None,
             "derivation": self.derivation.to_json() if self.derivation is not None else None,
         }
+
+    #: What an override's inline source says when its cost facts name no `override_source` (migration mode).
+    OVERRIDE_WITHOUT_SOURCE: ClassVar[str] = "override without source (migration mode)"
+
+    @classmethod
+    def of_override(
+        cls, subject: str, field_name: str, value: Union[UncertainValue, float], override_source: Optional[str]
+    ) -> "ParameterProvenance":
+        """Return the CONFIG_OVERRIDE record of a value a subject's cost facts state in place of its device row.
+
+        Example: a heat pump whose facts state ``lifetime_override_in_years=18`` with the source "installer offer" is
+        recorded as ``HeatPump.lifetime_override_in_years`` = 18, citing ``inline:installer offer``. The facts carry
+        no registry source, so the stated text is the source; without one the record says so. The context
+        resolution and the staged plan's service-life lookup build the same record, so both intern to one id.
+
+        Args:
+            subject: The cost subject the facts belong to.
+            field_name: The override field of `ComponentCostFacts`, e.g. "lifetime_override_in_years".
+            value: The value as the subject is priced with it: a euro band, a rate band, years or kilograms.
+            override_source: The facts' `override_source`, or None.
+
+        Returns:
+            The record, not yet interned.
+        """
+        return cls(
+            parameter=f"{subject}.{field_name}",
+            value=value,
+            origin=ParameterOrigin.CONFIG_OVERRIDE,
+            source_ids=(f"inline:{override_source or cls.OVERRIDE_WITHOUT_SOURCE}",),
+            detail=override_source,
+        )
 
     @classmethod
     def from_json(cls, raw: Mapping[str, Any]) -> "ParameterProvenance":

@@ -1031,7 +1031,9 @@ class EconomicEvaluator:
         if perspective.actor_scope != ActorScope.SYSTEM:
             rented = perspective.actor_scope in (ActorScope.LANDLORD, ActorScope.TENANT)
             ruleset = get_ruleset(rented, params.country)
-            allocation_context = AllocationContext(
+            # The allocation records what it reads besides the timeline: the levy rule, the facts that cap the levy
+            # and the shares that split the carbon price and maintenance.
+            allocation_context = ruleset.with_recorded_inputs(AllocationContext(
                 horizon_years=params.observation_period_in_years,
                 building_specific_emissions_in_kg_per_m2_a=inputs.building_specific_emissions_in_kg_per_m2_a,
                 heated_floor_area_in_m2=inputs.heated_floor_area_in_m2,
@@ -1041,10 +1043,8 @@ class EconomicEvaluator:
                 subsidies_received_in_euro=build.basis.subsidies,
                 avoided_maintenance_in_euro=build.basis.avoided_maintenance,
                 levy_subjects=build.basis.by_subject,
-                levy_provenance_ids=ProvenanceLedger.union_of_ids(
-                    [build.basis.provenance_ids, [ledger.record(record) for record in ruleset.levy_rule_records()]]
-                ),
-            )
+                levy_provenance_ids=build.basis.provenance_ids,
+            ), ledger)
             timeline = ruleset.allocate(timeline, allocation_context)
             # The levy's ceiling verdict, asked of the ruleset that just applied it. The amount is
             # on the timeline; whether a cap decided it is not, and the landlord statement has to

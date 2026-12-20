@@ -62,6 +62,7 @@ from hisim.economics.facts import (
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
+from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 from hisim.economics.results import (
     AnywayCredit,
     LifecycleCo2Result,
@@ -271,26 +272,12 @@ class _StageCharges:
         return self.share_of(entry.subject) * self.stage_start_factor(entry.subject, from_year)
 
 
-class LifeOrigin(str, enum.Enum):
-    """Where a subject's service life came from, as `economics_result.json` states it.
-
-    `REQUEST` is a `lifetime_override_in_years` on the subject's cost facts; `COST_DATABASE` is the database entry's
-    `service_life_in_years` for the asset class at the price basis year; an override wins, as in
-    `context_resolution.py`. `ENGINE_FALLBACK` is an override that is the engine's fallback life, used where the
-    database has no entry for the class (`ComponentCostFacts.lifetime_is_engine_fallback`).
-    """
-
-    REQUEST = "request"
-    COST_DATABASE = "cost_database"
-    ENGINE_FALLBACK = "engine_fallback"
-
-
 @dataclass(frozen=True)
 class SubjectLife:
     """The lifetime and age one evaluation priced a cost subject with.
 
     It lets a reader follow a replacement year in the document. The life is read by the engine's chain
-    (`StagedEvaluator._service_life`); the year is the register entry a kept subject is aged from, or the start of the
+    (`ServiceLifeLookup.of_subject`); the year is the register entry a kept subject is aged from, or the start of the
     stage that bought it.
 
     Attributes:
@@ -828,7 +815,7 @@ class StagedEvaluator:
             charged_by_stage.append(charged)
             lives_by_stage.append(
                 self._subject_lives(
-                    inputs, stage.from_year, index, charged, perspective, parameters, price_basis_year, year_zero
+                    inputs, stage.from_year, index, charged, perspective, parameters, price_basis_year, year_zero, ledger
                 )
             )
 
@@ -1829,7 +1816,8 @@ class StagedEvaluator:
             spliced.extend(loan)
             owners.extend([index] * len(loan))
         placed = [(owner, entry) for owner, entry in zip(owners, spliced) if entry is not None]
-        residuals = self._residual_entries(placed, stages, evaluator, parameters)
+        assert per_stage[0].ledger is not None, "every stage records into the plan's ledger"
+        residuals = self._residual_entries(placed, stages, evaluator, parameters, per_stage[0].ledger)
         reserve = replacement_reserve_amount(reserve_flows, parameters)
         return self._assemble(spliced, owners, residual_slots, residuals, reserve)
 
@@ -1962,6 +1950,7 @@ class StagedEvaluator:
         stages: Tuple[Stage, ...],
         evaluator: EconomicEvaluator,
         parameters: EconomicParameters,
+        ledger: ProvenanceLedger,
     ) -> Dict[str, Tuple[int, CashFlowEntry]]:
         """Return the residual value of every subject, written down from the plan's own last purchase.
 
@@ -1969,14 +1958,15 @@ class StagedEvaluator:
         equipment writes it down not at all. On the spliced timeline each subject's last
         `INVESTMENT`/`PLANNING`/`REPLACEMENT` entry is the installation the plan charged, already escalated to its
         year. The residual entry copies it (subject, payer, provenance), moved to the horizon, recategorized and
-        mirrored into a revenue. An increment that the stage active at the horizon does not carry left the house with
-        its base subject and earns nothing.
+        mirrored into a revenue, and also cites the service life it is written down over. An increment that the stage
+        active at the horizon does not carry left the house with its base subject and earns nothing.
 
         Args:
             placed: The first pass's entries with each one's stage, in timeline order.
             stages: The plan as given, for the cost facts the service lives come from.
             evaluator: The bound engine, for the price basis year of the database lookup.
             parameters: The assumptions, for the horizon and the country.
+            ledger: The plan's provenance ledger, in which the service lives are recorded.
 
         Returns:
             Subject -> `(stage, entry)`; a subject that earns nothing at the horizon is absent.
@@ -2010,8 +2000,8 @@ class StagedEvaluator:
                 # separately, so it earns no residual value at the horizon.
                 continue
             year = last_install[subject]
-            life, _origin = self._service_life(facts, price_basis_year, parameters)
-            fraction = InvestmentDating.residual_fraction(year, life, horizon)
+            life = ServiceLifeLookup.of_subject(self.database, subject, facts, price_basis_year, parameters.country, ledger)
+            fraction = InvestmentDating.residual_fraction(year, float(life.years), horizon)
             if fraction <= 0.0:
                 continue
             basis = [
@@ -2031,39 +2021,10 @@ class StagedEvaluator:
                     amount_in_euro=amount.scale(fraction).as_revenue(),
                     category=CostCategory.RESIDUAL_VALUE,
                     subsidy_scheme_id=None,
+                    provenance_ids=template.provenance_ids + tuple(i for i in life.provenance_ids if i not in template.provenance_ids),
                 ),
             )
         return residuals
-
-    def _service_life(
-        self, facts: ComponentCostFacts, price_basis_year: int, parameters: EconomicParameters
-    ) -> Tuple[float, LifeOrigin]:
-        """Return one subject's service life in years and where it came from, by the engine's chain.
-
-        An explicit `lifetime_override_in_years` wins, as in `context_resolution.py`; otherwise the cost database entry
-        for the subject's asset class (or for `lifetime_of_asset_class`, the class of the system it is part of) at the
-        price basis year states it. The splice must use the same number the stage's own schedule was built from.
-
-        Args:
-            facts: The subject's cost facts.
-            price_basis_year: The plan's price basis year, as the engine resolved it.
-            parameters: The assumptions, for the country whose device file is read.
-
-        Returns:
-            `(years, origin)`, with `LifeOrigin.REQUEST` for the override or `LifeOrigin.COST_DATABASE` for the
-                database.
-
-        Raises:
-            hisim.economics.database.CostDataError: If neither source states one.
-        """
-        if facts.lifetime_override_in_years is not None:
-            origin = LifeOrigin.ENGINE_FALLBACK if facts.lifetime_is_engine_fallback else LifeOrigin.REQUEST
-            return float(facts.lifetime_override_in_years), origin
-        # A subject renewed with another's system lives that class's life.
-        entry = self.database.get_device_entry(
-            facts.lifetime_of_asset_class or facts.asset_class, price_basis_year, parameters.country
-        )
-        return float(entry.service_life_in_years), LifeOrigin.COST_DATABASE
 
     def _subject_lives(
         self,
@@ -2075,10 +2036,11 @@ class StagedEvaluator:
         parameters: EconomicParameters,
         price_basis_year: int,
         plan_year_zero: int,
+        ledger: ProvenanceLedger,
     ) -> Dict[str, SubjectLife]:
         """Return the lifetime and installation year of every cost subject one stage is evaluated with.
 
-        The life is `_service_life`'s. The installation year is the stage's start for a subject the stage buys
+        The life is `ServiceLifeLookup.of_subject`'s, recorded in the plan's ledger. The installation year is the stage's start for a subject the stage buys
         (charges, outside the reference); otherwise it is what `installation_verdict` says: a kept asset's register
         year, or the stage's start for a subject the register does not hold.
 
@@ -2092,6 +2054,7 @@ class StagedEvaluator:
             price_basis_year: The plan's price basis year, for the service life.
             plan_year_zero: The calendar year of plan year 0; a subject this stage buys is installed in `plan_year_zero
                 + from_year`.
+            ledger: The plan's provenance ledger, in which the service lives are recorded.
 
         Returns:
             Subject -> its `SubjectLife`.
@@ -2112,10 +2075,10 @@ class StagedEvaluator:
                 ).kept_asset
                 if kept is not None:
                     year, year_origin = kept.installation_year, kept.installation_year_origin
-            service_life_years, service_life_origin = self._service_life(facts, price_basis_year, parameters)
+            life = ServiceLifeLookup.of_subject(self.database, subject_facts.subject, facts, price_basis_year, parameters.country, ledger)
             lives[subject_facts.subject] = SubjectLife(
-                service_life_years=service_life_years,
-                service_life_origin=service_life_origin,
+                service_life_years=float(life.years),
+                service_life_origin=life.origin,
                 installation_year=year,
                 installation_year_origin=year_origin,
             )

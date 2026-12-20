@@ -2205,14 +2205,12 @@ class TestTheReferenceRenewsTheFabric(FabricPlan):
         assert door.lifetime_override_in_years == ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS
         assert door.lifetime_is_engine_fallback
         assert "EXTERIOR_DOOR" in built.subject_notes["envelope_door"]
-        # pylint: disable=import-outside-toplevel,protected-access
-        from hisim.economics.parameters import EconomicParameters
-        from hisim.economics.staged import LifeOrigin, StagedEvaluator
+        # pylint: disable=import-outside-toplevel
+        from hisim.economics.provenance import ProvenanceLedger
+        from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 
-        _life, origin = StagedEvaluator(CostDatabase(None))._service_life(
-            door, self.BASIS_YEAR, EconomicParameters(country="IE")
-        )
-        assert origin is LifeOrigin.ENGINE_FALLBACK
+        life = ServiceLifeLookup.of_subject(CostDatabase(None), "envelope_door", door, self.BASIS_YEAR, "IE", ProvenanceLedger())
+        assert life.origin is LifeOrigin.ENGINE_FALLBACK
 
 
 @pytest.mark.base

@@ -628,7 +628,7 @@
       "retrieved": "2026-07-07",
       "kind": "EXPERT_ESTIMATE",
       "author": "human",
-      "notes": "Backs the engine defaults of EconomicParameters (horizon 20 a, interest 3 %/a, general and investment price escalation 2 %/a, feed-in escalation 0 %/a, CO2 damage cost 250 EUR/t, anyway threshold 2 a), the fallback service life of 20 a of a replaced asset without a database row, the default loan of a financing plan (financed share 100 %, interest 4 %/a, term 20 a, annuity, no repayment grant), the escalation defaults files of DE and AT and the Austrian CO2 path points. No source states these values; rated judgement until the data track sources each one. Pending team review (roadmap/cost_module_issues.md Q2)."
+      "notes": "Backs the engine defaults of EconomicParameters (horizon 20 a, interest 3 %/a, general and investment price escalation 2 %/a, feed-in escalation 0 %/a, CO2 damage cost 250 EUR/t, anyway threshold 2 a), the fallback service life of 20 a of a replaced asset without a database row, the VAT rate 0 and the energy-related cost share 1 of a subject without a device row, the tenant's CO2-price share 1 where no CO2KostAufG tier applies and the apportionable maintenance share 0 of a rented building outside Germany, the default loan of a financing plan (financed share 100 %, interest 4 %/a, term 20 a, annuity, no repayment grant), the escalation defaults files of DE and AT and the Austrian CO2 path points. No source states these values; rated judgement until the data track sources each one. Pending team review (roadmap/cost_module_issues.md Q2)."
     },
     {
       "id": "src_expert_eu_ets2_corridor",

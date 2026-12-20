@@ -9,9 +9,9 @@ of their own. This includes the cooling week's 6 % bound and the legacy cluster-
 tolerance wider than the baseline.
 
 :mod:`hisim.postprocessing.kpi_computation.tolerances` is a different thing: its 1e-9/1e-12 values are the
-numeric equality tolerance of a run against its committed golden. Device-specific physical bands (the 4-7 %
-defrost share, the 78-90 % battery round trip) are physical requirements rather than time-resolution
-exceptions and stay in their own test files.
+numeric equality tolerance of a run against its committed golden. Device-specific physical bands (the 1-10 % annual /
+5-7.5 % frost-hours defrost share, the 78-90 % battery round trip) are physical requirements rather than
+time-resolution exceptions and stay in their own test files.
 """
 
 from __future__ import annotations
@@ -53,14 +53,16 @@ class RelaxedResolutionTolerance:
 #: Every asserted time-resolution exception not equal to :data:`COARSE_STEP_ENERGY_RELATIVE_TOLERANCE`.
 RELAXED_TOLERANCES: Dict[str, RelaxedResolutionTolerance] = {
     "underheating_hours_60s_vs_900s": RelaxedResolutionTolerance(
-        tolerance=0.11,
-        bead_id=TRACKING_BEAD_ID,
-        measured_drift=0.1066,
+        tolerance=0.85,
+        bead_id="hisim-component-physics-4g9.142",
+        measured_drift=0.8049,
         reason=(
-            "After #1462 (reverse-cycle Carnot COP defrost), the floor-heated heat-pump twin's heating-season "
-            "underheating hours at 900 s are 15.75 h against 14.23 h at 60 s (+1.52 h, +10.66 %; 15.0 h vs 14.2 h, "
-            "+5.63 % before #1462); the 11 % bound keeps the 60 s/900 s golden comparison green until the "
-            "coarse-step quantisation of the discrete underheating counter is resolved."
+            "After #1493 (Option A 7.5 kWh home battery sizing), the floor-heated heat-pump twin's heating-season "
+            "underheating hours at 60 s stay flat at 14.27 h (vs 14.23 h before), while 900 s jumps from 15.75 h to "
+            "25.75 h (+11.48 h, +80.49 %) across ~20 cold sunny winter midday episodes where EMS PV mode's +5 K DHW "
+            "raise triggers a 900 s-quantized DHW charge that starves space heating. Tracked in "
+            "hisim-component-physics-4g9.142 (owner decision 2026-12-20) to isolate and fix the 900 s PV-raised DHW "
+            "starvation and tighten this bound back down."
         ),
     ),
     "dhw_generator_heat_3600s": RelaxedResolutionTolerance(

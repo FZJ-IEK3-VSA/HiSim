@@ -390,11 +390,11 @@ def test_maximum_electric_power_accepts_a_per_preset_sizing_law() -> None:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("invalid_power_in_watt", [0.0, -8000.0, float("nan")])
+@pytest.mark.parametrize("invalid_power_in_watt", [0.0, -8000.0, float("nan"), float("inf")])
 def test_invalid_maximum_electric_power_is_refused_when_built_and_before_use(
     invalid_power_in_watt: float,
 ) -> None:
-    """Refuses a zero, negative or NaN maximum at config build, component build and before a step."""
+    """Refuses a zero, negative, NaN or infinite maximum at config build, component build and simulation preparation."""
     with pytest.raises(ValueError, match="maximum_electric_power_w"):
         ElectricHeatingConfig(
             component_id=ComponentID(name="ElectricHeating"),
@@ -415,16 +415,7 @@ def test_invalid_maximum_electric_power_is_refused_when_built_and_before_use(
     heater = _make_electric_heating()
     heater.config.maximum_electric_power_w = invalid_power_in_watt
     with pytest.raises(ValueError, match="maximum_electric_power_w"):
-        AllInputsRig.step_once(
-            heater,
-            {
-                ElectricHeating.HeatingMode: HeatingMode.SPACE_HEATING.value,
-                ElectricHeating.TheoreticalHeatingDemand: 3000.0,
-                ElectricHeating.TheoreticalHeatingEnergyDemand: 750.0,
-                ElectricHeating.WaterInputTemperatureDhw: 52.5,
-                ElectricHeating.SupplyTemperatureSetForDHWInCelsius: 75.0,
-            },
-        )
+        heater.i_prepare_simulation()
 
 
 @pytest.mark.base

@@ -65,9 +65,9 @@ name: docs-build
 
 on:
   pull_request:
-    branches: [ main ]
-  # Runnable by hand as well, because pull_request only fires for PRs targeting main; a stacked
-  # PR can build the docs by dispatching this workflow.
+    branches: [ main, 'bot/**' ]
+    types: [ opened, synchronize, reopened, ready_for_review, labeled ]
+  # Runs on pull requests targeting main, and on stacked bot/** pull requests once labeled 'run-ci'.
   workflow_dispatch:
 
 permissions:
@@ -75,13 +75,17 @@ permissions:
   packages: read
 
 concurrency:
-  group: docs-build-${{ github.ref }}
+  group: docs-build-${{ github.ref }}${{ (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name != 'run-ci') || (github.event.action != 'labeled' && github.base_ref != 'main' && !contains(github.event.pull_request.labels.*.name, 'run-ci')))) && '-noop' || '' }}
   # Cancel superseded runs on feature branches, but let every push to main finish.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   changes:
     name: detect changed paths
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+      (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     outputs:
       run_docs: ${{ steps.filter.outputs.run_docs }}

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
+from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
 from hisim.components.generic_district_heating import (
     DistrictHeating,
     DistrictHeatingConfig,
@@ -335,6 +336,7 @@ def test_get_cost_opex_rounds_the_total_heat_once_not_each_part() -> None:
     all_outputs = list(district_heating.outputs)
 
     def output_index(field_name: str) -> int:
+        """Return the column index for ``field_name`` on this district heating component."""
         for index, output in enumerate(all_outputs):
             if output.component_name == district_heating.component_name and output.field_name == field_name:
                 return index
@@ -349,3 +351,6 @@ def test_get_cost_opex_rounds_the_total_heat_once_not_each_part() -> None:
     assert opex.consumption_for_space_heating_in_kwh == pytest.approx(76.5)
     assert opex.consumption_for_domestic_hot_water_in_kwh == pytest.approx(10.6)
     assert opex.total_consumption_in_kwh == pytest.approx(87.2)
+    factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(2021, "DE")
+    assert opex.co2_footprint_in_kg == pytest.approx(87.166 * factors.district_heating_footprint_in_kg_per_kwh)
+    assert opex.opex_energy_cost_in_euro == pytest.approx(87.166 * factors.district_heating_costs_in_euro_per_kwh)

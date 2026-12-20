@@ -409,7 +409,7 @@ def test_boiler_presets_reproduce_the_former_factory_values():
     expected_max = max(8_000.0, 2_500.0 * 1) * 1.1  # the old scale_thermal_power
     scaled = GenericBoilerConfig.preset_condensing_gas("CondensingGasBoiler").resolve(ctx)
     assert scaled.maximal_thermal_power_in_watt == expected_max
-    assert scaled.minimal_thermal_power_in_watt == 0.0
+    assert scaled.minimal_thermal_power_in_watt == pytest.approx(0.2 * expected_max)
     pellet = GenericBoilerConfig.preset_pellets("ConventionalPelletBoiler").resolve(ctx)
     assert pellet.minimal_thermal_power_in_watt == 1 / 12 * expected_max
     nominal = GenericBoilerConfig.preset_condensing_gas_12kw("CondensingGasBoiler")

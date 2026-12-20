@@ -324,6 +324,14 @@ class TestTheAnywayCreditCitesWhatDecidedIt:
             "existing_assets.WINDOWS_TRIPLE_GLAZED.size",
         } <= _cited(result, CostCategory.ANYWAY_COST_CREDIT, "Envelope.Windows")
 
+    def test_a_replaced_assets_scaling_exponent_is_cited_by_its_credit(self, database):
+        """A like-for-like price that scales with size to a power depends on that exponent."""
+        scaled = database.with_overlays({"devices_DE.WINDOWS_TRIPLE_GLAZED@2026.scaling_exponent": 0.85}, "exponent")
+        result = EconomicEvaluator(scaled, PARAMETERS).evaluate(make_inputs(), Views.BROWNFIELD)
+        assert "devices_DE.WINDOWS_TRIPLE_GLAZED@2026.scaling_exponent" in _cited(
+            result, CostCategory.ANYWAY_COST_CREDIT, "Envelope.Windows"
+        )
+
 
 class TestSubsidyEntriesCiteTheirBasis:
     """`award_provenance_ids`: a share of an eligible cost cites the cost, and a net-cost scheme the VAT rate."""
@@ -477,8 +485,10 @@ class TestAllocationReads:
         assert intensity == TenancyFact.BUILDING_EMISSIONS.record(25.0)
 
     def test_without_a_tier_the_share_is_the_engines(self):
-        """An unknown intensity puts the whole carbon price on the tenant by the engine's rule."""
-        assert DE2024Ruleset.load().co2_split_records(None) == [EngineDefaults.default_record(EngineParameter.TENANT_CO2_SHARE_WITHOUT_TIER)]
+        """An unknown intensity or an empty tier table puts the whole carbon price on the tenant without recording emissions."""
+        expected = [EngineDefaults.default_record(EngineParameter.TENANT_CO2_SHARE_WITHOUT_TIER)]
+        assert DE2024Ruleset.load().co2_split_records(None) == expected
+        assert DE2024Ruleset(co2_tiers=[]).co2_split_records(25.0) == expected
 
     def test_the_maintenance_share_has_three_origins(self):
         """From the file, from the engine for a country without a file, and in memory for a ruleset built in Python."""

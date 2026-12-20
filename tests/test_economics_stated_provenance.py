@@ -111,9 +111,10 @@ class TestTheLedgerChecks:
         assert ProvenanceLedger().record(record) == 0
 
     def test_an_override_with_neither_ids_nor_text_is_refused(self):
-        """An unsourced override would enter a calculation."""
-        with pytest.raises(ValueError, match="no stated source"):
-            ProvenanceLedger().record(ParameterProvenance(parameter="HP.size", value=9.0, origin=ParameterOrigin.CONFIG_OVERRIDE))
+        """An unsourced or blank-sourced override would enter a calculation."""
+        for source_text in (None, "", "   "):
+            with pytest.raises(ValueError, match="no stated source"):
+                ProvenanceLedger().record(ParameterProvenance(parameter="HP.size", value=9.0, origin=ParameterOrigin.CONFIG_OVERRIDE, source_text=source_text))
 
     def test_a_database_value_cannot_state_its_source_in_words(self):
         """A data-file value cites the registry; a text beside it would claim a source nobody can resolve."""
@@ -195,8 +196,10 @@ class TestStatedProvenance:
         [
             (ParameterOrigin.REQUEST, None, None),
             (ParameterOrigin.CONFIG_OVERRIDE, "", None),
+            (ParameterOrigin.CONFIG_OVERRIDE, "   ", None),
             (ParameterOrigin.SIMULATION_OUTPUT, "a text", "an output"),
             (ParameterOrigin.SIMULATION_OUTPUT, None, None),
+            (ParameterOrigin.SIMULATION_OUTPUT, None, "   "),
             (ParameterOrigin.DATABASE_ENTRY, "a text", None),
             (ParameterOrigin.ENGINE_DEFAULT, "a text", None),
             (ParameterOrigin.IN_MEMORY_DEFINITION, None, "a test"),
@@ -273,6 +276,14 @@ class TestSizeRecords:
         embodied = [result.ledger.get(record_id).parameter for record_id in result.lifecycle_co2_result.embodied_provenance_ids_by_subject["HP"]]
         assert embodied == ["devices_DE.HEAT_PUMP@2026.embodied_co2", "HP.size", "HP.count"]
 
+    def test_an_overridden_investment_still_cites_its_size_and_count(self, database):
+        """A priced envelope measure multiplies its request band by its area, so the investment cites size and count."""
+        facts = _heat_pump(investment_cost_override_in_euro=UncertainValue.exact(12000.0), override_source="offer")
+        inputs = EvaluationInputs(simulation_year=2026, simulated_period_fraction=1.0, cost_facts=[SubjectCostFacts("HP", facts)])
+        result = EconomicEvaluator(database, PARAMETERS).evaluate(inputs, Views.GREENFIELD)
+        cited = {record.parameter for record in _records(result, CostCategory.INVESTMENT, "HP")}
+        assert {"HP.investment_cost_override_in_euro", "HP.size", "HP.count"} <= cited
+
     def test_a_purchased_size_is_the_contexts_statement(self):
         """A size the economic context declares replaces the simulated one, with the context's origin or the setup's."""
         simulated = StatedProvenance(ParameterOrigin.SIMULATION_OUTPUT, detail="the size of the simulated component Battery")
@@ -341,7 +352,15 @@ class TestContractTerms:
         assert paths[CostCategory.ENERGY_WORKING][0] == "supply.bands.peak.price_in_euro_per_kwh"
         assert paths[CostCategory.ENERGY_WORKING][-1] == "controllability_discount.grid_fee_reduction_share"
         assert paths[CostCategory.ENERGY_CAPACITY_CHARGE] == ["capacity_charge.price_in_euro_per_kw"]
-        assert paths[CostCategory.FEED_IN_REVENUE] == ["feed_in.rate_in_euro_per_kwh", "feed_in.spot_factor", "feed_in.markup_in_euro_per_kwh"]
+        assert paths[CostCategory.FEED_IN_REVENUE] == ["feed_in.spot_factor", "feed_in.markup_in_euro_per_kwh"]
+        fixed_feed_in = ContractTermRecords.terms_by_category(
+            _flat_contract(feed_in=FeedIn(kind=FeedInKind.FIXED_TARIFF, rate_in_euro_per_kwh=UncertainValue.exact(0.08), duration_in_years=20))
+        )
+        assert [term.path for term in fixed_feed_in[CostCategory.FEED_IN_REVENUE]] == ["feed_in.rate_in_euro_per_kwh", "feed_in.duration_in_years"]
+        market_feed_in = ContractTermRecords.terms_by_category(
+            _flat_contract(feed_in=FeedIn(kind=FeedInKind.MARKET_LINKED, rate_in_euro_per_kwh=UncertainValue.exact(0.18)))
+        )
+        assert [term.path for term in market_feed_in[CostCategory.FEED_IN_REVENUE]] == ["feed_in.rate_in_euro_per_kwh"]
         dynamic = _flat_contract(
             supply=TariffSupply(kind=SupplyKind.DYNAMIC, spot_series="s"),
             controllability_discount=ControllabilityDiscount(kind=ControllabilityKind.FIXED_ANNUAL, annual_amount_in_euro=UncertainValue.exact(60.0)),
@@ -376,12 +395,23 @@ class TestContractTerms:
     def test_the_bill_under_an_explicit_contract_cites_its_terms_not_the_price_row(self, database):
         """The database's working price bills nothing under an explicit contract, so it is neither cited nor recorded."""
         inputs = make_inputs()
-        inputs.tariff_contracts = {EnergyCarrier.ELECTRICITY: _flat_contract()}
+        contract = _flat_contract(
+            feed_in=FeedIn(kind=FeedInKind.FIXED_TARIFF, rate_in_euro_per_kwh=UncertainValue.exact(0.08), duration_in_years=20)
+        )
+        inputs.tariff_contracts = {EnergyCarrier.ELECTRICITY: contract}
         result = EconomicEvaluator(database, PARAMETERS).evaluate(inputs, Views.GREENFIELD)
         working = {record.parameter for record in _records(result, CostCategory.ENERGY_WORKING, "ELECTRICITY")}
         assert "tariffs.TEST_FLAT.supply.working_price_in_euro_per_kwh" in working
         standing = {record.parameter for record in _records(result, CostCategory.ENERGY_STANDING, "ELECTRICITY")}
         assert "tariffs.TEST_FLAT.standing_charge_in_euro_per_year" in standing
+        feed_in = {record.parameter for record in _records(result, CostCategory.FEED_IN_REVENUE, "ELECTRICITY_FEED_IN")}
+        assert {
+            "tariffs.TEST_FLAT.feed_in.rate_in_euro_per_kwh",
+            "tariffs.TEST_FLAT.feed_in.duration_in_years",
+            "simulation.ELECTRICITY.energy_sold",
+        } <= feed_in
+        assert "tariffs.TEST_FLAT.supply.working_price_in_euro_per_kwh" not in feed_in
+        assert "simulation.ELECTRICITY.energy_bought" not in feed_in
         assert result.ledger is not None and not any(record.parameter.endswith("ELECTRICITY@2026.working_price_in_euro_per_kwh") for record in result.ledger.records)
 
 

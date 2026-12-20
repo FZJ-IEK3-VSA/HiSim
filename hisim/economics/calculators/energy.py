@@ -566,12 +566,23 @@ def build_energy_flows(
                 database.provenance_for_price(price_entry, ledger, StatedEnergyPrice.STANDING_CHARGE_KEY),
             )
         bill = apply_tariff(annualized, contract)
-        feed_in_provenance_ids = contract_term_ids.get(CostCategory.FEED_IN_REVENUE, ()) + provenance_ids
         capacity_provenance_ids = contract_term_ids.get(CostCategory.ENERGY_CAPACITY_CHARGE, ()) + provenance_ids
         # A stated rate is always recorded, so the ledger names every term the plan stated; the
-        # database's rate only when it earns a revenue.
+        # database's rate and an explicit contract's sold energy only when feed-in earns a revenue.
         books_feed_in = CostCategory.FEED_IN_REVENUE in bill.by_category and not macro
-        if explicit is None and (stated_feed_in is not None or books_feed_in):
+        feed_in_provenance_ids: Tuple[int, ...] = ()
+        if explicit is not None:
+            if books_feed_in:
+                sold_id = ledger.record(
+                    ParameterProvenance(
+                        parameter=f"simulation.{carrier.value}.energy_sold",
+                        value=annualized.energy_sold_in_kwh,
+                        origin=ParameterOrigin.SIMULATION_OUTPUT,
+                        detail=f"annualized from simulated fraction {fraction:.4f}",
+                    )
+                )
+                feed_in_provenance_ids = contract_term_ids.get(CostCategory.FEED_IN_REVENUE, ()) + (sold_id,)
+        elif stated_feed_in is not None or books_feed_in:
             feed_in_provenance_ids = _feed_in_provenance_ids(
                 carrier, ledger, database, params, year, stated_feed_in, annualized.energy_sold_in_kwh, fraction
             )
@@ -615,7 +626,7 @@ def build_energy_flows(
         volume_band = working_band + UncertainValue.exact(flexibility)
         # The flexibility correction escalates at the spread rate, recorded only when there is one.
         spread_rate = rates.spread(carrier) if flexibility else carrier_rate
-        if flexibility:
+        if flexibility and spread_rate.provenance_id not in working_provenance_ids:
             working_provenance_ids += (spread_rate.provenance_id,)
         general_rate = rates.general()
 

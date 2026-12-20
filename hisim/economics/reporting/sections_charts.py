@@ -334,13 +334,7 @@ def _savings_curve(
     Raises:
         CostDataError: If the comparison carries no curve for the slot.
     """
-    if curves is None:
-        raise CostDataError(
-            f"The comparison of perspective {comparison.perspective_id!r} carries no "
-            f"{slot.value!r} cumulative savings curve, so the cash curve "
-            "cannot draw its band or state its payback."
-        )
-    curve: Optional[List[float]] = curves[slot]
+    curve: Optional[List[float]] = None if curves is None else curves[slot]
     if not curve:
         raise CostDataError(
             f"The comparison of perspective {comparison.perspective_id!r} carries no "
@@ -772,11 +766,7 @@ def _levy_world_verdicts(levy: Any) -> str:
         A sentence to append to the levy note, or the empty string.
     """
     verdicts = levy.binding_mechanism_by_slot
-    slots = [
-        (slot, verdicts[slot])
-        for slot in (Slot.BEST_ESTIMATE, Slot.LOW, Slot.HIGH)
-        if verdicts[slot] is not None
-    ]
+    slots = [(slot, verdicts[slot]) for slot in (Slot.BEST_ESTIMATE, Slot.LOW, Slot.HIGH) if verdicts[slot] is not None]
     if not slots:
         return ""
     distinct = {verdict for _slot, verdict in slots}

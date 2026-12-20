@@ -579,7 +579,7 @@ def test_a_port_condition_on_a_numeric_parameter_refuses_an_arbitrary_number(tmp
         "demand: {into: [Tank], partner: MockOccupancy}",
         "demand: {into: [Tank], partner: MockOccupancy, required_when: {volume_in_liter: [100]}}",
     )
-    assert "lists volume_in_liter=100, which is neither one of its allowed values nor none or AUTO" in problems_of(
+    assert "lists volume_in_liter=100, which is neither none nor AUTO" in problems_of(
         tmp_path, text
     )
 

@@ -499,10 +499,9 @@ def resolve_device(
 
     # The size and the count every amount per size or per device is multiplied with; their origin is the builder's.
     size_ids = tuple(ledger.record(record) for record in facts.size_records(subject))
-    count_id = size_ids[1]
     if facts.investment_cost_override_in_euro is not None:
         device_cost = facts.investment_cost_override_in_euro.scale(float(facts.count))
-        provenance_ids += [override_record("investment_cost_override_in_euro", device_cost), count_id]
+        provenance_ids += [override_record("investment_cost_override_in_euro", device_cost), *size_ids]
     else:
         assert resolved is not None
         device_cost = resolved.entry.investment_for_size(facts.size).scale(float(facts.count))
@@ -723,6 +722,8 @@ def _replaced_asset_price_and_life(
             old_entry, record_ids = resolved.entry, resolved.provenance_ids
             if override is None:
                 record_ids += (ledger.record(RegisterStatement.size_record(replaced)),)
+                if old_entry.per_unit is not None and old_entry.scaling_exponent is not None:
+                    record_ids += (database.provenance_for_device(old_entry, ledger, "scaling_exponent"),)
         like_for_like = override if override is not None else old_entry.investment_for_size(replaced.size)
         old_life = old_entry.service_life_in_years
     except CostDataError as err:

@@ -352,7 +352,9 @@ def validate_all(cost_database_path: Optional[str] = None, subsidy_base_path: Op
     The entry point of ``python -m hisim.economics validate`` and the data-file CI test. Country catalogs are found by
     listing the directory (every `*.json` except `questions_*` and `sources.json`), so a new country is checked
     automatically. The coverage matrices are not checked here, because they need the classes and carriers components
-    declare; a green run means the data is internally consistent, not that every component can be priced.
+    declare; a green run means the data is internally consistent, not that every component can be priced. The two
+    source registries must resolve together (`SourceRegistry.resolve_together`): an id in both with different content
+    is an error, because a result's input list looks every cited id up in both.
 
     Args:
         cost_database_path: Cost database directory; the shipped one by default.
@@ -375,4 +377,10 @@ def validate_all(cost_database_path: Optional[str] = None, subsidy_base_path: Op
                 and file_name != "sources.json"
             ):
                 report.merge(validate_subsidy_catalog(file_name[:-len(".json")], base, cost_database))
+    subsidy_sources_path = os.path.join(base, "sources.json")
+    if cost_database is not None and os.path.isfile(subsidy_sources_path):
+        try:
+            SourceRegistry.resolve_together(cost_database.sources.entries, SourceRegistry.load(subsidy_sources_path).entries)
+        except Exception as err:  # pylint: disable=broad-except
+            report.errors.append(str(err))
     return report

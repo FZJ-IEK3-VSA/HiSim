@@ -14,7 +14,7 @@ from __future__ import annotations
 import enum
 import json
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple, Union
 
 from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
 from hisim.economics.uncertainty import UncertainValue
@@ -233,6 +233,22 @@ class ProvenanceLedger:
     def get(self, record_id: int) -> ParameterProvenance:
         """Return the record with the given id."""
         return self._records[record_id]
+
+    @staticmethod
+    def union_of_ids(id_groups: Iterable[Iterable[int]]) -> Tuple[int, ...]:
+        """Return the ledger ids of several groups as one tuple, each id once, in ascending order.
+
+        Example: ``ProvenanceLedger.union_of_ids([(4, 2), (2, 7), ()])`` is ``(2, 4, 7)``. An entry computed from other
+        entries and records, such as a loan payment from the investment it finances and the loan terms, cites the
+        records of all of them; sorting makes the result independent of the order the groups were gathered in.
+
+        Args:
+            id_groups: Groups of ledger ids, e.g. the `provenance_ids` of several cash-flow entries.
+
+        Returns:
+            Every id of every group once, ascending; empty when every group is empty.
+        """
+        return tuple(sorted({record_id for group in id_groups for record_id in group}))
 
     def __len__(self) -> int:
         """Return the number of interned records, i.e. of distinct datapoints used."""

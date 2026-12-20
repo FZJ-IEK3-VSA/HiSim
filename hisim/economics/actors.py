@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass, field
-from typing import FrozenSet, List, Optional, Protocol, Tuple
+from dataclasses import dataclass, field, fields
+from types import MappingProxyType
+from typing import ClassVar, FrozenSet, Iterable, List, Mapping, Optional, Protocol, Sequence, Tuple, Union
 
 from hisim.economics.catalog_entries import CostDataError
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
 from hisim.economics.results import LevyBindingMechanism
-from hisim.economics.sources import FieldEvidence
+from hisim.economics.sources import EvidenceStatement, FieldEvidence
 from hisim.economics.timeline import (
     Actor,
     AllocationTarget,
@@ -51,6 +53,38 @@ class ModernizationLevySubjectBasis:
     subsidies_received_in_euro: UncertainValue = field(default_factory=lambda: UncertainValue.exact(0.0))
     avoided_maintenance_in_euro: UncertainValue = field(default_factory=lambda: UncertainValue.exact(0.0))
 
+    #: The year-0 categories whose sum is the modernization cost of the levy basis.
+    MODERNIZATION_COST_CATEGORIES: ClassVar[FrozenSet[CostCategory]] = frozenset(
+        {CostCategory.INVESTMENT, CostCategory.PLANNING, CostCategory.REMOVAL}
+    )
+
+    @staticmethod
+    def basis_provenance_ids(entries: Sequence[CashFlowEntry], credit_provenance_ids: Iterable[int]) -> Tuple[int, ...]:
+        """Return the records the levy basis is computed from: its modernization cost, its support and its credit.
+
+        Example: a year-0 INVESTMENT citing (3, 4), a year-0 PLANNING citing (3,), a year-2 SUBSIDY citing (9,) and a
+        year-5 MAINTENANCE citing (6,) give, with the credit's (11,), the ids (3, 4, 9, 11). The modernization cost is
+        the year-0 investment, planning and removal; the support is every SUBSIDY entry, of every year, as §559 BGB
+        deducts what was received; the avoided maintenance is the anyway credit, whose entry a staged evaluation does
+        not book, so its records are passed in.
+
+        Args:
+            entries: The finished timeline before allocation.
+            credit_provenance_ids: The records of every anyway credit that entered the basis.
+
+        Returns:
+            The sorted, distinct ids.
+        """
+        return ProvenanceLedger.union_of_ids(
+            [credit_provenance_ids]
+            + [
+                entry.provenance_ids
+                for entry in entries
+                if entry.category is CostCategory.SUBSIDY
+                or (entry.year == 0 and entry.category in ModernizationLevySubjectBasis.MODERNIZATION_COST_CATEGORIES)
+            ]
+        )
+
 
 @dataclass
 class AllocationContext:
@@ -78,6 +112,8 @@ class AllocationContext:
     avoided_maintenance_in_euro: UncertainValue = field(default_factory=lambda: UncertainValue.exact(0.0))
     #: Per-measure breakdown of the three figures above, for the §559/§559e split.
     levy_subjects: List[ModernizationLevySubjectBasis] = field(default_factory=list)
+    #: The records the levy entries cite: those of the levy basis and of the ruleset's levy rule.
+    levy_provenance_ids: Tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         """Check that the per-measure levy breakdown adds up to the aggregate levy basis.
@@ -129,6 +165,10 @@ class AllocationRuleset(Protocol):
         """
         ...  # pylint: disable=unnecessary-ellipsis
 
+    def levy_rule_records(self) -> List[ParameterProvenance]:
+        """Return one ledger record per parameter of the levy rule the levy is computed with; empty without a levy."""
+        ...  # pylint: disable=unnecessary-ellipsis
+
 
 class OwnerOccupierRuleset:
     """The trivial allocation: the owner-occupier pays everything.
@@ -149,6 +189,10 @@ class OwnerOccupierRuleset:
     ) -> Optional["ModernizationLevyOutcome"]:
         """None: an owner-occupier charges no rent increase to themselves."""
         return None
+
+    def levy_rule_records(self) -> List[ParameterProvenance]:
+        """No records: an owner-occupier has no levy rule."""
+        return []
 
 
 @dataclass
@@ -175,6 +219,45 @@ class ModernizationLevyParameters:
     heating_cap_in_euro_per_m2_per_month: float = 0.50  # §559e cap on the heating-attributable increase
     #: `ComponentType` names the §559e rate applies to; empty = no §559e measures (see class doc).
     heating_measure_component_types: FrozenSet[str] = frozenset()
+
+    #: Unit of each field as the ledger records it: "1/a" a rate per year, "EUR/(m2*month)" euro per m2 of living area
+    #: and month, "1" a share, "a" years, None a categorical value.
+    UNITS: ClassVar[Mapping[str, Optional[str]]] = MappingProxyType({
+        "levy_rate_per_year": "1/a",
+        "cap_in_euro_per_m2_per_month": "EUR/(m2*month)",
+        "cap_low_rent_in_euro_per_m2_per_month": "EUR/(m2*month)",
+        "cap_low_rent_threshold_in_euro_per_m2": "EUR/(m2*month)",
+        "maintenance_deduction_share": "1",
+        "duration_in_years": "a",
+        "heating_levy_rate_per_year": "1/a",
+        "heating_cap_in_euro_per_m2_per_month": "EUR/(m2*month)",
+        "heating_measure_component_types": None,
+    })
+    #: The value recorded for `duration_in_years` = None, the statutory permanent rent increase.
+    PERMANENT_DURATION: ClassVar[str] = "permanent"
+
+    def recorded_values(self) -> List[Tuple[str, Union[float, str], Optional[str]]]:
+        """Return each field as the ledger records it: its name, its value and its unit.
+
+        Example: the shipped parameters give ``("levy_rate_per_year", 0.08, "1/a")`` first and
+        ``("heating_measure_component_types", "DISTRICT_HEATING,HEAT_PUMP,...", None)`` last. A number is a float, the
+        permanent duration is "permanent" without a unit, and the §559e list is its names sorted and joined by commas,
+        because a record holds a number or a string.
+
+        Returns:
+            One triple per field, in field order.
+        """
+        values: List[Tuple[str, Union[float, str], Optional[str]]] = []
+        for parameter_field in fields(self):
+            raw = getattr(self, parameter_field.name)
+            unit = ModernizationLevyParameters.UNITS[parameter_field.name]
+            if raw is None:
+                values.append((parameter_field.name, ModernizationLevyParameters.PERMANENT_DURATION, None))
+            elif isinstance(raw, frozenset):
+                values.append((parameter_field.name, ",".join(sorted(raw)), unit))
+            else:
+                values.append((parameter_field.name, float(raw), unit))
+        return values
 
 
 @dataclass
@@ -331,6 +414,10 @@ class DE2024Ruleset:
     DEFAULT_ALLOCATION_PATH = os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cost_database"
     )
+    #: The allocation file the ruleset is loaded from, in `DEFAULT_ALLOCATION_PATH` or the given directory.
+    FILE_NAME: ClassVar[str] = "allocation_DE_2024.json"
+    #: The key of the levy rule in the allocation file, and of its provenance block.
+    LEVY_KEY: ClassVar[str] = "modernization_levy"
 
     LANDLORD_CATEGORIES = frozenset(
         category
@@ -352,17 +439,20 @@ class DE2024Ruleset:
         co2_tiers: Optional[List[Co2CostSplitTier]] = None,
         maintenance_apportionable_share: float = 0.5,
         apply_modernization_levy: bool = True,
+        levy_evidence: Optional[EvidenceStatement] = None,
     ) -> None:
         """Create a ruleset from explicit parameters; production code uses :meth:`load` instead.
 
         Direct construction is how the non-German fallback and tests get a ruleset without a levy or tier table. An
         empty ``co2_tiers`` list is allowed: :meth:`tenant_co2_share` then charges the whole carbon price to the
-        tenant.
+        tenant. `levy_evidence` is the statement of the file's levy rule; a ruleset built in Python has none, and its
+        levy rule is recorded as an in-memory definition.
         """
         self.levy = levy or ModernizationLevyParameters()
         self.co2_tiers = co2_tiers or []
         self.maintenance_apportionable_share = maintenance_apportionable_share
         self.apply_modernization_levy = apply_modernization_levy
+        self.levy_evidence = levy_evidence
 
     @classmethod
     def load(cls, base_path: Optional[str] = None) -> "DE2024Ruleset":
@@ -385,11 +475,11 @@ class DE2024Ruleset:
                 `loadtypes.ComponentType`, or a field of `PROVENANCE_KEYS` has no valid provenance block
                 (`sources.FieldEvidence`).
         """
-        path = os.path.join(base_path or DE2024Ruleset.DEFAULT_ALLOCATION_PATH, "allocation_DE_2024.json")
+        path = os.path.join(base_path or DE2024Ruleset.DEFAULT_ALLOCATION_PATH, DE2024Ruleset.FILE_NAME)
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
         # The sources are resolved by the data-file check (`validation.validate_cost_database`), which holds the registry.
-        FieldEvidence.from_row(raw, DE2024Ruleset.PROVENANCE_KEYS, path)
+        evidence = FieldEvidence.from_row(raw, DE2024Ruleset.PROVENANCE_KEYS, path)
         levy_raw = raw["modernization_levy"]
         levy = ModernizationLevyParameters(
             levy_rate_per_year=levy_raw["levy_rate_per_year"],
@@ -415,6 +505,7 @@ class DE2024Ruleset:
             levy=levy,
             co2_tiers=tiers,
             maintenance_apportionable_share=raw.get("maintenance_apportionable_share", 0.5),
+            levy_evidence=evidence.statement_for(DE2024Ruleset.LEVY_KEY),
         )
 
     def tenant_co2_share(self, emissions_in_kg_per_m2_a: Optional[float]) -> float:
@@ -675,6 +766,51 @@ class DE2024Ruleset:
         """Return the §559/§559e outcome via :meth:`compute_modernization_levy`, under the protocol's name."""
         return self.compute_modernization_levy(ctx)
 
+    def levy_rule_records(self) -> List[ParameterProvenance]:
+        """Return one record per parameter of the levy rule (`ModernizationLevyParameters.recorded_values`).
+
+        Example: the shipped ruleset records ``allocation_DE_2024.modernization_levy.levy_rate_per_year`` = 0.08 (1/a)
+        as DATABASE_ENTRY, citing the sources, class and author of the file's `modernization_levy` block, and so on for
+        the caps, the deduction share, the duration and the §559e list. Every parameter is recorded, because the levy
+        is computed under the whole rule: a cap that does not bind still decided that the rate did. A ruleset built in
+        Python records IN_MEMORY_DEFINITION records; a ruleset without a levy records none.
+
+        Returns:
+            The records, not yet interned, in field order.
+        """
+        if not self.apply_modernization_levy:
+            return []
+        prefix = f"{os.path.splitext(DE2024Ruleset.FILE_NAME)[0]}.{DE2024Ruleset.LEVY_KEY}"
+        statement = self.levy_evidence
+        records: List[ParameterProvenance] = []
+        for name, value, unit in self.levy.recorded_values():
+            if statement is None:
+                records.append(
+                    ParameterProvenance(
+                        parameter=f"{prefix}.{name}",
+                        value=value,
+                        origin=ParameterOrigin.IN_MEMORY_DEFINITION,
+                        detail="levy rule of a ruleset built in Python",
+                        unit=unit,
+                    )
+                )
+                continue
+            records.append(
+                ParameterProvenance(
+                    parameter=f"{prefix}.{name}",
+                    value=value,
+                    origin=ParameterOrigin.DATABASE_ENTRY,
+                    data_file=f"{DE2024Ruleset.FILE_NAME}#{DE2024Ruleset.LEVY_KEY}",
+                    source_ids=statement.source_ids,
+                    unit=unit,
+                    evidence_class=statement.evidence_class,
+                    author=statement.authorship.author,
+                    band_basis=statement.band_basis,
+                    derivation=statement.derivation,
+                )
+            )
+        return records
+
     def modernization_levy_entries(self, ctx: AllocationContext) -> List[CashFlowEntry]:
         """Return the §559/§559e levy as transfer pairs: the tenant pays a rent increase, the landlord receives it.
 
@@ -682,9 +818,11 @@ class DE2024Ruleset:
         the best-estimate slot. The amount is a fixed nominal rent increase, not escalated. The §559 and §559e
         legs are booked as one pair: with a banded basis a single leg can come out with its slots out of order while
         the sum cannot, so per-paragraph figures are read from :meth:`compute_modernization_levy`, not from entries.
+        Both entries cite `ctx.levy_provenance_ids`.
 
         Args:
-            ctx: Supplies the levy basis, the living area and current rent for the caps, and the horizon.
+            ctx: Supplies the levy basis, the living area and current rent for the caps, the horizon and the records the
+                levy is computed from.
 
         Returns:
             Two entries per levy year in nominal euro, from year 1 for the levy duration or the horizon, whichever is
@@ -703,6 +841,7 @@ class DE2024Ruleset:
                     category=CostCategory.MODERNIZATION_LEVY,
                     subject="modernization levy",
                     payer=Actor.TENANT,
+                    provenance_ids=ctx.levy_provenance_ids,
                 )
             )
             entries.append(
@@ -712,6 +851,7 @@ class DE2024Ruleset:
                     category=CostCategory.MODERNIZATION_LEVY,
                     subject="modernization levy",
                     payer=Actor.LANDLORD,
+                    provenance_ids=ctx.levy_provenance_ids,
                 )
             )
         return entries

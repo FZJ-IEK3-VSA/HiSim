@@ -37,12 +37,11 @@ from hisim.economics.calculators.energy import (
 from hisim.economics.calculators.escalation import resolve_carrier_escalation_rate
 from hisim.economics.calculators.investment import InvestmentDating
 from hisim.economics.calculators.reserve import replacement_reserve_amount
-from hisim.economics.calculators.categories import EngineCategoryRules
 from hisim.economics.calculators.financing_application import (
     FinancingConstants,
+    LoanTermRecords,
     Year0NetInvestment,
     build_financing_flows,
-    resolve_loan_plan,
 )
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
@@ -1806,7 +1805,7 @@ class StagedEvaluator:
             reserve_flows.extend(
                 self._staged_reserve_flows(per_stage[index], index, stage.from_year, charges, active_by_year)
             )
-            loan = self._stage_loan(per_stage[index], stage.from_year, charges, terms.financing, horizon)
+            loan = self._stage_loan(per_stage[index], stage.from_year, charges, terms.financing, evaluator.subsidy_catalog, horizon)
             for entry in per_stage[index].timeline.entries:
                 if entry.category is CostCategory.RESIDUAL_VALUE:
                     if index in active_indices:
@@ -1854,7 +1853,8 @@ class StagedEvaluator:
             residual_slots: Subject -> the position of its slot; only the last stage that reserved one counts.
             residuals: Subject -> `(stage, entry)` for every residual the plan earns.
             reserve: The plan's re-levelized annual replacement-reserve payment, written into the stages'
-                `REPLACEMENT_RESERVE` entries.
+                `REPLACEMENT_RESERVE` entries. It is levelled from every stage's replacements, so each of these entries
+                cites the records all of them cite.
 
         Returns:
             The assembled timeline and its stage map.
@@ -1862,6 +1862,9 @@ class StagedEvaluator:
         timeline = CashFlowTimeline()
         stage_by_entry: List[int] = []
         used: Set[str] = set()
+        reserve_ids = ProvenanceLedger.union_of_ids(
+            entry.provenance_ids for entry in spliced if entry is not None and entry.category is CostCategory.REPLACEMENT_RESERVE
+        )
         for position, entry in enumerate(spliced):
             if entry is None:
                 subject = next(
@@ -1874,7 +1877,7 @@ class StagedEvaluator:
                 used.add(subject)
                 continue
             if entry.category is CostCategory.REPLACEMENT_RESERVE:
-                entry = replace(entry, amount_in_euro=reserve)
+                entry = replace(entry, amount_in_euro=reserve, provenance_ids=reserve_ids)
             timeline.add(entry)
             stage_by_entry.append(owners[position])
         for subject in sorted(residuals):
@@ -2385,21 +2388,25 @@ class StagedEvaluator:
         from_year: int,
         charges: "_StageCharges",
         financing: Optional[FinancingPlan],
+        catalog: Optional[SubsidyCatalog],
         horizon: int,
     ) -> List[CashFlowEntry]:
         """Return the stage's loan, taken out on what the stage books in its year and dated from that year.
 
         The principal is the financed share of the stage's year-0 net investment as the plan books it
         (`_stage_start_entry`): quotes as stated, database prices escalated to the stage's year, grants as valued
-        there, and only the stage's share of each subject. The terms are the stage's own (`resolve_loan_plan`) and the
-        schedule comes from `build_financing_flows`, so a soft loan's repayment grant is a share of this principal; a
-        slot where grants exceed the booked cost finances nothing. A payment in year T is kept.
+        there, and only the stage's share of each subject. The terms are the stage's own, recorded in the plan's ledger
+        (`LoanTermRecords.record`, the same records the stage's own evaluation made), and the schedule comes from
+        `build_financing_flows`, so a soft loan's repayment grant is a share of this principal and every flow cites the
+        terms and the booked entries; a slot where grants exceed the booked cost finances nothing. A payment in year T
+        is kept.
 
         Args:
-            result: The stage's own evaluation.
+            result: The stage's own evaluation; its ledger is the plan's one ledger.
             from_year: The stage's start year.
             charges: What the stage pays for and at which price level.
             financing: The perspective's financing plan, or None for a cash purchase.
+            catalog: The subsidy catalog the stage was evaluated with, whose soft-loan scheme the terms may cite.
             horizon: The last year index of the horizon.
 
         Returns:
@@ -2408,19 +2415,16 @@ class StagedEvaluator:
         """
         if financing is None or from_year > horizon:
             return []
-        net = UncertainValue.exact(0.0)
-        for entry in result.timeline.entries:
-            if (
-                entry.year != 0
-                or entry.category not in EngineCategoryRules.FINANCING_YEAR0_PRINCIPAL_CATEGORIES
-                or cls._is_loan_flow(entry)
-            ):
-                continue
-            booked = cls._stage_start_entry(entry, from_year, charges, horizon)
-            if booked is not None:
-                net = net + booked.amount_in_euro
+        assert result.ledger is not None, "a stage's evaluation records into the plan's ledger"
+        booked = [
+            cls._stage_start_entry(entry, from_year, charges, horizon)
+            for entry in Year0NetInvestment.principal_entries(result.timeline.entries)
+            if not cls._is_loan_flow(entry)
+        ]
         flows = build_financing_flows(
-            resolve_loan_plan(financing, result.subsidy_decisions), Year0NetInvestment(amount=net), horizon - from_year
+            LoanTermRecords.record(financing, result.subsidy_decisions, result.ledger, catalog),
+            Year0NetInvestment.of([entry for entry in booked if entry is not None]),
+            horizon - from_year,
         )
         return [replace(flow, year=flow.year + from_year) for flow in flows]
 

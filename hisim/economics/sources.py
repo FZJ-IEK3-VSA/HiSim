@@ -521,6 +521,41 @@ class SourceRegistry:
             resolved.update((source.source_id, source) for source in sources)
         return list(resolved.values())
 
+    @staticmethod
+    def resolve_together(
+        cost_entries: Mapping[str, SourceEntry], subsidy_entries: Mapping[str, SourceEntry]
+    ) -> Dict[str, SourceEntry]:
+        """Return the entries of the cost database's and the subsidy catalogue's registries as one lookup by id.
+
+        An evaluation's ledger cites ids of both registries: a device price cites `hisim/cost_database/sources.json`, a
+        subsidy award `hisim/subsidy_catalog/sources.json`. Looking an id up in one mapping finds it in either. An id
+        both registries hold is admitted when the two entries are equal and refused when they differ, because the
+        citation shown for it would then depend on which registry was asked first.
+
+        Example: ``resolve_together({"src_bgb_559": a}, {"src_kfw_358": b})`` is ``{"src_kfw_358": b, "src_bgb_559":
+        a}``; with the same id and two different citations it raises.
+
+        Args:
+            cost_entries: The cost database's entries by id.
+            subsidy_entries: The subsidy catalogue's entries by id, all of its registry or the ones its schemes cite.
+
+        Returns:
+            Every entry by id, the subsidy catalogue's first, then the cost database's in their order.
+
+        Raises:
+            CostDataError: If an id is in both with different content; the message names the id.
+        """
+        merged: Dict[str, SourceEntry] = dict(subsidy_entries)
+        for source_id, entry in cost_entries.items():
+            other = merged.get(source_id)
+            if other is not None and other != entry:
+                raise CostDataError(
+                    f"Source id {source_id!r} is in the cost database's and the subsidy catalogue's sources.json with "
+                    "different content; one id must name one source. Rename one of them or make the two entries equal."
+                )
+            merged[source_id] = entry
+        return merged
+
     def referenced_ids(self) -> List[str]:
         """Return the ids this instance resolved, sorted; the audit's "sources used" table lists them."""
         return sorted(self._referenced)

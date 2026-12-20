@@ -99,6 +99,8 @@ class InvestmentSchedule:
     residual_entry: Optional[CashFlowEntry] = None
     #: (year, escalated amount) of every replacement, for the operating view's sinking fund.
     reserve_flows: List[Tuple[int, UncertainValue]] = field(default_factory=list)
+    #: The records the `reserve_flows` are computed from (the subject's and its asset rate's); empty without flows.
+    reserve_provenance_ids: Tuple[int, ...] = ()
     #: Contributions to the modernization-levy basis, to be folded left (see module docstring).
     modernization_cost_addends: List[UncertainValue] = field(default_factory=list)
     #: Embodied CO2 masses to be added in this order (installation first, then replacements).
@@ -213,6 +215,8 @@ entries cite the record of the asset rate beside the subject's provenance ids; t
         first_replacement_year, costing.service_life_years, horizon
     )
     escalated_provenance_ids = costing.provenance_ids + (asset_rate.provenance_id,)
+    if replacement_years:
+        schedule.reserve_provenance_ids = escalated_provenance_ids
     for repl_year in replacement_years:
         amount = escalate(gross, asset_rate.rate, repl_year)
         schedule.reserve_flows.append((repl_year, amount))

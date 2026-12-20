@@ -480,6 +480,8 @@ def _try_retry_flakes(
     retried_runs: Set[int] = set()
 
     for check in failed_checks:
+        if check.run_id is not None and check.run_id in retried_runs:
+            continue
         log_text = client.job_log(check.job_id) if check.job_id is not None else ""
         flake_match = is_transient_infra_flake(log_text)
         run_key = (pr.number, check.run_id or 0)

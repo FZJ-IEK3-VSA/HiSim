@@ -99,6 +99,16 @@ class TestGateSelection:
             gates = ci_changes.classify_paths([path])
             assert gates.run_worked_examples
 
+    def test_worked_examples_image_definition_triggers_gate(self) -> None:
+        """Changes to the test image or its workflow rerun the drift check that runs inside it."""
+        for path in (
+            "Dockerfile.test",
+            ".github/workflows/docker-test-image.yml",
+            "requirements-ci-linters.txt",
+        ):
+            gates = ci_changes.classify_paths([path])
+            assert gates.run_worked_examples, path
+
     def test_empty_or_unknown_path_fails_open(self) -> None:
         """Empty diffs and unrecognized top-level files fail open so nothing slips past CI."""
         assert ci_changes.classify_paths([]) == ci_changes.GateSelection.all_enabled()

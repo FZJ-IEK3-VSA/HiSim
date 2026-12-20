@@ -196,6 +196,8 @@ WORKED_EXAMPLE_PATTERNS: Tuple[str, ...] = (
     "tests/worked_examples/**",
     "tools/convert_worked_examples.py",
     "requirements*.txt",
+    "Dockerfile.test",
+    ".github/workflows/docker-test-image.yml",
     ".github/workflows/worked-examples.yml",
 )
 

@@ -208,10 +208,14 @@ to the frontend team as HiSim's suggestion** (owner, 2026-12-20). Measured on th
 the yearly emissions change; the KPI's `source` sentence says which of the two reasons for `PARTIAL` applies.
 
 **D19 — A cash-flow entry cites only the fields its amount uses** (owner, 2026-12-20): an investment cites price,
-size, scaling and VAT, not the row's maintenance rate or service life. Done before step 4, with no number change.
+size, count, scaling, installation and a zero planning cost, not the row's maintenance rate, service life or VAT
+(VAT enters only net-basis subsidies, which cite it). Done before step 4, with no number change.
 
 **D20 — Whoever builds the economic parameters states each value's origin** (owner, 2026-12-20), as step 3e does for
-sizes: a request value equal to the engine default is recorded as `REQUEST`, not as `ENGINE_DEFAULT`.
+sizes: a stated value equal to the engine default keeps its stated origin, not `ENGINE_DEFAULT`. The RenoVisor
+request carries no economic parameters; the backend's staged `--parameters` block states its keys as
+`CONFIG_OVERRIDE`, and a scenario that changes a field drops that field's statement. Units: a numeric record
+always has one (`calendar year` for years, `1` for shares), a categorical record none.
 
 **D21 — The embodied-CO2 KPI of `result.json` gets an input list too** (owner, 2026-12-20): its request inputs (the
 material footprint per m2 and the element areas) are recorded, although they are not cost-database values.

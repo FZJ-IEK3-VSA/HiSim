@@ -659,11 +659,14 @@ Epic hisim-cost-provenance-k3r5 (P2, `economics`, under hisim-economics-engine-c
 | hisim-cost-inputs-contract-spec-crpz (P2, `external`) | Step 4: the renovisorissues spec of the input list for both documents, the KPI label rule and the contract's class and author for request values (D13) | – |
 | hisim-cost-inputs-payload-6pp4 (P2) | Step 4: `inputs`, `sources`, `value_inputs` in `economics_result.json` (schema 14) and `result.json`, the bundle files | – |
 | hisim-renovisor-co2-kpi-label-780o (P2) | The operational CO2 KPI is labelled `SIMULATED` on placeholder emission factors; fixed with step 4 | – |
+| hisim-cost-estimate-batches-jwep (P2) | D11, §4.7: the batch file's schema and loader, the check holding committed AI values equal to their batch, the brief template and the two-agent procedure | – |
+| hisim-cost-systematic-sources-search-ypx4 (P2) | §4.7: one systematic cost study per country (DE, AT, IE, NL) read and recorded, the Eurostat index checked | – |
+| hisim-cost-field-data-intake-mdvd (P3, `external`) | D2, §4.3: the pilot partners' aggregate format agreed and the first delivery loaded as anonymous field data | – |
 | hisim-cost-reread-human-sources-hc87 (P2) | Step 5: the existing human sources re-read, excerpts and copies stored, values re-rated, `price_scope` confirmed | – |
 | hisim-cost-data-l07.7 (P3, existing) | Step 5: the July placeholders of DE and IE replaced | – |
 | hisim-cost-de-2026-index-derived-3oj5 (P2) | Step 5, D10: German 2026 placeholders replaced by index-derived rows | – |
 | hisim-cost-removal-boiler-oil-tank-6q9x (P2) | Step 5, D8: removal costs of boilers and oil tanks | – |
-| hisim-envelope-cost-overlay-k5sy (P2) | D9: the envelope overlay, its use in the translator, the retirement test, the first rows | – |
+| hisim-envelope-cost-overlay-k5sy (P2) | D9: the envelope overlay, its use in the translator, the retirement test, the first rows, and the amendment of the September decisions in `roadmap/renovisor/challenges.md` | – |
 | hisim-envelope-overlay-offer-materials-team-j8l3 (P3, `external`) | D9: each overlay row offered to the materials team | – |
 | hisim-cost-ie-lt-radiator-row-nddy (P3) | Step 5: the Irish low-temperature radiator row | – |
 | hisim-wec7 (P2, existing) | Step 5: the Netherlands | – |

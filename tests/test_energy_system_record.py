@@ -571,7 +571,7 @@ def test_every_sized_value_carries_a_provenance_comment(chain: List[Path]) -> No
             line = blocks[component.name][sized.field]
             assert "#" in line, line
     assert "# built from preset: condensing_gas" in text
-    assert "# author default (constant law)" in text
+    assert "# sized from self.maximal_thermal_power_in_watt=" in text
     assert "# overrides preset default PARALLEL" in text
     assert "# unique provider, written for re-execution" in text
 
@@ -874,8 +874,11 @@ def test_a_re_run_that_does_not_reproduce_its_record_is_reported(tmp_path: Path)
     built = Fixtures.build(Fixtures.MINIMAL, tmp_path)
     record = realize(built)
     text = AnnotatedEmitter.render(record, build_audit(built))
-    reopened = text.replace(
-        "      minimal_thermal_power_in_watt: 0.0 #", "      minimal_thermal_power_in_watt: AUTO #"
+    reopened = re.sub(
+        r"      minimal_thermal_power_in_watt: [^\n#]+ #",
+        "      minimal_thermal_power_in_watt: AUTO #",
+        text,
+        count=1,
     )
     tampered = tmp_path / "tampered.energy_system.yaml"
     tampered.write_text(reopened, encoding="utf-8")

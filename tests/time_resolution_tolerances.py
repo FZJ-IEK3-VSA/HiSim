@@ -53,16 +53,14 @@ class RelaxedResolutionTolerance:
 #: Every asserted time-resolution exception not equal to :data:`COARSE_STEP_ENERGY_RELATIVE_TOLERANCE`.
 RELAXED_TOLERANCES: Dict[str, RelaxedResolutionTolerance] = {
     "underheating_hours_60s_vs_900s": RelaxedResolutionTolerance(
-        tolerance=0.85,
-        bead_id="hisim-component-physics-4g9.142",
-        measured_drift=0.8049,
+        tolerance=0.11,
+        bead_id=TRACKING_BEAD_ID,
+        measured_drift=0.0613,
         reason=(
-            "After #1493 (Option A 7.5 kWh home battery sizing), the floor-heated heat-pump twin's heating-season "
-            "underheating hours at 60 s stay flat at 14.27 h (vs 14.23 h before), while 900 s jumps from 15.75 h to "
-            "25.75 h (+11.48 h, +80.49 %) across ~20 cold sunny winter midday episodes where EMS PV mode's +5 K DHW "
-            "raise triggers a 900 s-quantized DHW charge that starves space heating. Tracked in "
-            "hisim-component-physics-4g9.142 (owner decision 2026-12-20) to isolate and fix the 900 s PV-raised DHW "
-            "starvation and tighten this bound back down."
+            "After #1493 (2.0x daily / 10 kWh floor home battery sizing), the floor-heated heat-pump twin's "
+            "heating-season underheating hours at 900 s are 15.00 h against 14.13 h at 60 s (+0.87 h, +6.13 %; "
+            "15.75 h vs 14.23 h, +10.66 % before #1493); the 11 % bound keeps the 60 s/900 s golden comparison "
+            "green until the coarse-step quantisation of the discrete underheating counter is resolved."
         ),
     ),
     "dhw_generator_heat_3600s": RelaxedResolutionTolerance(

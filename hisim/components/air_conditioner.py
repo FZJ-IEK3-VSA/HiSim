@@ -397,6 +397,8 @@ class AirConditioner(cp.PhysicsComponent):
     HeatToAmbientInWatt: ClassVar[str] = "HeatToAmbientInWatt"
     ThermalEnergyDelivered: ClassVar[str] = "ThermalEnergyDelivered"
     ElectricalPowerConsumption: ClassVar[str] = "ElectricalPowerConsumption"
+    #: The cooling part of ElectricalPowerConsumption, in W, >= 0; unported, it marks the cooling share for the Sankey.
+    ElectricalPowerConsumptionForCoolingInWatt: ClassVar[str] = "ElectricalPowerConsumptionForCoolingInWatt"
     ElectricalEnergyConsumption: ClassVar[str] = "ElectricalEnergyConsumption"
     Efficiency: ClassVar[str] = "EnergyEfficiencyRatio"
     CoefficientOfPerformance: ClassVar[str] = "CoefficientOfPerformance"
@@ -494,10 +496,7 @@ class AirConditioner(cp.PhysicsComponent):
         # The outside air is the device's source while it heats and its sink while it cools; the energy balance links
         # the one to the "ambient heat source" boundary node and the other to "ambient heat sink" (owner decision Q-M).
         self.heat_from_ambient_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
-            self.HeatFromAmbientInWatt,
-            LoadTypes.HEATING,
-            Units.WATT,
+            self.component_name, self.HeatFromAmbientInWatt, LoadTypes.HEATING, Units.WATT,
             output_description=(
                 f"Heat the device takes from the outside air while it heats, in W: {self.HeatDeliveredInWatt} minus "
                 f"{self.ElectricalPowerConsumption} in a step in which it heats, else 0."
@@ -505,10 +504,7 @@ class AirConditioner(cp.PhysicsComponent):
             energy_port=EnergyPort(EnergyRole.CONSUMPTION, EnergyBalanceCarrier.AMBIENT_HEAT),
         )
         self.heat_to_ambient_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
-            self.HeatToAmbientInWatt,
-            LoadTypes.HEATING,
-            Units.WATT,
+            self.component_name, self.HeatToAmbientInWatt, LoadTypes.HEATING, Units.WATT,
             output_description=(
                 f"Heat the device rejects to the outside air while it cools, in W, >= 0: {self.HeatDrawnForCoolingInWatt} "
                 f"plus {self.ElectricalPowerConsumption} in a step in which it cools, else 0."
@@ -516,46 +512,35 @@ class AirConditioner(cp.PhysicsComponent):
             energy_port=EnergyPort(EnergyRole.PRODUCTION, EnergyBalanceCarrier.AMBIENT_HEAT),
         )
         self.thermal_energy_generation_channel = self.add_output(
-            object_name=self.component_name,
-            field_name=self.ThermalEnergyDelivered,
-            load_type=LoadTypes.HEATING,
-            unit=Units.WATT_HOUR,
-            output_description="Delivered thermal energy",
+            self.component_name, self.ThermalEnergyDelivered, LoadTypes.HEATING, Units.WATT_HOUR, output_description="Delivered thermal energy"
         )
         self.electrical_power_consumption_channel = self.add_output(
-            self.component_name,
-            self.ElectricalPowerConsumption,
-            LoadTypes.ELECTRICITY,
-            Units.WATT,
+            self.component_name, self.ElectricalPowerConsumption, LoadTypes.ELECTRICITY, Units.WATT,
             # Without this flag the KPI layer never counts the air conditioner: it gathers total
             # electricity consumption from the postprocessing flags, not from the load type, so an
             # untagged consumer makes grid import exceed total consumption and the KPI run refuses.
             postprocessing_flag=[InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
             output_description="Electrical power consumption",
-            energy_port=EnergyPort(EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY),
+            energy_port=EnergyPort(EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, cooling_share_output=self.ElectricalPowerConsumptionForCoolingInWatt),
+        )
+        self.electrical_power_consumption_for_cooling_channel: cp.ComponentOutput = self.add_output(
+            self.component_name, self.ElectricalPowerConsumptionForCoolingInWatt, LoadTypes.ELECTRICITY, Units.WATT,
+            output_description=(
+                f"The cooling part of {self.ElectricalPowerConsumption}, in W, >= 0: the electricity the device draws "
+                "while it cools, else 0. Unported: the shared electricity port already books it in the balance and the "
+                "meter, and this output only gives the cooling-subsystem Sankey its cooling electricity."
+            ),
         )
         self.electrical_energy_consumption_channel = self.add_output(
-            self.component_name,
-            self.ElectricalEnergyConsumption,
-            LoadTypes.ELECTRICITY,
-            Units.WATT_HOUR,
-            output_description="Electrical energy consumption",
+            self.component_name, self.ElectricalEnergyConsumption, LoadTypes.ELECTRICITY, Units.WATT_HOUR, output_description="Electrical energy consumption"
         )
         self.eer_channel = self.add_output(
-            self.component_name,
-            self.Efficiency,
-            LoadTypes.ANY,
-            Units.ANY,
-            output_description="Energy efficiency ratio for cooling.",
+            self.component_name, self.Efficiency, LoadTypes.ANY, Units.ANY, output_description="Energy efficiency ratio for cooling."
         )
 
         # Connect default inputs
-        self.add_default_connections(
-            self.get_default_connections_from_weather()
-        )
-        self.add_default_connections(
-            self.get_default_connections_from_controller()
-        )
+        self.add_default_connections(self.get_default_connections_from_weather())
+        self.add_default_connections(self.get_default_connections_from_controller())
 
     def get_default_connections_from_weather(self) -> List[cp.ComponentConnection]:
         """Connect to default weather component for outside temperature."""
@@ -754,17 +739,13 @@ class AirConditioner(cp.PhysicsComponent):
 
         # Write outputs
         stsv.set_output_value(self.eer_channel, efficiency)
+        stsv.set_output_value(self.electrical_power_consumption_channel, electrical_power_consumption_w)
         stsv.set_output_value(
-            self.electrical_power_consumption_channel,
-            electrical_power_consumption_w,
+            self.electrical_power_consumption_for_cooling_channel,
+            electrical_power_consumption_w if thermal_power_delivered_w < 0 else 0.0,
         )
-        stsv.set_output_value(
-            self.electrical_energy_consumption_channel,
-            electrical_energy_consumption_wh,
-        )
-        stsv.set_output_value(
-            self.thermal_power_generation_channel, thermal_power_delivered_w
-        )
+        stsv.set_output_value(self.electrical_energy_consumption_channel, electrical_energy_consumption_wh)
+        stsv.set_output_value(self.thermal_power_generation_channel, thermal_power_delivered_w)
         stsv.set_output_value(self.heat_delivered_channel, max(0.0, thermal_power_delivered_w))
         stsv.set_output_value(self.heat_drawn_for_cooling_channel, max(0.0, -thermal_power_delivered_w))
         stsv.set_output_value(
@@ -775,9 +756,7 @@ class AirConditioner(cp.PhysicsComponent):
             self.heat_to_ambient_channel,
             electrical_power_consumption_w - thermal_power_delivered_w if thermal_power_delivered_w < 0 else 0.0,
         )
-        stsv.set_output_value(
-            self.thermal_energy_generation_channel, thermal_energy_delivered_wh
-        )
+        stsv.set_output_value(self.thermal_energy_generation_channel, thermal_energy_delivered_wh)
 
     def get_component_kpi_entries(
         self,

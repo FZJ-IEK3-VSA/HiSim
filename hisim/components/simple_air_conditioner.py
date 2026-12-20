@@ -345,7 +345,9 @@ class SimpleAirConditioner(cp.PhysicsComponent):
             output_description="Electrical power consumption.",
             # the electricity meter bills it, so the KPIs count it as the household's consumption as well
             postprocessing_flag=[InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
-            energy_port=EnergyPort(EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY),
+            energy_port=EnergyPort(
+                EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, cooling_only=True
+            ),
         )
         self.electrical_energy_consumption_channel: cp.ComponentOutput = self.add_output(
             self.component_name,

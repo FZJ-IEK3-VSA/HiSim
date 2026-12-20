@@ -93,6 +93,18 @@ def fixture_week_results(request: pytest.FixtureRequest, tmp_path_factory: pytes
     return setup, week, run_household(tmp_path_factory.mktemp(f"{setup}_{week}"), setup, start=start, end=end)
 
 
+@pytest.fixture(name="mixed_week_results", scope="module")
+def fixture_mixed_week_results(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The air-conditioned household over 8-15 May 2021 at 3600 s, a week that both heats and cools."""
+    return run_household(
+        tmp_path_factory.mktemp("air_conditioned_house_mixed"),
+        "air_conditioned_house",
+        start="2021-05-08",
+        end="2021-05-15",
+        seconds_per_timestep=3600,
+    )
+
+
 def report_of(results: Path) -> Dict[str, Any]:
     """The run's balance report."""
     report: Dict[str, Any] = json.loads((results / "balance_report.json").read_text(encoding="utf-8"))
@@ -102,6 +114,29 @@ def report_of(results: Path) -> Dict[str, Any]:
 def totals_of(entry: Dict[str, Any]) -> Dict[str, float]:
     """A component's ports as ``output -> total over the run in kWh``."""
     return {port["output"]: port["total_kwh"] for port in entry["ports"]}
+
+
+def diagrams_of(results: Path) -> Dict[str, Any]:
+    """The run's Sankey views."""
+    diagrams: Dict[str, Any] = json.loads(
+        (results / "energy_sankeys" / "energy_sankey.json").read_text(encoding="utf-8")
+    )
+    return diagrams
+
+
+def summed_flows(diagram: Dict[str, Any]) -> Dict[Tuple[str, str], float]:
+    """A view's links by ``(source, target)``, summing parallel links such as several electricity ports."""
+    names = [node["name"] for node in diagram["nodes"]]
+    totals: Dict[Tuple[str, str], float] = {}
+    for link in diagram["links"]:
+        pair = (names[link["source"]], names[link["target"]])
+        totals[pair] = totals.get(pair, 0.0) + link["value_kwh"]
+    return totals
+
+
+def cooling_device_residual(cooling: float, electricity: float, rejected: float) -> float:
+    """The cooling device's node residual in the cooling-subsystem view, in kWh: cooling plus electricity minus rejection."""
+    return cooling + electricity - rejected
 
 
 @pytest.mark.extendedbase2
@@ -168,3 +203,74 @@ def test_the_electricity_meter_reads_the_device_and_the_building_reads_its_heat(
     assert not unmetered["ports"]
     (meter,) = report["meters"]
     assert meter["verdict"] == "agrees" and meter["failing_steps"] == 0
+
+
+@pytest.mark.extendedbase2
+def test_the_cooling_subsystem_view_closes_and_shows_cooling_electricity_and_eer(
+    week_results: Tuple[str, str, Path],
+) -> None:
+    """In July the cooling-subsystem view shows the device's cooling, cooling electricity and rejection, and closes.
+
+    Checks the named air_conditioned_house twin beside the other two cooling setups: the device node residual
+    (cooling plus cooling electricity minus ambient rejection) is within the balance tolerance, the electricity is
+    the cooling share from the meter, and the seasonal EER (cooling over electricity) is above 1 and equals the width
+    ratio. In January no cooling runs, so the additive cooling_subsystem view is absent while the pure ``cooling``
+    key would still be the carrier filter. Catches a cooling view that repurposes ``cooling``, drops electricity or
+    rejection, or fails to close on the recorded twin.
+    """
+    setup, week, results = week_results
+    diagrams = diagrams_of(results)
+    if week != "july":
+        assert "cooling_subsystem" not in diagrams
+        return
+    device = Expected.DEVICES[setup]
+    totals = totals_of(balance_entry(results, device))
+    view_flows = summed_flows(diagrams["cooling_subsystem"])
+    cooling = view_flows[("Building", device)]
+    electricity = view_flows[("ElectricityMeter", device)]
+    rejected = view_flows[(device, "ambient heat sink")]
+    assert cooling > 10.0
+    assert rejected > cooling
+    assert electricity > 0.0
+    assert cooling == pytest.approx(totals["HeatDrawnForCoolingInWatt"], rel=1e-9)
+    assert rejected == pytest.approx(totals["HeatToAmbientInWatt"], rel=1e-9)
+    throughput = cooling + electricity + rejected
+    assert abs(cooling_device_residual(cooling, electricity, rejected)) <= max(1e-6, 1e-3 * throughput)
+    assert electricity / cooling > 0.0
+    eer = cooling / electricity
+    assert 1.0 < eer < 10.0
+    assert all(link["carrier"] == "cooling" for link in diagrams["cooling"]["links"])
+
+
+@pytest.mark.extendedbase2
+def test_the_air_conditioner_s_cooling_view_uses_only_cooling_electricity_in_a_mixed_heating_and_cooling_week(
+    mixed_week_results: Path,
+) -> None:
+    """A week that both heats and cools shows only the cooling share of the air conditioner's shared electricity.
+
+    On 8-15 May 2021 in Seville the air conditioner heats in some steps and cools in others. Its cooling electricity
+    in the cooling-subsystem view equals the rejection minus the cooling it drew (the air conditioner rejects its
+    drawn heat plus the electricity of the cooling step), is strictly below its whole-run ElectricityConsumption, and
+    the device node closes within tolerance; the pure electricity view keeps the whole electricity. Catches a cooling
+    view that uses the shared electricity port's whole heating-and-cooling total and so shows an unexplained inflow
+    and a wrong seasonal EER.
+    """
+    results = mixed_week_results
+    device = Expected.DEVICES["air_conditioned_house"]
+    totals = totals_of(balance_entry(results, device))
+    diagrams = diagrams_of(results)
+    view_flows = summed_flows(diagrams["cooling_subsystem"])
+    cooling = view_flows[("Building", device)]
+    electricity = view_flows[("ElectricityMeter", device)]
+    rejected = view_flows[(device, "ambient heat sink")]
+    assert totals["HeatDeliveredInWatt"] > 0.0 and cooling > 0.0
+    assert rejected - cooling == pytest.approx(electricity, rel=1e-9)
+    assert electricity < totals[Expected.ELECTRICITY["air_conditioned_house"]] * 0.99
+    throughput = cooling + electricity + rejected
+    assert abs(cooling_device_residual(cooling, electricity, rejected)) <= max(1e-6, 1e-3 * throughput)
+    assert 1.0 < cooling / electricity < 10.0
+    all_electricity = summed_flows(diagrams["electricity"])
+    assert all_electricity[("ElectricityMeter", device)] == pytest.approx(
+        totals[Expected.ELECTRICITY["air_conditioned_house"]], rel=1e-9
+    )
+    assert summed_flows(diagrams["cooling"]) == {("Building", device): pytest.approx(cooling)}

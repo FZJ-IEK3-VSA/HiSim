@@ -203,6 +203,19 @@ judgement, author human, until someone re-reads their sources, stores the excerp
 them is an early item of the data track (bead hisim-cost-reread-human-sources-hc87). No cost figure changes; what a
 reader sees is that almost the whole database is judgement on the day step 4 ships.
 
+**D18 — A KPI of `result.json` with at least one cost-database input of author `ai` is labelled `PARTIAL`, proposed
+to the frontend team as HiSim's suggestion** (owner, 2026-12-20). Measured on the Irish mockup over a full year, only
+the yearly emissions change; the KPI's `source` sentence says which of the two reasons for `PARTIAL` applies.
+
+**D19 — A cash-flow entry cites only the fields its amount uses** (owner, 2026-12-20): an investment cites price,
+size, scaling and VAT, not the row's maintenance rate or service life. Done before step 4, with no number change.
+
+**D20 — Whoever builds the economic parameters states each value's origin** (owner, 2026-12-20), as step 3e does for
+sizes: a request value equal to the engine default is recorded as `REQUEST`, not as `ENGINE_DEFAULT`.
+
+**D21 — The embodied-CO2 KPI of `result.json` gets an input list too** (owner, 2026-12-20): its request inputs (the
+material footprint per m2 and the element areas) are recorded, although they are not cost-database values.
+
 ## 3. Terms
 
 - **Input**: one resolved number or categorical choice that enters the cost calculation, i.e. one

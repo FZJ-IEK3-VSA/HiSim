@@ -689,7 +689,7 @@ class TestAReplacedBufferIsBoughtWhole:
                     size_unit=Units.KILOWATT,
                     installation_year=SyntheticPlan.YEAR - 19,
                     replaced_by_asset_classes=[ComponentType.SPACE_HEATING_STORAGE] if replaced else [],
-                    replacement_cost_override_in_euro=UncertainValue.exact(4000.0),
+                    replacement_cost_override_in_euro=UncertainValue.exact(4000.0), removal_cost_in_euro=UncertainValue.exact(0.0),
                 )
             ]
         )
@@ -745,7 +745,7 @@ class TestAReplacedBufferIsBoughtWhole:
                     size_unit=Units.KILOWATT,
                     installation_year=SyntheticPlan.YEAR - 10,
                     replaced_by_asset_classes=[ComponentType.PV] if replaced else [],
-                    replacement_cost_override_in_euro=UncertainValue.exact(6000.0),
+                    replacement_cost_override_in_euro=UncertainValue.exact(6000.0), removal_cost_in_euro=UncertainValue.exact(0.0),
                 )
             )
         return Stage(

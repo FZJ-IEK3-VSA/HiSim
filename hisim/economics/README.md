@@ -503,10 +503,13 @@ embodied CO2 (recorded as `<row>.embodied_co2` in kg per size unit and cited, pe
 `lifecycle_co2.embodied_provenance_ids_by_subject` in `lifecycle_costs.json`, not by any euro
 entry), the removal cost of a replaced asset (read from the replaced asset's row, cited by the
 `REMOVAL` entry) and the replaced asset's price and life (cited by the `ANYWAY_COST_CREDIT` entry).
-A register's `replacement_cost_override_in_euro` is a `CONFIG_OVERRIDE` record citing the register,
-and the 20-year life it is written down over without a row cites its `ENGINE_DEFAULT` record. A stated
-0 is recorded as a value. A replaced class without a row still books a removal cost of 0 without a
-record; every such replacement but one whose register states the price already fails at the sunk cost.
+A register's `replacement_cost_override_in_euro` and `removal_cost_in_euro` win over the row and are
+`CONFIG_OVERRIDE` records citing the register, and the 20-year life a register-priced asset without a
+row is written down over cites its `ENGINE_DEFAULT` record. A stated 0 is recorded as a value. A
+replaced asset whose removal cost neither its register entry nor a device row (valid at the price basis
+year) states fails with `CostDataError` naming class, country and year, instead of booking an invented
+0; so a register entry for a class without a row states both `replacement_cost_override_in_euro` and
+`removal_cost_in_euro`.
 
 Today every value is `judgement`: no source in the registries stores the passage that states the
 number, so none can be checked. The author is `ai` where the statement cites an AI-made source

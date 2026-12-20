@@ -584,13 +584,13 @@ class TestRegisteredAssetWithoutADatabaseEntry:
     """Issue #25c: a replaced asset the database cannot price must be declared, not guessed."""
 
     @staticmethod
-    def _inputs(override=None) -> EvaluationInputs:
+    def _inputs(override=None, removal=None) -> EvaluationInputs:
         """A heat pump replacing a registered WINDTURBINE — a class no shipped device file has.
 
         The asset class is chosen precisely because `CostDatabase` has no entry for it, which is
         the situation a register hits when a technology leaves the catalog. `override` is the
         escape hatch the register is supposed to use in that case: the like-for-like replacement
-        price the engine can no longer look up.
+        price the engine can no longer look up. `removal` is the removal cost it must then state too.
         """
         asset = ExistingAsset(
             asset_class=ComponentType.WINDTURBINE,
@@ -598,6 +598,7 @@ class TestRegisteredAssetWithoutADatabaseEntry:
             size_unit=Units.KILOWATT,
             installation_year=2023,  # 1 year old at the 2024 basis year: well inside any threshold
             replacement_cost_override_in_euro=override,
+            removal_cost_in_euro=removal,
             replaced_by_asset_classes=[ComponentType.HEAT_PUMP],
         )
         return EvaluationInputs(
@@ -631,7 +632,7 @@ class TestRegisteredAssetWithoutADatabaseEntry:
         """The designed escape hatch keeps working, fallback service life and all."""
         evaluator = EconomicEvaluator(database, zero_rate_parameters(horizon=20))
         result = evaluator.evaluate(
-            self._inputs(override=UncertainValue.exact(9000.0)), self._perspective()
+            self._inputs(override=UncertainValue.exact(9000.0), removal=UncertainValue.exact(0.0)), self._perspective()
         )
         # Age 1 of the 20-year fallback life -> 19/20 of the declared price is still on the books.
         assert result.sunk_cost_written_off_in_euro.best_estimate == pytest.approx(9000.0 * 19.0 / 20.0)

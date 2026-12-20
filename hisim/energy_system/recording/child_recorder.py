@@ -20,6 +20,7 @@ to the spawn.
 from __future__ import annotations
 
 import errno
+import math
 import os
 import subprocess  # nosec B404 - the only child is this repository's own command line
 import sys
@@ -75,11 +76,17 @@ class ChildRecorder:
     #: Base name of the per-user bytecode cache directory below the system temporary directory.
     BYTECODE_CACHE_DIRECTORY: ClassVar[str] = "hisim-python-bytecode"
 
-    #: How many complete-system recording children may run at once across fleet and probe runs.
-    #: Four matches the driver's default and the probe runner's bound: each child builds a complete
-    #: system and holds it in memory, so the cap keeps four working sets side by side on the CI
-    #: runner.
-    SLOT_LIMIT: ClassVar[int] = min(4, os.cpu_count() or 1)
+    #: Environment variable overriding the automatic resource-aware recording slot limit with a
+    #: positive integer for explicit tuning or tests.
+    SLOT_LIMIT_VARIABLE: ClassVar[str] = "HISIM_RECORDING_SLOT_LIMIT"
+
+    #: Estimated peak working-set memory per complete-system recording child, in bytes (~1.5 GiB).
+    #: On a 4-core / 7 GiB CI runner this budgets 4 concurrent children, while larger workstations
+    #: and self-hosted runners scale up automatically with available CPU and RAM.
+    ESTIMATED_CHILD_MEMORY_BYTES: ClassVar[int] = 1536 * 1024 * 1024
+
+    #: Upper sentinel above which Linux cgroup v1 memory limits mean "unlimited".
+    _CGROUP_V1_UNLIMITED_BYTES: ClassVar[int] = 1 << 60
 
     #: Base name of the per-user directory below the system temporary directory whose lock files
     #: are the machine-wide recording slots.
@@ -90,6 +97,169 @@ class ChildRecorder:
 
     #: Maximum time a worker waits for a recording slot before failing loudly instead of hanging.
     SLOT_WAIT_TIMEOUT_SECONDS: ClassVar[float] = 1800.0
+
+    @classmethod
+    def _read_text_if_exists(cls, path: Path) -> Optional[str]:
+        """Return stripped UTF-8 text of ``path``, or ``None`` if it cannot be read."""
+        try:
+            return path.read_text(encoding="utf-8").strip()
+        except OSError:
+            return None
+
+    @classmethod
+    def effective_cpu_count(cls, cgroup_root: Path = Path("/sys/fs/cgroup")) -> int:
+        """Return the effective CPU budget, respecting process affinity and Linux cgroup CPU quotas.
+
+        Args:
+            cgroup_root: Root of the Linux cgroup filesystem (overridable in unit tests).
+
+        Returns:
+            At least 1 effective CPU core available to this process.
+        """
+        host_cpus = os.cpu_count() or 1
+        if hasattr(os, "sched_getaffinity"):
+            try:
+                host_cpus = min(host_cpus, max(1, len(os.sched_getaffinity(0))))
+            except OSError:
+                pass
+        budgets = [max(1, host_cpus)]
+
+        # Linux cgroup v2: "<quota> <period>" in microseconds, or "max <period>".
+        cpu_max = cls._read_text_if_exists(cgroup_root / "cpu.max")
+        if cpu_max:
+            parts = cpu_max.split()
+            if len(parts) >= 2 and parts[0] != "max":
+                try:
+                    quota, period = int(parts[0]), int(parts[1])
+                except ValueError:
+                    quota, period = 0, 0
+                if quota > 0 and period > 0:
+                    budgets.append(max(1, math.floor(quota / period)))
+
+        # Linux cgroup v1 fallback: cpu.cfs_quota_us / cpu.cfs_period_us.
+        quota_text = cls._read_text_if_exists(cgroup_root / "cpu" / "cpu.cfs_quota_us")
+        period_text = cls._read_text_if_exists(cgroup_root / "cpu" / "cpu.cfs_period_us")
+        if quota_text and period_text:
+            try:
+                quota_v1, period_v1 = int(quota_text), int(period_text)
+            except ValueError:
+                quota_v1, period_v1 = 0, 0
+            if quota_v1 > 0 and period_v1 > 0:
+                budgets.append(max(1, math.floor(quota_v1 / period_v1)))
+
+        return max(1, min(budgets))
+
+    @classmethod
+    def available_memory_bytes(
+        cls,
+        cgroup_root: Path = Path("/sys/fs/cgroup"),
+        meminfo_path: Path = Path("/proc/meminfo"),
+    ) -> Optional[int]:
+        """Return estimated available RAM in bytes from Linux cgroup/meminfo, or ``None`` elsewhere.
+
+        Args:
+            cgroup_root: Root of the Linux cgroup filesystem (overridable in unit tests).
+            meminfo_path: Path to ``/proc/meminfo`` (overridable in unit tests).
+
+        Returns:
+            Available memory in bytes, or ``None`` when the platform exposes neither source.
+        """
+        candidates: list[int] = []
+
+        # Linux cgroup v2: memory.max - memory.current (when memory.max is numeric).
+        mem_max_text = cls._read_text_if_exists(cgroup_root / "memory.max")
+        if mem_max_text and mem_max_text != "max":
+            try:
+                mem_max = int(mem_max_text)
+            except ValueError:
+                mem_max = 0
+            if mem_max > 0:
+                mem_cur_text = cls._read_text_if_exists(cgroup_root / "memory.current")
+                try:
+                    mem_cur = int(mem_cur_text) if mem_cur_text else 0
+                except ValueError:
+                    mem_cur = 0
+                candidates.append(max(0, mem_max - mem_cur))
+
+        # Linux cgroup v1 fallback: memory.limit_in_bytes - memory.usage_in_bytes.
+        v1_limit_text = cls._read_text_if_exists(cgroup_root / "memory" / "memory.limit_in_bytes")
+        if v1_limit_text:
+            try:
+                v1_limit = int(v1_limit_text)
+            except ValueError:
+                v1_limit = 0
+            if 0 < v1_limit < cls._CGROUP_V1_UNLIMITED_BYTES:
+                v1_usage_text = cls._read_text_if_exists(cgroup_root / "memory" / "memory.usage_in_bytes")
+                try:
+                    v1_usage = int(v1_usage_text) if v1_usage_text else 0
+                except ValueError:
+                    v1_usage = 0
+                candidates.append(max(0, v1_limit - v1_usage))
+
+        # Host /proc/meminfo: prefer MemAvailable, fall back to MemTotal.
+        meminfo_text = cls._read_text_if_exists(meminfo_path)
+        if meminfo_text:
+            parsed: Dict[str, int] = {}
+            for line in meminfo_text.splitlines():
+                key, sep, rest = line.partition(":")
+                if not sep or key not in ("MemAvailable", "MemTotal"):
+                    continue
+                tokens = rest.split()
+                if tokens:
+                    try:
+                        parsed[key] = int(tokens[0]) * 1024
+                    except ValueError:
+                        pass
+            if "MemAvailable" in parsed:
+                candidates.append(parsed["MemAvailable"])
+            elif "MemTotal" in parsed:
+                candidates.append(parsed["MemTotal"])
+
+        return min(candidates) if candidates else None
+
+    @classmethod
+    def available_slot_limit(
+        cls,
+        *,
+        cgroup_root: Path = Path("/sys/fs/cgroup"),
+        meminfo_path: Path = Path("/proc/meminfo"),
+    ) -> int:
+        """Compute the concurrent recording slot limit from real CPU and memory resources.
+
+        Honors :attr:`SLOT_LIMIT_VARIABLE` when set to a positive integer; otherwise returns
+        ``max(1, min(cpu_budget, ram_budget))`` where ``ram_budget`` divides available memory by
+        :attr:`ESTIMATED_CHILD_MEMORY_BYTES` (or ``cpu_budget`` alone when memory cannot be probed).
+
+        Args:
+            cgroup_root: Root of the Linux cgroup filesystem (overridable in unit tests).
+            meminfo_path: Path to ``/proc/meminfo`` (overridable in unit tests).
+
+        Returns:
+            Positive slot limit for concurrent complete-system recording children.
+
+        Raises:
+            ValueError: When :attr:`SLOT_LIMIT_VARIABLE` is set to a non-integer or value < 1.
+        """
+        override = os.environ.get(cls.SLOT_LIMIT_VARIABLE, "").strip()
+        if override:
+            try:
+                parsed_override = int(override)
+            except ValueError as refusal:
+                raise ValueError(
+                    f"{cls.SLOT_LIMIT_VARIABLE} must be a positive integer, got {override!r}."
+                ) from refusal
+            if parsed_override < 1:
+                raise ValueError(
+                    f"{cls.SLOT_LIMIT_VARIABLE} must be at least 1, got {parsed_override}."
+                )
+            return parsed_override
+
+        cpu_budget = cls.effective_cpu_count(cgroup_root=cgroup_root)
+        available_ram = cls.available_memory_bytes(cgroup_root=cgroup_root, meminfo_path=meminfo_path)
+        if available_ram is None:
+            return max(1, cpu_budget)
+        ram_budget = max(1, available_ram // cls.ESTIMATED_CHILD_MEMORY_BYTES)
+        return max(1, min(cpu_budget, ram_budget))
 
     @classmethod
     def bytecode_cache_prefix(cls) -> Optional[str]:
@@ -186,7 +356,7 @@ class ChildRecorder:
         platform.
 
         Args:
-            limit: Number of slots in the pool; :attr:`SLOT_LIMIT` when omitted.
+            limit: Number of slots in the pool; :meth:`available_slot_limit` when omitted.
             directory: The slot directory; :meth:`slot_directory` when omitted.
             timeout_seconds: Maximum wait in seconds before raising ``TimeoutError``;
                 :attr:`SLOT_WAIT_TIMEOUT_SECONDS` when omitted.
@@ -199,7 +369,7 @@ class ChildRecorder:
             TimeoutError: When no slot becomes free within ``timeout_seconds``.
             RuntimeError: When no file-locking primitive is available on this platform.
         """
-        slots = cls.SLOT_LIMIT if limit is None else limit
+        slots = cls.available_slot_limit() if limit is None else limit
         if slots < 1:
             raise ValueError(f"At least one recording slot is required, got {slots}.")
         wait_limit = cls.SLOT_WAIT_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds
@@ -261,13 +431,13 @@ class ChildRecorder:
                 "No file-locking primitive is available (neither fcntl nor msvcrt), so the "
                 "recording slot bound cannot be enforced."
             ) from refusal
-        handle.seek(0, os.SEEK_END)
-        if handle.tell() == 0:
-            handle.write(" ")
-            handle.flush()
-        handle.seek(0)
         locking = getattr(msvcrt, "locking")
         try:
+            handle.seek(0, os.SEEK_END)
+            if handle.tell() == 0:
+                handle.write(" ")
+                handle.flush()
+            handle.seek(0)
             locking(handle.fileno(), getattr(msvcrt, "LK_NBLCK"), 1)
         except OSError as refusal:
             contended = {errno.EACCES, errno.EAGAIN, getattr(errno, "EDEADLOCK", errno.EACCES)}

@@ -71,13 +71,22 @@ class ProbeRunner:
     #: Prefix of the throwaway directory the probes are recorded into.
     WORK_PREFIX: ClassVar[str] = ".probes-"
 
-    #: How many probe children may run at once across every recording process. Four matches the
-    #: fleet driver's own default: each child builds a complete system and holds it in memory, so
-    #: the cap keeps four working sets side by side on the CI runner, as plain recording does.
-    PARALLEL_PROBES: ClassVar[int] = ChildRecorder.SLOT_LIMIT
+    #: Optional fixed override for how many probe children may run at once; ``None`` uses the
+    #: resource-aware bound of :meth:`ChildRecorder.available_slot_limit`.
+    PARALLEL_PROBES: ClassVar[Optional[int]] = None
 
     #: Directory below the system temporary directory whose lock files are the machine-wide slots.
     SLOT_DIRECTORY_PREFIX: ClassVar[str] = ChildRecorder.SLOT_DIRECTORY_PREFIX
+
+    @classmethod
+    def parallel_probes(cls) -> int:
+        """Return the active concurrency bound for probe children.
+
+        Returns:
+            :attr:`PARALLEL_PROBES` when explicitly pinned, otherwise
+            :meth:`ChildRecorder.available_slot_limit`.
+        """
+        return ChildRecorder.available_slot_limit() if cls.PARALLEL_PROBES is None else cls.PARALLEL_PROBES
 
     @classmethod
     @contextmanager
@@ -136,7 +145,7 @@ class ProbeRunner:
             (probe, ModuleConfigMaterialiser.write(probe_list, probe, work_dir))
             for probe in probe_list.probes
         ]
-        workers = min(cls.PARALLEL_PROBES, len(materialised))
+        workers = min(cls.parallel_probes(), len(materialised))
         if workers <= 1:
             return {
                 probe.column: cls._record(probe_list, probe, module_config, setup, parameters, work_dir, python)
@@ -240,7 +249,7 @@ class ProbeRunner:
         Yields:
             ``None`` while the slot is held.
         """
-        with ChildRecorder.recording_slot(cls.PARALLEL_PROBES, cls._slot_directory()):
+        with ChildRecorder.recording_slot(cls.parallel_probes(), cls._slot_directory()):
             yield
 
     @classmethod

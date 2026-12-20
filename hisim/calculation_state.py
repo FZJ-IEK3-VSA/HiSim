@@ -139,6 +139,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     SurveyEntry("hisim.utils:HISIMPATH", "the paths of the shipped input files", "nothing, read-only after import", StateKind.PURE),
     SurveyEntry("hisim.utils:_load_smart_appliances_file", "the parsed smart-appliances JSON", "nothing, a bundled file", StateKind.PURE),
     # -- infrastructure: result paths, write guard, caches ----------------------------------------
+    SurveyEntry("hisim.caching:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry(
         "hisim.caching.keys:Fingerprints._THIRD_PARTY_PINS",
         "the third-party versions per import closure",
@@ -189,6 +190,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         reset_name=SCOPED_BY_WRITE_GUARD,
     ),
     # -- components -------------------------------------------------------------------------------
+    SurveyEntry("hisim.components.building:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry(
         "hisim.components.building.information:BuildingInformation._housing_reference_dataframe",
         "the parsed TABULA housing CSV",
@@ -234,8 +236,10 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         StateKind.LEAK,
         tracked=PLACEHOLDER_FACTORS_LEAK_BEAD,
     ),
+    SurveyEntry("hisim.components.generic_pv_system:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry("hisim.components.generic_pv_system.calculation:DATABASE_FILE_KEYS", "pvlib database keys per enum member", "the enum member", StateKind.PURE),
     SurveyEntry("hisim.components.pylpg_workspace:PylpgWorkspace._release", "the pylpg release read from its source", "nothing, fixed for the process", StateKind.PURE),
+    SurveyEntry("hisim.components.shared:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry("hisim.components.simple_heat_source:SimpleHeatSourceConfig.from_dict", "the legacy-field alias reader", "nothing", StateKind.PURE),
     SurveyEntry("hisim.components.simple_heat_source:_LEGACY_CONFIG_FIELD_ALIASES", "the legacy config-field aliases", "the legacy field name", StateKind.PURE),
     SurveyEntry("hisim.components.weather:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
@@ -254,6 +258,12 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     SurveyEntry("hisim.energy_system.names:NameRules._ADMITTED_EXPANDED_NAMES", "the admitted expanded component names", "the name", StateKind.PURE),
     # -- RenoVisor translator ---------------------------------------------------------------------
     SurveyEntry("hisim.renovisor.apply:MeasureRegistry.BY_ID", "the measure-application functions by measure id", "the measure id", StateKind.PURE),
+    SurveyEntry(
+        "hisim.renovisor.base_models:_BASE_MODELS",
+        "the loaded base energy-system files, one entry per path",
+        "path, mtime_ns and size",
+        StateKind.PURE,
+    ),
     SurveyEntry("hisim.renovisor.capabilities:ProbeSet._BUILT", "the built probe set and field plan", "the built artifact's key", StateKind.PURE),
     SurveyEntry(
         "hisim.renovisor.contract:ContractFiles._CACHED",
@@ -267,6 +277,12 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         "hisim.renovisor.layers:SimulatedEnvelope._INFORMATION",
         "the computed building information per building configuration, bounded to 256 entries",
         "the type-tagged frozen configuration mapping and design temperature",
+        StateKind.PURE,
+    ),
+    SurveyEntry(
+        "hisim.renovisor.layers:SimulatedEnvelope._INFORMATION_LOCK",
+        "the lock guarding SimulatedEnvelope._INFORMATION reads, writes, and FIFO eviction",
+        "nothing",
         StateKind.PURE,
     ),
     SurveyEntry(
@@ -293,12 +309,6 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         StateKind.PURE,
     ),
     SurveyEntry("hisim.renovisor.translate:_REPLACING_MEASURES", "the house paths a replacing measure writes", "the measure id", StateKind.PURE),
-    SurveyEntry(
-        "hisim.renovisor.translate:Translator._BASE_MODELS",
-        "the loaded base energy-system files, one entry per path",
-        "path, mtime_ns and size",
-        StateKind.PURE,
-    ),
     SurveyEntry("hisim.renovisor.variants:TabulaMeasures.entries", "the refurbishment-variant mapping", "the TABULA code", StateKind.PURE),
     SurveyEntry(
         "hisim.renovisor.whitelist:Whitelist._LOADED",

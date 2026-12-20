@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import errno
 import os
-import select
+import queue
 import subprocess
 import sys
 import threading
@@ -63,6 +63,7 @@ def _stub_materialiser(
         probe: ProbeConfiguration,
         directory: Path,
     ) -> Optional[Path]:
+        """Log materialisation and write an empty JSON file for non-baseline probes."""
         del cls
         events.append(("materialise", probe.column))
         if probe.is_baseline:
@@ -80,11 +81,14 @@ def _stub_parse(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.base
-def test_probe_runner_and_fleet_driver_share_child_recorder_slot_constants() -> None:
+def test_probe_runner_and_fleet_driver_share_child_recorder_slot_constants(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Catches ProbeRunner or Recorder drifting onto a separate slot directory or pool limit."""
-    assert ProbeRunner.PARALLEL_PROBES == ChildRecorder.SLOT_LIMIT
+    monkeypatch.setenv(ChildRecorder.SLOT_LIMIT_VARIABLE, "3")
+    assert ProbeRunner.parallel_probes() == ChildRecorder.available_slot_limit() == 3
     assert ProbeRunner.SLOT_DIRECTORY_PREFIX == ChildRecorder.SLOT_DIRECTORY_PREFIX
-    assert Recorder.DEFAULT_JOBS == ChildRecorder.SLOT_LIMIT
+    assert Recorder.default_jobs() == ChildRecorder.available_slot_limit() == 3
 
 
 @pytest.mark.base
@@ -119,6 +123,7 @@ def test_probe_runner_materialises_first_collects_in_probe_order_and_passes_base
         python: Optional[str] = None,
         cwd: Optional[Path] = None,
     ) -> subprocess.CompletedProcess[str]:
+        """Simulate a probe child whose baseline finishes after the second column."""
         del python, cwd
         column = arguments[arguments.index("--probe") + 1] if "--probe" in arguments else "baseline"
         nonlocal active, peak, first_wave
@@ -191,6 +196,7 @@ def test_probe_runner_sequential_branch_runs_without_thread_pool(
     _stub_parse(monkeypatch)
 
     def forbidden_pool(*_args: object, **_kwargs: object) -> Any:
+        """Fail if a thread pool is constructed on the sequential path."""
         raise AssertionError("ThreadPoolExecutor must not be constructed when workers <= 1")
 
     monkeypatch.setattr(probe_session, "ThreadPoolExecutor", forbidden_pool)
@@ -199,6 +205,7 @@ def test_probe_runner_sequential_branch_runs_without_thread_pool(
     real_slot = ChildRecorder.recording_slot
 
     def counting_slot(cls: type[ChildRecorder], *args: Any, **kwargs: Any) -> Any:
+        """Count slot acquisitions while delegating to the real slot context manager."""
         nonlocal slot_acquisitions
         slot_acquisitions += 1
         return real_slot.__func__(cls, *args, **kwargs)  # type: ignore[attr-defined]
@@ -212,6 +219,7 @@ def test_probe_runner_sequential_branch_runs_without_thread_pool(
         python: Optional[str] = None,
         cwd: Optional[Path] = None,
     ) -> subprocess.CompletedProcess[str]:
+        """Record arguments and write a stand-in YAML for sequential probe execution."""
         del python, cwd
         column = arguments[arguments.index("--probe") + 1] if "--probe" in arguments else "baseline"
         seen_args[column] = list(arguments)
@@ -256,6 +264,7 @@ def test_probe_runner_reports_first_refusal_in_probe_order(
         python: Optional[str] = None,
         cwd: Optional[Path] = None,
     ) -> subprocess.CompletedProcess[str]:
+        """Fail fast_failure before slow_failure to verify probe-order error reporting."""
         del python, cwd
         column = arguments[arguments.index("--probe") + 1] if "--probe" in arguments else "baseline"
         if column == "slow_failure":
@@ -304,6 +313,7 @@ def test_probe_runner_shares_the_slot_pool_across_concurrent_runs(
         python: Optional[str] = None,
         cwd: Optional[Path] = None,
     ) -> subprocess.CompletedProcess[str]:
+        """Track peak concurrent probe children across two overlapping ProbeRunner runs."""
         del python, cwd
         column = arguments[arguments.index("--probe") + 1] if "--probe" in arguments else "baseline"
         nonlocal active, peak, entered_count
@@ -330,6 +340,7 @@ def test_probe_runner_shares_the_slot_pool_across_concurrent_runs(
     monkeypatch.setattr(probe_session.ChildRecorder, "run", classmethod(lambda cls, *a, **kw: fake_run(*a, **kw)))
 
     def run_one(name: str) -> Dict[str, Any]:
+        """Run one two-column ProbeRunner session inside its own subdirectory."""
         work_dir = tmp_path / name
         work_dir.mkdir()
         setup = tmp_path / f"{name}.py"
@@ -373,6 +384,13 @@ def test_probe_slot_blocks_another_process_until_released(
         "    print('acquired', flush=True)\n"
     )
     child: Optional[subprocess.Popen[str]] = None
+    lines: queue.Queue[str] = queue.Queue()
+
+    def _read_lines(stream: Any) -> None:
+        """Forward lines from child stdout into a queue portably across POSIX and Windows."""
+        for line in iter(stream.readline, ""):
+            lines.put(line.strip())
+
     try:
         with ProbeRunner._probe_slot():
             child = subprocess.Popen(  # pylint: disable=consider-using-with
@@ -380,20 +398,23 @@ def test_probe_slot_blocks_another_process_until_released(
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                env=ChildRecorder.environment(),
             )
             assert child.stdout is not None
+            reader = threading.Thread(target=_read_lines, args=(child.stdout,), daemon=True)
+            reader.start()
             # Deterministic handshake: wait until the child has imported everything and reached the lock.
-            ready, _, _ = select.select([child.stdout], [], [], 10.0)
-            assert ready, "child did not reach the slot lock in time"
-            assert child.stdout.readline().strip() == "waiting"
+            assert lines.get(timeout=10.0) == "waiting"
             # While the parent holds the only slot, the child must not print 'acquired' or exit.
-            premature, _, _ = select.select([child.stdout], [], [], 0.15)
-            assert not premature, f"child acquired the slot while parent held it: {child.stdout.readline()!r}"
+            with pytest.raises(queue.Empty):
+                premature = lines.get(timeout=0.15)
+                raise AssertionError(f"child acquired the slot while parent held it: {premature!r}")
             assert child.poll() is None, child.communicate()
         assert child is not None
-        stdout, stderr = child.communicate(timeout=10)
-        assert child.returncode == 0, stderr
-        assert stdout.strip() == "acquired"
+        assert lines.get(timeout=10.0) == "acquired"
+        reader.join(timeout=5.0)
+        stderr = child.stderr.read() if child.stderr is not None else ""
+        assert child.wait(timeout=10.0) == 0, stderr
     finally:
         if child is not None and child.poll() is None:
             child.kill()
@@ -405,7 +426,7 @@ def test_probe_child_and_fleet_twin_child_contend_for_one_shared_slot_pool(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Catches ProbeRunner and Recorder locking separate pools and doubling peak memory."""
-    monkeypatch.setattr(ChildRecorder, "SLOT_LIMIT", 1)
+    monkeypatch.setenv(ChildRecorder.SLOT_LIMIT_VARIABLE, "1")
     monkeypatch.setattr(ProbeRunner, "PARALLEL_PROBES", 1)
     monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
     events: List[Tuple[str, str]] = []
@@ -422,6 +443,7 @@ def test_probe_child_and_fleet_twin_child_contend_for_one_shared_slot_pool(
     real_try_lock = ChildRecorder._try_lock
 
     def observing_try_lock(handle: Any) -> bool:
+        """Signal an event when a second worker observes slot lock contention."""
         acquired = real_try_lock(handle)
         if not acquired:
             second_waiting_on_lock.set()
@@ -434,6 +456,7 @@ def test_probe_child_and_fleet_twin_child_contend_for_one_shared_slot_pool(
         python: Optional[str] = None,
         cwd: Optional[Path] = None,
     ) -> subprocess.CompletedProcess[str]:
+        """Hold the first worker inside the slot until the second worker contends on it."""
         del python, cwd
         nonlocal active, peak
         with lock:
@@ -497,6 +520,7 @@ def test_grouped_fleet_child_does_not_hold_a_slot_before_its_probes(
 ) -> None:
     """Catches a grouped parent holding a slot while its probe children wait on the same pool."""
     def forbidden_slot(cls: type[ChildRecorder], *args: object, **kwargs: object) -> Any:
+        """Fail if a grouped orchestrator parent tries to acquire a slot."""
         del cls, args, kwargs
         raise AssertionError("a grouped parent must not hold a slot while spawning probe children")
 
@@ -507,6 +531,7 @@ def test_grouped_fleet_child_does_not_hold_a_slot_before_its_probes(
         python: Optional[str] = None,
         cwd: Optional[Path] = None,
     ) -> subprocess.CompletedProcess[str]:
+        """Return a successful empty recording for the grouped orchestrator child."""
         del python, cwd
         return subprocess.CompletedProcess(arguments, 0, "", "")
 
@@ -564,6 +589,7 @@ def test_try_lock_windows_msvcrt_branch_handles_success_contention_and_unexpecte
     setattr(fake_msvcrt, "LK_NBLCK", 2)
 
     def fake_locking(fd: int, mode: int, nbytes: int) -> None:
+        """Record msvcrt.locking arguments and optionally raise a simulated OSError."""
         calls.append((fd, mode, nbytes))
         err = mode_to_raise["error"]
         if err is not None:
@@ -590,6 +616,32 @@ def test_try_lock_windows_msvcrt_branch_handles_success_contention_and_unexpecte
         with pytest.raises(OSError) as caught:
             ChildRecorder._try_lock(handle)
         assert caught.value.errno == errno.EBADF
+
+    # 4. Cold-start EACCES during flush of a brand-new 0-byte file is treated as contention.
+    class _ContendedInitHandle:
+        """Stand-in handle raising EACCES on flush during cold-start byte initialization."""
+
+        def seek(self, _offset: int, _whence: int = 0) -> int:
+            """Accept seek calls."""
+            return 0
+
+        def tell(self) -> int:
+            """Report an empty 0-byte file."""
+            return 0
+
+        def write(self, _text: str) -> int:
+            """Accept the single padding byte."""
+            return 1
+
+        def flush(self) -> None:
+            """Simulate another worker locking byte 0 before flush completes."""
+            raise OSError(errno.EACCES, "contended init")
+
+        def fileno(self) -> int:
+            """Return a dummy file descriptor."""
+            return 0
+
+    assert ChildRecorder._try_lock(_ContendedInitHandle()) is False  # type: ignore[arg-type]
 
 
 @pytest.mark.base
@@ -674,14 +726,15 @@ def test_importing_recording_package_does_not_require_fcntl() -> None:
         "sys.modules['fcntl'] = None; "
         "from hisim.energy_system.recording import ProbeRunner; "
         "from hisim.energy_system.recording.child_recorder import ChildRecorder; "
-        "assert ProbeRunner.PARALLEL_PROBES >= 1; "
-        "assert ChildRecorder.SLOT_LIMIT >= 1"
+        "assert ProbeRunner.parallel_probes() >= 1; "
+        "assert ChildRecorder.available_slot_limit() >= 1"
     )
     completed = subprocess.run(
         [sys.executable, "-c", probe],
         check=False,
         capture_output=True,
         text=True,
+        env=ChildRecorder.environment(),
     )
 
     assert completed.returncode == 0, completed.stderr or completed.stdout
@@ -712,6 +765,49 @@ def test_slot_lock_fails_loudly_without_any_locking_primitive(tmp_path: Path) ->
         check=False,
         capture_output=True,
         text=True,
+        env=ChildRecorder.environment(),
     )
 
     assert completed.returncode == 0, completed.stderr or completed.stdout
+
+
+@pytest.mark.base
+def test_available_slot_limit_scales_from_real_cpu_memory_and_env_override(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Catches hardcoded slot caps ignoring cgroup CPU/RAM limits, meminfo, or env overrides."""
+    monkeypatch.delenv(ChildRecorder.SLOT_LIMIT_VARIABLE, raising=False)
+    monkeypatch.setattr(os, "cpu_count", lambda: 16)
+    if hasattr(os, "sched_getaffinity"):
+        monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: set(range(16)))
+
+    cgroup = tmp_path / "cgroup"
+    cgroup.mkdir()
+    meminfo = tmp_path / "meminfo"
+
+    # 1. Cgroup v2 CPU quota (6 cores) vs RAM headroom (5 GiB -> 3 slots at 1.5 GiB/child).
+    (cgroup / "cpu.max").write_text("600000 100000\n", encoding="utf-8")
+    (cgroup / "memory.max").write_text(str(7 * 1024**3), encoding="utf-8")
+    (cgroup / "memory.current").write_text(str(2 * 1024**3), encoding="utf-8")
+    meminfo.write_text("MemTotal: 67108864 kB\nMemAvailable: 50331648 kB\n", encoding="utf-8")
+    assert ChildRecorder.effective_cpu_count(cgroup_root=cgroup) == 6
+    assert ChildRecorder.available_slot_limit(cgroup_root=cgroup, meminfo_path=meminfo) == 3
+
+    # 2. Large box (16 CPUs, 32 GiB available, unlimited cgroup) scales above 4.
+    (cgroup / "cpu.max").write_text("max 100000\n", encoding="utf-8")
+    (cgroup / "memory.max").write_text("max\n", encoding="utf-8")
+    meminfo.write_text("MemTotal: 67108864 kB\nMemAvailable: 33554432 kB\n", encoding="utf-8")
+    assert ChildRecorder.available_slot_limit(cgroup_root=cgroup, meminfo_path=meminfo) == 16
+
+    # 3. Missing Linux files (Windows/macOS fallback) uses CPU budget safely.
+    missing = tmp_path / "does_not_exist"
+    assert ChildRecorder.available_memory_bytes(cgroup_root=missing, meminfo_path=missing) is None
+    assert ChildRecorder.available_slot_limit(cgroup_root=missing, meminfo_path=missing) == 16
+
+    # 4. Env var override accepts positive integers and rejects invalid or non-positive values.
+    monkeypatch.setenv(ChildRecorder.SLOT_LIMIT_VARIABLE, "5")
+    assert ChildRecorder.available_slot_limit(cgroup_root=cgroup, meminfo_path=meminfo) == 5
+    for bad_value in ("0", "-3", "four"):
+        monkeypatch.setenv(ChildRecorder.SLOT_LIMIT_VARIABLE, bad_value)
+        with pytest.raises(ValueError, match=ChildRecorder.SLOT_LIMIT_VARIABLE):
+            ChildRecorder.available_slot_limit(cgroup_root=cgroup, meminfo_path=meminfo)

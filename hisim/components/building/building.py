@@ -1581,44 +1581,29 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             + 1.0 / self.heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin
         )
         self._transmission_heat_transfer_coeff_2_in_watt_per_kelvin = (
-            self._transmission_heat_transfer_coeff_1_in_watt_per_kelvin
-            + self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin
+            self._transmission_heat_transfer_coeff_1_in_watt_per_kelvin + self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin
         )
         self._transmission_heat_transfer_coeff_3_in_watt_per_kelvin = 1.0 / (
             1.0 / self._transmission_heat_transfer_coeff_2_in_watt_per_kelvin
             + 1.0 / self.internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
         )
-        effective_mass_share = (
-            self.my_building_information.effective_mass_area_in_m2
-            / self.my_building_information.total_internal_surface_area_in_m2
-        )
+        effective_mass_share = self.my_building_information.effective_mass_area_in_m2 / self.my_building_information.total_internal_surface_area_in_m2
         self._effective_mass_to_total_surface_ratio = effective_mass_share
         self._surface_gain_share = 1 - effective_mass_share - self.share_of_gains_lost_through_windows
         self._transmission_3_plus_external = (
-            self._transmission_heat_transfer_coeff_3_in_watt_per_kelvin
-            + self.external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
+            self._transmission_heat_transfer_coeff_3_in_watt_per_kelvin + self.external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
         )
-        self._cached_crank_nicolson_dt_in_seconds = self.seconds_per_timestep
-        self._thermal_mass_capacity_per_timestep_in_joule_per_kelvin = (
-            self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
-            / self.seconds_per_timestep
-        )
-        self._next_thermal_mass_numerator_factor = (
-            self._thermal_mass_capacity_per_timestep_in_joule_per_kelvin
-            - 0.5 * self._transmission_3_plus_external
-        )
-        self._next_thermal_mass_denominator = (
-            self._thermal_mass_capacity_per_timestep_in_joule_per_kelvin
-            + 0.5 * self._transmission_3_plus_external
-        )
+        self._cached_crank_nicolson_dt_in_seconds = 0
+        self._next_thermal_mass_numerator_factor = 0.0
+        self._next_thermal_mass_denominator = 0.0
+        self._refresh_crank_nicolson_factors()
         self._internal_surface_temperature_denominator = (
             self.internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
             + self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin
             + self._transmission_heat_transfer_coeff_1_in_watt_per_kelvin
         )
         self._indoor_air_temperature_denominator = (
-            self.heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin
-            + self.thermal_conductance_by_ventilation_in_watt_per_kelvin
+            self.heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin + self.thermal_conductance_by_ventilation_in_watt_per_kelvin
         )
 
         # Get windows
@@ -2510,18 +2495,9 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     def _refresh_crank_nicolson_factors(self) -> None:
         """Cache Crank-Nicolson thermal-mass factors for ``self.seconds_per_timestep``."""
         self._cached_crank_nicolson_dt_in_seconds = self.seconds_per_timestep
-        self._thermal_mass_capacity_per_timestep_in_joule_per_kelvin = (
-            self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
-            / self.seconds_per_timestep
-        )
-        self._next_thermal_mass_numerator_factor = (
-            self._thermal_mass_capacity_per_timestep_in_joule_per_kelvin
-            - 0.5 * self._transmission_3_plus_external
-        )
-        self._next_thermal_mass_denominator = (
-            self._thermal_mass_capacity_per_timestep_in_joule_per_kelvin
-            + 0.5 * self._transmission_3_plus_external
-        )
+        capacity_per_step = self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin / self.seconds_per_timestep
+        self._next_thermal_mass_numerator_factor = capacity_per_step - 0.5 * self._transmission_3_plus_external
+        self._next_thermal_mass_denominator = capacity_per_step + 0.5 * self._transmission_3_plus_external
 
     def calc_next_thermal_mass_temperature_in_celsius(
         self,

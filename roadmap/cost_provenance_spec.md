@@ -395,7 +395,12 @@ the class or the class from the band. A field-data value takes its band from the
 One small pull request per row or group of rows. Step 3 also found values read without a record that the table
 below did not list; the last pull request records them too: `vat_rate`, `energy_related_cost_share`,
 `anyway_threshold_years_override`, `scaling_exponent`, the service-life lookup of `staged.py` and the one of
-`renovisor/economics.py` (`UnknownAge.service_life`, which dates installations). One small pull request per row or group of rows. After the last one, a test asserts that every `CashFlowEntry` of
+`renovisor/economics.py` (`UnknownAge.service_life`, which dates installations). Part 3c found more: the emission factor behind the
+`ENERGY_CO2_PRICE` entries, the allocation's CO2 split share and apportionable maintenance share, the living area,
+cold rent and building emissions that set the levy caps and the CO2 tiers (request or simulation values, recorded
+with that origin), and the `tax_and_levy_share` the macroeconomic view strips. Loan flows cite the loan terms and
+the year-0 entries their principal is netted from; the levy cites every parameter of its rule and its whole basis;
+emission factors are recorded for every billed carrier. One small pull request per row or group of rows. After the last one, a test asserts that every `CashFlowEntry` of
 the reference setups carries at least one id and that no calculator reads a database value without a record.
 
 | Break | Where | Fix |

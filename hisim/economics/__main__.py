@@ -259,7 +259,7 @@ def _cmd_evaluate(args: argparse.Namespace) -> int:
     Returns:
         0; failures are exceptions that `main` turns into exit code 2.
     """
-    AuditLayerProbe.require(draws_figures=args.audit_heatmap)
+    AuditLayerProbe.require(draws_figures=bool(args.audit_heatmap and not args.scenarios))
     context = _build_context(args.results_dir, args)
     if args.scenarios:
         cube = _write_scenario_cube(context, args.scenarios, args.results_dir)

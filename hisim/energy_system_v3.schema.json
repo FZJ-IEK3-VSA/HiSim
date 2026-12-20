@@ -469,12 +469,6 @@
                   },
                   "e_bat_custom": {
                     "type": "number"
-                  },
-                  "total_charged_energy_in_kilowatthour": {
-                    "type": "number"
-                  },
-                  "total_discharged_energy_in_kilowatthour": {
-                    "type": "number"
                   }
                 }
               },

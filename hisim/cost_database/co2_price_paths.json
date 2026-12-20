@@ -1,25 +1,46 @@
 {
   "eu_shared": {
     "ets2_low": {
-      "2027": 55,
-      "2030": 70,
-      "2035": 90,
-      "2040": 110,
-      "2045": 130
+      "points": {
+        "2027": 55,
+        "2030": 70,
+        "2035": 90,
+        "2040": 110,
+        "2045": 130
+      },
+      "source_ids": [
+        "src_expert_eu_ets2_corridor"
+      ],
+      "evidence_class": "judgement",
+      "author": "human"
     },
     "ets2_central": {
-      "2027": 85,
-      "2030": 120,
-      "2035": 170,
-      "2040": 220,
-      "2045": 280
+      "points": {
+        "2027": 85,
+        "2030": 120,
+        "2035": 170,
+        "2040": 220,
+        "2045": 280
+      },
+      "source_ids": [
+        "src_expert_eu_ets2_corridor"
+      ],
+      "evidence_class": "judgement",
+      "author": "human"
     },
     "ets2_high": {
-      "2027": 120,
-      "2030": 180,
-      "2035": 250,
-      "2040": 320,
-      "2045": 400
+      "points": {
+        "2027": 120,
+        "2030": 180,
+        "2035": 250,
+        "2040": 320,
+        "2045": 400
+      },
+      "source_ids": [
+        "src_expert_eu_ets2_corridor"
+      ],
+      "evidence_class": "judgement",
+      "author": "human"
     }
   },
   "countries": {

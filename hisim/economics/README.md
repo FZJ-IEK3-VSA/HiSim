@@ -390,6 +390,7 @@ simulation in shadow mode).
 | `facts.py` | What components/meters declare: `ComponentCostFacts`, `EnergyFlowFacts`, `BillingDeterminants`, `ExistingAsset(Register)`, `CostRelevance` (§3.3, §3.4, §9.2). Deliberately a leaf module so `hisim/component.py` can import it. |
 | `database.py` | Loads/validates `hisim/cost_database/` (device entries, energy prices, CO2 paths, escalation defaults, source registry) and applies scenario **data overlays** (§3.5, §4.6). |
 | `provenance.py` | The provenance ledger: interned `ParameterProvenance` records with the unit and evidence of each database value, `ProvenanceReport` rendering (§3.10). |
+| `engine_defaults.py` | `EngineDefaults`: the horizon, interest, escalation, CO2 damage cost, anyway threshold and fallback service life the engine assumes when the caller sets none, each recorded once per evaluation as `ENGINE_DEFAULT` (or `CONFIG_OVERRIDE` when set) (§4.3). |
 | `sources.py`, `evidence_vocabulary.py` | The source registry and the evidence statements of the data files: the per-field provenance blocks (`FieldEvidence`), the one statement of a CO2 path, tariff or scheme (`RowEvidence`), and the vocabularies `EvidenceClass`, `EvidenceAuthor`, `BandBasis`, `PriceScope` (§3.0a). |
 | `timeline.py` | `CashFlowEntry`, `CashFlowTimeline`, `CostCategory`, `Actor` — the canonical timeline and its NPV/pivot helpers (§3.6). |
 | `financing.py` | `FinancingPlan` and annuity / interest-only loan schedules (§4.4). |
@@ -488,6 +489,13 @@ Every `DATABASE_ENTRY` record of the provenance ledger (`cost_provenance.json`) 
 its field — `evidence_class`, `author`, `band_basis`, `derivation` — and the value's `unit`
 (`"EUR/kW"`, `"EUR/a"`, `"1/a"`, `"a"`, `"1"` for a dimensionless share, null for a categorical
 value). A ledger archived before these keys existed loads with them null.
+
+An `ENGINE_DEFAULT` record (§4.3) states the same keys: it cites `src_expert_engine_defaults` and is
+rated `judgement`, author `human`. The rate an entry escalates with is a record that entry cites
+(`calculators/escalation.EscalationRecords`): a rate of `escalation_defaults_<COUNTRY>.json` as
+`DATABASE_ENTRY`, a rate set in `EconomicParameters` as `CONFIG_OVERRIDE`, and the general or
+investment rate the chain falls back to as that rate's own record. A CO2 price entry cites the
+path point it was priced at (§3.4).
 
 Today every value is `judgement`: no source in the registries stores the passage that states the
 number, so none can be checked. The author is `ai` where the statement cites an AI-made source
@@ -667,7 +675,12 @@ Named `low`/`central`/`high` paths per country, as year→€/t points with **st
 (the last defined point ≤ the year applies). Shared EU segments live under `eu_shared` and are
 referenced via `include_eu_shared` instead of duplicated. Selected via
 `EconomicParameters.co2_price_scenario` (`"none"` disables carbon pricing). A path states one
-evidence statement beside its `points` (§3.0a).
+evidence statement beside its `points` (§3.0a), and so does each `eu_shared` segment
+(`{"points": {...}, "source_ids": [...], "evidence_class": ..., "author": ...}`); a year defined
+both by a path and by a segment it includes fails loading. A CO2 price entry cites the point that
+priced its year, recorded as `co2_price_paths.<country>.<path>@<year>` or
+`co2_price_paths.eu_shared.<segment>@<year>` with the statement of the part it comes from. The
+ETS2 corridor from 2027 cites `src_expert_eu_ets2_corridor`, an estimate no source states.
 
 ### 3.5 `escalation_defaults_<COUNTRY>.json` — price-change defaults
 
@@ -819,6 +832,16 @@ policy for every entry point, see `evaluator.effective_price_basis_year`, and th
 is recorded on the result's `parameters`),
 `apply_subsidies` (True), `allow_counterfactual_billing` (False — rebilling a load profile
 under a tariff it was not simulated with must be opted into, §4.6).
+
+Every evaluation records the horizon, the interest rate, the general and investment escalation
+rates, the CO2 damage cost, the anyway threshold and the fallback service life of a replaced asset
+without a database row (20 a) once in its ledger (`engine_defaults.EngineDefaults`): as
+`ENGINE_DEFAULT`, citing `src_expert_engine_defaults`, rated `judgement` by a `human`, when the
+run uses the engine's value, and as `CONFIG_OVERRIDE` when the caller set another. Whether the
+caller set a value is told by comparing it with the default, so a value set to exactly the default
+is recorded as the default; a value a RenoVisor request or a scenario axis sets is recorded as
+`CONFIG_OVERRIDE` too. The interest rate and the horizon are the `discounting_parameters` of every
+`explain` report.
 
 ---
 

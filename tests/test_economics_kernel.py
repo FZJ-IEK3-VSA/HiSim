@@ -399,13 +399,13 @@ class TestProvenanceLedger:
                 )
             )
 
-    def test_simulation_outputs_and_engine_defaults_need_no_sources(self):
-        """Those two origins legitimately carry no source ids."""
+    def test_simulation_outputs_need_no_sources(self):
+        """A simulation output legitimately carries no source ids; an engine default no longer does."""
         ledger = ProvenanceLedger()
-        for origin in (ParameterOrigin.SIMULATION_OUTPUT, ParameterOrigin.ENGINE_DEFAULT):
-            assert not origin.requires_sources
-            ledger.record(ParameterProvenance(parameter=f"x.{origin.value}", value=1.0, origin=origin))
-        assert len(ledger) == 2
+        assert not ParameterOrigin.SIMULATION_OUTPUT.requires_sources
+        assert ParameterOrigin.ENGINE_DEFAULT.requires_sources
+        ledger.record(ParameterProvenance(parameter="x.SIMULATION_OUTPUT", value=1.0, origin=ParameterOrigin.SIMULATION_OUTPUT))
+        assert len(ledger) == 1
 
     def test_json_roundtrip_restores_records_and_bands(self):
         """Archived results stay explainable offline."""

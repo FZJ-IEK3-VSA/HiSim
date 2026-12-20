@@ -21,6 +21,7 @@ from hisim import log
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import (
     Co2PricePath,
+    Co2PriceSegment,
     CostDataError,
     DeviceEntry,
     EnergyContent,
@@ -179,6 +180,11 @@ class CostDatabase:
     sweeps.
     """
 
+    #: Stem of the CO2 price path file, also the first element of a CO2 point's record.
+    CO2_FILE_STEM = "co2_price_paths"
+    #: Key of the EU-wide segments in the CO2 price path file.
+    CO2_SHARED_KEY = "eu_shared"
+
     #: Default on-disk location of the shipped cost database.
     DEFAULT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cost_database")
 
@@ -223,7 +229,7 @@ class CostDatabase:
             elif file_name.startswith("energy_prices_"):
                 country = file_name[len("energy_prices_"):-len(".json")]
                 self.energy_prices[country] = self._load_energy_prices(path, file_name)
-            elif file_name == "co2_price_paths.json":
+            elif file_name == f"{CostDatabase.CO2_FILE_STEM}.json":
                 self._load_co2_price_paths(path)
             elif file_name.startswith("escalation_defaults_"):
                 country = file_name[len("escalation_defaults_"):-len(".json")]
@@ -356,33 +362,55 @@ class CostDatabase:
 
         A path is a list of (year, EUR/t) points per country and scenario name (`low`, `central`, `high`); downstream,
         the last point at or before a year applies. Segments shared by all EU states live once under `eu_shared` and
-        are pulled in by `include_eu_shared`. Points are sorted after merging.
+        are pulled in by `include_eu_shared`; each segment states its own sources and evidence, so a point keeps the
+        statement of the segment it comes from (`Co2PricePath.segment_by_year`). Points are sorted after merging.
 
         Raises:
-            CostDataError: On a missing or unresolvable source, a missing or invalid evidence statement, or an
-                `include_eu_shared` reference to an unknown segment.
+            CostDataError: On a missing or unresolvable source, a missing or invalid evidence statement of a path or a
+                segment, an `include_eu_shared` reference to an unknown segment, or a year defined twice in one path.
         """
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
-        shared: Dict[str, List[Tuple[int, float]]] = {}
-        for name, segment_points in (raw.get("eu_shared") or {}).items():
-            shared[name] = sorted((int(year), float(price)) for year, price in segment_points.items())
+        shared: Dict[str, Tuple[List[Tuple[int, float]], Co2PriceSegment]] = {}
+        for name, segment_definition in (raw.get("eu_shared") or {}).items():
+            location = f"{self.CO2_SHARED_KEY}/{name}"
+            shared[name] = (self._co2_points(segment_definition), self._co2_segment(segment_definition, location))
         for country, paths in (raw.get("countries") or {}).items():
             for name, definition in paths.items():
-                context = f"co2_price_paths.json:{country}/{name}"
-                evidence = RowEvidence.from_row(definition, context)
-                self.sources.resolve_evidence(evidence, context)
-                source_ids = evidence.statement.source_ids
-                points: List[Tuple[int, float]] = []
-                for year, price in (definition.get("points") or {}).items():
-                    points.append((int(year), float(price)))
+                own = self._co2_segment(definition, f"{country}/{name}")
+                points = self._co2_points(definition)
+                segment_by_year = {year: own for year, _ in points}
                 for include in definition.get("include_eu_shared", []):
                     if include not in shared:
-                        raise CostDataError(f"{context}: unknown eu_shared segment {include!r}.")
-                    points.extend(shared[include])
+                        raise CostDataError(f"co2_price_paths.json:{own.location}: unknown eu_shared segment {include!r}.")
+                    shared_points, segment = shared[include]
+                    overlap = sorted(set(segment_by_year) & {year for year, _ in shared_points})
+                    if overlap:
+                        raise CostDataError(
+                            f"co2_price_paths.json:{own.location}: the years {overlap} are defined both by the path and by "
+                            f"eu_shared segment {include!r}; each year needs one point."
+                        )
+                    points.extend(shared_points)
+                    segment_by_year.update({year: segment for year, _ in shared_points})
                 self.co2_price_paths[(country, name)] = Co2PricePath(
-                    country=country, name=name, points=sorted(points), source_ids=source_ids
+                    country=country, name=name, points=sorted(points), source_ids=own.statement.source_ids, segment_by_year=segment_by_year
                 )
+
+    @staticmethod
+    def _co2_points(definition: Dict[str, Any]) -> List[Tuple[int, float]]:
+        """Return the points of a CO2 path or segment as sorted ``(year, EUR/t)`` pairs, e.g. ``[(2027, 85.0)]``."""
+        return sorted((int(year), float(price)) for year, price in (definition.get("points") or {}).items())
+
+    def _co2_segment(self, definition: Dict[str, Any], location: str) -> Co2PriceSegment:
+        """Read the evidence statement of a CO2 path or an `eu_shared` segment and resolve its sources.
+
+        Raises:
+            CostDataError: If the statement is missing or invalid or cites an unknown source.
+        """
+        context = f"co2_price_paths.json:{location}"
+        evidence = RowEvidence.from_row(definition, context)
+        self.sources.resolve_evidence(evidence, context)
+        return Co2PriceSegment(location=location, statement=evidence.statement)
 
     def _read_field_evidence(self, item: Dict[str, Any], field_names: Sequence[str], context: str) -> FieldEvidence:
         """Read a row's provenance blocks and resolve their sources against the registry.
@@ -751,6 +779,48 @@ class CostDatabase:
             f"{content.kwh_per_quantity_unit:.6g} kWh/{symbol} = "
             f"{converted_value:.6g} {numerator_unit}/kWh (LHV: {content.source_label})"
         )
+
+    @staticmethod
+    def co2_price_record(path: Co2PricePath, year: int) -> ParameterProvenance:
+        """Return the DATABASE_ENTRY record of the CO2 path point that prices a calendar year.
+
+        The point is the path's last point at or before the year (`Co2PricePath.point_at`); the record carries the
+        statement of the segment the point comes from. Example: the German central path prices 2030 at the 2030
+        point of the shared EU segment, recorded as ``co2_price_paths.eu_shared.ets2_central@2030`` = 120 EUR/t with
+        that segment's sources.
+
+        Args:
+            path: The CO2 price path the evaluation prices carbon with.
+            year: The calendar year of the emission.
+
+        Returns:
+            The record, not yet interned.
+
+        Raises:
+            CostDataError: If the year lies before the path's first point (its price of 0 rests on no point), or the
+                path does not say which segment the point comes from.
+        """
+        point = path.point_at(year)
+        if point is None or point[0] not in path.segment_by_year:
+            raise CostDataError(f"CO2 price path {path.country}/{path.name} has no recorded point at or before {year}.")
+        segment = path.segment_by_year[point[0]]
+        statement = segment.statement
+        return ParameterProvenance(
+            parameter=f"{CostDatabase.CO2_FILE_STEM}.{segment.location.replace('/', '.')}@{point[0]}",
+            value=point[1],
+            origin=ParameterOrigin.DATABASE_ENTRY,
+            data_file=f"{CostDatabase.CO2_FILE_STEM}.json#{segment.location}",
+            source_ids=statement.source_ids,
+            unit=Co2PricePath.UNIT,
+            evidence_class=statement.evidence_class,
+            author=statement.authorship.author,
+            band_basis=statement.band_basis,
+            derivation=statement.derivation,
+        )
+
+    def provenance_for_co2_price(self, path: Co2PricePath, year: int, ledger: ProvenanceLedger) -> int:
+        """Record the CO2 path point that prices a calendar year (`co2_price_record`) and return its ledger id."""
+        return ledger.record(self.co2_price_record(path, year))
 
     def provenance_for_price(self, entry: EnergyPriceEntry, ledger: ProvenanceLedger, parameter_field: str) -> int:
         """Add a DATABASE_ENTRY provenance record for one field of an energy price entry and return its id.

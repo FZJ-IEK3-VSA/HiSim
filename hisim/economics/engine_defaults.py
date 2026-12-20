@@ -1,0 +1,221 @@
+"""The cost engine's default assumptions and the ledger records that state where each value came from.
+
+An engine default is a value the engine uses when the caller states none: the 20-year horizon, the 3 % interest
+rate, the 2 % general and investment escalation rates, the 250 EUR/t CO2 damage cost, the 2-year anyway threshold and
+the 20-year service life of a replaced asset the database does not price. `EngineDefaults.record_evaluation_defaults`
+records each of them once per evaluation: as ENGINE_DEFAULT, citing the registry entry of the engine's default table
+and rated judgement by a human, when the run uses the engine's value; as CONFIG_OVERRIDE when the caller set another.
+The interest rate and the horizon are the discounting parameters a `ProvenanceReport` lists beside its entries.
+"""
+
+from __future__ import annotations
+
+import enum
+from types import MappingProxyType
+from typing import ClassVar, Dict, List, Mapping, Optional, Tuple
+
+from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
+from hisim.economics.parameters import EconomicParameters
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
+
+
+class EngineParameter(str, enum.Enum):
+    """An assumption of the cost engine that has an engine default; the value is the name of its field.
+
+    All but `FALLBACK_SERVICE_LIFE` are fields of `EconomicParameters`, which the caller may set. The fallback service
+    life is a constant of the engine: the service life assumed for a replaced asset that the register prices by an
+    override and the database has no row for.
+    """
+
+    OBSERVATION_PERIOD = "observation_period_in_years"
+    INTEREST_RATE = "interest_rate"
+    GENERAL_PRICE_ESCALATION_RATE = "general_price_escalation_rate"
+    INVESTMENT_PRICE_ESCALATION_RATE = "investment_price_escalation_rate"
+    FEED_IN_ESCALATION_RATE = "feed_in_escalation_rate"
+    CO2_DAMAGE_COST = "co2_damage_cost_in_euro_per_ton"
+    ANYWAY_THRESHOLD = "anyway_threshold_years"
+    FALLBACK_SERVICE_LIFE = "fallback_service_life_in_years"
+
+    @property
+    def parameter_path(self) -> str:
+        """Return the dotted path the ledger records this assumption under, e.g. "parameters.interest_rate"."""
+        return f"{EngineDefaults.PARAMETER_PREFIX}.{self.value}"
+
+
+class EngineDefaults:
+    """The engine's default table: the statement behind every engine default and the records built from it.
+
+    Every engine default cites one registry entry, `SOURCE_ID`, rated judgement by a human, until the data track
+    sources each value. A value the caller set to something else is recorded as CONFIG_OVERRIDE with an inline source,
+    because `EconomicParameters` carries no source for what the caller states. Whether the caller set a value is told
+    by comparing it with the engine's own default: a value set to exactly the default cannot be told apart and is
+    recorded as the engine default it equals.
+
+    Example: with ``EconomicParameters(interest_rate=0.05)`` the evaluation records ``parameters.interest_rate`` = 0.05
+    as CONFIG_OVERRIDE and ``parameters.observation_period_in_years`` = 20 as ENGINE_DEFAULT.
+    """
+
+    #: The registry entry of the engine's default table (`hisim/cost_database/sources.json`).
+    SOURCE_ID: ClassVar[str] = "src_expert_engine_defaults"
+    #: The evidence class of every engine default: no source states these values.
+    EVIDENCE_CLASS: ClassVar[EvidenceClass] = EvidenceClass.JUDGEMENT
+    #: Who set the engine defaults: the team that wrote the engine.
+    AUTHOR: ClassVar[EvidenceAuthor] = EvidenceAuthor.HUMAN
+    #: The inline source of a value the caller set in `EconomicParameters`.
+    CONFIGURED_SOURCE_ID: ClassVar[str] = "inline:set by the caller in EconomicParameters"
+    #: First element of the dotted path of a parameter record.
+    PARAMETER_PREFIX: ClassVar[str] = "parameters"
+    #: Service life assumed for a replaced asset priced by an override that has no database row, in years.
+    FALLBACK_SERVICE_LIFE_IN_YEARS: ClassVar[float] = 20.0
+    #: Unit of each assumption as the ledger records it: "a" years, "1/a" a rate per year, "EUR/t" euro per ton CO2.
+    UNITS: ClassVar[Mapping[EngineParameter, str]] = MappingProxyType({
+        EngineParameter.OBSERVATION_PERIOD: "a",
+        EngineParameter.INTEREST_RATE: "1/a",
+        EngineParameter.GENERAL_PRICE_ESCALATION_RATE: "1/a",
+        EngineParameter.INVESTMENT_PRICE_ESCALATION_RATE: "1/a",
+        EngineParameter.FEED_IN_ESCALATION_RATE: "1/a",
+        EngineParameter.CO2_DAMAGE_COST: "EUR/t",
+        EngineParameter.ANYWAY_THRESHOLD: "a",
+        EngineParameter.FALLBACK_SERVICE_LIFE: "a",
+    })
+    #: The assumptions every evaluation records once, whether or not an entry cites them. The feed-in rate is
+    #: recorded when a feed-in revenue escalates with it.
+    EVALUATION_PARAMETERS: ClassVar[Tuple[EngineParameter, ...]] = (
+        EngineParameter.OBSERVATION_PERIOD,
+        EngineParameter.INTEREST_RATE,
+        EngineParameter.GENERAL_PRICE_ESCALATION_RATE,
+        EngineParameter.INVESTMENT_PRICE_ESCALATION_RATE,
+        EngineParameter.CO2_DAMAGE_COST,
+        EngineParameter.ANYWAY_THRESHOLD,
+        EngineParameter.FALLBACK_SERVICE_LIFE,
+    )
+    #: The assumptions that discount the timeline into a present value and annuitize it.
+    DISCOUNTING_PARAMETERS: ClassVar[Tuple[EngineParameter, ...]] = (
+        EngineParameter.INTEREST_RATE,
+        EngineParameter.OBSERVATION_PERIOD,
+    )
+
+    @staticmethod
+    def value_of(parameters: EconomicParameters, parameter: EngineParameter) -> float:
+        """Return the value an evaluation with these parameters uses for one assumption.
+
+        Example: ``EngineDefaults.value_of(EconomicParameters(), EngineParameter.CO2_DAMAGE_COST)`` is 250.0 (EUR/t).
+
+        Args:
+            parameters: The run's economic parameters.
+            parameter: The assumption.
+
+        Returns:
+            The value in the unit of `UNITS`; the horizon as a float number of years.
+        """
+        values: Dict[EngineParameter, float] = {
+            EngineParameter.OBSERVATION_PERIOD: float(parameters.observation_period_in_years),
+            EngineParameter.INTEREST_RATE: parameters.interest_rate,
+            EngineParameter.GENERAL_PRICE_ESCALATION_RATE: parameters.general_price_escalation_rate,
+            EngineParameter.INVESTMENT_PRICE_ESCALATION_RATE: parameters.investment_price_escalation_rate,
+            EngineParameter.FEED_IN_ESCALATION_RATE: parameters.feed_in_escalation_rate,
+            EngineParameter.CO2_DAMAGE_COST: parameters.co2_damage_cost_in_euro_per_ton,
+            EngineParameter.ANYWAY_THRESHOLD: parameters.anyway_threshold_years,
+            EngineParameter.FALLBACK_SERVICE_LIFE: EngineDefaults.FALLBACK_SERVICE_LIFE_IN_YEARS,
+        }
+        return values[parameter]
+
+    @staticmethod
+    def record_for(parameters: EconomicParameters, parameter: EngineParameter) -> ParameterProvenance:
+        """Return the ledger record of one assumption: ENGINE_DEFAULT if the run uses the engine's value, else CONFIG_OVERRIDE.
+
+        The engine's value is the field's default in `EconomicParameters` (the constant for the fallback service life).
+        An ENGINE_DEFAULT record cites `SOURCE_ID` and is rated judgement by a human; a CONFIG_OVERRIDE record cites
+        the caller's inline source, carries no rating and names the engine default it replaces in `detail`.
+
+        Example: for ``EconomicParameters(interest_rate=0.05)`` and `INTEREST_RATE` the record is
+        ``parameters.interest_rate`` = 0.05 (1/a), CONFIG_OVERRIDE, detail "replaces the engine default 0.03".
+
+        Args:
+            parameters: The run's economic parameters.
+            parameter: The assumption to record.
+
+        Returns:
+            The record, not yet interned.
+        """
+        value = EngineDefaults.value_of(parameters, parameter)
+        default = EngineDefaults.value_of(EconomicParameters(), parameter)
+        if value == default:
+            return ParameterProvenance(
+                parameter=parameter.parameter_path,
+                value=value,
+                origin=ParameterOrigin.ENGINE_DEFAULT,
+                source_ids=(EngineDefaults.SOURCE_ID,),
+                unit=EngineDefaults.UNITS[parameter],
+                evidence_class=EngineDefaults.EVIDENCE_CLASS,
+                author=EngineDefaults.AUTHOR,
+            )
+        return EngineDefaults.configured_record(
+            parameter.parameter_path, value, EngineDefaults.UNITS[parameter], f"replaces the engine default {default:g}"
+        )
+
+    @staticmethod
+    def configured_record(parameter_path: str, value: float, unit: str, detail: Optional[str]) -> ParameterProvenance:
+        """Return the CONFIG_OVERRIDE record of a value the caller set in `EconomicParameters`.
+
+        Example: an explicit ``energy_price_escalation_rates={EnergyCarrier.ELECTRICITY: 0.04}`` is recorded as
+        ``parameters.energy_price_escalation_rates.ELECTRICITY`` = 0.04 (1/a), citing `CONFIGURED_SOURCE_ID`.
+
+        Args:
+            parameter_path: The dotted path of the field, starting with `PARAMETER_PREFIX`.
+            value: The value the caller set.
+            unit: Its unit, e.g. "1/a".
+            detail: What the value replaces, or None.
+
+        Returns:
+            The record, not yet interned.
+        """
+        return ParameterProvenance(
+            parameter=parameter_path,
+            value=value,
+            origin=ParameterOrigin.CONFIG_OVERRIDE,
+            source_ids=(EngineDefaults.CONFIGURED_SOURCE_ID,),
+            detail=detail,
+            unit=unit,
+        )
+
+    @staticmethod
+    def record(ledger: ProvenanceLedger, parameters: EconomicParameters, parameter: EngineParameter) -> int:
+        """Record one assumption in the ledger (`record_for`) and return its id; a second call returns the same id."""
+        return ledger.record(EngineDefaults.record_for(parameters, parameter))
+
+    @staticmethod
+    def record_evaluation_defaults(ledger: ProvenanceLedger, parameters: EconomicParameters) -> Dict[EngineParameter, int]:
+        """Record every assumption of `EVALUATION_PARAMETERS` once and return the ledger id of each.
+
+        Called at the start of every evaluation, so `cost_provenance.json` states the horizon, the rates and the
+        thresholds the run assumed even where no entry cites them.
+
+        Args:
+            ledger: The evaluation's provenance ledger; seven records are added (or found, if already there).
+            parameters: The run's economic parameters.
+
+        Returns:
+            The ledger id of each recorded assumption.
+        """
+        return {parameter: EngineDefaults.record(ledger, parameters, parameter) for parameter in EngineDefaults.EVALUATION_PARAMETERS}
+
+    @staticmethod
+    def discounting_records(ledger: ProvenanceLedger) -> List[ParameterProvenance]:
+        """Return the records of the interest rate and the horizon in a ledger, in that order.
+
+        The two discount every entry of a result into its present value, so a `ProvenanceReport` lists them beside the
+        entries. A ledger archived before the engine recorded its assumptions has none and yields an empty list.
+
+        Args:
+            ledger: An evaluation's ledger.
+
+        Returns:
+            The first record of each discounting parameter that the ledger holds.
+        """
+        records: List[ParameterProvenance] = []
+        for parameter in EngineDefaults.DISCOUNTING_PARAMETERS:
+            found = next((record for record in ledger.records if record.parameter == parameter.parameter_path), None)
+            if found is not None:
+                records.append(found)
+        return records

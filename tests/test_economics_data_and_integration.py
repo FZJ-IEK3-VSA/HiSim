@@ -271,6 +271,10 @@ class TestResolvedEntries:
             parameter="parameters.interest_rate",
             value=0.03,
             origin=ParameterOrigin.ENGINE_DEFAULT,
+            source_ids=("src_expert_engine_defaults",),
+            unit="1/a",
+            evidence_class=EvidenceClass.JUDGEMENT,
+            author=EvidenceAuthor.HUMAN,
         )
         first_id = original.record(first)
         second_id = original.record(second)

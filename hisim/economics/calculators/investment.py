@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
 from hisim.economics.calculators.context_resolution import DeviceCosting
-from hisim.economics.calculators.escalation import escalate
+from hisim.economics.calculators.escalation import RecordedRate, escalate
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 
@@ -118,7 +118,7 @@ class InvestmentSchedule:
 def build_investment_schedule(
     costing: DeviceCosting,
     gross: UncertainValue,
-    asset_rate: float,
+    asset_rate: RecordedRate,
     horizon: int,
     include_investment: bool,
 ) -> InvestmentSchedule:
@@ -128,13 +128,15 @@ def build_investment_schedule(
     its year: a 20-year horizon with an 18-year life buys again at year 18. For a kept existing asset the first
     replacement comes at `service_life - age`. The residual value writes the last installed unit down straight-line and
     credits the remainder at year T as revenue, but only if this schedule charged an installation (a year-0 purchase or
-    an in-horizon replacement); a kept asset that outlasts the horizon gets no residual.
+    an in-horizon replacement); a kept asset that outlasts the horizon gets no residual. The replacement and residual
+entries cite the record of the asset rate beside the subject's provenance ids; the year-0 entries are not escalated.
 
     Args:
         costing: The subject's resolved costing: cost blocks, service life, installation context and
             provenance ids.
         gross: `costing.gross_investment` (device, installation and planning), a euro band at price-basis-year prices.
-        asset_rate: Nominal annual investment escalation rate of the asset class as a fraction; may be negative.
+        asset_rate: Nominal annual investment escalation rate of the asset class as a fraction, with its ledger
+            record; may be negative.
         horizon: Observation period T in years; replacements fall at years < T, the residual at T.
         include_investment: False under OPERATING_ONLY; suppresses the year-0, replacement and residual entries,
             but `reserve_flows` and the embodied CO2 masses are still collected.
@@ -208,8 +210,9 @@ def build_investment_schedule(
     replacement_years = InvestmentDating.replacement_years(
         first_replacement_year, costing.service_life_years, horizon
     )
+    escalated_provenance_ids = costing.provenance_ids + (asset_rate.provenance_id,)
     for repl_year in replacement_years:
-        amount = escalate(gross, asset_rate, repl_year)
+        amount = escalate(gross, asset_rate.rate, repl_year)
         schedule.reserve_flows.append((repl_year, amount))
         if include_investment:
             schedule.replacement_entries.append(
@@ -218,7 +221,7 @@ def build_investment_schedule(
                     amount_in_euro=amount,
                     category=CostCategory.REPLACEMENT,
                     subject=subject,
-                    provenance_ids=costing.provenance_ids,
+                    provenance_ids=escalated_provenance_ids,
                 )
             )
         schedule.embodied_co2_addends.append(costing.embodied_co2_kg)
@@ -243,13 +246,13 @@ def build_investment_schedule(
                 if costing.purchase_override is not None and costing.is_new_investment and not replacement_years
                 else gross
             )
-            escalated_price = escalate(purchased, asset_rate, last_install_year)
+            escalated_price = escalate(purchased, asset_rate.rate, last_install_year)
             residual = escalated_price.scale(fraction)
             schedule.residual_entry = CashFlowEntry(
                 year=horizon,
                 amount_in_euro=residual.as_revenue(),
                 category=CostCategory.RESIDUAL_VALUE,
                 subject=subject,
-                provenance_ids=costing.provenance_ids,
+                provenance_ids=escalated_provenance_ids,
             )
     return schedule

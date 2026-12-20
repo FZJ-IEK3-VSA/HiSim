@@ -628,7 +628,17 @@
       "retrieved": "2026-07-07",
       "kind": "EXPERT_ESTIMATE",
       "author": "human",
-      "notes": "Escalation defaults and CO2 price corridor estimates pending team review (roadmap/cost_module_issues.md Q2)."
+      "notes": "Backs the engine defaults of EconomicParameters (horizon 20 a, interest 3 %/a, general and investment price escalation 2 %/a, feed-in escalation 0 %/a, CO2 damage cost 250 EUR/t, anyway threshold 2 a), the fallback service life of 20 a of a replaced asset without a database row, the escalation defaults files of DE and AT and the Austrian CO2 path points. No source states these values; rated judgement until the data track sources each one. Pending team review (roadmap/cost_module_issues.md Q2)."
+    },
+    {
+      "id": "src_expert_eu_ets2_corridor",
+      "citation": "HiSim cost engine estimate of the EU ETS2 carbon price corridor from 2027 (low, central, high), shared by the German and Austrian CO2 price paths",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-07-07",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "human",
+      "notes": "An estimate entered with the cost module, not a published price path: no source states these values, so they are rated judgement. Before it had an entry of its own, the corridor was cited through src_nehs_ets2, whose statute covers 2024-2026 only. Pending team review against published ETS2 projections (roadmap/cost_module_issues.md Q2)."
     },
     {
       "id": "src_nehs_ets2",

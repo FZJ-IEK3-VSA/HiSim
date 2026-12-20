@@ -373,9 +373,10 @@ class TestLedgerRecords:
         with pytest.raises(ValueError, match="states no evidence class or no author"):
             ProvenanceLedger().record(record)
 
-    def test_only_a_database_entry_requires_evidence(self):
-        """An override, a request value or a simulation output has no provenance block to state."""
-        assert [origin for origin in ParameterOrigin if origin.requires_evidence] == [ParameterOrigin.DATABASE_ENTRY]
+    def test_only_a_database_entry_and_an_engine_default_require_evidence(self):
+        """An override, a request value or a simulation output has no provenance block to state; an engine default
+        states the rating of the engine's default table."""
+        assert [origin for origin in ParameterOrigin if origin.requires_evidence] == [ParameterOrigin.DATABASE_ENTRY, ParameterOrigin.ENGINE_DEFAULT]
 
 
 class TestLedgerFile:

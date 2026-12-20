@@ -95,7 +95,7 @@ def build_subsidy_flows(
             uses to compare payout timings.
         price_basis_year: The economic "today" scheme validity is tested against.
         cost_factor: Price level of year 0 relative to the price basis year for this purchase
-            (`evaluator.YearZeroPriceLevel.purchase`); 1.0 for a stated price. The solver sees the cost in year-0
+            (`YearZeroPriceLevel.purchase`); 1.0 for a stated price. The solver sees the cost in year-0
             money.
         financed_share: Share of the year-0 net investment the perspective's loan finances, in [0, 1]; 1.0 when the
             perspective buys for cash, so the solver values a repayment grant on the whole net measure cost.

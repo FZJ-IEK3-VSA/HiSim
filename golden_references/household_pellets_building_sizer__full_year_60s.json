@@ -1280,7 +1280,7 @@
     },
     "tag": "Pellet Boiler",
     "unit": "kg",
-    "value": 568.5156
+    "value": 568.5151527711482
   },
   "BUI1.Pellet Boiler.OPEX - Fuel costs (ConventionalPelletBoiler)": {
     "building": "BUI1",
@@ -1355,7 +1355,7 @@
     },
     "tag": "Pellet Boiler",
     "unit": "kg",
-    "value": 592.0355999999999
+    "value": 592.0351527711482
   },
   "BUI1.Pellet Boiler.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (ConventionalPelletBoiler)": {
     "building": "BUI1",

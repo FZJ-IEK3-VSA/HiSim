@@ -1280,7 +1280,7 @@
     },
     "tag": "Pellet Boiler",
     "unit": "kg",
-    "value": 24.339599999999997
+    "value": 24.33976458359922
   },
   "BUI1.Pellet Boiler.OPEX - Fuel costs (ConventionalPelletBoiler)": {
     "building": "BUI1",
@@ -1355,7 +1355,7 @@
     },
     "tag": "Pellet Boiler",
     "unit": "kg",
-    "value": 24.789599999999997
+    "value": 24.78976458359922
   },
   "BUI1.Pellet Boiler.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (ConventionalPelletBoiler)": {
     "building": "BUI1",
@@ -1430,7 +1430,7 @@
     },
     "tag": "Pellet Boiler",
     "unit": "kWh",
-    "value": 640.1
+    "value": 640.0
   },
   "BUI1.Residents.Residents' total electricity consumption (UTSPConnector)": {
     "building": "BUI1",

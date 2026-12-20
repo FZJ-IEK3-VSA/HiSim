@@ -482,6 +482,9 @@ class DeviceEnergySpecs:
         # The home battery's L1 controller passes the manager's offer through as a command; the charging and
         # discharging energy is metered at the battery, never at this signal.
         "BatteryController": (),
+        # The modulating CHP's L1 controller passes the manager's offer through as its power target; the electricity
+        # and heat are metered at the CHP, never at this signal.
+        "CHPController": (),
         # The heat pump's space-heating controller publishes its own need, the electricity it would run the heat
         # pump at without the energy manager's raise: a signal, metered at the heat pump.
         "MoreAdvancedHeatPumpHPLibControllerSpaceHeating": (),

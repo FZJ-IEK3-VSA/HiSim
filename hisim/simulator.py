@@ -1176,7 +1176,9 @@ class Simulator:
 
         A target that declares no default connections, or none from any source of the run, is
         connected to nothing here; the setup rule ``CB-07`` (``hisim/setup_rules/components.py``)
-        refuses it before the first step.
+        refuses it before the first step. If more than one source of a class matches a static
+        default connection, applying them all would let the last source overwrite the earlier ones
+        on the same target inputs, so the ambiguity is refused rather than silently resolved.
 
         Args:
             source_component_list: Candidate source components to connect from, in the order of the run.
@@ -1184,12 +1186,32 @@ class Simulator:
 
         Raises:
             TypeError: If target_component is not a Component or DynamicComponent.
+            ValueError: If more than one source component matches one class-keyed default connection.
         """
         if not isinstance(target_component, cp.Component):
             raise TypeError(
                 f"Type {type(target_component)} of target_component should be Component or Dynamic Component."
             )
         target_default_connection_dict: Dict[str, List[cp.ComponentConnection]] = target_component.default_connections
+        matches_by_class: Dict[str, List[cp.Component]] = {}
+        for source_component in source_component_list:
+            source_classname = source_component.get_classname()
+            if source_classname in target_default_connection_dict:
+                matches_by_class.setdefault(source_classname, []).append(source_component)
+        for source_classname, matching_sources in matches_by_class.items():
+            if len(matching_sources) <= 1:
+                continue
+            source_names = ", ".join(sorted(source.component_name for source in matching_sources))
+            target_inputs = sorted(
+                {connection.target_input_name for connection in target_default_connection_dict[source_classname]}
+            )
+            raise ValueError(
+                f"Ambiguous automatic default connections for {target_component.component_name}: "
+                f"{len(matching_sources)} components of class '{source_classname}' ({source_names}) "
+                f"match its default connections to {target_inputs}. Connecting them all would let one "
+                "silently overwrite another. Wire the intended source explicitly and add the target "
+                "with connect_automatically=False."
+            )
         # go through all registered components; a source whose class the target names is connected
         for source_component in source_component_list:
             if source_component.get_classname() in target_default_connection_dict:

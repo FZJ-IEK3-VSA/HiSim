@@ -169,6 +169,7 @@
             "hisim.components.building.Building",
             "hisim.components.building.building.Building",
             "hisim.components.controller_l1_battery.BatteryController",
+            "hisim.components.controller_l1_chp.CHPController",
             "hisim.components.controller_l1_electrolyzer_h2.ElectrolyzerController",
             "hisim.components.controller_l1_example_controller.SimpleController",
             "hisim.components.controller_l1_fuel_cell.FuelCellController",
@@ -1145,6 +1146,41 @@
               "class": {
                 "enum": [
                   "hisim.components.controller_l1_battery.BatteryController"
+                ]
+              }
+            },
+            "required": [
+              "class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "preset": {
+                "enum": [
+                  "pass_through"
+                ]
+              },
+              "constructor": false,
+              "config": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {}
+              },
+              "sizing_sources": {
+                "$ref": "#/$defs/sizing_sources",
+                "propertyNames": {
+                  "enum": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "class": {
+                "enum": [
+                  "hisim.components.controller_l1_chp.CHPController"
                 ]
               }
             },

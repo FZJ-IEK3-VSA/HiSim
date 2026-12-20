@@ -212,6 +212,41 @@ class TestProbeMeasures:
         self.assert_peak_covers_held_memory(record, held_bytes)
         assert record["peak_memory_bytes"] == self.FAKE_BASELINE_BYTES + self.ALLOCATION_BYTES
 
+    def test_peak_reset_never_claims_a_reset_across_processes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Catches a probe that reports a reset it cannot have made across steps.
+
+        A write of nothing never reaches the kernel's reset handler, and since Linux 6.12 a
+        real write only resets the descriptor that wrote it, so a separate report process
+        cannot see a reset made by start. On a plain writable fake cgroup the old reset
+        truncated the file and returned True; the record must instead say honestly that the
+        peak was not reset and carry the warning for readers.
+        """
+        cgroup_dir = tmp_path / "cgroup"
+        cgroup_dir.mkdir()
+        (cgroup_dir / "memory.current").write_text(str(self.FAKE_BASELINE_BYTES), encoding="utf-8")
+        (cgroup_dir / "memory.peak").write_text(str(self.FAKE_BASELINE_BYTES), encoding="utf-8")
+        (cgroup_dir / "cpu.stat").write_text("usage_usec 0\n", encoding="utf-8")
+        membership = tmp_path / "self-cgroup"
+        membership.write_text("0::/\n", encoding="utf-8")
+        monkeypatch.setattr(probe.CgroupV2Reader, "SYSFS_ROOT", cgroup_dir)
+        monkeypatch.setattr(probe.CgroupV2Reader, "PROC_SELF_CGROUP", membership)
+
+        reader = probe.CgroupV2Reader()
+        assert reader.path == cgroup_dir
+        assert reader.reset_peak() is False
+        assert (cgroup_dir / "memory.peak").read_text(encoding="utf-8") == str(self.FAKE_BASELINE_BYTES)
+
+        instrument = probe.ResourceProbe(tmp_path / "state")
+        state = instrument.start()
+        record = instrument.report(scope="unit-test")
+
+        assert state["peak_was_reset"] is False
+        assert record["peak_was_reset"] is False
+        assert any("could not be reset" in warning for warning in record["warnings"])
+        assert record["peak_memory_bytes"] == self.FAKE_BASELINE_BYTES
+
     def test_report_records_cpu_time_and_its_source(self, tmp_path: Path) -> None:
         """Catches a probe that silently reports a sampled number as an exact one.
 

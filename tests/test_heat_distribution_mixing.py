@@ -520,6 +520,8 @@ def test_a_spring_week_with_the_raise_on_mixes_and_closes_the_component_balance(
     assert (raise_modifier > 0).any()
     assert inlet.max() > run.maximal_emitter_supply_in_celsius
     assert effective.max() <= run.maximal_emitter_supply_in_celsius + 1e-9
+    assert run.leaves[HeatDistribution.MAXIMAL_FLOW_TEMPERATURE_KPI] == pytest.approx(effective.max(), abs=1e-9)
+    assert run.leaves[HeatDistribution.MAXIMAL_INLET_TEMPERATURE_KPI] == pytest.approx(inlet.max(), abs=1e-9)
     assert (returned <= effective + 1e-9).all()
     # the buffer's start-of-step node, and therefore the part-load lowering rule, books the reduced drawn flow
     assert np.allclose(buffer_flow.to_numpy(), drawn.to_numpy(), rtol=0, atol=1e-12)

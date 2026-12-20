@@ -9,9 +9,9 @@ of their own. This includes the cooling week's 6 % bound and the legacy cluster-
 tolerance wider than the baseline.
 
 :mod:`hisim.postprocessing.kpi_computation.tolerances` is a different thing: its 1e-9/1e-12 values are the
-numeric equality tolerance of a run against its committed golden. Device-specific physical bands (the 4-7 %
-defrost share, the 78-90 % battery round trip) are physical requirements rather than time-resolution
-exceptions and stay in their own test files.
+numeric equality tolerance of a run against its committed golden. Device-specific physical bands (the 1-10 % annual /
+5-7.5 % frost-hours defrost share, the 78-90 % battery round trip) are physical requirements rather than
+time-resolution exceptions and stay in their own test files.
 """
 
 from __future__ import annotations

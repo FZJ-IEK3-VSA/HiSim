@@ -45,7 +45,7 @@ files:
 - {file: "tests/renovisor/test_request.py", count: 1542, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/renovisor/test_translate.py", count: 1461, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_advanced_battery_bslib.py", count: 751, bead: "hisim-repo-cleanup-o6a"}
-- {file: "tests/test_controller_l2_energy_management_system.py", count: 1578, bead: "hisim-repo-cleanup-o6a"}
+- {file: "tests/test_controller_l2_energy_management_system.py", count: 1540, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_economics_data_serialization.py", count: 977, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_economics_extraction.py", count: 796, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_economics_subsidies.py", count: 780, bead: "hisim-repo-cleanup-o6a"}

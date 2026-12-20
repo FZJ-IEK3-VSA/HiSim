@@ -8,9 +8,10 @@ worker module, so that a fleet-wide run, a probe of one setup and a contributor 
 setup by hand all go through the same code and cannot drift apart.
 
 Two callers use it — the fleet-wide driver in ``scripts/record_all_setups.py`` and
-:class:`~hisim.energy_system.recording.probe_session.ProbeRunner` — and they share exactly three
-decisions: which command records, which environment variable must not reach the child, and how the
-subprocess is run. What comes back is the plain ``CompletedProcess``, because the two callers are
+:class:`~hisim.energy_system.recording.probe_session.ProbeRunner` — and they share exactly four
+decisions: which command records, which environment variable must not reach the child, how the
+subprocess is run, and the machine-wide slot pool that bounds complete-system children across
+processes. What comes back is the plain ``CompletedProcess``, because the two callers are
 answerable for different things: the driver turns a nonzero exit into a per-setup outcome the run
 summarises, the probe runner turns it into a refusal naming the column, and neither reading belongs
 to the spawn.
@@ -18,12 +19,15 @@ to the spawn.
 
 from __future__ import annotations
 
+import errno
 import os
 import subprocess  # nosec B404 - the only child is this repository's own command line
 import sys
 import tempfile
+import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import ClassVar, Dict, Optional, Sequence, Tuple
+from typing import ClassVar, Dict, Iterator, Optional, Sequence, TextIO, Tuple
 
 import hisim
 
@@ -71,6 +75,22 @@ class ChildRecorder:
     #: Base name of the per-user bytecode cache directory below the system temporary directory.
     BYTECODE_CACHE_DIRECTORY: ClassVar[str] = "hisim-python-bytecode"
 
+    #: How many complete-system recording children may run at once across fleet and probe runs.
+    #: Four matches the driver's default and the probe runner's bound: each child builds a complete
+    #: system and holds it in memory, so the cap keeps four working sets side by side on the CI
+    #: runner.
+    SLOT_LIMIT: ClassVar[int] = min(4, os.cpu_count() or 1)
+
+    #: Base name of the per-user directory below the system temporary directory whose lock files
+    #: are the machine-wide recording slots.
+    SLOT_DIRECTORY_PREFIX: ClassVar[str] = "hisim-recording-probe-slots"
+
+    #: How often a waiting worker checks whether a recording slot has been released.
+    SLOT_POLL_SECONDS: ClassVar[float] = 0.05
+
+    #: Maximum time a worker waits for a recording slot before failing loudly instead of hanging.
+    SLOT_WAIT_TIMEOUT_SECONDS: ClassVar[float] = 1800.0
+
     @classmethod
     def bytecode_cache_prefix(cls) -> Optional[str]:
         """Return a writable, per-user bytecode cache directory outside the checkout, or ``None``.
@@ -104,6 +124,157 @@ class ChildRecorder:
             installed copy.
         """
         return str(Path(hisim.__file__).resolve().parent.parent)
+
+    @classmethod
+    def slot_directory(cls, prefix: Optional[str] = None) -> Path:
+        """Returns the validated per-user directory holding the machine-wide slot lock files.
+
+        The directory must be a real, owned directory outside the HiSim checkout: a symlink or a
+        TMPDIR inside the checkout could redirect the lock files into untracked checkout paths or
+        let a foreign directory defeat the bound. The validation mirrors
+        :meth:`bytecode_cache_prefix`, but refuses loudly rather than falling back, because a
+        recording run without the slot pool would exceed its memory bound.
+
+        Args:
+            prefix: Base directory name to use; :attr:`SLOT_DIRECTORY_PREFIX` when omitted.
+
+        Returns:
+            The directory, created if needed.
+
+        Raises:
+            RuntimeError: When the directory lies inside the checkout, is a symlink, is owned by
+                another user, or cannot be created as a real directory.
+        """
+        suffix = f"-{os.getuid()}" if hasattr(os, "getuid") else ""
+        candidate = Path(tempfile.gettempdir()).resolve() / f"{prefix or cls.SLOT_DIRECTORY_PREFIX}{suffix}"
+        package_root = Path(cls.package_root()).resolve()
+        if candidate.is_relative_to(package_root):
+            raise RuntimeError(
+                f"The recording slot directory {candidate} lies inside the HiSim checkout "
+                f"{package_root}; point TMPDIR outside the checkout."
+            )
+        if candidate.is_symlink():
+            raise RuntimeError(f"The recording slot directory {candidate} is a symlink.")
+        try:
+            candidate.mkdir(mode=0o700, parents=True, exist_ok=True)
+        except OSError as refusal:
+            raise RuntimeError(
+                f"The recording slot directory {candidate} could not be created: {refusal}"
+            ) from refusal
+        if candidate.is_symlink() or not candidate.is_dir():
+            raise RuntimeError(f"The recording slot directory {candidate} is not a real directory.")
+        if hasattr(os, "getuid") and candidate.stat().st_uid != os.getuid():
+            raise RuntimeError(
+                f"The recording slot directory {candidate} is owned by another user."
+            )
+        return candidate
+
+    @classmethod
+    @contextmanager
+    def recording_slot(
+        cls,
+        limit: Optional[int] = None,
+        directory: Optional[Path] = None,
+        timeout_seconds: Optional[float] = None,
+    ) -> Iterator[None]:
+        """Holds one machine-wide recording slot, waiting until one is free.
+
+        Each slot is an advisory lock on its own file in a per-user directory below the system
+        temporary directory. The kernel drops a lock when its process exits, so a crashed recorder
+        cannot leave a slot blocked; the files themselves carry no state. POSIX uses ``fcntl`` and
+        Windows uses ``msvcrt``, both imported lazily so importing this package works on every
+        platform.
+
+        Args:
+            limit: Number of slots in the pool; :attr:`SLOT_LIMIT` when omitted.
+            directory: The slot directory; :meth:`slot_directory` when omitted.
+            timeout_seconds: Maximum wait in seconds before raising ``TimeoutError``;
+                :attr:`SLOT_WAIT_TIMEOUT_SECONDS` when omitted.
+
+        Yields:
+            ``None`` while the slot is held.
+
+        Raises:
+            ValueError: When ``limit`` is below one or ``timeout_seconds`` is negative.
+            TimeoutError: When no slot becomes free within ``timeout_seconds``.
+            RuntimeError: When no file-locking primitive is available on this platform.
+        """
+        slots = cls.SLOT_LIMIT if limit is None else limit
+        if slots < 1:
+            raise ValueError(f"At least one recording slot is required, got {slots}.")
+        wait_limit = cls.SLOT_WAIT_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds
+        if wait_limit < 0:
+            raise ValueError(f"Recording slot timeout must be non-negative, got {wait_limit}.")
+        slot_directory = cls.slot_directory() if directory is None else directory
+        deadline = time.monotonic() + wait_limit
+        while True:
+            for index in range(slots):
+                handle = open(slot_directory / f"slot-{index}", "a+", encoding="utf-8")  # pylint: disable=consider-using-with
+                try:
+                    locked = cls._try_lock(handle)
+                except BaseException:
+                    handle.close()
+                    raise
+                if not locked:
+                    handle.close()
+                    continue
+                try:
+                    yield
+                finally:
+                    handle.close()
+                return
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(
+                    f"Timed out after {wait_limit:g} s waiting for a recording slot in "
+                    f"{slot_directory} (limit={slots})."
+                )
+            time.sleep(min(cls.SLOT_POLL_SECONDS, remaining))
+
+    @staticmethod
+    def _try_lock(handle: TextIO) -> bool:
+        """Tries to take an exclusive non-blocking advisory lock on one slot file.
+
+        Args:
+            handle: The open slot file.
+
+        Returns:
+            ``True`` when the lock was taken, ``False`` when another process holds it.
+
+        Raises:
+            RuntimeError: When neither ``fcntl`` nor ``msvcrt`` is available.
+        """
+        try:
+            import fcntl  # pylint: disable=import-outside-toplevel
+        except ImportError:
+            pass
+        else:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+            return True
+        try:
+            import msvcrt  # pylint: disable=import-outside-toplevel
+        except ImportError as refusal:
+            raise RuntimeError(
+                "No file-locking primitive is available (neither fcntl nor msvcrt), so the "
+                "recording slot bound cannot be enforced."
+            ) from refusal
+        handle.seek(0, os.SEEK_END)
+        if handle.tell() == 0:
+            handle.write(" ")
+            handle.flush()
+        handle.seek(0)
+        locking = getattr(msvcrt, "locking")
+        try:
+            locking(handle.fileno(), getattr(msvcrt, "LK_NBLCK"), 1)
+        except OSError as refusal:
+            contended = {errno.EACCES, errno.EAGAIN, getattr(errno, "EDEADLOCK", errno.EACCES)}
+            if refusal.errno in contended:
+                return False
+            raise
+        return True
 
     @classmethod
     def environment(cls) -> Dict[str, str]:

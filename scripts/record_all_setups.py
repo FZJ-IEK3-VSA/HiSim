@@ -47,7 +47,6 @@ from __future__ import annotations
 
 import argparse
 import difflib
-import os
 import shutil
 import sys
 import tempfile
@@ -258,8 +257,10 @@ class Recorder:
     #: How many children record at once unless ``--jobs`` says otherwise. Capped at four rather
     #: than at the machine's core count because each child builds a complete system — occupancy
     #: profiles included — and holds it in memory; the CI runner has four cores and seven
-    #: gigabytes, and four children fit both. A bigger machine can raise it on the command line.
-    DEFAULT_JOBS: ClassVar[int] = min(4, os.cpu_count() or 1)
+    #: gigabytes, and four children fit both. The same machine-wide slot pool gates twin and probe
+    #: children across every recording process, so raising ``--jobs`` above the pool only adds
+    #: waiters rather than more working sets.
+    DEFAULT_JOBS: ClassVar[int] = ChildRecorder.SLOT_LIMIT
 
     @classmethod
     def record(
@@ -282,7 +283,15 @@ class Recorder:
         arguments = [str(setup), str(parameters), "--out", str(out_dir)]
         if grouping is not None:
             arguments += ["--grouping", str(grouping)]
-        completed = ChildRecorder.run(arguments, python=python, cwd=Paths.REPO_ROOT)
+        if grouping is None:
+            # A twin child builds a complete system and holds one machine-wide slot for its
+            # lifetime, sharing the pool with probe children. A grouped child is only an
+            # orchestrator for its probe children, so taking a slot itself would deadlock once
+            # every slot is held by an orchestrator waiting on a probe.
+            with ChildRecorder.recording_slot():
+                completed = ChildRecorder.run(arguments, python=python, cwd=Paths.REPO_ROOT)
+        else:
+            completed = ChildRecorder.run(arguments, python=python, cwd=Paths.REPO_ROOT)
         if completed.returncode == 0:
             return SetupOutcome(stem=recording.stem, ok=True)
         if grouping is not None:
@@ -572,7 +581,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         "--jobs",
         type=int,
         default=Recorder.DEFAULT_JOBS,
-        help=f"how many setups record at once (default: {Recorder.DEFAULT_JOBS})",
+        help=(
+            f"how many setups record at once (default: {Recorder.DEFAULT_JOBS}; "
+            f"concurrent complete-system children are bounded by the {ChildRecorder.SLOT_LIMIT}-slot pool)"
+        ),
     )
     arguments = parser.parse_args(argv)
     if arguments.jobs < 1:

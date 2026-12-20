@@ -389,6 +389,16 @@ class SingleStep:
             ),
             **values,
         }
+        outdoor_fields = (
+            MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary,
+            MoreAdvancedHeatPumpHPLib.TemperatureAmbient,
+            MoreAdvancedHeatPumpHPLib.TemperatureOutsideInCelsius,
+        )
+        stated_outdoor_temperature_in_celsius = next(
+            (values[field] for field in outdoor_fields if field in values), 0.0
+        )
+        for field in outdoor_fields:
+            values.setdefault(field, stated_outdoor_temperature_in_celsius)
         fakes: List[cp.ComponentOutput] = []
         for component_input in heat_pump.inputs:
             fake = cp.ComponentOutput(

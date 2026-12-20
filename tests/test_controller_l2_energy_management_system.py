@@ -276,7 +276,7 @@ def test_house(
         my_heatpump.connect_input(
             my_heatpump.TemperatureInputPrimary,
             my_weather.component_name,
-            my_weather.DailyAverageOutsideTemperatures,
+            my_weather.TemperatureOutside,
         )
     else:
         raise KeyError(
@@ -886,7 +886,7 @@ def _space_heating_controller(name: str) -> MoreAdvancedHeatPumpHPLibControllerS
     config = MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig.preset_standard(name).resolve(
         SizingContext(
             set_heating_temperature_in_celsius=21.0,
-            heat_distribution_system_type=heating_curve.HeatDistributionSystemType.FLOORHEATING,
+            heat_distribution_system_type=lt.HeatDistributionSystemType.FLOORHEATING,
         )
     )
     return MoreAdvancedHeatPumpHPLibControllerSpaceHeating(

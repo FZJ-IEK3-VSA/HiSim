@@ -40,7 +40,7 @@ split, and has no `renovisor_probes` job: its `pytest-others` takes those tests.
 | `buildingtest` | The systematic sweeps of the building component. | `pytest (buildingtest)` |
 | `assemblies` | Every test under `tests/assemblies/` except the nightly tier. `tests/assemblies/conftest.py` adds it and refuses `base`, `extendedbase` and `extendedbase2` there; never written by hand. Needs the local LoadProfileGenerator. | `pytest (assemblies)` |
 | `nightly` | The Latin hypercube tier of the assembly test contracts, and the heat pump's full-year defrost season test (`tests/test_heat_pump_defrost_season.py`, a 60 s and a 900 s year). | `assemblies nightly tier` in `assemblies-nightly.yml`, daily at 02:00 UTC |
-| `renovisor_probes` | The RenoVisor tests that read the capability document or the translation map rendered from it (the session fixtures of `tests/renovisor/conftest.py`, which build the whole probe set). `tests/renovisor/conftest.py` refuses such a test without this marker or with `base`. | `pytest (renovisor-probes)`, one process |
+| `renovisor_probes` | The RenoVisor tests that read the capability document, translation map or path-verification report (the session fixtures of `tests/renovisor/conftest.py`, which translate the whole probe set once through one `ArtefactCache`, about 250 s measured). `tests/renovisor/conftest.py` refuses such a test without this marker or with `base`. | `pytest (renovisor-probes)`, one process |
 | `postprocessingoptions` | One named test per `PostProcessingOptions` value. | `pytest (postprocessingoptions)` |
 | `utsp` | Tests that need the LPG/UTSP connector. Networked, needs credentials. | `pytest (utsp)` |
 | `mpc` | Model-predictive-control system tests. | `pytest (others)`; no test carries it today |
@@ -93,7 +93,8 @@ runs many times a day.
   simulation, is `extendedbase` or `extendedbase2`.
 - **Expensive setup is built once.** A fixture that builds something costly -- a translated energy system, a
   capability document, a simulated week -- has `scope="module"` or `scope="session"` and is not rebuilt per test.
-  Bead hisim-ci-speed-60sv.1 found the RenoVisor capability document built six times per `base` run, about 100 s each.
+  The RenoVisor capability document, translation map and path-verification report now come from one
+  session-scoped probe pass (about 250 s measured), not a build per module.
 - **Measure before adding.** `pytest <file> --durations=10` shows the slowest tests of a module; CI prints the
   slowest of every job, 20 by default and 40 in `pytest (postprocessingoptions)` (`durations` in `tests.yml`). A
   new test that shows up there is moved or made faster in the same pull request.

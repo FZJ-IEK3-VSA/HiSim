@@ -431,10 +431,10 @@ leaves the energy system unchanged (`no_effect`). The `announced` column of a pr
 conditions that gave the status, e.g. `not_implemented_yet (where
 home_inventory.already_performed_measures.heating_system.type_of_system = "electric_heating")`.
 
-CI runs it (`.github/workflows/path-verification.yml`) on every push to `main`, on every pull
-request that targets `main`, and by hand (`workflow_dispatch`); a stacked pull request, whose base
-is another branch, is verified by dispatching the workflow on its branch. Each run uploads the
-directory as the artifact **`path-verification-report`**.
+CI runs it inside the `pytest (renovisor-probes)` job of `tests.yml` on every pull request that
+targets `main` and by hand (`workflow_dispatch`); the same single probe pass also builds the
+capability document and the translation map. The job writes the report under
+`results/path-verification-report/` and uploads it as the artifact **`path-verification-report`**.
 
 ## The measure catalogue
 

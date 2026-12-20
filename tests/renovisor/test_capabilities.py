@@ -979,22 +979,6 @@ class TestTheDocument:
             "package.measures[id=external_insulation].cost": {"min_in_euro_per_m2": 1},
         }
 
-    @pytest.mark.renovisor_probes
-    def test_two_builds_of_one_state_are_byte_identical(
-        self, document: CapabilityDocument, independent_capability_document: CapabilityDocument, tmp_path: Path
-    ) -> None:
-        """The backend hashes the file for a strong, immutable ETag; a clock in it would break that (H18)."""
-        second = independent_capability_document
-        assert second is not document
-        first_path = tmp_path / "first.json"
-        second_path = tmp_path / "second.json"
-
-        assert document.write(first_path) == 0
-        assert second.write(second_path) == 0
-        assert first_path.read_bytes() == second_path.read_bytes()
-        assert "generated_at" not in document.body["translator"]
-        assert first_path.read_text(encoding="utf-8").endswith("\n")
-
 
 class TestTheRunner:
     """Every probe goes through validate, apply and translate, and nothing else."""

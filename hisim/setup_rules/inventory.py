@@ -1377,7 +1377,7 @@ class Inventory:
         ),
         RuleRecord(
             rule_id="gate.renovisor_path_verification", nature=RuleNature.GATE, when="CI", enforcement="E",
-            checks="every probe path translates and diffs against its base", lives="python -m hisim.renovisor verify; .github/workflows/path-verification.yml",
+            checks="every probe path translates and diffs against its base", lives="python -m hisim.renovisor verify; tests.yml job pytest (renovisor-probes)",
             note="R (RenoVisor)",
         ),
     )

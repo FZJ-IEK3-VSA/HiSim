@@ -23,7 +23,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Tuple
 import pytest
 
 from hisim.renovisor.apply import MeasureRegistry
-from hisim.renovisor.capabilities import _declared_value_type, assert_catalogue_matches
+from hisim.renovisor.catalogue_check import _declared_value_type, assert_catalogue_matches
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import EconomicContextBuilder
 from hisim.renovisor.inventory import InventoryPaths

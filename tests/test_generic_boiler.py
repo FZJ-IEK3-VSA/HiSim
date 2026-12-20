@@ -9,7 +9,7 @@ from hisim import hydronics
 from hisim import loadtypes as lt
 from hisim import simulator as sim
 from hisim.components import generic_boiler
-from hisim.components.dual_circuit_system import HeatingMode
+from hisim.loadtypes import HeatingMode
 from hisim.components.generic_boiler import (
     GenericBoilerController,
     GenericBoilerControllerConfig,

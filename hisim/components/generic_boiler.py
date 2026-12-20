@@ -58,9 +58,9 @@ from hisim.components.dual_circuit_system import (
     DiverterValve,
     HotWaterPriorityLimit,
     HotWaterPriorityTimer,
-    HeatingMode,
-    SetTemperatureConfig,
 )
+from hisim.components.shared import SetTemperatureConfig
+from hisim.loadtypes import HeatingMode
 from hisim.components.simple_water_storage import (
     SimpleHotWaterStorage,
     SimpleDHWStorage,

@@ -15,13 +15,13 @@ a file that moves to another package changes group with it. `hisim.components.sh
 
 | group | holds | may import |
 |---|---|---|
-| leaves | loadtypes, units, log, utils, hydronics, sim_repository, calculation_state | nothing |
+| leaves | loadtypes, units, log, utils, hydronics, sim_repository, calculation_state, window_offset | nothing |
 | physics_constants | `hisim.physics_constants` (empty: PhysicsConfig moves there) | nothing |
 | infrastructure | caching, write guard, result paths, calculation scope and progress | leaves |
 | parameters | simulation parameters, post-processing options | leaves, infrastructure |
 | config | `hisim.config` | leaves |
 | contracts | `hisim.contracts` (the types that cross the seams; today the port energies) | leaves, config, parameters |
-| shared_code | `hisim.components.shared` (empty: types several components use) | leaves, config |
+| shared_code | `hisim.components.shared` (types and pure helpers several components use) | leaves, config |
 | subcomponents | `hisim.subcomponents` | leaves, config, shared_code |
 | component_model | component, dynamic_component, energy_port, part_load, explicit_state_controller, fluid_loops | the foundation |
 | components | `hisim.components` | the foundation, component_model, subcomponents, shared_code |

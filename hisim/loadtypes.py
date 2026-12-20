@@ -37,6 +37,30 @@ class ChargingLocations(str, enum.Enum):
 
 
 @enum.unique
+class HeatingMode(enum.Enum):
+    """Heating mode of the district heating component."""
+
+    OFF = 0
+    SPACE_HEATING = 1
+    DOMESTIC_HOT_WATER = 2
+    SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL = 3
+
+
+@enum.unique
+class HeatDistributionSystemType(str, enum.Enum):
+    """Set Heating System Types.
+
+    Every member carries its own name as its value so that a serialized
+    configuration names the heating system explicitly instead of encoding it as
+    an integer. Only member identity is meaningful; no ordinal is used anywhere.
+    """
+
+    RADIATOR = "RADIATOR"
+    FLOORHEATING = "FLOORHEATING"
+    LOW_TEMPERATURE_RADIATOR = "LOW_TEMPERATURE_RADIATOR"
+
+
+@enum.unique
 class OccupancyProfiles(str, enum.Enum):
 
     """To parse LPG predefined household strings."""

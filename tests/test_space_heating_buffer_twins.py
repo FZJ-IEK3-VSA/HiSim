@@ -34,7 +34,7 @@ import yaml
 from hisim import hydronics
 from hisim.calculation_scope import CalculationScope
 from hisim.components.building.building import Building
-from hisim.components.dual_circuit_system import HeatingMode
+from hisim.loadtypes import HeatingMode
 from hisim.components.generic_boiler import GenericBoiler, GenericBoilerController
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib

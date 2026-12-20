@@ -775,22 +775,6 @@ class PlaceholderCountryFactors:
 PlaceholderCountryFactors.register("IE")
 
 
-class HouseholdWarmWaterDemandConfig:
-    """Household warm water demand config."""
-
-    freshwater_temperature = 10  # [°C]
-    ww_temperature_demand = 45  # [°C]
-    # german --> Grädigkeit
-    # difference between T1_in and T2_out
-    temperature_difference_hot = 5  # [°C]
-    temperature_difference_cold = 6  # [°C]
-
-    heat_exchanger_losses = 0
-
-    kwh_per_year = 2000
-    demand_factor = kwh_per_year / 1000
-
-
 @dataclass_json
 @dataclass
 class PhysicsConfig:

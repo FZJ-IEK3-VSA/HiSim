@@ -38,7 +38,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.lpg_car_information import GenericCarInformation
+from hisim.components.shared import GenericCarInformation
 from hisim.result_path_provider import ResultPathProviderSingleton, SortingOptionEnum
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim import loadtypes as lt
@@ -49,6 +49,7 @@ from hisim.building_sizer_utils.interface_configs.modular_household_config impor
 )
 from hisim import log
 from hisim.setup_rules.kinds import SetupKind
+from hisim.loadtypes import HeatDistributionSystemType
 
 __authors__ = "Katharina Rieck"
 __copyright__ = "Copyright 2022, FZJ-IEK-3"
@@ -153,9 +154,9 @@ def setup_function(
 
     # Set heat distribution system
     if energy_system_config_.heat_distribution_system == ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING:
-        my_hds_system = heat_distribution_system.HeatDistributionSystemType.FLOORHEATING
+        my_hds_system = HeatDistributionSystemType.FLOORHEATING
     elif energy_system_config_.heat_distribution_system == ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR:
-        my_hds_system = heat_distribution_system.HeatDistributionSystemType.RADIATOR
+        my_hds_system = HeatDistributionSystemType.RADIATOR
     else:
         raise ValueError(f"Heat distrbution system not recognized: {energy_system_config_.heat_distribution_system}")
     # Set Weather

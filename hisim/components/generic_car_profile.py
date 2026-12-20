@@ -4,7 +4,7 @@ What this module produces is one artifact: two series, one value per simulated t
 location as a number (0 away, 1 at home, 2 at the workplace) and the metres it drove in the timestep --
 computed from the minute profile the occupancy publishes for the car. The LoadProfileGenerator reports
 that profile per minute on the wall clock, so the calculation puts it onto the run's standard-time clock
-(:class:`hisim.components.lpg_local_time.LpgLocalTime`), cuts out the run's window and aggregates it to
+(:class:`hisim.components.shared.lpg_local_time.LpgLocalTime`), cuts out the run's window and aggregates it to
 the run's timestep: distances are summed, and the location is the most frequent one of the minutes in
 the timestep.
 
@@ -39,7 +39,7 @@ import numpy as np
 import pandas as pd
 
 from hisim.caching.keys import KeyMaterial
-from hisim.components import lpg_local_time
+from hisim.components.shared import lpg_local_time
 
 __authors__ = "Johanna Ganglbauer, Noah Pflugradt"
 __copyright__ = "Copyright 2021, the House Infrastructure Project"

@@ -41,8 +41,8 @@ from hisim.config import (
 from hisim.components import weather, simple_water_storage, heating_curve
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.part_load import PartLoadRule, StartOfStepPartLoadControl
-from hisim.components.heating_curve import HeatDistributionSystemType
 from hisim.loadtypes import (
+    HeatDistributionSystemType,
     OutputAggregation,
     LoadTypes,
     Units,

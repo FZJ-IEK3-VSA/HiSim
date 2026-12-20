@@ -14,10 +14,11 @@ import pytest
 from hisim import loadtypes as lt
 from hisim.components import heat_distribution_system
 from hisim.components.heat_distribution_system import HeatDistribution, PositionHotWaterStorageInSystemSetup
-from hisim.components.heating_curve import EmitterDesign, HeatDistributionSystemType
+from hisim.components.heating_curve import EmitterDesign
 from hisim.config import ComponentID
 from hisim.energy_port import EnergyPort, LoopQuantity
 from hisim.simulationparameters import SimulationParameters
+from hisim.loadtypes import HeatDistributionSystemType
 from tests.part_load_rigs import AllInputsRig
 
 
@@ -184,7 +185,7 @@ def test_a_circuit_that_pumps_its_own_design_flow_refuses_a_design_flow_of_zero(
         position_hot_water_storage_in_system=position,
         absolute_conditioned_floor_area_in_m2=HdsRig.FLOOR_AREA_IN_M2,
         emitter_design_load_in_watt=HdsRig.EMITTER_DESIGN_LOAD_IN_WATT,
-        heating_system=heat_distribution_system.HeatDistributionSystemType.FLOORHEATING,
+        heating_system=HeatDistributionSystemType.FLOORHEATING,
         emitter_design_supply_temperature_in_celsius=35.0,
         emitter_design_return_temperature_in_celsius=28.0,
         cooling_enabled=False,
@@ -344,7 +345,7 @@ def test_the_distribution_loop_is_tagged_whole_in_every_position_and_pumps_where
         position_hot_water_storage_in_system=position,
         absolute_conditioned_floor_area_in_m2=HdsRig.FLOOR_AREA_IN_M2,
         emitter_design_load_in_watt=HdsRig.EMITTER_DESIGN_LOAD_IN_WATT,
-        heating_system=heat_distribution_system.HeatDistributionSystemType.FLOORHEATING,
+        heating_system=HeatDistributionSystemType.FLOORHEATING,
         emitter_design_supply_temperature_in_celsius=35.0,
         emitter_design_return_temperature_in_celsius=28.0,
         cooling_enabled=False,

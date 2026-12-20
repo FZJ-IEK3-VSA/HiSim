@@ -33,6 +33,7 @@ from hisim import loadtypes as lt
 from hisim.loadtypes import HeatingSystems, ComponentType
 from hisim import log
 from hisim.setup_rules.kinds import SetupKind
+from hisim.loadtypes import HeatDistributionSystemType
 
 __authors__ = "Kristina Dabrock, Katharina Rieck"
 __copyright__ = "Copyright 2021, the House Infrastructure Project"
@@ -132,9 +133,9 @@ def setup_function(
 
     # Set heat distribution system
     if energy_system_config_.heat_distribution_system == ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING:
-        my_hds_system = heat_distribution_system.HeatDistributionSystemType.FLOORHEATING
+        my_hds_system = HeatDistributionSystemType.FLOORHEATING
     elif energy_system_config_.heat_distribution_system == ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR:
-        my_hds_system = heat_distribution_system.HeatDistributionSystemType.RADIATOR
+        my_hds_system = HeatDistributionSystemType.RADIATOR
     else:
         raise ValueError(f"Heat distrbution system not recognized: {energy_system_config_.heat_distribution_system}")
 

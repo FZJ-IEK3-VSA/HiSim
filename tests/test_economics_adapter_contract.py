@@ -36,7 +36,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import pytest
 
 from hisim.component import Component
-from hisim.components.heat_distribution_system import HeatDistributionConfig, HeatDistributionSystemType
+from hisim.components.heat_distribution_system import HeatDistributionConfig
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.solar_thermal_system import SolarThermalSystemConfig
 from hisim.config import auto_fields, presets_of
@@ -53,6 +53,7 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDataError
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
 from hisim.loadtypes import ComponentType, InstallationLocation, LoadTypes
+from hisim.loadtypes import HeatDistributionSystemType
 
 
 class AdapterContractScan:

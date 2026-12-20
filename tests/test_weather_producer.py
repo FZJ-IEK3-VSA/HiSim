@@ -96,8 +96,12 @@ def test_the_producer_obeys_the_layering_rule() -> None:
     ProducerLayering.check(closure)
     assert not ProducerLayering.violations(closure)
     assert set(closure.package_modules) == {
-        "hisim.components.weather.calculation",
+        "hisim",
+        "hisim.caching",
         "hisim.caching.keys",
+        "hisim.components",
+        "hisim.components.weather",
+        "hisim.components.weather.calculation",
         # The daily average's block length: the one exact number of timesteps per day the window
         # contract also uses. Standard library only and a few lines long, so it is rarely edited.
         "hisim.simulation_day",

@@ -1219,7 +1219,7 @@ class Inventory:
         RuleRecord(
             rule_id="house.domestic_hot_water", nature=RuleNature.RESIDENTIAL, when="per step", enforcement="E",
             checks="domestic hot water: tap 45 °C, fresh water 10 °C, 2,000 kWh/a per household",
-            lives="hisim/components/configuration.py:HouseholdWarmWaterDemandConfig", note="per use for commercial",
+            lives="hisim/components/shared/__init__.py:HouseholdWarmWaterDemandConfig", note="per use for commercial",
         ),
         RuleRecord(
             rule_id="house.heating_curve_design_day", nature=RuleNature.BUILDING, when="build / step", enforcement="E",
@@ -1251,7 +1251,7 @@ class Inventory:
                 "a household occupancy: one household per connector (more through the LPG); a predefined profile exists; a car's profile is published by exactly one "
                 "occupancy; a car runs on electricity or diesel"
             ),
-            lives="hisim/components/loadprofilegenerator_utsp_connector.py; lpg_car_information.py; generic_car.py:CarConfig.for_household",
+            lives="hisim/components/loadprofilegenerator_utsp_connector.py; shared/lpg_car_information.py; generic_car.py:CarConfig.for_household",
         ),
         RuleRecord(
             rule_id="house.substation_dhw_share", nature=RuleNature.BUILDING, when="per step", enforcement="E",

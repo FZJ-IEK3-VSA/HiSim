@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 import pytest
 
-from hisim.components.heat_distribution_system import HeatDistributionControllerConfig, HeatDistributionSystemType
+from hisim.components.heat_distribution_system import HeatDistributionControllerConfig
 from hisim.energy_system.executor import build_energy_system, write_records
 from hisim.energy_system.path_resolver import PathResolver
 from hisim.energy_system.record import ConfigBlockWriter
@@ -48,6 +48,7 @@ from hisim.renovisor.translate import BaseFiles, Targets, TranslatedSystem, Tran
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
 from hisim.renovisor.whitelist import Whitelist
 from hisim.simulationparameters import SimulationParameters
+from hisim.loadtypes import HeatDistributionSystemType
 
 BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
 

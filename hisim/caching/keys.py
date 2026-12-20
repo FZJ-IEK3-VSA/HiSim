@@ -228,6 +228,11 @@ class ImportClosure:
     def of(cls, module: ModuleType, root_package: Optional[str] = None) -> "ImportClosure":
         """Compute the closure of a module.
 
+        Importing a module also executes the ``__init__`` of every package above it, so those
+        initialisers are part of the closure: an eager re-export there changes what is loaded and
+        must be fingerprinted and checked like any other import. Type-checking-only imports do not
+        execute and are left out.
+
         Args:
             module: the starting module; it must have been loaded from a ``.py`` file.
             root_package: the package whose modules are followed. Defaults to the module's top-level package
@@ -253,6 +258,8 @@ class ImportClosure:
             module_files[current] = source_path
             tree = ast.parse(pathlib.Path(source_path).read_text(encoding="utf-8"), filename=source_path)
             is_package = pathlib.Path(source_path).name == "__init__.py"
+            for parent in cls._parent_packages(current):
+                pending.append(parent)
             for imported in cls._imported_names(tree, current, is_package):
                 if imported == root or imported.startswith(root + "."):
                     pending.append(cls._module_or_owner(imported))
@@ -260,7 +267,7 @@ class ImportClosure:
                     top_level = imported.split(".")[0]
                     if top_level not in sys.stdlib_module_names:
                         third_party.add(top_level)
-            dynamic.extend(cls._dynamic_import_sites(tree, current))
+            dynamic.extend(cls._dynamic_import_sites(tree, current, is_package))
         return cls(
             root_package=root,
             entry_module=name,
@@ -312,8 +319,32 @@ class ImportClosure:
         return imported.rsplit(".", 1)[0] if "." in imported else imported
 
     @staticmethod
-    def _imported_names(tree: ast.AST, module_name: str, is_package: bool) -> Iterator[str]:
-        """Yield the fully qualified name of every import in a module, relative imports resolved.
+    def _parent_packages(module_name: str) -> Iterator[str]:
+        """Yield every package whose ``__init__`` executes before ``module_name`` is loaded.
+
+        Args:
+            module_name: the fully qualified module name.
+
+        Yields:
+            str: each parent package from the root downward.
+        """
+        parts = module_name.split(".")
+        for length in range(1, len(parts)):
+            yield ".".join(parts[:length])
+
+    @staticmethod
+    def _is_type_checking_test(test: ast.expr) -> bool:
+        """Return whether an ``if`` test is a ``TYPE_CHECKING`` guard."""
+        return (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (
+            isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
+        )
+
+    @classmethod
+    def _imported_names(cls, tree: ast.AST, module_name: str, is_package: bool) -> Iterator[str]:
+        """Yield the fully qualified name of every runtime import in a module, relative imports resolved.
+
+        Imports under a ``TYPE_CHECKING`` guard are skipped: they do not execute, so they neither
+        load a module at run time nor belong in a runtime fingerprint.
 
         Args:
             tree: the parsed module.
@@ -327,37 +358,64 @@ class ImportClosure:
             str: one name per imported module or attribute.
         """
         package_parts = module_name.split(".") if is_package else module_name.split(".")[:-1]
-        for node in ast.walk(tree):
+
+        def visit(node: ast.AST) -> Iterator[str]:
+            if isinstance(node, ast.If) and cls._is_type_checking_test(node.test):
+                for child in node.orelse:
+                    yield from visit(child)
+                return
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     yield alias.name
-            elif isinstance(node, ast.ImportFrom):
+                return
+            if isinstance(node, ast.ImportFrom):
                 if node.level:
-                    base_parts = package_parts[: len(package_parts) - (node.level - 1)] if node.level > 1 else package_parts
+                    base_parts = (
+                        package_parts[: len(package_parts) - (node.level - 1)] if node.level > 1 else package_parts
+                    )
                     base = ".".join(base_parts)
                     base = f"{base}.{node.module}" if node.module else base
                 else:
                     base = node.module or ""
                 for alias in node.names:
                     yield f"{base}.{alias.name}" if base else alias.name
+                return
+            for descendant in ast.iter_child_nodes(node):
+                yield from visit(descendant)
+
+        yield from visit(tree)
 
     @classmethod
-    def _dynamic_import_sites(cls, tree: ast.AST, module_name: str) -> Iterator[str]:
-        """Yield ``module:line`` for every ``__import__`` or ``import_module`` call.
+    def _dynamic_import_sites(cls, tree: ast.AST, module_name: str, is_package: bool = False) -> Iterator[str]:
+        """Yield ``module:line`` for every runtime ``__import__`` or ``import_module`` call.
 
         A bare name matches either spelling (``import_module`` may arrive via ``from importlib
         import import_module``). The attribute form counts only on the ``importlib`` module itself,
         so an unrelated object that happens to have an ``import_module`` method is not a violation.
+        A package's lazy PEP 562 ``__getattr__`` facade is exempt: it resolves public names on
+        first access, is never called by a producer calculation, and its own source (including the
+        name-to-module mapping) is fingerprinted in the closure. Its target modules are deliberately
+        not followed, or every facade would drag its whole package into a producer's closure.
 
         Args:
             tree: the parsed module.
             module_name: the module name, for the description.
+            is_package: whether the module is a package's ``__init__``.
 
         Yields:
             str: one entry per call site.
         """
+        lazy_getattr_ranges = []
+        if is_package and isinstance(tree, ast.Module):
+            lazy_getattr_ranges = [
+                (node.lineno, getattr(node, "end_lineno", node.lineno))
+                for node in tree.body
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "__getattr__"
+            ]
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
+                continue
+            if any(start <= node.lineno <= end for start, end in lazy_getattr_ranges):
                 continue
             callee = node.func
             if isinstance(callee, ast.Name):

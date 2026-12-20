@@ -14,7 +14,7 @@ from typing import Dict
 import pytest
 
 from hisim.components import generic_boiler
-from hisim.components.dual_circuit_system import HeatingMode
+from hisim.loadtypes import HeatingMode
 from hisim import hydronics
 from hisim.part_load import PartLoadRule
 from tests.part_load_rigs import BoilerControllerRig, BoilerRig, Parameters, Rig

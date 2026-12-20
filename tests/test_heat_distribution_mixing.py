@@ -17,6 +17,7 @@ import pytest
 import yaml
 
 from hisim import component as cp
+from hisim import loadtypes as lt
 from hisim.components import heat_distribution_system as hds_module
 from hisim.components.building.building import Building
 from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
@@ -258,7 +259,7 @@ class NonPumpingRig:
             position_hot_water_storage_in_system=position,
             absolute_conditioned_floor_area_in_m2=HdsRig.FLOOR_AREA_IN_M2,
             emitter_design_load_in_watt=HdsRig.EMITTER_DESIGN_LOAD_IN_WATT,
-            heating_system=hds_module.HeatDistributionSystemType.FLOORHEATING,
+            heating_system=lt.HeatDistributionSystemType.FLOORHEATING,
             emitter_design_supply_temperature_in_celsius=35.0,
             emitter_design_return_temperature_in_celsius=28.0,
             cooling_enabled=False,

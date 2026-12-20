@@ -15,9 +15,8 @@ from hisim.explicit_state_controller import ExplicitStateController
 from hisim.part_load import PartLoadCommand, StartOfStepPartLoadControl
 from hisim.components.building import Building
 
-# HeatDistributionSystemType and EmitterDesign live in heating_curve, which this module imports; their old import
-# path through this module stays valid for the setups and tests that use it, but new code imports them from there.
-from hisim.components.heating_curve import EmitterDesign, HeatDistributionSystemType, HeatingCurveController
+# EmitterDesign lives in heating_curve; lt.HeatDistributionSystemType is a leaf vocabulary.
+from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
 from hisim.simulationparameters import SimulationParameters
 from hisim.components.configuration import PhysicsConfig
 from hisim import loadtypes as lt
@@ -219,8 +218,8 @@ class HeatDistributionConfig(ConfigBase):
     MAIN_CLASS = "hisim.components.heat_distribution_system.HeatDistribution"
 
     component_id: ComponentID
-    heating_system: Sizable[HeatDistributionSystemType] = sized_field(
-        rule=Size.HEAT_DISTRIBUTION_SYSTEM_TYPE, value_type=HeatDistributionSystemType
+    heating_system: Sizable[lt.HeatDistributionSystemType] = sized_field(
+        rule=Size.HEAT_DISTRIBUTION_SYSTEM_TYPE, value_type=lt.HeatDistributionSystemType
     )
     water_mass_flow_rate_in_kg_per_second: Sizable[float] = sized_field(
         rule=Size.WATER_MASS_FLOW_RATE_IN_KG_PER_SECOND.rounded(2)
@@ -482,7 +481,7 @@ class HeatDistribution(cp.PhysicsComponent):
         self.refuse_a_pumping_flag_the_position_contradicts()
         self.refuse_a_design_flow_that_moves_no_water()
         #: The type of emitter the circuit feeds; its design point gives the loop's maximal supply temperature.
-        self.emitter_type: HeatDistributionSystemType = concrete(self.heat_distribution_system_config.heating_system)
+        self.emitter_type: lt.HeatDistributionSystemType = concrete(self.heat_distribution_system_config.heating_system)
         #: The emitters' law, which caps the heat the circuit gives the building; its design point is the one the
         #: distribution loop declares as its design supply limit.
         self.emitter_law = EmitterLaw(
@@ -1264,16 +1263,16 @@ class HeatDistribution(cp.PhysicsComponent):
     ) -> CapexCostDataClass:
         """Returns investment cost, CO2 emissions and lifetime."""
         # consider costs of changing heat distribution system to floor heating
-        if config.heating_system == HeatDistributionSystemType.FLOORHEATING:
+        if config.heating_system == lt.HeatDistributionSystemType.FLOORHEATING:
             component_type = lt.ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING
-        elif config.heating_system == HeatDistributionSystemType.RADIATOR:
+        elif config.heating_system == lt.HeatDistributionSystemType.RADIATOR:
             component_type = lt.ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR
-        elif config.heating_system == HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR:
+        elif config.heating_system == lt.HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR:
             component_type = lt.ComponentType.HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR
         else:
             raise ValueError(
                 f"Unknown heating_system type {config.heating_system!r} in HeatDistributionConfig; "
-                f"expected one of {list(HeatDistributionSystemType)}."
+                f"expected one of {list(lt.HeatDistributionSystemType)}."
             )
 
         kpi_tag = KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM
@@ -1561,7 +1560,7 @@ class HeatDistributionControllerConfig(ConfigBase):
         *,
         heating_load_of_building_in_watt: float,
         set_heating_temperature_for_building_in_celsius: float,
-        heating_system: HeatDistributionSystemType,
+        heating_system: lt.HeatDistributionSystemType,
         emitter_design_supply_class: lt.DesignSupplyClass,
     ) -> float:
         """Return the rating at 20 °C of new emitters sized to their house, in W.
@@ -1620,7 +1619,7 @@ class HeatDistributionControllerConfig(ConfigBase):
 
     component_id: ComponentID
     #: Which emitter the water circuit feeds; an author choice, contributed onwards as a fact.
-    heating_system: HeatDistributionSystemType = HeatDistributionSystemType.FLOORHEATING
+    heating_system: lt.HeatDistributionSystemType = lt.HeatDistributionSystemType.FLOORHEATING
     #: Which column of the design point table the emitters are designed for
     #: (:meth:`EmitterDesign.for_type_and_class`): left ``AUTO`` it is the design-supply class of the generator
     #: feeding the circuit, ``CONVENTIONAL`` for a boiler or district heating and ``LOW_TEMPERATURE`` for a heat pump,
@@ -2135,7 +2134,7 @@ class HeatDistributionControllerInformation:
             ValueError: If the room is not below the emitter's design return.
         """
         self.hds_controller_config: HeatDistributionControllerConfig = config
-        self.heat_distribution_system_type: HeatDistributionSystemType = config.heating_system
+        self.heat_distribution_system_type: lt.HeatDistributionSystemType = config.heating_system
         #: The emitters' rating at their design point, in W.
         self.emitter_design_load_in_watt: float = float(concrete(config.emitter_design_load_in_watt))
         emitter_design = EmitterDesign.for_type_and_class(config.heating_system, concrete(config.emitter_design_supply_class))

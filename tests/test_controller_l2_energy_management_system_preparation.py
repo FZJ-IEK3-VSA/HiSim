@@ -6,7 +6,7 @@ import pytest
 
 from hisim import component as cp
 from hisim import loadtypes as lt
-from hisim.components import electricity_meter, heating_curve
+from hisim.components import electricity_meter
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
@@ -34,7 +34,7 @@ def _space_heating_controller(name: str) -> MoreAdvancedHeatPumpHPLibControllerS
     config = MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig.preset_standard(name).resolve(
         SizingContext(
             set_heating_temperature_in_celsius=21.0,
-            heat_distribution_system_type=heating_curve.HeatDistributionSystemType.FLOORHEATING,
+            heat_distribution_system_type=lt.HeatDistributionSystemType.FLOORHEATING,
         )
     )
     return MoreAdvancedHeatPumpHPLibControllerSpaceHeating(

@@ -663,7 +663,7 @@ Epic hisim-cost-provenance-k3r5 (P2, `economics`, under hisim-economics-engine-c
 | hisim-cost-systematic-sources-search-ypx4 (P2) | §4.7: one systematic cost study per country (DE, AT, IE, NL) read and recorded, the Eurostat index checked | – |
 | hisim-cost-field-data-intake-mdvd (P3, `external`) | D2, §4.3: the pilot partners' aggregate format agreed and the first delivery loaded as anonymous field data | – |
 | hisim-cost-reread-human-sources-hc87 (P2) | Step 5: the existing human sources re-read, excerpts and copies stored, values re-rated, `price_scope` confirmed | – |
-| hisim-cost-data-l07.7 (P3, existing) | Step 5: the July placeholders of DE and IE replaced | – |
+| hisim-cost-data-l07.7 (P2, existing) | Step 5: the July placeholders of DE and IE replaced | – |
 | hisim-cost-de-2026-index-derived-3oj5 (P2) | Step 5, D10: German 2026 placeholders replaced by index-derived rows | – |
 | hisim-cost-removal-boiler-oil-tank-6q9x (P2) | Step 5, D8: removal costs of boilers and oil tanks | – |
 | hisim-envelope-cost-overlay-k5sy (P2) | D9: the envelope overlay, its use in the translator, the retirement test, the first rows, and the amendment of the September decisions in `roadmap/renovisor/challenges.md` | – |

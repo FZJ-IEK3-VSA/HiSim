@@ -156,7 +156,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 92.4628356349933
+    "value": 92.4628356349938
   },
   "BUI1.Building.Maximum building indoor air temperature reached (Building)": {
     "building": "BUI1",
@@ -171,7 +171,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 20.793935760446494
+    "value": 20.793935760446498
   },
   "BUI1.Building.Minimum building indoor air temperature in the heating season (Building)": {
     "building": "BUI1",
@@ -186,7 +186,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 19.99999999999929
+    "value": 19.999999999908006
   },
   "BUI1.Building.Minimum building indoor air temperature reached (Building)": {
     "building": "BUI1",
@@ -201,7 +201,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 19.99999999999979
+    "value": 19.999999999908006
   },
   "BUI1.Building.Rooftop area (Building)": {
     "building": "BUI1",
@@ -321,7 +321,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 542.1308318953
+    "value": 542.1308318952794
   },
   "BUI1.Costs.Costs of grid electricity for simulated period": {
     "building": "BUI1",
@@ -1115,7 +1115,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 2.662076585936328
+    "value": 2.6620765859363473
   },
   "BUI1.Heat Distribution System.Min flow temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1205,7 +1205,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "kWh",
-    "value": 542.1308318952989
+    "value": 542.1308318953025
   },
   "BUI1.Pellet Boiler.CAPEX - CO2 Footprint (ConventionalPelletBoiler)": {
     "building": "BUI1",
@@ -1445,7 +1445,7 @@
     },
     "tag": "Residents",
     "unit": "kWh",
-    "value": 93.62913485213707
+    "value": 93.62913485213758
   },
   "BUI1.Residents.Residents' total warm water consumption (UTSPConnector)": {
     "building": "BUI1",

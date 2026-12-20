@@ -800,7 +800,7 @@
     },
     "tag": "Residents",
     "unit": "kWh",
-    "value": 58.53225990335944
+    "value": 58.53225990335995
   },
   "BUI1.Residents.Residents' total warm water consumption (UTSPConnector)": {
     "building": "BUI1",

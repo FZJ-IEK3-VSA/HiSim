@@ -141,7 +141,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 87.34255085253403
+    "value": 87.34255085253453
   },
   "BUI1.Building.Maximum building indoor air temperature reached (Building)": {
     "building": "BUI1",
@@ -186,7 +186,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 20.782929491291817
+    "value": 20.78292949129182
   },
   "BUI1.Building.Rooftop area (Building)": {
     "building": "BUI1",
@@ -1520,7 +1520,7 @@
     },
     "tag": "Residents",
     "unit": "kWh",
-    "value": 64.58301048168745
+    "value": 64.58301048168796
   },
   "BUI1.Residents.Residents' total warm water consumption (UTSPConnector)": {
     "building": "BUI1",

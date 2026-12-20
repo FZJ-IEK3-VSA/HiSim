@@ -98,8 +98,7 @@ does.
 Validate the setups with:
 
 ```bash
-python scripts/golden_validate.py            # vet the setups listed in the config
-python scripts/golden_validate.py --scan-all # probe every system_setups/*.py
+python scripts/golden_validate.py --setup <id> # probe one setup listed in the config
 ```
 
 ## Checking (the gate)

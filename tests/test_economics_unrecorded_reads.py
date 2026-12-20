@@ -286,12 +286,11 @@ class TestDeviceRowReads:
         assert costing.vat_rate == 0.0
         assert ledger.get(costing.vat_rate_provenance_ids[0]) == EngineDefaults.default_record(EngineParameter.ROWLESS_VAT_RATE)
 
-    def test_a_kept_asset_records_its_vat_rate_and_nothing_cites_it(self, database):
-        """The costing reads the rate of every subject, so it is recorded; no subsidy funds a kept asset to cite it."""
+    def test_a_kept_asset_records_no_vat_rate(self, database):
+        """No subsidy funds a kept asset, so its VAT rate is not read."""
         register = ExistingAssetRegister(assets=[_asset(asset_class=ComponentType.HEAT_PUMP)])
-        costing, ledger = _resolve(database, _heat_pump(), InstallationContext.STATUS_QUO, register)
-        assert [ledger.get(record_id).parameter for record_id in costing.vat_rate_provenance_ids] == ["devices_DE.HEAT_PUMP@2026.vat_rate"]
-        assert not set(costing.vat_rate_provenance_ids) & set(costing.provenance_ids)
+        costing, _ledger = _resolve(database, _heat_pump(), InstallationContext.STATUS_QUO, register)
+        assert costing.vat_rate_provenance_ids == ()
 
     def test_a_scaling_exponent_is_cited_by_the_purchase(self, database):
         """A price that grows with the size to a power depends on that power."""

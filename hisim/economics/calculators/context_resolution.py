@@ -229,11 +229,11 @@ class DeviceCosting:
     #: The record of `removal_cost_of_replaced`, the register's statement or the replaced asset's row; empty when
     #: nothing is replaced.
     removal_provenance_ids: Tuple[int, ...] = ()
-    #: The record of `vat_rate`: the device row's, or the engine's for a subject without a row. Recorded for every
-    #: subject, as the rate is read for every one; a scheme that funds a new investment's net cost strips it.
+    #: The record of `vat_rate`: the device row's, or the engine's for a subject without a row. Recorded for a new
+    #: investment, the only purchase a subsidy scheme funds; a scheme that funds the net cost strips it.
     vat_rate_provenance_ids: Tuple[int, ...] = ()
     #: The records of `energy_related_cost_share` and `anyway_threshold_years`, which decide whether and how a
-    #: replacement is credited; recorded for every subject, cited by a replacement's anyway credit.
+    #: replacement is credited; recorded when the subject replaces a registered asset.
     anyway_rule_provenance_ids: Tuple[int, ...] = ()
 
     def purchase_blocks(self) -> Tuple[UncertainValue, UncertainValue, UncertainValue]:
@@ -578,17 +578,25 @@ def resolve_device(
 
     removal_cost = UncertainValue.exact(0.0)
     removal_provenance_ids: Tuple[int, ...] = ()
-    # The anyway rule and the VAT rate are read for every subject (`DeviceCosting`), so they are recorded for every
-    # subject; a replacement's anyway credit cites the rule, a net-cost subsidy of a new investment the VAT rate.
-    anyway_rule_provenance_ids = _anyway_rule_record_ids(entry, database, parameters, ledger)
+    anyway_rule_provenance_ids: Tuple[int, ...] = ()
+    energy_related_cost_share = UncertainValue.exact(EngineDefaults.ROWLESS_ENERGY_RELATED_COST_SHARE)
+    anyway_threshold_years = parameters.anyway_threshold_years
     if is_new_investment and replaced_asset is not None:
         # Disposal of the replaced device type (§3.5 removal_cost), from the replaced asset's own row.
         removal_cost, removal_provenance_ids = resolve_removal_cost(replaced_asset, database, parameters.country, year, ledger)
-    vat_rate_provenance_ids = (
-        (database.provenance_for_device(entry, ledger, "vat_rate"),)
-        if entry is not None
-        else (ledger.record(EngineDefaults.default_record(EngineParameter.ROWLESS_VAT_RATE)),)
-    )
+        anyway_rule_provenance_ids = _anyway_rule_record_ids(entry, database, parameters, ledger)
+        if entry is not None:
+            energy_related_cost_share = entry.energy_related_cost_share
+            if entry.anyway_threshold_years_override is not None:
+                anyway_threshold_years = entry.anyway_threshold_years_override
+    vat_rate = EngineDefaults.ROWLESS_VAT_RATE
+    vat_rate_provenance_ids: Tuple[int, ...] = ()
+    if is_new_investment:
+        if entry is not None:
+            vat_rate = entry.vat_rate
+            vat_rate_provenance_ids = (database.provenance_for_device(entry, ledger, "vat_rate"),)
+        else:
+            vat_rate_provenance_ids = (ledger.record(EngineDefaults.default_record(EngineParameter.ROWLESS_VAT_RATE)),)
 
     return DeviceCosting(
         subject=subject,
@@ -602,20 +610,12 @@ def resolve_device(
         fixed_operation_cost=fixed_operation,
         service_life_years=service_life,
         embodied_co2_kg=embodied_co2,
-        vat_rate=entry.vat_rate if entry is not None else EngineDefaults.ROWLESS_VAT_RATE,
+        vat_rate=vat_rate,
         provenance_ids=tuple(provenance_ids),
         is_new_investment=is_new_investment,
         first_replacement_year=first_replacement_year,
-        energy_related_cost_share=(
-            entry.energy_related_cost_share
-            if entry is not None
-            else UncertainValue.exact(EngineDefaults.ROWLESS_ENERGY_RELATED_COST_SHARE)
-        ),
-        anyway_threshold_years=(
-            entry.anyway_threshold_years_override
-            if entry is not None and entry.anyway_threshold_years_override is not None
-            else parameters.anyway_threshold_years
-        ),
+        energy_related_cost_share=energy_related_cost_share,
+        anyway_threshold_years=anyway_threshold_years,
         replaced_asset=replaced_asset,
         purchase_override=purchase_override,
         embodied_co2_provenance_ids=embodied_co2_provenance_ids,

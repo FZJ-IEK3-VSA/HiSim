@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, ClassVar, Dict, Iterable, Mapping, Optional, Tuple
 
+from hisim.economics.calculators.context_resolution import RegisterStatement
+from hisim.economics.facts import InstallationYearOrigin
 from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import ThermalElement
@@ -174,11 +176,17 @@ class RequestCostOrigins:
         return StatedProvenance(ParameterOrigin.SIMULATION_OUTPUT, detail=detail)
 
     @classmethod
-    def subsidy_context(cls, applicant_keys: Iterable[str]) -> Dict[str, StatedProvenance]:
+    def subsidy_context(
+        cls,
+        applicant_keys: Iterable[str],
+        existing_heating_year_origin: Optional[InstallationYearOrigin] = None,
+    ) -> Dict[str, StatedProvenance]:
         """Return the origins of the subsidy context's answers the translator fills (`SubsidyContext.stated_origins`).
 
         Every answer is a REQUEST value naming its request field: the keys the request's ``applicant`` block states,
-        its ``role`` as ``applicant.actor``, and the building facts of `BUILDING_ANSWERS`. An applicant key the block
+        its ``role`` as ``applicant.actor``, and the building facts of `BUILDING_ANSWERS`. When the existing heating's
+        installation year was assumed by the translator (e.g. `MID_LIFE_DEFAULT` or `CONSTRUCTION_YEAR_DEFAULT`), that
+        sub-field is recorded as `CONFIG_OVERRIDE` instead of inheriting `REQUEST`. An applicant key the block
         omits gets no statement: its answer stays unanswered, or for the role, the context's default.
 
         Example: ``subsidy_context(["main_residence"])["applicant.main_residence"]`` is REQUEST with the source text
@@ -186,6 +194,7 @@ class RequestCostOrigins:
 
         Args:
             applicant_keys: The keys the request's ``applicant`` block states.
+            existing_heating_year_origin: Where the existing heating's installation year came from, if any.
 
         Returns:
             Condition field -> its origin.
@@ -197,6 +206,12 @@ class RequestCostOrigins:
             origins[f"{InventoryPaths.APPLICANT}.{name}"] = StatedProvenance(ParameterOrigin.REQUEST, source_text=source_text)
         for name, (path, detail) in cls.BUILDING_ANSWERS.items():
             origins[name] = StatedProvenance(ParameterOrigin.REQUEST, source_text=cls.REQUEST_FIELD.format(path=path), detail=detail)
+        if existing_heating_year_origin not in (None, InstallationYearOrigin.REQUEST):
+            origins["building.existing_heating.installation_year"] = StatedProvenance(
+                ParameterOrigin.CONFIG_OVERRIDE,
+                source_text=RegisterStatement.SOURCE_TEXT,
+                detail=RegisterStatement.YEAR_DETAILS[existing_heating_year_origin],
+            )
         return origins
 
     @classmethod

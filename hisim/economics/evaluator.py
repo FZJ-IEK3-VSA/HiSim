@@ -690,6 +690,7 @@ class EconomicEvaluator:
         timeline = CashFlowTimeline()
         co2_result = LifecycleCo2Result(operational_co2_by_year_in_kg=[0.0] * (horizon + 1))
         decisions: List[SubsidyDecision] = []
+        loan_term_input_ids: Dict[str, Tuple[int, ...]] = {}
         sunk_cost = UncertainValue.exact(0.0)
         modernization_cost = UncertainValue.exact(0.0)
         anyway_credit_total = UncertainValue.exact(0.0)
@@ -866,6 +867,8 @@ class EconomicEvaluator:
                 )
                 if subsidy_result.decision is not None:
                     decisions.append(subsidy_result.decision)
+                for scheme_id, ids in subsidy_result.loan_term_input_ids.items():
+                    loan_term_input_ids[scheme_id] = ProvenanceLedger.union_of_ids([loan_term_input_ids.get(scheme_id, ()), ids])
                 timeline.extend(subsidy_result.entries)
 
         # --- purchases priced whole by a stated amount, with no cost facts behind them
@@ -932,7 +935,7 @@ class EconomicEvaluator:
         # --- financing (§4.4): the year-0 net investment already on the timeline and the
         # LOAN_TERMS award the subsidy phase decided are passed in.
         if perspective.financing is not None and include_investment:
-            loan = LoanTermRecords.record(perspective.financing, decisions, ledger, self.subsidy_catalog)
+            loan = LoanTermRecords.record(perspective.financing, decisions, ledger, self.subsidy_catalog, loan_term_input_ids)
             timeline.extend(build_financing_flows(loan, compute_year0_net_investment(timeline), horizon))
 
         finalize_total_co2(co2_result)

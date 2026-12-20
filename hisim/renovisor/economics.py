@@ -2027,7 +2027,10 @@ class EconomicContextBuilder:
                 residential_floor_area_in_m2=self._floor_area(),
                 existing_heating=existing_heating,
             ),
-            stated_origins=RequestCostOrigins.subsidy_context(key for key in (self.APPLICANT_ROLE_KEY, *self.APPLICANT_FIELDS) if key in raw),
+            stated_origins=RequestCostOrigins.subsidy_context(
+                (key for key in (self.APPLICANT_ROLE_KEY, *self.APPLICANT_FIELDS) if key in raw),
+                existing_heating_year_origin=existing_heating.installation_year_origin if existing_heating is not None else None,
+            ),
         )
 
     def _record_device_subjects(self, result: EconomicContextResult) -> None:

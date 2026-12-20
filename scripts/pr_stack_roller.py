@@ -168,6 +168,20 @@ def order_stack(prs: Sequence[PullRequestSnapshot]) -> List[PullRequestSnapshot]
     return ordered
 
 
+def _is_superseded_cancelled_check(
+    check: CheckItem,
+    latest_success_run_by_workflow: Mapping[str, int],
+) -> bool:
+    """Return True if a ``CANCELLED`` check is a stale ghost entry superseded by a newer run."""
+    if "${{" in check.name:
+        return True
+    if check.workflow and check.run_id is not None:
+        latest_ok = latest_success_run_by_workflow.get(check.workflow)
+        if latest_ok is not None and check.run_id < latest_ok:
+            return True
+    return False
+
+
 def classify_pr(pr: PullRequestSnapshot) -> PrEvaluation:
     """Classify a pull request's current CI status into a single roller phase."""
     if pr.state == "MERGED":
@@ -175,8 +189,19 @@ def classify_pr(pr: PullRequestSnapshot) -> PrEvaluation:
     if pr.state == "CLOSED":
         return PrEvaluation("CLOSED", 0, 0, 0, 0, (), ())
 
+    latest_success_run: Dict[str, int] = {}
+    for check in pr.checks:
+        if check.conclusion == "SUCCESS" and check.workflow and check.run_id is not None:
+            prev = latest_success_run.get(check.workflow)
+            if prev is None or check.run_id > prev:
+                latest_success_run[check.workflow] = check.run_id
+
     failed = tuple(c for c in pr.checks if c.conclusion in FAIL_CONCLUSIONS)
-    cancelled = tuple(c for c in pr.checks if c.conclusion in CANCELLED_CONCLUSIONS)
+    all_cancelled = tuple(c for c in pr.checks if c.conclusion in CANCELLED_CONCLUSIONS)
+    cancelled = tuple(
+        c for c in all_cancelled if not _is_superseded_cancelled_check(c, latest_success_run)
+    )
+    ignored_cancelled = len(all_cancelled) - len(cancelled)
     pending = sum(1 for c in pr.checks if c.status != "COMPLETED")
     passed = sum(1 for c in pr.checks if c.conclusion == "SUCCESS")
     skipped = sum(1 for c in pr.checks if c.conclusion == "SKIPPED")
@@ -188,8 +213,8 @@ def classify_pr(pr: PullRequestSnapshot) -> PrEvaluation:
         phase = "RUNNING"
     elif cancelled:
         phase = "CANCELLED"
-    elif total == 0 or (passed == 0 and skipped == total):
-        # An unlabeled stacked PR either has 0 checks or only skipped gate jobs.
+    elif total == 0 or (passed == 0 and skipped + ignored_cancelled == total):
+        # An unlabeled stacked PR either has 0 checks or only skipped/ghost-cancelled entries.
         phase = "IDLE"
     else:
         phase = "GREEN"
@@ -486,6 +511,7 @@ def roll_once(
     config: RollerConfig,
     retries_used: Dict[Tuple[int, int], int],
     blessing_dispatched: Dict[int, str],
+    triggered_shas: Optional[Dict[int, str]] = None,
 ) -> Tuple[Optional[int], Dict[str, Any], List[str]]:
     """Run one scheduling & inspection tick across the stack.
 
@@ -494,6 +520,7 @@ def roll_once(
     """
     snapshots = order_stack([client.fetch_pr(num) for num in config.pr_numbers])
     evals: Dict[int, PrEvaluation] = {pr.number: classify_pr(pr) for pr in snapshots}
+    triggered: Dict[int, str] = triggered_shas if triggered_shas is not None else {}
     actions: List[str] = []
 
     # 1. Inspect any in-flight golden-update dispatches first.
@@ -593,6 +620,48 @@ def roll_once(
             actions,
         )
 
+    # 2b. Loop-breaker for PRs already triggered at their current head SHA.
+    for pr in snapshots:
+        if not pr.head_sha or triggered.get(pr.number) != pr.head_sha:
+            continue
+        ev = evals[pr.number]
+        if ev.phase == "IDLE":
+            # Checks have not materialized yet after labeling; keep slot reserved instead of double-triggering.
+            evals[pr.number] = PrEvaluation(
+                "RUNNING", ev.total_checks, ev.passed_checks, ev.skipped_checks, 1, (), ()
+            )
+            continue
+        if ev.phase == "CANCELLED":
+            other_active = [
+                other.number
+                for other in snapshots
+                if other.number != pr.number
+                and (evals[other.number].phase == "RUNNING" or other.number in active_blessing)
+            ]
+            return (
+                EXIT_REAL_FAILURE,
+                {
+                    "event": "REAL_FAILURE",
+                    "pr": pr.number,
+                    "branch": pr.head_ref,
+                    "base": pr.base_ref,
+                    "kind": "pr-ci-cancelled",
+                    "failures": [
+                        {
+                            "workflow": c.workflow,
+                            "name": c.name,
+                            "conclusion": c.conclusion,
+                            "run_id": c.run_id,
+                            "job_id": c.job_id,
+                            "url": c.details_url,
+                        }
+                        for c in ev.cancelled_checks
+                    ],
+                    "other_active_prs": other_active,
+                },
+                actions,
+            )
+
     # 3. Fill free CI / golden-bless slots up to config.max_slots.
     active_count = len(active_blessing) + sum(1 for pr in snapshots if evals[pr.number].phase == "RUNNING")
     all_bless = config.bless_prs | config.bless_force_prs
@@ -621,6 +690,8 @@ def roll_once(
             continue
         note = _trigger_ci_for_pr(client, pr, config.dry_run)
         actions.append(note)
+        if not config.dry_run and pr.head_sha:
+            triggered[pr.number] = pr.head_sha
         evals[pr.number] = PrEvaluation("RUNNING", ev.total_checks, ev.passed_checks, ev.skipped_checks, 1, (), ())
         active_count += 1
 
@@ -677,11 +748,14 @@ def cmd_roll(client: GitHubClient, config: RollerConfig) -> int:
         client.ensure_label(RUN_CI_LABEL)
     retries_used: Dict[Tuple[int, int], int] = {}
     blessing_dispatched: Dict[int, str] = {}
+    triggered_shas: Dict[int, str] = {}
     stop = threading.Event()
 
     while True:
         try:
-            code, payload, actions = roll_once(client, config, retries_used, blessing_dispatched)
+            code, payload, actions = roll_once(
+                client, config, retries_used, blessing_dispatched, triggered_shas
+            )
         except RuntimeError as exc:
             print(f"Transient gh error (will retry): {exc}", file=sys.stderr, flush=True)
             stop.wait(config.interval_seconds)

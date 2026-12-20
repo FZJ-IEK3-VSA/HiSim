@@ -246,9 +246,12 @@ def test_the_on_off_boiler_controller_commands_the_ratio_that_ends_the_buffer_at
         # On/off: the hot-water charge runs r_hw of the step, leaving 1 − r_hw for the remainder.
         (False, 0.5, 0.25625, 1.0),  # the raising ratio 0.5 (35.025 − 34) / (36 − 34) fits into the 0.5 left
         (False, 0.8, 0.2, 1.0),  # the raising ratio does not fit: the 0.2 left of the step
-        # Modulating at full signal: ratio 0.5 runs 0.5 * 20 / 10 = 1 whole step at 10 kW, leaving no remainder.
+        # Modulating at full signal (2-20 kW, p_min = 0.1): ratio >= 0.1 runs the whole step, leaving no remainder;
+        # ratio < 0.1 cycles at 2 kW (tau = r / 0.1 < 1), leaving 1 - tau for the space-heating remainder.
         (True, 0.5, 0.0, 0.0),
         (True, 0.8, 0.0, 0.0),
+        (True, 0.05, 0.25625, 1.0),  # tau = 0.5, leaves 0.5 of the step so 0.25625 fits
+        (True, 0.08, 0.2, 1.0),  # tau = 0.8, leaves 0.2 of the step, capping the raising ratio at 0.2
     ],
 )
 def test_the_rest_of_a_hot_water_step_charges_the_buffer_within_the_budget(

@@ -426,6 +426,10 @@ class SchemeMaximum:
 
     amount_in_euro: Optional[UncertainValue]
     note: Optional[str] = None
+    #: The ledger ids the amount is computed from (`subsidy_application.maximum_provenance_ids`): the scheme, the
+    #: answers and facts it reads, and the cost or energy it is bounded by. Empty where there is no amount, and until
+    #: the evaluation that holds the ledger records them.
+    provenance_ids: Tuple[int, ...] = ()
 
 
 @dataclass

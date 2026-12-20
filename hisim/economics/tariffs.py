@@ -123,6 +123,25 @@ class CapacityCharge:
     window_hours: List[int] = field(default_factory=list)  # PEAK_WINDOW only
     window_weekdays: List[int] = field(default_factory=list)  # PEAK_WINDOW only
 
+    def billed_peak_in_kw(self, determinants: BillingDeterminants) -> float:
+        """Return the peak power the charge is priced on: the annual peak, or the sum of the billing periods' peaks.
+
+        Example: ``ANNUAL_PEAK`` with an annual peak of 9.5 kW bills 9.5 kW; ``MONTHLY_PEAK`` with the twelve monthly
+        peaks 5.0 to 7.0 kW bills their sum. The meter supplies the period peaks of ``MONTHLY_PEAK`` and ``PEAK_WINDOW``
+        already restricted to their windows; every peak is a mean over the billing interval.
+
+        Args:
+            determinants: The carrier's billing determinants; peaks are never annualized.
+
+        Returns:
+            The billed peak in kW; 0.0 for a contract without a capacity charge.
+        """
+        if self.kind == CapacityChargeKind.NONE:
+            return 0.0
+        if self.kind == CapacityChargeKind.ANNUAL_PEAK:
+            return determinants.annual_peak_in_kw
+        return sum(determinants.peak_per_billing_period_in_kw)
+
 
 @dataclass
 class FeedIn:
@@ -750,11 +769,7 @@ def apply_tariff(determinants: BillingDeterminants, contract: TariffContract) ->
     # Capacity charge: monotone in every peak (§8.4).
     capacity = contract.capacity_charge
     if capacity.kind != CapacityChargeKind.NONE:
-        if capacity.kind == CapacityChargeKind.ANNUAL_PEAK:
-            peak_sum = determinants.annual_peak_in_kw
-        else:  # MONTHLY_PEAK and PEAK_WINDOW: the meter supplies the relevant period peaks
-            peak_sum = sum(determinants.peak_per_billing_period_in_kw)
-        bill.by_category[CostCategory.ENERGY_CAPACITY_CHARGE] = capacity.price_in_euro_per_kw.scale(peak_sum)
+        bill.by_category[CostCategory.ENERGY_CAPACITY_CHARGE] = capacity.price_in_euro_per_kw.scale(capacity.billed_peak_in_kw(determinants))
 
     # Feed-in revenue (negative).
     if contract.feed_in.kind != FeedInKind.NONE and determinants.energy_sold_in_kwh > 0:

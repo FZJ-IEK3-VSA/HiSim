@@ -589,6 +589,14 @@ def build_energy_flows(
             sold_id = ledger.record(SimulatedEnergyRecords.sold(carrier, annualized.energy_sold_in_kwh, fraction))
             feed_in_provenance_ids = contract_term_ids.get(CostCategory.FEED_IN_REVENUE, ()) + (sold_id,)
         capacity_provenance_ids = contract_term_ids.get(CostCategory.ENERGY_CAPACITY_CHARGE, ())
+        if CostCategory.ENERGY_CAPACITY_CHARGE in bill.by_category:
+            # The capacity price times the billed peak, a simulation output.
+            charge = contract.capacity_charge
+            capacity_provenance_ids += (
+                ledger.record(
+                    SimulatedEnergyRecords.billed_peak(carrier, charge.billed_peak_in_kw(annualized), charge.kind.value, charge.billing_interval_in_minutes)
+                ),
+            )
         # A stated rate is always recorded, so the ledger names every term the plan stated; the
         # database's rate only when it earns a revenue.
         books_feed_in = CostCategory.FEED_IN_REVENUE in bill.by_category and not macro

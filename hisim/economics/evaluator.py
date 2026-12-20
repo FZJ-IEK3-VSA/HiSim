@@ -24,6 +24,7 @@ from hisim.economics.actors import (
     get_ruleset,
 )
 from hisim.economics.calculators.aggregation import (
+    DeliveredHeatRecords,
     aggregate_timeline,
     annual_energy_attribution,
     annual_energy_quantities,
@@ -437,6 +438,8 @@ class TimelineBuildResult:
     co2_result: LifecycleCo2Result
     sunk_cost: UncertainValue
     basis: ModernizationLevyBasis
+    #: The ledger ids of the sunk cost, per subject whose replaced asset it writes off.
+    sunk_cost_provenance_ids_by_subject: Dict[str, List[int]] = field(default_factory=dict)
     #: Per-carrier flexibility value before the projection clamps it, for the plausibility panel (#25b).
     raw_flexibility_value_by_carrier: Dict[str, float] = field(default_factory=dict)
     #: One record per subject whose anyway credit was booked, carrying its share, basis and kind.
@@ -699,6 +702,7 @@ class EconomicEvaluator:
         co2_result = LifecycleCo2Result(operational_co2_by_year_in_kg=[0.0] * (horizon + 1))
         decisions: List[SubsidyDecision] = []
         sunk_cost = UncertainValue.exact(0.0)
+        sunk_cost_ids: Dict[str, List[int]] = {}
         modernization_cost = UncertainValue.exact(0.0)
         anyway_credit_total = UncertainValue.exact(0.0)
         anyway_credits: Dict[str, AnywayCredit] = {}
@@ -804,6 +808,7 @@ class EconomicEvaluator:
                     ageing_reference_year=ageing_reference_year,
                 )
                 sunk_cost = sunk_cost + replaced_outcome.sunk_cost
+                sunk_cost_ids[subject] = list(ProvenanceLedger.union_of_ids([sunk_cost_ids.get(subject, ()), replaced_outcome.sunk_cost_provenance_ids]))
                 if replaced_outcome.credit_entry is not None:
                     levy_credit_provenance_ids.extend(replaced_outcome.credit_entry.provenance_ids)
                     if self.book_anyway_credit:
@@ -867,6 +872,7 @@ class EconomicEvaluator:
                     price_basis_year=price_basis_year,
                     cost_factor=(level.purchase(subject) if level.shifts else 1.0) * booked,
                     financed_share=financed_share,
+                    financing=perspective.financing,
                 )
                 if subsidy_result.decision is not None:
                     decisions.append(subsidy_result.decision)
@@ -948,6 +954,7 @@ class EconomicEvaluator:
             decisions=decisions,
             co2_result=co2_result,
             sunk_cost=sunk_cost,
+            sunk_cost_provenance_ids_by_subject=sunk_cost_ids,
             basis=ModernizationLevyBasis(
                 modernization_cost=modernization_cost,
                 subsidies=nominal_support_from_entries(timeline.entries),
@@ -1059,6 +1066,10 @@ class EconomicEvaluator:
             # say so.
             levy_summary = _levy_summary(ruleset.modernization_levy_outcome(allocation_context))
         EngineDefaults.require_registered(ledger, self.database.sources.entries, self.database.sources.file_name)
+        heat_record = DeliveredHeatRecords.record_of(
+            inputs.annual_heat_demand_in_kwh, inputs.annual_heat_demand(), inputs.simulated_period_fraction,
+            inputs.stated_origins.get(DeliveredHeatRecords.DECLARED_FIELD),
+        )
 
         aggregation = aggregate_timeline(
             timeline=timeline,
@@ -1088,6 +1099,8 @@ class EconomicEvaluator:
             lifecycle_co2_result=co2_result,
             subsidy_decisions=build.decisions,
             sunk_cost_written_off_in_euro=build.sunk_cost,
+            sunk_cost_provenance_ids_by_subject=build.sunk_cost_provenance_ids_by_subject,
+            delivered_heat_provenance_ids=[ledger.record(heat_record)] if heat_record is not None else [],
             ledger=ledger,
             source_resolver=self._source_resolver(),
             scope_payer=aggregation.scope_payer,

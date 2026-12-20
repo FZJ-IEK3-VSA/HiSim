@@ -406,6 +406,7 @@ simulation in shadow mode).
 | `results.py` | `LifecycleCostResult`, `ComponentCostBreakdown`, `LifecycleCo2Result`, `EvaluationMatrix`, `VariantComparison` + `compare()` (slot-wise deltas, per-slot payback years and their range by value, `PaybackEnvelope`, warm-rent neutrality) (§3.7). |
 | `scenarios.py` | Scenario sets (FACTORIAL / ONE_AT_A_TIME), parameter axes and data overlays, the evaluation cube, tornado / break-even / robustness helpers, cube exports (§4.6). |
 | `staged.py` | `Stage`, `StagedResult`, `StagedEvaluator`: one renovation plan spread over several years, priced as a **splice** of per-stage evaluations, with each earlier stage's equipment ageing into the next stage's register. Adds no money of its own -- a plan of one stage equals `EconomicEvaluator` entry for entry. |
+| `staged_side_figures.py` | `PlanSideFigures`: the plan's figures outside its timeline -- its CO2 accounting and the ids of its sunk cost and of the heat its levelized cost of heat divides by -- composed from the per-stage results by the stage active in each year. |
 | `staged_operational.py` | `OperationalRebasing`: how a staged plan books the per-kWh subsidy payments of a subject a later stage splits into pieces, each on its size share of the active stage's energy sold, citing both. |
 | `staged_document.py` | `economics_result.json`: one staged plan in the shape a frontend draws from -- eight cost groups in a fixed order, per-subject build-up with the measure and the stage that bought it (and, per row, the investment each stage booked), annual series with markers, subsidies, financing and the comparison against doing nothing. Every document is validated against `economics_result.schema.json`, which ships beside it. |
 | `serialization.py` | `economic_inputs.json` round-trip — post-hoc re-pricing without re-simulation (§4.6). |
@@ -582,7 +583,22 @@ keys and the building facts as `REQUEST`), else `ENGINE_DEFAULT` at the context'
 payment the energy sold (`simulation.<carrier>.energy_sold`) and the subject's
 `<subject>.share_of_energy_sold`, `SIMULATION_OUTPUT`. Under an explicit `TariffContract`, the bill entries cite the
 contract's terms (`tariffs.<id>.<term>`, `calculators/contract_terms.py`): `DATABASE_ENTRY` with the
-file's evidence statement for a catalog contract, `IN_MEMORY_DEFINITION` naming the citation otherwise.
+file's evidence statement for a catalog contract, `IN_MEMORY_DEFINITION` naming the citation otherwise. A
+capacity charge entry also cites the peak it bills (`simulation.<carrier>.billed_peak` in kW, `SIMULATION_OUTPUT`,
+`CapacityCharge.billed_peak_in_kw`: the annual peak, or the sum of the billing-period peaks).
+
+The figures no entry carries name their records too (cost provenance spec §4.6), as id lists beside the figure in
+`lifecycle_costs.json`. Each carrier's operational CO2 mass cites its emission factor and its energy bought
+(`lifecycle_co2.operational_provenance_ids_by_carrier`); the sunk cost written off cites, per subject, the replaced
+asset's price, size, life and age records (`sunk_cost_provenance_ids_by_subject`); the levelized cost of heat cites
+the heat it divides by (`delivered_heat_provenance_ids`: the declared `economic_context.annual_heat_demand_in_kwh`
+of its stated origin, else `simulation.useful_heat_delivered`, `SIMULATION_OUTPUT`, in kWh/a), which
+`explain levelized_cost_of_heat_in_euro_per_kwh` lists as the divisor beside the NPV's entries. Each scheme maximum
+of a subsidy decision, awarded or not, carries the ids of the scheme, its answers and the purchase records its
+eligible cost counts (`SchemeMaximum.provenance_ids`, `calculators/subsidy_application.maximum_provenance_ids`; not
+serialized). A staged plan composes these by its own rule (`staged_side_figures.PlanSideFigures`): the operational
+and heat ids of every stage active in years 1..T, the embodied ids of the stage whose mass it takes, the sunk-cost
+ids of every stage.
 
 Today every value is `judgement`: no source in the registries stores the passage that states the
 number, so none can be checked. The author is `ai` where the statement cites an AI-made source

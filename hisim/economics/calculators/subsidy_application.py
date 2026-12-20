@@ -8,19 +8,23 @@ within the horizon, ``OPERATIONAL`` per kWh sold for the award's duration. Witho
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from hisim.economics.calculators.annualization import annualize
 from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting
+from hisim.economics.calculators.financing_application import LoanTerm, LoanTermRecords
 from hisim.economics.calculators.subsidy_inputs import SubsidyInputRecords
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import BillingDeterminants
+from hisim.economics.financing import FinancingPlan
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.subsidies import (
+    LoanTermsBenefit,
     MeasureForSubsidy,
+    OperationalBenefit,
     PayoutKind,
     SubsidyAward,
     SubsidyCatalog,
@@ -93,6 +97,82 @@ def award_provenance_ids(
     return ProvenanceLedger.union_of_ids(groups)
 
 
+def maximum_provenance_ids(
+    scheme_record_id: int, scheme: SubsidyScheme, costing: DeviceCosting, input_ids: Tuple[int, ...] = ()
+) -> Tuple[int, ...]:
+    """Return the ledger ids the maximum of one scheme for one measure cites: the scheme, its inputs, and the cost it is bounded by.
+
+    `solver.scheme_maximum` values the scheme alone, whatever its verdict. A soft loan's maximum is its repayment grant
+    on the whole year-0 purchase, so it cites every purchase block (investment, planning, removal); a per-kWh payment
+    is bounded by energy, not cost, and cites no block; every other kind is computed on or clamped to the eligible
+    cost, so it cites the blocks its scheme counts (`DeviceCosting.purchase_ids_by_category`) and, for a scheme that
+    funds the cost net of VAT, the VAT rate. Example: the maximum of a 30 % share scheme the measure is not eligible for
+    cites the scheme, the answers its conditions and caps read, the heat pump row's price and installation fields with
+    its size and count, and its planning and removal records.
+
+    Args:
+        scheme_record_id: The id of the scheme's own record (`SubsidyCatalog.provenance_for_scheme`).
+        scheme: The scheme.
+        costing: The measure's costing, holding the records of its purchase and its VAT rate.
+        input_ids: The ids of the maximum's other inputs: the answers, the energy a per-kWh payment is paid on, a soft
+            loan's financed share.
+
+    Returns:
+        The distinct ids, ascending.
+    """
+    purchase_ids = costing.purchase_ids_by_category()
+    groups = [(scheme_record_id,), input_ids]
+    if isinstance(scheme.benefit, LoanTermsBenefit):
+        groups += list(purchase_ids.values())
+    elif not isinstance(scheme.benefit, OperationalBenefit):
+        groups += [purchase_ids[category] for category in scheme.eligible_cost.categories if category in purchase_ids]
+        if scheme.eligible_cost.basis == "NET":
+            groups.append(costing.ids_of(CostingInput.VAT_RATE))
+    return ProvenanceLedger.union_of_ids(groups)
+
+
+def _record_maxima(
+    decision: SubsidyDecision,
+    subsidy_catalog: SubsidyCatalog,
+    costing: DeviceCosting,
+    subsidy_context: SubsidyContext,
+    ledger: ProvenanceLedger,
+    energy_sold: Tuple[Dict[EnergyCarrier, float], float],
+    financing: Optional[FinancingPlan],
+) -> None:
+    """Record the inputs of every scheme maximum of one decision that states an amount and attach their ids.
+
+    The scheme is recorded by its benefit kind, the answers and facts it reads as an award's are (`SubsidyInputRecords`),
+    a per-kWh payment's energy sold and the subject's share of it, and a soft loan's financed share when the
+    perspective finances; `maximum_provenance_ids` adds the cost blocks. A maximum without an amount keeps no ids.
+
+    Args:
+        decision: The solver's decision; its `maximum_by_scheme` is replaced in place.
+        subsidy_catalog: The catalog the schemes come from.
+        costing: The measure's costing.
+        subsidy_context: The answers the schemes were assessed against.
+        ledger: The evaluation's ledger.
+        energy_sold: The installation's annualized energy sold per carrier, in kWh/a, and the simulated period fraction.
+        financing: The perspective's financing plan, or None for a cash perspective.
+    """
+    for scheme_id, maximum in list(decision.maximum_by_scheme.items()):
+        scheme = subsidy_catalog.scheme_by_id(scheme_id)
+        if maximum.amount_in_euro is None or scheme is None:
+            continue
+        input_ids = SubsidyInputRecords.record_answers(ledger, scheme, subsidy_context, costing.subject, costing.facts)
+        benefit = scheme.benefit
+        if isinstance(benefit, OperationalBenefit):
+            input_ids += SubsidyInputRecords.record_energy_sold(
+                ledger, benefit.carrier, energy_sold[0].get(benefit.carrier), energy_sold[1], costing.subject, costing.facts.share_of_energy_sold
+            )
+        if isinstance(benefit, LoanTermsBenefit) and financing is not None:
+            input_ids += (ledger.record(LoanTermRecords.plan_record(financing, LoanTerm.FINANCED_SHARE)),)
+        scheme_record_id = subsidy_catalog.provenance_for_scheme(scheme, ledger, scheme.benefit_kind.value)
+        decision.maximum_by_scheme[scheme_id] = replace(
+            maximum, provenance_ids=maximum_provenance_ids(scheme_record_id, scheme, costing, input_ids)
+        )
+
+
 def build_subsidy_flows(
     costing: DeviceCosting,
     subsidy_catalog: Optional[SubsidyCatalog],
@@ -105,6 +185,7 @@ def build_subsidy_flows(
     price_basis_year: int,
     cost_factor: float = 1.0,
     financed_share: float = 1.0,
+    financing: Optional[FinancingPlan] = None,
 ) -> SubsidyApplicationResult:
     """Return the SUBSIDY flows of one measure.
 
@@ -135,6 +216,7 @@ def build_subsidy_flows(
             money.
         financed_share: Share of the year-0 net investment the perspective's loan finances, in [0, 1]; 1.0 when the
             perspective buys for cash, so the solver values a repayment grant on the whole net measure cost.
+        financing: The perspective's financing plan, whose financed share a soft loan's maximum cites; None for cash.
 
     Returns:
         The result: negative, revenue-mirrored SUBSIDY entries in nominal euros of their year, and the solver's
@@ -186,6 +268,7 @@ def build_subsidy_flows(
         financed_share=financed_share,
     )
     result.decision = decision
+    _record_maxima(decision, subsidy_catalog, costing, subsidy_context, ledger, (installation_energy_sold, simulated_period_fraction), financing)
     for award in decision.applied:
         # The scheme's own provenance, minted by the catalog that loaded and resolved it.
         scheme = subsidy_catalog.scheme_by_id(award.scheme_id)

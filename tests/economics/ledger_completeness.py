@@ -4,6 +4,8 @@ states its origin, and every value a calculator reads from the cost database has
 `LedgerCompleteness.problems` checks one finished evaluation: (a) every `CashFlowEntry` of its timeline carries at
 least one provenance id, (b) every record has an evidence class or is of an origin that goes without one (cost
 provenance spec D13), and every DATABASE_ENTRY and ENGINE_DEFAULT record states its class and author.
+`LedgerCompleteness.side_figure_problems` checks the figures no entry carries (spec §4.6): a non-zero operational or
+embodied CO2 mass, a sunk cost, a levelized cost of heat and a subsidy maximum each name records of the ledger.
 
 `DatabaseReadTracker` enforces (c), that no calculator reads a database value without a record. While it is installed
 it watches the row objects the cost database hands out: a value field of a device or energy price row (the fields
@@ -30,6 +32,7 @@ from hisim.economics.catalog_entries import Co2PricePath, DeviceEntry, EnergyPri
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator
 from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
+from hisim.economics.results import LifecycleCostResult
 from hisim.economics.staged import StagedEvaluator
 from hisim.economics.timeline import CashFlowTimeline
 
@@ -75,10 +78,52 @@ class LedgerCompleteness:
         return lines
 
     @staticmethod
-    def problems_of_result(label: str, result: Any) -> List[str]:
-        """Return `problems` of a finished evaluation: a `LifecycleCostResult`, or a `StagedResult`'s plan.
+    def side_figure_problems(label: str, result: LifecycleCostResult, ledger: ProvenanceLedger) -> List[str]:
+        """Return one line per figure outside the timeline that has a value but names no record, or names an unknown one.
 
-        Example: a staged plan's spliced timeline is checked against the plan's one ledger.
+        Example: an operational mass of 1200 kg for ELECTRICITY with no entry in `operational_provenance_ids_by_carrier`
+        gives ``"brownfield_net: operational CO2 of ELECTRICITY names no record"``.
+
+        Args:
+            label: What the evaluation is; it starts every line.
+            result: One evaluation: a plain result, or a staged plan's plan, reference or stage.
+            ledger: The ledger its ids point into.
+
+        Returns:
+            The problems, empty when every such figure names its inputs.
+        """
+        co2 = result.lifecycle_co2_result
+        named = [
+            (f"operational CO2 of {carrier}", co2.operational_provenance_ids_by_carrier.get(carrier, []))
+            for carrier, mass in co2.operational_co2_by_carrier_in_kg.items()
+            if mass != 0.0
+        ]
+        named += [
+            (f"embodied CO2 of {subject}", co2.embodied_provenance_ids_by_subject.get(subject, []))
+            for subject, mass in co2.embodied_by_subject_in_kg.items()
+            if mass != 0.0
+        ]
+        if result.sunk_cost_written_off_in_euro.best_estimate != 0.0:
+            named.append(("the sunk cost", [record_id for ids in result.sunk_cost_provenance_ids_by_subject.values() for record_id in ids]))
+        named += [(f"the sunk cost of {subject}", ids) for subject, ids in result.sunk_cost_provenance_ids_by_subject.items()]
+        if result.levelized_cost_of_heat_in_euro_per_kwh is not None:
+            named.append(("the levelized cost of heat's heat", result.delivered_heat_provenance_ids))
+        named += [
+            (f"the maximum of {scheme_id} for {decision.measure_subject}", list(maximum.provenance_ids))
+            for decision in result.subsidy_decisions
+            for scheme_id, maximum in decision.maximum_by_scheme.items()
+            if maximum.amount_in_euro is not None
+        ]
+        lines = [f"{label}: {figure} names no record" for figure, ids in named if not ids]
+        lines += [f"{label}: {figure} names the unknown record {record_id}" for figure, ids in named for record_id in ids if not 0 <= record_id < len(ledger)]
+        return lines
+
+    @staticmethod
+    def problems_of_result(label: str, result: Any) -> List[str]:
+        """Return `problems` and `side_figure_problems` of a finished evaluation: a `LifecycleCostResult` or a `StagedResult`.
+
+        Example: a staged plan's spliced timeline is checked against the plan's one ledger, and the side figures of its
+        plan, its reference and every stage against the same ledger.
 
         Args:
             label: What the evaluation is; it starts every line.
@@ -87,10 +132,15 @@ class LedgerCompleteness:
         Returns:
             The problems; a result without a ledger is one problem.
         """
-        timeline = result.plan.timeline if hasattr(result, "plan") else result.timeline
         if result.ledger is None:
             return [f"{label}: the result carries no ledger"]
-        return LedgerCompleteness.problems(label, timeline, result.ledger)
+        if not hasattr(result, "plan"):
+            return LedgerCompleteness.problems(label, result.timeline, result.ledger) + LedgerCompleteness.side_figure_problems(label, result, result.ledger)
+        lines = LedgerCompleteness.problems(label, result.plan.timeline, result.ledger)
+        evaluations = [("plan", result.plan), ("reference", result.reference), *((f"stage {index}", stage) for index, stage in enumerate(result.per_stage))]
+        for part, evaluation in evaluations:
+            lines += LedgerCompleteness.side_figure_problems(f"{label}/{part}", evaluation, result.ledger)
+        return lines
 
 
 @dataclass

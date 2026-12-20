@@ -63,9 +63,9 @@ from hisim.economics.perspectives import Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 from hisim.economics.staged_operational import OperationalRebasing, RebasedPayment
+from hisim.economics.staged_side_figures import PlanSideFigures
 from hisim.economics.results import (
     AnywayCredit,
-    LifecycleCo2Result,
     LifecycleCostResult,
     ReferenceAreas,
     ResolvedRate,
@@ -2373,8 +2373,8 @@ class StagedEvaluator:
         """Turn the spliced timeline into a result, as an ordinary evaluation does.
 
         The KPIs come from `aggregate_timeline`, the same function `EconomicEvaluator.evaluate` calls, so every figure
-        is a filter of the spliced timeline. CO2 masses (`_splice_co2`) and subsidy decisions (concatenated) cannot
-        come from a timeline; physical context (areas, period, energy volumes) is taken from the stage active where it
+        is a filter of the spliced timeline. CO2 masses, the sunk cost, the heat and their ids (`PlanSideFigures`) and
+        subsidy decisions (concatenated) cannot come from a timeline; physical context (areas, period, energy volumes) is taken from the stage active where it
         is read.
 
         Args:
@@ -2398,7 +2398,7 @@ class StagedEvaluator:
         for stage in stages:
             for subject_facts in stage.inputs.cost_facts:
                 facts_by_subject[subject_facts.subject] = subject_facts.facts
-        co2 = self._splice_co2(per_stage, active, horizon)
+        co2 = PlanSideFigures.splice_co2(per_stage, active, horizon)
         equivalent_heat = self._equivalent_annual_heat(stages, active, parameters)
         aggregation = aggregate_timeline(
             timeline=timeline,
@@ -2433,6 +2433,8 @@ class StagedEvaluator:
             sunk_cost_written_off_in_euro=UncertainValue.sum(
                 result.sunk_cost_written_off_in_euro for result in per_stage
             ),
+            sunk_cost_provenance_ids_by_subject=PlanSideFigures.sunk_cost_ids(per_stage),
+            delivered_heat_provenance_ids=PlanSideFigures.delivered_heat_ids(per_stage, active, horizon) if equivalent_heat else [],
             ledger=ledger,
             source_resolver=per_stage[0].source_resolver,
             scope_payer=aggregation.scope_payer,
@@ -2487,49 +2489,3 @@ class StagedEvaluator:
             return heat_by_year[0]
         discounted = sum(heat * parameters.discount_factor(year) for year, heat in zip(years, heat_by_year))
         return parameters.annuity_factor() * discounted
-
-    @staticmethod
-    def _splice_co2(
-        per_stage: Tuple[LifecycleCostResult, ...], active: Tuple[int, ...], horizon: int
-    ) -> LifecycleCo2Result:
-        """Compose the plan's CO2 accounting from the stages', by the same active-year rule.
-
-        Masses are not cash flows, so they are composed here. Operational emissions of year `y` are the active stage's;
-        embodied emissions sum, over stages, what each stage's evaluation attributes to the subjects that stage
-        installed (read off its register). Per-carrier totals are apportioned by active years, which is exact because
-        emission factors are constant over the horizon.
-
-        Args:
-            per_stage: Each stage's own evaluation.
-            active: Which stage is active in each horizon year.
-            horizon: The last year index of the horizon.
-
-        Returns:
-            The plan's CO2 accounting.
-        """
-        by_year: List[float] = []
-        for year in range(horizon + 1):
-            series = per_stage[active[year]].lifecycle_co2_result.operational_co2_by_year_in_kg
-            by_year.append(series[year] if year < len(series) else 0.0)
-        by_carrier: Dict[str, float] = {}
-        for index, result in enumerate(per_stage):
-            years_active = sum(1 for year in range(1, horizon + 1) if active[year] == index)
-            if years_active == 0 or horizon == 0:
-                continue
-            for carrier, mass in result.lifecycle_co2_result.operational_co2_by_carrier_in_kg.items():
-                by_carrier[carrier] = by_carrier.get(carrier, 0.0) + mass * years_active / horizon
-        embodied_by_subject: Dict[str, float] = {}
-        factors: Dict[str, float] = {}
-        for result in per_stage:
-            factors.update(result.lifecycle_co2_result.emission_factor_by_carrier_in_kg_per_kwh)
-            for subject, mass in result.lifecycle_co2_result.embodied_by_subject_in_kg.items():
-                embodied_by_subject[subject] = max(embodied_by_subject.get(subject, 0.0), mass)
-        embodied = sum(embodied_by_subject.values())
-        return LifecycleCo2Result(
-            embodied_co2_in_kg=embodied,
-            operational_co2_by_year_in_kg=by_year,
-            operational_co2_by_carrier_in_kg=by_carrier,
-            total_co2_in_kg=embodied + sum(by_year),
-            embodied_by_subject_in_kg=embodied_by_subject,
-            emission_factor_by_carrier_in_kg_per_kwh=factors,
-        )

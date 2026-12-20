@@ -956,11 +956,13 @@ class TestBandOrder:
             [baseline_stage(), heat_pump_stage(3)], parameters, perspective
         )
         horizon = parameters.observation_period_in_years
-        result.comparison.cumulative_discounted_savings_in_euro = {
-            "low": [-100.0] * (horizon + 1),
-            "best_estimate": [250.0] * (horizon + 1),
-            "high": [700.0] * (horizon + 1),
-        }
+        from hisim.economics.uncertainty import PerSlot
+
+        result.comparison.cumulative_discounted_savings_in_euro = PerSlot(
+            low=[-100.0] * (horizon + 1),
+            best_estimate=[250.0] * (horizon + 1),
+            high=[700.0] * (horizon + 1),
+        )
         written = StagedDocument(result, parameters, perspective).write(tmp_path / "wide.json")
         for row in written["comparison"]["cumulative_delta"]:
             assert row["discounted_in_euro"] == {"min": -700.0, "best": -250.0, "max": 100.0}

@@ -53,7 +53,7 @@ from hisim.economics.subsidies import (
     solve_cumulation,
 )
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base
@@ -901,6 +901,44 @@ class TestSchemeDisplayNames:
         legacy.pop("display_name")
         older = _decision_from_json({"measure_subject": "HeatPump", "applied": [legacy]})
         assert older.applied[0].label == "DE_BEG_EM_HP_SPEED_2024"
+
+    def test_caps_binding_per_slot_round_trips_without_inventing_false_slots(self):
+        """A non-empty caps verdict keeps all three slots; a missing slot is refused, not defaulted."""
+        from hisim.economics.serialization import _decision_from_json
+        from hisim.economics.subsidies import SubsidyAward, SubsidyDecision
+
+        caps = PerSlot(False, False, True)
+        award = SubsidyAward(
+            scheme_id="DE_BEG_EM_HP_SPEED_2024",
+            payout_kind=PayoutKind.UPFRONT_GRANT,
+            upfront_amount=UncertainValue.exact(3000.0),
+            caps_binding_per_slot=caps,
+        )
+        raw = SubsidyDecision(measure_subject="HeatPump", applied=[award]).to_json()
+        assert raw["applied"][0]["caps_binding_per_slot"] == {
+            "low": False,
+            "best_estimate": False,
+            "high": True,
+        }
+        restored = _decision_from_json(raw)
+        assert restored.applied[0].caps_binding_per_slot == caps
+        assert restored.to_json()["applied"][0]["caps_binding_per_slot"] == {
+            "low": False,
+            "best_estimate": False,
+            "high": True,
+        }
+        truncated = {
+            **raw["applied"][0],
+            "caps_binding_per_slot": {"low": False, "high": True},
+        }
+        with pytest.raises(ValueError, match="best_estimate"):
+            _decision_from_json(
+                {"measure_subject": "HeatPump", "applied": [truncated]}
+            )
+        legacy = {**raw["applied"][0], "caps_binding_per_slot": {}}
+        assert _decision_from_json(
+            {"measure_subject": "HeatPump", "applied": [legacy]}
+        ).applied[0].caps_binding_per_slot is None
 
 
 class TestConfiguredCatalogPathResolution:

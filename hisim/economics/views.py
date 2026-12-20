@@ -59,7 +59,7 @@ from hisim.economics.timeline import (
     SubjectKind,
     discount_factor,
 )
-from hisim.economics.uncertainty import Slot, UncertainValue
+from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 
 
 class ViewCategories:
@@ -156,7 +156,7 @@ def fold_category_matrix(
 
 # ---------------------------------------------------------------------------- time series
 
-def cumulative_discounted_cost_series(result: LifecycleCostResult) -> Dict[Slot, List[float]]:
+def cumulative_discounted_cost_series(result: LifecycleCostResult) -> PerSlot[List[float]]:
     """Return the cumulative discounted cost per slot over years 0..T (index = year).
 
     A slot is one of the three band values (minimum, best estimate, maximum). The last point of each series is that
@@ -164,21 +164,23 @@ def cumulative_discounted_cost_series(result: LifecycleCostResult) -> Dict[Slot,
     """
     horizon = result.parameters.observation_period_in_years
     interest = result.parameters.interest_rate
-    per_year: Dict[Slot, List[float]] = {slot: [0.0] * (horizon + 1) for slot in Slot}
-    for entry in result.scoped_timeline().entries:
-        if 0 <= entry.year <= horizon:
-            factor = discount_factor(interest, entry.year)
-            for slot in Slot:
-                per_year[slot][entry.year] += entry.amount_in_euro.slot(slot) * factor
-    series: Dict[Slot, List[float]] = {}
-    for slot, values in per_year.items():
+    entries = result.scoped_timeline().entries
+
+    def one_world(slot: Slot) -> List[float]:
+        per_year = [0.0] * (horizon + 1)
+        for entry in entries:
+            if 0 <= entry.year <= horizon:
+                per_year[entry.year] += (
+                    entry.amount_in_euro.slot(slot) * discount_factor(interest, entry.year)
+                )
         running = 0.0
         curve: List[float] = []
-        for value in values:
+        for value in per_year:
             running += value
             curve.append(running)
-        series[slot] = curve
-    return series
+        return curve
+
+    return PerSlot(Slot.LOW, Slot.BEST_ESTIMATE, Slot.HIGH).map(one_world)
 
 
 def nominal_annual_matrix_by_category(
@@ -696,7 +698,11 @@ def describe_award(award: SubsidyAward) -> AwardPresentation:
         The renderable form; `total_in_euro` is None only for the kinds without a euro amount.
     """
     total = award_total_amount(award)
-    caps = tuple(slot for slot, bound in award.caps_binding_per_slot.items() if bound)
+    caps = (
+        tuple(slot.value for slot, bound in award.caps_binding_per_slot.items() if bound)
+        if award.caps_binding_per_slot is not None
+        else ()
+    )
     note = ""
     if award.payout_kind == PayoutKind.TAX_CREDIT_SCHEDULE:
         note = f"tax credit paid over {len(award.schedule_amounts)} years"
@@ -787,7 +793,11 @@ def award_cap_verdict(award: SubsidyAward, binding: Optional[Tuple[str, ...]] = 
     slots = (
         binding
         if binding is not None
-        else tuple(slot for slot, bound in award.caps_binding_per_slot.items() if bound)
+        else (
+            tuple(slot.value for slot, bound in award.caps_binding_per_slot.items() if bound)
+            if award.caps_binding_per_slot is not None
+            else ()
+        )
     )
     if slots:
         return (
@@ -1680,36 +1690,38 @@ def _fold_small_flows(flows: List[ActorFlow]) -> Tuple[List[ActorFlow], int, flo
 
 # ============================================================================ liquidity fan
 
-def band_zero_crossings(series_by_slot: Mapping[Any, List[float]]) -> Dict[Any, Optional[int]]:
+def band_zero_crossings(
+    series_by_slot: PerSlot[List[float]],
+) -> PerSlot[Optional[int]]:
     """Return, per slot, the first year from which the series stays at or above zero to the horizon, or None.
 
     Calls `results.discounted_payback_year` per slot, so the chart and the printed payback year use the same rule
     (year 0 counts; a later fall below zero moves the year to the last re-entry; a series that ends below zero gives
-    None). Keys are the caller's: `Slot` members or the `"low"/"best_estimate"/"high"` strings of a
-    `VariantComparison`.
+    None).
 
     Returns:
-        One payback year per input key; None means the series does not end at or above zero.
+        One payback year per slot; None means the series does not end at or above zero.
     """
-    return {key: discounted_payback_year(series) for key, series in series_by_slot.items()}
+    return series_by_slot.map(discounted_payback_year)
 
 
-def cumulative_nominal_cost_series(result: LifecycleCostResult) -> Dict[Slot, List[float]]:
+def cumulative_nominal_cost_series(result: LifecycleCostResult) -> PerSlot[List[float]]:
     """Return the cumulative nominal cost per slot over years 0..T, the upper panel of the liquidity chart.
 
     A slot-wise running sum of `result.annual_cost_series_nominal_in_euro`; the last point is the slot's nominal
     lifetime cost and the highest point the deepest out-of-pocket position. Summing slot-wise is valid because each
     slot is one consistent world (all cheap, all expensive), not a confidence bound.
     """
-    series: Dict[Slot, List[float]] = {}
-    for slot in Slot:
+
+    def one_world(slot: Slot) -> List[float]:
         running = 0.0
         curve: List[float] = []
         for value in result.annual_cost_series_nominal_in_euro:
             running += value.slot(slot)
             curve.append(running)
-        series[slot] = curve
-    return series
+        return curve
+
+    return PerSlot(Slot.LOW, Slot.BEST_ESTIMATE, Slot.HIGH).map(one_world)
 
 
 def worst_liquidity_position(result: LifecycleCostResult) -> Tuple[int, float]:
@@ -1720,7 +1732,7 @@ def worst_liquidity_position(result: LifecycleCostResult) -> Tuple[int, float]:
     Returns:
         `(year, cumulative nominal cost in euro)`, or `(0, 0.0)` for an empty series.
     """
-    curve = cumulative_nominal_cost_series(result)[Slot.BEST_ESTIMATE]
+    curve = cumulative_nominal_cost_series(result).best_estimate
     if not curve:
         return 0, 0.0
     worst_year = max(range(len(curve)), key=lambda year: curve[year])
@@ -1800,8 +1812,8 @@ def uncertainty_attribution(result: LifecycleCostResult) -> List[AttributionRow]
         )
     total = result.total_npv_in_euro
     for name, actual, expected in (
-        ("low", sum(row.low_delta_in_euro for row in shown), total.minimum - total.best_estimate),
-        ("high", sum(row.high_delta_in_euro for row in shown), total.maximum - total.best_estimate),
+        (Slot.LOW.value, sum(row.low_delta_in_euro for row in shown), total.minimum - total.best_estimate),
+        (Slot.HIGH.value, sum(row.high_delta_in_euro for row in shown), total.maximum - total.best_estimate),
     ):
         if abs(actual - expected) > ViewTolerances.RECONCILIATION_EPSILON:
             raise CostDataError(
@@ -2590,9 +2602,13 @@ def lifecycle_lanes(
     )
     if comparison is not None:
         # The range by value: which world pays back first is not a property of its slot.
-        envelope = PaybackEnvelope.of(
-            band_zero_crossings(comparison.cumulative_discounted_savings_in_euro)
-        )
+        curves = comparison.cumulative_discounted_savings_in_euro
+        if curves is None or any(not curve for curve in curves.values()):
+            raise CostDataError(
+                f"The comparison of perspective {comparison.perspective_id!r} carries no "
+                "complete cumulative savings curves, so the payback milestone cannot be drawn."
+            )
+        envelope = PaybackEnvelope.of(band_zero_crossings(curves))
         if envelope.earliest is not None:
             milestone_spans.append(
                 LaneSpan(
@@ -3185,7 +3201,7 @@ class WealthBenchmark:
     series_by_rate: Dict[float, List[float]]
     terminal_by_rate: Dict[float, float]
     parameter_rate: float
-    parameter_series_by_slot: Dict[Slot, List[float]]
+    parameter_series_by_slot: PerSlot[List[float]]
     #: Zero crossings of the terminal advantage *inside* the grid window, linearly interpolated.
     break_even_rates: List[float]
     #: Differential nominal flow per year (reference − variant), BEST_ESTIMATE slot, index = year.
@@ -3211,12 +3227,6 @@ class WealthBenchmark:
                 f"trajectories for {sorted(self.series_by_rate)} and terminals for "
                 f"{sorted(self.terminal_by_rate)}; a chart cannot place a trajectory whose rate "
                 "has no axis position, nor label an axis position that has no trajectory."
-            )
-        if set(self.parameter_series_by_slot) != set(Slot):
-            raise CostDataError(
-                f"The parameter-rate band carries slots {sorted(self.parameter_series_by_slot)} "
-                f"rather than all of {sorted(slot.value for slot in Slot)}; the banded line is "
-                "drawn from all three worlds or it is not a band."
             )
         trajectories: List[Tuple[str, List[float]]] = [
             (f"the {rate:.0%} trajectory", series) for rate, series in self.series_by_rate.items()
@@ -3244,7 +3254,7 @@ class WealthBenchmark:
         _check_future_value_identity(
             self.parameter_rate,
             horizon,
-            self.parameter_series_by_slot[Slot.BEST_ESTIMATE][-1],
+            self.parameter_series_by_slot.best_estimate[-1],
             self.differential_flow_in_euro,
             f"the parameter rate {self.parameter_rate:.2%}",
         )
@@ -3264,7 +3274,7 @@ class WealthBenchmark:
         Agrees in sign with the comparison bridge's NPV delta: if renovating has the lower present cost, the renovator
         ends up richer.
         """
-        return self.parameter_series_by_slot[Slot.BEST_ESTIMATE][-1]
+        return self.parameter_series_by_slot.best_estimate[-1]
 
 
 def _check_future_value_identity(
@@ -3336,16 +3346,16 @@ def wealth_benchmark(reference: LifecycleCostResult, variant: LifecycleCostResul
             series.append(sum(flows[j] * (1.0 + rate) ** (year - j) for j in range(year + 1)))
         return series
 
-    flows_by_slot = {slot: differential(slot) for slot in Slot}
-    best_estimate_flows = flows_by_slot[Slot.BEST_ESTIMATE]
+    flows_by_slot = PerSlot(Slot.LOW, Slot.BEST_ESTIMATE, Slot.HIGH).map(differential)
+    best_estimate_flows = flows_by_slot.best_estimate
     series_by_rate = {
         rate: future_value_series(best_estimate_flows, rate) for rate in WealthBenchmarkGrid.RATES
     }
     terminal_by_rate = {rate: series[-1] for rate, series in series_by_rate.items()}
     parameter_rate = variant.parameters.interest_rate
-    parameter_series = {
-        slot: future_value_series(flows_by_slot[slot], parameter_rate) for slot in Slot
-    }
+    parameter_series = flows_by_slot.map(
+        lambda flows: future_value_series(flows, parameter_rate)
+    )
     for slot, series in parameter_series.items():
         _check_future_value_identity(
             parameter_rate, horizon, series[-1], flows_by_slot[slot],

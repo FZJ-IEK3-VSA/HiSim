@@ -131,7 +131,11 @@ def build_input_audit(
         caps = {}
         if decision:
             for award in decision.applied:
-                bound = [slot for slot, is_bound in award.caps_binding_per_slot.items() if is_bound]
+                bound = (
+                    [slot.value for slot, is_bound in award.caps_binding_per_slot.items() if is_bound]
+                    if award.caps_binding_per_slot is not None
+                    else []
+                )
                 if bound:
                     caps[award.scheme_id] = bound
         anyway_credit = (

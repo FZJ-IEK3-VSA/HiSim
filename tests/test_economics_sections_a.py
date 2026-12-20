@@ -22,6 +22,9 @@ and a bug caught here can mislead a reader but can never corrupt a stored result
 
 import inspect
 import re
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import List
 
 import pytest
 
@@ -38,6 +41,7 @@ from hisim.economics.perspectives import (
     Perspective,
     SubsidyMode,
 )
+from hisim.economics.exports import build_lifecycle_kpi_entries
 from hisim.economics.plausibility import run_plausibility_checks
 from hisim.economics.presentation_style import sankey_node_boxes
 from hisim.economics.report_prose import ReportProse
@@ -48,6 +52,7 @@ from hisim.economics.reporting.charts import (
     _cost_of_credit_svg,
     _declutter_labels,
     _gantt_svg,
+    _payback_svg,
     _sankey_svg,
     _xy_lines_svg,
 )
@@ -63,10 +68,12 @@ from hisim.economics.reporting.sections_charts import (
     _effective_rate_text,
     _first_result_where,
     _has_year_zero_funding,
+    _levy_world_verdicts,
     _liquidity_section_html,
+    _savings_curve,
 )
-from hisim.economics.results import EvaluationMatrix, compare
-from hisim.economics.uncertainty import UncertainValue
+from hisim.economics.results import EvaluationMatrix, VariantComparison, compare
+from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 from tests.economics_report_test_helpers import (
@@ -888,12 +895,114 @@ class TestTheCashCurveTellsOnePerspectivesStory:
         """A silently flat curve reads as "no savings in that world", which is a different claim."""
         matrix = self._matrix(database)
         comparison = compare(matrix.results["gross"], matrix.results["gross"], "base", "measures")
-        del comparison.cumulative_discounted_savings_in_euro["high"]
+        curves = comparison.cumulative_discounted_savings_in_euro
+        comparison.cumulative_discounted_savings_in_euro = PerSlot(
+            low=curves.low, best_estimate=curves.best_estimate, high=None  # type: ignore[arg-type]
+        )
         with pytest.raises(views.CostDataError, match="'high' cumulative savings curve"):
             _liquidity_section_html(
                 matrix.results["gross"], comparison,
                 _ChapterContext(chapter=ReportChapters.THE_BUILDING),
             )
+
+    def test_default_curves_are_missing_rather_than_a_flat_curve(self):
+        """An uncomputed comparison draws no chart and refuses to read a savings curve."""
+        zero = UncertainValue.exact(0.0)
+        comparison = VariantComparison(
+            reference_id="reference",
+            variant_id="variant",
+            perspective_id="gross",
+            npv_delta_in_euro=zero,
+            equivalent_annual_cost_delta_in_euro=zero,
+            monthly_equivalent_cost_delta_in_euro=zero,
+            npv_delta_by_subject={},
+        )
+        assert _payback_svg(comparison) == ""
+        curves: PerSlot[List[float]] = PerSlot(low=[], best_estimate=[], high=[])
+        comparison.cumulative_discounted_savings_in_euro = curves
+        assert _payback_svg(comparison) == ""
+        with pytest.raises(views.CostDataError, match="'low' cumulative savings curve"):
+            _savings_curve(None, Slot.LOW, comparison)
+        with pytest.raises(views.CostDataError, match="'low' cumulative savings curve"):
+            _savings_curve(curves, Slot.LOW, comparison)
+
+    def test_the_payback_chart_draws_only_the_worlds_with_curves(self):
+        """Empty outer slots are skipped while a populated slot is still drawn."""
+        zero = UncertainValue.exact(0.0)
+        comparison = VariantComparison(
+            reference_id="reference",
+            variant_id="variant",
+            perspective_id="gross",
+            npv_delta_in_euro=zero,
+            equivalent_annual_cost_delta_in_euro=zero,
+            monthly_equivalent_cost_delta_in_euro=zero,
+            npv_delta_by_subject={},
+            cumulative_discounted_savings_in_euro=PerSlot(
+                low=[-10.0, 5.0], best_estimate=[], high=None  # type: ignore[arg-type]
+            ),
+        )
+        svg = _payback_svg(comparison)
+        assert "LOW world" in svg
+        assert "expected" not in svg
+        assert "HIGH world" not in svg
+
+
+class TestTheWarmRentVerdictIsRequired:
+    """Both report paths refuse a warm-rent change that carries no per-slot neutrality verdict."""
+
+    def test_a_tenant_comparison_without_the_verdict_is_refused_by_both_paths(self, database):
+        """HTML and KPI exports agree on the incomplete tenant-scoped comparison."""
+        evaluator = EconomicEvaluator(
+            database, EconomicParameters(country="DE", price_basis_year=2026)
+        )
+        matrix = EvaluationMatrix()
+        for perspective in REPORT_PERSPECTIVES:
+            matrix.results[perspective.id] = evaluator.evaluate(make_inputs(), perspective)
+        tenant = REPORT_PERSPECTIVES[3]
+        reference = evaluator.evaluate(
+            make_inputs(energy_kwh=15000.0, investment=2000.0), tenant
+        )
+        comparison = compare(reference, matrix.results["tenant"], "base", "measures")
+        assert comparison.warm_rent_change_per_month_in_euro is not None
+        incomplete = replace(comparison, warm_rent_neutral_per_slot=None)
+        with pytest.raises(ValueError, match="without its per-slot neutrality verdict"):
+            build_lifecycle_kpi_entries(matrix, incomplete)
+        with pytest.raises(ValueError, match="without its per-slot neutrality verdict"):
+            build_lifecycle_report_html(
+                matrix,
+                run_plausibility_checks(matrix),
+                None,
+                incomplete,
+                reference_result=reference,
+            )
+
+
+class TestTheLevyWorldVerdicts:
+    """Partial verdicts name only the worlds that have one."""
+
+    def test_partial_verdicts_do_not_claim_all_three_worlds(self):
+        """Two agreeing known worlds must not speak for the unrecorded third."""
+        levy = SimpleNamespace(
+            binding_mechanism_by_slot=PerSlot(
+                low="§559 general cap",
+                best_estimate="§559 general cap",
+                high=None,
+            )
+        )
+        sentence = _levy_world_verdicts(levy)
+        assert "all three worlds" not in sentence
+        assert "best_estimate" in sentence and "low" in sentence
+        assert "high" not in sentence
+
+    def test_three_agreeing_verdicts_collapse_to_all_three_worlds(self):
+        """When all three slots are known and equal, the compact sentence is true."""
+        verdict = "§559 general cap"
+        levy = SimpleNamespace(
+            binding_mechanism_by_slot=PerSlot(
+                low=verdict, best_estimate=verdict, high=verdict
+            )
+        )
+        assert "in all three worlds" in _levy_world_verdicts(levy)
 
 
 class TestThePaybackSentence:

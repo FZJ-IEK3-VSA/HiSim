@@ -56,7 +56,7 @@ from hisim.economics.subsidies import (
     SubsidySchemeLabels,
 )
 from hisim.economics.timeline import Actor, CostCategory
-from hisim.economics.uncertainty import Slot, UncertainValue
+from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base
@@ -699,7 +699,7 @@ class TestYearZeroAndSubsidies:
                 scheme_id="G",
                 payout_kind=PayoutKind.UPFRONT_GRANT,
                 upfront_amount=UncertainValue(3000.0, 2000.0, 4000.0),
-                caps_binding_per_slot={"low": False, "best_estimate": False, "high": True},
+                caps_binding_per_slot=PerSlot(False, False, True),
             )
         )
         assert presentation.caps_binding == ("high",)
@@ -716,7 +716,7 @@ class TestYearZeroAndSubsidies:
                 benefit_rate=0.30,
                 eligible_basis_in_euro=UncertainValue.exact(30000.0),
                 eligible_basis_cap_in_euro=30000.0,
-                caps_binding_per_slot={"low": False, "best_estimate": True, "high": True},
+                caps_binding_per_slot=PerSlot(False, True, True),
             )
         )
         assert capped.arithmetic == "30.0% x 30,000 EUR eligible basis = 9,000 EUR"

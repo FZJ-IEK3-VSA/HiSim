@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
-from typing import Dict, FrozenSet, List, Optional, Protocol, Tuple
+from typing import FrozenSet, List, Optional, Protocol, Tuple
 
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.results import LevyBindingMechanism
@@ -24,7 +24,7 @@ from hisim.economics.timeline import (
     CategorySpecs,
     CostCategory,
 )
-from hisim.economics.uncertainty import Slot, UncertainValue
+from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.loadtypes import ComponentType
 
 #: One pool's levy basis facts: (modernization cost, subsidies received, avoided maintenance).
@@ -93,12 +93,12 @@ class AllocationContext:
         for name in ("modernization_cost_in_euro", "subsidies_received_in_euro", "avoided_maintenance_in_euro"):
             aggregate: UncertainValue = getattr(self, name)
             parts = UncertainValue.sum(getattr(part, name) for part in self.levy_subjects)
-            for slot in ("minimum", "best_estimate", "maximum"):
-                expected = getattr(aggregate, slot)
-                found = getattr(parts, slot)
+            for slot in Slot:
+                expected = aggregate.slot(slot)
+                found = parts.slot(slot)
                 if abs(expected - found) > 1e-6 * max(1.0, abs(expected)):
                     raise ValueError(
-                        f"AllocationContext.levy_subjects do not add up to {name} in slot {slot}: "
+                        f"AllocationContext.levy_subjects do not add up to {name} in slot {slot.value}: "
                         f"aggregate={expected}, breakdown={found} over "
                         f"{[part.subject for part in self.levy_subjects]}."
                     )
@@ -202,30 +202,10 @@ class ModernizationLevyOutcome:
     cap_in_euro_per_m2_per_month: Optional[float] = None
     #: Which mechanism set the levy in each world, keyed by `Slot`. Caps apply per slot, so one run can be
     #: cap-decided in the expensive world and rate-decided in the cheap one. The headline answer is the
-    #: BEST_ESTIMATE entry read through `LevyBindingMechanism.names_a_cap`. Empty when no living area was known.
-    #: A world cut by both ceilings names both, joined by `LevyBindingMechanism.BOTH_CAPS_JOINER`.
-    binding_mechanism_by_slot: Dict[Slot, str] = field(default_factory=dict)
-
-
-def _ordered_band(slots: dict) -> UncertainValue:
-    """Build a band from three separately computed slot values, ordered so `minimum <= best <= maximum`.
-
-    Needed by the §559e leg split: the room the general cap leaves the §559 leg shrinks as the heating leg grows, so
-    the outer slots can come out in the wrong order. The best estimate is kept and the two outer values are sorted
-    around it (a band's `minimum` is its best case).
-
-    Args:
-        slots: Mapping with the keys ``minimum``, ``best_estimate`` and ``maximum``.
-
-    Returns:
-        The band with `best_estimate` unchanged and the outer slots ordered around it.
-    """
-    best_estimate = slots["best_estimate"]
-    outer = (slots["minimum"], slots["maximum"])
-    return UncertainValue(
-        best_estimate=best_estimate,
-        minimum=min(*outer, best_estimate),
-        maximum=max(*outer, best_estimate),
+    #: BEST_ESTIMATE entry read through `LevyBindingMechanism.names_a_cap`. Every slot is None when no living
+    #: area was known. A world cut by both ceilings names both, joined by `LevyBindingMechanism.BOTH_CAPS_JOINER`.
+    binding_mechanism_by_slot: PerSlot[Optional[str]] = field(
+        default_factory=lambda: PerSlot(None, None, None)
     )
 
 
@@ -591,27 +571,39 @@ class DE2024Ruleset:
         heating_cap = self.levy.heating_cap_in_euro_per_m2_per_month * months_of_area
         cap_rate = self.general_cap_rate(ctx)
         total_cap = cap_rate * months_of_area
-        capped = {}
-        mechanisms: Dict[Slot, str] = {}
-        for slot in ("minimum", "best_estimate", "maximum"):
-            heating_slot = min(getattr(heating, slot), heating_cap, total_cap)
-            general_slot = min(getattr(general, slot), total_cap - heating_slot)
-            capped[slot] = (heating_slot, general_slot)
-            mechanisms[LevyBindingMechanism.SLOT_NAMES[slot]] = self._binding_mechanism(
-                heating_raw=getattr(heating, slot),
-                general_raw=getattr(general, slot),
-                heating_capped=heating_slot,
-                general_capped=general_slot,
+        raw_pairs: PerSlot[Tuple[float, float]] = heating.per_slot().zip(general.per_slot())
+
+        def cap_pair(raw: Tuple[float, float]) -> Tuple[float, float]:
+            """Cap one world's heating and general legs in order."""
+            heating_raw, general_raw = raw
+            heating_slot = min(heating_raw, heating_cap, total_cap)
+            general_slot = min(general_raw, total_cap - heating_slot)
+            return heating_slot, general_slot
+
+        capped = raw_pairs.map(cap_pair)
+
+        def verdict(raw: Tuple[float, float], slots: Tuple[float, float]) -> str:
+            """Return one world's binding-mechanism sentence."""
+            return self._binding_mechanism(
+                heating_raw=raw[0],
+                general_raw=raw[1],
+                heating_capped=slots[0],
+                general_capped=slots[1],
                 heating_cap=heating_cap,
                 total_cap=total_cap,
                 cap_rate=cap_rate,
             )
+
+        verdicts = raw_pairs.zip(capped, verdict)
+        mechanisms: PerSlot[Optional[str]] = PerSlot(
+            low=verdicts.low,
+            best_estimate=verdicts.best_estimate,
+            high=verdicts.high,
+        )
         return ModernizationLevyOutcome(
-            general_levy_in_euro=_ordered_band({slot: values[1] for slot, values in capped.items()}),
-            heating_levy_in_euro=_ordered_band({slot: values[0] for slot, values in capped.items()}),
-            total_in_euro=UncertainValue(
-                minimum=sum(capped["minimum"]), best_estimate=sum(capped["best_estimate"]), maximum=sum(capped["maximum"])
-            ),
+            general_levy_in_euro=capped.map(lambda policy: policy[1]).envelope(),
+            heating_levy_in_euro=capped.map(lambda policy: policy[0]).envelope(),
+            total_in_euro=capped.map(lambda policy: policy[0] + policy[1]).envelope(),
             uncapped_general_levy_in_euro=general,
             uncapped_heating_levy_in_euro=heating,
             heating_cap_in_euro_per_year=heating_cap,
@@ -788,12 +780,12 @@ def assert_zero_sum(
             f"payers={total.best_estimate}."
         )
     if require_per_slot_equality:
-        for attribute in ("minimum", "maximum"):
-            system_value = getattr(system_npv, attribute)
-            payer_value = getattr(total, attribute)
+        for slot in (Slot.LOW, Slot.HIGH):
+            system_value = system_npv.slot(slot)
+            payer_value = total.slot(slot)
             if abs(system_value - payer_value) > _scaled_tolerance(system_value):
                 raise AssertionError(
-                    f"Zero-sum invariant violated in slot {attribute}: system={system_value}, "
+                    f"Zero-sum invariant violated in slot {slot.value}: system={system_value}, "
                     f"payers={payer_value}."
                 )
         return

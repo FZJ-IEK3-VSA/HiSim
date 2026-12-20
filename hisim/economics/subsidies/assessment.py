@@ -21,7 +21,7 @@ from typing import (
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import ComponentCostFacts
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 
 from hisim.economics.subsidies.catalog import (
     Condition,
@@ -312,7 +312,8 @@ class SubsidyAward:
     loan_repayment_grant_share: Optional[float] = None
     # For VAT_REDUCTION:
     reduced_vat_rate: Optional[float] = None
-    caps_binding_per_slot: Dict[str, bool] = field(default_factory=dict)
+    #: Which worlds the eligible-cost ceiling bound in; None when the award has no eligible-cost basis.
+    caps_binding_per_slot: Optional[PerSlot[bool]] = None
     #: The scheme's friendly name at the time of the award; empty when it had none.
     display_name: str = ""
     #: The rate this award was computed at, as a fraction, for the two percentage forms (a share
@@ -397,7 +398,7 @@ class SubsidyDecision:
     # unlock up to X", §5.7):
     undetermined_upper_bound_in_euro: float = 0.0
     # Whether a different combination would have been optimal in LOW or HIGH (§3.9):
-    other_slot_optimal_combination: Dict[str, Optional[str]] = field(default_factory=dict)
+    other_slot_optimal_combination: Optional[PerSlot[Optional[str]]] = None
     # The solver's objective value for `applied`, on the BEST_ESTIMATE slot (see class doc):
     discounted_support_in_euro: float = 0.0
     #: Scheme id -> the most that scheme can pay for this measure on its own, for every scheme
@@ -428,7 +429,11 @@ class SubsidyDecision:
                     "loan_term_in_years": award.loan_term_in_years,
                     "loan_repayment_grant_share": award.loan_repayment_grant_share,
                     "reduced_vat_rate": award.reduced_vat_rate,
-                    "caps_binding_per_slot": award.caps_binding_per_slot,
+                    "caps_binding_per_slot": (
+                        award.caps_binding_per_slot.to_stored()
+                        if award.caps_binding_per_slot is not None
+                        else {}
+                    ),
                     # The arithmetic behind the amount, so a report rendered from a
                     # stored result can show `rate x basis = amount` and the cap verdict.
                     "benefit_rate": award.benefit_rate,
@@ -446,7 +451,11 @@ class SubsidyDecision:
             "rejected": self.rejected,
             "undetermined": self.undetermined,
             "undetermined_upper_bound_in_euro": self.undetermined_upper_bound_in_euro,
-            "other_slot_optimal_combination": self.other_slot_optimal_combination,
+            "other_slot_optimal_combination": (
+                self.other_slot_optimal_combination.to_stored(exclude=(Slot.BEST_ESTIMATE,))
+                if self.other_slot_optimal_combination is not None
+                else {}
+            ),
             "discounted_support_in_euro": self.discounted_support_in_euro,
         }
 

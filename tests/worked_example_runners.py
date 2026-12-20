@@ -1154,7 +1154,9 @@ def _staged_values(inputs: Dict[str, Any], database: CostDatabase) -> Dict[str, 
         "eac_delta_in_euro": result.comparison.equivalent_annual_cost_delta_in_euro.best_estimate,
         "annuity_factor": parameters.annuity_factor(),
     }
-    payback = result.comparison.discounted_payback_years.get("best_estimate")
+    payback_by_slot = result.comparison.discounted_payback_years
+    assert payback_by_slot is not None
+    payback = payback_by_slot.best_estimate
     if payback is not None:
         values["discounted_payback_year"] = float(payback)
     if len(stages) == 1:

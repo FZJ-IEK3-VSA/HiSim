@@ -57,7 +57,7 @@ from hisim.economics.subsidies import (
 )
 from hisim.economics.tariffs import TariffContract, contract_to_json, load_tariff_contract
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
-from hisim.economics.uncertainty import UncertainValue
+from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource, KpiTagEnumClass
 
@@ -711,6 +711,7 @@ def _decision_from_json(raw: dict) -> SubsidyDecision:
     Restores the applied schemes (payout kind, schedule, loan terms, which caps bound in which slot), the rejected ones
     with their reason, and the undetermined ones with the most an unanswered question could still be worth.
     """
+    other_slot_combinations = raw.get("other_slot_optimal_combination") or {}
     return SubsidyDecision(
         measure_subject=raw["measure_subject"],
         applied=[
@@ -730,7 +731,14 @@ def _decision_from_json(raw: dict) -> SubsidyDecision:
                 # plan's), which is a different instruction than a stated 0.0.
                 loan_repayment_grant_share=item.get("loan_repayment_grant_share"),
                 reduced_vat_rate=item.get("reduced_vat_rate"),
-                caps_binding_per_slot=dict(item.get("caps_binding_per_slot", {})),
+                caps_binding_per_slot=(
+                    PerSlot.from_stored(
+                        item["caps_binding_per_slot"],
+                        context=f"SubsidyAward[{item.get('scheme_id')}].caps_binding_per_slot",
+                    )
+                    if item.get("caps_binding_per_slot")
+                    else None
+                ),
                 # Optional key; older results lack it, and the report then states the amount without the
                 # multiplication behind it.
                 benefit_rate=item.get("benefit_rate"),
@@ -750,7 +758,15 @@ def _decision_from_json(raw: dict) -> SubsidyDecision:
         rejected=list(raw.get("rejected", [])),
         undetermined=list(raw.get("undetermined", [])),
         undetermined_upper_bound_in_euro=raw.get("undetermined_upper_bound_in_euro", 0.0),
-        other_slot_optimal_combination=dict(raw.get("other_slot_optimal_combination", {})),
+        other_slot_optimal_combination=(
+            PerSlot.from_stored(
+                other_slot_combinations,
+                context="SubsidyDecision.other_slot_optimal_combination",
+                default=None,
+            )
+            if other_slot_combinations
+            else None
+        ),
     )
 
 

@@ -27,6 +27,7 @@ from typing import (
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import SourceEntry, SourceRegistry
+from hisim.economics.sources import RowEvidence
 from hisim.economics.facts import ComponentCostFacts
 from hisim.economics.provenance import (
     ParameterOrigin,
@@ -904,9 +905,10 @@ class SubsidyCatalog:
         """Load and validate `<base_path>/<COUNTRY>.json` plus `questions_<COUNTRY>.json`.
 
         Everything statically checkable is checked here, so a malformed programme is a load error naming the scheme:
-        ``legal_basis``, ``url``, ``benefit`` and ``source_ids`` are mandatory, the benefit payload is parsed,
-        condition field names are checked against the context vocabulary, and cited source ids are resolved
-        against ``sources.json``. The question file is optional here; its completeness is a data-file check.
+        ``legal_basis``, ``url``, ``benefit`` and ``source_ids`` are mandatory, every scheme states its evidence class
+        and author (`sources.RowEvidence`), the benefit payload is parsed, condition field names are checked against
+        the context vocabulary, and cited source ids are resolved against ``sources.json``. The question file is
+        optional here; its completeness is a data-file check.
 
         Args:
             country: ISO country code selecting both file names.
@@ -918,6 +920,7 @@ class SubsidyCatalog:
         Raises:
             SubsidyDataError: If no catalog file exists for the country, or a scheme violates the schema (missing
                 mandatory field, unknown benefit kind or asset class, unparsable condition, no source ids).
+            CostDataError: If a scheme's evidence statement is missing or invalid, or cites an unknown source.
         """
         base = base_path or SubsidyCatalog.DEFAULT_PATH
         catalog_path = os.path.join(base, f"{country}.json")
@@ -945,8 +948,9 @@ class SubsidyCatalog:
                     f"Scheme {scheme_id}: source_ids are mandatory for catalog schemes — an "
                     "unsourced scheme is not admissible (§3.10, W2.4)."
                 )
+            evidence = RowEvidence.from_row(item, f"scheme {scheme_id}")
             if registry is not None:
-                for entry in registry.resolve(source_ids, f"scheme {scheme_id}"):
+                for entry in registry.resolve_evidence(evidence, f"scheme {scheme_id}"):
                     resolved_sources[entry.source_id] = entry
             schemes.append(
                 SubsidyScheme(

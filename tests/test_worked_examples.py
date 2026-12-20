@@ -247,6 +247,7 @@ def fixture_synthetic_database(tmp_path_factory) -> CostDatabase:
                 "publication_year": 2024,
                 "retrieved": "2026-08-12",
                 "kind": "EXPERT_ESTIMATE",
+                "author": "human",
                 "notes": "Round numbers invented for the worked-example library; never a research input.",
             }
         ]
@@ -263,6 +264,8 @@ def fixture_synthetic_database(tmp_path_factory) -> CostDatabase:
                 "tax_and_levy_share": 0.0,
                 "quantity_unit": "kWh",
                 "source_ids": ["src_worked_example"],
+                "evidence_class": "judgement",
+                "author": "human",
                 "notes": "Zero prices: every worked example brings its own tariff contract.",
             }
         ]
@@ -273,6 +276,8 @@ def fixture_synthetic_database(tmp_path_factory) -> CostDatabase:
                 SyntheticCarbonData.PRICE_PATH_NAME: {
                     "points": SyntheticCarbonData.PRICE_PATH_POINTS,
                     "source_ids": ["src_worked_example"],
+                    "evidence_class": "judgement",
+                    "author": "human",
                 }
             }
         }

@@ -14,5 +14,7 @@
   "source_ids": [
     "src_expert_engine_defaults"
   ],
+  "evidence_class": "judgement",
+  "author": "human",
   "notes": "Per-asset-class table deliberately empty until reviewed sources exist (roadmap/cost_spec.md Q2)."
 }

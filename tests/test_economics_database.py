@@ -832,6 +832,7 @@ class TestMaintenanceRateRange:
             if item["component_type"] == "ELECTRICITY_METER" and item["valid_from_year"] == 2024
         )
         meter_row["maintenance_rate_per_year"] = rate
+        meter_row["band_basis"] = "judgement"
         with open(path, "w", encoding="utf-8") as file:
             json.dump(data, file)
         with pytest.raises(CostDataError, match="maintenance_rate_per_year must lie within"):

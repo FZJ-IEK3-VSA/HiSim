@@ -17,6 +17,8 @@
         "src_opex_5",
         "src_opex_9"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -32,6 +34,8 @@
       "source_ids": [
         "src_opex_2"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -51,6 +55,8 @@
         "src_opex_22",
         "src_de_geg_anlage9_2024"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.2163 kg CO2-eq per kWh of GCV: the GEG Anlage 9 factor for Erdgas, 240 g CO2-eq per kWh, is stated per kWh of NCV (the GEG states final energy on the Heizwert: Bekanntmachung der Regeln fuer Energieverbrauchswerte, BAnz AT 16.04.2021 B1, converts metered Brennwert consumption with DIN V 18599-1:2018-09 Table B.1), so 0.24 / 1.1093 = 0.2163, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
     },
     {
@@ -69,6 +75,8 @@
         "src_opex_22",
         "src_opex_11"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.15984 EUR/l and 3.2 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -86,6 +94,8 @@
         "src_opex_3",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.289 EUR/l (published as 128.9 ct/l) and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -105,6 +115,8 @@
         "src_opex_8",
         "src_opex_11"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 247 EUR/t using 5000 kWh/t (PhysicsConfig PELLETS). The as-published emission factor 0.036 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -122,6 +134,8 @@
         "src_opex_15",
         "src_opex_14"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 96 EUR/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The as-published emission factor 0.0313 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -139,6 +153,8 @@
         "src_opex_22",
         "src_opex_8"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -155,6 +171,8 @@
       "source_ids": [
         "src_opex_17"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Legacy key 'green_hydrogen_gas'; mapped to carrier HYDROGEN (roadmap/cost_module_issues.md #19). Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -174,6 +192,8 @@
         "src_opex_5",
         "src_opex_9"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -189,6 +209,8 @@
       "source_ids": [
         "src_opex_2"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -208,6 +230,8 @@
         "src_opex_22",
         "src_de_geg_anlage9_2024"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.2163 kg CO2-eq per kWh of GCV: the GEG Anlage 9 factor for Erdgas, 240 g CO2-eq per kWh, is stated per kWh of NCV (the GEG states final energy on the Heizwert: Bekanntmachung der Regeln fuer Energieverbrauchswerte, BAnz AT 16.04.2021 B1, converts metered Brennwert consumption with DIN V 18599-1:2018-09 Table B.1), so 0.24 / 1.1093 = 0.2163, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
     },
     {
@@ -226,6 +250,8 @@
         "src_opex_22",
         "src_opex_11"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.15984 EUR/l and 3.2 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -243,6 +269,8 @@
         "src_opex_3",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.267 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -262,6 +290,8 @@
         "src_opex_8",
         "src_opex_11"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 251 EUR/t using 5000 kWh/t (PhysicsConfig PELLETS). The as-published emission factor 0.036 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -279,6 +309,8 @@
         "src_opex_15",
         "src_opex_14"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 96 EUR/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The as-published emission factor 0.0313 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -296,6 +328,8 @@
         "src_opex_22",
         "src_opex_8"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -312,6 +346,8 @@
       "source_ids": [
         "src_opex_17"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Legacy key 'green_hydrogen_gas'; mapped to carrier HYDROGEN (roadmap/cost_module_issues.md #19). Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -331,6 +367,8 @@
         "src_opex_5",
         "src_opex_9"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -346,6 +384,8 @@
       "source_ids": [
         "src_opex_2"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -365,6 +405,8 @@
         "src_opex_22",
         "src_de_geg_anlage9_2024"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.2163 kg CO2-eq per kWh of GCV: the GEG Anlage 9 factor for Erdgas, 240 g CO2-eq per kWh, is stated per kWh of NCV (the GEG states final energy on the Heizwert: Bekanntmachung der Regeln fuer Energieverbrauchswerte, BAnz AT 16.04.2021 B1, converts metered Brennwert consumption with DIN V 18599-1:2018-09 Table B.1), so 0.24 / 1.1093 = 0.2163, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
     },
     {
@@ -383,6 +425,8 @@
         "src_opex_22",
         "src_opex_11"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.15984 EUR/l and 3.2 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -400,6 +444,8 @@
         "src_opex_3",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.124 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -419,6 +465,8 @@
         "src_opex_8",
         "src_opex_11"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 237 EUR/t using 5000 kWh/t (PhysicsConfig PELLETS). The as-published emission factor 0.036 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -436,6 +484,8 @@
         "src_opex_15",
         "src_opex_14"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 96 EUR/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The as-published emission factor 0.0313 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -453,6 +503,8 @@
         "src_opex_22",
         "src_opex_8"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -469,6 +521,8 @@
       "source_ids": [
         "src_opex_17"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Legacy key 'green_hydrogen_gas'; mapped to carrier HYDROGEN (roadmap/cost_module_issues.md #19). Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -488,6 +542,8 @@
         "src_opex_5",
         "src_opex_9"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -503,6 +559,8 @@
       "source_ids": [
         "src_opex_2"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -522,6 +580,8 @@
         "src_opex_22",
         "src_de_geg_anlage9_2024"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.2163 kg CO2-eq per kWh of GCV: the GEG Anlage 9 factor for Erdgas, 240 g CO2-eq per kWh, is stated per kWh of NCV (the GEG states final energy on the Heizwert: Bekanntmachung der Regeln fuer Energieverbrauchswerte, BAnz AT 16.04.2021 B1, converts metered Brennwert consumption with DIN V 18599-1:2018-09 Table B.1), so 0.24 / 1.1093 = 0.2163, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
     },
     {
@@ -540,6 +600,8 @@
         "src_opex_22",
         "src_opex_11"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.15984 EUR/l and 3.2 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -557,6 +619,8 @@
         "src_opex_3",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.399 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -576,6 +640,8 @@
         "src_opex_8",
         "src_opex_11"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 241 EUR/t using 5000 kWh/t (PhysicsConfig PELLETS). The as-published emission factor 0.036 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -593,6 +659,8 @@
         "src_opex_15",
         "src_opex_14"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 96 EUR/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The as-published emission factor 0.0313 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -610,6 +678,8 @@
         "src_opex_22",
         "src_opex_8"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -626,6 +696,8 @@
       "source_ids": [
         "src_opex_17"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Legacy key 'green_hydrogen_gas'; mapped to carrier HYDROGEN (roadmap/cost_module_issues.md #19). Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -645,6 +717,8 @@
         "src_opex_5",
         "src_opex_9"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -660,6 +734,8 @@
       "source_ids": [
         "src_opex_2"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -679,6 +755,8 @@
         "src_opex_22",
         "src_de_geg_anlage9_2024"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.2163 kg CO2-eq per kWh of GCV: the GEG Anlage 9 factor for Erdgas, 240 g CO2-eq per kWh, is stated per kWh of NCV (the GEG states final energy on the Heizwert: Bekanntmachung der Regeln fuer Energieverbrauchswerte, BAnz AT 16.04.2021 B1, converts metered Brennwert consumption with DIN V 18599-1:2018-09 Table B.1), so 0.24 / 1.1093 = 0.2163, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
     },
     {
@@ -697,6 +775,8 @@
         "src_opex_22",
         "src_opex_11"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.15984 EUR/l and 3.2 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -714,6 +794,8 @@
         "src_opex_3",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.96 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -733,6 +815,8 @@
         "src_opex_8",
         "src_opex_11"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 519 EUR/t using 5000 kWh/t (PhysicsConfig PELLETS). The as-published emission factor 0.036 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -750,6 +834,8 @@
         "src_opex_15",
         "src_opex_14"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 96 EUR/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The as-published emission factor 0.0313 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -767,6 +853,8 @@
         "src_opex_22",
         "src_opex_8"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -783,6 +871,8 @@
       "source_ids": [
         "src_opex_17"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Legacy key 'green_hydrogen_gas'; mapped to carrier HYDROGEN (roadmap/cost_module_issues.md #19). Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -802,6 +892,8 @@
         "src_opex_5",
         "src_opex_9"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -817,6 +909,8 @@
       "source_ids": [
         "src_opex_2"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -836,6 +930,8 @@
         "src_opex_22",
         "src_de_geg_anlage9_2024"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.2227 kg CO2-eq per kWh of GCV: the legacy table states 0.247 kg CO2-eq per kWh without a source; taken per kWh of NCV like the table's other gas factors (GEG Anlage 9, 240 g per kWh of NCV), so 0.247 / 1.1093 = 0.2227, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
     },
     {
@@ -854,6 +950,8 @@
         "src_opex_22",
         "src_opex_11"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.15984 EUR/l and 3.2 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -871,6 +969,8 @@
         "src_opex_3",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.73 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -890,6 +990,8 @@
         "src_opex_8",
         "src_opex_11"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 390 EUR/t using 5000 kWh/t (PhysicsConfig PELLETS). The as-published emission factor 0.036 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -907,6 +1009,8 @@
         "src_opex_15",
         "src_opex_14"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 96 EUR/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The as-published emission factor 0.0313 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -924,6 +1028,8 @@
         "src_opex_22",
         "src_opex_8"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -940,6 +1046,8 @@
       "source_ids": [
         "src_opex_17"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Legacy key 'green_hydrogen_gas'; mapped to carrier HYDROGEN (roadmap/cost_module_issues.md #19). Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -959,6 +1067,8 @@
         "src_opex_5",
         "src_opex_9"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -974,6 +1084,8 @@
       "source_ids": [
         "src_opex_2"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -993,6 +1105,8 @@
         "src_opex_22",
         "src_de_geg_anlage9_2024"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.2163 kg CO2-eq per kWh of GCV: the GEG Anlage 9 factor for Erdgas, 240 g CO2-eq per kWh, is stated per kWh of NCV (the GEG states final energy on the Heizwert: Bekanntmachung der Regeln fuer Energieverbrauchswerte, BAnz AT 16.04.2021 B1, converts metered Brennwert consumption with DIN V 18599-1:2018-09 Table B.1), so 0.24 / 1.1093 = 0.2163, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
     },
     {
@@ -1011,6 +1125,8 @@
         "src_opex_22",
         "src_opex_11"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.13 EUR/l and 3.14 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1028,6 +1144,8 @@
         "src_opex_3",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 1.6649 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1047,6 +1165,8 @@
         "src_opex_8",
         "src_opex_11"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 278.55 EUR/t using 5000 kWh/t (PhysicsConfig PELLETS). The as-published emission factor 0.036 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1064,6 +1184,8 @@
         "src_opex_15",
         "src_opex_14"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 96 EUR/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The as-published emission factor 0.0313 is per kWh — the legacy dict quoted it per kWh against the per-ton price (roadmap/cost_module_issues.md 24) — and is carried undivided; dividing it by the heating value understated the carrier's CO2 by the heating-value factor until hisim-cost-data-l07.5. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1081,6 +1203,8 @@
         "src_opex_22",
         "src_opex_8"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -1097,6 +1221,8 @@
       "source_ids": [
         "src_opex_17"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Legacy key 'green_hydrogen_gas'; mapped to carrier HYDROGEN (roadmap/cost_module_issues.md #19). Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1116,6 +1242,8 @@
         "src_opex_5",
         "src_opex_9"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -1131,6 +1259,8 @@
       "source_ids": [
         "src_opex_2"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -1150,6 +1280,8 @@
         "src_opex_22",
         "src_de_geg_anlage9_2024"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.2163 kg CO2-eq per kWh of GCV: the GEG Anlage 9 factor for Erdgas, 240 g CO2-eq per kWh, is stated per kWh of NCV (the GEG states final energy on the Heizwert: Bekanntmachung der Regeln fuer Energieverbrauchswerte, BAnz AT 16.04.2021 B1, converts metered Brennwert consumption with DIN V 18599-1:2018-09 Table B.1), so 0.24 / 1.1093 = 0.2163, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
     },
     {
@@ -1168,6 +1300,8 @@
         "src_opex_22",
         "src_opex_11"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 3.34 EUR/l and 3.14 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1185,6 +1319,8 @@
         "src_opex_3",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 3.3298 EUR/l and 2 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1204,6 +1340,8 @@
         "src_opex_8",
         "src_opex_11"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 366.3 EUR/t using 5000 kWh/t (PhysicsConfig PELLETS). The as-published emission factor 0 is 0 in any unit; the legacy dict's 2050 zero-emission assumption is carried as-is. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1221,6 +1359,8 @@
         "src_opex_15",
         "src_opex_14"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Converted to kWh basis from the as-published quote 96 EUR/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The as-published emission factor 0 is 0 in any unit; the legacy dict's 2050 zero-emission assumption is carried as-is. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1238,6 +1378,8 @@
         "src_opex_22",
         "src_opex_8"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -1254,6 +1396,8 @@
       "source_ids": [
         "src_opex_17"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "notes": "Migrated 1:1 from configuration.py opex_techno_economic_parameters (degenerate band). Legacy key 'green_hydrogen_gas'; mapped to carrier HYDROGEN (roadmap/cost_module_issues.md #19). Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1277,6 +1421,9 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data."
     },
     {
@@ -1296,6 +1443,9 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data."
     },
     {
@@ -1321,6 +1471,9 @@
         "src_ai_estimates",
         "src_ipcc_2006_stationary_combustion"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Working price EXCLUDES the explicit CO2 price (priced via co2_price_paths, co2_price_exposure). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.1803 kg CO2 per kWh of GCV: the estimate's 0.20 kg per kWh is natural gas's combustion factor per kWh of NCV (IPCC 2006, Vol. 2, Ch. 2, Table 2.2: 56.1 t CO2/TJ NCV = 0.202 kg/kWh), so 0.20 / 1.1093 = 0.1803, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
     },
     {
@@ -1341,6 +1494,9 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Working price EXCLUDES the explicit CO2 price (priced via co2_price_paths, co2_price_exposure). Converted to kWh basis from the as-published quote 0.85/1.05/1.3 (min/best_estimate/max) EUR/l and 2.9 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1361,6 +1517,9 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Converted to kWh basis from the as-published quote 1.55/1.75/2 (min/best_estimate/max) EUR/l and 2.65 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1381,6 +1540,9 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Converted to kWh basis from the as-published quote 250/300/380 (min/best_estimate/max) EUR/t and 175 kg CO2/t using 5000 kWh/t (PhysicsConfig PELLETS). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1401,6 +1563,9 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Converted to kWh basis from the as-published quote 90/120/160 (min/best_estimate/max) EUR/t and 80 kg CO2/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The emission factor derives from the as-published 80 kg CO2 per tonne, a different source from the legacy per-kWh series (DE 0.0313, AT 0.019 kg/kWh), and is to be reviewed. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1424,6 +1589,9 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Working price EXCLUDES the explicit CO2 price (priced via co2_price_paths, co2_price_exposure)."
     },
     {
@@ -1448,6 +1616,9 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1471,6 +1642,9 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data."
     },
     {
@@ -1490,6 +1664,9 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data."
     },
     {
@@ -1515,6 +1692,9 @@
         "src_ai_estimates",
         "src_ipcc_2006_stationary_combustion"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Working price EXCLUDES the explicit CO2 price (priced via co2_price_paths, co2_price_exposure). Stated per kWh of gross calorific value (calorific_basis GROSS), the basis gas is billed on and HiSim reports gas on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2). Emission factor 0.1803 kg CO2 per kWh of GCV: the estimate's 0.20 kg per kWh is natural gas's combustion factor per kWh of NCV (IPCC 2006, Vol. 2, Ch. 2, Table 2.2: 56.1 t CO2/TJ NCV = 0.202 kg/kWh), so 0.20 / 1.1093 = 0.1803, with 1.1093 natural gas's GCV over NCV, 39.819 / 35.895 MJ/m3 (PhysicsConfig; BoilerEfficiencySources.gross_over_net) (owner decision of 2026-11-25, hisim-gas-emission-factor-basis-3c9e)."
     },
     {
@@ -1535,6 +1715,9 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Working price EXCLUDES the explicit CO2 price (priced via co2_price_paths, co2_price_exposure). Converted to kWh basis from the as-published quote 0.9/1.15/1.5 (min/best_estimate/max) EUR/l and 2.9 kg CO2/l using 9.82167 kWh/l (PhysicsConfig OIL). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1555,6 +1738,9 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Converted to kWh basis from the as-published quote 1.7/2/2.4 (min/best_estimate/max) EUR/l and 2.65 kg CO2/l using 9.8 kWh/l (HiSim generic_car diesel heating value). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1575,6 +1761,9 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Converted to kWh basis from the as-published quote 280/340/430 (min/best_estimate/max) EUR/t and 175 kg CO2/t using 5000 kWh/t (PhysicsConfig PELLETS). Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1595,6 +1784,9 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Converted to kWh basis from the as-published quote 100/140/190 (min/best_estimate/max) EUR/t and 80 kg CO2/t using 4333.3 kWh/t (PhysicsConfig WOOD_CHIPS: 15.6 GJ per tonne of fresh mass at 15 % water content, UBA factsheet 2024 table 1; until hisim-cost-data-l07.15 the figure had been read as GJ/m3 and the row was divided by 17333.3 kWh/t). The emission factor derives from the as-published 80 kg CO2 per tonne, a different source from the legacy per-kWh series (DE 0.0313, AT 0.019 kg/kWh), and is to be reviewed. Stated per kWh of net calorific value (calorific_basis NET): the as-published quote is converted with a net calorific value, the basis HiSim reports this fuel on (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     },
     {
@@ -1618,6 +1810,9 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Working price EXCLUDES the explicit CO2 price (priced via co2_price_paths, co2_price_exposure)."
     },
     {
@@ -1642,6 +1837,9 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Stated per kWh of gross calorific value (calorific_basis GROSS), as natural gas (owner decision of 2026-11-13, hisim-boiler-fuel-one-basis-b7e2)."
     }
   ]

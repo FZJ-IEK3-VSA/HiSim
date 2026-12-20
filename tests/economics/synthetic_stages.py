@@ -162,6 +162,7 @@ def write_database(directory: str, with_heat_pump_entry: bool = False) -> CostDa
                 "publication_year": SyntheticPlan.YEAR,
                 "retrieved": "2026-09-19",
                 "kind": "EXPERT_ESTIMATE",
+                "author": "human",
                 "notes": "Invented for tests/economics/test_staged.py; never a research input.",
             }
         ]
@@ -178,6 +179,8 @@ def write_database(directory: str, with_heat_pump_entry: bool = False) -> CostDa
                 "tax_and_levy_share": 0.0,
                 "quantity_unit": "kWh",
                 "source_ids": ["src_staged_test"],
+                "evidence_class": "judgement",
+                "author": "human",
                 "notes": "The only purchase price the synthetic database carries.",
             },
             {
@@ -194,6 +197,9 @@ def write_database(directory: str, with_heat_pump_entry: bool = False) -> CostDa
                 "tax_and_levy_share": 0.0,
                 "quantity_unit": "kWh",
                 "source_ids": ["src_staged_test"],
+                "evidence_class": "judgement",
+                "author": "human",
+                "band_basis": "judgement",
                 "notes": "The feed-in remuneration a selling stage is credited at.",
             },
         ]
@@ -220,6 +226,9 @@ def write_database(directory: str, with_heat_pump_entry: bool = False) -> CostDa
                     "vat_rate": 0.0,
                     "price_basis": "AS_LEGACY",
                     "source_ids": ["src_staged_test"],
+                    "evidence_class": "judgement",
+                    "author": "human",
+                    "price_scope": "installed",
                     "notes": "Synthetic heat-pump price for the staged replacement test.",
                 }
             ]

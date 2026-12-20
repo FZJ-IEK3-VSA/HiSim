@@ -26,6 +26,9 @@
         "src_capex_40",
         "src_capex_41"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
+      "price_scope": "installed",
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -54,6 +57,9 @@
         "src_capex_42",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
+      "price_scope": "installed",
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -82,6 +88,9 @@
         "src_capex_42",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
+      "price_scope": "installed",
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -110,6 +119,9 @@
         "src_capex_42",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
+      "price_scope": "installed",
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -137,6 +149,9 @@
         "src_capex_41",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
+      "price_scope": "installed",
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -165,6 +180,9 @@
         "src_capex_41",
         "src_capex_43"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
+      "price_scope": "installed",
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -193,6 +211,9 @@
         "src_capex_44",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
+      "price_scope": "installed",
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -220,6 +241,9 @@
         "src_capex_45",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
+      "price_scope": "installed",
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -248,6 +272,9 @@
         "src_capex_32",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
+      "price_scope": "installed",
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -276,6 +303,9 @@
         "src_capex_32",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
+      "price_scope": "installed",
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band). The space-heating buffer vessel's row, copied unchanged from THERMAL_ENERGY_STORAGE when the buffer and the hot-water cylinder became two asset classes (the existing-asset register matches by class); a price law of its own is hisim-4wo2."
     },
     {
@@ -304,6 +334,9 @@
         "src_capex_32",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
+      "price_scope": "installed",
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band). The domestic-hot-water cylinder's row, copied unchanged from THERMAL_ENERGY_STORAGE when the buffer and the hot-water cylinder became two asset classes (the existing-asset register matches by class); a price law of its own is hisim-4wo2."
     },
     {
@@ -332,6 +365,9 @@
         "src_capex_47",
         "src_capex_41"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
+      "price_scope": "installed",
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -358,6 +394,9 @@
         "src_capex_34",
         "src_capex_23"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
+      "price_scope": "installed",
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -386,6 +425,9 @@
         "src_capex_23",
         "src_capex_36"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
+      "price_scope": "installed",
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -412,6 +454,9 @@
         "src_capex_26",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
+      "price_scope": "installed",
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -438,6 +483,9 @@
         "src_capex_27",
         "src_expert_migration"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
+      "price_scope": "installed",
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -463,6 +511,9 @@
       "source_ids": [
         "src_capex_28"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
+      "price_scope": "installed",
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     }
   ]

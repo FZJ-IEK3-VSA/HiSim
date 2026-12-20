@@ -38,6 +38,8 @@ SCHEME_TEMPLATE: Dict[str, Any] = {
     # Catalog schemes must cite sources since W2.4 (there is no sources.json in the tmp
     # catalogs these fixtures write, so the id is only checked for presence).
     "source_ids": ["src_synthetic_validation_test"],
+    "evidence_class": "judgement",
+    "author": "human",
 }
 
 
@@ -141,6 +143,8 @@ class TestValidationGaps:
             "supply": {"kind": "FLAT", "working_price_in_euro_per_kwh": 0.3},
             "standing_charge_in_euro_per_year": 100,
             "source_ids": ["src_expert_migration"],
+            "evidence_class": "judgement",
+            "author": "human",
         }
         with open(tmp_path / "FILE_NAME.json", "w", encoding="utf-8") as file:
             json.dump(contract, file)
@@ -162,6 +166,8 @@ class TestValidationGaps:
             "supply": {"kind": "FLAT", "working_price_in_euro_per_kwh": 0.3},
             "standing_charge_in_euro_per_year": 100,
             "source_ids": ["src_does_not_exist"],
+            "evidence_class": "judgement",
+            "author": "human",
         }
         with open(tmp_path / "SRC_TEST.json", "w", encoding="utf-8") as file:
             json.dump(contract, file)
@@ -183,6 +189,8 @@ class TestValidationGaps:
             "supply": {"kind": "DYNAMIC", "spot_series": "no_such_series"},
             "standing_charge_in_euro_per_year": 100,
             "source_ids": ["src_expert_migration"],
+            "evidence_class": "judgement",
+            "author": "human",
         }
         with open(tmp_path / "SPOT_TEST.json", "w", encoding="utf-8") as file:
             json.dump(contract, file)
@@ -203,6 +211,8 @@ class TestValidationGaps:
             "supply": {"kind": "FLAT", "working_price_in_euro_per_kwh": 0.3},
             "standing_charge_in_euro_per_year": 100,
             "source_ids": ["inline:a citation nobody can review"],
+            "evidence_class": "judgement",
+            "author": "human",
         }
         with open(tmp_path / "INLINE_TEST.json", "w", encoding="utf-8") as file:
             json.dump(contract, file)
@@ -669,14 +679,17 @@ class TestSerializationRoundtrip:
         assert not contracts_from_json({"tariff_contract_ids": {"ELECTRICITY": "DE_DEFAULT_ELECTRICITY_2024"}})
 
     def test_embedded_contract_is_a_valid_catalog_file(self, tmp_path):
-        """contract_to_json emits the §8.2 catalog schema, so one parser serves both."""
+        """contract_to_json emits the §8.2 catalog schema, so one parser serves both.
+
+        A file adds the evidence statement the contract does not carry; with it, the written contract loads back equal.
+        """
         import json
 
         from hisim.economics.tariffs import contract_to_json, load_tariff_contract
 
         contract = self._in_memory_contract()
         with open(tmp_path / f"{contract.id}.json", "w", encoding="utf-8") as file:
-            json.dump(contract_to_json(contract), file)
+            json.dump({**contract_to_json(contract), "evidence_class": "judgement", "author": "human", "band_basis": "judgement"}, file)
         assert load_tariff_contract(contract.id, str(tmp_path)) == contract
 
     def test_context_without_existing_heating_key_still_reads(self):

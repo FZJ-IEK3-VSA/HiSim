@@ -16,6 +16,7 @@ from datetime import date, datetime
 from typing import Dict, List, Optional, Set
 
 from hisim.economics.database import CostDatabase, SourceRegistry
+from hisim.economics.sources import RowEvidence
 from hisim.economics.subsidies import (
     PerUnitBenefit,
     SubsidyCatalog,
@@ -100,7 +101,7 @@ def validate_cost_database(
         with open(allocation_path, encoding="utf-8") as file:
             allocation = json.load(file)
         try:
-            database.sources.resolve(tuple(allocation.get("source_ids", ())), "allocation_DE_2024.json")
+            database.sources.resolve_evidence(RowEvidence.from_row(allocation, "allocation_DE_2024.json"), "allocation_DE_2024.json")
         except Exception as err:  # pylint: disable=broad-except
             report.errors.append(str(err))
 
@@ -136,9 +137,10 @@ def validate_tariff_contracts(
 ) -> ValidationReport:
     """Check that every shipped tariff contract parses, matches its file name and cites registry sources.
 
-    Per file: the JSON parses through `TariffContract.from_json` (catalog schema, mandatory source ids), the contract id
-    equals the file name (contracts are looked up by file name), a DYNAMIC contract's `spot_series` exists, and every
-    source id resolves against the registry. ``inline:<citation>`` sources are an error in a file; they are allowed
+    Per file: the JSON parses through `TariffContract.from_json` (catalog schema, mandatory source ids) and states its
+    evidence (`sources.RowEvidence`), the contract id equals the file name (contracts are looked up by file name), a
+    DYNAMIC contract's `spot_series` exists, and every source id resolves against the registry and can back the
+    file's evidence class. ``inline:<citation>`` sources are an error in a file; they are allowed
     only for contracts built in memory (see `tariffs.py`).
     """
     report = ValidationReport()
@@ -154,6 +156,7 @@ def validate_tariff_contracts(
             with open(full_path, encoding="utf-8") as file:
                 raw = json.load(file)
             contract = TariffContract.from_json(raw)
+            evidence = RowEvidence.from_row(raw, f"Tariff contract {file_name}")
         # Catching broadly is the point: every load error is a CI error.
         except Exception as err:  # pylint: disable=broad-except
             report.errors.append(f"Tariff contract {file_name}: failed to parse: {err}")
@@ -174,11 +177,14 @@ def validate_tariff_contracts(
         registry_ids = tuple(
             source_id for source_id in contract.source_ids if not source_id.startswith("inline:")
         )
-        if registry is not None and registry_ids:
-            try:
+        try:
+            if registry is not None and not inline:
+                registry.resolve_evidence(evidence, f"tariff contract {contract.id}")
+            elif registry is not None and registry_ids:
+                # The inline ids fail the file below; the registry ids are resolved so they count as referenced.
                 registry.resolve(registry_ids, f"tariff contract {contract.id}")
-            except Exception as err:  # pylint: disable=broad-except
-                report.errors.append(str(err))
+        except Exception as err:  # pylint: disable=broad-except
+            report.errors.append(str(err))
         if inline:
             report.errors.append(
                 f"Tariff contract {contract.id}: cites inline source(s) {inline} instead of "

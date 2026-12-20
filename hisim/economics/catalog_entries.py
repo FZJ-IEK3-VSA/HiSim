@@ -28,21 +28,6 @@ class CostDataError(ValueError):
     """
 
 
-def _require_sources(entry: dict, context: str) -> Tuple[str, ...]:
-    """Return the entry's source ids, refusing an entry without any.
-
-    This checks that an entry names sources; `SourceRegistry.resolve` checks that they exist. Called while parsing each
-    row, so an unsourced datapoint fails the load and the `validate` CLI.
-
-    Raises:
-        CostDataError: If the entry declares no `source_ids`.
-    """
-    source_ids = tuple(entry.get("source_ids", ()))
-    if not source_ids:
-        raise CostDataError(f"{context} has no source_ids — unsourced datapoints are not admissible (§3.10).")
-    return source_ids
-
-
 def _uncertainty_band(entry: dict, key: str, context: str, default: Optional[float] = None) -> UncertainValue:
     """Read an uncertainty band field of a data row; a bare number means an exact value.
 

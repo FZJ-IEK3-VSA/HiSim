@@ -615,6 +615,8 @@ class TestLoaderErrorsAreLocated:
                             "year": 2024,
                             "working_price_in_euro_per_kwh": 0.3,
                             "source_ids": ["src_expert_migration"],
+                            "evidence_class": "judgement",
+                            "author": "human",
                         }
                     ]
                 },

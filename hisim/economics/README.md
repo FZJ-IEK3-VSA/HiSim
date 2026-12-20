@@ -423,8 +423,49 @@ hisim/subsidy_catalog/        subsidy schemes and the user questionnaire
 ```
 
 Each directory has its own `sources.json` registry. **Every data entry must reference at least
-one source id** — an unsourced datapoint fails loading (§3.10). After any edit, run
-`python -m hisim.economics validate` (the same checks run in `tests/test_economics_data_and_integration.py`).
+one source id** — an unsourced datapoint fails loading (§3.10) — **and state its evidence** (§3.0a).
+After any edit, run `python -m hisim.economics validate` (the same checks run in
+`tests/test_economics_data_and_integration.py`).
+
+### 3.0a Evidence statements — what stands behind a number
+
+Beside `source_ids`, every row of a file that cites sources (devices, energy prices, escalation
+defaults, CO2 paths, the allocation rules, tariff contracts, subsidy schemes) states:
+
+| Field | Values | Meaning |
+|---|---|---|
+| `evidence_class` | `field_data`, `published`, `derived`, `judgement` | what stands behind the best estimate: an aggregate of completed projects delivered under a data agreement; a source that states the value for this item, country and unit; stated arithmetic on such values; an estimate by an expert or an AI without a source that states the value |
+| `author` | `human`, `ai`, `ai_checked_by_human` | who set the value and its citation |
+| `checked` | `{"by": "<name>", "on": "YYYY-MM-DD", "what": "<what was checked>"}` | mandatory with `ai_checked_by_human`, refused with any other author; only the person who checked writes it, and a pull request approval is no check |
+| `band_basis` | `source_statistic`, `source_range`, `judgement` | mandatory where the statement covers a band (`min` ≠ `max`): a statistic of the source (e.g. 10th and 90th percentile), a range the source gives, or an assumption |
+| `price_scope` | `installed`, `device_only` | device rows only, mandatory: `installed` is what the household pays for the finished job (device or material, small parts, labour, commissioning; no planning, no removal of the old device), `device_only` the device or material alone |
+
+The class and the author rate a value, not a source: the same study can back a `published` value
+in one row and be an operand of a `derived` one in another. The band states the spread between
+buildings (asbestos doubling a roof's cost), not the quality of the data: an estimate gets no
+wider band for being an estimate. The classes have no order; nothing in the engine prefers one.
+
+A row whose fields rest on different sources states one statement per field under
+`field_sources`; a field without an entry there is covered by the row's statement:
+
+```jsonc
+"source_ids": ["src_iwu_2015_hinz_component_costs", "src_ai_estimates"],
+"evidence_class": "judgement", "author": "ai", "band_basis": "judgement",   // every field not listed below
+"field_sources": {
+  "specific_investment": {"source_ids": ["src_iwu_2015_hinz_component_costs"],
+                          "evidence_class": "judgement", "author": "human", "band_basis": "judgement"}
+}
+```
+
+The loaders refuse a missing or unknown value, `ai_checked_by_human` without a complete `checked`
+block, a band whose covering statement has no `band_basis`, a device row without `price_scope`,
+and `field_data` without a source of kind `FIELD_DATA`. A `judgement` value needs only its
+registered sources.
+
+Today every value is `judgement`: no source in the registries stores the passage that states the
+number, so none can be checked. The author is `ai` where the statement cites an AI-made source
+(`src_ai_estimates`, the AI-transcribed `src_seai_*` statutes), `human` elsewhere; every band
+basis is `judgement` and every device price `installed`.
 
 ### 3.1 Uncertainty bands — the universal value syntax
 
@@ -463,7 +504,12 @@ rather than editing an old one — old basis years keep reproducing their publis
   "energy_related_cost_share": 1.0,          // coupled-cost share for envelope measures, see §3.2b
   "anyway_threshold_years_override": null,   // per-class anyway threshold; envelope ships 5.0
   "source_ids": ["src_ai_estimates"],        // mandatory
-  "field_sources": {"service_life_in_years": ["src_vdi2067"]},   // optional per-field refinement
+  "evidence_class": "judgement",             // mandatory, §3.0a
+  "author": "ai",                            // mandatory, §3.0a
+  "band_basis": "judgement",                 // mandatory: the row covers bands
+  "price_scope": "installed",                // mandatory on a device row
+  "field_sources": {"service_life_in_years": {"source_ids": ["src_vdi2067"], "evidence_class": "judgement",
+                                              "author": "human"}},   // optional per-field statement
   "notes": "..."
 }
 ```
@@ -543,7 +589,8 @@ CO2 component:
   "tax_and_levy_share": 0.25,                // stripped in the MACROECONOMIC view
   "quantity_unit": "kWh",                    // "kWh" | "liter" (oil, diesel) | "ton" (pellets, wood chips)
   "calorific_basis": "GROSS",                // fuel rows only: "GROSS" (gas, hydrogen) | "NET" (oil, pellets, wood chips, diesel)
-  "source_ids": ["src_ai_estimates"]
+  "source_ids": ["src_ai_estimates"],
+  "evidence_class": "judgement", "author": "ai", "band_basis": "judgement"   // §3.0a
 }
 ```
 
@@ -590,11 +637,14 @@ rate. The per-asset-class table ships empty on purpose (spec Q2) until reviewed 
 
 ```jsonc
 {"id": "src_hp_survey_2026", "citation": "…", "url": "https://…", "publication_year": 2026,
- "retrieved": "2026-07-07", "kind": "MARKET_SURVEY", "notes": "…"}
+ "retrieved": "2026-07-07", "kind": "MARKET_SURVEY", "author": "human", "notes": "…"}
 ```
 
 `kind` ∈ MARKET_SURVEY | STANDARD | STATUTE | MANUFACTURER | LITERATURE | PROJECT_DATA |
-EXPERT_ESTIMATE. An honestly labeled guess is fine; a number without provenance is not.
+EXPERT_ESTIMATE | FIELD_DATA. FIELD_DATA is an aggregate over the costs of completed projects,
+delivered under a data agreement; its `citation` names no partner. `author` (mandatory, values as in
+§3.0a, with the same `checked` rule) says who entered the entry and its citation. An honestly
+labeled guess is fine; a number without provenance is not.
 `retrieved` feeds the 12-month staleness warning; entries referenced by no datapoint are
 flagged as orphans. When you add a data entry, either reuse an existing source id or add a
 registry entry first.

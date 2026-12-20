@@ -14,5 +14,7 @@
   "source_ids": [
     "src_ai_estimates"
   ],
+  "evidence_class": "judgement",
+  "author": "ai",
   "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Per-asset-class table deliberately empty (roadmap/cost_spec.md Q2)."
 }

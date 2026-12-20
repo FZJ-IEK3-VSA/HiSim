@@ -397,21 +397,24 @@ def _investment_section_html(result: LifecycleCostResult, context: _ChapterConte
     blocks = []
     build_ups = views.year_zero_build_up(result)
     net_of_subsidies = views.investment_net_of_subsidies(result)
+    year_zero_labels: Mapping[CostCategory, str] = {
+        CostCategory.INVESTMENT: "Device + installation",
+        CostCategory.PLANNING: "Planning",
+        CostCategory.REMOVAL: "Removal of old device",
+        CostCategory.SUBSIDY: "Subsidies",
+        CostCategory.LOAN_DISBURSEMENT: "Loan disbursement",
+    }
     for subject in result.component_breakdowns:
         build_up = build_ups.get(subject)
         if build_up is None:
             continue
         steps: List[Tuple[str, float, str]] = []
-        for category, label in (
-            (CostCategory.INVESTMENT, "Device + installation"),
-            (CostCategory.PLANNING, "Planning"),
-            (CostCategory.REMOVAL, "Removal of old device"),
-            (CostCategory.SUBSIDY, "Subsidies"),
-            (CostCategory.LOAN_DISBURSEMENT, "Loan disbursement"),
-        ):
+        for category in views.ViewCategories.YEAR_ZERO_CATEGORIES:
             value = build_up.by_category_in_euro.get(category)
             if value:
-                steps.append((label, value, f"var(--g{group_of(category)})"))
+                steps.append(
+                    (year_zero_labels[category], value, f"var(--g{group_of(category)})")
+                )
         if steps:
             blocks.append(f"<h3 style='font-size:13px;margin:14px 0 2px'>{_esc(subject)}</h3>")
             blocks.append(_waterfall_svg(steps, "Net year-0 outflow", build_up.net_outflow_in_euro))

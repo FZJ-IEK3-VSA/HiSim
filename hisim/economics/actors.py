@@ -16,7 +16,14 @@ from typing import Dict, FrozenSet, List, Optional, Protocol, Tuple
 
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.results import LevyBindingMechanism
-from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory
+from hisim.economics.timeline import (
+    Actor,
+    AllocationTarget,
+    CashFlowEntry,
+    CashFlowTimeline,
+    CategorySpecs,
+    CostCategory,
+)
 from hisim.economics.uncertainty import Slot, UncertainValue
 from hisim.loadtypes import ComponentType
 
@@ -270,6 +277,61 @@ class Co2CostSplitTier:
     tenant_share: float  # fraction of the CO2-price component the tenant pays, in [0, 1]
 
 
+def allocation_entries_for_target(
+    entry: CashFlowEntry,
+    target: str,
+    tenant_co2_share: float,
+    maintenance_apportionable_share: float,
+) -> List[CashFlowEntry]:
+    """Return the allocated copies of one timeline entry for its declared `AllocationTarget`.
+
+    This is the only switch over the allocation target vocabulary: every declared target has an explicit branch, and
+    an unknown target raises instead of silently charging the landlord. Split targets scale the entry into
+    complementary tenant and landlord shares; a target of ``SYSTEM`` keeps the entry on the system payer.
+
+    Args:
+        entry: The unallocated timeline entry to assign.
+        target: Its `AllocationTarget` value from `timeline.CategorySpecs.BY_CATEGORY`.
+        tenant_co2_share: Tenant share of the CO2 price in [0, 1].
+        maintenance_apportionable_share: Tenant share of maintenance in [0, 1].
+
+    Returns:
+        The entry re-tagged or split in input order.
+
+    Raises:
+        CostDataError: If the target is unknown or asks to allocate a matched transfer pair from one entry.
+    """
+    if target == AllocationTarget.LANDLORD:
+        return [entry.with_payer(Actor.LANDLORD)]
+    if target == AllocationTarget.TENANT:
+        return [entry.with_payer(Actor.TENANT)]
+    if target == AllocationTarget.CO2_SPLIT:
+        split: List[CashFlowEntry] = []
+        if tenant_co2_share > 0:
+            split.append(entry.scaled(tenant_co2_share).with_payer(Actor.TENANT))
+        if tenant_co2_share < 1:
+            split.append(entry.scaled(1.0 - tenant_co2_share).with_payer(Actor.LANDLORD))
+        return split
+    if target == AllocationTarget.MAINTENANCE_SPLIT:
+        split = []
+        if maintenance_apportionable_share > 0:
+            split.append(entry.scaled(maintenance_apportionable_share).with_payer(Actor.TENANT))
+        if maintenance_apportionable_share < 1:
+            split.append(entry.scaled(1.0 - maintenance_apportionable_share).with_payer(Actor.LANDLORD))
+        return split
+    if target == AllocationTarget.SYSTEM:
+        return [entry]
+    if target == AllocationTarget.TRANSFER_PAIR:
+        raise CostDataError(
+            f"Cost category {entry.category.value!r} is booked as a matched transfer pair by "
+            "modernization_levy_entries and cannot be allocated from one timeline entry."
+        )
+    raise CostDataError(
+        f"Unknown allocation target {target!r} for cost category {entry.category.value!r}; "
+        "allocation_entries_for_target must handle every AllocationTarget."
+    )
+
+
 class DE2024Ruleset:
     """German allocation for rented buildings: BetrKV, HeizKV, CO2KostAufG and §559/§559e BGB.
 
@@ -277,9 +339,9 @@ class DE2024Ruleset:
     energy bill go to the tenant. The carbon-price component is split by the CO2KostAufG tier table, maintenance by a
     configurable apportionable share, and the modernization levy adds a tenant-to-landlord transfer.
 
-    The two class-level frozensets state the category-to-payer mapping. A category in neither set and not handled
-    explicitly falls to the landlord, the safer default. ``CO2_DAMAGE`` is a socio-economic shadow cost, not a payment,
-    and stays with ``SYSTEM``.
+    The category-to-payer mapping is read from `timeline.CategorySpecs.BY_CATEGORY` through each category's
+    `AllocationTarget`; every target has an explicit branch and an unknown target fails fast. ``CO2_DAMAGE`` is a
+    socio-economic shadow cost, not a payment, and stays with ``SYSTEM``.
     """
 
     #: Default location of allocation ruleset parameter files.
@@ -288,28 +350,14 @@ class DE2024Ruleset:
     )
 
     LANDLORD_CATEGORIES = frozenset(
-        {
-            CostCategory.INVESTMENT,
-            CostCategory.PLANNING,
-            CostCategory.REMOVAL,
-            CostCategory.REPLACEMENT,
-            CostCategory.RESIDUAL_VALUE,
-            CostCategory.SUBSIDY,
-            CostCategory.LOAN_INTEREST,
-            CostCategory.LOAN_PRINCIPAL,
-            CostCategory.LOAN_DISBURSEMENT,
-            CostCategory.FEED_IN_REVENUE,  # tenant-electricity models out of scope v1
-            CostCategory.ANYWAY_COST_CREDIT,
-            CostCategory.REPLACEMENT_RESERVE,
-        }
+        category
+        for category, spec in CategorySpecs.BY_CATEGORY.items()
+        if spec.allocation_target == AllocationTarget.LANDLORD
     )
     TENANT_CATEGORIES = frozenset(
-        {
-            CostCategory.ENERGY_WORKING,
-            CostCategory.ENERGY_STANDING,
-            CostCategory.ENERGY_CAPACITY_CHARGE,  # allocated like heating energy (§8.6)
-            CostCategory.FIXED_OPERATION,  # chimney sweep, metering/billing service (BetrKV)
-        }
+        category
+        for category, spec in CategorySpecs.BY_CATEGORY.items()
+        if spec.allocation_target == AllocationTarget.TENANT
     )
 
     def __init__(
@@ -404,10 +452,10 @@ class DE2024Ruleset:
     def allocate(self, timeline: CashFlowTimeline, ctx: AllocationContext) -> CashFlowTimeline:
         """Stamp payers, split CO2 costs and maintenance, and add the modernization levy.
 
-        Most entries are retagged via the two category sets. The carbon price (by the CO2KostAufG tier) and maintenance
-        (by the apportionable share) are split into two entries of the same year and category with complementary
-        shares. The levy is appended last as a tenant-pays / landlord-receives transfer pair per year; it is the only
-        part that creates entries.
+        Each entry is dispatched by its category's declared `AllocationTarget`: the carbon price (by the CO2KostAufG
+        tier) and maintenance (by the apportionable share) are split into two entries of the same year and category
+        with complementary shares, while retagged entries keep their order. The levy is appended last as a
+        tenant-pays / landlord-receives transfer pair per year; it is the only part that creates entries.
 
         Args:
             timeline: The finished timeline, all entries still paid by SYSTEM.
@@ -420,25 +468,12 @@ class DE2024Ruleset:
         allocated = CashFlowTimeline(validate=timeline.validate)
         tenant_co2 = self.tenant_co2_share(ctx.building_specific_emissions_in_kg_per_m2_a)
         for entry in timeline.entries:
-            if entry.category in self.LANDLORD_CATEGORIES:
-                allocated.add(entry.with_payer(Actor.LANDLORD))
-            elif entry.category in self.TENANT_CATEGORIES:
-                allocated.add(entry.with_payer(Actor.TENANT))
-            elif entry.category == CostCategory.ENERGY_CO2_PRICE:
-                if tenant_co2 > 0:
-                    allocated.add(entry.scaled(tenant_co2).with_payer(Actor.TENANT))
-                if tenant_co2 < 1:
-                    allocated.add(entry.scaled(1.0 - tenant_co2).with_payer(Actor.LANDLORD))
-            elif entry.category == CostCategory.MAINTENANCE:
-                share = self.maintenance_apportionable_share
-                if share > 0:
-                    allocated.add(entry.scaled(share).with_payer(Actor.TENANT))
-                if share < 1:
-                    allocated.add(entry.scaled(1.0 - share).with_payer(Actor.LANDLORD))
-            elif entry.category == CostCategory.CO2_DAMAGE:
-                allocated.add(entry)  # socio-economic, not a household cash flow — stays SYSTEM
-            else:
-                allocated.add(entry.with_payer(Actor.LANDLORD))
+            target = CategorySpecs.BY_CATEGORY[entry.category].allocation_target
+            allocated.extend(
+                allocation_entries_for_target(
+                    entry, target, tenant_co2, self.maintenance_apportionable_share
+                )
+            )
         if self.apply_modernization_levy:
             allocated.extend(self.modernization_levy_entries(ctx))
         return allocated

@@ -17,6 +17,7 @@ import pytest
 import yaml
 
 from hisim import component as cp
+from hisim import loadtypes as lt
 from hisim.components import heat_distribution_system as hds_module
 from hisim.components.building.building import Building
 from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
@@ -258,7 +259,7 @@ class NonPumpingRig:
             position_hot_water_storage_in_system=position,
             absolute_conditioned_floor_area_in_m2=HdsRig.FLOOR_AREA_IN_M2,
             emitter_design_load_in_watt=HdsRig.EMITTER_DESIGN_LOAD_IN_WATT,
-            heating_system=hds_module.HeatDistributionSystemType.FLOORHEATING,
+            heating_system=lt.HeatDistributionSystemType.FLOORHEATING,
             emitter_design_supply_temperature_in_celsius=35.0,
             emitter_design_return_temperature_in_celsius=28.0,
             cooling_enabled=False,
@@ -520,6 +521,8 @@ def test_a_spring_week_with_the_raise_on_mixes_and_closes_the_component_balance(
     assert (raise_modifier > 0).any()
     assert inlet.max() > run.maximal_emitter_supply_in_celsius
     assert effective.max() <= run.maximal_emitter_supply_in_celsius + 1e-9
+    assert run.leaves[HeatDistribution.MAXIMAL_FLOW_TEMPERATURE_KPI] == pytest.approx(effective.max(), abs=1e-9)
+    assert run.leaves[HeatDistribution.MAXIMAL_INLET_TEMPERATURE_KPI] == pytest.approx(inlet.max(), abs=1e-9)
     assert (returned <= effective + 1e-9).all()
     # the buffer's start-of-step node, and therefore the part-load lowering rule, books the reduced drawn flow
     assert np.allclose(buffer_flow.to_numpy(), drawn.to_numpy(), rtol=0, atol=1e-12)
@@ -567,7 +570,7 @@ def test_the_floor_heating_keeps_its_design_supply_and_the_hot_buffer_visible_ov
 def test_the_floor_heating_keeps_its_comfort_within_the_registered_exception_over_the_year() -> None:
     """Catches a 900 s golden whose underheating hours exceed the 60 s golden beyond the registered 11 % bound.
 
-    After #1462 the 60 s golden has 14.23 h of heating-season underheating and the 900 s golden 15.75 h (+10.66 %);
+    After #1493 the 60 s golden has 14.13 h of heating-season underheating and the 900 s golden 15.00 h (+6.13 %);
     the wider tolerance is the registered relaxation for bead hisim-component-physics-4g9.141. Fork pull requests skip
     golden-year and only re-check the committed goldens here, an accepted coverage loss (hisim-ci-speed-60sv.11)
     that leaves them the live week tier in golden-check.yml.

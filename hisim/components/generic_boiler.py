@@ -2759,14 +2759,8 @@ class GenericBoiler(PhysicsComponent):
         dhw_consumption_in_kwh = round(dhw_consumption_in_kwh, 1)
         self.config.consumption_in_kilowatt_hour = round(unrounded_total_consumption_in_kwh, 1)
 
-        self.fuel_consumption_in_liter = round(
-            unrounded_total_consumption_in_kwh / self.heating_value_of_fuel_in_kwh_per_liter,
-            1,
-        )
-        self.fuel_consumption_in_kg = round(
-            self.fuel_consumption_in_liter * 1e-3 * self.fuel_density_in_kg_per_m3,
-            1,
-        )
+        self.fuel_consumption_in_liter = round(unrounded_total_consumption_in_kwh / self.heating_value_of_fuel_in_kwh_per_liter, 1)
+        self.fuel_consumption_in_kg = round(self.fuel_consumption_in_liter * 1e-3 * self.fuel_density_in_kg_per_m3, 1)
         emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
             self.my_simulation_parameters.year, self.my_simulation_parameters.country
         )
@@ -2841,19 +2835,17 @@ class GenericBoiler(PhysicsComponent):
         for index, output in enumerate(all_outputs):
             if output.component_name == self.component_name:
                 if output.field_name == self.ThermalOutputEnergySh and output.unit == lt.Units.WATT_HOUR:
-                    sh_thermal_energy_delivered_in_kilowatt_hour = round(
-                        sum(postprocessing_results.iloc[:, index]) * 1e-3, 1
-                    )
+                    sh_thermal_energy_delivered_in_kilowatt_hour = sum(postprocessing_results.iloc[:, index]) * 1e-3
                 if output.field_name == self.ThermalOutputEnergyDhw and output.unit == lt.Units.WATT_HOUR:
-                    dhw_thermal_energy_delivered_in_kilowatt_hour = round(
-                        sum(postprocessing_results.iloc[:, index]) * 1e-3, 1
-                    )
+                    dhw_thermal_energy_delivered_in_kilowatt_hour = sum(postprocessing_results.iloc[:, index]) * 1e-3
 
         assert sh_thermal_energy_delivered_in_kilowatt_hour is not None
         assert dhw_thermal_energy_delivered_in_kilowatt_hour is not None
-        total_thermal_energy_delivered_in_kilowatt_hour = (
-            sh_thermal_energy_delivered_in_kilowatt_hour + dhw_thermal_energy_delivered_in_kilowatt_hour
+        total_thermal_energy_delivered_in_kilowatt_hour = round(
+            sh_thermal_energy_delivered_in_kilowatt_hour + dhw_thermal_energy_delivered_in_kilowatt_hour, 1
         )
+        sh_thermal_energy_delivered_in_kilowatt_hour = round(sh_thermal_energy_delivered_in_kilowatt_hour, 1)
+        dhw_thermal_energy_delivered_in_kilowatt_hour = round(dhw_thermal_energy_delivered_in_kilowatt_hour, 1)
         thermal_energy_delivered_entry = KpiEntry(
             name="Total thermal energy delivered",
             unit="kWh",

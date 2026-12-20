@@ -129,14 +129,11 @@ class TestValidationGaps:
         report = validate_tariff_contracts(str(tmp_path))
         assert any("BROKEN.json" in error and "failed to parse" in error for error in report.errors)
 
-    def test_tariff_contract_id_must_match_its_file_name(self, tmp_path):
-        """Contracts are resolved by file name, so a mismatching id is unreachable."""
-        import json
-
-        from hisim.economics.validation import validate_tariff_contracts
-
-        contract = {
-            "id": "DIFFERENT_ID",
+    @staticmethod
+    def _flat_contract(contract_id: str, **overrides: Any) -> Dict[str, Any]:
+        """A valid flat electricity contract file with the given id, with the given keys replaced."""
+        contract: Dict[str, Any] = {
+            "id": contract_id,
             "carrier": "ELECTRICITY",
             "jurisdiction": {"country": "DE", "region": None},
             "valid_from_year": 2024,
@@ -146,6 +143,15 @@ class TestValidationGaps:
             "evidence_class": "judgement",
             "author": "human",
         }
+        return {**contract, **overrides}
+
+    def test_tariff_contract_id_must_match_its_file_name(self, tmp_path):
+        """Contracts are resolved by file name, so a mismatching id is unreachable."""
+        import json
+
+        from hisim.economics.validation import validate_tariff_contracts
+
+        contract = self._flat_contract("DIFFERENT_ID")
         with open(tmp_path / "FILE_NAME.json", "w", encoding="utf-8") as file:
             json.dump(contract, file)
         report = validate_tariff_contracts(str(tmp_path))
@@ -158,17 +164,7 @@ class TestValidationGaps:
         from hisim.economics.database import SourceRegistry
         from hisim.economics.validation import validate_tariff_contracts
 
-        contract = {
-            "id": "SRC_TEST",
-            "carrier": "ELECTRICITY",
-            "jurisdiction": {"country": "DE", "region": None},
-            "valid_from_year": 2024,
-            "supply": {"kind": "FLAT", "working_price_in_euro_per_kwh": 0.3},
-            "standing_charge_in_euro_per_year": 100,
-            "source_ids": ["src_does_not_exist"],
-            "evidence_class": "judgement",
-            "author": "human",
-        }
+        contract = self._flat_contract("SRC_TEST", source_ids=["src_does_not_exist"])
         with open(tmp_path / "SRC_TEST.json", "w", encoding="utf-8") as file:
             json.dump(contract, file)
         registry = SourceRegistry.load(os.path.join(CostDatabase.DEFAULT_PATH, "sources.json"))
@@ -181,17 +177,7 @@ class TestValidationGaps:
 
         from hisim.economics.validation import validate_tariff_contracts
 
-        contract = {
-            "id": "SPOT_TEST",
-            "carrier": "ELECTRICITY",
-            "jurisdiction": {"country": "DE", "region": None},
-            "valid_from_year": 2024,
-            "supply": {"kind": "DYNAMIC", "spot_series": "no_such_series"},
-            "standing_charge_in_euro_per_year": 100,
-            "source_ids": ["src_expert_migration"],
-            "evidence_class": "judgement",
-            "author": "human",
-        }
+        contract = self._flat_contract("SPOT_TEST", supply={"kind": "DYNAMIC", "spot_series": "no_such_series"})
         with open(tmp_path / "SPOT_TEST.json", "w", encoding="utf-8") as file:
             json.dump(contract, file)
         report = validate_tariff_contracts(str(tmp_path))
@@ -203,17 +189,7 @@ class TestValidationGaps:
 
         from hisim.economics.validation import validate_tariff_contracts
 
-        contract = {
-            "id": "INLINE_TEST",
-            "carrier": "ELECTRICITY",
-            "jurisdiction": {"country": "DE", "region": None},
-            "valid_from_year": 2024,
-            "supply": {"kind": "FLAT", "working_price_in_euro_per_kwh": 0.3},
-            "standing_charge_in_euro_per_year": 100,
-            "source_ids": ["inline:a citation nobody can review"],
-            "evidence_class": "judgement",
-            "author": "human",
-        }
+        contract = self._flat_contract("INLINE_TEST", source_ids=["inline:a citation nobody can review"])
         with open(tmp_path / "INLINE_TEST.json", "w", encoding="utf-8") as file:
             json.dump(contract, file)
         report = validate_tariff_contracts(str(tmp_path))

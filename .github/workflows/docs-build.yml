@@ -68,9 +68,9 @@ name: docs-build
 
 on:
   pull_request:
-    branches: [ main, 'bot/**' ]
+    branches: [ '**' ]
     types: [ opened, synchronize, reopened, ready_for_review, labeled ]
-  # Runs on pull requests targeting main, and on stacked bot/** pull requests once labeled 'run-ci'.
+  # Runs on pull requests targeting main, and on stacked pull requests once labeled 'run-ci'.
   workflow_dispatch:
 
 permissions:

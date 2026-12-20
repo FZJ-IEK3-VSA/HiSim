@@ -49,6 +49,7 @@ TRANSIENT_FLAKE_PATTERNS: Tuple[re.Pattern[str], ...] = (
     re.compile(r"The job was not acquired by Runner", re.IGNORECASE),
     re.compile(r"remote:\s*Internal Server Error", re.IGNORECASE),
     re.compile(r"timed out after\s+600(?:\.0+)?\s*s", re.IGNORECASE),
+    re.compile(r"ran longer than its timeout of\s+\d+\s*s", re.IGNORECASE),
     re.compile(r"killed after\s+\d+(?:\.\d+)?\s*s.*(?:lpg|full_year)", re.IGNORECASE),
 )
 
@@ -479,6 +480,8 @@ def _try_retry_flakes(
     retried_runs: Set[int] = set()
 
     for check in failed_checks:
+        if check.run_id is not None and check.run_id in retried_runs:
+            continue
         log_text = client.job_log(check.job_id) if check.job_id is not None else ""
         flake_match = is_transient_infra_flake(log_text)
         run_key = (pr.number, check.run_id or 0)

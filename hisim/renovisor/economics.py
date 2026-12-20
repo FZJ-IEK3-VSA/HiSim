@@ -1832,11 +1832,16 @@ class EconomicContextBuilder:
             costless = UncertainValue.exact(0.0) if equipment.part_of is not None else None
             assets.append(
                 ExistingAsset(
-                    asset_class=facts.asset_class, size=facts.size, size_unit=facts.size_unit,
-                    installation_year=year, is_functional=True, replaced_by_asset_classes=replaced,
+                    asset_class=facts.asset_class,
+                    size=facts.size,
+                    size_unit=facts.size_unit,
+                    installation_year=year,
+                    is_functional=True,
+                    replaced_by_asset_classes=replaced,
                     installation_year_origin=self._year_origin(block, InstallationYearOrigin.MID_LIFE_DEFAULT),
                     # Costless: nothing of it is written off, credited or removed when it goes (#77).
-                    replacement_cost_override_in_euro=costless, removal_cost_in_euro=costless,
+                    replacement_cost_override_in_euro=costless,
+                    removal_cost_in_euro=costless,
                 )
             )
             if result is not None:

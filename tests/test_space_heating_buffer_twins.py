@@ -415,15 +415,16 @@ def test_at_60_s_the_twins_close_their_iterated_buffer_and_agree_on_both_circuit
 def test_at_the_threshold_every_part_load_ratio_is_0_or_1_and_1_while_the_generator_heats_its_buffer(
     name: str, device_on_column: str, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
-    """At 600 s every part-load ratio, requested or actual, is exactly 0 or 1, and 1 in every step the generator charges.
+    """At 600 s every non-PV-mode part-load ratio is 0 or 1, and 1 while the generator charges outside PV mode.
 
     With the iterated buffer the part-load controls publish 1 while their device runs, so a generator never runs a
-    fraction of a step. That is what keeps the heat pump's two tracks of its mode (its control track and the published
-    one, which differ only for a space-heating step at a ratio of 0) and the boiler's held burner (a whole step) exactly
-    as they were without part load. The heat pump's published state is space heating exactly in the steps it runs its
-    space-heating ratio of 1.
+    fraction of a step for buffer-target modulation. The sole exception is the heat pump's space-heating ratio while
+    EMS PV mode sends a power target (``HeatPumpElectricalPowerTargetInWatt > 0``), which modulates space heating to
+    track PV surplus at every step length (see ``test_pv_mode_twin.py``). The heat pump's published state is space
+    heating exactly in the steps it runs with a positive space-heating ratio.
 
-    Fails if any ratio column holds a fraction, or if a generator charged its buffer at a ratio other than 1.
+    Fails if any non-PV-mode ratio holds a fraction, if a generator charges its buffer at a ratio other than 1
+    outside PV mode, or if the heat pump's published space-heating state disagrees with its positive actual ratio.
     """
     results, *_ = BufferTwins.run(name, str(tmp_path_factory.mktemp(name)), BufferTwins.THRESHOLD_SECONDS_PER_TIMESTEP)
     ratios = [
@@ -432,21 +433,33 @@ def test_at_the_threshold_every_part_load_ratio_is_0_or_1_and_1_while_the_genera
         if " - RequestedPartLoadRatio" in column or " - ActualPartLoadRatio" in column
     ]
     assert len(ratios) >= 3, ratios
+    generator = device_on_column.split(" - ", 1)[0]
+    pv_mode_sh = (
+        BufferTwins.column(results, "L2EMSElectricityController - HeatPumpElectricalPowerTargetInWatt") > 0.0
+        if generator == "MoreAdvancedHeatPumpHPLib"
+        else np.zeros(len(results), dtype=bool)
+    )
     for column in ratios:
         values = results[column].to_numpy(dtype=float)
-        assert np.all((values == 0.0) | (values == 1.0)), (column, sorted(set(values.tolist()))[:5])
-    generator = device_on_column.split(" - ", 1)[0]
+        # EMS PV mode intentionally modulates the heat pump's space-heating ratio at every step length;
+        # all other ratios (and space heating outside PV mode) must stay strictly binary (0 or 1) at 600 s.
+        is_hp_sh_ratio = generator == "MoreAdvancedHeatPumpHPLib" and column.endswith("PartLoadRatioSh [Any - fraction]")
+        checked = values[~pv_mode_sh] if is_hp_sh_ratio else values
+        assert np.all((checked == 0.0) | (checked == 1.0)), (column, sorted(set(checked.tolist()))[:5])
+        if is_hp_sh_ratio:
+            assert np.all((values >= 0.0) & (values <= 1.0)), (column, values.min(), values.max())
     actual_ratio = BufferTwins.column(results, f"{generator} - ActualPartLoadRatioSh")
     charging = BufferTwins.column(results, device_on_column) > 0.0
     if generator == "MoreAdvancedHeatPumpHPLib":
         # Reverse-cycle defrost during a DHW step also flows on MassFlowOutputSH with negative thermal power;
         # only steps delivering positive heat to the buffer are space-heating charges.
         charging = charging & (BufferTwins.column(results, f"{generator} - ThermalOutputPowerSH") > 0.0)
-    assert np.any(charging), "the generator never charged the buffer in the window"
-    assert np.all(actual_ratio[charging] == 1.0)
+    assert np.any(charging & ~pv_mode_sh), "the generator never charged the buffer outside PV mode in the window"
+    assert np.all(actual_ratio[charging & ~pv_mode_sh] == 1.0)
+    assert np.all(actual_ratio[charging] > 0.0)
     if generator == "MoreAdvancedHeatPumpHPLib":
         published_space_heating = BufferTwins.column(results, f"{generator} - OnOffStateHeatpump") == 1.0
-        assert np.array_equal(published_space_heating, actual_ratio == 1.0)
+        assert np.array_equal(published_space_heating, actual_ratio > 0.0)
 
 
 @pytest.mark.extendedbase2

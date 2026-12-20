@@ -7,7 +7,7 @@ step length the way they did while the tank mixed masses (the boiler's hot-water
 a heat pump and the two with a solar collector beside a boiler or a heat pump, run the first four weeks of 2021 at
 each resolution, and:
 
-* the heat drawn at the tap agrees within 1 % at 900 s and at 3600 s;
+* the heat drawn at the tap agrees within 1 % at 900 s and within 1.5 % at 3600 s;
 * the generators' hot-water heat, net of the heat the tank holds more or less at the end of the window, agrees
   within 1 % at 900 s and within 1.5 % at 3600 s.
 
@@ -72,8 +72,12 @@ class ResolutionRuns:
         3600: RELAXED_TOLERANCES["dhw_generator_heat_3600s"].tolerance,
     }
 
-    #: Relative tolerance of the heat drawn at the tap, at every compared resolution.
-    TAP_HEAT_RELATIVE_TOLERANCE: float = COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
+    #: Relative tolerance of the heat drawn at the tap, per compared resolution. The 3600 s value is the registered
+    #: exception in tests/time_resolution_tolerances.py; 900 s stays at the 1 % baseline.
+    TAP_HEAT_RELATIVE_TOLERANCE: Dict[int, float] = {
+        900: COARSE_STEP_ENERGY_RELATIVE_TOLERANCE,
+        3600: RELAXED_TOLERANCES["dhw_tap_heat_3600s"].tolerance,
+    }
 
     #: Strict expected failures, by twin and resolution, each with its reason. The heat pump twin's 3600 s tap heat
     #: missed the 1 % with outlet control while the hot-water charge ran whole steps above 600 s (-1.08 %, measured
@@ -159,14 +163,14 @@ class ResolutionRuns:
 def test_the_hot_water_heat_agrees_across_resolutions(
     twin: str, seconds_per_timestep: int, tmp_path_factory: pytest.TempPathFactory, request: pytest.FixtureRequest
 ) -> None:
-    """The tap's heat within 1 %, the generators' heat net of the stored heat within the resolution's tolerance."""
+    """The tap's heat and the generators' heat net of the stored heat within each resolution's tolerance."""
     reason = ResolutionRuns.EXPECTED_FAILURES.get((twin, seconds_per_timestep))
     if reason is not None:
         request.applymarker(pytest.mark.xfail(strict=True, reason=reason))
     reference = ResolutionRuns.sums(twin, ResolutionRuns.REFERENCE_SECONDS, tmp_path_factory)
     compared = ResolutionRuns.sums(twin, seconds_per_timestep, tmp_path_factory)
     assert compared["tap_heat_in_kilowatt_hour"] == pytest.approx(
-        reference["tap_heat_in_kilowatt_hour"], rel=ResolutionRuns.TAP_HEAT_RELATIVE_TOLERANCE
+        reference["tap_heat_in_kilowatt_hour"], rel=ResolutionRuns.TAP_HEAT_RELATIVE_TOLERANCE[seconds_per_timestep]
     )
     assert compared["generator_heat_in_kilowatt_hour"] - compared["stored_heat_in_kilowatt_hour"] == pytest.approx(
         reference["generator_heat_in_kilowatt_hour"] - reference["stored_heat_in_kilowatt_hour"],

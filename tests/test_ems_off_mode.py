@@ -148,7 +148,8 @@ def test_the_off_variant_never_raises_the_building_and_still_charges_the_battery
 
     Every step of a spring week with PV surplus has to publish zero building, buffer and hot-water modifiers,
     a zero heat-pump power target, and 1 on ``SurplusControlIsOff``. The battery's charging power over the same
-    steps has to add up to substantial charged energy (measured ~90 kWh in the spring week; floor 50 kWh).
+    steps has to add up to substantial charged energy (measured ~39 kWh in the spring week with the 7.5 kWh
+    default battery; floor 25 kWh).
     """
     results = OffWeek.run(tmp_path)
     for incentive_field in (
@@ -171,5 +172,6 @@ def test_the_off_variant_never_raises_the_building_and_still_charges_the_battery
     )
     assert len(battery_charging_power_in_watt) == len(off_signal)
     charged_energy_in_kwh = battery_charging_power_in_watt.sum() * OffWeek.SECONDS_PER_TIMESTEP / 3.6e6
-    # Measured ~90 kWh in the 2021-04-12..19 spring week; 50 kWh discriminates active dispatch from a trickle.
-    assert charged_energy_in_kwh > 50.0
+    # Measured ~39.4 kWh in the 2021-04-12..19 spring week (~5.8 cycles of the 7.5 kWh battery); 25 kWh
+    # discriminates active dispatch from a trickle.
+    assert charged_energy_in_kwh > 25.0

@@ -1538,9 +1538,6 @@ class TestStatedEnergyPricesEndToEnd:
         record = stated["parameters.energy_prices.ELECTRICITY.working_price_in_euro_per_kwh"]
         assert (record.source_ids, record.source_text) == ((), StatedPrices.DETAIL)
         assert record.detail is not None and record.detail.startswith(StatedPrices.DETAIL)
-        assert not any(
-            record.parameter.endswith(".ELECTRICITY@2024.working_price_in_euro_per_kwh") for record in ledger.records
-        )
 
     def test_a_refused_block_names_every_fault_in_problems_json(self, workspace):
         """Four parser faults are four rows, exit 2 and no document.

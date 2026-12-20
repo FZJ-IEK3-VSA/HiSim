@@ -188,8 +188,9 @@ class EconomicContext:
         "building_specific_emissions_in_kg_per_m2_a",
         "annual_heat_demand_in_kwh",
     )
-    #: The fields `stated_origins` may name: the building facts and the sizes subjects are bought at.
-    STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = (*NON_NEGATIVE_FIELDS, "purchased_sizes_by_subject")
+    #: The fields `stated_origins` may name: the building facts, the sizes subjects are bought at and the technical
+    #: attributes merged into subjects.
+    STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = (*NON_NEGATIVE_FIELDS, "purchased_sizes_by_subject", "technical_attributes_by_subject")
 
     def __post_init__(self) -> None:
         """Refuse a negative quantity at declaration time, so the error names the field.
@@ -848,6 +849,10 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
         if extra_attributes is not None:
             matched_subjects.add(subject_facts.subject)
             subject_facts.facts.technical_attributes.update(extra_attributes)
+            statement = context.stated_origins.get("technical_attributes_by_subject")
+            if statement is not None:
+                stated = {**subject_facts.facts.stated_provenance, "technical_attributes": statement}
+                subject_facts.facts = replace(subject_facts.facts, stated_provenance=stated)
     resized_subjects = set()
     for subject_facts in inputs.cost_facts:
         purchased = context.purchased_sizes_by_subject.get(subject_facts.subject)

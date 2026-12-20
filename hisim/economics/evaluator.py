@@ -1055,6 +1055,7 @@ class EconomicEvaluator:
             # on the timeline; whether a cap decided it is not, and the landlord statement has to
             # say so.
             levy_summary = _levy_summary(ruleset.modernization_levy_outcome(allocation_context))
+        EngineDefaults.require_registered(ledger, self.database.sources.entries, self.database.sources.file_name)
 
         aggregation = aggregate_timeline(
             timeline=timeline,

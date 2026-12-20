@@ -13,6 +13,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 from hisim.economics.calculators.annualization import annualize
 from hisim.economics.calculators.context_resolution import DeviceCosting
+from hisim.economics.calculators.subsidy_inputs import SubsidyInputRecords
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters
@@ -59,26 +60,31 @@ def nominal_support_from_entries(entries: Iterable[CashFlowEntry]) -> UncertainV
     return signed.as_revenue()
 
 
-def award_provenance_ids(scheme_record_id: int, award: SubsidyAward, scheme: SubsidyScheme, costing: DeviceCosting) -> Tuple[int, ...]:
-    """Return the ledger ids the SUBSIDY entries of one award cite: the scheme, and the cost its amount is a share of.
+def award_provenance_ids(
+    scheme_record_id: int, award: SubsidyAward, scheme: SubsidyScheme, costing: DeviceCosting, input_ids: Tuple[int, ...] = ()
+) -> Tuple[int, ...]:
+    """Return the ledger ids the SUBSIDY entries of one award cite: the scheme, its inputs, and the cost it is a share of.
 
-    An award computed on an eligible cost (`SubsidyAward.eligible_basis_in_euro` is set) also cites the records of the
-    measure's purchase, and the removal's when the scheme counts it; a scheme that funds the cost net of VAT also cites
-    the VAT rate it strips. Example: a 30 % share of the net investment of a heat pump cites the scheme, the heat pump
-    row's price fields and its `vat_rate`; a lump sum cites the scheme only.
+    The inputs are the answers and facts its eligibility and its caps read and, for a per-kWh award, the energy it is
+    paid on (`SubsidyInputRecords`). An award computed on an eligible cost (`SubsidyAward.eligible_basis_in_euro` is
+    set) also cites the records of the measure's purchase, and the removal's when the scheme counts it; a scheme that
+    funds the cost net of VAT also cites the VAT rate it strips. Example: a 30 % share of the net investment of a heat
+    pump cites the scheme, the applicant's answers its conditions read, the heat pump row's price fields and its
+    `vat_rate`; a lump sum without conditions cites the scheme only.
 
     Args:
         scheme_record_id: The id of the scheme's own record (`SubsidyCatalog.provenance_for_scheme`).
         award: The solver's award.
         scheme: The awarding scheme, for its eligible-cost rules.
         costing: The measure's costing, holding the records of its purchase, its removal and its VAT rate.
+        input_ids: The ids of the award's inputs besides the scheme and the costing.
 
     Returns:
         The distinct ids, ascending.
     """
     if award.eligible_basis_in_euro is None:
-        return (scheme_record_id,)
-    groups = [(scheme_record_id,), costing.provenance_ids]
+        return ProvenanceLedger.union_of_ids([(scheme_record_id,), input_ids])
+    groups = [(scheme_record_id,), input_ids, costing.provenance_ids]
     if CostCategory.REMOVAL in scheme.eligible_cost.categories:
         groups.append(costing.removal_provenance_ids)
     if scheme.eligible_cost.basis == "NET":
@@ -156,16 +162,17 @@ def build_subsidy_flows(
         vat_rate=costing.vat_rate,
     )
     energy_sold: Dict[EnergyCarrier, float] = measure.annual_energy_sold_in_kwh
+    installation_energy_sold: Dict[EnergyCarrier, float] = {}
     for determinants in billing:
         if determinants.energy_sold_in_kwh:
             # This site guards a zero divisor, the energy calculator does not (see
             # calculators/annualization.py). A piece of a subject a staged plan split is paid on its
             # size share of what the installation sells (`ComponentCostFacts.share_of_energy_sold`);
             # 1.0 for every other subject.
-            energy_sold[determinants.carrier] = (
-                annualize(determinants.energy_sold_in_kwh, simulated_period_fraction, guard_zero=True)
-                * costing.facts.share_of_energy_sold
+            installation_energy_sold[determinants.carrier] = annualize(
+                determinants.energy_sold_in_kwh, simulated_period_fraction, guard_zero=True
             )
+            energy_sold[determinants.carrier] = installation_energy_sold[determinants.carrier] * costing.facts.share_of_energy_sold
     # Scheme validity follows the price basis year — the economic "today" — not the
     # (possibly historical) weather year of the simulation.
     decision = solve_cumulation(
@@ -182,6 +189,16 @@ def build_subsidy_flows(
         # The scheme's own provenance, minted by the catalog that loaded and resolved it.
         scheme = subsidy_catalog.scheme_by_id(award.scheme_id)
         assert scheme is not None, f"award for unknown scheme {award.scheme_id}"
+        input_ids = SubsidyInputRecords.record_answers(ledger, scheme, subsidy_context, costing.subject, costing.facts)
+        if award.payout_kind == PayoutKind.OPERATIONAL and award.operational_carrier is not None:
+            input_ids += SubsidyInputRecords.record_energy_sold(
+                ledger,
+                award.operational_carrier,
+                installation_energy_sold.get(award.operational_carrier),
+                simulated_period_fraction,
+                costing.subject,
+                costing.facts.share_of_energy_sold,
+            )
         provenance_ids = award_provenance_ids(
             subsidy_catalog.provenance_for_scheme(
                 scheme,
@@ -191,6 +208,7 @@ def build_subsidy_flows(
             award,
             scheme,
             costing,
+            input_ids,
         )
         if award.payout_kind == PayoutKind.UPFRONT_GRANT and award.upfront_amount.maximum > 0:
             result.entries.append(

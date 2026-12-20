@@ -27,7 +27,6 @@ from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequ
 
 from hisim import log
 from hisim.economics.calculators.aggregation import aggregate_timeline
-from hisim.economics.calculators.annualization import annualize
 from hisim.economics.calculators.context_resolution import installation_verdict
 from hisim.economics.calculators.energy import (
     StatedPrices,
@@ -63,6 +62,7 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
+from hisim.economics.staged_operational import OperationalRebasing, RebasedPayment
 from hisim.economics.results import (
     AnywayCredit,
     LifecycleCo2Result,
@@ -82,7 +82,7 @@ from hisim.economics.staged_parameters import (
     ParameterProblemCodes,
     PlanYearBounds,
 )
-from hisim.economics.subsidies import PayoutKind, SubsidyCatalog
+from hisim.economics.subsidies import SubsidyCatalog
 from hisim.economics.timeline import (
     CashFlowEntry,
     CashFlowTimeline,
@@ -144,7 +144,7 @@ class StagedCategories:
       scaled only by the stage's share and kept whichever stage is active, since it is owed for money spent. An
       operational payment is kept while the earning installation is in the house (`_StageCharges.leaves_house_in`), and
       rebased to a piece's share of the energy where the active stage carries the subject in pieces
-      (`StagedEvaluator._operational_rebasing`).
+      (`staged_operational.OperationalRebasing`).
     - Everything else (energy, maintenance, fixed operation, feed-in, CO2 price, levy, replacement reserve) is taken
       from the stage active in the entry's year.
 
@@ -228,8 +228,8 @@ class _StageCharges:
             subjects); booked as stated, never escalated.
         operational: `(subject, scheme id)` -> the carrier paid on, for every per-kWh (OPERATIONAL) award of the
             stage's evaluation.
-        operational_rebased: `(subject, scheme id)` -> plan year -> the factor an operational payment is booked with,
-            for years whose active stage carries the subject in pieces; absent otherwise.
+        operational_rebased: `(subject, scheme id)` -> plan year -> the factor an operational payment is booked with and
+            the records it cites, for years whose active stage carries the subject in pieces; absent otherwise.
         leaves_house_in: Subject -> the plan year a later stage buys it whole again or drops it, ending its operational
             payments; absent for a subject that stays to the horizon.
     """
@@ -240,7 +240,7 @@ class _StageCharges:
     default_rate: float
     quoted: FrozenSet[str] = frozenset()
     operational: Mapping[Tuple[str, str], EnergyCarrier] = field(default_factory=dict)
-    operational_rebased: Mapping[Tuple[str, str], Mapping[int, float]] = field(default_factory=dict)
+    operational_rebased: Mapping[Tuple[str, str], Mapping[int, RebasedPayment]] = field(default_factory=dict)
     leaves_house_in: Mapping[str, int] = field(default_factory=dict)
 
     def share_of(self, subject: str) -> float:
@@ -842,7 +842,7 @@ class StagedEvaluator:
             active_stage_by_year=active_by_year,
             stage_by_entry=spliced.stage_by_entry,
             subsidy_catalog_id=self.catalog_id(catalog, parameters.country),
-            energy_echo=self._energy_echo(ordered, tuple(per_stage), parameters, price_basis_year),
+            energy_echo=self._energy_echo(ordered, tuple(per_stage), parameters, price_basis_year, ledger),
             plan_start_year=plan_start_year,
             price_basis_year=price_basis_year,
             price_basis_year_origin=basis_year_origin,
@@ -1104,6 +1104,7 @@ class StagedEvaluator:
         per_stage: Tuple[LifecycleCostResult, ...],
         parameters: EconomicParameters,
         price_basis_year: int,
+        ledger: ProvenanceLedger,
     ) -> EnergyEcho:
         """Return the per-carrier rates and year-1 prices the plan was priced with, and their origins.
 
@@ -1119,6 +1120,7 @@ class StagedEvaluator:
             per_stage: Each stage's own evaluation.
             parameters: The assumptions the plan was priced under.
             price_basis_year: The price basis year.
+            ledger: The plan's ledger, in which each database value the echo reads is recorded.
 
         Returns:
             The echo, keyed by carrier in carrier order.
@@ -1154,7 +1156,7 @@ class StagedEvaluator:
         }
         prices: Dict[EnergyCarrier, EchoedPrice] = {}
         for carrier in ((set(billed_tariffs) - explicit) | set(parameters.energy_prices)) - {feed_in}:
-            prices[carrier] = self._echoed_price(carrier, billed_tariffs.get(carrier), parameters, price_basis_year)
+            prices[carrier] = self._echoed_price(carrier, billed_tariffs.get(carrier), parameters, price_basis_year, ledger)
         stated_feed_in = parameters.energy_prices.get(feed_in)
         if stated_feed_in is not None:
             prices[feed_in] = EchoedPrice(
@@ -1162,7 +1164,7 @@ class StagedEvaluator:
                 working_price_origin=EchoOrigin.STATED,
             )
         elif EnergyCarrier.ELECTRICITY in prices:
-            contract = priced_contract(EnergyCarrier.ELECTRICITY, price_basis_year, self.database, parameters)
+            contract = priced_contract(EnergyCarrier.ELECTRICITY, price_basis_year, self.database, parameters, ledger)
             if contract.feed_in.kind.pays_rate_per_kwh:
                 prices[feed_in] = EchoedPrice(
                     working_price_in_euro_per_kwh=contract.feed_in.rate_in_euro_per_kwh,
@@ -1176,6 +1178,7 @@ class StagedEvaluator:
         billed: Optional[TariffAssumption],
         parameters: EconomicParameters,
         price_basis_year: int,
+        ledger: ProvenanceLedger,
     ) -> EchoedPrice:
         """Return one carrier's year-1 price terms as the plan was priced with them, the working price all-in.
 
@@ -1184,6 +1187,7 @@ class StagedEvaluator:
             billed: The tariff the stages billed it under, or None when no stage bills it.
             parameters: The assumptions.
             price_basis_year: The price basis year.
+            ledger: The plan's ledger, in which each database value read is recorded.
 
         Returns:
             The echoed terms.
@@ -1191,7 +1195,7 @@ class StagedEvaluator:
         Raises:
             StagedEngineError: If the rebuilt contract differs from the billed one.
         """
-        contract = priced_contract(carrier, price_basis_year, self.database, parameters)
+        contract = priced_contract(carrier, price_basis_year, self.database, parameters, ledger)
         if billed is not None and TariffAssumption.from_contract(contract) != billed:
             raise StagedEngineError(
                 f"the stages billed {carrier.value} under {billed.contract_id!r}, but the plan's "
@@ -1204,7 +1208,7 @@ class StagedEvaluator:
             working = stated_working
         else:
             entry = self.database.get_energy_price(carrier, price_basis_year, parameters.country)
-            co2_per_kwh = year_one_co2_price_per_kwh(entry, parameters, self.database, price_basis_year)
+            co2_per_kwh = year_one_co2_price_per_kwh(entry, parameters, self.database, price_basis_year, ledger)
             working = contract.supply.working_price_in_euro_per_kwh
             if co2_per_kwh:
                 working = working + UncertainValue.exact(co2_per_kwh)
@@ -1776,17 +1780,20 @@ class StagedEvaluator:
         """
         horizon = parameters.observation_period_in_years
         active_indices = set(active_by_year)
+        ledger = per_stage[0].ledger
+        assert ledger is not None, "every stage records into the plan's ledger"
         spliced: List[Optional[CashFlowEntry]] = []
         owners: List[int] = []
         residual_slots: Dict[str, int] = {}
         reserve_flows: List[Tuple[int, UncertainValue]] = []
         for index, stage in enumerate(stages):
             quoted = terms.quoted_by_stage[index] if index < len(terms.quoted_by_stage) else frozenset()
-            operational = self._operational_awards(per_stage[index])
+            operational = OperationalRebasing.awards(per_stage[index])
+            rebased = OperationalRebasing.rebasing([item.inputs for item in stages], index, operational, active_by_year, ledger)
             charges = replace(
                 self._stage_charges(stages, index, charged_by_stage[index], evaluator, parameters, quoted),
                 operational=operational,
-                operational_rebased=self._operational_rebasing(stages, index, operational, active_by_year),
+                operational_rebased=rebased,
                 leaves_house_in=self._leaving_years(stages, index, charged_by_stage),
             )
             reserve_flows.extend(
@@ -1816,8 +1823,7 @@ class StagedEvaluator:
             spliced.extend(loan)
             owners.extend([index] * len(loan))
         placed = [(owner, entry) for owner, entry in zip(owners, spliced) if entry is not None]
-        assert per_stage[0].ledger is not None, "every stage records into the plan's ledger"
-        residuals = self._residual_entries(placed, stages, evaluator, parameters, per_stage[0].ledger)
+        residuals = self._residual_entries(placed, stages, evaluator, parameters, ledger)
         reserve = replacement_reserve_amount(reserve_flows, parameters)
         return self._assemble(spliced, owners, residual_slots, residuals, reserve)
 
@@ -2223,87 +2229,15 @@ class StagedEvaluator:
         if key in charges.operational:
             if year >= charges.leaves_house_in.get(entry.subject, horizon + 1):
                 return None
-            rebased = charges.operational_rebased.get(key, {})
-            if year in rebased:
-                return replace(entry, year=year, amount_in_euro=entry.amount_in_euro.scale(rebased[year]))
+            payment = charges.operational_rebased.get(key, {}).get(year)
+            if payment is not None:
+                ids = ProvenanceLedger.union_of_ids([entry.provenance_ids, payment.provenance_ids])
+                return replace(entry, year=year, amount_in_euro=entry.amount_in_euro.scale(payment.factor), provenance_ids=ids)
             return replace(entry, year=year)
         share = charges.share_of(entry.subject)
         if share <= 0.0:
             return None
         return replace(entry, year=year, amount_in_euro=entry.amount_in_euro.scale(share))
-
-    @staticmethod
-    def _operational_awards(result: LifecycleCostResult) -> Dict[Tuple[str, str], EnergyCarrier]:
-        """Return `(subject, scheme id)` -> carrier of every per-kWh (OPERATIONAL) award of one stage."""
-        return {
-            (decision.measure_subject, award.scheme_id): award.operational_carrier
-            for decision in result.subsidy_decisions
-            for award in decision.applied
-            if award.payout_kind is PayoutKind.OPERATIONAL and award.operational_carrier is not None
-        }
-
-    @staticmethod
-    def _annual_energy_sold(inputs: EvaluationInputs) -> Dict[EnergyCarrier, float]:
-        """Return carrier -> the energy one stage sells a year, as the subsidy application annualizes it."""
-        sold: Dict[EnergyCarrier, float] = {}
-        for determinants in inputs.billing:
-            if determinants.energy_sold_in_kwh:
-                sold[determinants.carrier] = annualize(
-                    determinants.energy_sold_in_kwh, inputs.simulated_period_fraction, guard_zero=True
-                )
-        return sold
-
-    @classmethod
-    def _operational_rebasing(
-        cls,
-        stages: Tuple[Stage, ...],
-        index: int,
-        operational: Mapping[Tuple[str, str], EnergyCarrier],
-        active_by_year: Tuple[int, ...],
-    ) -> Dict[Tuple[str, str], Dict[int, float]]:
-        """Return how one stage's per-kWh payments are booked in years where a later stage splits their subject.
-
-        When a later stage enlarges a subject, each piece (the original unit and each increment) is paid on its size
-        share of the energy the enlarged installation sells (`ComponentCostFacts.share_of_energy_sold`), at its own
-        scheme's rate, so no kWh is paid twice. In a year whose active stage carries the subject in pieces, a payment
-        valued on a whole stage's energy is rebased to the piece's share of the active stage's energy; in other years
-        it stays as the stage valued it.
-
-        Args:
-            stages: The plan, split (`split_increments`).
-            index: The stage whose payments are asked about.
-            operational: Its operational awards (`_operational_awards`).
-            active_by_year: Which stage is active in each horizon year.
-
-        Returns:
-            `(subject, scheme id)` -> plan year -> factor on the stage's own amount, for the rebased awards and years
-                only.
-        """
-
-        def share(stage: int, subject: str) -> Optional[float]:
-            return next(
-                (
-                    subject_facts.facts.share_of_energy_sold
-                    for subject_facts in stages[stage].inputs.cost_facts
-                    if subject_facts.subject == subject
-                ),
-                None,
-            )
-
-        sold = {stage: cls._annual_energy_sold(stages[stage].inputs) for stage in {index, *active_by_year}}
-        rebased: Dict[Tuple[str, str], Dict[int, float]] = {}
-        for (subject, scheme), carrier in operational.items():
-            valued = (share(index, subject) or 1.0) * sold[index].get(carrier, 0.0)
-            if valued <= 0.0:
-                continue
-            factors: Dict[int, float] = {}
-            for year, active in enumerate(active_by_year):
-                piece = share(active, subject) if active > index else None
-                if piece is not None and piece < 1.0:
-                    factors[year] = piece * sold[active].get(carrier, 0.0) / valued
-            if factors:
-                rebased[(subject, scheme)] = factors
-        return rebased
 
     @staticmethod
     def _leaving_years(

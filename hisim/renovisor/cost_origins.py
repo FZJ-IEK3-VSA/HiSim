@@ -11,10 +11,12 @@ provenance spec §4.5, D13: a value HiSim did not source shows its origin and th
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, Mapping, Optional
+from types import MappingProxyType
+from typing import Any, ClassVar, Dict, Iterable, Mapping, Optional, Tuple
 
 from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.vocabulary import ThermalElement
 
 
 @dataclass(frozen=True)
@@ -80,13 +82,48 @@ class RequestCostOrigins:
     """The origins of the economic context's values that the translator reads from the request or the simulation.
 
     Example: the conditioned floor area, which also stands in for the living area, is a REQUEST value whose source text
-    names its request field; an element's area the request leaves out is the Building's simulated TABULA area.
+    names its request field; an element's area the request leaves out is the Building's simulated TABULA area; the
+    applicant's answers and the building's facts the subsidy conditions read are REQUEST values naming their fields.
     """
 
     #: The source text of a REQUEST value: the request field it was read from.
     REQUEST_FIELD: ClassVar[str] = "the calculation request ({path})"
     #: What the living area's record says: the contract has no such field.
     LIVING_AREA_DETAIL: ClassVar[str] = "the conditioned floor area stands in for the living area, which the contract does not state"
+    #: The request field holding one envelope element's area. The translator writes a stated one onto the ``Building``
+    #: config, which is where the economic context reads it.
+    ELEMENT_AREA_KEY: ClassVar[str] = "area_in_m2"
+    #: The two origins of an envelope subject's size, which its ``override_source`` names beside the cost block
+    #: (renovisorissues #61). ``{path}`` is the request's area leaf.
+    AREA_STATED_ORIGIN: ClassVar[str] = "the element's area as the request states it ({path})"
+    AREA_TABULA_ORIGIN: ClassVar[str] = (
+        "the element's area as the Building simulates it: absent from the request ({path}), so the "
+        "TABULA row's area scaled to the conditioned floor area"
+    )
+    #: The source text of the technical attributes the subsidy conditions read of a subject.
+    TECHNICAL_ATTRIBUTES: ClassVar[str] = (
+        "the calculation request as translated: the build-up position of the applied layer, the achieved U-value the "
+        "translator writes onto the Building config, the peak power of the array the request pins"
+    )
+    #: The request key of the applicant's role, which the subsidy context answers as ``applicant.actor``; every other
+    #: key of the request's ``applicant`` block is the field of the same name.
+    APPLICANT_ROLE_KEY: ClassVar[str] = "role"
+    #: The subsidy context's building answers the translator reads from the request, by condition field, with the
+    #: request field each is read from and what its record says beside it.
+    BUILDING_ANSWERS: ClassVar[Mapping[str, Tuple[str, Optional[str]]]] = MappingProxyType({
+        "building.construction_year": (InventoryPaths.CONSTRUCTION_YEAR, None),
+        "building.dwelling_type": (
+            InventoryPaths.TABULA_BUILDING_TYPE, "the dwelling-type band the request's TABULA building type falls in",
+        ),
+        "building.heated_floor_area_in_m2": (InventoryPaths.CONDITIONED_FLOOR_AREA, None),
+        "building.residential_floor_area_in_m2": (
+            InventoryPaths.CONDITIONED_FLOOR_AREA, "the whole conditioned floor area is residential",
+        ),
+        "building.existing_heating": (
+            InventoryPaths.occurrence_option("heating_system", "type_of_system"),
+            "the existing heat generator of the house as it was, the one the package replaces",
+        ),
+    })
     #: The source text of a battery's rated capacity, the size it is bought at.
     BATTERY_CAPACITY: ClassVar[str] = (
         "the calculation request: the battery's rated capacity, its simulated usable capacity divided by the "
@@ -94,31 +131,76 @@ class RequestCostOrigins:
     )
 
     @classmethod
-    def element_area(cls, stated: bool, path: str, origin_text: str) -> StatedProvenance:
-        """Return the origin of an envelope subject's size, its element's area.
+    def area_origin(cls, element: ThermalElement, stated: bool) -> str:
+        """Return where one element's area came from, in the words a subject's ``override_source`` carries.
 
-        Example: an area the request states at ``home_inventory.building_config.envelope_details.walls.area_in_m2`` is
-        a REQUEST value citing that field; an area the request leaves out is the SIMULATION_OUTPUT of the Building,
-        which scales its TABULA row to the conditioned floor area.
+        Example: a facade area the request states is "the element's area as the request states it
+        (home_inventory.building_config.envelope_details.facade.area_in_m2)".
 
         Args:
-            stated: Whether the request states the area.
-            path: The request field of the area.
-            origin_text: What the subject's `override_source` says about the area, the record's detail.
+            element: The envelope element.
+            stated: Whether the request states its area.
+
+        Returns:
+            The text, naming the request's area field.
+        """
+        path = InventoryPaths.element_field(element, cls.ELEMENT_AREA_KEY)
+        return (cls.AREA_STATED_ORIGIN if stated else cls.AREA_TABULA_ORIGIN).format(path=path)
+
+    @classmethod
+    def element_area(cls, element: ThermalElement, stated: bool) -> StatedProvenance:
+        """Return the origin of an envelope subject's size, its element's area.
+
+        Example: an area the request states at ``home_inventory.building_config.envelope_details.facade.area_in_m2`` is
+        a REQUEST value citing that field; an area the request leaves out is the SIMULATION_OUTPUT of the Building,
+        which scales its TABULA row to the conditioned floor area. Either way the detail is `area_origin`.
+
+        Args:
+            element: The envelope element.
+            stated: Whether the request states its area.
 
         Returns:
             The statement.
         """
+        detail = cls.area_origin(element, stated)
         if stated:
-            return StatedProvenance(ParameterOrigin.REQUEST, source_text=cls.REQUEST_FIELD.format(path=path), detail=origin_text)
-        return StatedProvenance(ParameterOrigin.SIMULATION_OUTPUT, detail=origin_text)
+            path = InventoryPaths.element_field(element, cls.ELEMENT_AREA_KEY)
+            return StatedProvenance(ParameterOrigin.REQUEST, source_text=cls.REQUEST_FIELD.format(path=path), detail=detail)
+        return StatedProvenance(ParameterOrigin.SIMULATION_OUTPUT, detail=detail)
+
+    @classmethod
+    def subsidy_context(cls, applicant_keys: Iterable[str]) -> Dict[str, StatedProvenance]:
+        """Return the origins of the subsidy context's answers the translator fills (`SubsidyContext.stated_origins`).
+
+        Every answer is a REQUEST value naming its request field: the keys the request's ``applicant`` block states,
+        its ``role`` as ``applicant.actor``, and the building facts of `BUILDING_ANSWERS`. An applicant key the block
+        omits gets no statement: its answer stays unanswered, or for the role, the context's default.
+
+        Example: ``subsidy_context(["main_residence"])["applicant.main_residence"]`` is REQUEST with the source text
+        "the calculation request (applicant.main_residence)".
+
+        Args:
+            applicant_keys: The keys the request's ``applicant`` block states.
+
+        Returns:
+            Condition field -> its origin.
+        """
+        origins: Dict[str, StatedProvenance] = {}
+        for key in applicant_keys:
+            name = "actor" if key == cls.APPLICANT_ROLE_KEY else key
+            source_text = cls.REQUEST_FIELD.format(path=f"{InventoryPaths.APPLICANT}.{key}")
+            origins[f"{InventoryPaths.APPLICANT}.{name}"] = StatedProvenance(ParameterOrigin.REQUEST, source_text=source_text)
+        for name, (path, detail) in cls.BUILDING_ANSWERS.items():
+            origins[name] = StatedProvenance(ParameterOrigin.REQUEST, source_text=cls.REQUEST_FIELD.format(path=path), detail=detail)
+        return origins
 
     @classmethod
     def context(cls, has_purchased_sizes: bool) -> Dict[str, StatedProvenance]:
         """Return the origins of the economic context's facts the translator fills (`EconomicContext.stated_origins`).
 
         The heated floor area and the living area are the request's conditioned floor area, a field every request
-        states; a purchased size is the battery's rated capacity the request states.
+        states; a purchased size is the battery's rated capacity the request states; the technical attributes are the
+        translator's reading of the request (`TECHNICAL_ATTRIBUTES`).
 
         Args:
             has_purchased_sizes: Whether the context declares a purchased size.
@@ -130,6 +212,7 @@ class RequestCostOrigins:
         origins = {
             "heated_floor_area_in_m2": StatedProvenance(ParameterOrigin.REQUEST, source_text=floor_area),
             "living_area_in_m2": StatedProvenance(ParameterOrigin.REQUEST, source_text=floor_area, detail=cls.LIVING_AREA_DETAIL),
+            "technical_attributes_by_subject": StatedProvenance(ParameterOrigin.REQUEST, source_text=cls.TECHNICAL_ATTRIBUTES),
         }
         if has_purchased_sizes:
             origins["purchased_sizes_by_subject"] = StatedProvenance(ParameterOrigin.REQUEST, source_text=cls.BATTERY_CAPACITY)

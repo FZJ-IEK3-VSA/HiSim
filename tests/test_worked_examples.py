@@ -76,7 +76,7 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import EnergyPriceEntry
 from hisim.economics.database import CostDatabase
 
-from tests.economics.synthetic_stages import human_judgement_provenance
+from tests.economics.synthetic_stages import engine_default_source, human_judgement_provenance
 from tests.worked_example_runners import (
     EXAMPLE_YEAR,
     SYNTHETIC_COUNTRY,
@@ -252,7 +252,8 @@ def fixture_synthetic_database(tmp_path_factory) -> CostDatabase:
                 "kind": "EXPERT_ESTIMATE",
                 "author": "human",
                 "notes": "Round numbers invented for the worked-example library; never a research input.",
-            }
+            },
+            engine_default_source(),
         ]
     }
     prices = {

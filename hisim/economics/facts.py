@@ -201,8 +201,9 @@ class ComponentCostFacts:
         "embodied_co2_override_in_kg",
         "purchase_cost_override_in_euro",
     )
-    #: The fields `stated_provenance` may state an origin for: the size (and with it the count) and every override.
-    STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = ("size", *OVERRIDE_FIELDS)
+    #: The fields `stated_provenance` may state an origin for: the size (and with it the count), every override, and the
+    #: technical attributes, which subsidy conditions read.
+    STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = ("size", *OVERRIDE_FIELDS, "technical_attributes")
     #: The source text of a size or count whose builder states no origin for it: the facts themselves state it.
     SIZE_STATED_IN_FACTS: ClassVar[str] = "stated in the subject's cost facts"
 

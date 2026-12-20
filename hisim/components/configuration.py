@@ -939,31 +939,3 @@ class PhysicsConfig:
     # natural_gas_specific_volume = 1 / hydrogen_density_in_kg_per_m3  # [m^3/kg]
     # natural_gas_specific_fuel_value_per_m_3 = 35.894 * 10**6  # [J/m³]
     # natural_gas_specific_fuel_value_per_kg = natural_gas_specific_fuel_value_per_m_3 / natural_gas_density  # [J/kg]
-
-
-def __getattr__(name: str) -> Any:
-    """Return the moved DHW config for the forbidden connector and warn about the old path.
-
-    Args:
-        name: the attribute asked of this module.
-
-    Returns:
-        Any: :class:`HouseholdWarmWaterDemandConfig` when asked for by that name.
-
-    Raises:
-        AttributeError: for every other missing attribute.
-    """
-    if name != "HouseholdWarmWaterDemandConfig":
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    import warnings
-
-    warnings.warn(
-        "hisim.components.configuration.HouseholdWarmWaterDemandConfig is only a compatibility shim for "
-        "loadprofilegenerator_utsp_connector.py; import it from hisim.components.shared instead. "
-        "Remove the shim once the connector may be edited.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    from hisim.components import shared
-
-    return shared.HouseholdWarmWaterDemandConfig

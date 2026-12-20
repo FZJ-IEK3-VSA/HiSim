@@ -54,6 +54,9 @@ class HumanCheck:
         """
         if not isinstance(raw, dict):
             raise CostDataError(f"{context}: checked must be an object {{by, on, what}}, got {raw!r}.")
+        unknown = sorted(set(raw) - {"by", "on", "what"})
+        if unknown:
+            raise CostDataError(f"{context}: unknown key(s) in checked block: {unknown} (allowed: by, on, what).")
         for key in ("by", "on", "what"):
             if not isinstance(raw.get(key), str) or not raw[key].strip():
                 raise CostDataError(f"{context}: the checked block misses {key!r} (it needs by, on and what), got {raw!r}.")
@@ -173,7 +176,12 @@ class EvidenceStatement:
             CostDataError: If `source_ids` is missing or empty, the class, author or band basis is missing or unknown,
                 the author `ai_checked_by_human` has no complete `checked` block, or `derivation` is not an object.
         """
-        source_ids = tuple(raw.get("source_ids") or ())
+        raw_ids = raw.get("source_ids")
+        if raw_ids is None:
+            raise CostDataError(f"{context} has no source_ids — unsourced datapoints are not admissible (§3.10).")
+        if not isinstance(raw_ids, list) or not all(isinstance(item, str) and item.strip() for item in raw_ids):
+            raise CostDataError(f"{context}: source_ids must be a list of non-empty strings, got {raw_ids!r}.")
+        source_ids = tuple(raw_ids)
         if not source_ids:
             raise CostDataError(f"{context} has no source_ids — unsourced datapoints are not admissible (§3.10).")
         derivation_raw = raw.get("derivation")
@@ -246,6 +254,8 @@ class RowEvidence:
         banded = cls.banded_fields(raw)
         if banded and evidence.statement.band_basis is None:
             raise CostDataError(f"{context}: {banded[0]} is a band (min != max), so the row must state band_basis.")
+        if not banded and evidence.statement.band_basis is not None:
+            raise CostDataError(f"{context}: band_basis is stated, but the row holds no band (min != max).")
         return evidence
 
     @staticmethod

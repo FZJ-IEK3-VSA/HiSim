@@ -471,7 +471,7 @@ hisim-cost-inputs-contract-spec-crpz). The same three sections are added to `eco
 "inputs": [
   {"id": 12, "parameter": "devices_IE.PV@2026.specific_investment",
    "value": {"min": 750, "best_estimate": 900, "max": 1150}, "unit": "EUR/kW",
-   "origin": "cost_database", "evidence_class": "judgement", "author": "ai", "band_basis": "judgement",
+   "origin": "DATABASE_ENTRY", "evidence_class": "judgement", "author": "ai", "band_basis": "judgement",
    "price_scope": "installed", "source_ids": ["src_ai_estimates"], "derivation": null, "checked": null,
    "detail": null}
 ],
@@ -486,8 +486,12 @@ hisim-cost-inputs-contract-spec-crpz). The same three sections are added to `eco
 ```
 
 `value_inputs` maps the JSON pointer of each figure of the document to the sorted ids of its inputs; a series (an
-annual row) has one list for the series. One table plus id lists keeps the documents small: the measured run has 46
-to 54 inputs per perspective and at most 5 per cash-flow entry (§7). No share, no weight and no rating of a value is
+annual row) has one list for the series. One table plus id lists keeps the documents small: on the Irish mockup after the
+step-4 preparation, 143 to 195 inputs per perspective, 1 to 11 per cash-flow entry, and the three sections add about
+104 kB to `economics_result.json` (13 kB with gzip). In `economics_result.json` an id is the input's index in the
+`cost_provenance.json` beside it; `result.json` copies the inputs it cites from two ledgers (the cost ledger and the
+KPI block's own) into one table and numbers them itself. The shape is the draft of the interface-bundle files
+`cost-inputs.*`, proposed to the frontend and backend teams before any code. No share, no weight and no rating of a value is
 written (D4). `sources` carries the citation, the URL and the excerpts, never `archive_path`: the archive is private
 (D14).
 

@@ -59,10 +59,15 @@ class RequestCostBand:
         if not isinstance(block, Mapping):
             return None
         minimum, maximum = block.get(cls.MINIMUM_KEY), block.get(cls.MAXIMUM_KEY)
-        if not isinstance(minimum, (int, float)) or not isinstance(maximum, (int, float)):
+        if (
+            isinstance(minimum, bool)
+            or isinstance(maximum, bool)
+            or not isinstance(minimum, (int, float))
+            or not isinstance(maximum, (int, float))
+        ):
             return None
         source = block.get(cls.SOURCE_KEY)
-        if not isinstance(source, str) or not source:
+        if not isinstance(source, str) or not source.strip():
             raise ValueError(f"a cost block with {cls.MINIMUM_KEY} and {cls.MAXIMUM_KEY} must state its {cls.SOURCE_KEY}, got {block!r}")
         return cls(minimum_in_euro_per_m2=float(minimum), maximum_in_euro_per_m2=float(maximum), source=source)
 

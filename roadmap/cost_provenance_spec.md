@@ -266,7 +266,7 @@ Rules the loader enforces (a `CostDataError`, as for an unknown source id today)
 | `field_data` | at least one source of kind `FIELD_DATA` (§4.3) |
 | `published` | an excerpt of a source that is not `EXPERT_ESTIMATE`, whose value and unit equal the stored best estimate, and that source's archive path and hash (§4.3) |
 | `derived` | a `derivation` whose operands are excerpts or other database values (§4.3) |
-| `judgement` | registered sources; an estimate (author `ai`, or a value no cited source states) also needs a source of kind `EXPERT_ESTIMATE` naming who estimated, when and on what basis, and for author `ai` its batch file (§4.7). A value whose cited source states it but has no checked excerpt is `judgement` with those sources alone (§3, D17) |
+| `judgement` | registered sources; an estimate (author `ai`, or a value no cited source states) also needs a source of kind `EXPERT_ESTIMATE` naming who estimated, when and on what basis, and for author `ai` or `ai_checked_by_human` its batch file (§4.7), named by that entry's `estimate_batch` field. `src_ai_estimates` is the one legacy entry without a batch; a ratchet test pins the number of values citing it, and each data pull request lowers it. An AI transcription of a source that states the value (the Irish subsidy schemes) is no estimate. A value whose cited source states it but has no checked excerpt is `judgement` with those sources alone (§3, D17) |
 | `ai_checked_by_human` | a `checked` block: `{"by": "<name>", "on": "<date>", "what": "<what was checked>"}` (D12) |
 | a band (`min` ≠ `max`) | `band_basis`; `source_statistic` and `source_range` need an excerpt or a `FIELD_DATA` source that states the two ends |
 | a device row | `price_scope` (D7) |
@@ -530,7 +530,11 @@ registry entry (kind `EXPERT_ESTIMATE`, author `ai`):
     "second_estimate": {"value": {…}, "sources_read": [...], "reasoning": "…", "agrees": true}}]}
 ```
 
-The repository check holds each committed `judgement`, `ai` value equal to the estimate its batch file states.
+The repository check holds each committed `judgement`, `ai` value equal to the estimate its batch file states. A field
+stored as one number equals the best estimate; a banded field equals the whole band. Until bead
+hisim-cost-citation-checks-6doj adds excerpts, `sources_read` names registry ids without `#excerpt`. The procedure
+and the brief template are in `hisim/cost_database/estimates/README.md`; the plausibility step is a person's check
+there, since the panel needs simulated reference setups.
 
 Order of work:
 

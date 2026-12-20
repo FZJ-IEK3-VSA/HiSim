@@ -282,6 +282,15 @@ class TestRowEvidence:
         """A degenerate band (min = max) has no spread to explain."""
         RowEvidence.from_row(_statement(specific_investment={"value": {"min": 5, "best_estimate": 5, "max": 5}}), "row")
 
+    @pytest.mark.parametrize(
+        "value",
+        [45, {"value": {"min": 5, "best_estimate": 5, "max": 5}}],
+    )
+    def test_an_unbanded_row_refuses_band_basis(self, value: Any):
+        """Stating band_basis when no field holds a band (min != max) fails like FieldEvidence."""
+        with pytest.raises(CostDataError, match="band_basis is stated, but the row holds no band"):
+            RowEvidence.from_row(_statement(points=value, band_basis="judgement"), "row")
+
 
 class TestRegistry:
     """Registry entries carry their author; `resolve_evidence` checks every statement of a row."""

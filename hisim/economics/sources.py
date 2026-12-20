@@ -254,6 +254,8 @@ class RowEvidence:
         banded = cls.banded_fields(raw)
         if banded and evidence.statement.band_basis is None:
             raise CostDataError(f"{context}: {banded[0]} is a band (min != max), so the row must state band_basis.")
+        if not banded and evidence.statement.band_basis is not None:
+            raise CostDataError(f"{context}: band_basis is stated, but the row holds no band (min != max).")
         return evidence
 
     @staticmethod

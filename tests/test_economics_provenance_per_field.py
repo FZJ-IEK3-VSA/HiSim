@@ -352,12 +352,20 @@ class TestLedgerRecords:
         assert kind.unit is None and kind.value == "MARKET_LINKED" and kind.author is not None
 
     def test_a_subsidy_record_carries_the_schemes_evidence(self):
-        """A catalog scheme is a database entry too, so its record states class and author."""
+        """A catalog scheme is a database entry too, recording unit for monetary amounts and reading evidence.source_ids."""
         catalog = SubsidyCatalog.load("DE")
         ledger = ProvenanceLedger()
-        record = ledger.get(catalog.provenance_for_scheme(catalog.schemes[0], ledger, 0.3))
-        assert record.origin == ParameterOrigin.DATABASE_ENTRY
-        assert (record.evidence_class, record.author) == (EvidenceClass.JUDGEMENT, EvidenceAuthor.HUMAN)
+        scheme = catalog.schemes[0]
+        money_record = ledger.get(catalog.provenance_for_scheme(scheme, ledger, UncertainValue.exact(1000.0)))
+        assert money_record.origin == ParameterOrigin.DATABASE_ENTRY
+        assert money_record.unit == "EUR"
+        assert (money_record.evidence_class, money_record.author) == (EvidenceClass.JUDGEMENT, EvidenceAuthor.HUMAN)
+        kind_record = ledger.get(catalog.provenance_for_scheme(scheme, ledger, "TAX_CREDIT_SCHEDULE"))
+        assert kind_record.unit is None
+        desynced_scheme = dataclasses.replace(scheme, source_ids=())
+        desynced_record = ledger.get(catalog.provenance_for_scheme(desynced_scheme, ledger, UncertainValue.exact(500.0)))
+        assert scheme.evidence is not None
+        assert desynced_record.source_ids == scheme.evidence.source_ids
 
     @pytest.mark.parametrize("missing", ["evidence_class", "author"])
     def test_a_database_record_without_evidence_is_refused(self, missing: str):

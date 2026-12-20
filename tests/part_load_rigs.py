@@ -185,6 +185,7 @@ class BoilerRig:
         boiler = generic_boiler.GenericBoiler(my_simulation_parameters=parameters, config=config)
         names = {
             "signal": (boiler.control_signal_channel, lt.LoadTypes.ANY, lt.Units.PERCENT),
+            "is_modulating": (boiler.is_modulating_channel, lt.LoadTypes.ANY, lt.Units.BINARY),
             "mode": (boiler.operating_mode_channel, lt.LoadTypes.ANY, lt.Units.ANY),
             "lift_k": (boiler.temperature_delta_channel, lt.LoadTypes.TEMPERATURE, lt.Units.KELVIN),
             "set_c": (
@@ -217,6 +218,7 @@ class BoilerRig:
         boiler, stsv, fakes = cls.build(seconds_per_timestep)
         for name, value in (
             ("signal", 1.0),
+            ("is_modulating", 1.0),
             ("mode", mode.value),
             ("lift_k", 15.0),
             ("set_c", 70.0),

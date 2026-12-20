@@ -114,19 +114,26 @@ def test_under_force_convergence_the_controller_publishes_the_actual_ratio(secon
 
 
 @pytest.mark.base
-def test_the_boiler_books_the_commanded_fraction_of_its_full_load_charge() -> None:
-    """At a ratio below 1 flow, heat and fuel scale; the supply stays the full-load supply."""
+def test_the_boiler_books_the_commanded_fraction_of_its_heat_and_burns_at_the_part_load_efficiency() -> None:
+    """At a ratio below 1 flow and heat scale and the supply stays; the fuel is the heat over the part-load efficiency.
+
+    At full signal the ratio 0.6 runs the burner at 12 kW on the condensing gas curve, where the 55 °C return gives
+    0.877 + (0.978 - 0.877 - 0.0030 * 30) * 0.4 / 0.7 + 0.0030 * 5 = 0.898285714, not the full-load 0.892 or the
+    30 % floor's 0.903. The booked heat is still 0.6 of the whole step's, so the fuel is that heat over 0.898285714
+    rather than 0.6 of the full-load fuel (hisim-ef6u).
+    """
     full = BoilerRig.charge(900, requested_ratio=1.0)
-    part = BoilerRig.charge(900, requested_ratio=0.3)
+    part = BoilerRig.charge(900, requested_ratio=0.6)
     assert part["supply_c"] == full["supply_c"] == 70.0
-    assert part["flow_kg_per_s"] == pytest.approx(0.3 * full["flow_kg_per_s"], rel=1e-12)
+    assert part["flow_kg_per_s"] == pytest.approx(0.6 * full["flow_kg_per_s"], rel=1e-12)
     assert part["heat_w"] == hydronics.circuit_power_w(
         mass_flow_kg_per_s=part["flow_kg_per_s"], t_supply_c=70.0, t_return_c=55.0
     )
-    assert part["heat_w"] == pytest.approx(0.3 * full["heat_w"], rel=1e-12)
-    assert part["fuel_w"] == pytest.approx(0.3 * full["fuel_w"], rel=1e-12)
+    assert part["heat_w"] == pytest.approx(0.6 * full["heat_w"], rel=1e-12)
+    expected_efficiency = 0.877 + 0.011 * 0.4 / 0.7 + 0.015
+    assert part["fuel_w"] == pytest.approx(part["heat_w"] / expected_efficiency, rel=1e-12)
     assert part["fuel_wh"] == pytest.approx(part["fuel_w"] * 900.0 / 3600.0, rel=1e-12)
-    assert (part["actual_ratio"], full["actual_ratio"]) == (0.3, 1.0)
+    assert (part["actual_ratio"], full["actual_ratio"]) == (0.6, 1.0)
 
 
 @pytest.mark.base

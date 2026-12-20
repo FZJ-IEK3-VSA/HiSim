@@ -1185,6 +1185,91 @@ class BurnerModulation(Subcomponent):
             return self.minimal_power_in_watt
         return requested_power_in_watt
 
+    def part_load_power_in_watt(
+        self,
+        *,
+        commanded_power_in_watt: float,
+        part_load_ratio: float,
+        available_fraction: float = 1.0,
+    ) -> float:
+        """Return the modulating burner power a part-loaded step burns at, in W: ``max(r P_whole / b, P_min)``.
+
+        The part-load ratio ``r`` is the share of time the burner runs times the share of power it runs at: a step
+        whose whole-step firing has mean burner power ``commanded_power_in_watt`` for a fraction ``r`` of the step has
+        the part-load ratio ``r * commanded_power / maximal_power``. A modulating burner runs at
+        ``p = max(r, p_min)`` for ``tau = r / p`` of the step, so the power during the run is
+        ``max(r * commanded_power, minimal_power)``; below the minimal power it cycles at the minimum. When only
+        ``available_fraction`` of the step is left to the circuit (the space-heating remainder of a hot-water step),
+        the same energy is delivered in that window, so the power during the run is
+        ``max(r * commanded_power / available_fraction, minimal_power)`` and its run time is at most that fraction.
+        An on/off burner does not take this law: it runs at its commanded power for the ratio's fraction of the step,
+        so its power during the run is ``commanded_power_in_watt``. A ratio of 0 is idle and returns 0 W. For example,
+        a 2-20 kW modulating burner commanded 20 kW at a ratio of 0.25 burns at 5 kW; at 0.05 it burns at its 2 kW
+        minimum; in half a step a ratio of 0.25 runs at 10 kW for the half.
+
+        Args:
+            commanded_power_in_watt: The whole-step mean burner power, in W.
+            part_load_ratio: The requested part-load ratio, from 0 to 1.
+            available_fraction: The fraction of the step the circuit may run, in (0, 1]; 1 for a whole-hot-water step.
+
+        Returns:
+            The burner power during the run, in W; 0 when the ratio is 0.
+
+        Raises:
+            ValueError: If ``available_fraction`` is not in (0, 1], if ``part_load_ratio`` is negative or not finite,
+                or if the requested ratio exceeds the available fraction (the burner cannot exceed its commanded power
+                to fit more energy than the window holds).
+        """
+        if not math.isfinite(available_fraction) or not 0.0 < available_fraction <= 1.0:
+            raise ValueError(
+                f"Expected the available fraction of the step to lie in (0, 1], not {available_fraction!r}"
+            )
+        if not math.isfinite(part_load_ratio) or part_load_ratio < 0.0:
+            raise ValueError(f"Expected a part-load ratio of at least 0, not {part_load_ratio!r}")
+        if part_load_ratio <= 0.0:
+            return 0.0
+        if part_load_ratio > available_fraction + 1e-12:
+            raise ValueError(
+                f"The requested part-load ratio {part_load_ratio!r} exceeds the {available_fraction!r} of the step "
+                "available to the circuit: the burner cannot deliver more than its commanded power in that window."
+            )
+        effective_ratio = min(part_load_ratio, available_fraction)
+        return max(
+            effective_ratio * commanded_power_in_watt / available_fraction,
+            self.minimal_power_in_watt,
+        )
+
+    def run_time_fraction_in_step(
+        self,
+        *,
+        commanded_power_in_watt: float,
+        part_load_ratio: float,
+        available_fraction: float = 1.0,
+    ) -> float:
+        """Return the fraction of the step a part-loaded modulating burner runs, dimensionless.
+
+        It is ``r * P_whole / p`` with the power during the run from :meth:`part_load_power_in_watt`; at most
+        ``available_fraction``. Below the minimal power the burner cycles at the minimum and runs the shorter time
+        that delivers the requested energy. For example, a 2-20 kW burner at 20 kW and ratio 0.25 runs 5 kW for the
+        whole step, and ratio 0.05 runs at 2 kW for half the step.
+
+        Args:
+            commanded_power_in_watt: The whole-step mean burner power, in W.
+            part_load_ratio: The requested part-load ratio, from 0 to 1.
+            available_fraction: The fraction of the step the circuit may run, in (0, 1].
+
+        Returns:
+            The fraction of the step the burner runs, from 0 to ``available_fraction``.
+        """
+        power_in_watt = self.part_load_power_in_watt(
+            commanded_power_in_watt=commanded_power_in_watt,
+            part_load_ratio=part_load_ratio,
+            available_fraction=available_fraction,
+        )
+        if power_in_watt <= 0.0:
+            return 0.0
+        return min(available_fraction, part_load_ratio * commanded_power_in_watt / power_in_watt)
+
     def efficiency_at(self, burner_power_in_watt: float, return_temperature_in_celsius: float) -> float:
         """Return the combustion efficiency at a burner power and a return temperature, dimensionless.
 
@@ -1404,21 +1489,25 @@ class GenericBoiler(PhysicsComponent):
     A hot-water charge runs the requested part-load ratio its controller commands (``RequestedPartLoadRatioDhw``): 1,
     the whole step, at and below the part-load threshold; above it the fraction of the step that brings the tank to
     the controller's target. Below 1 the boiler publishes the averaged flow, the full-load flow times the ratio, at the
-    full-load supply temperature, and books the heat that flow carries and the ratio times the full-load fuel. It
-    reports the actual ratio it ran with (``ActualPartLoadRatioDhw``): the requested ratio while it charges the tank, 0
-    otherwise. Cycling losses of the burner are not modelled.
+    full-load supply temperature, and books the heat that flow carries. Its fuel is that heat over the efficiency at
+    the part-load power (:meth:`BurnerModulation.part_load_power_in_watt`) for a modulating controller, and over the
+    commanded power's efficiency for an on/off controller, whose burner cycles at its commanded power. The boiler reads
+    whether its burner modulates from its controller's mandatory ``IsModulating`` input; a solid-fuel burner paired
+    with a modulating controller is refused, and an unconnected input is refused rather than guessed. It reports the
+    actual ratio it ran with (``ActualPartLoadRatioDhw``): the requested ratio while it charges the tank, 0 otherwise.
+    Cycling losses of the burner are not modelled.
 
     A space-heating charge of the buffer runs its own requested ratio the same way (``RequestedPartLoadRatioSh``,
     reported back as the actual ratio ``ActualPartLoadRatioSh``). Where the burner's minimum times override the
     controller (see below), the actual ratios are what the burner ran: 1 for the space-heating charge of a burner held
     lit, 0 for both charges of one held out. Above the part-load threshold the controller may also give the
     space-heating charge the rest of a hot-water step that ends inside the step: the boiler then fires both circuits in
-    the step, the hot-water charge at its requested ratio and the space-heating charge at its requested ratio, with the
-    control signal and lift the controller sends for it (``ControlSignalForSpaceHeatingRemainder``,
-    ``TemperatureDeltaForSpaceHeatingRemainderInKelvin``), and the fuel of both adds up. With the actual space-heating
-    ratio the boiler reports the control signal the space-heating charge actually burnt at
-    (``ActualControlSignalShAsFraction``, :meth:`actual_control_signal`), so that its controller can set the signal that
-    lands the buffer on its set temperature from what the boiler ran, not from what it asked for.
+    the step, the hot-water charge at its requested ratio and the space-heating charge at its requested ratio within
+    the time the hot-water charge leaves, with the control signal and lift the controller sends for it
+    (``ControlSignalForSpaceHeatingRemainder``, ``TemperatureDeltaForSpaceHeatingRemainderInKelvin``), and the fuel of
+    both adds up. With the actual space-heating ratio the boiler reports the control signal the space-heating charge
+    actually burnt at (``ActualControlSignalShAsFraction``, :meth:`actual_control_signal`), so that its controller can
+    set the signal that lands the buffer on its set temperature from what the boiler ran, not from what it asked for.
 
     Without a buffer the space-heating circuit may run on the heat distribution system's flow: the distribution system
     pumps its design flow and the boiler, configured not to pump its space-heating loop (``pumps_space_heating_loop``
@@ -1442,6 +1531,8 @@ class GenericBoiler(PhysicsComponent):
 
     # Input
     ControlSignal = "ControlSignal"  # at which Procentage is the GenericBoiler modulating [0..1]
+    #: Whether the controller modulates the burner's power (1) or switches it on and off at one commanded power (0).
+    IsModulating = "IsModulating"
     OperatingMode = "OperatingMode"
     TemperatureDelta = "TemperatureDelta"
     #: The hot-water supply temperature the controller aims at: the boiler's hot-water supply never exceeds it.
@@ -1506,6 +1597,13 @@ class GenericBoiler(PhysicsComponent):
             GenericBoiler.ControlSignal,
             lt.LoadTypes.ANY,
             lt.Units.PERCENT,
+            True,
+        )
+        self.is_modulating_channel: ComponentInput = self.add_input(
+            self.component_name,
+            GenericBoiler.IsModulating,
+            lt.LoadTypes.ANY,
+            lt.Units.BINARY,
             True,
         )
         self.operating_mode_channel: ComponentInput = self.add_input(
@@ -1777,6 +1875,13 @@ class GenericBoiler(PhysicsComponent):
         )
         connections.append(
             ComponentConnection(
+                GenericBoiler.IsModulating,
+                l1_controller_classname,
+                component_class.IsModulating,
+            )
+        )
+        connections.append(
+            ComponentConnection(
                 GenericBoiler.OperatingMode,
                 l1_controller_classname,
                 component_class.OperatingMode,
@@ -1987,6 +2092,25 @@ class GenericBoiler(PhysicsComponent):
         lift_in_kelvin = stsv.get_input_value(self.temperature_delta_channel)
         if not 0 <= control_signal <= 1:
             raise ValueError(f"Expected a control signal between 0 and 1, not {control_signal}")
+        if self.is_modulating_channel.source_output is None:
+            raise ValueError(
+                f"{self.component_name}: the boiler's {self.IsModulating} input is not connected; wire the "
+                "controller's IsModulating output to it. A boiler cannot guess whether its burner modulates, because "
+                "an on/off burner at a part-load ratio keeps its full-power efficiency while a modulating burner "
+                "moves to the part-load power's efficiency."
+            )
+        is_modulating_signal = stsv.get_input_value(self.is_modulating_channel)
+        if is_modulating_signal not in (0.0, 1.0):
+            raise ValueError(
+                f"Expected the boiler's IsModulating input to be 0 or 1, not {is_modulating_signal}"
+            )
+        is_modulating = is_modulating_signal == 1.0
+        if is_modulating and self.energy_carrier in (lt.LoadTypes.PELLETS, lt.LoadTypes.WOOD_CHIPS):
+            raise ValueError(
+                f"{self.component_name}: a {self.energy_carrier.value} burner is an on/off burner; a modulating "
+                "controller (IsModulating = 1) would apply the modulating part-load efficiency law to it. Use the "
+                "on/off controller preset (IsModulating = 0)."
+            )
 
         fired: Optional[BoilerCircuitChannels]
         if operating_mode == HeatingMode.SPACE_HEATING.value:
@@ -2006,13 +2130,31 @@ class GenericBoiler(PhysicsComponent):
         # a circuit without a lift moves no water, so it carries no heat and the controller asks for no fire
         if fired is not None and lift_in_kelvin > 0:
             firing, requested_ratio = self.commanded_firing(
-                stsv, fired=fired, control_signal=control_signal, lift_in_kelvin=lift_in_kelvin
+                stsv,
+                fired=fired,
+                control_signal=control_signal,
+                lift_in_kelvin=lift_in_kelvin,
+                is_modulating=is_modulating,
             )
             circuit_name = "hot_water" if fired is self.hot_water_circuit else "space_heating"
             firings[circuit_name], requested_ratios[circuit_name] = firing, requested_ratio
             commanded_signals[circuit_name] = control_signal
         if fired is self.hot_water_circuit:
-            remainder = self.space_heating_remainder_firing(stsv)
+            hot_water_run_fraction = 0.0
+            if "hot_water" in firings:
+                hot_water_run_fraction = self.run_time_fraction_in_step(
+                    stsv,
+                    fired=self.hot_water_circuit,
+                    control_signal=control_signal,
+                    lift_in_kelvin=lift_in_kelvin,
+                    requested_ratio=requested_ratios["hot_water"],
+                    is_modulating=is_modulating,
+                )
+            remainder = self.space_heating_remainder_firing(
+                stsv,
+                is_modulating=is_modulating,
+                available_fraction=max(0.0, 1.0 - hot_water_run_fraction),
+            )
             if remainder is not None:
                 firings["space_heating"], requested_ratios["space_heating"] = remainder
                 commanded_signals["space_heating"] = stsv.get_input_value(
@@ -2082,26 +2224,88 @@ class GenericBoiler(PhysicsComponent):
             return 0.0
         return burner.commanded_power_in_watt(commanded_signal) / burner.maximal_power_in_watt
 
-    def space_heating_remainder_firing(self, stsv: SingleTimeStepValues) -> Optional[Tuple["BoilerFiring", float]]:
-        """Return the space-heating charge in the rest of a hot-water step and its requested ratio, or None without one.
+    def run_time_fraction_in_step(
+        self,
+        stsv: SingleTimeStepValues,
+        *,
+        fired: "BoilerCircuitChannels",
+        control_signal: float,
+        lift_in_kelvin: float,
+        requested_ratio: float,
+        is_modulating: bool,
+    ) -> float:
+        """Return the fraction of the step a circuit's firing uses, dimensionless: its run time over the step.
 
-        The controller commands it with a requested space-heating ratio above 0 in a hot-water step and sends its
-        control signal and lift. The charge is the space-heating circuit's firing at that signal and lift, run for the
-        requested ratio's fraction of the step (:meth:`commanded_firing`).
+        A modulating burner runs at the part-load power for the time that delivers the requested energy
+        (:meth:`BurnerModulation.run_time_fraction_in_step`); an on/off burner runs its whole-step mean power for
+        the ratio's fraction of the step, so the fraction is the ratio itself (:meth:`commanded_firing`). The
+        whole-step firing is evaluated for the circuit's mean burner power, which accounts for throttling at the
+        supply limit. A ratio of 0 or a firing without fuel uses 0.
 
         Args:
             stsv: The step's values.
+            fired: The circuit that fires.
+            control_signal: The share of the maximal burner power the controller commands, 0 to 1.
+            lift_in_kelvin: The lift the controller asks for, in K.
+            requested_ratio: The circuit's requested part-load ratio, from 0 to 1.
+            is_modulating: Whether the controller modulates the burner's power.
+
+        Returns:
+            The run-time fraction of the step, within [0, 1].
+        """
+        if requested_ratio <= 0.0:
+            return 0.0
+        whole_step = self.whole_step_firing(
+            stsv, fired=fired, control_signal=control_signal, lift_in_kelvin=lift_in_kelvin
+        )
+        if whole_step.fuel_power_in_watt <= 0.0:
+            return 0.0
+        commanded_power_in_watt = self.burner.commanded_power_in_watt(control_signal)
+        if not is_modulating or whole_step.fuel_power_in_watt < commanded_power_in_watt:
+            # An on/off burner, or a whole step already cycling at its commanded power under a throttling supply
+            # limit, scales its run time by the ratio (the throttled whole step's mean power over the commanded).
+            return min(1.0, requested_ratio * whole_step.fuel_power_in_watt / commanded_power_in_watt)
+        return self.burner.run_time_fraction_in_step(
+            commanded_power_in_watt=commanded_power_in_watt,
+            part_load_ratio=requested_ratio,
+        )
+
+    def space_heating_remainder_firing(
+        self, stsv: SingleTimeStepValues, *, is_modulating: bool, available_fraction: float = 1.0
+    ) -> Optional[Tuple["BoilerFiring", float]]:
+        """Return the space-heating charge in the rest of a hot-water step and its requested ratio, or None without one.
+
+        The controller commands it with a requested space-heating ratio above 0 in a hot-water step and sends its
+        control signal and lift. The charge is the space-heating circuit's firing at that signal and lift, run within
+        the ``available_fraction`` of the step the hot-water charge left (:meth:`commanded_firing`); nothing remains
+        without a positive fraction. The requested ratio above that budget is refused, never squeezed into a step
+        longer than the step.
+
+        Args:
+            stsv: The step's values.
+            is_modulating: Whether the controller modulates the burner's power rather than switching it on and off.
+            available_fraction: The fraction of the step left after the hot-water charge, from 0 to 1.
 
         Returns:
             The firing and the requested ratio it fired at, or None.
+
+        Raises:
+            ValueError: If the requested space-heating ratio exceeds the available fraction of the step.
         """
         requested_ratio = self.space_heating_part_load_command.requested_ratio(stsv)
         lift_in_kelvin = stsv.get_input_value(self.temperature_delta_for_space_heating_remainder_channel)
         control_signal = stsv.get_input_value(self.control_signal_for_space_heating_remainder_channel)
         if requested_ratio <= 0.0 or lift_in_kelvin <= 0.0 or control_signal <= 0.0:
             return None
+        if available_fraction <= 0.0:
+            return None
         return self.commanded_firing(
-            stsv, fired=self.space_heating_circuit, control_signal=control_signal, lift_in_kelvin=lift_in_kelvin
+            stsv,
+            fired=self.space_heating_circuit,
+            control_signal=control_signal,
+            lift_in_kelvin=lift_in_kelvin,
+            is_modulating=is_modulating,
+            available_fraction=available_fraction,
         )
 
     def publish_firings(
@@ -2148,6 +2352,8 @@ class GenericBoiler(PhysicsComponent):
         fired: "BoilerCircuitChannels",
         control_signal: float,
         lift_in_kelvin: float,
+        is_modulating: bool,
+        available_fraction: float = 1.0,
     ) -> Tuple["BoilerFiring", float]:
         """Return the firing of the circuit the controller commands, and the requested ratio it fires at.
 
@@ -2156,9 +2362,13 @@ class GenericBoiler(PhysicsComponent):
         one asked for. The hot-water supply stops at the controller's set temperature and both supplies at the maximal
         flow temperature. Each circuit runs the requested ratio the controller commands for it on the circuit's
         whole-step firing (:meth:`whole_step_firing`): the circuit carries the averaged flow at its full-load supply
-        (:meth:`hydronics.FluidStream.at_part_load`) and the burner burns the ratio times its full-load fuel. A
-        space-heating circuit on the distribution system's flow keeps that flow
-        (:meth:`part_loaded_firing_on_distribution_flow`).
+        (:meth:`hydronics.FluidStream.at_part_load`) and the burner burns the ratio times its full-load fuel, moved
+        from the commanded power's efficiency to the part-load power's efficiency for a modulating controller. The
+        part-load power is derived from the whole-step firing's actual mean burner power, so a throttled whole step's
+        lower mean power is not treated as full commanded power. An on/off burner keeps its commanded power during
+        the run, so its efficiency does not move with the ratio. A space-heating circuit on the distribution system's
+        flow keeps that flow (:meth:`part_loaded_firing_on_distribution_flow`). The requested ratio must fit within
+        ``available_fraction`` of the step; the remainder of a hot-water step passes what the hot-water charge left.
 
         Args:
             stsv: The step's values, read for the circuit's return, the hot-water set temperature and the requested
@@ -2166,24 +2376,63 @@ class GenericBoiler(PhysicsComponent):
             fired: The circuit the controller's mode names.
             control_signal: The share of the maximal burner power the controller commands, 0 to 1.
             lift_in_kelvin: The lift the controller asks for, in K, above 0.
+            is_modulating: Whether the controller modulates the burner's power rather than switching it on and off.
+            available_fraction: The fraction of the step the circuit may run, in (0, 1].
 
         Returns:
             The circuit's firing, and the requested ratio it fired at. :meth:`i_simulate` turns it into the actual
             ratio, which the burner's minimum times may override.
+
+        Raises:
+            ValueError: If ``available_fraction`` is not in (0, 1] or the requested ratio exceeds it.
         """
+        if not math.isfinite(available_fraction) or not 0.0 < available_fraction <= 1.0:
+            raise ValueError(
+                f"Expected the available fraction of the step to lie in (0, 1], not {available_fraction!r}"
+            )
         firing = self.whole_step_firing(stsv, fired=fired, control_signal=control_signal, lift_in_kelvin=lift_in_kelvin)
         return_temperature_in_celsius = stsv.get_input_value(fired.return_temperature)
         command = (
             self.dhw_part_load_command if fired is self.hot_water_circuit else self.space_heating_part_load_command
         )
         requested_ratio = command.requested_ratio(stsv)
+        if requested_ratio > available_fraction + 1e-12:
+            raise ValueError(
+                f"The circuit's requested part-load ratio {requested_ratio!r} exceeds the {available_fraction!r} of "
+                "the step left to it: the hot-water and remainder firings would together run longer than the step."
+            )
+        requested_ratio = min(requested_ratio, available_fraction)
+        commanded_power_in_watt = self.burner.commanded_power_in_watt(control_signal)
+        # The step keeps its heat and step-mean flow, but a modulating burner burns at the part-load power's
+        # efficiency: fuel is the whole-step fuel's share at the commanded power's efficiency moved to the part-load
+        # power's efficiency. An on/off burner runs at its commanded power for the ratio's fraction of the step, so
+        # its efficiency stays the commanded power's; likewise a whole step throttled at the supply limit already
+        # cycles at its commanded power, so scaling its fraction does not lower the firing power.
+        fuel_efficiency_factor = 1.0
+        whole_step_is_throttled = firing.fuel_power_in_watt < commanded_power_in_watt
+        if is_modulating and not whole_step_is_throttled and requested_ratio > 0.0 and firing.fuel_power_in_watt > 0.0:
+            part_load_power_in_watt = self.burner.part_load_power_in_watt(
+                commanded_power_in_watt=commanded_power_in_watt,
+                part_load_ratio=requested_ratio,
+                available_fraction=available_fraction,
+            )
+            if part_load_power_in_watt > 0.0:
+                fuel_efficiency_factor = self.burner.efficiency_at(
+                    commanded_power_in_watt, return_temperature_in_celsius
+                ) / self.burner.efficiency_at(part_load_power_in_watt, return_temperature_in_celsius)
         if fired is self.space_heating_circuit and not self.space_heating_loop.pumps:
-            firing = self.part_loaded_firing_on_distribution_flow(
+            part_loaded = self.part_loaded_firing_on_distribution_flow(
                 firing, part_load_ratio=requested_ratio, return_temperature_in_celsius=return_temperature_in_celsius
             )
-            return firing, requested_ratio
+            return (
+                BoilerFiring(
+                    fuel_power_in_watt=part_loaded.fuel_power_in_watt * fuel_efficiency_factor,
+                    stream=part_loaded.stream,
+                ),
+                requested_ratio,
+            )
         part_loaded = BoilerFiring(
-            fuel_power_in_watt=requested_ratio * firing.fuel_power_in_watt,
+            fuel_power_in_watt=requested_ratio * firing.fuel_power_in_watt * fuel_efficiency_factor,
             stream=firing.stream.at_part_load(part_load_ratio=requested_ratio, t_return_c=return_temperature_in_celsius),
         )
         return part_loaded, requested_ratio
@@ -2989,6 +3238,8 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
 
     # Outputs
     ControlSignalToGenericBoiler = "ControlSignalToGenericBoiler"
+    #: Whether the controller modulates the burner's power (1) or switches it on and off at one commanded power (0).
+    IsModulating = "IsModulating"
     OperatingMode = "OperatingMode"
     TemperatureDelta = "TemperatureDelta"
     #: The hot-water supply temperature the controller aims at: its 60 °C aim plus its hysteresis, 70 °C by default.
@@ -3128,6 +3379,16 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
             lt.LoadTypes.ANY,
             lt.Units.PERCENT,
             output_description="Control signal for modulation of boiler.",
+        )
+        self.is_modulating_channel: ComponentOutput = self.add_output(
+            self.component_name,
+            self.IsModulating,
+            lt.LoadTypes.ANY,
+            lt.Units.BINARY,
+            output_description=(
+                "Whether the controller modulates the burner's power (1) or switches it on and off at one commanded "
+                "power (0)."
+            ),
         )
         self.operating_mode_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -3470,6 +3731,7 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
             state: The state whose outputs are written.
         """
         stsv.set_output_value(self.control_signal_to_generic_boiler_channel, state.control_signal)
+        stsv.set_output_value(self.is_modulating_channel, 1.0 if self.config.is_modulating else 0.0)
         stsv.set_output_value(self.operating_mode_channel, state.mode.value)
         stsv.set_output_value(self.temperature_delta_channel, state.temperature_delta_in_kelvin)
         stsv.set_output_value(
@@ -3502,6 +3764,34 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         self.publish(stsv=stsv, state=state)
         self.dhw_part_load.publish_held(stsv)
         self.space_heating_part_load.publish_held(stsv)
+
+    def boiler_run_time_fraction(self, *, part_load_ratio: float, control_signal: float) -> float:
+        """Return the fraction of the step a charge of this burner runs, dimensionless.
+
+        An on/off controller runs its burner for the ratio's fraction of the step at the commanded power. A
+        modulating controller runs at ``max(r * P_commanded, P_min)`` for ``tau = r * P_commanded / p`` of the step
+        (:meth:`GenericBoiler.commanded_firing`), which can be the whole step even when the ratio is below 1; the
+        space-heating remainder is budgeted with this run time, not with the ratio, so the two firings cannot
+        together run longer than the step.
+
+        Args:
+            part_load_ratio: The hot-water charge's part-load ratio, from 0 to 1.
+            control_signal: The hot-water charge's control signal, from 0 to 1.
+
+        Returns:
+            The fraction of the step the hot-water charge runs, from 0 to 1.
+        """
+        if part_load_ratio <= 0.0 or control_signal <= 0.0:
+            return 0.0
+        if not self.config.is_modulating:
+            return part_load_ratio
+        minimal_power_in_watt = float(concrete(self.config.minimal_thermal_power_in_watt))
+        maximal_power_in_watt = float(concrete(self.config.maximal_thermal_power_in_watt))
+        commanded_power_in_watt = max(control_signal * maximal_power_in_watt, minimal_power_in_watt)
+        part_load_power_in_watt = max(part_load_ratio * commanded_power_in_watt, minimal_power_in_watt)
+        if part_load_power_in_watt <= 0.0:
+            return 0.0
+        return min(1.0, part_load_ratio * commanded_power_in_watt / part_load_power_in_watt)
 
     def space_heating_charge(
         self,
@@ -3595,11 +3885,15 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
                 and is_heating_season
                 and requested_hot_water_ratio < 1.0
             )
+            remaining_budget = 1.0 - self.boiler_run_time_fraction(
+                part_load_ratio=requested_hot_water_ratio,
+                control_signal=control_signal,
+            )
             requested_space_heating_ratio = part.next_requested_raising_ratio(
                 stsv,
                 device_runs=rest_of_a_hot_water_step,
                 target_temperature_in_celsius=supply_temperature_set_in_celsius,
-                budget=1.0 - requested_hot_water_ratio,
+                budget=remaining_budget,
             )
             if requested_space_heating_ratio > 0.0:
                 remainder_signal = 1.0

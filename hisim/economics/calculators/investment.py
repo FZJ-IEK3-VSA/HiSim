@@ -16,6 +16,7 @@ from typing import List, Optional, Tuple
 
 from hisim.economics.calculators.context_resolution import DeviceCosting
 from hisim.economics.calculators.escalation import RecordedRate, escalate
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 
@@ -130,8 +131,11 @@ def build_investment_schedule(
     its year: a 20-year horizon with an 18-year life buys again at year 18. For a kept existing asset the first
     replacement comes at `service_life - age`. The residual value writes the last installed unit down straight-line and
     credits the remainder at year T as revenue, but only if this schedule charged an installation (a year-0 purchase or
-    an in-horizon replacement); a kept asset that outlasts the horizon gets no residual. The replacement and residual
-entries cite the record of the asset rate beside the subject's provenance ids; the year-0 entries are not escalated.
+    an in-horizon replacement); a kept asset that outlasts the horizon gets no residual. Each entry cites the records
+    of the inputs its amount uses (`DeviceCosting.ids_of`): a year-0 entry those of its block (the investment entry
+    also those of a zero planning cost, which gets no entry of its own), a replacement and the
+    residual those of the gross investment they re-buy or write down, the service life (and a kept asset's age) that
+    dates them and the asset rate that escalates them; the year-0 entries are not escalated.
 
     Args:
         costing: The subject's resolved costing: cost blocks, service life, installation context and
@@ -148,6 +152,8 @@ entries cite the record of the asset rate beside the subject's provenance ids; t
     """
     schedule = InvestmentSchedule()
     subject = costing.subject
+    # Each entry cites the records of the inputs its amount is computed from (cost provenance spec D19).
+    year_zero_ids = costing.purchase_ids_by_category()
 
     # --- year-0 investment (§3.6 rule 1)
     if include_investment and costing.is_new_investment and costing.purchase_override is not None:
@@ -156,7 +162,6 @@ entries cite the record of the asset rate beside the subject's provenance ids; t
         # (`DeviceCosting.purchase_blocks`), and that quote in the levy basis.
         investment, planning, removal = costing.purchase_blocks()
         # The quote is split in the proportions of all three blocks, the removal of the replaced asset included.
-        quoted_ids = costing.provenance_ids + costing.removal_provenance_ids
         for amount, category, always in (
             (investment, CostCategory.INVESTMENT, True),
             (planning, CostCategory.PLANNING, False),
@@ -169,19 +174,22 @@ entries cite the record of the asset rate beside the subject's provenance ids; t
                         amount_in_euro=amount,
                         category=category,
                         subject=subject,
-                        provenance_ids=quoted_ids,
+                        provenance_ids=year_zero_ids[category],
                     )
                 )
         schedule.modernization_cost_addends.extend([costing.purchased_gross, removal])
         schedule.embodied_co2_addends.append(costing.embodied_co2_kg)
     elif include_investment and costing.is_new_investment:
+        # A zero planning cost gets no entry of its own, so the investment entry, then the whole purchase that the
+        # residual value writes down and a loan finances, cites its record: a stated 0 is a value (spec D8).
+        omitted = [CostCategory.PLANNING] if costing.planning_cost.maximum <= 0 else []
         schedule.year_zero_entries.append(
             CashFlowEntry(
                 year=0,
                 amount_in_euro=costing.device_cost + costing.installation_cost,
                 category=CostCategory.INVESTMENT,
                 subject=subject,
-                provenance_ids=costing.provenance_ids,
+                provenance_ids=ProvenanceLedger.union_of_ids(year_zero_ids[category] for category in (CostCategory.INVESTMENT, *omitted)),
             )
         )
         if costing.planning_cost.maximum > 0:
@@ -191,7 +199,7 @@ entries cite the record of the asset rate beside the subject's provenance ids; t
                     amount_in_euro=costing.planning_cost,
                     category=CostCategory.PLANNING,
                     subject=subject,
-                    provenance_ids=costing.provenance_ids,
+                    provenance_ids=year_zero_ids[CostCategory.PLANNING],
                 )
             )
         if costing.removal_cost_of_replaced.maximum > 0:
@@ -201,7 +209,7 @@ entries cite the record of the asset rate beside the subject's provenance ids; t
                     amount_in_euro=costing.removal_cost_of_replaced,
                     category=CostCategory.REMOVAL,
                     subject=subject,
-                    provenance_ids=costing.removal_provenance_ids,  # the replaced asset's row, not this purchase
+                    provenance_ids=year_zero_ids[CostCategory.REMOVAL],  # the replaced asset's record, not this purchase's
                 )
             )
         schedule.modernization_cost_addends.extend([gross, costing.removal_cost_of_replaced])
@@ -214,9 +222,11 @@ entries cite the record of the asset rate beside the subject's provenance ids; t
     replacement_years = InvestmentDating.replacement_years(
         first_replacement_year, costing.service_life_years, horizon
     )
-    escalated_provenance_ids = costing.provenance_ids + (asset_rate.provenance_id,)
+    # A replacement re-buys the gross investment, escalated; the service life (and a kept asset's age) date it.
+    dating_ids = costing.ids_of(*DeviceCosting.DATING_INPUTS) + (asset_rate.provenance_id,)
+    replacement_ids = ProvenanceLedger.union_of_ids([costing.gross_investment_ids, dating_ids])
     if replacement_years:
-        schedule.reserve_provenance_ids = escalated_provenance_ids
+        schedule.reserve_provenance_ids = replacement_ids
     for repl_year in replacement_years:
         amount = escalate(gross, asset_rate.rate, repl_year)
         schedule.reserve_flows.append((repl_year, amount))
@@ -227,7 +237,7 @@ entries cite the record of the asset rate beside the subject's provenance ids; t
                     amount_in_euro=amount,
                     category=CostCategory.REPLACEMENT,
                     subject=subject,
-                    provenance_ids=escalated_provenance_ids,
+                    provenance_ids=replacement_ids,
                 )
             )
         schedule.embodied_co2_addends.append(costing.embodied_co2_kg)
@@ -247,11 +257,8 @@ entries cite the record of the asset rate beside the subject's provenance ids; t
         if fraction > 0:
             # The last installation is the year-0 purchase when nothing was replaced since, and a
             # stated purchase price is what that purchase cost.
-            purchased = (
-                costing.purchased_gross
-                if costing.purchase_override is not None and costing.is_new_investment and not replacement_years
-                else gross
-            )
+            quoted = costing.purchase_override is not None and costing.is_new_investment and not replacement_years
+            purchased = costing.purchased_gross if quoted else gross
             escalated_price = escalate(purchased, asset_rate.rate, last_install_year)
             residual = escalated_price.scale(fraction)
             schedule.residual_entry = CashFlowEntry(
@@ -259,6 +266,8 @@ entries cite the record of the asset rate beside the subject's provenance ids; t
                 amount_in_euro=residual.as_revenue(),
                 category=CostCategory.RESIDUAL_VALUE,
                 subject=subject,
-                provenance_ids=escalated_provenance_ids,
+                provenance_ids=ProvenanceLedger.union_of_ids(
+                    [costing.purchased_gross_ids if quoted else costing.gross_investment_ids, dating_ids]
+                ),
             )
     return schedule

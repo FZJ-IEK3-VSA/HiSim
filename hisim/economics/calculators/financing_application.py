@@ -156,11 +156,11 @@ class LoanTermRecords:
 
     A term the applying LOAN_TERMS award states is a value of its scheme (`SubsidyCatalog.provenance_for_scheme`), e.g.
     ``subsidy.DE_KFW_358_LOAN_2024.benefit.interest_rate`` = 0.02 (1/a), citing the scheme's sources and rating. Every
-    other term is the plan's. A plan carries no source of its own (it comes from a perspective file, a staged
-    ``--parameters`` block or code), so its terms are recorded like the fields of `EconomicParameters`
-    (`engine_defaults.EngineDefaults`): a value equal to the field's default in `FinancingPlan`, the plan of
-    ``"financing": {}``, as ENGINE_DEFAULT citing the engine's default table; any other value as CONFIG_OVERRIDE naming
-    the default it replaces.
+    other term is the plan's, recorded like the fields of `EconomicParameters` (`engine_defaults.EngineDefaults`): with
+    the origin the plan's builder states for it (`FinancingPlan.stated_origins`; the staged command states every loan
+    term its `--parameters` block sets), whatever its value. A term nobody states (a perspective file, code) is told
+    by comparing it with the field's default in `FinancingPlan`, the plan of ``"financing": {}``: equal is
+    ENGINE_DEFAULT citing the engine's default table, any other value CONFIG_OVERRIDE naming the default it replaces.
 
     Example: ``FinancingPlan(financed_share=0.6, nominal_interest_rate=0.035)`` without an award records
     ``financing.financed_share`` = 0.6 and ``financing.nominal_interest_rate`` = 0.035 as CONFIG_OVERRIDE and the
@@ -239,9 +239,10 @@ class LoanTermRecords:
 
     @staticmethod
     def plan_record(plan: FinancingPlan, term: LoanTerm) -> ParameterProvenance:
-        """Return the record of a term the plan sets: ENGINE_DEFAULT at the `FinancingPlan` default, else CONFIG_OVERRIDE.
+        """Return the record of a term the plan sets: its stated origin, else ENGINE_DEFAULT at the default, else CONFIG_OVERRIDE.
 
-        An ENGINE_DEFAULT record cites `EngineDefaults.SOURCE_ID` and is rated as the engine's other defaults are; a
+        A term `plan.stated_origins` names is recorded with that statement, also at the default value. Otherwise an
+        ENGINE_DEFAULT record cites `EngineDefaults.SOURCE_ID` and is rated as the engine's other defaults are; a
         CONFIG_OVERRIDE record states `CONFIGURED_SOURCE_TEXT` as its source, carries no rating and names the default it replaces.
 
         Example: for ``FinancingPlan(term_in_years=12)`` and `TERM` the record is ``financing.term_in_years`` = 12.0
@@ -257,6 +258,10 @@ class LoanTermRecords:
         value = LoanTermRecords.value_of(plan, term)
         default = LoanTermRecords.value_of(FinancingPlan(), term)
         parameter = f"{LoanTermRecords.PARAMETER_PREFIX}.{term.value}"
+        replaced = f"replaces the engine default {default:g}" if isinstance(default, float) else f"replaces the engine default {default}"
+        stated = plan.stated_origins.get(term.value)
+        if stated is not None:
+            return stated.record(parameter, value, LoanTermRecords.UNITS[term], default_detail=replaced if value != default else None)
         if value == default:
             return ParameterProvenance(
                 parameter=parameter,
@@ -271,7 +276,7 @@ class LoanTermRecords:
             parameter=parameter,
             value=value,
             origin=ParameterOrigin.CONFIG_OVERRIDE,
-            detail=f"replaces the engine default {default:g}" if isinstance(default, float) else f"replaces the engine default {default}",
+            detail=replaced,
             unit=LoanTermRecords.UNITS[term],
             source_text=LoanTermRecords.CONFIGURED_SOURCE_TEXT,
         )

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from hisim.economics.calculators.annualization import annualize
-from hisim.economics.calculators.context_resolution import DeviceCosting
+from hisim.economics.calculators.context_resolution import CostingInput, DeviceCosting
 from hisim.economics.calculators.subsidy_inputs import SubsidyInputRecords
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import BillingDeterminants
@@ -67,10 +67,11 @@ def award_provenance_ids(
 
     The inputs are the answers and facts its eligibility and its caps read and, for a per-kWh award, the energy it is
     paid on (`SubsidyInputRecords`). An award computed on an eligible cost (`SubsidyAward.eligible_basis_in_euro` is
-    set) also cites the records of the measure's purchase, and the removal's when the scheme counts it; a scheme that
-    funds the cost net of VAT also cites the VAT rate it strips. Example: a 30 % share of the net investment of a heat
-    pump cites the scheme, the applicant's answers its conditions read, the heat pump row's price fields and its
-    `vat_rate`; a lump sum without conditions cites the scheme only.
+    set) also cites the records of the year-0 blocks the scheme counts (`DeviceCosting.purchase_ids_by_category`:
+    investment, planning, removal) and nothing else of the measure; a scheme that funds the cost net of VAT also cites
+    the VAT rate it strips. Example: a 30 % share of the net investment of a heat pump cites the scheme, the applicant's
+    answers its conditions read, the heat pump row's price and installation fields, its size and count and its
+    `vat_rate`, but not its maintenance rate or service life; a lump sum without conditions cites the scheme only.
 
     Args:
         scheme_record_id: The id of the scheme's own record (`SubsidyCatalog.provenance_for_scheme`).
@@ -84,11 +85,11 @@ def award_provenance_ids(
     """
     if award.eligible_basis_in_euro is None:
         return ProvenanceLedger.union_of_ids([(scheme_record_id,), input_ids])
-    groups = [(scheme_record_id,), input_ids, costing.provenance_ids]
-    if CostCategory.REMOVAL in scheme.eligible_cost.categories:
-        groups.append(costing.removal_provenance_ids)
+    purchase_ids = costing.purchase_ids_by_category()
+    groups = [(scheme_record_id,), input_ids]
+    groups += [purchase_ids[category] for category in scheme.eligible_cost.categories if category in purchase_ids]
     if scheme.eligible_cost.basis == "NET":
-        groups.append(costing.vat_rate_provenance_ids)
+        groups.append(costing.ids_of(CostingInput.VAT_RATE))
     return ProvenanceLedger.union_of_ids(groups)
 
 
@@ -200,11 +201,10 @@ def build_subsidy_flows(
                 costing.facts.share_of_energy_sold,
             )
         provenance_ids = award_provenance_ids(
-            subsidy_catalog.provenance_for_scheme(
-                scheme,
-                ledger,
-                award.upfront_amount if award.upfront_amount.maximum else str(award.payout_kind.value),
-            ),
+            # The award's upfront amount in euro; an award paid otherwise is recorded by its payout kind, a category.
+            subsidy_catalog.provenance_for_scheme(scheme, ledger, award.upfront_amount, unit="EUR")
+            if award.upfront_amount.maximum
+            else subsidy_catalog.provenance_for_scheme(scheme, ledger, str(award.payout_kind.value)),
             award,
             scheme,
             costing,

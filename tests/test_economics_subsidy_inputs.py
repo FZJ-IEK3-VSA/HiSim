@@ -218,14 +218,14 @@ class TestEngineDefaultRegistration:
     def test_a_registry_without_the_default_table_is_refused(self):
         """The message names the missing id and the record citing it."""
         ledger = ProvenanceLedger()
-        ledger.record(EngineDefaults.default_value_record("x.y", 1.0, None, "d"))
+        ledger.record(EngineDefaults.default_value_record("x.y", 1.0, "1", "d"))
         with pytest.raises(CostDataError, match=r"'src_expert_engine_defaults' \(cited by x\.y\)"):
             EngineDefaults.require_registered(ledger, {"src_other"}, "sources.json")
 
     def test_a_registry_holding_it_passes(self):
         """Only ENGINE_DEFAULT records are checked."""
         ledger = ProvenanceLedger()
-        ledger.record(EngineDefaults.default_value_record("x.y", 1.0, None, "d"))
+        ledger.record(EngineDefaults.default_value_record("x.y", 1.0, "1", "d"))
         EngineDefaults.require_registered(ledger, {EngineDefaults.SOURCE_ID}, "sources.json")
 
     def test_the_evaluator_checks_its_database(self):

@@ -186,7 +186,11 @@ the fixed annual charge) at `general`; the feed-in price is the electricity cont
 rate, paid the way the country's feed-in row says (fixed for 20 years in Germany, market-linked in
 Ireland). The plan's reference and every stage are priced with it; a carrier some stage bills
 under an explicit contract cannot be given a stated price. The provenance ledger records each
-stated term as a `REQUEST` record, "stated in the economics plan (parameters.energy_prices)".
+stated term as a `CONFIG_OVERRIDE` record, "the staged command's --parameters block
+(parameters.energy_prices)"; a stated price no builder states an origin for is a `REQUEST` record,
+"stated in the economics plan (parameters.energy_prices)". The same holds for every assumption the
+block sets: it is recorded as the block's `CONFIG_OVERRIDE`, also at the engine's default value
+(`staged_parameter_origins.StagedParameterOrigins`, cost provenance spec D20).
 The document echoes the rates and prices *actually used* — for every carrier a stage bills and
 every carrier the plan named, prices all-in — and says in `origins` where each came from (rates:
 `stated` | `country_default` | `general`; prices: `stated` | `database`), so its block fed back
@@ -489,8 +493,10 @@ only its registered sources.
 
 Every `DATABASE_ENTRY` record of the provenance ledger (`cost_provenance.json`) carries the block of
 its field — `evidence_class`, `author`, `band_basis`, `derivation` — and the value's `unit`
-(`"EUR/kW"`, `"EUR/a"`, `"1/a"`, `"a"`, `"1"` for a dimensionless share, null for a categorical
-value). A ledger archived before these keys existed loads with them null.
+(`"EUR/kW"`, `"EUR/a"`, `"1/a"`, `"a"`, `"1"` for a dimensionless share or a count, `"calendar
+year"` for a year, null for a categorical value). Every numeric record states its unit, whatever its
+origin, and a categorical one states none: `ProvenanceLedger.record` refuses either mistake. A
+ledger archived before these keys existed loads with them null.
 
 An `ENGINE_DEFAULT` record (§4.3) states the same keys: it cites `src_expert_engine_defaults` and is
 rated `judgement`, author `human`. The rate an entry escalates with is a record that entry cites
@@ -499,8 +505,15 @@ rated `judgement`, author `human`. The rate an entry escalates with is a record 
 investment rate the chain falls back to as that rate's own record. A CO2 price entry cites the
 path point it was priced at (§3.4).
 
+Each entry cites the records of the inputs its amount is computed from and no others (cost
+provenance spec D19; `calculators/context_resolution.CostingInput`): the investment its price, size,
+count and installation cost, a planning or removal entry its own cost, maintenance the rate and the
+gross investment, fixed operation its cost, a replacement and the residual value the gross
+investment, the service life (and a kept asset's age) and the asset rate, a standing charge its
+price and rate.
+
 Every value of a device row the engine reads is a record: besides the price, life, maintenance and
-operation cost, the fixed installation and planning cost (cited by every entry of the subject), the
+operation cost, the fixed installation and planning cost (cited by the entries computed from them), the
 embodied CO2 (recorded as `<row>.embodied_co2` in kg per size unit and cited, per subject, by
 `lifecycle_co2.embodied_provenance_ids_by_subject` in `lifecycle_costs.json`, not by any euro
 entry), the removal cost of a replaced asset (read from the replaced asset's row, cited by the
@@ -518,8 +531,9 @@ The entries computed from other entries cite the records of what they are comput
 is a share of and the records of the loan terms (`calculators/financing_application.LoanTermRecords`):
 a term a soft-loan scheme's award states is the scheme's benefit value, e.g.
 `subsidy.DE_KFW_358_LOAN_2024.benefit.interest_rate`, citing the scheme's sources; every other term is
-the financing plan's, `ENGINE_DEFAULT` at the `FinancingPlan` default (100 % financed, 4 %/a, 20 a,
-annuity, no repayment grant) and `CONFIG_OVERRIDE` otherwise. The modernization levy cites the records
+the financing plan's: of the origin its builder states (`FinancingPlan.stated_origins`), else
+`ENGINE_DEFAULT` at the `FinancingPlan` default (100 % financed, 4 %/a, 20 a, annuity, no repayment
+grant) and `CONFIG_OVERRIDE` otherwise. The modernization levy cites the records
 of its basis (the year-0 investment, planning and removal, every subsidy, the anyway credits) and one
 record per parameter of the `modernization_levy` rule of `allocation_DE_2024.json`. The replacement
 reserve cites the records of the replacements it levels and of the interest rate and the horizon. The
@@ -552,7 +566,9 @@ floor area as `REQUEST`).
 A value HiSim did not source -- an override, a register statement, a building fact, a value set in
 `EconomicParameters` or a financing plan, a scenario overlay -- states its origin and its source in
 words (`source_text`, e.g. an override's `override_source`) with no source id, evidence class or author
-(cost provenance spec D13). A ledger archived before these records existed spells that text as a source
+(cost provenance spec D13). Whoever builds `EconomicParameters` states each value's origin per field
+(`EconomicParameters.stated_origins`, cost provenance spec D20); only a field nobody states is told by
+comparing it with the engine's default, and a scenario that changes a field takes its statement away. A ledger archived before these records existed spells that text as a source
 id `inline:<text>`; it loads as written. A priced subject's investment and embodied CO2 cite its
 `<subject>.size` and `<subject>.count` records, whose origin the builder states per field
 (`ComponentCostFacts.stated_provenance`): `SIMULATION_OUTPUT` for the size of a simulated component,

@@ -355,7 +355,7 @@ class TestLedgerRecords:
         """A catalog scheme is a database entry too, so its record states class and author."""
         catalog = SubsidyCatalog.load("DE")
         ledger = ProvenanceLedger()
-        record = ledger.get(catalog.provenance_for_scheme(catalog.schemes[0], ledger, 0.3))
+        record = ledger.get(catalog.provenance_for_scheme(catalog.schemes[0], ledger, 0.3, unit="1"))
         assert record.origin == ParameterOrigin.DATABASE_ENTRY
         assert (record.evidence_class, record.author) == (EvidenceClass.JUDGEMENT, EvidenceAuthor.HUMAN)
 

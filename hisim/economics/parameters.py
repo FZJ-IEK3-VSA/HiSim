@@ -8,10 +8,11 @@ re-simulating. Scenario axes vary these fields.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field, fields
-from typing import Any, ClassVar, Dict, Mapping, Optional
+from dataclasses import asdict, dataclass, field, fields, replace
+from typing import Any, ClassVar, Dict, Mapping, Optional, Tuple
 
 from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.provenance import StatedProvenance
 from hisim.economics.timeline import discount_factor
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
@@ -97,6 +98,12 @@ class EconomicParameters:
     "central" CO2 path, 250 EUR/t damage cost. An unset per-carrier or per-asset-class escalation rate falls back to
     the country's `escalation_defaults_<COUNTRY>.json`, then to the general rate. `country` and the data
     paths cannot be changed by scenario overlays, so a sweep never switches datasets.
+
+    `stated_origins` says, per field, where the builder of the record took a value from (cost provenance spec D20):
+    the staged command states every assumption its `--parameters` block sets as a CONFIG_OVERRIDE naming the key.
+    The ledger records a stated field with that origin, also when its value equals the engine's default. A field
+    nobody states is recorded by comparing it with the default: ENGINE_DEFAULT when equal, else the caller's
+    CONFIG_OVERRIDE (`engine_defaults.EngineDefaults.record_for`).
     """
 
     observation_period_in_years: int = 20
@@ -136,6 +143,27 @@ class EconomicParameters:
     # here is priced from `energy_prices_<COUNTRY>.json`. See `StatedEnergyPrice` for what the
     # working price means (all-in, carbon included).
     energy_prices: Dict[EnergyCarrier, StatedEnergyPrice] = field(default_factory=dict)
+    # Where the builder took a value from, by field name (`STATABLE_FIELDS`); a field without one is recorded by
+    # comparing it with its default.
+    stated_origins: Dict[str, StatedProvenance] = field(default_factory=dict)
+
+    #: The fields `stated_origins` may name: the assumptions the ledger records with a value.
+    STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = (
+        "observation_period_in_years",
+        "interest_rate",
+        "general_price_escalation_rate",
+        "energy_price_escalation_rates",
+        "feed_in_escalation_rate",
+        "investment_price_escalation_rate",
+        "investment_price_escalation_rates",
+        "co2_damage_cost_in_euro_per_ton",
+        "spread_escalation_rate",
+        "grid_fee_escalation_rate",
+        "anyway_threshold_years",
+        "energy_prices",
+    )
+    #: The key of `stated_origins` in `to_dict`; written only when a field is stated, so older files stay alike.
+    STATED_ORIGINS_KEY: ClassVar[str] = "stated_origins"
 
     def __post_init__(self) -> None:
         """Check the conditions that would make discounting or the annuity meaningless, and the stated-price rule.
@@ -144,8 +172,9 @@ class EconomicParameters:
         caught later by the data loaders.
 
         Raises:
-            ValueError: If the observation period is below 1 year, the interest rate is <= -1.0, or a standing charge
-                is stated for `ELECTRICITY_FEED_IN`.
+            ValueError: If the observation period is below 1 year, the interest rate is <= -1.0, a standing charge
+                is stated for `ELECTRICITY_FEED_IN`, or `stated_origins` names a field outside `STATABLE_FIELDS` or
+                holds something other than a `StatedProvenance`.
         """
         if self.observation_period_in_years < 1:
             raise ValueError("observation_period_in_years must be >= 1.")
@@ -157,6 +186,11 @@ class EconomicParameters:
                 "energy_prices states a standing charge for ELECTRICITY_FEED_IN; the feed-in "
                 "carrier is a remuneration per kWh sold and has none."
             )
+        unknown = sorted(set(self.stated_origins) - set(self.STATABLE_FIELDS))
+        if unknown:
+            raise ValueError(f"EconomicParameters.stated_origins names {unknown}; it may name {list(self.STATABLE_FIELDS)}.")
+        if not all(isinstance(statement, StatedProvenance) for statement in self.stated_origins.values()):
+            raise ValueError("EconomicParameters.stated_origins must map each field to a StatedProvenance.")
 
     def discount_factor(self, year: int) -> float:
         """Return ``1 / (1 + i)**year`` at this interest rate, via `timeline.discount_factor`.
@@ -182,10 +216,14 @@ class EconomicParameters:
 
         The rate dicts keep their `EnergyCarrier` and `ComponentType` member keys; both enums derive from `str`, so
         `json.dump` writes each key as its value ("HeatPump"), which :meth:`from_dict` reads back. Stated energy prices
-        are written through `StatedEnergyPrice.to_json`.
+        are written through `StatedEnergyPrice.to_json`, and the stated origins through `StatedProvenance.to_json`,
+        under `STATED_ORIGINS_KEY` only when the record states one.
         """
-        raw = asdict(self)
+        raw = asdict(replace(self, stated_origins={}))
         raw["energy_prices"] = {carrier: stated.to_json() for carrier, stated in self.energy_prices.items()}
+        del raw[self.STATED_ORIGINS_KEY]
+        if self.stated_origins:
+            raw[self.STATED_ORIGINS_KEY] = {name: statement.to_json() for name, statement in self.stated_origins.items()}
         return raw
 
     @classmethod
@@ -244,6 +282,10 @@ class EconomicParameters:
                     terms, f"energy_prices.{carrier}"
                 )
                 for carrier, terms in stated.items()
+            }
+        if cls.STATED_ORIGINS_KEY in values:
+            values[cls.STATED_ORIGINS_KEY] = {
+                name: StatedProvenance.from_json(statement) for name, statement in values[cls.STATED_ORIGINS_KEY].items()
             }
         return cls(**values)
 

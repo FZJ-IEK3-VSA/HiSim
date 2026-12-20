@@ -103,7 +103,7 @@ class TestLedgerCompleteness:
     def test_a_legacy_shim_record_is_a_problem(self):
         """Check (b): an origin that needs a class and is no D13 origin; the ledger itself refuses an unrated sourced one."""
         ledger = ProvenanceLedger()
-        ledger.record(ParameterProvenance(parameter="x", value=1.0, origin=ParameterOrigin.LEGACY_MIGRATION_SHIM))
+        ledger.record(ParameterProvenance(parameter="x", value=1.0, origin=ParameterOrigin.LEGACY_MIGRATION_SHIM, unit="1"))
         assert LedgerCompleteness.problems("view", CashFlowTimeline(entries=[_entry()]), ledger) == [
             "view: LEGACY_MIGRATION_SHIM record x has no class and an origin that needs one"
         ]
@@ -113,7 +113,7 @@ class TestLedgerCompleteness:
     def test_a_request_value_goes_without_a_class(self):
         """D13: a value HiSim did not source states its origin and its source text, no class."""
         ledger = ProvenanceLedger()
-        ledger.record(ParameterProvenance(parameter="x", value=1.0, origin=ParameterOrigin.REQUEST, source_text="the request"))
+        ledger.record(ParameterProvenance(parameter="x", value=1.0, origin=ParameterOrigin.REQUEST, source_text="the request", unit="1"))
         assert not LedgerCompleteness.problems("view", CashFlowTimeline(entries=[_entry()]), ledger)
 
 

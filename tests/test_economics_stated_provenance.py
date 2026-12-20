@@ -107,7 +107,7 @@ class TestTheLedgerChecks:
 
     def test_a_stated_source_is_a_source(self):
         """An override with only a source text enters the ledger, with no evidence class."""
-        record = ParameterProvenance(parameter="HP.size", value=9.0, origin=ParameterOrigin.REQUEST, source_text="the request")
+        record = ParameterProvenance(parameter="HP.size", value=9.0, origin=ParameterOrigin.REQUEST, source_text="the request", unit="kW")
         assert ProvenanceLedger().record(record) == 0
 
     def test_an_override_with_neither_ids_nor_text_is_refused(self):
@@ -219,7 +219,7 @@ class TestOverrideRecords:
     def test_a_stated_origin_replaces_the_setups(self):
         """A band the request carries is a REQUEST citing the band's source; the override source stays the detail."""
         statement = StatedProvenance(ParameterOrigin.REQUEST, source_text="materials team, IE 2025")
-        record = ParameterProvenance.of_override("wall", "investment_cost_override_in_euro", 1000.0, "the request's cost block", statement)
+        record = ParameterProvenance.of_override("wall", "investment_cost_override_in_euro", 1000.0, "the request's cost block", "EUR", statement)
         assert (record.origin, record.source_text, record.detail) == (ParameterOrigin.REQUEST, "materials team, IE 2025", "the request's cost block")
 
     def test_the_facts_look_up_the_statement_of_the_field(self):

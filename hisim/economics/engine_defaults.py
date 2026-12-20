@@ -5,9 +5,10 @@ rate, the 2 % general and investment escalation rates, the 250 EUR/t CO2 damage 
 the 20-year service life of a replaced asset the database does not price, the VAT rate (0) and the energy-related
 cost share (1) of a subject without a device row, and the tenant's CO2-price share (1) and apportionable maintenance
 share (0) where no allocation file states them. `EngineDefaults.record_evaluation_defaults`
-records each of them once per evaluation: as ENGINE_DEFAULT, citing the registry entry of the engine's default table
-and rated judgement by a human, when the run uses the engine's value; as CONFIG_OVERRIDE when the caller set another.
-The interest rate and the horizon are the discounting parameters a `ProvenanceReport` lists beside its entries.
+records each of them once per evaluation: with the origin the builder of the parameters states for it
+(`EconomicParameters.stated_origins`, cost provenance spec D20), else as ENGINE_DEFAULT, citing the registry entry of
+the engine's default table and rated judgement by a human, when the run uses the engine's value, and as CONFIG_OVERRIDE
+when the caller set another. The interest rate and the horizon are the discounting parameters a `ProvenanceReport` lists beside its entries.
 """
 
 from __future__ import annotations
@@ -56,10 +57,12 @@ class EngineDefaults:
     """The engine's default table: the statement behind every engine default and the records built from it.
 
     Every engine default cites one registry entry, `SOURCE_ID`, rated judgement by a human, until the data track
-    sources each value. A value the caller set to something else is recorded as CONFIG_OVERRIDE with a stated source,
-    `CONFIGURED_SOURCE_TEXT`, because `EconomicParameters` carries no source for what the caller states. Whether the caller set a value is told
-    by comparing it with the engine's own default: a value set to exactly the default cannot be told apart and is
-    recorded as the engine default it equals.
+    sources each value. A field the builder of the parameters states an origin for (`EconomicParameters.stated_origins`)
+    is recorded with that origin, whatever its value: the staged command's `--parameters` block states the horizon it
+    sets as CONFIG_OVERRIDE even when it is 20 years. Only for a field nobody states is the origin inferred, by comparing
+    the value with the engine's own default: equal is the engine default, anything else the caller's CONFIG_OVERRIDE
+    with the source text `CONFIGURED_SOURCE_TEXT`. A value a caller sets to exactly the default without stating it
+    cannot be told apart and is recorded as the engine default it equals.
 
     Example: with ``EconomicParameters(interest_rate=0.05)`` the evaluation records ``parameters.interest_rate`` = 0.05
     as CONFIG_OVERRIDE and ``parameters.observation_period_in_years`` = 20 as ENGINE_DEFAULT.
@@ -151,14 +154,17 @@ class EngineDefaults:
 
     @staticmethod
     def record_for(parameters: EconomicParameters, parameter: EngineParameter) -> ParameterProvenance:
-        """Return the ledger record of one assumption: ENGINE_DEFAULT if the run uses the engine's value, else CONFIG_OVERRIDE.
+        """Return the ledger record of one assumption, with its stated origin or, without one, by comparison with the default.
 
-        The engine's value is the field's default in `EconomicParameters` (the constant for the fallback service life).
-        An ENGINE_DEFAULT record cites `SOURCE_ID` and is rated judgement by a human; a CONFIG_OVERRIDE record cites
-        the caller's stated source (`CONFIGURED_SOURCE_TEXT`), carries no rating and names the engine default it replaces in `detail`.
+        A field `parameters.stated_origins` names is recorded with that statement (`stated_record`). Otherwise the
+        engine's value, the field's default in `EconomicParameters` (the constant for the fallback service life), is an
+        ENGINE_DEFAULT record citing `SOURCE_ID`, rated judgement by a human; another value is a CONFIG_OVERRIDE record
+        citing the caller's stated source (`CONFIGURED_SOURCE_TEXT`), with no rating, naming the default it replaces.
 
         Example: for ``EconomicParameters(interest_rate=0.05)`` and `INTEREST_RATE` the record is
-        ``parameters.interest_rate`` = 0.05 (1/a), CONFIG_OVERRIDE, detail "replaces the engine default 0.03".
+        ``parameters.interest_rate`` = 0.05 (1/a), CONFIG_OVERRIDE, detail "replaces the engine default 0.03"; with
+        ``stated_origins={"interest_rate": StatedProvenance(ParameterOrigin.CONFIG_OVERRIDE, source_text="...")}`` and
+        the value 0.03 it is a CONFIG_OVERRIDE with that source text, not the engine default.
 
         Args:
             parameters: The run's economic parameters.
@@ -169,11 +175,13 @@ class EngineDefaults:
         """
         value = EngineDefaults.value_of(parameters, parameter)
         default = EngineDefaults.value_of(EconomicParameters(), parameter)
+        detail = f"replaces the engine default {default:g}" if value != default else None
+        stated = parameters.stated_origins.get(parameter.value)
+        if stated is not None:
+            return stated.record(parameter.parameter_path, value, EngineDefaults.UNITS[parameter], default_detail=detail)
         if value == default:
             return EngineDefaults.default_record(parameter)
-        return EngineDefaults.configured_record(
-            parameter.parameter_path, value, EngineDefaults.UNITS[parameter], f"replaces the engine default {default:g}"
-        )
+        return EngineDefaults.configured_record(parameter.parameter_path, value, EngineDefaults.UNITS[parameter], detail)
 
     @staticmethod
     def default_record(parameter: EngineParameter) -> ParameterProvenance:
@@ -229,6 +237,33 @@ class EngineDefaults:
             evidence_class=EngineDefaults.EVIDENCE_CLASS,
             author=EngineDefaults.AUTHOR,
         )
+
+    @staticmethod
+    def caller_record(
+        parameters: EconomicParameters, field_name: str, parameter_path: str, value: float, unit: str, detail: Optional[str]
+    ) -> ParameterProvenance:
+        """Return the record of a value the caller set in a field of `EconomicParameters` that has no engine default.
+
+        Such a field (a per-carrier rate, the spread or grid-fee rate) is read only when the caller set it, so the
+        value is the caller's: recorded with the origin `parameters.stated_origins` states for the field, else as
+        the caller's CONFIG_OVERRIDE (`configured_record`). Example: ``spread_escalation_rate=0.01`` that the staged
+        command's `--parameters` block sets carries that block's statement.
+
+        Args:
+            parameters: The run's economic parameters, with their stated origins.
+            field_name: The field of `EconomicParameters`, e.g. "energy_price_escalation_rates".
+            parameter_path: The dotted path of the value, starting with `PARAMETER_PREFIX`.
+            value: The value the caller set.
+            unit: Its unit, e.g. "1/a".
+            detail: What the value replaces, or None.
+
+        Returns:
+            The record, not yet interned.
+        """
+        stated = parameters.stated_origins.get(field_name)
+        if stated is not None:
+            return stated.record(parameter_path, value, unit, default_detail=detail)
+        return EngineDefaults.configured_record(parameter_path, value, unit, detail)
 
     @staticmethod
     def configured_record(parameter_path: str, value: float, unit: str, detail: Optional[str]) -> ParameterProvenance:

@@ -30,6 +30,7 @@ from hisim.economics.calculators.aggregation import (
 )
 from hisim.economics.calculators.annualization import annualize_optional
 from hisim.economics.calculators.context_resolution import (
+    CostingInput,
     installation_verdict,
     resolve_device,
     resolve_replaced_asset,
@@ -765,8 +766,9 @@ class EconomicEvaluator:
                     levy_subject.modernization_cost_in_euro + addend
                 )
             accumulate_embodied_co2(co2_result, subject, schedule.embodied_co2_addends)
-            if schedule.embodied_co2_addends and costing.embodied_co2_provenance_ids:
-                co2_result.embodied_provenance_ids_by_subject[subject] = list(costing.embodied_co2_provenance_ids)
+            embodied_co2_ids = costing.input_ids.get(CostingInput.EMBODIED_CO2, ())
+            if schedule.embodied_co2_addends and embodied_co2_ids:
+                co2_result.embodied_provenance_ids_by_subject[subject] = list(embodied_co2_ids)
             size = costing.facts.size * costing.facts.count
             if schedule.embodied_co2_addends and size:
                 # The factor and size behind the mass, so the CO2 section can state
@@ -879,6 +881,7 @@ class EconomicEvaluator:
                         parameter=f"{purchase.subject}.quoted_purchase_in_euro",
                         value=purchase.amount_in_euro,
                         origin=ParameterOrigin.CONFIG_OVERRIDE,
+                        unit="EUR",
                         detail=purchase.source,
                         source_text=purchase.source,
                     )

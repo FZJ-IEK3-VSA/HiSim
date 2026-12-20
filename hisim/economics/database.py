@@ -988,6 +988,7 @@ class CostDatabase:
                 else value,
                 origin=ParameterOrigin.SCENARIO_OVERLAY,
                 detail=scenario_id,
+                unit=entries[0].unit_of(field_name) if not isinstance(value, str) else None,
                 source_text=f"scenario overlay {scenario_id}",
             )
         )

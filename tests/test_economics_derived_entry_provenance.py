@@ -231,7 +231,7 @@ class TestLoanFlowsCiteTheirTerms:
         """A 60 % loan with a 25 % repayment grant on a 16,000 EUR investment citing records 0 and 1."""
         ledger = ProvenanceLedger()
         loan = LoanTermRecords.record(FinancingPlan(financed_share=0.6, repayment_grant_share=0.25), [], ledger, None)
-        investment = ledger.record(ParameterProvenance(parameter="test.investment", value=16000.0, origin=ParameterOrigin.IN_MEMORY_DEFINITION))
+        investment = ledger.record(ParameterProvenance(parameter="test.investment", value=16000.0, origin=ParameterOrigin.IN_MEMORY_DEFINITION, unit="EUR"))
         net = Year0NetInvestment(UncertainValue.exact(16000.0), (investment,))
         return loan, investment, build_financing_flows(loan, net, 30)
 

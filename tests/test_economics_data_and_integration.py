@@ -264,6 +264,7 @@ class TestResolvedEntries:
             origin=ParameterOrigin.DATABASE_ENTRY,
             data_file="devices_XX.json",
             source_ids=("src_test",),
+            unit="EUR/kW",
             evidence_class=EvidenceClass.JUDGEMENT,
             author=EvidenceAuthor.HUMAN,
         )

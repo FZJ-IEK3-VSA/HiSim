@@ -21,7 +21,8 @@ the CO2 result, and handles plan-stated energy prices.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import ClassVar, Dict, List, Optional, Tuple
+from types import MappingProxyType
+from typing import ClassVar, Dict, List, Mapping, Optional, Tuple
 
 from hisim.economics.calculators.annualization import (
     SimulatedEnergyRecords,
@@ -122,6 +123,15 @@ class StatedPrices:
 
     #: The dotted parameter path a stated field is recorded under in the provenance ledger.
     PARAMETER_PATH: ClassVar[str] = "parameters.energy_prices.{carrier}.{field}"
+
+    #: The field of `EconomicParameters` that holds the stated prices, the key of its stated origin.
+    PARAMETERS_FIELD: ClassVar[str] = "energy_prices"
+
+    #: The unit of each stated field as the ledger records it.
+    UNITS: ClassVar[Mapping[str, str]] = MappingProxyType({
+        StatedEnergyPrice.WORKING_PRICE_KEY: "EUR/kWh",
+        StatedEnergyPrice.STANDING_CHARGE_KEY: "EUR/a",
+    })
 
     #: How long a FIXED_TARIFF feed-in rate is held nominally fixed, stated or from the database (the
     #: EEG convention). A MARKET_LINKED rate is never held fixed (`FeedIn.fixed_period_in_years`).
@@ -377,27 +387,33 @@ def priced_contract(
 
 
 def _stated_record(
-    ledger: ProvenanceLedger, carrier: EnergyCarrier, field_name: str, value: UncertainValue, detail: str
+    ledger: ProvenanceLedger, parameters: EconomicParameters, carrier: EnergyCarrier, field_name: str, value: UncertainValue, detail: str
 ) -> int:
-    """Record one stated field as a REQUEST-origin provenance record and return its id.
+    """Record one stated price field and return its id: with the origin the parameters state, else as a REQUEST.
+
+    Example: a working price of 0.12 EUR/kWh the staged command's `--parameters` block states for NATURAL_GAS carries
+    that block's CONFIG_OVERRIDE statement (`EconomicParameters.stated_origins["energy_prices"]`); one nobody states is a
+    REQUEST citing `StatedPrices.DETAIL`, as a stated price is always the plan's.
 
     Args:
         ledger: The evaluation's provenance ledger.
+        parameters: The run's parameters, with their stated origins.
         carrier: The carrier the field was stated for.
-        field_name: The stated field.
+        field_name: The stated field, a key of `StatedPrices.UNITS`.
         value: The value as the plan stated it.
         detail: What the record says about it.
 
     Returns:
         The interned record id.
     """
+    parameter = StatedPrices.parameter(carrier, field_name)
+    unit = StatedPrices.UNITS[field_name]
+    stated = parameters.stated_origins.get(StatedPrices.PARAMETERS_FIELD)
+    if stated is not None:
+        return ledger.record(stated.record(parameter, value, unit, default_detail=detail))
     return ledger.record(
         ParameterProvenance(
-            parameter=StatedPrices.parameter(carrier, field_name),
-            value=value,
-            origin=ParameterOrigin.REQUEST,
-            detail=detail,
-            source_text=StatedPrices.DETAIL,
+            parameter=parameter, value=value, origin=ParameterOrigin.REQUEST, detail=detail, unit=unit, source_text=StatedPrices.DETAIL
         )
     )
 
@@ -437,6 +453,7 @@ def _feed_in_provenance_ids(
         rate_ids: Tuple[int, ...] = (
             _stated_record(
                 ledger,
+                parameters,
                 EnergyCarrier.ELECTRICITY_FEED_IN,
                 StatedEnergyPrice.WORKING_PRICE_KEY,
                 stated_feed_in,
@@ -481,8 +498,10 @@ def build_energy_flows(
         tariff_contracts: Explicit contracts by carrier; others are billed under `priced_contract`, flat at the
             database price.
         simulated_period_fraction: Simulated share of a year; every determinant is divided by it to annualize.
-        ledger: Provenance ledger; each carrier's working price and annualized purchase are recorded and cited by its
-            entries.
+        ledger: Provenance ledger; every price, quantity and rate an entry is computed from is recorded, and each
+            entry cites only those of its own formula (spec D19): the working price the price, the energy bought and
+            its rates; the standing charge the charge and the general rate; the feed-in revenue the feed-in rate and
+            the energy sold; the CO2 price the energy bought, emission factor, exposure and path point.
         database: Cost database: price entries, escalation defaults and the CO2 price path.
         parameters: Economic parameters: country, escalation rates, CO2 price scenario.
         price_basis_year: The economic "today" prices and the CO2 path are anchored on, not the weather year.
@@ -543,7 +562,7 @@ def build_energy_flows(
                     f"billed as a working price of "
                     f"{contract.supply.working_price_in_euro_per_kwh.best_estimate:.6g} EUR/kWh"
                 )
-            price_provenance_ids = (_stated_record(ledger, carrier, StatedEnergyPrice.WORKING_PRICE_KEY, stated_working, detail),)
+            price_provenance_ids = (_stated_record(ledger, params, carrier, StatedEnergyPrice.WORKING_PRICE_KEY, stated_working, detail),)
         energy_provenance = ledger.record(SimulatedEnergyRecords.bought(carrier, annualized.energy_bought_in_kwh, fraction))
         provenance_ids: Tuple[int, ...] = price_provenance_ids + (energy_provenance,)
         standing_provenance_ids = provenance_ids
@@ -553,6 +572,7 @@ def build_energy_flows(
             standing_provenance_ids = (
                 _stated_record(
                     ledger,
+                    params,
                     carrier,
                     StatedEnergyPrice.STANDING_CHARGE_KEY,
                     stated_standing,
@@ -560,14 +580,15 @@ def build_energy_flows(
                 ),
             )
         else:
-            # The row's standing charge bills it; a bill without a stated working price keeps citing the working
-            # price and the energy bought it cited before.
-            standing_provenance_ids = (() if stated_working is not None else provenance_ids) + (
-                database.provenance_for_price(price_entry, ledger, StatedEnergyPrice.STANDING_CHARGE_KEY),
-            )
+            # The row's standing charge bills it; it depends on neither the working price nor the energy (D19).
+            standing_provenance_ids = (database.provenance_for_price(price_entry, ledger, StatedEnergyPrice.STANDING_CHARGE_KEY),)
         bill = apply_tariff(annualized, contract)
-        feed_in_provenance_ids = contract_term_ids.get(CostCategory.FEED_IN_REVENUE, ()) + provenance_ids
-        capacity_provenance_ids = contract_term_ids.get(CostCategory.ENERGY_CAPACITY_CHARGE, ()) + provenance_ids
+        feed_in_provenance_ids: Tuple[int, ...] = ()
+        if explicit is not None and CostCategory.FEED_IN_REVENUE in bill.by_category and not macro:
+            # An explicit contract's feed-in terms times the energy sold.
+            sold_id = ledger.record(SimulatedEnergyRecords.sold(carrier, annualized.energy_sold_in_kwh, fraction))
+            feed_in_provenance_ids = contract_term_ids.get(CostCategory.FEED_IN_REVENUE, ()) + (sold_id,)
+        capacity_provenance_ids = contract_term_ids.get(CostCategory.ENERGY_CAPACITY_CHARGE, ())
         # A stated rate is always recorded, so the ledger names every term the plan stated; the
         # database's rate only when it earns a revenue.
         books_feed_in = CostCategory.FEED_IN_REVENUE in bill.by_category and not macro
@@ -695,7 +716,8 @@ def build_energy_flows(
                             category=CostCategory.ENERGY_CO2_PRICE,
                             subject=carrier.value,
                             subject_kind=SubjectKind.CARRIER,
-                            provenance_ids=provenance_ids
+                            # The energy bought times emission factor, exposure and path point; no working price.
+                            provenance_ids=(energy_provenance,)
                             + co2_operand_ids
                             + (database.provenance_for_co2_price(co2_path, year + projection_year - 1, ledger),),
                         )

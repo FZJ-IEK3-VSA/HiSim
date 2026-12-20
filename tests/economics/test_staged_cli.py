@@ -25,7 +25,7 @@ from hisim.economics.evaluator import effective_price_basis_year
 from hisim.economics.exports import ExportFileNames
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.serialization import SerializationFileNames, write_inputs
-from hisim.economics.provenance import ProvenanceLedger
+from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.economics.staged import StagedEvaluationError, StagedEvaluator, StagedResult
 from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_cli import StagedCli
@@ -1522,21 +1522,21 @@ class TestStatedEnergyPricesEndToEnd:
         electricity = [row for row in document["plan"]["energy_year1"] if row["carrier"] == "ELECTRICITY"]
         assert electricity, "the plan bills electricity in year 1"
 
-    def test_the_written_ledger_cites_the_stated_prices_as_request_records(self, workspace):
-        """``cost_provenance.json`` names the plan's statement, not a database row, for each term."""
+    def test_the_written_ledger_cites_the_stated_prices_as_the_blocks_statements(self, workspace):
+        """``cost_provenance.json`` names the block's statement, not a database row, for each term (spec D20)."""
         assert self._run(workspace, self.BLOCK, "ledger") == 0
         stored = json.loads(
             (workspace / "ledger" / ExportFileNames.PROVENANCE_FILE_NAME).read_text(encoding="utf-8")
         )
         ledger = ProvenanceLedger.from_json(stored["brownfield_gross"])
-        stated = {record.parameter: record for record in ledger.records if record.origin.value == "REQUEST"}
+        stated = {record.parameter: record for record in ledger.records if record.origin is ParameterOrigin.CONFIG_OVERRIDE and "energy_prices" in record.parameter}
         assert set(stated) == {
             "parameters.energy_prices.ELECTRICITY.working_price_in_euro_per_kwh",
             "parameters.energy_prices.ELECTRICITY.standing_charge_in_euro_per_year",
             "parameters.energy_prices.ELECTRICITY_FEED_IN.working_price_in_euro_per_kwh",
         }
         record = stated["parameters.energy_prices.ELECTRICITY.working_price_in_euro_per_kwh"]
-        assert (record.source_ids, record.source_text) == ((), StatedPrices.DETAIL)
+        assert (record.source_ids, record.source_text, record.unit) == ((), "the staged command's --parameters block (parameters.energy_prices)", "EUR/kWh")
         assert record.detail is not None and record.detail.startswith(StatedPrices.DETAIL)
 
     def test_a_refused_block_names_every_fault_in_problems_json(self, workspace):

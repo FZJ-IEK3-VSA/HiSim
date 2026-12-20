@@ -1963,9 +1963,10 @@ class StagedEvaluator:
         A single stage cannot compute this: it prices its purchase as if made in year 0, and a stage that inherits
         equipment writes it down not at all. On the spliced timeline each subject's last
         `INVESTMENT`/`PLANNING`/`REPLACEMENT` entry is the installation the plan charged, already escalated to its
-        year. The residual entry copies it (subject, payer, provenance), moved to the horizon, recategorized and
-        mirrored into a revenue, and also cites the service life it is written down over. An increment that the stage
-        active at the horizon does not carry left the house with its base subject and earns nothing.
+        year. The residual entry copies it (subject, payer), moved to the horizon, recategorized and mirrored into a
+        revenue; it cites the records of every entry of that year it sums and the service life it is written down over.
+        An increment that the stage active at the horizon does not carry left the house with its base subject and earns
+        nothing.
 
         Args:
             placed: The first pass's entries with each one's stage, in timeline order.
@@ -2027,7 +2028,7 @@ class StagedEvaluator:
                     amount_in_euro=amount.scale(fraction).as_revenue(),
                     category=CostCategory.RESIDUAL_VALUE,
                     subsidy_scheme_id=None,
-                    provenance_ids=template.provenance_ids + tuple(i for i in life.provenance_ids if i not in template.provenance_ids),
+                    provenance_ids=ProvenanceLedger.union_of_ids([*(entry.provenance_ids for _stage, entry in basis), life.provenance_ids]),
                 ),
             )
         return residuals

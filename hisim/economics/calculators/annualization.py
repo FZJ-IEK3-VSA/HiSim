@@ -33,12 +33,14 @@ class SimulatedEnergyRecords:
 
     A bill, a feed-in revenue and a per-kWh (OPERATIONAL) subsidy are computed from the annualized energy, so each cites
     its record; built in one place, the records of the same energy intern to one id. Example: 2500 kWh sold over a
-    whole year is ``simulation.ELECTRICITY.energy_sold`` = 2500.0, SIMULATION_OUTPUT, "annualized from simulated
+    whole year is ``simulation.ELECTRICITY.energy_sold`` = 2500.0 kWh/a, SIMULATION_OUTPUT, "annualized from simulated
     fraction 1.0000".
     """
 
     #: What every record says beside its value: the fraction it was annualized with.
     DETAIL: ClassVar[str] = "annualized from simulated fraction {fraction:.4f}"
+    #: The unit of every record: energy per year, as it is annualized.
+    UNIT: ClassVar[str] = "kWh/a"
 
     @staticmethod
     def bought(carrier: EnergyCarrier, annual_energy_in_kwh: float, fraction: float) -> ParameterProvenance:
@@ -58,6 +60,7 @@ class SimulatedEnergyRecords:
             value=annual_energy_in_kwh,
             origin=ParameterOrigin.SIMULATION_OUTPUT,
             detail=SimulatedEnergyRecords.DETAIL.format(fraction=fraction),
+            unit=SimulatedEnergyRecords.UNIT,
         )
 
 

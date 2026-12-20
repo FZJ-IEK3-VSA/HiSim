@@ -404,7 +404,7 @@ class TestProvenanceLedger:
         ledger = ProvenanceLedger()
         assert not ParameterOrigin.SIMULATION_OUTPUT.requires_sources
         assert ParameterOrigin.ENGINE_DEFAULT.requires_sources
-        ledger.record(ParameterProvenance(parameter="x.SIMULATION_OUTPUT", value=1.0, origin=ParameterOrigin.SIMULATION_OUTPUT))
+        ledger.record(ParameterProvenance(parameter="x.SIMULATION_OUTPUT", value=1.0, origin=ParameterOrigin.SIMULATION_OUTPUT, unit="kWh/a"))
         assert len(ledger) == 1
 
     def test_json_roundtrip_restores_records_and_bands(self):

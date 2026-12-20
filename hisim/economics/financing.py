@@ -10,9 +10,10 @@ that same principal rule to value a repayment grant; repayment grants and timeli
 from __future__ import annotations
 
 import enum
-from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from dataclasses import dataclass, field
+from typing import ClassVar, Dict, List, Optional, Tuple
 
+from hisim.economics.provenance import StatedProvenance
 from hisim.economics.uncertainty import UncertainValue
 
 
@@ -44,6 +45,9 @@ class FinancingPlan:
         subsidized_by_scheme_id: A SOFT_LOAN subsidy scheme that may override rate and term, or None.
         repayment_grant_share: Repayment grant (Tilgungszuschuss) as a share of the principal, set by a SOFT_LOAN
             scheme.
+        stated_origins: Where the builder of the plan took a term from, by field name (`STATABLE_FIELDS`), e.g. the
+            staged command's `--parameters` block for the interest rate it states (cost provenance spec D20). A term
+            without one is recorded by comparing it with the default plan's (`LoanTermRecords.plan_record`).
     """
 
     financed_share: float = 1.0  # of net investment after upfront subsidies
@@ -54,19 +58,29 @@ class FinancingPlan:
     subsidized_by_scheme_id: Optional[str] = None
     # Repayment grant (Tilgungszuschuss) share of the principal, set by a SOFT_LOAN scheme.
     repayment_grant_share: float = 0.0
+    stated_origins: Dict[str, StatedProvenance] = field(default_factory=dict)
+
+    #: The terms `stated_origins` may name: those the ledger records with a value.
+    STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = ("financed_share", "nominal_interest_rate", "term_in_years", "type", "repayment_grant_share")
 
     def __post_init__(self) -> None:
-        """Check the share and the term.
+        """Check the share, the term and the stated origins.
 
         The interest rate is not constrained, since zero-interest subsidized loans exist.
 
         Raises:
-            ValueError: If `financed_share` is outside [0, 1] or `term_in_years` is below 1.
+            ValueError: If `financed_share` is outside [0, 1], `term_in_years` is below 1, or `stated_origins` names a
+                field outside `STATABLE_FIELDS` or holds something other than a `StatedProvenance`.
         """
         if not 0.0 <= self.financed_share <= 1.0:
             raise ValueError("financed_share must be within [0, 1].")
         if self.term_in_years < 1:
             raise ValueError("term_in_years must be >= 1.")
+        unknown = sorted(set(self.stated_origins) - set(self.STATABLE_FIELDS))
+        if unknown:
+            raise ValueError(f"FinancingPlan.stated_origins names {unknown}; it may name {list(self.STATABLE_FIELDS)}.")
+        if not all(isinstance(statement, StatedProvenance) for statement in self.stated_origins.values()):
+            raise ValueError("FinancingPlan.stated_origins must map each term to a StatedProvenance.")
 
 
 def loan_principal_in_euro(year0_net_investment: UncertainValue, financed_share: float) -> UncertainValue:

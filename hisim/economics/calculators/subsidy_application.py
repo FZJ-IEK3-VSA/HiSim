@@ -44,6 +44,8 @@ class SubsidyApplicationResult:
     entries: List[CashFlowEntry] = field(default_factory=list)
     #: The solver's record, present only when a catalog was used.
     decision: Optional[SubsidyDecision] = None
+    #: Eligibility/input record ids per LOAN_TERMS scheme_id, wired into `build_financing_flows`.
+    loan_term_input_ids: Dict[str, Tuple[int, ...]] = field(default_factory=dict)
 
 
 def nominal_support_from_entries(entries: Iterable[CashFlowEntry]) -> UncertainValue:
@@ -191,6 +193,11 @@ def build_subsidy_flows(
         scheme = subsidy_catalog.scheme_by_id(award.scheme_id)
         assert scheme is not None, f"award for unknown scheme {award.scheme_id}"
         input_ids = SubsidyInputRecords.record_answers(ledger, scheme, subsidy_context, costing.subject, costing.facts)
+        if award.payout_kind == PayoutKind.LOAN_TERMS:
+            result.loan_term_input_ids[award.scheme_id] = ProvenanceLedger.union_of_ids(
+                [result.loan_term_input_ids.get(award.scheme_id, ()), input_ids]
+            )
+            continue
         if award.payout_kind == PayoutKind.OPERATIONAL and award.operational_carrier is not None:
             input_ids += SubsidyInputRecords.record_energy_sold(
                 ledger,

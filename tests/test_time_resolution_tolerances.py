@@ -86,6 +86,24 @@ def _defaults_by_parameter(node: ast.FunctionDef | ast.AsyncFunctionDef) -> Iter
             yield argument.arg, keyword_default
 
 
+def _wider_numeric_literals(node: ast.AST) -> Iterable[int | float]:
+    """Yield numeric literals above the 1 % baseline directly in ``node`` or inside a dict/tuple/list value."""
+    if isinstance(node, ast.Constant):
+        if (
+            isinstance(node.value, (int, float))
+            and not isinstance(node.value, bool)
+            and node.value > COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
+        ):
+            yield node.value
+    elif isinstance(node, ast.Dict):
+        for value in node.values:
+            if value is not None:
+                yield from _wider_numeric_literals(value)
+    elif isinstance(node, (ast.Tuple, ast.List)):
+        for element in node.elts:
+            yield from _wider_numeric_literals(element)
+
+
 def _wider_relative_literals(path: Path) -> List[str]:
     """Return a description of every literal relative tolerance above the 1 % baseline in ``path``."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -104,18 +122,17 @@ def _wider_relative_literals(path: Path) -> List[str]:
                         faults.append(f"{path}:{node.lineno}: literal {keyword.arg}={relative.value!r}")
         elif isinstance(node, (ast.Assign, ast.AnnAssign)):
             assigned = node.value
-            if not (
-                isinstance(assigned, ast.Constant)
-                and isinstance(assigned.value, (int, float))
-                and not isinstance(assigned.value, bool)
-                and assigned.value > COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
-            ):
+            if assigned is None:
+                continue
+            wider_values = list(_wider_numeric_literals(assigned))
+            if not wider_values:
                 continue
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             for target in targets:
                 for name in _names(target):
                     if _is_relative_tolerance_name(name):
-                        faults.append(f"{path}:{node.lineno}: literal {name}={assigned.value!r}")
+                        for value in wider_values:
+                            faults.append(f"{path}:{node.lineno}: literal {name}={value!r}")
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             for argument_name, default in _defaults_by_parameter(node):
                 if not (
@@ -245,4 +262,21 @@ def test_the_literal_tolerance_scan_ignores_absolute_and_unit_bearing_tolerances
     assert {fault.split("literal ", 1)[1] for fault in faults} == {
         "RELATIVE_TOLERANCE=0.06",
         "default relative_tolerance=0.02",
+    }, faults
+
+
+def test_the_literal_tolerance_scan_finds_wider_literals_in_containers(tmp_path: Path) -> None:
+    """Catches a wider literal tolerance hidden inside a dict, tuple or list assignment."""
+    module = tmp_path / "test_sample.py"
+    module.write_text(
+        "GENERATOR_RELATIVE_TOLERANCE = {900: 0.01, 3600: 0.05}\n"
+        "BAND_TOLERANCE = (0.01, 0.03)\n"
+        "LIST_TOLERANCE = [0.04]\n",
+        encoding="utf-8",
+    )
+    faults = _wider_relative_literals(module)
+    assert {fault.split("literal ", 1)[1] for fault in faults} == {
+        "GENERATOR_RELATIVE_TOLERANCE=0.05",
+        "BAND_TOLERANCE=0.03",
+        "LIST_TOLERANCE=0.04",
     }, faults

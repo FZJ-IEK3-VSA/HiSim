@@ -171,7 +171,11 @@ class TestPreRunCheckRefusesAnUndeclaredFleet:
 
     @pytest.mark.parametrize(
         "option",
-        [PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS, PostProcessingOptions.LIFECYCLE_COST_REPORT],
+        [
+            PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS,
+            PostProcessingOptions.LIFECYCLE_COST_REPORT,
+            PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP,
+        ],
     )
     def test_an_undeclared_component_aborts_the_run(self, option):
         """Both options that imply the computation refuse the run, naming class and module.
@@ -249,7 +253,11 @@ class TestPreRunCheckRefusesAPricedComponentNothingCanDescribe:
 
     @pytest.mark.parametrize(
         "option",
-        [PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS, PostProcessingOptions.LIFECYCLE_COST_REPORT],
+        [
+            PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS,
+            PostProcessingOptions.LIFECYCLE_COST_REPORT,
+            PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP,
+        ],
     )
     def test_a_priced_component_without_a_facts_source_aborts_the_run(self, option):
         """Catches an unpriceable device costing a full simulation before anyone is told.

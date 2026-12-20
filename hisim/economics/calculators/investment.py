@@ -180,9 +180,13 @@ def build_investment_schedule(
         schedule.modernization_cost_addends.extend([costing.purchased_gross, removal])
         schedule.embodied_co2_addends.append(costing.embodied_co2_kg)
     elif include_investment and costing.is_new_investment:
-        # A zero planning cost gets no entry of its own, so the investment entry, then the whole purchase that the
-        # residual value writes down and a loan finances, cites its record: a stated 0 is a value (spec D8).
-        omitted = [CostCategory.PLANNING] if costing.planning_cost.maximum <= 0 else []
+        # A zero planning or removal cost gets no entry of its own, so the investment entry, then the whole purchase
+        # that the residual value writes down and a loan finances, cites its record: a stated 0 is a value (spec D8 / A6).
+        omitted: List[CostCategory] = []
+        if costing.planning_cost.maximum <= 0:
+            omitted.append(CostCategory.PLANNING)
+        if costing.replaced_asset is not None and costing.removal_cost_of_replaced.maximum <= 0:
+            omitted.append(CostCategory.REMOVAL)
         schedule.year_zero_entries.append(
             CashFlowEntry(
                 year=0,

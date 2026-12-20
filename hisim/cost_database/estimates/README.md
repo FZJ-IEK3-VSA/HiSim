@@ -106,4 +106,6 @@ Report:       min, best_estimate, max; the sources you read (URL and retrieval d
    request description names the brief, the agreement of every value and the panel's verdicts before and after.
 
 A person who checks an AI estimate against its sources may rate it `ai_checked_by_human` with a signed `checked`
-block; an agent never writes that block, and the approval of a pull request does not count as a check.
+block on the committed row's provenance block (the batch's registry entry stays `"author": "ai"` so the link to
+`estimate_batch` remains intact); an agent never writes that block, and the approval of a pull request does not count
+as a check.

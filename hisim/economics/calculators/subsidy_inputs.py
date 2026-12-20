@@ -12,6 +12,7 @@ the engine's default where it equals the context's default value, else as the se
 
 from __future__ import annotations
 
+from dataclasses import is_dataclass
 from types import MappingProxyType
 from typing import Any, ClassVar, List, Mapping, Optional, Tuple, Union
 
@@ -99,6 +100,8 @@ class SubsidyInputRecords:
             The fields, each once, sorted.
         """
         names: List[str] = list(scheme_context_fields(scheme))
+        if scheme.region is not None:
+            names.append("applicant.region")
         if scheme.benefit_kind in SubsidyInputRecords.PER_SIZE_BENEFITS:
             names.append(SubsidyInputRecords.MEASURE_SIZE)
         return tuple(sorted({target for name in names for target in question_targets(name)}))
@@ -126,6 +129,8 @@ class SubsidyInputRecords:
             return answer
         if isinstance(answer, (tuple, list)):
             return ", ".join(str(item) for item in answer)
+        if (is_dataclass(answer) and not isinstance(answer, type)) or isinstance(answer, Mapping):
+            return "present"
         raise TypeError(f"A subsidy answer of type {type(answer).__name__} cannot be recorded: {answer!r}.")
 
     @staticmethod

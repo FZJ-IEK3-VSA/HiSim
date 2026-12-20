@@ -47,8 +47,9 @@ class ContractTermRecords:
 
         Example: a DYNAMIC supply prices ENERGY_WORKING with its spot series, its spot factor and the three additive
         components; a GRID_FEE_SHARE discount adds its share. The standing charge carries a FIXED_ANNUAL credit, a
-        capacity charge its price per kW, and the feed-in its rate (a SPOT_REFERENCED one also its factor and markup).
-        A category the contract does not bill (no capacity charge, no feed-in) has no terms.
+        capacity charge its price per kW, and the feed-in its rate (plus its duration for FIXED_TARIFF) or, for
+        SPOT_REFERENCED, its spot factor and markup. A category the contract does not bill (no capacity charge, no
+        feed-in) has no terms.
 
         Args:
             contract: The explicit contract.
@@ -81,13 +82,15 @@ class ContractTermRecords:
             capacity.append(ContractTerm("capacity_charge.price_in_euro_per_kw", contract.capacity_charge.price_in_euro_per_kw, ContractTermRecords.EURO_PER_KW))
         feed_in: List[ContractTerm] = []
         remuneration = contract.feed_in
-        if remuneration.kind != FeedInKind.NONE:
+        if remuneration.kind.pays_rate_per_kwh:
             feed_in.append(ContractTerm("feed_in.rate_in_euro_per_kwh", remuneration.rate_in_euro_per_kwh, unit))
-            if not remuneration.kind.pays_rate_per_kwh:
-                feed_in.extend([
-                    ContractTerm("feed_in.spot_factor", remuneration.spot_factor, "1"),
-                    ContractTerm("feed_in.markup_in_euro_per_kwh", remuneration.markup_in_euro_per_kwh, unit),
-                ])
+            if remuneration.kind is FeedInKind.FIXED_TARIFF:
+                feed_in.append(ContractTerm("feed_in.duration_in_years", float(remuneration.fixed_period_in_years), "a"))
+        elif remuneration.kind != FeedInKind.NONE:
+            feed_in.extend([
+                ContractTerm("feed_in.spot_factor", remuneration.spot_factor, "1"),
+                ContractTerm("feed_in.markup_in_euro_per_kwh", remuneration.markup_in_euro_per_kwh, unit),
+            ])
         return {
             CostCategory.ENERGY_WORKING: working,
             CostCategory.ENERGY_STANDING: standing,

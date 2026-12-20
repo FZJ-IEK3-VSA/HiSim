@@ -414,10 +414,24 @@ class TestReplacementReserveCitesItsFlowsAndTheDiscounting:
             "HeatPump.lifetime_override_in_years",
         } <= cited
 
-    def test_a_staged_reserve_cites_every_stages_replacements(self, database):
-        """The plan's reserve is levelled from all stages' flows, so each of its entries cites all of them."""
+    def test_a_staged_reserve_omits_dropped_stage_0_replacements(self, database):
+        """A stage-0 replacement falling after stage 1 starts is dropped from the reserve and must not be cited."""
         view = Perspective(id="operating", installation_context=InstallationContext.OPERATING_ONLY)
         stages = [Stage(inputs=make_inputs(), from_year=0, label="reference"), Stage(inputs=make_inputs(investment=20000.0), from_year=3, label="package")]
+        result = StagedEvaluator(database).evaluate(stages, PARAMETERS, view, None, plan_start_year=2027)
+        reserve = [entry for entry in result.plan.timeline.entries if entry.category is CostCategory.REPLACEMENT_RESERVE]
+        assert reserve and len({entry.provenance_ids for entry in reserve}) == 1 and result.ledger is not None
+        records = [result.ledger.get(record_id) for record_id in reserve[0].provenance_ids]
+        prices = {record.value for record in records if record.parameter == "HeatPump.investment_cost_override_in_euro"}
+        assert {price.best_estimate for price in prices if isinstance(price, UncertainValue)} == {20000.0}
+        assert {"parameters.interest_rate", "parameters.observation_period_in_years"} <= {record.parameter for record in records}
+
+    def test_a_staged_reserve_cites_every_surviving_stages_replacements(self, database):
+        """When stage 0 has a replacement before stage 1 starts and stage 1 has one after, both surviving flows are cited."""
+        view = Perspective(id="operating", installation_context=InstallationContext.OPERATING_ONLY)
+        early = make_inputs(investment=16000.0)
+        early.cost_facts[0] = replace(early.cost_facts[0], facts=replace(early.cost_facts[0].facts, lifetime_override_in_years=2.0))
+        stages = [Stage(inputs=early, from_year=0, label="reference"), Stage(inputs=make_inputs(investment=20000.0), from_year=3, label="package")]
         result = StagedEvaluator(database).evaluate(stages, PARAMETERS, view, None, plan_start_year=2027)
         reserve = [entry for entry in result.plan.timeline.entries if entry.category is CostCategory.REPLACEMENT_RESERVE]
         assert reserve and len({entry.provenance_ids for entry in reserve}) == 1 and result.ledger is not None

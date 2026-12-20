@@ -29,13 +29,20 @@ class TestRequestCostBand:
 
     @pytest.mark.parametrize(
         "block",
-        [None, "a price", {}, {"min_in_euro_per_kwp": 900, "max_in_euro_per_kwp": 1200, "source": "x"}, {"min_in_euro_per_m2": 100, "source": "x"}],
+        [
+            None,
+            "a price",
+            {},
+            {"min_in_euro_per_kwp": 900, "max_in_euro_per_kwp": 1200, "source": "x"},
+            {"min_in_euro_per_m2": 100, "source": "x"},
+            {"min_in_euro_per_m2": True, "max_in_euro_per_m2": 200, "source": "x"},
+        ],
     )
     def test_a_block_without_a_band_per_square_metre_prices_nothing(self, block):
         """No block, a per-kWp block or half a band leaves the measure unpriced."""
         assert RequestCostBand.of_block(block) is None
 
-    @pytest.mark.parametrize("source", [None, "", 7])
+    @pytest.mark.parametrize("source", [None, "", "   ", 7])
     def test_a_band_without_its_source_is_refused(self, source):
         """The schema requires the source; a band without one would be recorded with nothing behind it."""
         block = {"min_in_euro_per_m2": 100, "max_in_euro_per_m2": 200, "source": source}

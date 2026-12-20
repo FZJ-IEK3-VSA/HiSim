@@ -4,10 +4,18 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from types import SimpleNamespace
+from typing import List
 
 import pytest
 
+from hisim.economics.reporting.charts import _payback_svg
+from hisim.economics.reporting.sections_charts import _levy_world_verdicts, _savings_curve
+from hisim.economics.results import VariantComparison
+from hisim.economics.serialization import _decision_from_json
+from hisim.economics.subsidies import PayoutKind, SubsidyAward, SubsidyDecision
 from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
+from hisim.economics import views
 
 pytestmark = pytest.mark.base
 
@@ -123,6 +131,7 @@ class TestNoStringKeyedSlotDictionaries:
             """AST walk over one module, skipping docstrings so prose may name worlds."""
 
             def __init__(self) -> None:
+                """Initialize an empty qualified-name scope stack."""
                 self.scope: list[str] = []
 
             def _allowed_here(self) -> bool:
@@ -170,7 +179,7 @@ class TestNoStringKeyedSlotDictionaries:
                 if name in cls.FORBIDDEN_HELPER_NAMES:
                     found.append(f"{relative}:{lineno}: forbidden slot helper {name!r}")
 
-            def visit_Constant(self, node: ast.Constant) -> None:
+            def visit_Constant(self, node: ast.Constant) -> None:  # pylint: disable=invalid-name
                 """Record a literal slot key outside the codec."""
                 if (
                     not self._allowed_here()
@@ -288,3 +297,103 @@ class TestNoStringKeyedSlotDictionaries:
         found = self.violations(path, "example.py")
         lines = {int(item.split(":")[1]) for item in found}
         assert {2, 4, 6, 8, 10} <= lines
+
+
+class TestPerSlotReportingAndSerialization:
+    """Per-slot round-trips and reporting edge cases across subsidies, curves, and levies."""
+
+    def test_caps_binding_per_slot_round_trips_without_inventing_false_slots(self):
+        """A non-empty caps verdict keeps all three slots; a missing slot is refused, not defaulted."""
+        caps = PerSlot(False, False, True)
+        award = SubsidyAward(
+            scheme_id="DE_BEG_EM_HP_SPEED_2024",
+            payout_kind=PayoutKind.UPFRONT_GRANT,
+            upfront_amount=UncertainValue.exact(3000.0),
+            caps_binding_per_slot=caps,
+        )
+        raw = SubsidyDecision(measure_subject="HeatPump", applied=[award]).to_json()
+        assert raw["applied"][0]["caps_binding_per_slot"] == {
+            "low": False,
+            "best_estimate": False,
+            "high": True,
+        }
+        restored = _decision_from_json(raw)
+        assert restored.applied[0].caps_binding_per_slot == caps
+        assert restored.to_json()["applied"][0]["caps_binding_per_slot"] == {
+            "low": False,
+            "best_estimate": False,
+            "high": True,
+        }
+        truncated = {
+            **raw["applied"][0],
+            "caps_binding_per_slot": {"low": False, "high": True},
+        }
+        with pytest.raises(ValueError, match="best_estimate"):
+            _decision_from_json({"measure_subject": "HeatPump", "applied": [truncated]})
+        legacy = {**raw["applied"][0], "caps_binding_per_slot": {}}
+        assert _decision_from_json({"measure_subject": "HeatPump", "applied": [legacy]}).applied[0].caps_binding_per_slot is None
+
+    def test_default_curves_are_missing_rather_than_a_flat_curve(self):
+        """An uncomputed comparison draws no chart and refuses to read a savings curve."""
+        zero = UncertainValue.exact(0.0)
+        comparison = VariantComparison(
+            reference_id="reference",
+            variant_id="variant",
+            perspective_id="gross",
+            npv_delta_in_euro=zero,
+            equivalent_annual_cost_delta_in_euro=zero,
+            monthly_equivalent_cost_delta_in_euro=zero,
+            npv_delta_by_subject={},
+        )
+        assert _payback_svg(comparison) == ""
+        curves: PerSlot[List[float]] = PerSlot(low=[], best_estimate=[], high=[])
+        comparison.cumulative_discounted_savings_in_euro = curves
+        assert _payback_svg(comparison) == ""
+        with pytest.raises(views.CostDataError, match="'low' cumulative savings curve"):
+            _savings_curve(None, Slot.LOW, comparison)
+        with pytest.raises(views.CostDataError, match="'low' cumulative savings curve"):
+            _savings_curve(curves, Slot.LOW, comparison)
+
+    def test_the_payback_chart_draws_only_the_worlds_with_curves(self):
+        """Empty outer slots are skipped while a populated slot is still drawn."""
+        zero = UncertainValue.exact(0.0)
+        comparison = VariantComparison(
+            reference_id="reference",
+            variant_id="variant",
+            perspective_id="gross",
+            npv_delta_in_euro=zero,
+            equivalent_annual_cost_delta_in_euro=zero,
+            monthly_equivalent_cost_delta_in_euro=zero,
+            npv_delta_by_subject={},
+            cumulative_discounted_savings_in_euro=PerSlot(
+                low=[-10.0, 5.0], best_estimate=[], high=None  # type: ignore[arg-type]
+            ),
+        )
+        svg = _payback_svg(comparison)
+        assert "LOW world" in svg
+        assert "expected" not in svg
+        assert "HIGH world" not in svg
+
+    def test_partial_verdicts_do_not_claim_all_three_worlds(self):
+        """Two agreeing known worlds must not speak for the unrecorded third."""
+        levy = SimpleNamespace(
+            binding_mechanism_by_slot=PerSlot(
+                low="§559 general cap",
+                best_estimate="§559 general cap",
+                high=None,
+            )
+        )
+        sentence = _levy_world_verdicts(levy)
+        assert "all three worlds" not in sentence
+        assert "best_estimate" in sentence and "low" in sentence
+        assert "high" not in sentence
+
+    def test_three_agreeing_verdicts_collapse_to_all_three_worlds(self):
+        """When all three slots are known and equal, the compact sentence is true."""
+        verdict = "§559 general cap"
+        levy = SimpleNamespace(
+            binding_mechanism_by_slot=PerSlot(
+                low=verdict, best_estimate=verdict, high=verdict
+            )
+        )
+        assert "in all three worlds" in _levy_world_verdicts(levy)

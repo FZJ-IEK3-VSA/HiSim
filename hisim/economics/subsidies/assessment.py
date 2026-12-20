@@ -19,7 +19,7 @@ from typing import (
 )
 
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.facts import ComponentCostFacts
+from hisim.economics.facts import ComponentCostFacts, InstallationYearOrigin
 from hisim.economics.provenance import StatedProvenance
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
@@ -100,8 +100,17 @@ class SubsidyContext:
         Returns:
             The statement, or None when the caller stated none for the field or a field above it.
         """
+        explicit = self.stated_origins.get(dotted)
+        if explicit is not None:
+            return explicit
+        if (
+            dotted == "building.existing_heating.installation_year"
+            and self.building.existing_heating is not None
+            and self.building.existing_heating.installation_year_origin not in (None, InstallationYearOrigin.REQUEST)
+        ):
+            return None
         parts = dotted.split(".")
-        for length in range(len(parts), 1, -1):
+        for length in range(len(parts) - 1, 1, -1):
             statement = self.stated_origins.get(".".join(parts[:length]))
             if statement is not None:
                 return statement

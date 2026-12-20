@@ -286,12 +286,11 @@ class TestDeviceRowReads:
         assert costing.vat_rate == 0.0
         assert ledger.get(costing.ids_of(CostingInput.VAT_RATE)[0]) == EngineDefaults.default_record(EngineParameter.ROWLESS_VAT_RATE)
 
-    def test_a_kept_asset_records_its_vat_rate_and_nothing_cites_it(self, database):
-        """The costing reads the rate of every subject, so it is recorded; no subsidy funds a kept asset to cite it."""
+    def test_a_kept_asset_records_no_vat_rate(self, database):
+        """No subsidy funds a kept asset, so its VAT rate is not read."""
         register = ExistingAssetRegister(assets=[_asset(asset_class=ComponentType.HEAT_PUMP)])
-        costing, ledger = _resolve(database, _heat_pump(), InstallationContext.STATUS_QUO, register)
-        assert [ledger.get(record_id).parameter for record_id in costing.ids_of(CostingInput.VAT_RATE)] == ["devices_DE.HEAT_PUMP@2026.vat_rate"]
-        assert not set(costing.ids_of(CostingInput.VAT_RATE)) & set(costing.ids_of(*(item for item in CostingInput if item is not CostingInput.VAT_RATE)))
+        costing, _ledger = _resolve(database, _heat_pump(), InstallationContext.STATUS_QUO, register)
+        assert costing.ids_of(CostingInput.VAT_RATE) == ()
 
     def test_a_scaling_exponent_is_cited_by_the_purchase(self, database):
         """A price that grows with the size to a power depends on that power."""
@@ -323,6 +322,14 @@ class TestTheAnywayCreditCitesWhatDecidedIt:
             "existing_assets.WINDOWS_TRIPLE_GLAZED.installation_year",
             "existing_assets.WINDOWS_TRIPLE_GLAZED.size",
         } <= _cited(result, CostCategory.ANYWAY_COST_CREDIT, "Envelope.Windows")
+
+    def test_a_replaced_assets_scaling_exponent_is_cited_by_its_credit(self, database):
+        """A like-for-like price that scales with size to a power depends on that exponent."""
+        scaled = database.with_overlays({"devices_DE.WINDOWS_TRIPLE_GLAZED@2026.scaling_exponent": 0.85}, "exponent")
+        result = EconomicEvaluator(scaled, PARAMETERS).evaluate(make_inputs(), Views.BROWNFIELD)
+        assert "devices_DE.WINDOWS_TRIPLE_GLAZED@2026.scaling_exponent" in _cited(
+            result, CostCategory.ANYWAY_COST_CREDIT, "Envelope.Windows"
+        )
 
 
 class TestSubsidyEntriesCiteTheirBasis:
@@ -485,8 +492,10 @@ class TestAllocationReads:
         assert intensity == TenancyFact.BUILDING_EMISSIONS.record(25.0)
 
     def test_without_a_tier_the_share_is_the_engines(self):
-        """An unknown intensity puts the whole carbon price on the tenant by the engine's rule."""
-        assert DE2024Ruleset.load().co2_split_records(None) == [EngineDefaults.default_record(EngineParameter.TENANT_CO2_SHARE_WITHOUT_TIER)]
+        """An unknown intensity or an empty tier table puts the whole carbon price on the tenant without recording emissions."""
+        expected = [EngineDefaults.default_record(EngineParameter.TENANT_CO2_SHARE_WITHOUT_TIER)]
+        assert DE2024Ruleset.load().co2_split_records(None) == expected
+        assert DE2024Ruleset(co2_tiers=[]).co2_split_records(25.0) == expected
 
     def test_the_maintenance_share_has_three_origins(self):
         """From the file, from the engine for a country without a file, and in memory for a ruleset built in Python."""

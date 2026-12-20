@@ -820,7 +820,7 @@ def build_evaluation_inputs(
         log.warning(
             "Lifecycle cost engine: the run delivered room heat but no hot water to the taps, so "
             "the system cost per unit of heat divides by the rooms' heat only and reads too high "
-            "by the hot water's share (hisim-4wlu)."
+            "by the hot water's share."
         )
     return inputs
 

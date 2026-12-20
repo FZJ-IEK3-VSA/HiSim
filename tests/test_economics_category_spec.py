@@ -5,9 +5,11 @@ tables are derived views over that one table. These tests assert the table is to
 derived views keep today's literal memberships and labels, and that every allocation target has its declared outcome.
 """
 
+import enum
 import types
 from dataclasses import FrozenInstanceError
-from typing import List
+from types import SimpleNamespace
+from typing import Any, Dict, List
 
 import pytest
 
@@ -51,14 +53,14 @@ class TestCategorySpecTable:
     def test_table_is_read_only(self):
         """The single source of truth cannot be reassigned or cleared at runtime."""
         with pytest.raises(TypeError):
-            CategorySpecs.BY_CATEGORY[CostCategory.INVESTMENT] = CategorySpecs.BY_CATEGORY[  # type: ignore[index]
+            CategorySpecs.BY_CATEGORY[CostCategory.INVESTMENT] = CategorySpecs.BY_CATEGORY[  # type: ignore[index]  # intentional runtime immutability probe
                 CostCategory.PLANNING
             ]
 
     def test_spec_is_frozen(self):
         """A category property cannot be changed after declaration."""
         with pytest.raises(FrozenInstanceError):
-            CategorySpecs.BY_CATEGORY[CostCategory.INVESTMENT].sign = SignExpectation.NON_POSITIVE  # type: ignore[misc]
+            CategorySpecs.BY_CATEGORY[CostCategory.INVESTMENT].sign = SignExpectation.NON_POSITIVE  # type: ignore[misc]  # intentional frozen-dataclass probe
 
     def test_ordered_memberships_have_unique_contiguous_ranks(self):
         """Bill, year-zero and society-transfer rows are ordered without gaps or duplicates."""
@@ -363,7 +365,6 @@ class TestAllocationTargets:
             AllocationTarget.CO2_SPLIT: [(Actor.TENANT, 40.0), (Actor.LANDLORD, 60.0)],
             AllocationTarget.MAINTENANCE_SPLIT: [(Actor.TENANT, 25.0), (Actor.LANDLORD, 75.0)],
             AllocationTarget.SYSTEM: [(Actor.SYSTEM, 100.0)],
-            AllocationTarget.LANDLORD_BY_DEFAULT: [(Actor.LANDLORD, 100.0)],
         }
         declared = {
             value
@@ -395,7 +396,6 @@ class TestAllocationTargets:
             AllocationTarget.CO2_SPLIT: [(Actor.TENANT, 40.0), (Actor.LANDLORD, 60.0)],
             AllocationTarget.MAINTENANCE_SPLIT: [(Actor.TENANT, 25.0), (Actor.LANDLORD, 75.0)],
             AllocationTarget.SYSTEM: [(Actor.SYSTEM, 100.0)],
-            AllocationTarget.LANDLORD_BY_DEFAULT: [(Actor.LANDLORD, 100.0)],
         }
         for category, spec in CategorySpecs.BY_CATEGORY.items():
             cash_flow_timeline = CashFlowTimeline(validate=False)
@@ -408,3 +408,75 @@ class TestAllocationTargets:
             assert [
                 (item.payer, item.amount_in_euro.best_estimate) for item in allocated.entries
             ] == expected_by_target[spec.allocation_target], category
+
+
+class _SyntheticCostCategory(str, enum.Enum):
+    """Test-only extra category used to prove one table row suffices to render views."""
+
+    CLIMATE_BONUS = "CLIMATE_BONUS"
+
+
+def test_adding_one_synthetic_table_row_renders_derived_views():
+    """Design §5: adding a category to a copy of the spec table lets views fold and state it."""
+    synthetic = _SyntheticCostCategory.CLIMATE_BONUS
+    extended_table: Dict[Any, CategorySpec] = dict(CategorySpecs.BY_CATEGORY)
+    extended_table[synthetic] = CategorySpec(
+        sign=SignExpectation.NON_POSITIVE,
+        band_mirroring=True,
+        investment_caused=False,
+        subsidy_flow=True,
+        bill_part=False,
+        bill_order=None,
+        display_group=presentation_style.DisplayGroup.SUBSIDIES,
+        document_cost_group=CostGroup.SUBSIDIES,
+        actor_flow_counterparty=timeline.FlowCounterparty.STATE,
+        actor_flow_transfer=False,
+        accounting_credit=False,
+        statement_label="climate bonus received",
+        recurring=False,
+        replacement_capital=False,
+        investment_gross=False,
+        financing_year0_principal=False,
+        year_zero_order=None,
+        society_transfer=False,
+        society_transfer_order=None,
+        staged_splice_source=timeline.StagedSpliceSource.ACTIVE_STAGE,
+        residual_basis=False,
+        allocation_target=AllocationTarget.LANDLORD,
+    )
+
+    display_groups = list(presentation_style.DisplayGroup)
+    category_to_group: Dict[Any, int] = {
+        category: display_groups.index(spec.display_group) for category, spec in extended_table.items()
+    }
+    npv_by_category: Dict[Any, UncertainValue] = {
+        CostCategory.SUBSIDY: UncertainValue.exact(-500.0),
+        synthetic: UncertainValue.exact(-250.0),
+    }
+    folded = views.fold_categories(npv_by_category, category_to_group)
+    subsidies_group = display_groups.index(presentation_style.DisplayGroup.SUBSIDIES)
+    assert folded == {subsidies_group: UncertainValue.exact(-750.0)}
+
+    partition = views.StatementPartition(
+        id="landlord",
+        party_label="landlord",
+        primary_label="cash flows",
+        secondary_label="accounting credits",
+        secondary_categories=tuple(
+            category for category, spec in extended_table.items() if spec.accounting_credit
+        ),
+        labels={category: spec.statement_label for category, spec in extended_table.items()},
+    )
+    stub_result: Any = SimpleNamespace(
+        perspective_id="landlord_synthetic",
+        scope_payer=Actor.LANDLORD,
+        npv_by_category=npv_by_category,
+        total_npv_in_euro=UncertainValue.exact(-750.0),
+        modernization_levy=None,
+    )
+    statement = views.perspective_statement(stub_result, partition)
+    assert [(line.category, line.label, line.npv_in_euro) for line in statement.cash_lines] == [
+        (CostCategory.SUBSIDY, "subsidies received", -500.0),
+        (synthetic, "climate bonus received", -250.0),
+    ]
+    assert statement.net_position_in_euro == -750.0

@@ -264,7 +264,7 @@ Rules the loader enforces (a `CostDataError`, as for an unknown source id today)
 | `field_data` | at least one source of kind `FIELD_DATA` (§4.3) |
 | `published` | an excerpt of a source that is not `EXPERT_ESTIMATE`, whose value and unit equal the stored best estimate, and that source's archive path and hash (§4.3) |
 | `derived` | a `derivation` whose operands are excerpts or other database values (§4.3) |
-| `judgement` | an estimate record: a source of kind `EXPERT_ESTIMATE` naming who estimated, when and on what basis; for author `ai` its batch file (§4.7) |
+| `judgement` | registered sources; an estimate (author `ai`, or a value no cited source states) also needs a source of kind `EXPERT_ESTIMATE` naming who estimated, when and on what basis, and for author `ai` its batch file (§4.7). A value whose cited source states it but has no checked excerpt is `judgement` with those sources alone (§3, D17) |
 | `ai_checked_by_human` | a `checked` block: `{"by": "<name>", "on": "<date>", "what": "<what was checked>"}` (D12) |
 | a band (`min` ≠ `max`) | `band_basis`; `source_statistic` and `source_range` need an excerpt or a `FIELD_DATA` source that states the two ends |
 | a device row | `price_scope` (D7) |
@@ -283,7 +283,7 @@ existing value is `judgement`; the rows differ in their author:
 
 | Rows and sources | Rated |
 |---|---|
-| 128 device rows, 34 energy price rows `[survey]`, the Irish escalation file and CO2 paths citing `src_ai_estimates` | `judgement`, `ai`; a field of such a row that cites a human source (the doors' price, the gas rows' IPCC factor) is `judgement`, `human` |
+| 128 device rows, 34 energy price rows `[survey]`, the Irish escalation file and CO2 paths citing `src_ai_estimates` | `judgement`, `ai`; a field of such a row that cites only a human source (the 2026 door prices) is `judgement`, `human`. The 2035 door prices carry the 2026 price forward with the AI escalation and stay `ai`; the gas rows' emission factor is derived from the AI's value and stays `ai` until step 2 states it per field |
 | 39 device rows that cite no AI estimate (DE 22, AT 17; 38 of them migrated from `configuration.py`), the energy prices with human sources, the German and Austrian escalation files and CO2 paths, the allocation rules, the tariff | `judgement`, `human` |
 | subsidy schemes transcribed by an AI from `src_seai_*` (45 `[survey]`) | `judgement`, `ai` |
 | the German and Austrian subsidy schemes | `judgement`, `human` |

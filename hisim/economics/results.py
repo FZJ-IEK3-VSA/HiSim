@@ -789,6 +789,8 @@ class LifecycleCostResult:
             )
             for parameter in parameters:
                 source_ids.extend(parameter.source_ids)
+        for parameter in report.discounting_parameters:
+            source_ids.extend(parameter.source_ids)
         if self.source_resolver:
             seen = set()
             for source_id in source_ids:

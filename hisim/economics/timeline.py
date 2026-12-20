@@ -118,7 +118,6 @@ class AllocationTarget:
     CO2_SPLIT = "co2_split"
     MAINTENANCE_SPLIT = "maintenance_split"
     SYSTEM = "system"
-    LANDLORD_BY_DEFAULT = "landlord_by_default"
     TRANSFER_PAIR = "transfer_pair"
 
 

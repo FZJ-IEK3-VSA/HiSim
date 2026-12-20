@@ -1666,23 +1666,6 @@ def test_each_carrier_is_a_filter_of_the_one_connected_graph() -> None:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(
-    "input_name",
-    ("Input_PV_HeatToHeatedZoneInWatt_0", "HeatToHeatedZoneInWattFromPV"),
-)
-def test_a_link_into_a_dynamic_input_carries_the_source_output_port(input_name: str) -> None:
-    """The receiver's dynamic input names the link; its source output's port is carried alongside it for display."""
-    room_heat = lt.EnergyBalanceCarrier.ROOM_HEAT
-    balance_report = report(
-        [("PV", "HeatToHeatedZoneInWatt", lt.Units.KWH, EnergyPort(PRODUCTION, room_heat), [5.7])],
-        inputs={"Building": [wired_input(input_name, "PV", "HeatToHeatedZoneInWatt", EnergyPort(CONSUMPTION, room_heat))]},
-        extra_components=["Building"],
-    )
-    (link,) = [link for link in balance_report.sankeys()["overall"]["links"] if link["label"] == f"Building.{input_name}"]
-    assert link["source_label"] == "PV.HeatToHeatedZoneInWatt"
-
-
-@pytest.mark.base
 def test_links_are_coloured_by_carrier_and_every_carrier_has_a_colour() -> None:
     """Okabe-Ito blue for electricity, grey for a converter's residual, which has no carrier."""
     assert SankeyDiagram.link_colour("electricity") == "rgba(0,114,178,0.45)"

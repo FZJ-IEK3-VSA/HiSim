@@ -732,18 +732,14 @@ def test_a_battery_auto_sized_binds_one_occupancy_fact_and_two_need_a_verb() -> 
     )
 
     pinned, pinned_record = expand_text(
-        site(Real.WEATHER, Real.OCCUPANCY)
+        site_entries
         + imports(
             array,
             "battery: {assembly: storage/battery, parameters: {capacity_in_kwh: 10, power_in_watt: 5000}}",
         )
     )
-    assert pinned.components["battery-Battery"].sizing_sources[
-        "household_electricity_consumption_in_kwh_per_year"
-    ] == SourceReference(
-        component="UTSPConnector", fact="household_electricity_consumption_in_kwh_per_year"
-    )
-    assert ports(pinned_record, "battery")["household_electricity"].decision == "bound"
+    assert "household_electricity_consumption_in_kwh_per_year" not in pinned.components["battery-Battery"].sizing_sources
+    assert ports(pinned_record, "battery")["household_electricity"].decision == "inactive"
 
 
 @pytest.mark.assemblies

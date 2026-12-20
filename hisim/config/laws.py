@@ -402,8 +402,8 @@ class _StepRoundedLaw(_UnaryLaw):
 
     def __init__(self, inner: SizingLaw, step: float) -> None:
         """Stores the wrapped law and the positive step."""
-        if step <= 0:
-            raise SizingError(f"rounded_to() needs a positive step; got {step!r}")
+        if isinstance(step, bool) or not math.isfinite(step) or step <= 0:
+            raise SizingError(f"rounded_to() needs a finite positive step; got {step!r}")
         super().__init__(inner)
         self.step = step
 

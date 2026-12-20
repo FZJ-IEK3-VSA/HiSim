@@ -40,6 +40,11 @@ from hisim.building_sizer_utils.interface_configs.modular_household_config impor
     read_in_configs,
 )
 from hisim.caching import CacheSettings
+from hisim.components import advanced_battery_bslib
+from hisim.components.loadprofilegenerator_utsp_connector import (
+    LpgDataAcquisitionMode,
+    UtspLpgConnector,
+)
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
 from hisim.sim_repository import SimRepository
@@ -398,12 +403,6 @@ def test_building_sizer_setup_sizes_its_battery_from_the_local_lpg_household(
     recording the mode and year the setup asks it for. Every setup must resolve its battery to
     the local-LPG size and pass the run's year to the occupancy fact.
     """
-    from hisim.components import advanced_battery_bslib
-    from hisim.components.loadprofilegenerator_utsp_connector import (
-        LpgDataAcquisitionMode,
-        UtspLpgConnector,
-    )
-
     del default_config_getter_name
     seen: list[tuple[object, int]] = []
 

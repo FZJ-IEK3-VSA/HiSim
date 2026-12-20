@@ -155,7 +155,7 @@ Austrian, four Irish rows) and are excluded too. Consequence: the transmission k
 U-value-times-area-weighted mean of the row's `b_Transmission_*` over its positive-area sub-elements for the whole
 element (`BuildingInformation.EnvelopeElement`), so a wall sub-area with b < 1 can count in the transmission and not
 here; the two uses of the row differ there on purpose. The transmission uses the fixed 0.5 for a configured floor
-U-value and 1 for a configured wall or roof U-value or a configured wall or roof area; the roof's share stays D12's.
+U-value and 1 for a configured wall or roof U-value; the roof's share stays D12's.
 
 **D9 — U_c is the element's U-value without the thermal-bridging surcharge and without a correction for a ventilated
 layer** (owner, 2026-12-02). Eq. 46 and 47 take the transmittance of the opaque part in accordance with ISO 6946;

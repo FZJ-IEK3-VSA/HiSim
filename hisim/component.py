@@ -20,7 +20,6 @@ import json
 import pandas as pd
 
 from hisim import config as cfg
-from hisim.config import lpg_duplicate_seeding
 from hisim import loadtypes as lt
 from hisim import log
 from hisim.economics.facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
@@ -443,11 +442,6 @@ class Component:
     #: inputs; the balance then lists it as exempt instead of undeclared and never draws it as the peer of a port
     #: (:class:`hisim.postprocessing.energy_balance.ports.Exemptions`).
     ENERGY_PORTS_EXEMPT_BECAUSE: ClassVar[Optional[str]] = None
-
-    def __init_subclass__(cls, **kwargs: Any) -> None:
-        """Let the protected occupancy connector receive its local duplicate-seeding behavior at class creation."""
-        super().__init_subclass__(**kwargs)
-        lpg_duplicate_seeding.install_local_lpg_duplicate_seeding(cls)
 
     def metered_exchanges(self) -> Tuple[MeteredExchange, ...]:
         """What this component publishes as the exchange of a carrier at the system boundary; empty for most.

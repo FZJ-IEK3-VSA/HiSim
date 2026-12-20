@@ -171,8 +171,8 @@ class TestExplicitSizes:
         heating_loads = PinnedTwin.facts_read(configured, PinnedTwin.HEAT_PUMP, "heating_load_in_watt")
         assert len(heating_loads) == 1
         assert configured.config_of(PinnedTwin.HEAT_PUMP).set_thermal_output_power_in_watt == heating_loads[0]
-        # The battery's capacity reads the shipped CHR01 consumption and sums every array's peak power;
-        # the 5 kWh floor wins here over the consumption term (4.9 kWh), so it stands at 5.0 kWh.
+        # The battery's capacity reads the shipped CHR01 consumption (2,972 kWh/a -> 16.28 kWh -> 16.5 kWh)
+        # and sums every array's peak power (22.27 kWp -> 33.4 kWh cap); consumption drives it here.
         consumption = PinnedTwin.facts_read(
             configured, PinnedTwin.BATTERY, "household_electricity_consumption_in_kwh_per_year"
         )
@@ -180,8 +180,8 @@ class TestExplicitSizes:
         assert len(consumption) == 1 and consumption[0] > 0
         assert pv_power_in_watt > 0
         battery = configured.config_of(PinnedTwin.BATTERY)
-        assert battery.custom_battery_capacity_generic_in_kilowatt_hour == 5.0
-        assert battery.custom_pv_inverter_power_generic_in_watt == 2_500.0
+        assert battery.custom_battery_capacity_generic_in_kilowatt_hour == 16.5
+        assert battery.custom_pv_inverter_power_generic_in_watt == 8_250.0
 
 
 @pytest.mark.base
@@ -232,4 +232,4 @@ class TestBothSizesInAPythonSetup:
         assert (
             neither.custom_battery_capacity_generic_in_kilowatt_hour,
             neither.custom_pv_inverter_power_generic_in_watt,
-        ) == (6.5, 3250.0)
+        ) == (12.0, 6000.0)

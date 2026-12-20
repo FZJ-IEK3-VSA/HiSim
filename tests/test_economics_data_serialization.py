@@ -791,9 +791,7 @@ class TestSerializationRoundtrip:
             general_leg_in_euro=UncertainValue.exact(1200.0),
             heating_leg_in_euro=UncertainValue.exact(600.0),
             cap_in_euro_per_m2_per_month=3.0,
-            binding_mechanism_by_slot=PerSlot(
-                low=None, best_estimate="§559 general cap 3.00 EUR/m2*mo", high=None
-            ),
+            binding_mechanism_by_slot=PerSlot(low=None, best_estimate="§559 general cap 3.00 EUR/m2*mo", high=None),
         )
         result.assumptions = EconomicAssumptions(
             escalation_rates={"general": ResolvedRate(rate=0.02, origin=RateOrigin.COUNTRY_DEFAULTS)},
@@ -985,9 +983,8 @@ class TestVariantComparison:
         reference = self._result(0.0, 20000.0)
         variant = self._result(15000.0, 5000.0)
         comparison = compare(reference, variant)
-        payback_by_slot = comparison.discounted_payback_years
-        assert payback_by_slot is not None
-        payback = payback_by_slot["best_estimate"]
+        assert comparison.discounted_payback_years is not None
+        payback = comparison.discounted_payback_years.best_estimate
         assert payback is not None and 1 <= payback <= 20
         assert comparison.npv_delta_in_euro.best_estimate < 0  # the variant wins over 20 years
 
@@ -1022,8 +1019,7 @@ class TestVariantComparison:
         payback_by_slot = comparison.discounted_payback_years
         assert payback_by_slot is not None
         npv_delta_by_slot = {
-            "low": comparison.npv_delta_in_euro.minimum,
-            "best_estimate": comparison.npv_delta_in_euro.best_estimate,
+            "low": comparison.npv_delta_in_euro.minimum, "best_estimate": comparison.npv_delta_in_euro.best_estimate,
             "high": comparison.npv_delta_in_euro.maximum,
         }
         for slot, curve in comparison.cumulative_discounted_savings_in_euro.items():
@@ -1043,11 +1039,10 @@ class TestVariantComparison:
         reference = self._result(15000.0, 5000.0)
         variant = self._result(0.0, 20000.0)
         comparison = compare(reference, variant)
-        payback_by_slot = comparison.discounted_payback_years
-        assert payback_by_slot is not None
+        assert comparison.discounted_payback_years is not None
         for slot, curve in comparison.cumulative_discounted_savings_in_euro.items():
             assert curve[1] >= 0 > curve[-1], (slot, curve)
-            assert payback_by_slot[slot] is None
+            assert comparison.discounted_payback_years[slot] is None
         assert comparison.npv_delta_in_euro.minimum > 0
 
     def test_final_curve_point_is_the_npv_saving(self):
@@ -1181,11 +1176,7 @@ class TestTheResultRecordsRefuseWhatTheyCannotVouchFor:
             general_leg_in_euro=UncertainValue.exact(1200.0),
             heating_leg_in_euro=UncertainValue.exact(600.0),
             cap_in_euro_per_m2_per_month=3.0,
-            binding_mechanism_by_slot=PerSlot(
-                low=None,
-                best_estimate=f"{LevyBindingMechanism.GENERAL_CAP} 3.00 EUR/m2*mo",
-                high=None,
-            ),
+            binding_mechanism_by_slot=PerSlot(low=None, best_estimate=f"{LevyBindingMechanism.GENERAL_CAP} 3.00 EUR/m2*mo", high=None),
         )
         assert summary.cap_binding_in_best_estimate
         assert summary.to_json()["binding_mechanism_by_slot"] == {

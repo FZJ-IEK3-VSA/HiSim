@@ -97,7 +97,7 @@ class TestNoStringKeyedSlotDictionaries:
     #: Qualified functions allowed to parse document band keys, keyed by path.
     BAND_PARSER_ALLOW_LIST = {
         "views.py": {"_value_band"},
-        "provenance.py": {"ProvenanceLedger.from_json"},
+        "provenance.py": {"ParameterProvenance.from_json"},
     }
     FORBIDDEN_HELPER_NAMES = {
         "SLOT_NAMES",

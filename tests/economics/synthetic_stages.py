@@ -17,9 +17,10 @@ rates a test declares.
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.catalog_entries import DeviceEntry, EnergyPriceEntry
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import (
@@ -29,6 +30,7 @@ from hisim.economics.facts import (
     ExistingAssetRegister,
 )
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
+from hisim.economics.sources import RowEvidence
 from hisim.economics.staged import Stage
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
 from hisim.economics.subsidies import (
@@ -178,9 +180,6 @@ def write_database(directory: str, with_heat_pump_entry: bool = False) -> CostDa
                 "co2_price_exposure": 0.0,
                 "tax_and_levy_share": 0.0,
                 "quantity_unit": "kWh",
-                "source_ids": ["src_staged_test"],
-                "evidence_class": "judgement",
-                "author": "human",
                 "notes": "The only purchase price the synthetic database carries.",
             },
             {
@@ -196,14 +195,12 @@ def write_database(directory: str, with_heat_pump_entry: bool = False) -> CostDa
                 "co2_price_exposure": 0.0,
                 "tax_and_levy_share": 0.0,
                 "quantity_unit": "kWh",
-                "source_ids": ["src_staged_test"],
-                "evidence_class": "judgement",
-                "author": "human",
-                "band_basis": "judgement",
                 "notes": "The feed-in remuneration a selling stage is credited at.",
             },
         ]
     }
+    for row in prices["entries"]:
+        row["provenance"] = human_judgement_provenance(row, EnergyPriceEntry.provenance_keys_for(EnergyCarrier(row["carrier"])), "src_staged_test")
     with open(f"{directory}/sources.json", "w", encoding="utf-8") as handle:
         json.dump(sources, handle)
     with open(f"{directory}/energy_prices_{SyntheticPlan.COUNTRY}.json", "w", encoding="utf-8") as handle:
@@ -225,17 +222,33 @@ def write_database(directory: str, with_heat_pump_entry: bool = False) -> CostDa
                     "embodied_co2": {"value": 0.0, "per_unit": "kW"},
                     "vat_rate": 0.0,
                     "price_basis": "AS_LEGACY",
-                    "source_ids": ["src_staged_test"],
-                    "evidence_class": "judgement",
-                    "author": "human",
                     "price_scope": "installed",
                     "notes": "Synthetic heat-pump price for the staged replacement test.",
                 }
             ]
         }
+        for row in devices["entries"]:
+            row["provenance"] = human_judgement_provenance(row, DeviceEntry.provenance_keys(), "src_staged_test")
         with open(f"{directory}/devices_{SyntheticPlan.COUNTRY}.json", "w", encoding="utf-8") as handle:
             json.dump(devices, handle)
     return CostDatabase(directory)
+
+
+def human_judgement_provenance(row: Dict[str, Any], field_names: Sequence[str], source_id: str) -> Dict[str, Any]:
+    """Return the provenance blocks of a synthetic data row: every named field rated judgement by a human, citing one source.
+
+    A field that holds a band (min != max) gets the band basis judgement, which the loader demands of a band and refuses
+    elsewhere. Example: ``human_judgement_provenance(row, DeviceEntry.provenance_keys(), "src_staged_test")``.
+    """
+    return {
+        field_name: {
+            "evidence_class": "judgement",
+            "author": "human",
+            **({"band_basis": "judgement"} if RowEvidence.holds_band(row.get(field_name)) else {}),
+            "source_ids": [source_id],
+        }
+        for field_name in field_names
+    }
 
 
 def always_eligible_scheme(

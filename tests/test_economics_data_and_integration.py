@@ -18,11 +18,13 @@ import pytest
 from hisim.config import SizingContext
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.adapter import FactsExtractors
+from hisim.economics.catalog_entries import EnergyPriceEntry
 from hisim.economics.database import CostDatabase
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
 from hisim.economics.uncertainty import UncertainValue
 from hisim.economics.validation import validate_all, validate_cost_database
 from hisim.loadtypes import ComponentType, InstallationLocation, LoadTypes, Units
+from tests.economics.synthetic_stages import human_judgement_provenance
 
 pytestmark = pytest.mark.base
 
@@ -252,6 +254,7 @@ class TestResolvedEntries:
         a rehydrated ledger duplicated an existing datapoint under a new id — which would silently
         renumber the ids that exported cash-flow rows already point at.
         """
+        from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
         from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
 
         original = ProvenanceLedger()
@@ -261,6 +264,8 @@ class TestResolvedEntries:
             origin=ParameterOrigin.DATABASE_ENTRY,
             data_file="devices_XX.json",
             source_ids=("src_test",),
+            evidence_class=EvidenceClass.JUDGEMENT,
+            author=EvidenceAuthor.HUMAN,
         )
         second = ParameterProvenance(
             parameter="parameters.interest_rate",
@@ -614,9 +619,9 @@ class TestLoaderErrorsAreLocated:
                             "carrier": carrier,
                             "year": 2024,
                             "working_price_in_euro_per_kwh": 0.3,
-                            "source_ids": ["src_expert_migration"],
-                            "evidence_class": "judgement",
-                            "author": "human",
+                            "provenance": human_judgement_provenance(
+                                {}, EnergyPriceEntry.provenance_keys_for(EnergyCarrier.ELECTRICITY), "src_expert_migration"
+                            ),
                         }
                     ]
                 },
@@ -700,8 +705,8 @@ class TestTheMigratedIndustrialEntries:
         database = CostDatabase()
         entry = database.get_device_entry(asset_class, 2024, "DE")
 
-        assert entry.source_ids
-        for source_id in entry.source_ids:
+        assert entry.cited_source_ids()
+        for source_id in entry.cited_source_ids():
             assert database.sources.entries[source_id].citation
 
 

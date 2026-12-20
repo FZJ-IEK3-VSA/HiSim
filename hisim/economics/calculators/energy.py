@@ -185,7 +185,7 @@ def contract_from_price_entry(entry: EnergyPriceEntry, country: str) -> TariffCo
             working_price_in_euro_per_kwh=entry.working_price_in_euro_per_kwh,
         ),
         standing_charge_in_euro_per_year=entry.standing_charge_in_euro_per_year,
-        source_ids=entry.source_ids,
+        source_ids=entry.cited_source_ids(("working_price_in_euro_per_kwh", "standing_charge_in_euro_per_year")),
         is_default_contract=True,
     )
 
@@ -212,7 +212,9 @@ def default_contract(
             duration_in_years=StatedPrices.FEED_IN_DURATION_IN_YEARS,
         )
         contract.source_ids = tuple(contract.source_ids) + tuple(
-            source_id for source_id in feed_in_entry.source_ids if source_id not in contract.source_ids
+            source_id
+            for source_id in feed_in_entry.cited_source_ids(("working_price_in_euro_per_kwh", "feed_in_kind"))
+            if source_id not in contract.source_ids
         )
     return contract
 

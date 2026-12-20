@@ -16,7 +16,7 @@ from typing import FrozenSet, List, Optional, Protocol, Tuple
 
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.results import LevyBindingMechanism
-from hisim.economics.sources import RowEvidence
+from hisim.economics.sources import FieldEvidence
 from hisim.economics.timeline import (
     Actor,
     AllocationTarget,
@@ -343,6 +343,9 @@ class DE2024Ruleset:
         if spec.allocation_target == AllocationTarget.TENANT
     )
 
+    #: The fields of ``allocation_DE_2024.json`` a ruleset is built from; each needs its own provenance block.
+    PROVENANCE_KEYS: Tuple[str, ...] = ("maintenance_apportionable_share", "modernization_levy", "co2_cost_split_tiers")
+
     def __init__(
         self,
         levy: Optional[ModernizationLevyParameters] = None,
@@ -379,14 +382,14 @@ class DE2024Ruleset:
             OSError: If the file does not exist.
             KeyError: If a mandatory block or field is missing.
             CostDataError: If ``heating_measure_component_types`` names something that is not a
-                `loadtypes.ComponentType`, or the file's evidence statement (``source_ids``, ``evidence_class``,
-                ``author``) is missing or invalid.
+                `loadtypes.ComponentType`, or a field of `PROVENANCE_KEYS` has no valid provenance block
+                (`sources.FieldEvidence`).
         """
         path = os.path.join(base_path or DE2024Ruleset.DEFAULT_ALLOCATION_PATH, "allocation_DE_2024.json")
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
         # The sources are resolved by the data-file check (`validation.validate_cost_database`), which holds the registry.
-        RowEvidence.from_row(raw, path)
+        FieldEvidence.from_row(raw, DE2024Ruleset.PROVENANCE_KEYS, path)
         levy_raw = raw["modernization_levy"]
         levy = ModernizationLevyParameters(
             levy_rate_per_year=levy_raw["levy_rate_per_year"],

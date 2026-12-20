@@ -27,7 +27,7 @@ from typing import (
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import SourceEntry, SourceRegistry
-from hisim.economics.sources import RowEvidence
+from hisim.economics.sources import EvidenceStatement, RowEvidence
 from hisim.economics.facts import ComponentCostFacts
 from hisim.economics.provenance import (
     ParameterOrigin,
@@ -785,6 +785,9 @@ class SubsidyScheme:
     #: the schema; every renderer reads :attr:`label`, which falls back to the id, and `validate`
     #: warns about a scheme that ships without one.
     display_name: Optional[str] = None
+    #: The evidence statement of a catalog-loaded scheme (class, author, band basis, sources), which its ledger
+    #: records carry; None for a scheme defined in Python.
+    evidence: Optional[EvidenceStatement] = None
 
     @property
     def label(self) -> str:
@@ -983,6 +986,7 @@ class SubsidyCatalog:
                     payout_kind=PayoutKind(item.get("payout", {}).get("kind", "UPFRONT_GRANT")),
                     source_ids=source_ids,
                     display_name=item.get("display_name") or None,
+                    evidence=evidence.statement,
                 )
             )
         questions = {}
@@ -1177,12 +1181,12 @@ class SubsidyCatalog:
     ) -> int:
         """Record the provenance-ledger entry backing one award of `scheme` and return its id.
 
-        A catalog-loaded scheme cites the registry ids resolved at load time, with its `legal_basis` and `url` in
-        `detail`, so `explain` reaches the legal text. A scheme defined in Python is recorded as
-        :attr:`ParameterOrigin.IN_MEMORY_DEFINITION`.
+        A catalog-loaded scheme cites the registry ids resolved at load time and its evidence class and author, with
+        its `legal_basis` and `url` in `detail`, so `explain` reaches the legal text. A scheme defined in Python, which
+        states no evidence, is recorded as :attr:`ParameterOrigin.IN_MEMORY_DEFINITION`.
         """
         detail = f"{scheme.legal_basis} <{scheme.url}>"
-        if scheme.source_ids:
+        if scheme.evidence is not None:
             return ledger.record(
                 ParameterProvenance(
                     parameter=f"subsidy.{scheme.id}",
@@ -1191,6 +1195,10 @@ class SubsidyCatalog:
                     data_file=f"subsidy_catalog/{self.country}.json#{scheme.id}",
                     source_ids=scheme.source_ids,
                     detail=detail,
+                    evidence_class=scheme.evidence.evidence_class,
+                    author=scheme.evidence.authorship.author,
+                    band_basis=scheme.evidence.band_basis,
+                    derivation=scheme.evidence.derivation,
                 )
             )
         return ledger.record(

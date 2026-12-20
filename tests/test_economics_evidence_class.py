@@ -1,9 +1,10 @@
 """The evidence statements of the cost and subsidy data files: vocabularies, parsing, loader rules, shipped data.
 
-Every row of a data file that cites `source_ids` also states its evidence class and author, a band states what it
-rests on, a device row states what its price covers, and every registry entry states its author. These tests call
-the parsing functions directly, then check that each loader refuses a row that breaks a rule, and that every shipped
-file carries the statements and loads.
+Every value of a data file states its evidence class and author beside its `source_ids`, a band states what it rests
+on, a device row states what its price covers, and every registry entry states its author. These tests call the
+parsing functions directly, then check that each loader refuses a row that breaks a rule, and that every shipped
+file carries the statements and loads. The per-field provenance blocks have their own tests in
+`test_economics_provenance_per_field.py`.
 """
 
 import json
@@ -17,14 +18,12 @@ import pytest
 from hisim.economics.actors import DE2024Ruleset
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import CostDatabase
+from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, PriceScope
 from hisim.economics.sources import (
     Authorship,
-    BandBasis,
-    EvidenceAuthor,
-    EvidenceClass,
     EvidenceStatement,
+    FieldEvidence,
     HumanCheck,
-    PriceScope,
     RowEvidence,
     SourceEntry,
     SourceRegistry,
@@ -36,7 +35,7 @@ pytestmark = pytest.mark.base
 
 
 def _statement(**overrides: Any) -> Dict[str, Any]:
-    """A complete row-level statement, with the given keys replaced or added."""
+    """A complete statement (a provenance block, or a row's one statement), with the given keys replaced or added."""
     raw: Dict[str, Any] = {"source_ids": ["src_a"], "evidence_class": "judgement", "author": "human"}
     raw.update(overrides)
     return raw
@@ -181,7 +180,7 @@ class TestEvidenceStatement:
         assert statement.band_basis == BandBasis.SOURCE_RANGE
 
     def test_the_band_basis_is_optional_here(self):
-        """Whether a statement needs a band basis depends on the values it covers, which `RowEvidence` decides."""
+        """Whether a statement needs a band basis depends on the values it covers, which its caller decides."""
         assert EvidenceStatement.from_json(_statement(), "row").band_basis is None
 
     @pytest.mark.parametrize("source_ids", [None, []])
@@ -240,49 +239,37 @@ class TestBands:
             "maintenance_rate_per_year": {"min": 0.01, "best_estimate": 0.015, "max": 0.025},
             "service_life_in_years": 18,
             "specific_investment": {"value": {"min": 1100, "best_estimate": 1500, "max": 2100}, "per_unit": "kW"},
-            "field_sources": {"x": {"min": 1, "best_estimate": 2, "max": 3}},
+            "derivation": {"band": {"min": 1, "best_estimate": 2, "max": 3}},
         }
         assert RowEvidence.banded_fields(row) == ["maintenance_rate_per_year", "specific_investment"]
 
 
 class TestRowEvidence:
-    """The statements of one row, and the band-basis rule."""
+    """The one statement of a row whose values share it, and the band-basis rule."""
 
     BANDED_PRICE: Dict[str, Any] = {"value": {"min": 1100, "best_estimate": 1500, "max": 2100}, "per_unit": "kW"}
 
-    def test_a_field_without_its_own_statement_takes_the_rows(self):
-        """`field_sources` refines single fields; every other field is covered by the row."""
-        evidence = RowEvidence.from_row(_statement(author="ai", field_sources={"service_life_in_years": _statement(source_ids=["src_b"])}), "row")
-        assert evidence.statement_for("service_life_in_years").authorship.author == EvidenceAuthor.HUMAN
-        assert evidence.statement_for("specific_investment") is evidence.row
-        assert evidence.field_source_ids() == {"service_life_in_years": ("src_b",)}
+    def test_the_row_states_one_statement(self):
+        """A CO2 path or a scheme is read as one statement covering every value of the row."""
+        evidence = RowEvidence.from_row(_statement(points={"2024": 45}), "row")
+        assert evidence.statement.source_ids == ("src_a",)
+        assert evidence.located_statements("row") == [("row", evidence.statement)]
 
-    def test_the_old_list_form_of_field_sources_is_refused(self):
-        """A field entry that is a bare id list carries no class or author and must be rewritten."""
-        with pytest.raises(CostDataError, match=r"row.field_sources.specific_investment must be an object"):
-            RowEvidence.from_row(_statement(field_sources={"specific_investment": ["src_a"]}), "row")
+    @pytest.mark.parametrize("key", ["provenance", "field_sources"])
+    def test_per_field_statements_are_refused(self, key: str):
+        """A row of this kind states its evidence once; per-field blocks beside it would leave two answers."""
+        with pytest.raises(CostDataError, match="states evidence per field"):
+            RowEvidence.from_row(_statement(**{key: {"points": _statement()}}), "row")
 
-    def test_a_band_covered_by_the_row_needs_the_rows_band_basis(self):
+    def test_a_band_needs_the_rows_band_basis(self):
         """A band whose basis nobody states fails the load."""
         with pytest.raises(CostDataError, match="specific_investment is a band .* so the row must state band_basis"):
             RowEvidence.from_row(_statement(specific_investment=self.BANDED_PRICE), "row")
         RowEvidence.from_row(_statement(specific_investment=self.BANDED_PRICE, band_basis="judgement"), "row")
 
-    def test_a_band_covered_by_its_own_statement_needs_its_band_basis(self):
-        """The basis must sit where the band's sources are stated, not on the row."""
-        row = _statement(band_basis="judgement", specific_investment=self.BANDED_PRICE, field_sources={"specific_investment": _statement()})
-        with pytest.raises(CostDataError, match="so field_sources.specific_investment must state band_basis"):
-            RowEvidence.from_row(row, "row")
-
     def test_an_exact_value_needs_no_band_basis(self):
         """A degenerate band (min = max) has no spread to explain."""
         RowEvidence.from_row(_statement(specific_investment={"value": {"min": 5, "best_estimate": 5, "max": 5}}), "row")
-
-    def test_a_field_statement_with_ai_checked_by_human_needs_its_block(self):
-        """The check rule applies inside `field_sources` as on the row."""
-        row = _statement(field_sources={"specific_investment": _statement(author="ai_checked_by_human")})
-        with pytest.raises(CostDataError, match="ai_checked_by_human needs a checked block"):
-            RowEvidence.from_row(row, "row")
 
 
 class TestRegistry:
@@ -323,18 +310,18 @@ class TestRegistry:
             self._registry(tmp_path, [{**self.ENTRY, "author": "ai_checked_by_human"}])
 
     def test_resolve_evidence_resolves_every_statement_once(self, tmp_path):
-        """The sources of the row and of each field count as referenced, and each is returned once."""
+        """The sources of every field's block count as referenced, and each is returned once."""
         registry = self._registry(tmp_path, [self.ENTRY, {**self.ENTRY, "id": "src_b"}])
-        evidence = RowEvidence.from_row(_statement(field_sources={"x": _statement(source_ids=["src_b", "src_a"])}), "row")
+        evidence = FieldEvidence.from_row({"provenance": {"x": _statement(), "y": _statement(source_ids=["src_b", "src_a"])}}, ["x", "y"], "row")
         resolved = registry.resolve_evidence(evidence, "row")
         assert [entry.source_id for entry in resolved] == ["src_a", "src_b"]
         assert registry.referenced_ids() == ["src_a", "src_b"]
 
-    def test_an_unknown_id_in_a_field_statement_is_located(self, tmp_path):
-        """The error names the field whose statement cites the unknown id."""
+    def test_an_unknown_id_in_a_block_is_located(self, tmp_path):
+        """The error names the field whose block cites the unknown id."""
         registry = self._registry(tmp_path, [self.ENTRY])
-        evidence = RowEvidence.from_row(_statement(field_sources={"x": _statement(source_ids=["src_missing"])}), "row")
-        with pytest.raises(CostDataError, match=r"row.field_sources.x: unknown source id 'src_missing'"):
+        evidence = FieldEvidence.from_row({"provenance": {"x": _statement(source_ids=["src_missing"])}}, ["x"], "row")
+        with pytest.raises(CostDataError, match=r"row.provenance.x: unknown source id 'src_missing'"):
             registry.resolve_evidence(evidence, "row")
 
     def test_field_data_is_checked_against_the_registry_kinds(self, tmp_path):
@@ -355,52 +342,53 @@ class TestLoadersRefuseUnratedRows:
         with pytest.raises(CostDataError, match="misses mandatory field 'price_scope'"):
             CostDatabase(directory)
 
-    def test_an_energy_price_row_without_author(self, tmp_path):
-        """A price row nobody claims fails the cost database load."""
+    def test_an_energy_price_block_without_author(self, tmp_path):
+        """A price nobody claims fails the cost database load."""
         directory = _clone(tmp_path, CostDatabase.DEFAULT_PATH, "cost_database")
-        _rewrite(os.path.join(directory, "energy_prices_AT.json"), lambda data: data["entries"][0].pop("author"))
-        with pytest.raises(CostDataError, match="energy_prices_AT.json.*misses mandatory field 'author'"):
+        _rewrite(os.path.join(directory, "energy_prices_AT.json"), lambda data: data["entries"][0]["provenance"]["working_price_in_euro_per_kwh"].pop("author"))
+        with pytest.raises(CostDataError, match="energy_prices_AT.json.*provenance.working_price_in_euro_per_kwh misses mandatory field 'author'"):
             CostDatabase(directory)
 
-    def test_a_device_row_claiming_a_check_without_the_block(self, tmp_path):
-        """`ai_checked_by_human` without a signed block fails the load of a shipped-format file."""
+    def test_a_device_block_claiming_a_check_without_the_signed_block(self, tmp_path):
+        """`ai_checked_by_human` without a signed `checked` block fails the load of a shipped-format file."""
         directory = _clone(tmp_path, CostDatabase.DEFAULT_PATH, "cost_database")
-        _rewrite(os.path.join(directory, "devices_IE.json"), lambda data: data["entries"][0].update(author="ai_checked_by_human"))
+        _rewrite(os.path.join(directory, "devices_IE.json"), lambda data: data["entries"][0]["provenance"]["service_life_in_years"].update(author="ai_checked_by_human"))
         with pytest.raises(CostDataError, match="ai_checked_by_human needs a checked block"):
             CostDatabase(directory)
 
-    def test_a_field_data_row_without_a_field_data_source(self, tmp_path):
-        """Rating a row citing an AI estimate as field data fails the load."""
+    def test_a_field_data_block_without_a_field_data_source(self, tmp_path):
+        """Rating a value citing an AI estimate as field data fails the load."""
         directory = _clone(tmp_path, CostDatabase.DEFAULT_PATH, "cost_database")
-        _rewrite(os.path.join(directory, "devices_IE.json"), lambda data: data["entries"][0].update(evidence_class="field_data"))
+        _rewrite(os.path.join(directory, "devices_IE.json"), lambda data: data["entries"][0]["provenance"]["specific_investment"].update(evidence_class="field_data"))
         with pytest.raises(CostDataError, match="field_data needs a source of kind FIELD_DATA"):
             CostDatabase(directory)
 
-    def test_a_banded_row_without_band_basis(self, tmp_path):
-        """A device band whose basis is not stated fails the load."""
+    def test_a_banded_field_without_band_basis(self, tmp_path):
+        """A device band whose basis is not stated in its field's block fails the load."""
         directory = _clone(tmp_path, CostDatabase.DEFAULT_PATH, "cost_database")
-        _rewrite(os.path.join(directory, "devices_IE.json"), lambda data: data["entries"][0].pop("band_basis"))
+        _rewrite(os.path.join(directory, "devices_IE.json"), lambda data: data["entries"][0]["provenance"]["specific_investment"].pop("band_basis"))
         with pytest.raises(CostDataError, match="must state band_basis"):
             CostDatabase(directory)
 
-    @pytest.mark.parametrize("file_name", ["co2_price_paths.json", "escalation_defaults_DE.json"])
-    def test_the_co2_paths_and_escalation_files(self, tmp_path, file_name: str):
-        """The CO2 paths and the escalation defaults state their class like every other row."""
-
-        def drop_class(data: Dict[str, Any]) -> None:
-            target = data["countries"]["DE"]["central"] if file_name == "co2_price_paths.json" else data
-            target.pop("evidence_class")
-
+    def test_the_co2_paths(self, tmp_path):
+        """A CO2 path states its class once for the path."""
         directory = _clone(tmp_path, CostDatabase.DEFAULT_PATH, "cost_database")
-        _rewrite(os.path.join(directory, file_name), drop_class)
+        _rewrite(os.path.join(directory, "co2_price_paths.json"), lambda data: data["countries"]["DE"]["central"].pop("evidence_class"))
         with pytest.raises(CostDataError, match="misses mandatory field 'evidence_class'"):
             CostDatabase(directory)
 
-    def test_the_allocation_file(self, tmp_path):
-        """The landlord-tenant allocation rules state their class and author."""
+    def test_the_escalation_file(self, tmp_path):
+        """The escalation defaults state the class of their carrier rates in the block of that table."""
         directory = _clone(tmp_path, CostDatabase.DEFAULT_PATH, "cost_database")
-        _rewrite(os.path.join(directory, "allocation_DE_2024.json"), lambda data: data.pop("author"))
-        with pytest.raises(CostDataError, match="misses mandatory field 'author'"):
+        _rewrite(os.path.join(directory, "escalation_defaults_DE.json"), lambda data: data["provenance"]["carriers"].pop("evidence_class"))
+        with pytest.raises(CostDataError, match="provenance.carriers misses mandatory field 'evidence_class'"):
+            CostDatabase(directory)
+
+    def test_the_allocation_file(self, tmp_path):
+        """The landlord-tenant allocation rules state the author of each rule."""
+        directory = _clone(tmp_path, CostDatabase.DEFAULT_PATH, "cost_database")
+        _rewrite(os.path.join(directory, "allocation_DE_2024.json"), lambda data: data["provenance"]["modernization_levy"].pop("author"))
+        with pytest.raises(CostDataError, match="provenance.modernization_levy misses mandatory field 'author'"):
             DE2024Ruleset.load(directory)
 
     def test_a_tariff_file(self, tmp_path):
@@ -423,13 +411,13 @@ class TestShippedFiles:
 
     @staticmethod
     def _rows_with_sources(node: Any) -> List[Dict[str, Any]]:
-        """Every JSON object of a document that cites `source_ids`, outside `field_sources`."""
+        """Every JSON object of a document that cites `source_ids` for the whole row, outside the provenance blocks."""
         rows: List[Dict[str, Any]] = []
         if isinstance(node, dict):
             if "source_ids" in node:
                 rows.append(node)
             for key, value in node.items():
-                if key != "field_sources":
+                if key != "provenance":
                     rows.extend(TestShippedFiles._rows_with_sources(value))
         elif isinstance(node, list):
             for value in node:
@@ -446,8 +434,8 @@ class TestShippedFiles:
                     files.append(os.path.join(directory, name))
         return files
 
-    def test_every_row_that_cites_sources_states_its_evidence(self):
-        """A row added without class or author, or a band without basis, fails here before any loader runs."""
+    def test_every_row_that_cites_sources_for_the_whole_row_states_its_evidence(self):
+        """A CO2 path, tariff or scheme added without class or author, or a band without basis, fails here before any loader runs."""
         files_with_rows = 0
         for path in self._shipped_data_files():
             with open(path, encoding="utf-8") as file:
@@ -455,9 +443,15 @@ class TestShippedFiles:
             files_with_rows += bool(rows)
             for row in rows:
                 RowEvidence.from_row(row, os.path.basename(path))
-                if os.path.basename(path).startswith("devices_"):
-                    PriceScope.from_field(row, "price_scope", os.path.basename(path))
         assert files_with_rows > 0
+
+    def test_every_device_row_states_its_price_scope(self):
+        """What a device price covers stays a statement of the row, beside its provenance blocks."""
+        for name in sorted(os.listdir(CostDatabase.DEFAULT_PATH)):
+            if name.startswith("devices_"):
+                with open(os.path.join(CostDatabase.DEFAULT_PATH, name), encoding="utf-8") as file:
+                    for row in json.load(file)["entries"]:
+                        PriceScope.from_field(row, "price_scope", name)
 
     def test_every_registry_entry_states_its_author(self):
         """Both registries load, and the July placeholder source is marked as an AI's."""

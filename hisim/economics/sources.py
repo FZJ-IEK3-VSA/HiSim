@@ -5,114 +5,25 @@ an unknown id fails at load time, so every value can be traced to a citation ("n
 honestly labelled guess (`kind: EXPERT_ESTIMATE`) is admissible. The registry also records which ids were resolved, for
 the orphan and staleness checks and the "sources used" tables.
 
-Beside its `source_ids`, every row states what kind of evidence stands behind its values (`EvidenceClass`), who set
-them (`EvidenceAuthor`) and, where a value is a band, what the band rests on (`BandBasis`); a device row also states
-what its price covers (`PriceScope`). `RowEvidence` reads these statements from a row and refuses a missing or
-unknown one.
+Every value also states what kind of evidence stands behind it (`EvidenceClass`), who set it (`EvidenceAuthor`) and,
+where it is a band, what the band rests on (`BandBasis`); the vocabularies are in `evidence_vocabulary.py`. A row of
+the device, energy price, escalation and allocation files states this per field, in one provenance block per field
+under `provenance` (`FieldEvidence`); a CO2 path, a tariff contract and a subsidy scheme state it once for the row
+(`RowEvidence`). Both refuse a missing, unknown or misplaced statement.
 """
 
 from __future__ import annotations
 
-import enum
 import json
 import os
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Self, Tuple
+from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Union
 
 from hisim.economics.catalog_entries import CostDataError
-from hisim.economics.provenance import ResolvedSource
+from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
+from hisim.economics.provenance import Derivation, ResolvedSource
 from hisim.economics.uncertainty import UncertainValue
-
-
-class DataFileVocabulary(str, enum.Enum):
-    """Base of the closed vocabularies a data file spells as lowercase strings, with the parser that reads them.
-
-    A subclass lists its members; `from_field` reads one from a row and refuses a missing or unknown value with a
-    `CostDataError`, so a misspelt rating fails the load like an unknown source id does.
-    """
-
-    @classmethod
-    def from_field(cls, row: Mapping[str, Any], key: str, context: str) -> Self:
-        """Return the member a data-file row states under `key`.
-
-        Example: ``EvidenceClass.from_field({"evidence_class": "judgement"}, "evidence_class", "devices_DE.json:PV")``
-        returns `EvidenceClass.JUDGEMENT`.
-
-        Args:
-            row: The raw JSON object of the row.
-            key: The field to read.
-            context: The location of the row, quoted in the error.
-
-        Returns:
-            The member whose value equals the field.
-
-        Raises:
-            CostDataError: If the field is missing or null, or its value is not the value of a member.
-        """
-        admissible = ", ".join(member.value for member in cls)
-        if row.get(key) is None:
-            raise CostDataError(f"{context} misses mandatory field {key!r} (one of: {admissible}).")
-        for member in cls:
-            if row[key] == member.value:
-                return member
-        raise CostDataError(f"{context}: {key} {row[key]!r} is not one of: {admissible}.")
-
-
-class EvidenceClass(DataFileVocabulary):
-    """What stands behind the best estimate of a value; the four classes have no order between them.
-
-    - FIELD_DATA: an aggregate over the costs of completed projects, delivered under a data agreement and not
-      published, such as the median installed price of 240 external wall insulations in one region.
-    - PUBLISHED: a study, statistic, statute or price list that states the value for this item, country and unit.
-    - DERIVED: stated arithmetic on field data or published values, such as a 2015 price times a price index.
-    - JUDGEMENT: an estimate by an expert or an AI without a source that states the value.
-    """
-
-    FIELD_DATA = "field_data"
-    PUBLISHED = "published"
-    DERIVED = "derived"
-    JUDGEMENT = "judgement"
-
-
-class EvidenceAuthor(DataFileVocabulary):
-    """Who set a value and its citation, or who entered a registry entry.
-
-    AI_CHECKED_BY_HUMAN is admissible only with a `checked` block that names the person, the date and what was
-    checked (`HumanCheck`); the approval of a pull request is no such check.
-    """
-
-    HUMAN = "human"
-    AI = "ai"
-    AI_CHECKED_BY_HUMAN = "ai_checked_by_human"
-
-
-class BandBasis(DataFileVocabulary):
-    """What the band of a value (its minimum and maximum) rests on.
-
-    - SOURCE_STATISTIC: a statistic of the source or the field data, such as the 10th and 90th percentile.
-    - SOURCE_RANGE: a range the source gives.
-    - JUDGEMENT: an assumption.
-
-    The band states the spread between buildings, not the quality of the data, so it is never widened because a value
-    is an estimate.
-    """
-
-    SOURCE_STATISTIC = "source_statistic"
-    SOURCE_RANGE = "source_range"
-    JUDGEMENT = "judgement"
-
-
-class PriceScope(DataFileVocabulary):
-    """What the price of a device row covers.
-
-    - INSTALLED: what the household pays for the finished job: the device or material, small parts, labour and
-      commissioning, without planning and without removing the old device.
-    - DEVICE_ONLY: the device or material alone.
-    """
-
-    INSTALLED = "installed"
-    DEVICE_ONLY = "device_only"
 
 
 @dataclass(frozen=True)
@@ -231,22 +142,25 @@ class SourceEntry:
 class EvidenceStatement:
     """What one list of sources says about the values it covers: the evidence class, the author and the band basis.
 
-    A row states one for all its values beside `source_ids`; a row whose fields differ states one per field under
-    `field_sources`. Example: ``{"source_ids": ["src_ai_estimates"], "evidence_class": "judgement", "author": "ai",
-    "band_basis": "judgement"}``. `band_basis` is None where the statement covers no band.
+    A provenance block states one for one field: ``"provenance": {"service_life_in_years": {"evidence_class":
+    "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}}``. A CO2 path, a tariff contract and a subsidy
+    scheme state one for the whole row, beside their other keys. `band_basis` is None where the statement covers no
+    band. `derivation`, optional, is the arithmetic that reproduces the value; it is carried into the ledger unread.
     """
 
     source_ids: Tuple[str, ...]
     evidence_class: EvidenceClass
     authorship: Authorship
     band_basis: Optional[BandBasis]
+    derivation: Optional[Derivation] = None
 
     @classmethod
     def from_json(cls, raw: Mapping[str, Any], context: str) -> "EvidenceStatement":
-        """Read a statement from a row or from one entry of its `field_sources`.
+        """Read a statement from a provenance block or from a row that states one for all its values.
 
-        `source_ids`, `evidence_class` and `author` are mandatory; `band_basis` is read when present, and the caller
-        decides whether the values it covers need one (`RowEvidence.from_row`).
+        `source_ids`, `evidence_class` and `author` are mandatory; `band_basis` and `derivation` are read when present,
+        and the caller decides whether the values the statement covers need a band basis (`FieldEvidence.from_row`,
+        `RowEvidence.from_row`).
 
         Args:
             raw: The raw JSON object holding the statement.
@@ -257,16 +171,20 @@ class EvidenceStatement:
 
         Raises:
             CostDataError: If `source_ids` is missing or empty, the class, author or band basis is missing or unknown,
-                or the author `ai_checked_by_human` has no complete `checked` block.
+                the author `ai_checked_by_human` has no complete `checked` block, or `derivation` is not an object.
         """
         source_ids = tuple(raw.get("source_ids") or ())
         if not source_ids:
             raise CostDataError(f"{context} has no source_ids — unsourced datapoints are not admissible (§3.10).")
+        derivation_raw = raw.get("derivation")
+        if derivation_raw is not None and not isinstance(derivation_raw, dict):
+            raise CostDataError(f"{context}: derivation must be an object, got {derivation_raw!r}.")
         return cls(
             source_ids=source_ids,
             evidence_class=EvidenceClass.from_field(raw, "evidence_class", context),
             authorship=Authorship.from_json(raw, context),
             band_basis=BandBasis.from_field(raw, "band_basis", context) if raw.get("band_basis") is not None else None,
+            derivation=Derivation.from_mapping(derivation_raw) if derivation_raw is not None else None,
         )
 
     def check_sources(self, sources: List[SourceEntry], context: str) -> None:
@@ -288,49 +206,46 @@ class EvidenceStatement:
 
 @dataclass(frozen=True)
 class RowEvidence:
-    """The evidence statements of one data-file row: the row's own, and one per field its `field_sources` names.
+    """The one evidence statement of a row whose values share it: a CO2 path, a tariff contract, a subsidy scheme.
 
-    A field without an entry in `field_sources` is covered by the row's statement. Every field that holds a band
-    (a minimum unequal to its maximum) must have a `band_basis` in the statement that covers it.
+    Each of these rows is one priced object that one source sets as a whole: one carbon price series, one supplier's
+    offer, one legal act. The statement stands beside the row's other keys; a row that holds a band (a minimum unequal
+    to its maximum) anywhere must state its `band_basis`.
     """
 
-    row: EvidenceStatement
-    fields: Mapping[str, EvidenceStatement]
+    statement: EvidenceStatement
 
     #: Keys of a row that state evidence, not a value; they are not searched for bands.
-    STATEMENT_KEYS: ClassVar[FrozenSet[str]] = frozenset({"source_ids", "field_sources", "evidence_class", "author", "band_basis", "checked", "price_scope"})
+    STATEMENT_KEYS: ClassVar[FrozenSet[str]] = frozenset({"source_ids", "evidence_class", "author", "band_basis", "checked", "derivation"})
+
+    #: Keys that hold per-field statements, which a row of this kind must not carry.
+    PER_FIELD_KEYS: ClassVar[FrozenSet[str]] = frozenset({"provenance", "field_sources"})
 
     @classmethod
     def from_row(cls, raw: Mapping[str, Any], context: str) -> "RowEvidence":
-        """Read and check the evidence statements of one data-file row.
+        """Read and check the evidence statement of a row that states one for all its values.
 
-        Example: a device row with ``"field_sources": {"specific_investment": {"source_ids": [...], "evidence_class":
-        "judgement", "author": "human", "band_basis": "judgement"}}`` gets that statement for its price and the row's
-        own for every other field.
+        Example: a CO2 path ``{"points": {...}, "source_ids": ["src_nehs_ets2"], "evidence_class": "judgement",
+        "author": "human"}``.
 
         Args:
             raw: The raw JSON object of the row.
             context: Its location, quoted in the errors.
 
         Returns:
-            The row's statement and the per-field statements.
+            The row's statement.
 
         Raises:
-            CostDataError: If a statement is incomplete or invalid (`EvidenceStatement.from_json`), an entry of
-                `field_sources` is not an object, or a field holding a band is covered by a statement without
-                `band_basis`.
+            CostDataError: If the statement is incomplete or invalid (`EvidenceStatement.from_json`), the row carries
+                `provenance` or `field_sources`, or it holds a band and states no `band_basis`.
         """
-        field_statements: Dict[str, EvidenceStatement] = {}
-        for field_name, field_raw in (raw.get("field_sources") or {}).items():
-            field_context = f"{context}.field_sources.{field_name}"
-            if not isinstance(field_raw, dict):
-                raise CostDataError(f"{field_context} must be an object {{source_ids, evidence_class, author[, band_basis]}}, got {field_raw!r}.")
-            field_statements[field_name] = EvidenceStatement.from_json(field_raw, field_context)
-        evidence = cls(row=EvidenceStatement.from_json(raw, context), fields=field_statements)
-        for field_name in cls.banded_fields(raw):
-            if evidence.statement_for(field_name).band_basis is None:
-                where = f"field_sources.{field_name}" if field_name in field_statements else "the row"
-                raise CostDataError(f"{context}: {field_name} is a band (min != max), so {where} must state band_basis.")
+        per_field = sorted(cls.PER_FIELD_KEYS & set(raw.keys()))
+        if per_field:
+            raise CostDataError(f"{context}: {per_field} states evidence per field, but this row states one statement for all its values beside source_ids.")
+        evidence = cls(statement=EvidenceStatement.from_json(raw, context))
+        banded = cls.banded_fields(raw)
+        if banded and evidence.statement.band_basis is None:
+            raise CostDataError(f"{context}: {banded[0]} is a band (min != max), so the row must state band_basis.")
         return evidence
 
     @staticmethod
@@ -375,13 +290,116 @@ class RowEvidence:
             return any(RowEvidence.holds_band(child) for child in value)
         return False
 
-    def statement_for(self, field_name: str) -> EvidenceStatement:
-        """Return the statement that covers one field: its own under `field_sources`, else the row's."""
-        return self.fields.get(field_name, self.row)
+    def located_statements(self, context: str) -> List[Tuple[str, EvidenceStatement]]:
+        """Return the row's statement with its location, the form `SourceRegistry.resolve_evidence` resolves."""
+        return [(context, self.statement)]
 
-    def field_source_ids(self) -> Dict[str, Tuple[str, ...]]:
-        """Return the source ids of each field that has a statement of its own, keyed by field name."""
-        return {field_name: statement.source_ids for field_name, statement in self.fields.items()}
+
+@dataclass(frozen=True)
+class FieldEvidence:
+    """The provenance blocks of one data-file row: one evidence statement per field a calculation reads.
+
+    The blocks stand under the row's `provenance` key, keyed by the field's name in the file. The caller names the
+    fields that need a block (for a device row `catalog_entries.DeviceEntry.provenance_keys`), and every one of them
+    must have one, whether the row states the field's value or leaves it to the loader's default, because the default
+    enters the calculation as a stated value does. A block for any other field, a row-level statement and the
+    retired `field_sources` are refused, so a row states each field's evidence once and in one place. A block states
+    `band_basis` exactly when its field holds a band.
+    """
+
+    fields: Mapping[str, EvidenceStatement]
+
+    #: Keys of a provenance block; any other key is refused, so a misspelt `band_basis` cannot pass unread.
+    BLOCK_KEYS: ClassVar[FrozenSet[str]] = frozenset({"source_ids", "evidence_class", "author", "checked", "band_basis", "derivation"})
+
+    #: Row-level keys that a row with provenance blocks must not carry: the statement belongs to each field.
+    ROW_LEVEL_KEYS: ClassVar[FrozenSet[str]] = frozenset({"source_ids", "evidence_class", "author", "checked", "band_basis", "derivation", "field_sources"})
+
+    @classmethod
+    def from_row(cls, raw: Mapping[str, Any], field_names: Sequence[str], context: str) -> "FieldEvidence":
+        """Read and check the provenance block of every named field of one row.
+
+        Example: an energy price row needs ``"provenance": {"working_price_in_euro_per_kwh": {"evidence_class":
+        "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]}, ...}`` with one
+        block for each of its fields.
+
+        Args:
+            raw: The raw JSON object of the row.
+            field_names: The fields that need a block, by their name in the file.
+            context: The location of the row, quoted in the errors.
+
+        Returns:
+            The statement of each named field, in the order of `field_names`.
+
+        Raises:
+            CostDataError: If the row carries a row-level statement or `field_sources`, has no `provenance` object, a
+                named field has no block, a block names a field that is not named, a block is not an object or has an
+                unknown key, a statement is incomplete or invalid (`EvidenceStatement.from_json`), or a block's
+                `band_basis` is missing on a field that holds a band or stated on one that holds none.
+        """
+        row_level = sorted(cls.ROW_LEVEL_KEYS & set(raw.keys()))
+        if row_level:
+            raise CostDataError(f"{context}: {row_level} stand at row level; each field states its evidence in its own block under provenance.")
+        blocks = raw.get("provenance")
+        if not isinstance(blocks, dict):
+            raise CostDataError(f"{context} has no provenance object with one block per field, got {blocks!r}.")
+        missing = [field_name for field_name in field_names if field_name not in blocks]
+        if missing:
+            raise CostDataError(f"{context}: provenance has no block for {missing}; every field a calculation reads needs one.")
+        unknown = sorted(set(blocks.keys()) - set(field_names))
+        if unknown:
+            raise CostDataError(f"{context}: provenance names {unknown}, which are not fields of this row (fields: {list(field_names)}).")
+        statements: Dict[str, EvidenceStatement] = {}
+        for field_name in field_names:
+            statements[field_name] = cls.block_statement(blocks[field_name], raw.get(field_name), f"{context}.provenance.{field_name}")
+        return cls(fields=statements)
+
+    @staticmethod
+    def block_statement(block: Any, field_value: Any, context: str) -> EvidenceStatement:
+        """Read one provenance block and check its band basis against the value of its field.
+
+        Example: the block ``{"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids":
+        ["src_ai_estimates"]}`` is admissible for ``{"min": 0.3, "best_estimate": 0.35, "max": 0.42}`` and refused for
+        the exact value ``0.35``, which has no band to rest on anything.
+
+        Args:
+            block: The block as it stands in the file.
+            field_value: The value of the block's field in the row, None if the row leaves it to the default.
+            context: The location of the block, quoted in the errors.
+
+        Returns:
+            The block's statement.
+
+        Raises:
+            CostDataError: If the block is not an object, has a key outside `BLOCK_KEYS`, is incomplete or invalid, or
+                its `band_basis` is missing for a banded value or stated for a value without a band.
+        """
+        if not isinstance(block, dict):
+            raise CostDataError(f"{context} must be an object {{evidence_class, author, source_ids[, band_basis, derivation]}}, got {block!r}.")
+        unknown = sorted(set(block.keys()) - FieldEvidence.BLOCK_KEYS)
+        if unknown:
+            raise CostDataError(f"{context}: unknown keys {unknown} (a block holds {sorted(FieldEvidence.BLOCK_KEYS)}).")
+        statement = EvidenceStatement.from_json(block, context)
+        is_banded = RowEvidence.holds_band(field_value)
+        if is_banded and statement.band_basis is None:
+            raise CostDataError(f"{context}: the field is a band (min != max), so its block must state band_basis.")
+        if not is_banded and statement.band_basis is not None:
+            raise CostDataError(f"{context}: band_basis is stated, but the field holds no band (min != max).")
+        return statement
+
+    def statement_for(self, field_name: str) -> EvidenceStatement:
+        """Return the statement of one field, by its name in the file.
+
+        Raises:
+            CostDataError: If the field has no block.
+        """
+        if field_name not in self.fields:
+            raise CostDataError(f"No provenance block for {field_name!r} (blocks: {list(self.fields)}).")
+        return self.fields[field_name]
+
+    def located_statements(self, context: str) -> List[Tuple[str, EvidenceStatement]]:
+        """Return every block's statement with its location, the form `SourceRegistry.resolve_evidence` resolves."""
+        return [(f"{context}.provenance.{field_name}", statement) for field_name, statement in self.fields.items()]
 
 
 class SourceRegistry:
@@ -480,14 +498,14 @@ class SourceRegistry:
             resolved.append(self.entries[source_id])
         return resolved
 
-    def resolve_evidence(self, evidence: RowEvidence, context: str) -> List[SourceEntry]:
+    def resolve_evidence(self, evidence: Union[RowEvidence, FieldEvidence], context: str) -> List[SourceEntry]:
         """Resolve the sources of every statement of a row, record them as referenced and check each class against them.
 
-        Called once per data-file row. A statement's class must be one its sources can back
-        (`EvidenceStatement.check_sources`).
+        Called once per data-file row, with its one statement or its provenance blocks. A statement's class must be
+        one its sources can back (`EvidenceStatement.check_sources`).
 
         Args:
-            evidence: The row's statements, from `RowEvidence.from_row`.
+            evidence: The row's statements, from `RowEvidence.from_row` or `FieldEvidence.from_row`.
             context: The location of the row, quoted in the errors.
 
         Returns:
@@ -497,8 +515,7 @@ class SourceRegistry:
             CostDataError: If an id is not in this registry, or a class is not backed by its sources.
         """
         resolved: Dict[str, SourceEntry] = {}
-        statements = [(context, evidence.row)] + [(f"{context}.field_sources.{field_name}", statement) for field_name, statement in evidence.fields.items()]
-        for statement_context, statement in statements:
+        for statement_context, statement in evidence.located_statements(context):
             sources = self.resolve(statement.source_ids, statement_context)
             statement.check_sources(sources, statement_context)
             resolved.update((source.source_id, source) for source in sources)

@@ -10,6 +10,7 @@ from typing import Any, Dict
 import pytest
 
 from hisim.economics.carriers import EnergyCarrier, bill_subjects, revenue_subject
+from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
 from hisim.economics.facts import (
     BillingDeterminants,
     ComponentCostFacts,
@@ -364,6 +365,10 @@ class TestProvenanceLedger:
             origin=ParameterOrigin.DATABASE_ENTRY,
             data_file="devices_DE.json",
             source_ids=("DE_BWP_2024",),
+            unit="EUR/kW",
+            evidence_class=EvidenceClass.JUDGEMENT,
+            author=EvidenceAuthor.HUMAN,
+            band_basis=BandBasis.JUDGEMENT,
         )
 
     def test_identical_records_are_interned_under_one_id(self):

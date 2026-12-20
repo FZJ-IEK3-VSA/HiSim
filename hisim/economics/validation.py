@@ -15,8 +15,9 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Dict, List, Optional, Set
 
+from hisim.economics.actors import DE2024Ruleset
 from hisim.economics.database import CostDatabase, SourceRegistry
-from hisim.economics.sources import RowEvidence
+from hisim.economics.sources import FieldEvidence, RowEvidence
 from hisim.economics.subsidies import (
     PerUnitBenefit,
     SubsidyCatalog,
@@ -101,7 +102,8 @@ def validate_cost_database(
         with open(allocation_path, encoding="utf-8") as file:
             allocation = json.load(file)
         try:
-            database.sources.resolve_evidence(RowEvidence.from_row(allocation, "allocation_DE_2024.json"), "allocation_DE_2024.json")
+            evidence = FieldEvidence.from_row(allocation, DE2024Ruleset.PROVENANCE_KEYS, "allocation_DE_2024.json")
+            database.sources.resolve_evidence(evidence, "allocation_DE_2024.json")
         except Exception as err:  # pylint: disable=broad-except
             report.errors.append(str(err))
 

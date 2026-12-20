@@ -72,8 +72,11 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import pytest
 import yaml
 
+from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.catalog_entries import EnergyPriceEntry
 from hisim.economics.database import CostDatabase
 
+from tests.economics.synthetic_stages import human_judgement_provenance
 from tests.worked_example_runners import (
     EXAMPLE_YEAR,
     SYNTHETIC_COUNTRY,
@@ -263,13 +266,13 @@ def fixture_synthetic_database(tmp_path_factory) -> CostDatabase:
                 "co2_price_exposure": SyntheticCarbonData.CO2_PRICE_EXPOSURE,
                 "tax_and_levy_share": 0.0,
                 "quantity_unit": "kWh",
-                "source_ids": ["src_worked_example"],
-                "evidence_class": "judgement",
-                "author": "human",
                 "notes": "Zero prices: every worked example brings its own tariff contract.",
             }
         ]
     }
+    prices["entries"][0]["provenance"] = human_judgement_provenance(
+        prices["entries"][0], EnergyPriceEntry.provenance_keys_for(EnergyCarrier.ELECTRICITY), "src_worked_example"
+    )
     co2_paths = {
         "countries": {
             SYNTHETIC_COUNTRY: {

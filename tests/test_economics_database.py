@@ -58,18 +58,18 @@ class TestShippedDatabaseLoads:
             assert database.energy_prices.get(country), f"{country} has no energy price entries"
 
     def test_every_device_entry_resolves_its_sources(self, database):
-        """§3.10: no datapoint without a resolvable source id."""
+        """§3.10: no datapoint without a resolvable source id, in every provenance block of every device row."""
         for country, entries in database.devices.items():
             for entry in entries:
-                assert entry.source_ids, f"{country}/{entry.component_type} has no source ids"
-                assert database.sources.resolve(entry.source_ids, entry.entry_key)
+                assert entry.cited_source_ids(), f"{country}/{entry.component_type} has no source ids"
+                assert database.sources.resolve(entry.cited_source_ids(), entry.entry_key)
 
     def test_every_price_entry_resolves_its_sources(self, database):
         """Same rule for the energy price entries."""
         for country, entries in database.energy_prices.items():
             for entry in entries:
-                assert entry.source_ids, f"{country}/{entry.carrier} has no source ids"
-                assert database.sources.resolve(entry.source_ids, entry.entry_key)
+                assert entry.cited_source_ids(), f"{country}/{entry.carrier} has no source ids"
+                assert database.sources.resolve(entry.cited_source_ids(), entry.entry_key)
 
     def test_device_bands_are_ordered_and_non_negative(self, database):
         """Cost bands are min <= best_estimate <= max and never negative."""
@@ -258,10 +258,10 @@ class TestRejectedData:
         devices_path = os.path.join(clone, "devices_DE.json")
         with open(devices_path, encoding="utf-8") as file:
             data = json.load(file)
-        data["entries"][0]["source_ids"] = []
+        data["entries"][0]["provenance"]["specific_investment"]["source_ids"] = []
         with open(devices_path, "w", encoding="utf-8") as file:
             json.dump(data, file)
-        with pytest.raises(CostDataError):
+        with pytest.raises(CostDataError, match="has no source_ids"):
             CostDatabase(clone)
 
     def test_unknown_source_reference_fails(self, tmp_path):
@@ -270,7 +270,7 @@ class TestRejectedData:
         devices_path = os.path.join(clone, "devices_DE.json")
         with open(devices_path, encoding="utf-8") as file:
             data = json.load(file)
-        data["entries"][0]["source_ids"] = ["NO_SUCH_SOURCE"]
+        data["entries"][0]["provenance"]["specific_investment"]["source_ids"] = ["NO_SUCH_SOURCE"]
         with open(devices_path, "w", encoding="utf-8") as file:
             json.dump(data, file)
         with pytest.raises(CostDataError, match="unknown source id"):
@@ -832,7 +832,9 @@ class TestMaintenanceRateRange:
             if item["component_type"] == "ELECTRICITY_METER" and item["valid_from_year"] == 2024
         )
         meter_row["maintenance_rate_per_year"] = rate
-        meter_row["band_basis"] = "judgement"
+        if isinstance(rate, dict):
+            # A band needs its basis in the field's block, so the rate check is what refuses the row.
+            meter_row["provenance"]["maintenance_rate_per_year"]["band_basis"] = "judgement"
         with open(path, "w", encoding="utf-8") as file:
             json.dump(data, file)
         with pytest.raises(CostDataError, match="maintenance_rate_per_year must lie within"):

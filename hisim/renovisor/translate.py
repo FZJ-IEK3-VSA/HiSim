@@ -36,7 +36,7 @@ from hisim.components.weather.config import LocationEnum
 from hisim.config import concrete
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
-from hisim.energy_system.model import ComponentEntry, EnergySystemFile
+from hisim.energy_system.model import EnergySystemFile
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, MeasureRegistry, OptionLine, RatingLine, SelectsNothing, apply
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
@@ -73,6 +73,8 @@ from hisim.renovisor.translate_editor import (
     EditKind,
     SystemEditor,
     TranslateError,
+    config_with_constructor_args_of as _config_with_constructor_args_of,
+    design_temperature_of as _design_temperature_of,
 )
 
 
@@ -701,29 +703,6 @@ def _building_config(model: EnergySystemFile) -> Mapping[str, Any]:
     return _config_with_constructor_args_of(entry)
 
 
-def _config_with_constructor_args_of(entry: Optional[ComponentEntry]) -> Mapping[str, Any]:
-    """Every configuration field of one entry: its config block merged with its constructor arguments.
-
-    The entry-level half of :func:`_building_config`, which the stages read from the editor before the model is
-    built. A constructor argument wins, because it is what the constructor will put on the config.
-
-    Args:
-        entry: The component entry, or ``None`` when the twin has none.
-
-    Returns:
-        The merged mapping, or ``{}`` for no entry.
-    """
-    if entry is None:
-        return {}
-    config = getattr(entry, "config", None)
-    merged: Dict[str, Any] = dict(config) if isinstance(config, Mapping) else {}
-    constructor = getattr(entry, "constructor", None)
-    arguments = getattr(constructor, "arguments", None) if constructor is not None else None
-    if isinstance(arguments, Mapping):
-        merged.update(arguments)
-    return merged
-
-
 def _design_temperature(model: EnergySystemFile) -> Optional[float]:
     """The outside design temperature the translated ``Weather`` carries, or ``None``.
 
@@ -741,25 +720,6 @@ def _design_temperature(model: EnergySystemFile) -> Optional[float]:
     """
     entry = model.components.get(Targets.WEATHER) if isinstance(model.components, Mapping) else None
     return _design_temperature_of(entry)
-
-
-def _design_temperature_of(entry: Optional[ComponentEntry]) -> Optional[float]:
-    """The outside design temperature one ``Weather`` entry's constructor carries, or ``None``.
-
-    The entry-level half of :func:`_design_temperature`, which the stages read from the editor.
-
-    Args:
-        entry: The ``Weather`` entry, or ``None`` when the twin has none.
-
-    Returns:
-        The temperature in degrees Celsius, or ``None`` when the entry states none.
-    """
-    constructor = getattr(entry, "constructor", None) if entry is not None else None
-    arguments = getattr(constructor, "arguments", None) if constructor is not None else None
-    if not isinstance(arguments, Mapping):
-        return None
-    value = arguments.get("heating_reference_temperature_in_celsius")
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 @dataclass

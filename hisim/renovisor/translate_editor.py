@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, ClassVar, Dict, Mapping, Sequence, Tuple
+from typing import Any, ClassVar, Dict, Mapping, Optional, Sequence, Tuple
 
 from hisim.energy_system.model import (
     ComponentEntry,
@@ -497,3 +497,42 @@ class DiffRule:
             raise TranslateError(f"{location}: it adds {', '.join(added)}")
         if removed:
             raise TranslateError(f"{location}: it removes {', '.join(removed)}")
+
+
+def config_with_constructor_args_of(entry: Optional[ComponentEntry]) -> Mapping[str, Any]:
+    """Every configuration field of one entry: its config block merged with its constructor arguments.
+
+    A constructor argument wins, because it is what the constructor will put on the config.
+
+    Args:
+        entry: The component entry, or ``None`` when the twin has none.
+
+    Returns:
+        The merged mapping, or ``{}`` for no entry.
+    """
+    if entry is None:
+        return {}
+    config = getattr(entry, "config", None)
+    merged: Dict[str, Any] = dict(config) if isinstance(config, Mapping) else {}
+    constructor = getattr(entry, "constructor", None)
+    arguments = getattr(constructor, "arguments", None) if constructor is not None else None
+    if isinstance(arguments, Mapping):
+        merged.update(arguments)
+    return merged
+
+
+def design_temperature_of(entry: Optional[ComponentEntry]) -> Optional[float]:
+    """The outside design temperature one ``Weather`` entry's constructor carries, or ``None``.
+
+    Args:
+        entry: The ``Weather`` entry, or ``None`` when the twin has none.
+
+    Returns:
+        The temperature in degrees Celsius, or ``None`` when the entry states none.
+    """
+    constructor = getattr(entry, "constructor", None) if entry is not None else None
+    arguments = getattr(constructor, "arguments", None) if constructor is not None else None
+    if not isinstance(arguments, Mapping):
+        return None
+    value = arguments.get("heating_reference_temperature_in_celsius")
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None

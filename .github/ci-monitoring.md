@@ -164,9 +164,13 @@ keep the job waiting through retries for most of an hour. The job exits 0 either
 - The measurement starts at checkout, so the runner booting and the container image being
   pulled fall outside it. The gap shows up as the difference between the job duration the API
   reports and the wall time the probe reports.
-- `memory.peak` cannot always be reset (it needs kernel 6.8+ and a writable mount). Where it
-  cannot, the peak includes what the runner agent was already using; the record carries
-  `baseline_memory_bytes` so the rise can still be read off.
+- `memory.peak` cannot be reset cleanly across the probe's `start` and `report` steps. It is
+  read-only before Linux 6.12, and since 6.12 a write resets the high-water mark only for the
+  descriptor that wrote it, so a reset in `start` cannot affect the peak a new process reads
+  in `report`. Every record therefore says `peak_was_reset: false` with a warning, and the
+  peak is the cgroup's high-water mark since it was created, which may include what the runner
+  agent or an earlier job was already using. The record also carries `baseline_memory_bytes`
+  so the rise can still be read off.
 - Where cgroup files are unreadable entirely, a 0.5 s sampler stands in. It measures the whole
   machine and misses shorter spikes, and every record says which method produced it —
   `peak_memory_method` — so sampled and exact numbers are never silently compared.

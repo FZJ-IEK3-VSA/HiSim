@@ -409,7 +409,7 @@ apportionable maintenance share without an allocation file (0). It leaves for th
 size and count and the economic-context facts, whose origin only the adapter knows; the terms of an explicit tariff
 contract; the subsidy context answers that decide eligibility and caps; the energy sold under an operational
 subsidy and the staged plan's share of energy sold (`SIMULATION_OUTPUT`). Some records stand uncited in a given
-perspective (the VAT rate where no net-cost scheme applies), so the completeness test asks for at least one id per
+perspective (the VAT rate of a subject no net-cost scheme concerns), so the completeness test asks for at least one id per
 entry and a record for every read, not a citation of every record. After the last one, a test asserts that every `CashFlowEntry` of
 the reference setups carries at least one id and that no calculator reads a database value without a record.
 
@@ -625,8 +625,13 @@ Bead hisim-envelope-cost-overlay-k5sy.
 - Data tests in `tests/test_economics_data_and_integration.py`: the shipped database passes the repository check; no
   value is rated `published` without an excerpt, an archive path and a hash; after step 2 no row has row-level
   sources; every committed AI estimate equals its batch file.
-- Ledger completeness (step 3): on the reference setups every cash-flow entry has at least one id and every record
-  has an evidence class or one of the origins of D13.
+- Ledger completeness (step 3; `tests/economics/test_ledger_completeness.py` and, marked `system_setups`,
+  `tests/test_ledger_completeness_runs.py`): on the reference setups every cash-flow entry has at least one id; every
+  record has an evidence class or one of the origins D13 lets go without one (`REQUEST`, `CONFIG_OVERRIDE`,
+  `SCENARIO_OVERLAY`, `SIMULATION_OUTPUT`, `IN_MEMORY_DEFINITION`), the ledger itself refusing an unrated
+  `DATABASE_ENTRY` or `ENGINE_DEFAULT`; and a test-only read tracker holds every read of a device row, price row,
+  escalation rate or CO2 path point during an evaluation to a record of the same parameter. The tracker sees only
+  the paths the reference setups exercise, and not tariff catalogs, allocation files or subsidy schemes.
 - Payload (step 4): both documents validate against their schemas; every pointer in `value_inputs` resolves to a
   figure of its document, every figure built from cash flows has a pointer, every id resolves in `inputs`, every
   source id in `sources`; no `archive_path` is written; `tests/renovisor/` holds the bundle's example to the schema

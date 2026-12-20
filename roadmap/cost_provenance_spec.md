@@ -397,9 +397,9 @@ the reference setups carries at least one id and that no calculator reads a data
 
 | Break | Where | Fix |
 |---|---|---|
-| Engine defaults unrecorded: interest rate, horizon, general and investment escalation, CO2 damage cost 250 EUR/t, anyway threshold, fallback service life 20 a | `EconomicParameters`, `ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS` | recorded once per evaluation as `ENGINE_DEFAULT` when the caller did not set them, else as `REQUEST` or `CONFIG_OVERRIDE`; `ENGINE_DEFAULT` loses its exemption from citing sources and cites `src_expert_engine_defaults`, class `judgement`, author `human`, until the data track sources each one |
-| Escalation rates | `calculators/escalation.py`; `CostDatabase.get_escalation_defaults` returns empty defaults for a country without a file | the rate applied to an entry is a record on that entry; the fallback to the general rate is recorded as the engine default it is |
-| CO2 price path | `calculators/energy.py` | the path points used are records on the `ENERGY_CO2_PRICE` entries; the shared EU segment gets a source of its own |
+| Engine defaults unrecorded: interest rate, horizon, general and investment escalation, CO2 damage cost 250 EUR/t, anyway threshold, fallback service life 20 a | `EconomicParameters`, `ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS` | recorded once per evaluation as `ENGINE_DEFAULT` when the value equals the default, else as `CONFIG_OVERRIDE` (`EconomicParameters` does not record who set a value, so a scenario axis or the backend's staged parameters also count as an override); `ENGINE_DEFAULT` loses its exemption from citing sources and cites `src_expert_engine_defaults`, class `judgement`, author `human`, until the data track sources each one |
+| Escalation rates | `calculators/escalation.py`; `CostDatabase.get_escalation_defaults` returns empty defaults for a country without a file | the rate applied to an entry is a record on that entry, the feed-in, spread and grid-fee rates included; the fallback to the general rate is recorded as the engine default it is |
+| CO2 price path | `calculators/energy.py` | the path points used are records on the `ENERGY_CO2_PRICE` entries; each `eu_shared` segment becomes an object of `points` and its own statement, and the ETS2 corridor, for which no published source exists, cites `src_expert_eu_ets2_corridor` (judgement) |
 | Interest rate and horizon | `ProvenanceReport.discounting_parameters`, which nothing fills | filled from the two records above |
 | Financing | `calculators/financing_application.py`: loan disbursement, interest, principal, financing subsidy | each entry cites the loan terms it was computed from (request or scheme record) |
 | Subsidies | subsidy records resolve only against the subsidy registry; the modernisation levy (`actors.py`) and the replacement reserve (`calculators/reserve.py`) carry no ids | the two registries are resolved together for the input list; levy and reserve entries cite the allocation rule and the entries they are computed from |
@@ -582,14 +582,15 @@ Bead hisim-envelope-cost-overlay-k5sy.
   emission factors are July placeholders (Ireland today), in step 4.
 - Public interfaces: `devices_*.json`, `energy_prices_*.json` and the other data files gain mandatory fields (step
   1) and lose `source_ids` and `field_sources` at row level (step 2), so a cost database kept outside the repository
-  must be migrated; `sources.json` gains fields; `cost_provenance.json` records gain five keys;
+  must be migrated, and so must its `co2_price_paths.json`, whose `eu_shared` segments become objects (step 3); `sources.json` gains fields; `cost_provenance.json` records gain five keys;
   `economics_result.json` (schema 14) and `result.json` gain three sections each, announced on renovisorissues with
   the spec of §4.6; the Rust twins of both documents follow. `python -m hisim.economics validate` gains the argument
   `--citation-archive`.
 - Documents: `hisim/economics/README.md` §3.2, §3.6 and §4.2; the kind list in `roadmap/cost_spec.md` §3.10; the
   amendment to Q8/Q9 in `roadmap/renovisor/challenges.md`; `hisim/renovisor/how_to_use.md` for the overlay.
-- Goldens and twins: none for steps 1 to 4 `[unverified: whether a golden stores cost_provenance.json,
-  economics_result.json or the KPI label was not checked]`; re-bless through `golden-update.yml` for each data pull
+- Goldens and twins: no KPI golden moves in steps 1 to 4 (no golden stores `cost_provenance.json` or
+  `economics_result.json`); the byte golden `tests/goldens/lifecycle_report.html` gains a row in its sources table
+  when a step registers a source (step 3); re-bless through `golden-update.yml` for each data pull
   request of step 5 that moves a golden cost KPI.
 - Unchanged: the lookup rule (D10), the band arithmetic, the legacy cost KPIs of `all_kpis.json` and their
   placeholders, the legacy tables of `hisim/components/configuration.py`.

@@ -878,10 +878,10 @@ def test_the_record_carries_the_consuming_outputs_and_a_rerun_checks_them_again(
 def test_the_two_array_house_sizes_its_battery_to_both_arrays_and_its_record_reruns(
     tmp_path: Path, capsys: pytest.CaptureFixture
 ) -> None:
-    """2 kWp + 2 kWp cap the local CHR01 consumption at 6 kWh; the record writes the list, the audit one lookup per array, and re-runs."""
+    """5 kWp + 5 kWp cap the local CHR01 consumption at 15 kWh; the record writes the list, the audit one lookup per array, and re-runs."""
     arrays = (
-        "pv: {assembly: pv/array, instances: {east: {azimuth_in_degree: 90, power_in_watt: 2000, "
-        "inverter_location: OUTDOORS}, west: {azimuth_in_degree: 270, power_in_watt: 2000, inverter_location: OUTDOORS}}}"
+        "pv: {assembly: pv/array, instances: {east: {azimuth_in_degree: 90, power_in_watt: 5000, "
+        "inverter_location: OUTDOORS}, west: {azimuth_in_degree: 270, power_in_watt: 5000, inverter_location: OUTDOORS}}}"
     )
     house = tmp_path / "two_arrays.energy_system.yaml"
     house.write_text(
@@ -899,10 +899,10 @@ def test_the_two_array_house_sizes_its_battery_to_both_arrays_and_its_record_rer
     assert main(["energy-system", "run", str(house), str(Real.PARAMETERS), "--result-dir", str(result)]) == ExitCodes.OK
     record = yaml.safe_load((result / "realized.energy_system.yaml").read_text(encoding="utf-8"))
     battery = record["components"]["battery-Battery"]
-    # The summed arrays cap the 7.5 kWh consumption term at 6.0 kWh; one array alone would hit the 5 kWh floor,
-    # and dropping the PV cap would leave 7.5 kWh.
-    assert battery["config"]["custom_battery_capacity_generic_in_kilowatt_hour"] == pytest.approx(6.0)
-    assert battery["config"]["custom_pv_inverter_power_generic_in_watt"] == pytest.approx(3000.0)
+    # The summed arrays cap the 25.5 kWh consumption term at 15.0 kWh; one array alone would hit the 10 kWh floor,
+    # and dropping the PV cap would leave 25.5 kWh.
+    assert battery["config"]["custom_battery_capacity_generic_in_kilowatt_hour"] == pytest.approx(15.0)
+    assert battery["config"]["custom_pv_inverter_power_generic_in_watt"] == pytest.approx(7500.0)
     assert battery["sizing_sources"]["pv_peak_power_in_watt"] == [
         "pv-east-PVSystem.pv_peak_power_in_watt",
         "pv-west-PVSystem.pv_peak_power_in_watt",
@@ -917,8 +917,8 @@ def test_the_two_array_house_sizes_its_battery_to_both_arrays_and_its_record_rer
     ]
     assert lookups[0]["value"] > 0
     assert [(item["value"]) for item in lookups[1:]] == [
-        2000,
-        2000,
+        5000,
+        5000,
         # where the battery stands: the building's technical room, its TABULA row's unheated cellar
         "UNHEATED_SPACE",
     ]

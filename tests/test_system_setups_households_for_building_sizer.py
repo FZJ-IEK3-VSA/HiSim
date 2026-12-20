@@ -397,8 +397,8 @@ def test_building_sizer_setup_sizes_its_battery_from_the_local_lpg_household(
 ) -> None:
     """Catches any of the eleven setups dropping the local-LPG household fact from its battery sizing.
 
-    The local-LPG CHR01 profile uses 4,658 kWh/a, which sizes the battery at 7.5 kWh with a
-    3.75 kW inverter; the shipped profile's 2,972 kWh/a would land at the 5.0 kWh floor. The
+    The local-LPG CHR01 profile uses 4,658 kWh/a, which sizes the battery at 25.5 kWh with a
+    12.75 kW inverter; the shipped profile's 2,972 kWh/a would land at 16.5 kWh (8.25 kW). The
     occupancy's profile generator is answered here so the test stays fast and offline, while
     recording the mode and year the setup asks it for. Every setup must resolve its battery to
     the local-LPG size and pass the run's year to the occupancy fact.
@@ -436,8 +436,8 @@ def test_building_sizer_setup_sizes_its_battery_from_the_local_lpg_household(
         setup_function(_BatteryCaptureSimulator(), parameters)
 
     battery = captured.value.config
-    assert battery.custom_battery_capacity_generic_in_kilowatt_hour == 7.5
-    assert battery.custom_pv_inverter_power_generic_in_watt == 3_750.0
+    assert battery.custom_battery_capacity_generic_in_kilowatt_hour == 25.5
+    assert battery.custom_pv_inverter_power_generic_in_watt == 12_750.0
     assert seen == [(LpgDataAcquisitionMode.USE_LOCAL_LPG, 2021)]
 
 

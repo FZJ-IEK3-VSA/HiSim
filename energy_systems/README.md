@@ -132,7 +132,7 @@ resolving it to the same class.
 A preset that leaves a sizable field `AUTO` sizes the device from the system around it: the heat
 pump `MoreAdvancedHeatPumpHPLib` from the building's heating load, the battery `Battery` from the
 household's yearly electricity consumption and the photovoltaic peak power: its capacity is
-`max(min(0.6 * mean daily household consumption, 1.5 kWh/kWp * PV peak power), 5 kWh)` rounded to
+`max(min(2.0 * mean daily household consumption, 1.5 kWh/kWp * PV peak power), 10 kWh)` rounded to
 0.5 kWh (the floor wins over the PV cap), and its inverter power follows that rounded capacity at
 500 W per kWh. To build a device of a size you already know, add the number to the
 entry's `config:` block, beside the fields the file already records there; the field's law is then

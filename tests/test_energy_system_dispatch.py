@@ -309,9 +309,9 @@ class SignalCollisions:
     #: wired, not to store anything in particular, so the array is a round ten kilowatts.
     PV_PEAK_POWER_IN_WATT: ClassVar[float] = 10000.0
 
-    #: The household's yearly electricity the battery capacity law reads, in kWh: 6,083.33 kWh
-    #: gives a 10 kWh capacity at 0.6 of its mean daily use, below the PV cap.
-    HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR: ClassVar[float] = 6_083.333_333_333_333
+    #: The household's yearly electricity the battery capacity law reads, in kWh: 1,825 kWh
+    #: gives a 10 kWh capacity at 2.0x its mean daily use, below the 15 kWh PV cap.
+    HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR: ClassVar[float] = 1_825.0
 
     @classmethod
     def battery(cls, name: str) -> Battery:

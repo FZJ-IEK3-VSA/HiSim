@@ -92,31 +92,33 @@ class BatteryConfig(ConfigBase):
     )
 
     #: Share of the household's mean daily electricity consumption the battery is sized to, dimensionless:
-    #: 0.6. Owner decision 2026-12-10, amended 2026-12-19 (Option A).
-    CAPACITY_SHARE_OF_MEAN_DAILY_CONSUMPTION: ClassVar[float] = 0.6
+    #: 2.0 (two mean days of household electricity). Owner decision 2026-12-10, amended 2026-12-19 and
+    #: 2026-12-20.
+    CAPACITY_SHARE_OF_MEAN_DAILY_CONSUMPTION: ClassVar[float] = 2.0
 
     #: Most storage per kilowatt peak of every PV array, in kWh per kWp: 1.5. Owner decision 2026-12-10,
-    #: amended 2026-12-19 (Option A).
+    #: amended 2026-12-19 and 2026-12-20.
     PV_CAPACITY_CAP_IN_KILOWATT_HOUR_PER_KILOWATT_PEAK: ClassVar[float] = 1.5
 
-    #: Smallest battery the law sizes, in kWh: 5.0, the lower end of usual home storage; it wins over the
-    #: PV cap. Owner decision 2026-12-10, amended 2026-12-19 (Option A).
-    CAPACITY_FLOOR_IN_KILOWATT_HOUR: ClassVar[float] = 5.0
+    #: Smallest battery the law sizes, in kWh: 10.0, the lower end of usual home storage; it wins over the
+    #: PV cap. Owner decision 2026-12-10, amended 2026-12-19 and 2026-12-20.
+    CAPACITY_FLOOR_IN_KILOWATT_HOUR: ClassVar[float] = 10.0
 
     #: Step the capacity is rounded to, in kWh: 0.5, the usual marketed half-kilowatt-hour steps. Owner
-    #: decision 2026-12-10, amended 2026-12-19 (Option A).
+    #: decision 2026-12-10, amended 2026-12-19 and 2026-12-20.
     CAPACITY_ROUNDING_STEP_IN_KILOWATT_HOUR: ClassVar[float] = 0.5
 
     #: Charging and discharging power per kilowatt hour of capacity, in W per kWh: 500, the 0.5 C rate the
-    #: catalogue and the translator use for an unstated power. Owner decision 2026-12-19 (Option A);
-    #: the vendored RenoVisor contract's ``measures.yaml``, battery_system measure, states the same rule.
+    #: catalogue and the translator use for an unstated power. Owner decision 2026-12-19, confirmed
+    #: 2026-12-20; the vendored RenoVisor contract's ``measures.yaml``, battery_system measure, states the
+    #: same rule.
     INVERTER_POWER_PER_CAPACITY_IN_WATT_PER_KILOWATT_HOUR: ClassVar[float] = 500.0
 
-    #: Sizing law of the battery's capacity: the smaller of 0.6 of the household's mean daily electricity
+    #: Sizing law of the battery's capacity: the smaller of 2.0 times the household's mean daily electricity
     #: consumption (the year's consumption from the sizing fact over 365 days) and 1.5 kWh per kWp of every
-    #: PV array the battery is sized to, floored at 5 kWh (the floor wins over the PV cap) and rounded to
-    #: 0.5 kWh. Owner decision 2026-12-10, amended 2026-12-19 (Option A). Named as a ClassVar so the field
-    #: declaration reads as one line and the rule is written down in one place.
+    #: PV array the battery is sized to, floored at 10 kWh (the floor wins over the PV cap) and rounded to
+    #: 0.5 kWh. Owner decision 2026-12-10, amended 2026-12-19 and 2026-12-20. Named as a ClassVar so the
+    #: field declaration reads as one line and the rule is written down in one place.
     CAPACITY_LAW: ClassVar[SizingLaw] = Min(
         CAPACITY_SHARE_OF_MEAN_DAILY_CONSUMPTION
         * (Size.HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR * (1.0 / 365.0)),
@@ -125,8 +127,9 @@ class BatteryConfig(ConfigBase):
     ).at_least(CAPACITY_FLOOR_IN_KILOWATT_HOUR).rounded_to(CAPACITY_ROUNDING_STEP_IN_KILOWATT_HOUR)
 
     #: Sizing law of the charging and discharging power: 500 W per kWh of the rounded capacity, a C-rate of
-    #: 0.5 (half the capacity per hour). Owner decision 2026-12-19 (Option A). It reads the sibling capacity
-    #: field so that the inverter follows the rounded capacity the battery is actually built with.
+    #: 0.5 (half the capacity per hour). Owner decision 2026-12-19, confirmed 2026-12-20. It reads the
+    #: sibling capacity field so that the inverter follows the rounded capacity the battery is actually
+    #: built with.
     INVERTER_POWER_LAW: ClassVar[SizingLaw] = (
         Self("custom_battery_capacity_generic_in_kilowatt_hour")
         * INVERTER_POWER_PER_CAPACITY_IN_WATT_PER_KILOWATT_HOUR
@@ -197,7 +200,7 @@ class BatteryConfig(ConfigBase):
         ``custom_battery_capacity_generic_in_kilowatt_hour`` and
         ``custom_pv_inverter_power_generic_in_watt`` stay ``AUTO`` so that :data:`CAPACITY_LAW`
         derives the capacity from the household's mean daily electricity and the summed peak power of
-        the arrays (floored at 5 kWh and rounded to 0.5 kWh) and :data:`INVERTER_POWER_LAW` follows
+        the arrays (floored at 10 kWh and rounded to 0.5 kWh) and :data:`INVERTER_POWER_LAW` follows
         that capacity at 500 W per kWh, and an author who knows the device pins the two fields
         instead. Nor does it fix where the battery stands: ``installation_location`` stays ``AUTO``
         and follows the building's technical room.

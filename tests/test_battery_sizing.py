@@ -19,12 +19,13 @@ from hisim.config import (
 @pytest.mark.parametrize(
     ("consumption_in_kwh_per_year", "pv_peak_in_watt", "expected_capacity_in_kwh"),
     [
-        (4_000.0, 10_000.0, 6.5),
-        (8_000.0, 10_000.0, 13.0),
-        (4_000.0, 22_000.0, 6.5),
-        (4_000.0, 3_000.0, 5.0),
-        (1_000.0, 1_000.0, 5.0),
-        (8_000.0, 5_000.0, 7.5),
+        (4_000.0, 22_000.0, 22.0),
+        (3_000.0, 15_000.0, 16.5),
+        (4_000.0, 10_000.0, 15.0),
+        (8_000.0, 8_000.0, 12.0),
+        (4_000.0, 3_000.0, 10.0),
+        (1_000.0, 10_000.0, 10.0),
+        (1_000.0, 1_000.0, 10.0),
     ],
 )
 def test_the_capacity_law_sizes_from_daily_consumption_capped_by_pv_floored_and_rounded(
@@ -32,8 +33,8 @@ def test_the_capacity_law_sizes_from_daily_consumption_capped_by_pv_floored_and_
 ) -> None:
     """Catches the old PV-only capacity, a wrong order of cap and floor, or a wrong rounding step.
 
-    Owner decision 2026-12-10, amended 2026-12-19 (Option A):
-    ``max(min(0.6 * mean daily consumption, 1.5 kWh/kWp), 5.0)`` rounded to 0.5 kWh, the floor
+    Owner decision 2026-12-10, amended 2026-12-19 and 2026-12-20:
+    ``max(min(2.0 * mean daily consumption, 1.5 kWh/kWp), 10.0)`` rounded to 0.5 kWh, the floor
     winning over the PV cap, and an inverter of 500 W per kWh of the rounded capacity.
     """
     config = advanced_battery_bslib.BatteryConfig.preset_sized_to_pv("Battery").resolve(
@@ -51,9 +52,9 @@ def test_the_capacity_law_sizes_from_daily_consumption_capped_by_pv_floored_and_
 @pytest.mark.base
 def test_the_five_sizing_constants_are_named_class_vars() -> None:
     """Catches a magic number left inline, or a constant renamed away from its owner-decided value."""
-    assert advanced_battery_bslib.BatteryConfig.CAPACITY_SHARE_OF_MEAN_DAILY_CONSUMPTION == 0.6
+    assert advanced_battery_bslib.BatteryConfig.CAPACITY_SHARE_OF_MEAN_DAILY_CONSUMPTION == 2.0
     assert advanced_battery_bslib.BatteryConfig.PV_CAPACITY_CAP_IN_KILOWATT_HOUR_PER_KILOWATT_PEAK == 1.5
-    assert advanced_battery_bslib.BatteryConfig.CAPACITY_FLOOR_IN_KILOWATT_HOUR == 5.0
+    assert advanced_battery_bslib.BatteryConfig.CAPACITY_FLOOR_IN_KILOWATT_HOUR == 10.0
     assert advanced_battery_bslib.BatteryConfig.CAPACITY_ROUNDING_STEP_IN_KILOWATT_HOUR == 0.5
     assert advanced_battery_bslib.BatteryConfig.INVERTER_POWER_PER_CAPACITY_IN_WATT_PER_KILOWATT_HOUR == 500.0
 
@@ -62,21 +63,21 @@ def test_the_five_sizing_constants_are_named_class_vars() -> None:
 def test_the_inverter_law_follows_the_rounded_capacity_stored_in_the_sibling_field() -> None:
     """Catches the inverter power reading the unrounded consumption or PV fact instead of the stored capacity.
 
-    With 4,000 kWh/a and 10 kWp the unrounded consumption term is 6.575 kWh, but the stored
-    capacity is rounded to 6.5 kWh and the inverter must be 3,250 W, not 3,287.5 W.
+    With 4,000 kWh/a and 22 kWp the unrounded consumption term is 21.918 kWh, but the stored
+    capacity is rounded to 22.0 kWh and the inverter must be 11,000 W, not 10,958.9 W.
     """
     config = advanced_battery_bslib.BatteryConfig.preset_sized_to_pv("Battery").resolve(
         SizingContext(
             household_electricity_consumption_in_kwh_per_year=4_000.0,
-            pv_peak_power_in_watt=(10_000.0,),
+            pv_peak_power_in_watt=(22_000.0,),
             technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
         )
     )
 
     capacity_in_kilowatt_hour = concrete(config.custom_battery_capacity_generic_in_kilowatt_hour)
-    assert capacity_in_kilowatt_hour == 6.5
-    assert config.custom_pv_inverter_power_generic_in_watt == 3_250.0
-    assert config.custom_pv_inverter_power_generic_in_watt != (0.6 * 4_000.0 / 365.0) * 500.0
+    assert capacity_in_kilowatt_hour == 22.0
+    assert config.custom_pv_inverter_power_generic_in_watt == 11_000.0
+    assert config.custom_pv_inverter_power_generic_in_watt != (2.0 * 4_000.0 / 365.0) * 500.0
 
 
 @pytest.mark.base

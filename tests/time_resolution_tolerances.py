@@ -65,17 +65,6 @@ RELAXED_TOLERANCES: Dict[str, RelaxedResolutionTolerance] = {
             "starvation and tighten this bound back down."
         ),
     ),
-    "dhw_tap_heat_3600s": RelaxedResolutionTolerance(
-        tolerance=0.015,
-        bead_id=TRACKING_BEAD_ID,
-        measured_drift=0.0101,
-        reason=(
-            "Owner decision of 2026-12-20 (#1493): with realistic 7.5 kWh battery sizing triggering more winter "
-            "PV-mode DHW raises, household_heatpump_building_sizer's four-week January tap heat at 3600 s measures "
-            "235.22 kWh against 237.62 kWh at 60 s (-1.0086 %, 0.0086 % past the 1 % baseline). Matches the 1.5 % "
-            "3600 s generator-heat exception right below; 900 s stays at the strict 1 % baseline."
-        ),
-    ),
     "dhw_generator_heat_3600s": RelaxedResolutionTolerance(
         tolerance=0.015,
         bead_id=TRACKING_BEAD_ID,

@@ -135,7 +135,7 @@ jobs:
     # See TIMEOUTS above: about three times the slowest run job measured (about 10 minutes).
     timeout-minutes: 30
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -213,7 +213,7 @@ jobs:
     # decides whether the LoadProfileGenerator binaries stay in the cache.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}

@@ -68,7 +68,7 @@ jobs:
     # the one of every other job (see tests.yml); this workflow never runs for a pull request.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}

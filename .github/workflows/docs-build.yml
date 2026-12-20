@@ -52,14 +52,10 @@
 # about that module, four times over, until the directory is deleted. CI checks out clean
 # every time and so never sees it.
 #
-# One honest gap: this job runs in the prebuilt test image, which is Python 3.11,
-# while Read the Docs builds on 3.12 (see .readthedocs.yaml). The three failure modes
-# above are all interpreter-independent, so the container is worth its speed -- it
-# carries requirements.txt preinstalled, including the whole Sphinx toolchain and the
-# graphviz binaries, which turns a ten-minute pip resolve into a ten-second one. A
-# defect that appears only on 3.12 would still reach Read the Docs; if that ever
-# happens, the fix is to move the test image to 3.12 (which the development
-# environment has been on for a while anyway), not to add a second slow job here.
+# The prebuilt test image runs Python 3.12, the same version Read the Docs uses
+# (see .readthedocs.yaml). It carries requirements.txt preinstalled, including the
+# whole Sphinx toolchain and the graphviz binaries, which turns a ten-minute pip
+# resolve into a ten-second one.
 #
 # Gate: BLOCKING. Sphinx's exit status fails the job, so a pull request that breaks
 # the documentation build cannot be merged.
@@ -102,7 +98,7 @@ jobs:
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}

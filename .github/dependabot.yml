@@ -56,13 +56,13 @@ updates:
     commit-message:
       prefix: "deps"
 
-  # The base image of Dockerfile (python:3.11-slim) and Dockerfile.test
-  # (python:3.11-slim-bookworm).
+  # The base image of Dockerfile (python:3.12-slim) and Dockerfile.test
+  # (python:3.12-slim-bookworm).
   #
-  # Patch tags only. The 3.11 floor is a decision about which Python this project supports, taken
-  # by the owner and stated in several places; a bot raising the image to 3.12 would quietly
+  # Patch tags only. The 3.12 floor is a decision about which Python this project supports, taken
+  # by the owner and stated in several places; a bot raising the image to 3.13 would quietly
   # overrule it. Ignoring major and minor updates leaves Dependabot doing the part that is
-  # genuinely maintenance — picking up the security patches inside 3.11.
+  # genuinely maintenance — picking up the security patches inside 3.12.
   - package-ecosystem: "docker"
     directory: "/"
     schedule:

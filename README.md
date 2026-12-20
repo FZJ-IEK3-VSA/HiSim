@@ -24,7 +24,7 @@ git clone https://github.com/FZJ-IEK3-VSA/HiSim.git
 
 Virtual Environment
 -----------------------
-`ETHOS.HiSim` needs Python 3.11 or newer.
+`ETHOS.HiSim` needs Python 3.12 or newer.
 Before installing `ETHOS.Hisim`, it is recommended to set up a Python virtual environment. Let `hisimvenv` be the name of
 virtual environment to be created. For Windows users, from inside the cloned HiSim directory, the environment is
 created with:
@@ -49,7 +49,7 @@ source hisimvenv/bin/activate
 Alternatively, Anaconda can be used to set up and activate the virtual environment:
 
 ```bash
-conda create -n hisimvenv python=3.11
+conda create -n hisimvenv python=3.12
 conda activate hisimvenv
 ```
 

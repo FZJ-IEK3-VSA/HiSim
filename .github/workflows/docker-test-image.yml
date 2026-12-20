@@ -20,7 +20,7 @@ permissions:
   packages: write
 
 env:
-  TEST_IMAGE: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+  TEST_IMAGE: ghcr.io/fzj-iek3-vsa/hisim-test:py312
 
 jobs:
   build:

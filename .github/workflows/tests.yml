@@ -54,7 +54,7 @@ jobs:
     # is not a pull request, so those land on hisim-local as well.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -198,6 +198,7 @@ jobs:
       env:
         UTSP_URL: ${{ secrets.UTSP_URL }}
         UTSP_API_KEY: ${{ secrets.UTSP_API_KEY }}
+        COVERAGE_CORE: sysmon
       run: |
         durations="${{ matrix.durations }}"
         durations="${durations:-20}"
@@ -212,9 +213,10 @@ jobs:
             --ci-durations-out "../results/ci_durations/${{ matrix.name }}.json"
         fi
         ret=0
-        # Heavy full-year / probe shards skip coverage instrumentation (CPython 3.11 sys.settrace
-        # slows 525,600-step loops by 4x-6x without adding meaningful line coverage beyond base,
-        # assemblies, buildingtest, postprocessingoptions, system-setups, and others).
+        # Heavy full-year / probe shards skip coverage instrumentation: even with coverage.py's
+        # Python 3.12 sysmon core, measuring 525,600-step loops adds bookkeeping without meaningful
+        # line coverage beyond base, assemblies, buildingtest, postprocessingoptions,
+        # system-setups, and others.
         if [ "${{ matrix.coverage }}" != "false" ]; then
           export COVERAGE_FILE=".coverage.${{ matrix.name }}"
           set -- "$@" --cov=../hisim --cov-report=
@@ -300,7 +302,7 @@ jobs:
     # HISIM_LPG_BINARY_ROOT decides whether the LoadProfileGenerator binaries stay in the cache.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -332,7 +334,7 @@ jobs:
     # Runs in the same image so the source paths recorded by the pytest jobs
     # (/__w/HiSim/HiSim/...) resolve when generating the report.
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -352,6 +354,8 @@ jobs:
         path: coverage-data
         merge-multiple: true
     - name: Combine coverage
+      env:
+        COVERAGE_CORE: sysmon
       run: |
         mkdir -p coverage-combine
         index=0

@@ -29,7 +29,7 @@ files:
 - {file: "hisim/postprocessing/kpi_computation/kpi_preparation.py", count: 1757, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/postprocessing/postprocessing_main.py", count: 1105, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/apply.py", count: 1131, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/renovisor/capabilities.py", count: 1681, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/renovisor/capabilities.py", count: 1628, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/economics.py", count: 1220, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/request.py", count: 2034, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/translate.py", count: 1926, bead: "hisim-repo-cleanup-o6a"}
@@ -40,7 +40,7 @@ files:
 - {file: "tests/economics/test_staged_cli.py", count: 1119, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/economics/test_staged_document.py", count: 1160, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/renovisor/test_apply.py", count: 1055, bead: "hisim-repo-cleanup-o6a"}
-- {file: "tests/renovisor/test_capabilities.py", count: 1535, bead: "hisim-repo-cleanup-o6a"}
+- {file: "tests/renovisor/test_capabilities.py", count: 1522, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/renovisor/test_economics_context.py", count: 1525, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/renovisor/test_request.py", count: 1542, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/renovisor/test_translate.py", count: 1461, bead: "hisim-repo-cleanup-o6a"}

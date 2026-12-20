@@ -39,7 +39,6 @@ class TestGateSelection:
             "energy-system-freshness.yml",
             "docs-build.yml",
             "worked-examples.yml",
-            "path-verification.yml",
         )
         for filename in pr_workflows:
             text = (workflows_dir / filename).read_text(encoding="utf-8")

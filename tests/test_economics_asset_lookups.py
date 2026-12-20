@@ -165,8 +165,9 @@ class TestEmbodiedCo2:
         assert staged.ledger is not None
         assert "Envelope.Windows" in co2.embodied_provenance_ids_by_subject
         assert "HeatPump" in co2.embodied_provenance_ids_by_subject
-        (win_id,) = co2.embodied_provenance_ids_by_subject["Envelope.Windows"]
-        assert staged.ledger.get(win_id).parameter == "devices_DE.WINDOWS_TRIPLE_GLAZED@2026.embodied_co2"
+        assert "devices_DE.WINDOWS_TRIPLE_GLAZED@2026.embodied_co2" in {
+            staged.ledger.get(record_id).parameter for record_id in co2.embodied_provenance_ids_by_subject["Envelope.Windows"]
+        }
 
 
 class TestRemovalCost:

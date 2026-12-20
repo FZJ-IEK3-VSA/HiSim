@@ -638,8 +638,9 @@ capex_techno_economic_parameters = {
                 # Best estimates of the HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR row in
                 # hisim/cost_database/devices_DE.json (investment 46/80/120 EUR/m2, maintenance 0.005-0.015,
                 # embodied CO2 5.9 kgCO2eq/m2; sources: hausjournal 2022, homeandsmart 2026,
-                # Henger et al. 2026, Gergely et al. 2025, Kermi/IBU EPD 2023, VDI 2067 [23], heizsparer [36]).
-                "investment_costs_in_euro_per_m2": 80,
+                # Henger et al. 2026, Gergely et al. 2025, Kermi/IBU EPD 2023, VDI 2067 [23], heizsparer [36]),
+                # with Germany + 11% investment factor matching neighboring AT emitter rows.
+                "investment_costs_in_euro_per_m2": 80 + (80 * 0.11),  # Germany + 11%
                 "maintenance_costs_as_percentage_of_investment_per_year": 0.01,
                 "technical_lifetime_in_years": 30,
                 "co2_footprint_in_kg_per_m2": 5.9,
@@ -939,31 +940,3 @@ class PhysicsConfig:
     # natural_gas_specific_volume = 1 / hydrogen_density_in_kg_per_m3  # [m^3/kg]
     # natural_gas_specific_fuel_value_per_m_3 = 35.894 * 10**6  # [J/m³]
     # natural_gas_specific_fuel_value_per_kg = natural_gas_specific_fuel_value_per_m_3 / natural_gas_density  # [J/kg]
-
-
-def __getattr__(name: str) -> Any:
-    """Return the moved DHW config for the forbidden connector and warn about the old path.
-
-    Args:
-        name: the attribute asked of this module.
-
-    Returns:
-        Any: :class:`HouseholdWarmWaterDemandConfig` when asked for by that name.
-
-    Raises:
-        AttributeError: for every other missing attribute.
-    """
-    if name != "HouseholdWarmWaterDemandConfig":
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    import warnings
-
-    warnings.warn(
-        "hisim.components.configuration.HouseholdWarmWaterDemandConfig is only a compatibility shim for "
-        "loadprofilegenerator_utsp_connector.py; import it from hisim.components.shared instead. "
-        "Remove the shim once the connector may be edited.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    from hisim.components import shared
-
-    return shared.HouseholdWarmWaterDemandConfig

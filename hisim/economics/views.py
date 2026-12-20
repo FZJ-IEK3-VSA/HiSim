@@ -170,9 +170,7 @@ def cumulative_discounted_cost_series(result: LifecycleCostResult) -> PerSlot[Li
         per_year = [0.0] * (horizon + 1)
         for entry in entries:
             if 0 <= entry.year <= horizon:
-                per_year[entry.year] += (
-                    entry.amount_in_euro.slot(slot) * discount_factor(interest, entry.year)
-                )
+                per_year[entry.year] += entry.amount_in_euro.slot(slot) * discount_factor(interest, entry.year)
         running = 0.0
         curve: List[float] = []
         for value in per_year:
@@ -698,11 +696,7 @@ def describe_award(award: SubsidyAward) -> AwardPresentation:
         The renderable form; `total_in_euro` is None only for the kinds without a euro amount.
     """
     total = award_total_amount(award)
-    caps = (
-        tuple(slot.value for slot, bound in award.caps_binding_per_slot.items() if bound)
-        if award.caps_binding_per_slot is not None
-        else ()
-    )
+    caps = tuple(slot.value for slot, bound in award.caps_binding_per_slot.items() if bound) if award.caps_binding_per_slot is not None else ()
     note = ""
     if award.payout_kind == PayoutKind.TAX_CREDIT_SCHEDULE:
         note = f"tax credit paid over {len(award.schedule_amounts)} years"
@@ -793,11 +787,7 @@ def award_cap_verdict(award: SubsidyAward, binding: Optional[Tuple[str, ...]] = 
     slots = (
         binding
         if binding is not None
-        else (
-            tuple(slot.value for slot, bound in award.caps_binding_per_slot.items() if bound)
-            if award.caps_binding_per_slot is not None
-            else ()
-        )
+        else (tuple(slot.value for slot, bound in award.caps_binding_per_slot.items() if bound) if award.caps_binding_per_slot is not None else ())
     )
     if slots:
         return (
@@ -1690,9 +1680,7 @@ def _fold_small_flows(flows: List[ActorFlow]) -> Tuple[List[ActorFlow], int, flo
 
 # ============================================================================ liquidity fan
 
-def band_zero_crossings(
-    series_by_slot: PerSlot[List[float]],
-) -> PerSlot[Optional[int]]:
+def band_zero_crossings(series_by_slot: PerSlot[List[float]]) -> PerSlot[Optional[int]]:
     """Return, per slot, the first year from which the series stays at or above zero to the horizon, or None.
 
     Calls `results.discounted_payback_year` per slot, so the chart and the printed payback year use the same rule
@@ -3353,9 +3341,7 @@ def wealth_benchmark(reference: LifecycleCostResult, variant: LifecycleCostResul
     }
     terminal_by_rate = {rate: series[-1] for rate, series in series_by_rate.items()}
     parameter_rate = variant.parameters.interest_rate
-    parameter_series = flows_by_slot.map(
-        lambda flows: future_value_series(flows, parameter_rate)
-    )
+    parameter_series = flows_by_slot.map(lambda flows: future_value_series(flows, parameter_rate))
     for slot, series in parameter_series.items():
         _check_future_value_identity(
             parameter_rate, horizon, series[-1], flows_by_slot[slot],

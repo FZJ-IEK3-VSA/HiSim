@@ -113,7 +113,7 @@ def test_describe_shows_a_preset_the_law_that_preset_assigns(capsys) -> None:
     condensing = presets.split("condensing_gas", 1)[1].split("condensing_gas_12kw", 1)[0]
     assert "law:" not in condensing
     # and the field's own declared law is still what the sizable fields section prints
-    assert "law: 0.0" in printed.split("sizable fields", 1)[1]
+    assert 'law: 0.2 * Self("maximal_thermal_power_in_watt")' in printed.split("sizable fields", 1)[1]
 
 
 @pytest.mark.base

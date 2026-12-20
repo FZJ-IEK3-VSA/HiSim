@@ -168,7 +168,9 @@ The approval of a pull request does not count as a check.
 class; class and author for request values are proposed in the contract** (owner, 2026-12-20; was Q7). The origins
 concerned: a value of the request (an envelope price band from `materials.yaml`, a stated energy price), a reader's
 quote, a scenario overlay and a simulation output. Consequence: a materials-team price appears as "request" with the
-team's source string; the renovisorissues spec of §4.6 proposes that the team rates its own values.
+team's source string; the renovisorissues spec of §4.6 proposes that the team rates its own values. Step 3 applies the
+same rule to the two further origins of values HiSim did not source: `CONFIG_OVERRIDE` (a setup's statement, the
+asset register, building facts, values the caller set) and `IN_MEMORY_DEFINITION` (contract terms defined in code).
 
 **D14 — The copy that proves a citation is kept in a private repository on the institute's GitLab
 (jugit.fz-juelich.de), beside the group's `hisim-privat`, versioned and access-controlled; HiSim's registry holds
@@ -425,7 +427,7 @@ the reference setups carries at least one id and that no calculator reads a data
 | Removal cost of a replaced asset | `context_resolution.py:423-431`: a raw lookup, 0 when the row is missing | a recorded lookup; a missing row fails with `CostDataError` (D6); a stated 0 stays a value (D8). A register entry that states the old asset's price (`replacement_cost_override_in_euro`) may state `removal_cost_in_euro` beside it; without a row and without that field the run fails (decided 2026-12-20) |
 | Old asset's price and life for sunk cost and anyway credit | `context_resolution.py:505-523` | recorded lookups |
 | Installation and planning cost from the entry | `context_resolution.py:357-362`, taken without an id | recorded |
-| An override's source is a sentence | `source_ids=("inline:<text>",)` | an override carries the same provenance block as a database field; the RenoVisor translator passes the request cost band's required `source`, which it drops today (`renovisor/economics.py`, `COST_SOURCE_KEY` is never read) |
+| An override's source is a sentence | `source_ids=("inline:<text>",)` | an override, a register statement, a building fact or a value the caller set carries its origin and the caller's `source_text`, with no evidence class or author (D13); new `inline:` ids are refused, archived ones still load; the RenoVisor translator passes the request cost band's required `source` as the `source_text` of a `REQUEST` record (`COST_SOURCE_KEY`, dropped before step 3) |
 
 ### 4.6 The input list of a published value (step 4, D4, D13, D16)
 

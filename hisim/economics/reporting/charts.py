@@ -499,11 +499,7 @@ def _payback_svg(comparison: VariantComparison) -> str:
         best_estimate=("var(--g0)", 2.5, "", "expected"),
         high=("var(--g0)", 1.2, ' stroke-dasharray="2 4"', "HIGH world"),
     )
-    series_list = [
-        (values, style)
-        for values, style in zip(curves.values(), style_by_slot.values())
-        if values
-    ]
+    series_list = [(values, style) for values, style in zip(curves.values(), style_by_slot.values()) if values]
     if not series_list:
         return ""
     horizon = max(len(values) for values, _style in series_list) - 1

@@ -308,6 +308,12 @@ class MockPVSystemConfig(ConfigBase):
         """A south-facing roof array."""
         return cls(component_id=ComponentID(name=name))
 
+    @preset
+    @classmethod
+    def preset_pinned(cls, name: str) -> "MockPVSystemConfig":
+        """A south-facing roof array with its peak power pinned at 5 kWp."""
+        return cls(component_id=ComponentID(name=name), power_in_watt=5000.0)
+
 
 class MockPVSystem(MockComponent, PhysicsComponent):
     """Produces electricity from the outside temperature (a toy stand-in for irradiance).

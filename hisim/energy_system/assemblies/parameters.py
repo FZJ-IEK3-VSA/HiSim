@@ -67,6 +67,31 @@ class ParameterChecks:
         return None
 
     @classmethod
+    def condition_value_fits(cls, declaration: ParameterDeclaration, value: Any) -> bool:
+        """Whether a condition value has the shape its parameter's type allows, before reachability.
+
+        A numeric parameter's condition names ``none`` or ``AUTO``; a string parameter takes any
+        string; an enum or boolean takes one of its closed set or ``none``/``AUTO`` (§9.4).
+        """
+        if declaration.type.is_numeric:
+            return value in ("none", cls.AUTO_SPELLING)
+        if declaration.type == ParameterType.STRING:
+            return isinstance(value, str)
+        return value in ("none", cls.AUTO_SPELLING) or declaration.admits(value)
+
+    @classmethod
+    def unstated_field_problem(
+        cls,
+        member: MemberTemplate,
+        config_class: type,
+        field_name: str,
+        value: Any,
+        resolved: Mapping[str, Any],
+    ) -> Optional[str]:
+        """Describes why an unstated numeric parameter value cannot feed ``config_class.field_name``, or ``None``."""
+        return _unstated_field_problem(member, config_class, field_name, value, resolved)
+
+    @classmethod
     def carries_value(cls, value: Any) -> bool:
         """Whether a resolved value is one a field takes, neither ``none`` nor ``AUTO`` (G9: those write no line)."""
         return value is not None and value != cls.AUTO_SPELLING
@@ -277,6 +302,7 @@ class Selection:
         variants: Internal variant to the option the parameters select.
         members: The members of the selected world, in written order.
         dropped: The names of members only an unselected option writes.
+        parameters: The assembly's parameter declarations, for reading condition values as their type writes them.
     """
 
     given: Mapping[str, Any]
@@ -284,6 +310,7 @@ class Selection:
     variants: Mapping[str, str]
     members: Mapping[str, MemberTemplate]
     dropped: Tuple[str, ...]
+    parameters: Mapping[str, ParameterDeclaration] = dataclasses.field(default_factory=dict)
 
     def state(self, port: Port) -> PortState:
         """A port's requirement state for these parameters (§3.1); a site entry's port has none to read."""
@@ -296,12 +323,22 @@ class Selection:
         return PortState.OPTIONAL if port.optional else PortState.REQUIRED
 
     def holds(self, conditions: Mapping[str, Tuple[Any, ...]]) -> bool:
-        """Whether a conjunctive ``{parameter: [values]}`` condition holds."""
-        return all(self.resolved.get(parameter) in allowed for parameter, allowed in conditions.items())
+        """Whether a conjunctive ``{parameter: [values]}`` condition holds.
+
+        Each condition value is read as its parameter's type writes it, as
+        ``MonotoneDeclaration.unmet_condition`` does, so ``none`` matches a non-string parameter
+        whose resolved value is ``None`` and a string parameter only its literal ``"none"``.
+        """
+        for parameter, allowed in conditions.items():
+            declaration = self.parameters.get(parameter)
+            written = [declaration.type.written(value) for value in allowed] if declaration is not None else allowed
+            if self.resolved.get(parameter) not in written:
+                return False
+        return True
 
 
 #: The selection of a site entry: no parameters, no variants.
-SITE = Selection(given={}, resolved={}, variants={}, members={}, dropped=())
+SITE = Selection(given={}, resolved={}, variants={}, members={}, dropped=(), parameters={})
 
 
 def select(assembly: AssemblyFile, label: str, given: Mapping[str, Any], where: str) -> Selection:
@@ -437,5 +474,6 @@ def resolve_selection(
         variants=variants,
         members=selected_members,
         dropped=tuple(sorted(offered - set(members))),
+        parameters=declarations,
     )
     return selection, ()

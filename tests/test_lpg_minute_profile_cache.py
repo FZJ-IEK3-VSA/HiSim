@@ -540,10 +540,9 @@ def test_local_profile_seeds_must_align_with_households() -> None:
     household = Households.CHR01_Couple_both_at_Work
 
     with pytest.raises(ValueError, match="Expected 1 random seed for one household"):
-        # The installed local duplicate-seeding wrapper adds the random_seeds parameter at class creation.
-        occupancy.get_profiles_from_local_lpg(household, random_seeds=[None, None])  # pylint: disable=unexpected-keyword-arg
+        occupancy.get_profiles_from_local_lpg(household, random_seeds=[None, None])
     with pytest.raises(ValueError, match="Expected one random seed per household"):
-        occupancy.get_profiles_from_local_lpg([household, household], random_seeds=[None])  # pylint: disable=unexpected-keyword-arg
+        occupancy.get_profiles_from_local_lpg([household, household], random_seeds=[None])
 
 
 @pytest.mark.base
@@ -556,16 +555,6 @@ def test_direct_local_lpg_calls_refuse_unseeded_duplicates() -> None:
         occupancy.get_profiles_from_local_lpg([household, household])
     with pytest.raises(ValueError, match="duplicated household types needs explicit random_seeds"):
         occupancy.calculate_multiple_lpg_request([household, household])
-
-
-@pytest.mark.base
-def test_duplicate_seeding_installer_refuses_a_moved_or_renamed_connector() -> None:
-    """Catches the installer silently no-oping if the protected connector's module or class is renamed."""
-    from hisim.config import lpg_duplicate_seeding
-
-    moved_connector = type("UtspLpgConnector", (), {"__module__": "hisim.components.somewhere_else"})
-    with pytest.raises(RuntimeError, match="Local-LPG duplicate seeding expected"):
-        lpg_duplicate_seeding.install_local_lpg_duplicate_seeding(moved_connector)
 
 
 @pytest.mark.base

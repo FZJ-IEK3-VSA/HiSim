@@ -385,12 +385,13 @@ class TestTheLevySummaryOfARealLandlordRun:
         assert levy.cap_in_euro_per_m2_per_month == pytest.approx(3.0)
         assert set(levy.binding_mechanism_by_slot) == {Slot.LOW, Slot.BEST_ESTIMATE, Slot.HIGH}
         for verdict in levy.binding_mechanism_by_slot.values():
+            assert verdict is not None
             assert LevyBindingMechanism.names_a_cap(verdict) or verdict.endswith(
                 LevyBindingMechanism.RATE_BELOW_CAP
             )
-        assert levy.cap_binding_in_best_estimate == LevyBindingMechanism.names_a_cap(
-            levy.binding_mechanism_by_slot[Slot.BEST_ESTIMATE]
-        )
+        best_estimate = levy.binding_mechanism_by_slot[Slot.BEST_ESTIMATE]
+        assert best_estimate is not None
+        assert levy.cap_binding_in_best_estimate == LevyBindingMechanism.names_a_cap(best_estimate)
 
     def test_the_summary_amount_is_the_amount_the_timeline_books(self, allocated):
         """The record is a statement about the money, so it has to be the money (§6.4).

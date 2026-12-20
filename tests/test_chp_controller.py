@@ -9,6 +9,8 @@ from hisim import loadtypes as lt
 from hisim.components.advanced_fuel_cell import CHP, CHPConfig
 from hisim.components.controller_l1_chp import CHPController, CHPControllerConfig
 from hisim.config import ComponentID
+from hisim.energy_system.loader import load_energy_system
+from hisim.energy_system.model import AggregatorFeed
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
 
@@ -103,3 +105,17 @@ def test_two_chp_controllers_cannot_both_claim_a_chp_through_default_connections
     assert "CHPController1" in message
     assert "CHPController2" in message
     assert CHP.ElectricityFromCHPTarget in message
+
+
+@pytest.mark.base
+def test_recorded_dynamic_components_dispatches_chp_through_chp_controller() -> None:
+    """The recorded ``dynamic_components`` twin dispatches each CHP through its L1 ``CHPController``."""
+    twin_path = Path(__file__).resolve().parents[1] / "energy_systems" / "dynamic_components.energy_system.yaml"
+    model = load_energy_system(twin_path)
+    feeds = model.all_components()["L2EMSElectricityController"].inputs
+    for index in (1, 2):
+        chp = next(item for item in feeds if item.source == f"CHP{index}")
+        assert isinstance(chp, AggregatorFeed)
+        assert chp.dispatch is not None
+        assert chp.dispatch.target_input == CHPController.ElectricityOfferFromEMSInWatt
+        assert chp.dispatch.target_component == f"CHPController{index}"

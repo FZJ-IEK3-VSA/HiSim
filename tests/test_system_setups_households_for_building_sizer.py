@@ -565,18 +565,11 @@ def test_building_sizer_setup_refuses_an_unknown_lpg_household(
     assert "utspclient.helpers.lpgdata.Households" in message
 
 
-#: The six building-sizer setups whose weather selection is checked with a custom weather file:
-#: the pellet setup that used to parse its data source after the weather block, and the five
-#: setups that indexed ``LocationEnum`` directly without a custom-file fallback.
+#: Every building-sizer setup, paired with the ``ModularHouseholdConfig`` factory whose heating
+#: system it accepts. All twelve go through the shared weather helper, so every one must route a
+#: custom weather file to ``WeatherConfig.for_data_file``.
 BUILDING_SIZER_SETUPS_WITH_CUSTOM_WEATHER: list[tuple[str, str]] = [
-    ("household_pellets_building_sizer.py", "get_default_config_for_household_pellet"),
-    ("household_gas_solar_thermal_building_sizer.py", "get_default_config_for_household_gas_solar_thermal"),
-    ("household_heatpump_car_building_sizer.py", "get_default_config_for_household_heatpump"),
-    (
-        "household_heatpump_solar_thermal_building_sizer.py",
-        "get_default_config_for_household_heatpump_solar_thermal",
-    ),
-    ("household_hydrogen_boiler_building_sizer.py", "get_default_config_for_household_hydrogen"),
+    *BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS,
     ("simple_air_conditioner_household_building_sizer.py", "get_default_config_for_household_heatpump"),
 ]
 
@@ -597,14 +590,13 @@ def test_building_sizer_setup_reads_a_custom_weather_file(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A custom weather file must reach ``WeatherConfig.for_data_file`` in every one of these setups.
+    """A custom weather file must reach ``WeatherConfig.for_data_file`` in every building-sizer setup.
 
-    The pellet setup parsed ``weather_datasource`` only after the weather config had already
-    looked for a fallback file, so its custom-file branch could never run. The other five setups
-    indexed ``LocationEnum[weather_location]`` directly, which raises ``KeyError`` for the
-    non-catalogue label a custom weather file gets. Each setup is stopped at the building-config
-    preset, after its weather config is created, so this test stays fast and proves the weather
-    selection rather than only that a later component was reached.
+    The setups used to duplicate the weather-selection block; some indexed ``LocationEnum`` directly
+    without a custom-file fallback, and one parsed ``weather_datasource`` after the weather config
+    had already looked for a fallback file. All twelve now call the shared ``weather_config`` helper.
+    Each setup is stopped at the building-config preset, after its weather config is created, so this
+    test stays fast and proves the weather selection rather than only that a later component was reached.
     """
     from hisim.components import building, weather
 

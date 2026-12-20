@@ -24,7 +24,7 @@ from hisim.building_sizer_utils.interface_configs.archetype_config import (
 )
 from hisim.building_sizer_utils.interface_configs.modular_household_config import ModularHouseholdConfig, read_in_configs
 from hisim.components.weather.calculation import WeatherDataSourceEnum
-from hisim.components.weather.config import LocationEnum
+from hisim.components.weather.config import LocationEnum, WeatherConfig
 
 pytestmark = pytest.mark.base
 
@@ -329,6 +329,43 @@ def test_caller_stated_site_fields_are_preserved_by_resolved() -> None:
     assert resolved.coordinates_longitude == pytest.approx(-8.4756)
 
 
+@pytest.mark.parametrize(
+    "building_code, weather_location, heating_reference_temperature_in_celsius",
+    [
+        (Sites.IRISH_CODE, "IE", -7.0),
+        (ArcheTypeConfig.GERMAN_REFERENCE_BUILDING_CODE, "MANNHEIM", -11.0),
+    ],
+    ids=["irish_station", "mannheim_station"],
+)
+def test_weather_config_selects_the_resolved_catalogue_station(
+    building_code: str,
+    weather_location: str,
+    heating_reference_temperature_in_celsius: float,
+) -> None:
+    """The resolved archetype's weather config must read its own catalogue station, not Aachen's.
+
+    Every building-sizer setup builds its weather through this helper, so a station-selection
+    regression would otherwise simulate Irish or regional German houses with Aachen weather silently.
+    """
+    resolved = ArcheTypeConfig(building_code=building_code, weather_location=weather_location).resolved()
+
+    weather_config = resolved.weather_config(heating_reference_temperature_in_celsius)
+
+    station = LocationEnum[resolved.weather_location]
+    display_name, _, _, _, data_source = station.value
+    assert weather_config == WeatherConfig.for_location(
+        "Weather", station, heating_reference_temperature_in_celsius
+    )
+    assert weather_config.location == display_name
+    assert weather_config.data_source is data_source
+    assert weather_config.heating_reference_temperature_in_celsius == pytest.approx(
+        heating_reference_temperature_in_celsius
+    )
+    assert weather_config.source_path != WeatherConfig.for_location(
+        "Weather", LocationEnum.AACHEN, heating_reference_temperature_in_celsius
+    ).source_path
+
+
 def test_a_regional_german_try_station_resolves_clean_location_and_none_postal_code() -> None:
     """A regional German TRY station derives its TRY region and clean city name without borrowing Aachen's postal code."""
     resolved = ArcheTypeConfig(
@@ -379,6 +416,29 @@ def test_custom_weather_file_works_with_unsupported_or_supported_country_without
         weather_datasource=WeatherDataSourceEnum.EPW.name,
     ).resolved()
     assert labelled.weather_location == "CorkAirport"
+
+
+@pytest.mark.parametrize("weather_location", ["AACHEN", "IE"])
+def test_a_catalogue_station_combined_with_a_custom_weather_file_is_refused(weather_location: str) -> None:
+    """Naming both a catalogue station and a custom weather file is ambiguous and refused.
+
+    The building-sizer defaults used to start from the Aachen reference house, so setting only
+    ``weather_filepath`` and ``weather_datasource`` silently ignored the file because the catalogue
+    station won. A caller has to clear ``weather_location`` (or use a non-catalogue label) to read
+    the custom file, and the refusal says both sides.
+    """
+    with pytest.raises(ValueError, match="Ambiguous weather configuration") as refusal:
+        ArcheTypeConfig(
+            building_code=Sites.IRISH_CODE,
+            weather_location=weather_location,
+            weather_filepath="/tmp/custom_site.epw",
+            weather_datasource=WeatherDataSourceEnum.EPW.name,
+        ).resolved()
+
+    message = str(refusal.value)
+    assert weather_location in message
+    assert "/tmp/custom_site.epw" in message
+    assert WeatherDataSourceEnum.EPW.name in message
 
 
 def test_invalid_or_half_specified_custom_weather_is_refused() -> None:

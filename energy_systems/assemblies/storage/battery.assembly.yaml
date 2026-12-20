@@ -1,15 +1,16 @@
 # A home battery (bslib) with its L1 controller. The energy manager offers the surplus to the controller and the
 # controller commands the battery's LoadingPowerInput; the controllable output names the controller input and its
 # target component, and binds exactly one controller. Its preset leaves capacity and inverter power to the class laws:
-# capacity is max(min(0.6 * mean daily household consumption, 1.5 kWh/kWp * summed array peak power), 5 kWh) rounded to
-# 0.5 kWh, and inverter power is 500 W per kWh of that rounded capacity (owner decisions 2026-12-10 / 2026-12-19).
+# capacity is max(min(2.0 * mean daily household consumption, 1.5 kWh/kWp * summed array peak power), 10 kWh) rounded to
+# 0.5 kWh, and inverter power is 500 W per kWh of that rounded capacity (owner decisions 2026-12-10 / 2026-12-19 / 2026-12-20).
 # The household consumption is a scalar fact port: it binds the one occupancy provider or, beside two, takes a bind:
 # verb naming it. The PV peak power is summed over every array (D10, D27), the fact port listing them in instance
 # order, a one-element list beside one array (G7). The two sizes are stated together or not at all (D31): the
 # component refuses a capacity without its power and the other way round ("state both or neither", EF-4J), so an
-# import stating one is refused here already (EF-77), and the harness always samples them as a pair. The PV fact port
-# is required only while both sizes are AUTO (D36): a stated pair needs no array, so a house without photovoltaics
-# imports no pv and states both sizes, while AUTO beside no array is refused at expansion by the port's name. Where it
+# import stating one is refused here already (EF-77), and the harness always samples them as a pair. Both sizing fact
+# ports (PV peak power and household electricity) are required only while both sizes are AUTO (D36): a stated pair
+# needs neither an array nor an occupancy provider, while AUTO beside a missing fact is refused at expansion by the
+# port's name. Where it
 # stands follows the building's technical room (its installation_location stays AUTO, roadmap/device_location_spec.md)
 # unless an import states location, so its losses go into the heated zone or out of the house; the Building selects its
 # HeatToHeatedZoneInWatt through its HEAT_TO_BUILDING selector in every location.
@@ -19,12 +20,12 @@ kind: assembly
 name: storage/battery
 description: >-
   AC-coupled home battery, sized from the household's yearly electricity and the PV arrays unless pinned; it needs
-  arrays only while its sizes are AUTO, and always needs a household electricity contributor and one energy manager.
+  arrays and a household electricity contributor only while its sizes are AUTO, and always needs one energy manager.
 
 parameters:
   capacity_in_kwh:
     {type: float, unit: KWH, default: AUTO, range: {min: 0.008, max: 200},
-     description: "Usable capacity; AUTO is max(min(0.6 x mean daily household electricity, 1.5 kWh per kWp of all arrays), 5 kWh), rounded to 0.5 kWh."}
+     description: "Usable capacity; AUTO is max(min(2.0 x mean daily household electricity, 1.5 kWh per kWp of all arrays), 10 kWh), rounded to 0.5 kWh."}
      # range: covers the request's 0.2 to 200 kWh rated capacity scaled by the 4 to 100 % state of health,
      # down to the measured 0.008 kWh edge (D35)
   power_in_watt:
@@ -60,8 +61,10 @@ interface:
       {fact: pv_peak_power_in_watt, many: true, into: [Battery],
        required_when: {capacity_in_kwh: [AUTO], power_in_watt: [AUTO]}}
       # required only while both sizes are AUTO (D31, D36): the laws read the fact; stated sizes need no array
-    household_electricity: {fact: household_electricity_consumption_in_kwh_per_year, into: [Battery]}
-      # required, pinned or not: a battery always names the household that sizes it
+    household_electricity:
+      {fact: household_electricity_consumption_in_kwh_per_year, into: [Battery],
+       required_when: {capacity_in_kwh: [AUTO], power_in_watt: [AUTO]}}
+      # required only while both sizes are AUTO (D31, D36): the capacity law reads the fact; stated sizes need no occupancy
   provides:
     electricity:   {output: Battery.AcBatteryPowerUsed,
                     controllable: {target_input: ElectricityOfferFromEMSInWatt, target_component: BatteryController}}

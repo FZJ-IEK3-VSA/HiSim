@@ -1,0 +1,278 @@
+"""Unit tests for ``scripts/pr_stack_roller.py``."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from typing import Any, Dict, List, Mapping, Sequence, Tuple
+
+import pytest
+
+from scripts import pr_stack_roller as roller
+
+pytestmark = pytest.mark.base
+
+
+def _make_pr(
+    number: int,
+    head_ref: str,
+    base_ref: str,
+    *,
+    state: str = "OPEN",
+    is_draft: bool = False,
+    labels: Sequence[str] = (),
+    checks: Sequence[Mapping[str, Any]] = (),
+    head_sha: str = "abc1234",
+) -> roller.PullRequestSnapshot:
+    return roller.parse_pr_snapshot(
+        {
+            "number": number,
+            "headRefName": head_ref,
+            "baseRefName": base_ref,
+            "headRefOid": head_sha,
+            "state": state,
+            "isDraft": is_draft,
+            "labels": [{"name": name} for name in labels],
+            "statusCheckRollup": list(checks),
+        }
+    )
+
+
+def _check(
+    name: str,
+    *,
+    workflow: str = "tests",
+    status: str = "COMPLETED",
+    conclusion: str = "SUCCESS",
+    run_id: int = 1001,
+    job_id: int = 2001,
+) -> Dict[str, Any]:
+    return {
+        "name": name,
+        "workflowName": workflow,
+        "status": status,
+        "conclusion": conclusion,
+        "detailsUrl": f"https://github.com/FZJ-IEK3-VSA/HiSim/actions/runs/{run_id}/job/{job_id}",
+    }
+
+
+class FakeGitHubClient(roller.GitHubClient):
+    """In-memory stub of :class:`roller.GitHubClient` for deterministic scheduling tests."""
+
+    def __init__(
+        self,
+        prs: Mapping[int, roller.PullRequestSnapshot],
+        *,
+        job_logs: Mapping[int, str] = (),  # type: ignore[assignment]
+        latest_runs: Mapping[str, Dict[str, Any]] = (),  # type: ignore[assignment]
+        bless_prs: Mapping[int, Dict[str, Any]] = (),  # type: ignore[assignment]
+        run_failed_jobs_map: Mapping[int, List[Dict[str, Any]]] = (),  # type: ignore[assignment]
+    ) -> None:
+        """Initialize the in-memory stub with fixture snapshots and logs."""
+        super().__init__(runner=lambda _cmd: subprocess.CompletedProcess([], 0, "", ""))
+        self.prs: Dict[int, roller.PullRequestSnapshot] = dict(prs)
+        self.job_logs: Dict[int, str] = dict(job_logs)
+        self.latest_runs: Dict[str, Dict[str, Any]] = dict(latest_runs)
+        self.bless_prs: Dict[int, Dict[str, Any]] = dict(bless_prs)
+        self.run_failed_jobs_map: Dict[int, List[Dict[str, Any]]] = dict(run_failed_jobs_map)
+        self.added_labels: List[Tuple[int, str]] = []
+        self.removed_labels: List[Tuple[int, str]] = []
+        self.marked_ready: List[int] = []
+        self.reruns: List[int] = []
+        self.dispatched_blesses: List[Tuple[str, bool]] = []
+
+    def fetch_pr(self, pr_number: int) -> roller.PullRequestSnapshot:
+        """Return the canned pull-request snapshot."""
+        return self.prs[pr_number]
+
+    def add_label(self, pr_number: int, label: str = roller.RUN_CI_LABEL) -> None:
+        """Record a label addition."""
+        self.added_labels.append((pr_number, label))
+
+    def remove_label(self, pr_number: int, label: str = roller.RUN_CI_LABEL) -> None:
+        """Record a label removal."""
+        self.removed_labels.append((pr_number, label))
+
+    def mark_ready(self, pr_number: int) -> None:
+        """Record a ready-for-review transition."""
+        self.marked_ready.append(pr_number)
+
+    def job_log(self, job_id: int) -> str:
+        """Return the canned log text for a job."""
+        return self.job_logs.get(job_id, "")
+
+    def rerun_failed_jobs(self, run_id: int) -> None:
+        """Record an automatic failed-job rerun."""
+        self.reruns.append(run_id)
+
+    def dispatch_golden_update(self, branch: str, reason: str, force_rewrite: bool) -> None:
+        """Record a golden-update workflow dispatch."""
+        _ = reason
+        self.dispatched_blesses.append((branch, force_rewrite))
+
+    def latest_workflow_run(self, workflow: str, branch: str) -> Dict[str, Any] | None:
+        """Return the canned latest workflow run for a branch."""
+        _ = workflow
+        return self.latest_runs.get(branch)
+
+    def find_bless_pr(self, run_id: int) -> Dict[str, Any] | None:
+        """Return the canned bless PR opened for a run."""
+        return self.bless_prs.get(run_id)
+
+    def run_failed_jobs(self, run_id: int) -> List[Dict[str, Any]]:
+        """Return canned failed jobs for a workflow run."""
+        return self.run_failed_jobs_map.get(run_id, [])
+
+
+def test_order_stack_sorts_parent_before_child_regardless_of_pr_number() -> None:
+    """Topological ordering puts base PRs before dependent stacked PRs."""
+    pr_top = _make_pr(1480, "bot/top", "bot/mid")
+    pr_root = _make_pr(1490, "bot/root", "main")
+    pr_mid = _make_pr(1485, "bot/mid", "bot/root")
+    ordered = roller.order_stack([pr_top, pr_root, pr_mid])
+    assert [p.number for p in ordered] == [1490, 1485, 1480]
+
+
+def test_classify_pr_treats_all_skipped_unlabeled_stacked_pr_as_idle() -> None:
+    """An unlabeled stacked PR whose gate jobs were skipped is IDLE, not GREEN."""
+    pr = _make_pr(
+        1486,
+        "bot/child",
+        "bot/parent",
+        checks=[_check("detect changed paths", conclusion="SKIPPED")],
+    )
+    assert roller.classify_pr(pr).phase == "IDLE"
+
+
+def test_roll_once_respects_max_slots_and_uses_run_ci_label() -> None:
+    """With 3 idle PRs and max_slots=2, only the bottom 2 PRs receive ``run-ci``."""
+    client = FakeGitHubClient(
+        {
+            1: _make_pr(1, "bot/a", "main"),
+            2: _make_pr(2, "bot/b", "bot/a", is_draft=True),
+            3: _make_pr(3, "bot/c", "bot/b"),
+        }
+    )
+    config = roller.RollerConfig(pr_numbers=(3, 1, 2), max_slots=2)
+    code, payload, _actions = roller.roll_once(client, config, {}, {})
+    assert code is None
+    assert payload["event"] == "IN_PROGRESS"
+    assert client.added_labels == [(1, "run-ci"), (2, "run-ci")]
+    assert client.marked_ready == [2]
+
+
+def test_roll_once_auto_retries_known_infra_flake_once_then_escalates() -> None:
+    """Transient DNS/LPG/Podman flakes rerun silently once, then report REAL_FAILURE on repeat."""
+    pr_failed = _make_pr(
+        1485,
+        "bot/a",
+        "main",
+        labels=("run-ci",),
+        checks=[_check("golden-year year-1", conclusion="FAILURE", run_id=505, job_id=9001)],
+    )
+    client = FakeGitHubClient(
+        {1485: pr_failed},
+        job_logs={9001: "Error: getaddrinfo EAI_AGAIN cache.example.com"},
+    )
+    config = roller.RollerConfig(pr_numbers=(1485,), max_flake_retries=1)
+    retries: Dict[Tuple[int, int], int] = {}
+
+    code1, _payload1, actions1 = roller.roll_once(client, config, retries, {})
+    assert code1 is None
+    assert client.reruns == [505]
+    assert any("EAI_AGAIN" in a for a in actions1)
+
+    code2, payload2, _actions2 = roller.roll_once(client, config, retries, {})
+    assert code2 == roller.EXIT_REAL_FAILURE
+    assert payload2["event"] == "REAL_FAILURE"
+    assert payload2["pr"] == 1485
+    assert client.reruns == [505]
+
+
+def test_roll_once_reports_real_test_failure_immediately_with_log_tail() -> None:
+    """Real assertion failures do not retry and wake the agent with the assertion snippet."""
+    pr_failed = _make_pr(
+        1493,
+        "bot/battery",
+        "bot/prev",
+        labels=("run-ci",),
+        checks=[_check("pytest (base)", conclusion="FAILURE", run_id=606, job_id=9002)],
+    )
+    pr_running = _make_pr(
+        1492,
+        "bot/prev",
+        "main",
+        labels=("run-ci",),
+        checks=[_check("pytest (base)", status="IN_PROGRESS", conclusion="")],
+    )
+    client = FakeGitHubClient(
+        {1492: pr_running, 1493: pr_failed},
+        job_logs={9002: "line1\nFAILED test_foo.py::test_bar\nAssertionError: 25.75 <= 15.8\n"},
+    )
+    config = roller.RollerConfig(pr_numbers=(1492, 1493))
+    code, payload, _ = roller.roll_once(client, config, {}, {})
+    assert code == roller.EXIT_REAL_FAILURE
+    assert payload["pr"] == 1493
+    assert payload["other_active_prs"] == [1492]
+    assert "AssertionError: 25.75 <= 15.8" in payload["failures"][0]["log_tail"]
+    assert not client.reruns
+
+
+def test_roll_once_dispatches_golden_update_and_emits_bless_ready() -> None:
+    """A PR marked ``--bless`` dispatches ``golden-update.yml`` first and wakes on ``BLESS_READY``."""
+    pr = _make_pr(1493, "bot/battery", "bot/prev", head_sha="deadbeef")
+    client = FakeGitHubClient(
+        {1493: pr},
+        latest_runs={
+            "bot/battery": {
+                "databaseId": 7777,
+                "status": "completed",
+                "conclusion": "success",
+                "headSha": "deadbeef",
+                "url": "https://github.com/FZJ-IEK3-VSA/HiSim/actions/runs/7777",
+            }
+        },
+        bless_prs={7777: {"number": 1501, "url": "https://github.com/FZJ-IEK3-VSA/HiSim/pull/1501"}},
+    )
+    config = roller.RollerConfig(pr_numbers=(1493,), bless_prs=frozenset({1493}))
+    blessing: Dict[int, str] = {}
+
+    code1, _payload1, _ = roller.roll_once(client, config, {}, blessing)
+    assert code1 is None
+    assert client.dispatched_blesses == [("bot/battery", False)]
+    assert not client.added_labels
+
+    code2, payload2, _ = roller.roll_once(client, config, {}, blessing)
+    assert code2 == roller.EXIT_BLESS_READY
+    assert payload2["event"] == "BLESS_READY"
+    assert payload2["bless_pr"] == 1501
+    assert payload2["bless_branch"] == "bless/golden-7777"
+
+
+def test_roll_once_returns_all_green_when_stack_complete() -> None:
+    """Returns exit code 0 with ALL_GREEN once every PR is GREEN or MERGED."""
+    client = FakeGitHubClient(
+        {
+            1491: _make_pr(1491, "bot/a", "main", state="MERGED"),
+            1492: _make_pr(1492, "bot/b", "main", checks=[_check("pytest (base)", conclusion="SUCCESS")]),
+        }
+    )
+    code, payload, _ = roller.roll_once(client, roller.RollerConfig(pr_numbers=(1491, 1492)), {}, {})
+    assert code == roller.EXIT_ALL_GREEN
+    assert payload["event"] == "ALL_GREEN"
+
+
+def test_cmd_status_outputs_valid_json(capsys: pytest.CaptureFixture[str]) -> None:
+    """``status`` prints machine-readable JSON ordered bottom-up."""
+    client = FakeGitHubClient(
+        {
+            1492: _make_pr(1492, "bot/a", "main", checks=[_check("pytest (base)")]),
+            1493: _make_pr(1493, "bot/b", "bot/a"),
+        }
+    )
+    rc = roller.cmd_status(client, [1493, 1492])
+    assert rc == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["event"] == "STATUS"
+    assert [row["pr"] for row in data["stack"]] == [1492, 1493]
+    assert [row["phase"] for row in data["stack"]] == ["GREEN", "IDLE"]

@@ -735,6 +735,9 @@ class LifecycleCostResult:
     #: serialized: it is derivable from the priced inputs and is read in-process only, so it is
     #: empty for a result read back from ``lifecycle_costs.json``.
     replacement_flows: List[Tuple[str, int, UncertainValue]] = field(default_factory=list)
+    #: Per-subject provenance ids backing `replacement_flows`, read in-process by `StagedEvaluator` so staged
+    #: `REPLACEMENT_RESERVE` entries cite only replacements that survive into the staged plan. Not serialized.
+    replacement_flow_provenance_ids: Dict[str, Tuple[int, ...]] = field(default_factory=dict)
 
     def scoped_timeline(self) -> CashFlowTimeline:
         """Return the flows this perspective reports on, filtered by `scope_payer`.
@@ -789,6 +792,8 @@ class LifecycleCostResult:
             )
             for parameter in parameters:
                 source_ids.extend(parameter.source_ids)
+        for parameter in report.discounting_parameters:
+            source_ids.extend(parameter.source_ids)
         if self.source_resolver:
             seen = set()
             for source_id in source_ids:

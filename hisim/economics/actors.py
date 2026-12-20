@@ -464,8 +464,6 @@ def allocation_entries_for_target(
         return split_between_tenant_and_landlord(entry, maintenance_apportionable_share, maintenance_split_provenance_ids)
     if target == AllocationTarget.SYSTEM:
         return [entry]
-    if target == AllocationTarget.LANDLORD_BY_DEFAULT:
-        return [entry.with_payer(Actor.LANDLORD)]
     if target == AllocationTarget.TRANSFER_PAIR:
         raise CostDataError(
             f"Cost category {entry.category.value!r} is booked as a matched transfer pair by "

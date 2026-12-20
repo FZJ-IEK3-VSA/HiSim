@@ -723,8 +723,8 @@ exports — no separate query language.
 result directory, with no re-run. KPI payloads for the webtool do *not* embed provenance (size);
 they are addressable by (perspective, field), which `explain` resolves against the stored ledger.
 
-**Guarantees, enforced not hoped for** (§9.6): every non-`SIMULATION_OUTPUT`,
-non-`ENGINE_DEFAULT` record has at least one resolvable source id — a datapoint without a source
+**Guarantees, enforced not hoped for** (§9.6): every non-`SIMULATION_OUTPUT`
+record has at least one resolvable source id (engine defaults too, since `roadmap/cost_provenance_spec.md` step 3) — a datapoint without a source
 cannot enter a calculation without failing CI or strict-mode runs; unknown source ids and orphaned
 registry entries fail schema validation; `retrieved` dates feed staleness warnings for all data
 files, not just subsidy catalogs. Cost: the ledger is built once per variant in the structure pass;

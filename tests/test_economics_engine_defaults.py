@@ -15,7 +15,7 @@ from dataclasses import replace
 import pytest
 
 from hisim.economics.calculators.context_resolution import ContextResolutionConstants
-from hisim.economics.calculators.energy import priced_contract
+from hisim.economics.calculators.energy import build_energy_flows, priced_contract
 from hisim.economics.calculators.escalation import EscalationRecords, RecordedRate
 from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier
@@ -29,6 +29,7 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
 from hisim.economics.results import LifecycleCostResult
+from hisim.economics.tariffs import SupplyKind, TariffContract, TariffSupply
 from hisim.economics.timeline import CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
@@ -161,6 +162,16 @@ class TestDiscountingParameters:
         ]
         assert "discounting/aggregation parameters" in report.render_text()
 
+    def test_explain_resolves_discounting_parameter_sources(self, database):
+        """Explaining a category whose entries cite no engine defaults still resolves discounting sources."""
+        result = _gas_result(database, replace(PARAMETERS, interest_rate=0.05))
+        report = result.explain("npv_by_category[INVESTMENT]")
+        resolved_ids = {source.source_id for source in report.sources}
+        for parameter in report.discounting_parameters:
+            assert set(parameter.source_ids) <= resolved_ids
+        assert EngineDefaults.SOURCE_ID in resolved_ids
+        assert EngineDefaults.CONFIGURED_SOURCE_ID in resolved_ids
+
 
 class TestEscalationRecords:
     """The rate an entry escalates with is a record of the step of the fallback chain that produced it."""
@@ -242,6 +253,49 @@ class TestEscalationRecords:
                 assert f"escalation_defaults_DE.carriers.{entry.subject}" in parameters, entry
                 seen.add(entry.category)
         assert seen == set(expected) | {CostCategory.ENERGY_WORKING}
+
+    def test_flexibility_without_spread_rate_does_not_duplicate_carrier_rate(self, database):
+        """When flexibility > 0 and spread_escalation_rate is unset, the carrier rate is cited once per entry."""
+        contract = TariffContract(
+            id="dynamic_test",
+            carrier=EnergyCarrier.ELECTRICITY,
+            country="DE",
+            region=None,
+            valid_from_year=2026,
+            supply=TariffSupply(
+                kind=SupplyKind.DYNAMIC,
+                spot_series="test",
+                markup_in_euro_per_kwh=UncertainValue.exact(0.02),
+            ),
+            standing_charge_in_euro_per_year=UncertainValue.exact(0.0),
+            source_ids=("src_ai_estimates",),
+        )
+        billing = [
+            BillingDeterminants(
+                carrier=EnergyCarrier.ELECTRICITY,
+                energy_bought_in_kwh=1000.0,
+                cost_integrated_in_euro=70.0,
+                mean_spot_price_in_euro_per_kwh=0.08,
+            )
+        ]
+        params = EconomicParameters(country="DE", price_basis_year=2026, observation_period_in_years=3)
+        ledger = ProvenanceLedger()
+        flows = build_energy_flows(
+            billing=billing,
+            tariff_contracts={EnergyCarrier.ELECTRICITY: contract},
+            simulated_period_fraction=1.0,
+            ledger=ledger,
+            database=database,
+            parameters=params,
+            price_basis_year=2026,
+            horizon=3,
+            macro=False,
+        )
+        working_entries = [entry for entry in flows.entries if entry.category is CostCategory.ENERGY_WORKING]
+        assert working_entries
+        assert flows.raw_flexibility_value_by_carrier[EnergyCarrier.ELECTRICITY.value] > 0
+        for entry in working_entries:
+            assert len(entry.provenance_ids) == len(set(entry.provenance_ids))
 
 
 class TestCo2PricePoints:
@@ -340,3 +394,68 @@ class TestYearZeroShift:
         shifted = level.entry(entry)
         assert shifted.amount_in_euro.best_estimate == pytest.approx(85.0)
         assert ledger.get(shifted.provenance_ids[-1]).parameter == "co2_price_paths.eu_shared.ets2_central@2027"
+
+    def test_a_shifted_co2_price_replaces_stale_point_and_avoids_duplicate_in_step(self, database):
+        """Shifting replaces the unshifted CO2 point id across step boundaries and does not duplicate it within a step."""
+        ledger = ProvenanceLedger()
+        price_id = ledger.record(
+            ParameterProvenance(
+                parameter="energy_prices_DE.NATURAL_GAS@2026.working_price_in_euro_per_kwh",
+                value=0.1,
+                origin=ParameterOrigin.CONFIG_OVERRIDE,
+                source_ids=("inline:test",),
+            )
+        )
+        path = database.get_co2_price_path("DE", "central")
+        assert path is not None
+        old_2026 = database.provenance_for_co2_price(path, 2026, ledger)
+        level_cross = YearZeroPriceLevel(years=2, parameters=EconomicParameters(country="DE"), database=database, price_basis_year=2026, ledger=ledger)
+        entry_cross = CashFlowEntry(
+            year=1,
+            amount_in_euro=UncertainValue.exact(65.0),
+            category=CostCategory.ENERGY_CO2_PRICE,
+            subject="NATURAL_GAS",
+            provenance_ids=(price_id, old_2026),
+        )
+        shifted_cross = level_cross.entry(entry_cross)
+        assert [ledger.get(record_id).parameter for record_id in shifted_cross.provenance_ids] == [
+            "energy_prices_DE.NATURAL_GAS@2026.working_price_in_euro_per_kwh",
+            "co2_price_paths.eu_shared.ets2_central@2027",
+        ]
+        old_2030 = database.provenance_for_co2_price(path, 2030, ledger)
+        level_same = YearZeroPriceLevel(years=1, parameters=EconomicParameters(country="DE"), database=database, price_basis_year=2030, ledger=ledger)
+        entry_same = CashFlowEntry(
+            year=1,
+            amount_in_euro=UncertainValue.exact(120.0),
+            category=CostCategory.ENERGY_CO2_PRICE,
+            subject="NATURAL_GAS",
+            provenance_ids=(price_id, old_2030),
+        )
+        shifted_same = level_same.entry(entry_same)
+        assert shifted_same.provenance_ids == (price_id, old_2030)
+
+    def test_a_negative_shift_before_first_co2_point_scales_to_zero_without_crashing(self, database):
+        """De-escalating before a path's first recorded point (IE 2024 -> 2023) yields 0 EUR with no stale CO2 point id."""
+        ledger = ProvenanceLedger()
+        price_id = ledger.record(
+            ParameterProvenance(
+                parameter="energy_prices_IE.NATURAL_GAS@2024.working_price_in_euro_per_kwh",
+                value=0.1,
+                origin=ParameterOrigin.CONFIG_OVERRIDE,
+                source_ids=("inline:test",),
+            )
+        )
+        path = database.get_co2_price_path("IE", "central")
+        assert path is not None
+        old_2024 = database.provenance_for_co2_price(path, 2024, ledger)
+        level = YearZeroPriceLevel(years=-1, parameters=EconomicParameters(country="IE"), database=database, price_basis_year=2024, ledger=ledger)
+        entry = CashFlowEntry(
+            year=1,
+            amount_in_euro=UncertainValue.exact(56.0),
+            category=CostCategory.ENERGY_CO2_PRICE,
+            subject="NATURAL_GAS",
+            provenance_ids=(price_id, old_2024),
+        )
+        shifted = level.entry(entry)
+        assert shifted.amount_in_euro.best_estimate == pytest.approx(0.0)
+        assert shifted.provenance_ids == (price_id,)

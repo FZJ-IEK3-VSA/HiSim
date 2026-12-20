@@ -811,14 +811,14 @@ flowchart TD
 
 ## `dynamic_components`
 
-Recorded from `system_setups/dynamic_components.py`, described in the recorded twin as "Dynamic Components Module." Its 12 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
+Recorded from `system_setups/dynamic_components.py`, described in the recorded twin as "Dynamic Components Module." Its 14 components are listed below. Not grouped yet: a single recorded configuration, no probe list, so the page can state its inventory and nothing else.
 
 ### Shape
 
 ```mermaid
 flowchart TD
     setup["dynamic_components"]
-    components["components (12)<br/>BatteryController1<br/>BatteryController2<br/>Battery1<br/>Battery2<br/>CHP1<br/>CHP2<br/>L2EMSElectricityController<br/>Weather<br/>UTSPConnector<br/>PVSystem<br/>ElectricityMeter<br/>HydrogenMeter"]
+    components["components (14)<br/>BatteryController1<br/>BatteryController2<br/>CHPController1<br/>CHPController2<br/>Battery1<br/>Battery2<br/>CHP1<br/>CHP2<br/>L2EMSElectricityController<br/>Weather<br/>UTSPConnector<br/>PVSystem<br/>ElectricityMeter<br/>HydrogenMeter"]
 
     setup --> components
 ```

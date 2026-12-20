@@ -1939,25 +1939,38 @@ def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> No
     gets the substitute so the run is priced and completes, and the report gets the list's
     ``not_implemented_yet`` line so nobody reads the result as the emitter they asked for. A house
     whose inventory says nothing about its emitters (null) gets conventional radiators, reported
-    ``defaulted`` (§4); ``none`` beside electric heating is the house without a water circuit.
+    ``defaulted`` (§4); ``none`` beside electric heating is the house without a water circuit. A
+    package that brings one (a heat pump, boiler or district heating) gives that house conventional
+    radiators too, also reported ``defaulted``: the base case's absence describes the old circuit,
+    not the package's new one.
     """
     path = InventoryPaths.occurrence_option("heat_distribution_system", "type_of_system")
     key = InventoryPaths.occurrence("heat_distribution_system")
     requested = state.house.heat_distribution
     target = Targets.describe(Targets.HEAT_DISTRIBUTION_CONTROLLER, Targets.HEATING_SYSTEM)
+    defaulted = False
     if requested is None:
-        if state.stated(key) == InventorySchema.NOT_PERFORMED:
+        has_water_circuit = state.editor.has(Targets.HEAT_DISTRIBUTION_CONTROLLER)
+        if state.stated(key) == InventorySchema.NOT_PERFORMED and not has_water_circuit:
             state.report.used(
                 key, state.base_file_name, value=InventorySchema.NOT_PERFORMED,
                 note=f"no water circuit, which is what the {generator.value} twin simulates",
             )
             return
         requested = HeatDistributionType.CONVENTIONAL_RADIATOR
-        if state.editor.has(Targets.HEAT_DISTRIBUTION_CONTROLLER):
-            state.report.defaulted(
-                key, {"type_of_system": requested.value},
-                note="nobody has said; conventional radiators, the emitters HiSim simulates by default", target=target,
+        if has_water_circuit:
+            note = (
+                "nobody has said; conventional radiators, the emitters HiSim simulates by default"
+                if state.stated(key) != InventorySchema.NOT_PERFORMED
+                else (
+                    f"the house states no water circuit, but the package's {generator.value} brings one; "
+                    "conventional radiators, the emitters HiSim simulates by default"
+                )
             )
+            state.report.defaulted(
+                key, {"type_of_system": requested.value}, note=note, target=target,
+            )
+            defaulted = True
     member = EmitterSubstitution.written_as(requested).hisim_member
     word = _catalogue_word(state, "heat_distribution_system", "type_of_system", requested.value)
     if not state.write(
@@ -1967,10 +1980,12 @@ def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> No
         source=path,
         note="the emitter, the heating curve and the heat pump's space-heating controller read it as a fact",
     ):
-        if state.present(path) or _writes(state, HousePaths.EMITTER_TYPE):
+        if not defaulted and (state.present(path) or _writes(state, HousePaths.EMITTER_TYPE)):
             state.listed(path, word)
         return
     _emitter_rating(state, member, generator)
+    if defaulted:
+        return
     if EmitterSubstitution.is_substituted(requested) and (state.present(path) or _writes(state, HousePaths.EMITTER_TYPE)):
         state.listed(path, word)
         return

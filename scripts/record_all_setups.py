@@ -53,7 +53,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import ClassVar, List, Optional, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 # The repository root goes on the import path before anything from HiSim is imported: this script
 # is run as a file from a checkout, where the package need not be installed, and then only the
@@ -254,13 +254,14 @@ class Recorder:
     the run's summary.
     """
 
-    #: How many children record at once unless ``--jobs`` says otherwise. Capped at four rather
-    #: than at the machine's core count because each child builds a complete system — occupancy
-    #: profiles included — and holds it in memory; the CI runner has four cores and seven
-    #: gigabytes, and four children fit both. The same machine-wide slot pool gates twin and probe
-    #: children across every recording process, so raising ``--jobs`` above the pool only adds
-    #: waiters rather than more working sets.
-    DEFAULT_JOBS: ClassVar[int] = ChildRecorder.SLOT_LIMIT
+    @classmethod
+    def default_jobs(cls) -> int:
+        """Return the resource-aware default concurrency for fleet recordings.
+
+        Delegates to :meth:`ChildRecorder.available_slot_limit` so fleet twins and probe children
+        scale automatically with available CPU and RAM (or ``HISIM_RECORDING_SLOT_LIMIT``).
+        """
+        return ChildRecorder.available_slot_limit()
 
     @classmethod
     def record(
@@ -327,12 +328,12 @@ class Recorder:
             parameters: The simulation-parameters file each setup is started from.
             out_dir: Where the recorded files go.
             python: The interpreter to run the recorder with.
-            jobs: How many children run at once; ``0`` means :attr:`DEFAULT_JOBS`.
+            jobs: How many children run at once; ``0`` means :meth:`default_jobs`.
 
         Returns:
             One outcome per twin in the setups' order, then one per grouped twin in the same order.
         """
-        workers = jobs or cls.DEFAULT_JOBS
+        workers = jobs or cls.default_jobs()
         recordings = SetupDiscovery.recordings(setups)
         results: List[Optional[SetupOutcome]] = [None] * len(recordings)
         started_first = sorted(range(len(recordings)), key=lambda position: recordings[position].grouping is None)
@@ -577,13 +578,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--python", default=sys.executable, help="the interpreter to run the recorder with"
     )
+    default_jobs = Recorder.default_jobs()
     parser.add_argument(
         "--jobs",
         type=int,
-        default=Recorder.DEFAULT_JOBS,
+        default=default_jobs,
         help=(
-            f"how many setups record at once (default: {Recorder.DEFAULT_JOBS}; "
-            f"concurrent complete-system children are bounded by the {ChildRecorder.SLOT_LIMIT}-slot pool)"
+            f"how many setups record at once (default: {default_jobs} from available CPU/RAM; "
+            f"override the slot pool with {ChildRecorder.SLOT_LIMIT_VARIABLE})"
         ),
     )
     arguments = parser.parse_args(argv)

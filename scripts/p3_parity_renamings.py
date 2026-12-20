@@ -279,7 +279,7 @@ class DeclaredPortRenamings:
             "Input_SolarThermalSystem_ElectricityConsumptionOutput_4": (
                 "ElectricityConsumptionOutputFromSolarThermalSystem"
             ),
-            "Input_SolarThermalSystem_ElectricityConsumptionOutput_8": (
+            "Input_SolarThermalSystem_ElectricityConsumptionOutput_10": (
                 "ElectricityConsumptionOutputFromSolarThermalSystem"
             ),
         },

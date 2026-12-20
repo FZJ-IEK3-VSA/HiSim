@@ -402,8 +402,8 @@ class _StepRoundedLaw(_UnaryLaw):
 
     def __init__(self, inner: SizingLaw, step: float) -> None:
         """Stores the wrapped law and the positive step."""
-        if step <= 0:
-            raise SizingError(f"rounded_to() needs a positive step; got {step!r}")
+        if isinstance(step, bool) or not math.isfinite(step) or step <= 0:
+            raise SizingError(f"rounded_to() needs a finite positive step; got {step!r}")
         super().__init__(inner)
         self.step = step
 
@@ -517,8 +517,8 @@ def Min(first: SizingLaw, second: SizingLaw) -> SizingLaw:  # noqa: N802  # pyli
     """Returns the smaller of two laws' values, the binary minimum of the law algebra.
 
     Written in title case like :func:`Sum` and :func:`Self`. For example,
-    ``Min(0.6 * Size.HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR, cap).at_least(5.0)``
-    takes the consumption term unless the cap is smaller, then floors the result at 5.
+    ``Min(2.0 * Size.HOUSEHOLD_ELECTRICITY_CONSUMPTION_IN_KWH_PER_YEAR, cap).at_least(10.0)``
+    takes the consumption term unless the cap is smaller, then floors the result at 10.
 
     Raises:
         SizingError: If either operand is not a :class:`SizingLaw`.

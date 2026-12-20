@@ -17,7 +17,8 @@ name: worked-examples
 
 on:
   pull_request:
-    branches: [ main ]
+    branches: [ main, 'bot/**' ]
+    types: [ opened, synchronize, reopened, ready_for_review, labeled ]
   workflow_dispatch:
 
 permissions:
@@ -25,12 +26,16 @@ permissions:
   packages: read
 
 concurrency:
-  group: worked-examples-${{ github.ref }}
+  group: worked-examples-${{ github.ref }}${{ (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name != 'run-ci') || (github.event.action != 'labeled' && github.base_ref != 'main' && !contains(github.event.pull_request.labels.*.name, 'run-ci')))) && '-noop' || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   changes:
     name: detect changed paths
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+      (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     outputs:
       run_worked_examples: ${{ steps.filter.outputs.run_worked_examples }}

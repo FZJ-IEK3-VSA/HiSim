@@ -63,6 +63,8 @@ class GateSelection:
 
 #: Files that cannot affect Python execution, tests, or simulation outputs.
 METADATA_ONLY_PATTERNS: Tuple[str, ...] = (
+    ".agents/*",
+    ".agents/**",
     ".beads/*",
     ".beads/**",
     "roadmap/*.md",

@@ -16,14 +16,12 @@ from dataclasses_json import dataclass_json
 
 from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater
 from hisim.components.shared import SetTemperatureConfig
-from hisim import hydronics
-from hisim import loadtypes as lt
+from hisim import hydronics, loadtypes as lt
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.loadtypes import (
     DesignSupplyClass,
     EnergyBalanceCarrier,
-    EnergyRole,
-    HeatingMode,
+    EnergyRole, HeatingMode,
     LoadTypes,
     Units,
     ComponentType,
@@ -821,7 +819,8 @@ class DistrictHeating(PhysicsComponent):
         """Calculate OPEX costs, consisting of energy and maintenance costs.
 
         The total heat consumption is rounded once from the unrounded sum of both parts; each part is
-        rounded separately for its own KPI. This keeps the total aligned with the meter.
+        rounded separately for its own KPI. Energy cost and CO2 are derived from the unrounded total,
+        so they stay aligned with the fuel meter.
         """
         sh_consumption_in_kwh = None
         dhw_consumption_in_kwh = None
@@ -850,23 +849,18 @@ class DistrictHeating(PhysicsComponent):
                 )
         assert sh_consumption_in_kwh is not None
         assert dhw_consumption_in_kwh is not None
-        total_consumption_in_kwh = round(sh_consumption_in_kwh + dhw_consumption_in_kwh, 1)
+        unrounded_total_consumption_in_kwh = sh_consumption_in_kwh + dhw_consumption_in_kwh
+        total_consumption_in_kwh = round(unrounded_total_consumption_in_kwh, 1)
         sh_consumption_in_kwh = round(sh_consumption_in_kwh, 1)
         dhw_consumption_in_kwh = round(dhw_consumption_in_kwh, 1)
 
-        emissions_and_cost_factors = (
-            EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
-                self.my_simulation_parameters.year, self.my_simulation_parameters.country
-            )
+        emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
+            self.my_simulation_parameters.year, self.my_simulation_parameters.country
         )
-        co2_per_unit = (
-            emissions_and_cost_factors.district_heating_footprint_in_kg_per_kwh
-        )
-        euro_per_unit = (
-            emissions_and_cost_factors.district_heating_costs_in_euro_per_kwh
-        )
-        co2_per_simulated_period_in_kg = total_consumption_in_kwh * co2_per_unit
-        opex_energy_cost_per_simulated_period_in_euro = total_consumption_in_kwh * euro_per_unit
+        co2_per_unit = emissions_and_cost_factors.district_heating_footprint_in_kg_per_kwh
+        euro_per_unit = emissions_and_cost_factors.district_heating_costs_in_euro_per_kwh
+        co2_per_simulated_period_in_kg = unrounded_total_consumption_in_kwh * co2_per_unit
+        opex_energy_cost_per_simulated_period_in_euro = unrounded_total_consumption_in_kwh * euro_per_unit
 
         opex_cost_data_class = OpexCostDataClass(
             opex_energy_cost_in_euro=opex_energy_cost_per_simulated_period_in_euro,

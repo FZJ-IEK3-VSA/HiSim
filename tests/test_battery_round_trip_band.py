@@ -8,13 +8,14 @@ bslib's tested AC system S2 (Siemens Junelight 9.9) also gives on the local-LPG 
 76.6 % to 80.7 % on the predefined profile); the upper end is
 the product of the best mean path efficiencies HTW measures in the lab (charging, cells and discharging, about 88 %),
 which weight high powers more than a house's night load does. The owner widened that sourced 78-88 % to 78-90 % on
-2026-12-14, so that the heat-pump twin passes with today's oversized battery (22.27 kWh, 11.1 kW: 88 %); the sizing
-rule of the bead's second part is expected to bring both twins to about 84-85 %.
+2026-12-14, so that the heat-pump twin passes with the old oversized battery (22.27 kWh, 11.1 kW: 88 %); the sizing
+rule of the bead's second part (amended 2026-12-20 to 2.0x mean daily consumption, 10 kWh floor) gives both twins a
+16.5 kWh / 8.25 kW battery on the shipped profile and a 25.5 kWh / 12.75 kW battery on local LPG.
 
 The twins' committed full-year goldens from ``golden-year`` carry the battery charging and discharging energies at
-60 s and 900 s (86.8 % / 88.6 % at 60 s and 86.8 % / 88.6 % at 900 s for gas / heat pump), so the band is checked
-without re-running the year. Fork pull requests skip golden-year and only re-check the committed goldens here, an
-accepted coverage loss (hisim-ci-speed-60sv.11) that leaves them the live week tier in golden-check.yml.
+60 s and 900 s, so the band is checked without re-running the year. Fork pull requests skip golden-year and only
+re-check the committed goldens here, an accepted coverage loss (hisim-ci-speed-60sv.11) that leaves them the live
+week tier in golden-check.yml.
 """
 
 from pathlib import Path
@@ -22,6 +23,12 @@ from typing import Any, ClassVar, Mapping, Tuple
 
 import pytest
 
+from hisim.components.loadprofilegenerator_utsp_connector import (
+    LpgDataAcquisitionMode,
+    UtspLpgConnector,
+)
+from hisim.energy_system.configure import configure_energy_system
+from hisim.energy_system.loader import load_energy_system
 from scripts.golden_kpis import load_golden
 
 pytestmark = pytest.mark.base
@@ -32,8 +39,9 @@ class RoundTripBand:
 
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
 
-    #: The gas twin, whose battery alone uses the surplus, and the heat-pump twin, whose heat pump shares it; both carry
-    #: the fleet's battery of 22.27 kWh with an 11.1 kW inverter.
+    #: The gas twin, whose battery alone uses the surplus, and the heat-pump twin, whose heat pump shares it; both are
+    #: sized by the consumption-and-PV law to 16.5 kWh with an 8.25 kW inverter on this shipped profile (25.5 kWh and
+    #: 12.75 kW on local LPG).
     TWINS: ClassVar[Tuple[str, ...]] = ("household_gas_building_sizer", "household_heatpump_building_sizer")
 
     #: The committed full-year goldens read at both resolutions.
@@ -75,15 +83,66 @@ class RoundTripBand:
         return float(matches[0]["value"])
 
 
+@pytest.mark.parametrize("setup", RoundTripBand.TWINS)
+@pytest.mark.parametrize(
+    ("profile_mode", "consumption_in_kwh_per_year", "capacity_in_kilowatt_hour", "power_in_watt"),
+    [
+        ("USE_PREDEFINED_PROFILE", None, 16.5, 8_250.0),
+        ("USE_LOCAL_LPG", 4_658.0, 25.5, 12_750.0),
+    ],
+)
+def test_a_sizer_twin_sizes_its_battery_from_the_profile_mode(
+    setup: str,
+    profile_mode: str,
+    consumption_in_kwh_per_year: Any,
+    capacity_in_kilowatt_hour: float,
+    power_in_watt: float,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Catches a local-LPG twin falling back to the shipped profile's 16.5 kWh battery or the law drifting.
+
+    The shipped CHR01 profile uses 2,972 kWh/a, giving 16.5 kWh (8.25 kW inverter) at 2.0x mean
+    daily use. The local LoadProfileGenerator's CHR01 profile uses 4,658 kWh/a and gives a
+    25.5 kWh battery with its 12.75 kW inverter. The local mode is answered from that documented
+    yearly sum here so the test stays fast and offline; the twin's occupancy mode and year still
+    have to reach the fact.
+    """
+    twin_text = (RoundTripBand.ROOT / "energy_systems" / f"{setup}.energy_system.yaml").read_text(encoding="utf-8")
+    if profile_mode == "USE_PREDEFINED_PROFILE":
+        twin_text = twin_text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE")
+    else:
+        seen: list[Any] = []
+
+        def fixed_consumption(
+            cls: type[UtspLpgConnector],
+            config: Any,
+            parameters: Any,
+            **_options: Any,
+        ) -> Any:
+            """Returns one watt value whose 60 s minutes sum to the documented local-LPG yearly kWh."""
+            del cls, _options
+            seen.append((config.data_acquisition_mode, parameters.year))
+            return (consumption_in_kwh_per_year * 60_000.0,)
+
+        monkeypatch.setattr(UtspLpgConnector, "electricity_consumption_of", classmethod(fixed_consumption))
+
+    configured = configure_energy_system(load_energy_system(twin_text), year=2021)
+    battery = configured.config_of("Battery")
+    assert battery.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(capacity_in_kilowatt_hour)
+    assert battery.custom_pv_inverter_power_generic_in_watt == pytest.approx(power_in_watt)
+    if profile_mode == "USE_LOCAL_LPG":
+        assert seen == [(LpgDataAcquisitionMode.USE_LOCAL_LPG, 2021)]
+
+
 @pytest.mark.parametrize("parameter_set", RoundTripBand.PARAMETER_SETS)
 @pytest.mark.parametrize("setup", RoundTripBand.TWINS)
 def test_the_yearly_round_trip_of_a_sizer_twin_lies_in_the_field_band(setup: str, parameter_set: str) -> None:
     """Catches a battery loss model that loses far more or far less than measured home storage over a year.
 
     The committed full-year goldens run the year 2021 at 60 s and 900 s, offline on the local occupancy profile. The
-    battery's discharged over its charged AC energy, without standby, must lie in 78 % to 90 %: the gas twin measures
-    86.8 % and the heat-pump twin 88.6 % at both resolutions (on the predefined profile the old live check measured
-    84.1 % and 88.1 %; before the fix 63.7 % / 68.7 %).
+    battery's discharged over its charged AC energy, without standby, must lie in 78 % to 90 % (both twins size to
+    25.5 kWh / 12.75 kW on local LPG; 16.5 kWh / 8.25 kW on the predefined profile; 86.8 % / 88.6 % with the old
+    22.27 kWh / 11.1 kW battery).
     """
     charged_in_kilowatt_hour = RoundTripBand.battery_energy_in_kilowatt_hour(
         setup, parameter_set, RoundTripBand.CHARGING_KPI_NAME

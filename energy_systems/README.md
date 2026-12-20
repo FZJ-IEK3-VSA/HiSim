@@ -131,7 +131,10 @@ resolving it to the same class.
 
 A preset that leaves a sizable field `AUTO` sizes the device from the system around it: the heat
 pump `MoreAdvancedHeatPumpHPLib` from the building's heating load, the battery `Battery` from the
-photovoltaic peak power. To build a device of a size you already know, add the number to the
+household's yearly electricity consumption and the photovoltaic peak power: its capacity is
+`max(min(2.0 * mean daily household consumption, 1.5 kWh/kWp * PV peak power), 10 kWh)` rounded to
+0.5 kWh (the floor wins over the PV cap), and its inverter power follows that rounded capacity at
+500 W per kWh. To build a device of a size you already know, add the number to the
 entry's `config:` block, beside the fields the file already records there; the field's law is then
 not evaluated and the number reaches the component unchanged. In
 `household_heatpump_building_sizer.energy_system.yaml` that reads:
@@ -161,17 +164,22 @@ automatically, so a line added to a twin here is lost at the next recording.
 
 Components sized *from* the device follow the stated number: the heating-water buffer beside the
 heat pump reads the heat pump's power, whether computed or written. The battery's two fields are
-stated together or not at all: each has its own law from the photovoltaic power, so a capacity
-alone would be built with the power the array gives, a C-rate nobody chose. A battery that states
-one of them and leaves the other `AUTO` is refused at sizing, `EF-4J`, naming both fields and the
-value stated: "state both or neither". The class declares the pair in `BatteryConfig.SIZED_TOGETHER`,
-and the sizing kernel refuses it for a file and for a Python setup that sizes through it
-(`config.resolve`, `resolve_all`) alike. An import of the `storage/battery` assembly stating only
-one of `capacity_in_kwh` and `power_in_watt` is refused before sizing, by its `all_or_none_of`
-(`EF-77`, see the assemblies section below). Leaving both lines out keeps the automatic sizing. `tests/test_energy_system_explicit_sizes.py` checks all of
-this on the recorded grouped heat-pump twin. The RenoVisor translator always writes both battery
-fields: a request that states only the capacity gets a power of 500 W per kWh, a C-rate of 0.5, the
-rule the measure catalogue states for an unset power.
+stated together or not at all: the inverter power follows the resolved capacity, so a capacity
+alone would be built with a power derived from a capacity the pin replaced, a C-rate nobody chose.
+A battery that states one of them and leaves the other `AUTO` is refused at sizing, `EF-4J`,
+naming both fields and the value stated: "state both or neither". The class declares the pair in
+`BatteryConfig.SIZED_TOGETHER`, and the sizing kernel refuses it for a file and for a Python setup
+that sizes through it (`config.resolve`, `resolve_all`) alike. An import of the `storage/battery`
+assembly stating only one of `capacity_in_kwh` and `power_in_watt` is refused before sizing, by its
+`all_or_none_of` (`EF-77`, see the assemblies section below). Leaving both lines out keeps the
+automatic sizing. The battery assembly carries a scalar fact port for the household's yearly
+electricity (`{fact: household_electricity_consumption_in_kwh_per_year, into: [Battery]}`), so a
+site with one occupancy provider binds it by default and one with two names its choice with
+`bind: {household_electricity: ...}`.
+`tests/test_energy_system_explicit_sizes.py` checks all of this on the recorded grouped heat-pump twin.
+The RenoVisor translator's pinned or days-based battery sizing is
+unchanged: it always writes both battery fields, so a request that states only the capacity gets a
+power of 500 W per kWh, a C-rate of 0.5, the rule the measure catalogue states for an unset power.
 
 ### Several PV arrays
 
@@ -182,7 +190,8 @@ A house with more than one array — an east and a west roof, or a garage beside
 - the energy manager takes one production input per array and works on their sum, and so does the
   electricity meter of a household without a manager (in the worked example the meter reads the
   manager's grid balance instead);
-- the battery's `sized_to_pv` laws sum the peak power of every array (`Sum(Many(...))`); a
+- the battery's capacity law caps the household's consumption term at 1.5 kWh per kWp of every
+  array, summing their peak power (`Sum(Many(...))`); a
   `sizing_sources: {pv_peak_power_in_watt: [PVSouth.pv_peak_power_in_watt]}` line sizes it to the
   arrays it names instead;
 - each array is a cost subject of its own, priced at its own power, and the lifecycle cost engine
@@ -472,9 +481,9 @@ Beyond needs, four kinds of port cross an assembly's boundary (`assemblies_spec.
   first, then the imports and instances as written. A law sums such a list with
   `Sum(Many(Size.PV_PEAK_POWER_IN_WATT))`; a many read without a line sums every provider in the
   file, a list into a one-provider law or one provider into a sum is refused (`EF-4E`), and an empty
-  or repeating list is `EF-4G`. The battery's class laws are sums and its preset `sized_to_pv` leaves
-  both fields `AUTO`, so a battery is sized to every array; over one array the sum is that array's
-  value, so every twin's numbers are unchanged;
+  or repeating list is `EF-4G`. The battery's capacity law caps the consumption term at the sum
+  over every array's peak power and its preset `sized_to_pv` leaves both fields `AUTO`, so a
+  battery sees every array; the inverter follows the resolved capacity;
 - an **observer port**, `observes: {reading: {into: [Meter], default: declared}}`, and `observes:` on
   a site entry or an import (replacing its assembly's default): `declared` is every output the
   observer's class declares a dynamic default connection from among the components present —

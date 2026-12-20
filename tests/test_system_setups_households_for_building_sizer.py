@@ -28,6 +28,7 @@ import os
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -39,8 +40,14 @@ from hisim.building_sizer_utils.interface_configs.modular_household_config impor
     read_in_configs,
 )
 from hisim.caching import CacheSettings
+from hisim.components import advanced_battery_bslib
+from hisim.components.loadprofilegenerator_utsp_connector import (
+    LpgDataAcquisitionMode,
+    UtspLpgConnector,
+)
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import SimulationParameters
+from hisim.sim_repository import SimRepository
 from tests.testing_utils import TestingUtils
 
 
@@ -344,6 +351,94 @@ def _load_setup_function(setup_file_name: str):
     """Import a setup module from ``system_setups`` and return its ``setup_function``."""
     module = importlib.import_module(f"system_setups.{setup_file_name.removesuffix('.py')}")
     return module.setup_function
+
+
+class _BatteryCaptured(Exception):
+    """Signal that a setup resolved its battery configuration."""
+
+    def __init__(self, config: Any) -> None:
+        """Stores the battery configuration captured at construction."""
+        super().__init__()
+        self.config = config
+
+
+class _BatteryCaptureSimulator:
+    """Minimal simulator stub that adds components nowhere and carries the run's repository."""
+
+    def __init__(self) -> None:
+        """Creates an empty repository the setup's occupancy fact can reach."""
+        self.my_module_config = None
+        self.simulation_repository = SimRepository()
+        self.simulation_parameters: SimulationParameters | None = None
+
+    def declare_setup_kind(self, setup_kind: object) -> None:
+        """Accept the setup kind."""
+        del setup_kind
+
+    def set_simulation_parameters(self, simulation_parameters: SimulationParameters) -> None:
+        """Store the run parameters the setup works with."""
+        self.simulation_parameters = simulation_parameters
+
+    def add_component(self, component: object, connect_automatically: bool = False) -> None:
+        """Accept a component without building the simulator's wiring."""
+        del component, connect_automatically
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "setup_file_name, default_config_getter_name",
+    BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS,
+    ids=[setup_file_name for setup_file_name, _ in BUILDING_SIZER_SETUPS_AND_DEFAULT_CONFIGS],
+)
+def test_building_sizer_setup_sizes_its_battery_from_the_local_lpg_household(
+    setup_file_name: str,
+    default_config_getter_name: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Catches any of the eleven setups dropping the local-LPG household fact from its battery sizing.
+
+    The local-LPG CHR01 profile uses 4,658 kWh/a, which sizes the battery at 25.5 kWh with a
+    12.75 kW inverter; the shipped profile's 2,972 kWh/a would land at 16.5 kWh (8.25 kW). The
+    occupancy's profile generator is answered here so the test stays fast and offline, while
+    recording the mode and year the setup asks it for. Every setup must resolve its battery to
+    the local-LPG size and pass the run's year to the occupancy fact.
+    """
+    del default_config_getter_name
+    seen: list[tuple[object, int]] = []
+
+    def fixed_consumption(
+        cls: type[UtspLpgConnector],
+        config: object,
+        parameters: SimulationParameters,
+        **_options: object,
+    ) -> tuple[float]:
+        """Returns one watt value whose 60 s minutes sum to the local-LPG CHR01 yearly 4,658 kWh."""
+        del cls, _options
+        seen.append((getattr(config, "data_acquisition_mode"), parameters.year))
+        return (4_658.0 * 60_000.0,)
+
+    def capture_battery(
+        self: object,
+        my_simulation_parameters: SimulationParameters | None = None,
+        config: Any = None,
+        **_options: object,
+    ) -> None:
+        """Stops at the battery's construction and keeps its resolved configuration."""
+        del self, my_simulation_parameters, _options
+        raise _BatteryCaptured(config)
+
+    monkeypatch.setattr(UtspLpgConnector, "electricity_consumption_of", classmethod(fixed_consumption))
+    monkeypatch.setattr(advanced_battery_bslib.Battery, "__init__", capture_battery)
+    setup_function = _load_setup_function(setup_file_name)
+    parameters = SimulationParameters.one_day_only(2021, 60 * 15)
+
+    with pytest.raises(_BatteryCaptured) as captured:
+        setup_function(_BatteryCaptureSimulator(), parameters)
+
+    battery = captured.value.config
+    assert battery.custom_battery_capacity_generic_in_kilowatt_hour == 25.5
+    assert battery.custom_pv_inverter_power_generic_in_watt == 12_750.0
+    assert seen == [(LpgDataAcquisitionMode.USE_LOCAL_LPG, 2021)]
 
 
 @pytest.mark.base

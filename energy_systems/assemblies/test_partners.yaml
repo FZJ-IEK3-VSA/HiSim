@@ -20,9 +20,10 @@ partners:
         heating_reference_temperature_in_celsius: -7.0
         predictive_control: false
   UTSPConnector:
-    # The residents: they draw hot water, the energy manager ranks their consumption and the meter measures it.
+    # The residents: they draw hot water, the energy manager ranks their consumption and the meter measures it;
+    # their yearly electricity sizes a battery.
     serves: [{partner: UtspLpgConnector}, {observed_by: L2GenericEnergyManagementSystem},
-             {observed_by: ElectricityMeter}]
+             {observed_by: ElectricityMeter}, {fact: household_electricity_consumption_in_kwh_per_year}]
     component:
       class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
       preset: couple_both_at_work

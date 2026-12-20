@@ -1,12 +1,16 @@
 # A home battery (bslib) with its L1 controller. The energy manager offers the surplus to the controller and the
 # controller commands the battery's LoadingPowerInput; the controllable output names the controller input and its
-# target component, and binds exactly one controller. Its preset leaves
-# capacity and inverter power to the class laws, which sum the peak power of every array (D10, D27): the fact port
-# lists them in instance order, a one-element list beside one array (G7). The two sizes are stated together or not at
-# all (D31): the component refuses a capacity without its power and the other way round ("state both or neither", EF-4J),
-# so an import stating one is refused here already (EF-77), and the harness always samples them as a pair. The PV fact
-# port is required only while both sizes are AUTO (D36): a stated pair needs no array, so a house without photovoltaics
-# imports no pv and states both sizes, while AUTO beside no array is refused at expansion by the port's name. Where it
+# target component, and binds exactly one controller. Its preset leaves capacity and inverter power to the class laws:
+# capacity is max(min(2.0 * mean daily household consumption, 1.5 kWh/kWp * summed array peak power), 10 kWh) rounded to
+# 0.5 kWh, and inverter power is 500 W per kWh of that rounded capacity (owner decisions 2026-12-10 / 2026-12-19 / 2026-12-20).
+# The household consumption is a scalar fact port: it binds the one occupancy provider or, beside two, takes a bind:
+# verb naming it. The PV peak power is summed over every array (D10, D27), the fact port listing them in instance
+# order, a one-element list beside one array (G7). The two sizes are stated together or not at all (D31): the
+# component refuses a capacity without its power and the other way round ("state both or neither", EF-4J), so an
+# import stating one is refused here already (EF-77), and the harness always samples them as a pair. Both sizing fact
+# ports (PV peak power and household electricity) are required only while both sizes are AUTO (D36): a stated pair
+# needs neither an array nor an occupancy provider, while AUTO beside a missing fact is refused at expansion by the
+# port's name. Where it
 # stands follows the building's technical room (its installation_location stays AUTO, roadmap/device_location_spec.md)
 # unless an import states location, so its losses go into the heated zone or out of the house; the Building selects its
 # HeatToHeatedZoneInWatt through its HEAT_TO_BUILDING selector in every location.
@@ -15,18 +19,18 @@ schema_version: 4
 kind: assembly
 name: storage/battery
 description: >-
-  AC-coupled home battery, sized to the PV arrays unless pinned; it needs arrays only while its sizes are AUTO,
-  and always needs one energy manager.
+  AC-coupled home battery, sized from the household's yearly electricity and the PV arrays unless pinned; it needs
+  arrays and a household electricity contributor only while its sizes are AUTO, and always needs one energy manager.
 
 parameters:
   capacity_in_kwh:
     {type: float, unit: KWH, default: AUTO, range: {min: 0.008, max: 200},
-     description: Usable capacity; AUTO is 1 kWh per kWp of all arrays.}
+     description: "Usable capacity; AUTO is max(min(2.0 x mean daily household electricity, 1.5 kWh per kWp of all arrays), 10 kWh), rounded to 0.5 kWh."}
      # range: covers the request's 0.2 to 200 kWh rated capacity scaled by the 4 to 100 % state of health,
      # down to the measured 0.008 kWh edge (D35)
   power_in_watt:
     {type: float, unit: WATT, default: AUTO, range: {min: 100, max: 100000},
-     description: Charge and discharge power; AUTO is 0.5 W per Wp of all arrays.}
+     description: Charge and discharge power; AUTO is 500 W per kWh of the resolved capacity (a C-rate of 0.5).}
      # range: the request's 100 W to 100 kW box, covering the 0.5 C default power of a 0.2 to 200 kWh battery
      # and the AUTO law over the PV array's 200 W to 100 kW range (D35)
   location:
@@ -57,13 +61,18 @@ interface:
       {fact: pv_peak_power_in_watt, many: true, into: [Battery],
        required_when: {capacity_in_kwh: [AUTO], power_in_watt: [AUTO]}}
       # required only while both sizes are AUTO (D31, D36): the laws read the fact; stated sizes need no array
+    household_electricity:
+      {fact: household_electricity_consumption_in_kwh_per_year, into: [Battery],
+       required_when: {capacity_in_kwh: [AUTO], power_in_watt: [AUTO]}}
+      # required only while both sizes are AUTO (D31, D36): the capacity law reads the fact; stated sizes need no occupancy
   provides:
     electricity:   {output: Battery.AcBatteryPowerUsed,
                     controllable: {target_input: ElectricityOfferFromEMSInWatt, target_component: BatteryController}}
 
 tests:
-  # One day at 900 s beside a PV array (the fact provider, the test building's whole roof) and the energy manager
-  # charging it. AC and DC power stay within the box's 100 kW inverter, with margin; signed: charging is positive.
+  # One day at 900 s beside a PV array (the fact provider, the test building's whole roof), the residents' load
+  # profile and the energy manager charging it. AC and DC power stay within the box's 100 kW inverter, with margin;
+  # signed: charging is positive.
   bounds:
     - {output: BatteryController.LoadingPowerSetpointInWatt, unit: WATT, min: -125000, max: 125000}
       # the L1 passes the manager's offer through; on the test day the household surplus stays within the box
@@ -92,4 +101,4 @@ tests:
       # a larger battery absorbs at least as much surplus in a day; a derived KPI (no member, spec §9.4)
   expect:
     - {kpi: Battery charging energy, min: 2.5, max: 4.5}
-      # 3.5 kWh measured at the defaults (sized to the array) on the test day
+      # 3.5 kWh measured at the defaults (sized from the household and array) on the test day

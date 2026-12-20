@@ -24,8 +24,10 @@ from hisim.config import (
     ComponentID,
     ConfigBase,
     ConfigSizingError,
+    Min,
     NothingToSizeError,
     Sizable,
+    SizingError,
     Size,
     SizingContext,
     law,
@@ -138,6 +140,23 @@ def test_a_suffix_brackets_the_product_it_is_appended_to():
     assert (Size.HEATING_LOAD_IN_WATT.rounded(2) * 1.1).describe() == (
         "1.1 * Size.HEATING_LOAD_IN_WATT.rounded(2)"
     )
+
+
+@pytest.mark.base
+def test_min_chooses_the_smaller_of_two_laws_and_rounds_to_a_step() -> None:
+    """Catches a binary Min that reads only one operand or a step rounding that changes only the decimals."""
+    ctx = SizingContext(heating_load_in_watt=10_000.0, pv_peak_power_in_watt=2_000.0)
+    rule = Min(0.6 * Size.HEATING_LOAD_IN_WATT, 1.5 * Size.PV_PEAK_POWER_IN_WATT).rounded_to(0.5)
+    assert rule.evaluate(ctx) == 3_000.0
+    assert Min(Size.HEATING_LOAD_IN_WATT, Size.PV_PEAK_POWER_IN_WATT).evaluate(ctx) == 2_000.0
+    assert rule.facts_read() == (("heating_load_in_watt", Cardinality.ONE), ("pv_peak_power_in_watt", Cardinality.ONE))
+    assert Min(Size.HEATING_LOAD_IN_WATT, Size.PV_PEAK_POWER_IN_WATT).describe() == (
+        "Min(Size.HEATING_LOAD_IN_WATT, Size.PV_PEAK_POWER_IN_WATT)"
+    )
+    assert (Min(Size.HEATING_LOAD_IN_WATT, Size.PV_PEAK_POWER_IN_WATT) * 2).describe().startswith("2 * Min(")
+    assert (Size.HEATING_LOAD_IN_WATT * 0.00033).rounded_to(0.5).evaluate(ctx) == 3.5
+    with pytest.raises(SizingError, match="positive step"):
+        (Size.HEATING_LOAD_IN_WATT).rounded_to(0.0)
 
 
 @pytest.mark.base

@@ -363,7 +363,7 @@ def test_house(
     # Build Battery
     my_advanced_battery_config = advanced_battery_bslib.BatteryConfig.preset_sized_to_pv("Battery").resolve(
         SizingContext(
-            pv_peak_power_in_watt=(concrete(my_photovoltaic_system_config.power_in_watt),),
+            household_electricity_consumption_in_kwh_per_year=4_000.0, pv_peak_power_in_watt=(concrete(my_photovoltaic_system_config.power_in_watt),),
             technical_room_location=concrete(my_building_config.technical_room_location),
         )
     )

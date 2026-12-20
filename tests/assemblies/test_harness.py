@@ -365,7 +365,7 @@ def test_the_isolation_system_partners_every_port_that_changes_what_the_assembly
             "storage/battery",
             Real.LIBRARY,
             ["Weather", "UTSPConnector", "RoomThermostat", "HeatingCurveController", "Building", "PVArray", "EnergyManager"],
-            {},
+            {"bind": {"household_electricity": "UTSPConnector"}},
         ),
         ("supply/electricity_grid", Real.LIBRARY, ["UTSPConnector"], {}),
         (

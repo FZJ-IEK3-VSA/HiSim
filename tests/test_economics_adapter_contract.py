@@ -103,12 +103,11 @@ class AdapterContractScan:
         # Where the array's inverter stands: the technical room of a house with an unheated cellar. The extractor
         # does not read it, but the sweep resolves the whole configuration.
         "PVSystemConfig.installation_location": InstallationLocation.UNHEATED_SPACE,
-        # The battery the two bslib laws build beside that array: one kWh of storage per kWp,
-        # and a C-rate of 0.5 on the array's peak power. The extractor reads the capacity as
-        # the size it prices; the inverter power it does not read, but the sweep resolves the
-        # whole configuration, so both sizable fields need a value.
-        "BatteryConfig.custom_battery_capacity_generic_in_kilowatt_hour": 22.27,
-        "BatteryConfig.custom_pv_inverter_power_generic_in_watt": 11136.14,
+        # A concrete pair of battery sizes for the sweep: the extractor reads the capacity as the
+        # size it prices; the inverter power it does not read, but the sweep resolves the whole
+        # configuration, so both sizable fields need a value.
+        "BatteryConfig.custom_battery_capacity_generic_in_kilowatt_hour": 6.5,
+        "BatteryConfig.custom_pv_inverter_power_generic_in_watt": 3250.0,
         # Where the battery stands: the technical room of a house with an unheated cellar. The extractor does not
         # read it, but the sweep resolves the whole configuration.
         "BatteryConfig.installation_location": InstallationLocation.UNHEATED_SPACE,

@@ -270,6 +270,7 @@ def normalised_body_hash(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
         decorator_list=[],
         returns=None,
         type_comment=None,
+        type_params=[],
     )
     serialised = ast.dump(wrapper, annotate_fields=True, include_attributes=False)
     return hashlib.sha256(serialised.encode("utf-8")).hexdigest()

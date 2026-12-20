@@ -43,7 +43,7 @@ jobs:
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -56,7 +56,7 @@ jobs:
         mode: start
     - name: Mark workspace as safe for git
       run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-    # Transition fallback: the :py311 image predating Dockerfile.test's pre-baked linters lacks mypy.
+    # Transition fallback: guarded install when a :py312 image predating pre-baked linters lacks mypy.
     # Once main has rebuilt and published that image this is skipped; mypy stays unpinned and refreshes weekly.
     - name: Install mypy if the prebuilt image lacks it
       run: |
@@ -86,7 +86,7 @@ jobs:
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -128,7 +128,7 @@ jobs:
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -175,7 +175,7 @@ jobs:
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}

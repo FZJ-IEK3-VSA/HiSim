@@ -185,7 +185,7 @@ actions the workflows call, and the `python` base image of `Dockerfile` and `Doc
 On the Python side it can only raise a version that is written down, so it reaches the pinned
 lines of `requirements.txt` — pandas, hplib, bslib, utspclient, pyhumps, the `timezonefinder`
 ceiling — and says nothing about the unpinned majority, which already resolve to the newest
-release. The image is held at 3.11 by an `ignore` rule for major and minor updates, so the bot
+release. The image is held at 3.12 by an `ignore` rule for major and minor updates, so the bot
 proposes patch tags and leaves the Python floor to the owner; the two local composite actions
 under `.github/actions/` are this repository's own and are not covered either. Everything is
 grouped per ecosystem and scheduled weekly on Monday, so the result is one batch of pull

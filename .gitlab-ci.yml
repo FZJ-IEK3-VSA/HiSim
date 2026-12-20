@@ -1,4 +1,4 @@
-image: ghcr.io/astral-sh/uv:python3.11-bookworm
+image: ghcr.io/astral-sh/uv:python3.12-bookworm
 
 # Which pipeline sources are allowed to start a pipeline at all. The "api" entry is
 # load-bearing: the heavy-CI importer triggers this project with
@@ -29,6 +29,7 @@ stages:
   - coverage
 
 variables:
+  COVERAGE_CORE: "sysmon"
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
   UV_CACHE_DIR: "$CI_PROJECT_DIR/.cache/uv"
   UV_LINK_MODE: copy  # silences the "Failed to hardlink" warning — and is literally

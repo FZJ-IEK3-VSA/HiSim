@@ -1,5 +1,5 @@
 # Pinned linter-only dependency closure for pylint==4.2.0 and prospector==1.21.0 baked into
-# Dockerfile.test (Python 3.11). mypy stays unpinned (refreshed weekly on Monday rebuilds),
+# Dockerfile.test (Python 3.12). mypy stays unpinned (refreshed weekly on Monday rebuilds),
 # and shared runtime dependencies (PyYAML, typing_extensions, packaging, dill, mypy_extensions,
 # snowballstemmer) are intentionally excluded so the unified install with requirements.txt
 # never downgrades or conflicts with runtime packages.

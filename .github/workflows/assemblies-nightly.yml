@@ -49,7 +49,7 @@ jobs:
     # times the 26 to 28 minutes measured.
     timeout-minutes: 90
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}

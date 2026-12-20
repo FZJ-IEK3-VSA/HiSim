@@ -239,6 +239,12 @@ class TestRemovalCost:
         cited = _cited(result, "HeatPump", CostCategory.INVESTMENT)
         assert "devices_DE.GAS_HEATER@2026.removal_cost_in_euro" in cited
 
+    @pytest.mark.parametrize("bad_removal", [-1.0, UncertainValue(0.0, -10.0, 50.0)])
+    def test_negative_removal_cost_on_existing_asset_is_rejected(self, bad_removal):
+        """A negative removal cost would skip REMOVAL while subtracting from modernization cost."""
+        with pytest.raises(ValueError, match="removal_cost_in_euro must be >= 0"):
+            _gas_heater(removal=bad_removal)
+
 
 class TestRegisterCostField:
     """An amount the register states is recorded as the register's statement."""

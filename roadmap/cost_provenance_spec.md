@@ -392,7 +392,10 @@ the class or the class from the band. A field-data value takes its band from the
 
 ### 4.5 Closing the ledger breaks (step 3)
 
-One small pull request per row or group of rows. After the last one, a test asserts that every `CashFlowEntry` of
+One small pull request per row or group of rows. Step 3 also found values read without a record that the table
+below did not list; the last pull request records them too: `vat_rate`, `energy_related_cost_share`,
+`anyway_threshold_years_override`, `scaling_exponent`, the service-life lookup of `staged.py` and the one of
+`renovisor/economics.py` (`UnknownAge.service_life`, which dates installations). One small pull request per row or group of rows. After the last one, a test asserts that every `CashFlowEntry` of
 the reference setups carries at least one id and that no calculator reads a database value without a record.
 
 | Break | Where | Fix |
@@ -404,9 +407,9 @@ the reference setups carries at least one id and that no calculator reads a data
 | Financing | `calculators/financing_application.py`: loan disbursement, interest, principal, financing subsidy | each entry cites the loan terms it was computed from (request or scheme record) |
 | Subsidies | subsidy records resolve only against the subsidy registry; the modernisation levy (`actors.py`) and the replacement reserve (`calculators/reserve.py`) carry no ids | the two registries are resolved together for the input list; levy and reserve entries cite the allocation rule and the entries they are computed from |
 | CO2 damage | `calculators/co2.py` | the entry cites the damage cost record and the emission records |
-| Embodied CO2 | no record (bead hisim-mlpl) | `embodied_co2` is a provenance field like any other (§4.2) |
-| Residual values | computed from investment and service life | the entry carries the ids of both |
-| Removal cost of a replaced asset | `context_resolution.py:423-431`: a raw lookup, 0 when the row is missing | a recorded lookup; a missing row fails with `CostDataError` (D6); a stated 0 stays a value (D8) |
+| Embodied CO2 | no record (bead hisim-mlpl) | `embodied_co2` is a provenance field like any other (§4.2); since it enters no euro amount, its ids live in `lifecycle_costs.json` under `lifecycle_co2.embodied_provenance_ids_by_subject` (decided 2026-12-20), and the staged plan's CO2 result gains them in step 4 |
+| Residual values | computed from investment and service life | the entry carries the ids of both (already so; step 3 pins it with tests) |
+| Removal cost of a replaced asset | `context_resolution.py:423-431`: a raw lookup, 0 when the row is missing | a recorded lookup; a missing row fails with `CostDataError` (D6); a stated 0 stays a value (D8). A register entry that states the old asset's price (`replacement_cost_override_in_euro`) may state `removal_cost_in_euro` beside it; without a row and without that field the run fails (decided 2026-12-20) |
 | Old asset's price and life for sunk cost and anyway credit | `context_resolution.py:505-523` | recorded lookups |
 | Installation and planning cost from the entry | `context_resolution.py:357-362`, taken without an id | recorded |
 | An override's source is a sentence | `source_ids=("inline:<text>",)` | an override carries the same provenance block as a database field; the RenoVisor translator passes the request cost band's required `source`, which it drops today (`renovisor/economics.py`, `COST_SOURCE_KEY` is never read) |
@@ -572,8 +575,10 @@ Bead hisim-envelope-cost-overlay-k5sy.
 
 ## 5. What changes and what does not
 
-- Results: steps 1, 2 and 4 change no cost figure. Step 3 changes no number of a run that finishes today; a run that
-  replaces an asset whose class has no row now fails where it booked a removal cost of 0. Every data pull request of
+- Results: steps 1, 2 and 4 change no cost figure. Step 3 changes no number of a run that finishes today. A replacement of
+  an asset whose class has no row already fails today at the sunk cost, unless the register states the old asset's
+  price; such a register entry must now also state its removal cost, where it booked 0 before. No RenoVisor request
+  is affected: its only register price, the energy-management controller, has an Irish row. Every data pull request of
   step 5 that changes a value changes cost results for its country and class; the overlay turns envelope measures
   from unpriced into priced, so totals that are withheld today appear.
 - What a reader sees: after step 1 every existing value is rated `judgement` (D17), with author `ai` for the July

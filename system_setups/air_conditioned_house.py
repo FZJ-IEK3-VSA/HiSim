@@ -46,7 +46,7 @@ def setup_function(
         - Weather
         - Photovoltaic System
         - Building
-        - Heating curve (the building's heating season only)
+        - Heating curve (heating season for the building and the air conditioner controller)
         - Air conditioner and controller
         - Electricity meter
 

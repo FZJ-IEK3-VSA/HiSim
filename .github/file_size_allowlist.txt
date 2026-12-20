@@ -4,7 +4,7 @@
 # A line counts when it carries a code token; blank lines, comments and docstrings do not (any other string does).
 # Update stale entries with `python scripts/check_file_size.py --write-allowlist` (it deletes or lowers, never adds).
 files:
-- {file: "hisim/components/air_conditioner.py", count: 878, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/air_conditioner.py", count: 831, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/building/building.py", count: 2057, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/controller_l2_energy_management_system.py", count: 1228, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/generic_boiler.py", count: 2245, bead: "hisim-repo-cleanup-o6a"}

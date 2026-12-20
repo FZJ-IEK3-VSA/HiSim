@@ -45,6 +45,7 @@ from hisim.economics.calculators.financing_application import (
 )
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
+from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.evaluator import (
     EconomicEvaluator,
     EvaluationInputs,
@@ -1793,6 +1794,7 @@ class StagedEvaluator:
         owners: List[int] = []
         residual_slots: Dict[str, int] = {}
         reserve_flows: List[Tuple[int, UncertainValue]] = []
+        reserve_flow_ids: List[Tuple[int, ...]] = []
         for index, stage in enumerate(stages):
             quoted = terms.quoted_by_stage[index] if index < len(terms.quoted_by_stage) else frozenset()
             operational = self._operational_awards(per_stage[index])
@@ -1802,9 +1804,9 @@ class StagedEvaluator:
                 operational_rebased=self._operational_rebasing(stages, index, operational, active_by_year),
                 leaves_house_in=self._leaving_years(stages, index, charged_by_stage),
             )
-            reserve_flows.extend(
-                self._staged_reserve_flows(per_stage[index], index, stage.from_year, charges, active_by_year)
-            )
+            stage_flows, stage_ids = self._staged_reserve_flows(per_stage[index], index, stage.from_year, charges, active_by_year)
+            reserve_flows.extend(stage_flows)
+            reserve_flow_ids.append(stage_ids)
             loan = self._stage_loan(per_stage[index], stage.from_year, charges, terms.financing, evaluator.subsidy_catalog, horizon)
             for entry in per_stage[index].timeline.entries:
                 if entry.category is CostCategory.RESIDUAL_VALUE:
@@ -1831,7 +1833,14 @@ class StagedEvaluator:
         placed = [(owner, entry) for owner, entry in zip(owners, spliced) if entry is not None]
         residuals = self._residual_entries(placed, stages, evaluator, parameters)
         reserve = replacement_reserve_amount(reserve_flows, parameters)
-        return self._assemble(spliced, owners, residual_slots, residuals, reserve)
+        ledger = per_stage[0].ledger
+        discounting = (
+            [EngineDefaults.record(ledger, parameters, param) for param in EngineDefaults.DISCOUNTING_PARAMETERS]
+            if ledger is not None
+            else []
+        )
+        reserve_ids = ProvenanceLedger.union_of_ids((*reserve_flow_ids, discounting))
+        return self._assemble(spliced, owners, residual_slots, residuals, reserve, reserve_ids)
 
     @staticmethod
     def _assemble(
@@ -1840,6 +1849,7 @@ class StagedEvaluator:
         residual_slots: Dict[str, int],
         residuals: Dict[str, Tuple[int, CashFlowEntry]],
         reserve: UncertainValue,
+        reserve_ids: Tuple[int, ...],
     ) -> "_SplicedTimeline":
         """Put the computed residuals into their slots and return one validated timeline.
 
@@ -1853,8 +1863,9 @@ class StagedEvaluator:
             residual_slots: Subject -> the position of its slot; only the last stage that reserved one counts.
             residuals: Subject -> `(stage, entry)` for every residual the plan earns.
             reserve: The plan's re-levelized annual replacement-reserve payment, written into the stages'
-                `REPLACEMENT_RESERVE` entries. It is levelled from every stage's replacements, so each of these entries
-                cites the records all of them cite.
+                `REPLACEMENT_RESERVE` entries.
+            reserve_ids: Provenance ids of the surviving replacements that feed `reserve` plus the discounting
+                parameters.
 
         Returns:
             The assembled timeline and its stage map.
@@ -1862,9 +1873,6 @@ class StagedEvaluator:
         timeline = CashFlowTimeline()
         stage_by_entry: List[int] = []
         used: Set[str] = set()
-        reserve_ids = ProvenanceLedger.union_of_ids(
-            entry.provenance_ids for entry in spliced if entry is not None and entry.category is CostCategory.REPLACEMENT_RESERVE
-        )
         for position, entry in enumerate(spliced):
             if entry is None:
                 subject = next(
@@ -1920,14 +1928,9 @@ class StagedEvaluator:
 
     @classmethod
     def _staged_reserve_flows(
-        cls,
-        result: LifecycleCostResult,
-        index: int,
-        from_year: int,
-        charges: "_StageCharges",
-        active_by_year: Tuple[int, ...],
-    ) -> List[Tuple[int, UncertainValue]]:
-        """Return one stage's replacement schedule, re-dated exactly as its REPLACEMENT entries are.
+        cls, result: LifecycleCostResult, index: int, from_year: int, charges: "_StageCharges", active_by_year: Tuple[int, ...],
+    ) -> Tuple[List[Tuple[int, UncertainValue]], Tuple[int, ...]]:
+        """Return one stage's surviving replacement flows and their provenance ids, re-dated as REPLACEMENT entries are.
 
         The operating view charges no capital and levelizes replacements into a reserve (a sinking fund),
         so the reserve must follow the plan's replacement years. The flows come from
@@ -1941,20 +1944,18 @@ class StagedEvaluator:
             active_by_year: Which stage is active in each horizon year.
 
         Returns:
-            `(plan year, nominal amount)` per replacement this stage contributes.
+            `((plan year, nominal amount) list, union of provenance ids of surviving replacements)`.
         """
         horizon = len(active_by_year) - 1
         flows: List[Tuple[int, UncertainValue]] = []
+        ids: List[Tuple[int, ...]] = []
         for subject, year, amount in result.replacement_flows:
-            share = charges.share_of(subject)
-            if share > 0.0:
-                moved, factor = year + from_year, charges.escalation_factor(subject, from_year)
-            else:
-                moved, factor = year, 1.0
+            moved, factor = (year + from_year, charges.escalation_factor(subject, from_year)) if charges.share_of(subject) > 0.0 else (year, 1.0)
             if moved >= horizon or moved < 0 or active_by_year[moved] != index:
                 continue
             flows.append((moved, amount.scale(factor)))
-        return flows
+            ids.append(result.replacement_flow_provenance_ids.get(subject, ()))
+        return flows, ProvenanceLedger.union_of_ids(ids)
 
     def _residual_entries(
         self,

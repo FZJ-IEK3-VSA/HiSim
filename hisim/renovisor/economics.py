@@ -55,6 +55,7 @@ from hisim.economics.facts import (
     InstallationYearOrigin,
 )
 from hisim.economics.parameters import EconomicParameters
+from hisim.economics.provenance import StatedProvenance
 from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 from hisim.economics.staged_record import (
     EconomicsStageRecord,
@@ -73,6 +74,7 @@ from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import GeneratorRatings, MeasureRegistry
 from hisim.renovisor.constants import AnywayShareByPlacement, Placement
+from hisim.renovisor.cost_origins import RequestCostBand, RequestCostOrigins
 from hisim.renovisor.layers import SimulatedEnvelope, positive_number
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import CatalogueTable, House, Measure, Request, SemanticChecks
@@ -1129,10 +1131,10 @@ class EconomicContextBuilder:
     #: band in euro per kWp is not read yet.
     COST_KEY: ClassVar[str] = "cost"
 
-    #: Its two price fields and the provenance string beside them.
-    COST_MINIMUM_KEY: ClassVar[str] = "min_in_euro_per_m2"
-    COST_MAXIMUM_KEY: ClassVar[str] = "max_in_euro_per_m2"
-    COST_SOURCE_KEY: ClassVar[str] = "source"
+    #: Its two price fields and the provenance string beside them, which the ledger records as the band's source.
+    COST_MINIMUM_KEY: ClassVar[str] = RequestCostBand.MINIMUM_KEY
+    COST_MAXIMUM_KEY: ClassVar[str] = RequestCostBand.MAXIMUM_KEY
+    COST_SOURCE_KEY: ClassVar[str] = RequestCostBand.SOURCE_KEY
 
     #: The measures whose envelope cost subject that block prices: the insulation measures, which
     #: add a layer, and the two unit replacements. A block on any other measure is accepted and
@@ -1344,15 +1346,17 @@ class EconomicContextBuilder:
         facts = self._envelope_cost_facts(result)
         kept_elements = self._kept_element_facts(result)
         living_area = self._living_area(result)
+        purchased_sizes = self._purchased_sizes()
         result.context = EconomicContext(
             existing_assets=register,
             subsidy_context=self._subsidy_context(result, existing_heating),
             extra_cost_facts=[*facts, *kept_elements],
             technical_attributes_by_subject=self._technical_attributes(facts),
             costless_subjects=self._costless_equipment(result),
-            purchased_sizes_by_subject=self._purchased_sizes(),
+            purchased_sizes_by_subject=purchased_sizes,
             living_area_in_m2=living_area,
             heated_floor_area_in_m2=self._floor_area(),
+            stated_origins=RequestCostOrigins.context(bool(purchased_sizes)),
         )
         self._record_device_subjects(result)
         MeasureSubjects.record(self._applied, result)
@@ -2062,6 +2066,7 @@ class EconomicContextBuilder:
                         lifetime_is_engine_fallback=not has_life,
                         override_source=note,
                         price_is_unknown=True,
+                        stated_provenance={"size": self._area_statement(element)},
                     ),
                 )
             )
@@ -2154,12 +2159,8 @@ class EconomicContextBuilder:
             investment = UncertainValue.exact(0.0)
         else:
             unpriced = False
-            minimum, maximum = price
-            investment = UncertainValue(
-                best_estimate=(minimum + maximum) / 2.0 * area,
-                minimum=minimum * area,
-                maximum=maximum * area,
-            )
+            minimum, maximum = price.minimum_in_euro_per_m2, price.maximum_in_euro_per_m2
+            investment = UncertainValue(best_estimate=(minimum + maximum) / 2.0 * area, minimum=minimum * area, maximum=maximum * area)
         return SubjectCostFacts(
             subject=measure_id,
             facts=ComponentCostFacts(
@@ -2177,34 +2178,32 @@ class EconomicContextBuilder:
                 embodied_co2_override_in_kg=0.0 if unpriced else None,
                 # The zero is a placeholder: a fixed-amount grant is not capped at it (#77).
                 price_is_unknown=unpriced,
+                # The area's origin, and for a priced measure the request's band with the source it names.
+                stated_provenance={
+                    "size": self._area_statement(element),
+                    **({} if price is None else {"investment_cost_override_in_euro": price.investment_provenance()}),
+                },
             ),
         )
 
-    def _measure_price(self, measure_id: str) -> Optional[Tuple[float, float]]:
-        """The request's price band for one measure, in euro per square metre, or ``None``.
+    def _measure_price(self, measure_id: str) -> Optional[RequestCostBand]:
+        """The request's price band for one measure, in euro per square metre, with its source, or ``None``.
 
-        The frontend copies the two numbers out of the contract's material table into the
-        request's ``measures[i].cost`` block (E-spec §7); the translator reads no catalogue of its
-        own and estimates nothing, so a measure without the block has no price here.
+        The frontend copies the two numbers and their source out of the contract's material table
+        into the request's ``measures[i].cost`` block (E-spec §7); the translator reads no
+        catalogue of its own and estimates nothing, so a measure without the block has no price
+        here. The source is what the ledger records the priced investment with.
 
         Args:
             measure_id: The catalogue measure.
 
         Returns:
-            ``(minimum, maximum)`` in euro per square metre, or ``None`` when the request carries
-            no usable block for the measure.
+            The band (:meth:`RequestCostBand.of_block`), or ``None`` when the request carries no
+            usable block for the measure.
         """
         for measure in self._request.measures:
-            if measure.id != measure_id:
-                continue
-            block = self._measure_cost_block(measure)
-            if not isinstance(block, Mapping):
-                return None
-            minimum = block.get(self.COST_MINIMUM_KEY)
-            maximum = block.get(self.COST_MAXIMUM_KEY)
-            if not isinstance(minimum, (int, float)) or not isinstance(maximum, (int, float)):
-                return None
-            return (float(minimum), float(maximum))
+            if measure.id == measure_id:
+                return RequestCostBand.of_block(self._measure_cost_block(measure))
         return None
 
     def _measure_cost_block(self, measure: Measure) -> Any:
@@ -2600,6 +2599,11 @@ class EconomicContextBuilder:
         path = InventoryPaths.element_field(element, self.ELEMENT_AREA_KEY)
         stated = self._envelope.stated_area(element) is not None
         return (self.AREA_STATED_ORIGIN if stated else self.AREA_TABULA_ORIGIN).format(path=path)
+
+    def _area_statement(self, element: ThermalElement) -> StatedProvenance:
+        """Where one element's area came from, as the ledger records the envelope subject's size with it."""
+        path = InventoryPaths.element_field(element, self.ELEMENT_AREA_KEY)
+        return RequestCostOrigins.element_area(self._envelope.stated_area(element) is not None, path, self._area_origin(element))
 
     def _living_area(self, result: Optional[EconomicContextResult] = None) -> Optional[float]:
         """The dwelling's living area: the conditioned floor area, which stands in for it.

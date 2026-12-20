@@ -532,7 +532,7 @@ The rules and shares an amount is computed with are records too. A new subject r
 purchase cites; a share of an eligible cost cites the records of that cost. An `ANYWAY_COST_CREDIT`
 entry cites the row's `energy_related_cost_share` and its `anyway_threshold_years_override` (or the run's
 threshold), and the replaced asset's installation year (or stated age) and size
-(`existing_assets.<CLASS>.installation_year`, `.size`, citing `inline:existing-asset register`; a
+(`existing_assets.<CLASS>.installation_year`, `.size`, stating the source text `existing-asset register`; a
 year the request stated is `REQUEST`, an assumed one `CONFIG_OVERRIDE` naming the assumption, and a
 mid-life year also cites the life it halves). A subject without a row takes the engine's VAT rate (0)
 and energy-related share (1) as `ENGINE_DEFAULT` records. The service lives the staged plan writes down
@@ -543,7 +543,21 @@ taken off it; the macroeconomic working price cites the `tax_and_levy_share` it 
 a tenancy, the CO2 price and the maintenance split cite the CO2 tier (or the engine's 100 % tenant
 share without a tier) with the building's emission intensity, and the apportionable maintenance share;
 the levy cites the living area and cold rent that cap it. The three building facts are
-`economic_context.<field>` records of origin `CONFIG_OVERRIDE`.
+`economic_context.<field>` records of the origin the builder of the inputs states
+(`EconomicContext.stated_origins`, `CONFIG_OVERRIDE` without one; the RenoVisor translator states the
+floor area as `REQUEST`).
+
+A value HiSim did not source -- an override, a register statement, a building fact, a value set in
+`EconomicParameters` or a financing plan, a scenario overlay -- states its origin and its source in
+words (`source_text`, e.g. an override's `override_source`) with no source id, evidence class or author
+(cost provenance spec D13). A ledger archived before these records existed spells that text as a source
+id `inline:<text>`; it loads as written. A priced subject's investment and embodied CO2 cite its
+`<subject>.size` and `<subject>.count` records, whose origin the builder states per field
+(`ComponentCostFacts.stated_provenance`): `SIMULATION_OUTPUT` for the size of a simulated component,
+`REQUEST` for a size or price band the RenoVisor request states (citing the band's `source`),
+`CONFIG_OVERRIDE` where a setup states it. Under an explicit `TariffContract`, the bill entries cite the
+contract's terms (`tariffs.<id>.<term>`, `calculators/contract_terms.py`): `DATABASE_ENTRY` with the
+file's evidence statement for a catalog contract, `IN_MEMORY_DEFINITION` naming the citation otherwise.
 
 Today every value is `judgement`: no source in the registries stores the passage that states the
 number, so none can be checked. The author is `ai` where the statement cites an AI-made source

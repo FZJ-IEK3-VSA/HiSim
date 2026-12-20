@@ -1536,7 +1536,7 @@ class TestStatedEnergyPricesEndToEnd:
             "parameters.energy_prices.ELECTRICITY_FEED_IN.working_price_in_euro_per_kwh",
         }
         record = stated["parameters.energy_prices.ELECTRICITY.working_price_in_euro_per_kwh"]
-        assert record.source_ids == (StatedPrices.SOURCE_ID,)
+        assert (record.source_ids, record.source_text) == ((), StatedPrices.DETAIL)
         assert record.detail is not None and record.detail.startswith(StatedPrices.DETAIL)
         assert not any(
             record.parameter.endswith(".ELECTRICITY@2024.working_price_in_euro_per_kwh") for record in ledger.records

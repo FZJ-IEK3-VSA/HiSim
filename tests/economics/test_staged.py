@@ -971,7 +971,7 @@ class TestStatedEnergyPrices:
                 SyntheticPlan.COUNTRY, EnergyCarrier.ELECTRICITY, SyntheticPlan.YEAR
             )
             assert not tariff.is_default_contract
-            assert StatedPrices.SOURCE_ID in tariff.source_ids
+            assert StatedPrices.CONTRACT_SOURCE_ID in tariff.source_ids
 
     def test_the_stated_fields_are_request_records_in_the_ledger(self, result):
         """The working and the standing entries cite the plan's statement, not the database row."""
@@ -990,7 +990,7 @@ class TestStatedEnergyPrices:
             assert record.origin is ParameterOrigin.REQUEST
             assert record.parameter == f"parameters.energy_prices.ELECTRICITY.{field_name}"
             assert record.value == value
-            assert record.source_ids == (StatedPrices.SOURCE_ID,)
+            assert (record.source_ids, record.source_text) == ((), StatedPrices.DETAIL)
         assert not any(
             record.parameter.endswith("ELECTRICITY@2024.working_price_in_euro_per_kwh") for record in ledger.records
         ), "the database's working price billed nothing and is not cited"

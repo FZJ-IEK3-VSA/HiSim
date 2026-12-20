@@ -987,7 +987,7 @@ class CostDatabase:
                 if not isinstance(value, str)
                 else value,
                 origin=ParameterOrigin.SCENARIO_OVERLAY,
-                source_ids=(f"inline:scenario overlay {scenario_id}",),
                 detail=scenario_id,
+                source_text=f"scenario overlay {scenario_id}",
             )
         )

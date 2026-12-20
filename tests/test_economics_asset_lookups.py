@@ -110,8 +110,9 @@ class TestEmbodiedCo2:
         """Named `embodied_co2` as the row names it, in kg per unit of the row's size."""
         co2 = result.lifecycle_co2_result
         assert result.ledger is not None
-        (record_id,) = co2.embodied_provenance_ids_by_subject["Envelope.Windows"]
+        record_id, *size_ids = co2.embodied_provenance_ids_by_subject["Envelope.Windows"]
         record = result.ledger.get(record_id)
+        assert [result.ledger.get(size_id).parameter for size_id in size_ids] == ["Envelope.Windows.size", "Envelope.Windows.count"]
         assert record.parameter == "devices_DE.WINDOWS_TRIPLE_GLAZED@2026.embodied_co2"
         assert record.unit == "kg/m2"
         assert record.value == pytest.approx(co2.embodied_basis_by_subject["Envelope.Windows"].factor_in_kg_per_unit)
@@ -123,7 +124,7 @@ class TestEmbodiedCo2:
     def test_an_overridden_price_leaves_the_mass_to_the_row(self, result):
         """The heat pump's price and life are overrides, its embodied CO2 is not: the row's record is cited."""
         assert result.ledger is not None
-        (record_id,) = result.lifecycle_co2_result.embodied_provenance_ids_by_subject["HeatPump"]
+        record_id = result.lifecycle_co2_result.embodied_provenance_ids_by_subject["HeatPump"][0]
         assert result.ledger.get(record_id).parameter == "devices_DE.HEAT_PUMP@2026.embodied_co2"
 
     def test_a_stated_embodied_override_cites_its_record(self, database):
@@ -230,7 +231,7 @@ class TestRegisterCostField:
         record = field.record(_gas_heater(), UncertainValue.exact(120.0))
         assert record.parameter == f"existing_assets.GAS_HEATER.{field.value}"
         assert record.origin is ParameterOrigin.CONFIG_OVERRIDE
-        assert record.source_ids == (f"inline:existing-asset register ({field.value})",)
+        assert (record.source_ids, record.source_text) == ((), f"existing-asset register ({field.value})")
         assert record.value == UncertainValue.exact(120.0) and record.unit == "EUR"
 
     def test_the_field_names_are_fields_of_the_register_entry(self):
@@ -269,7 +270,7 @@ class TestReplacedAssetPriceAndLife:
         register, life_record = (ledger.get(record_id) for record_id in ids)
         assert register.parameter == "existing_assets.GAS_HEATER.replacement_cost_override_in_euro"
         assert register.origin is ParameterOrigin.CONFIG_OVERRIDE
-        assert register.source_ids == (RegisterCostField.REPLACEMENT_PRICE.source_id,)
+        assert register.source_text == RegisterCostField.REPLACEMENT_PRICE.source_text
         assert register.unit == "EUR"
         assert life_record.parameter == "devices_DE.GAS_HEATER@2026.service_life_in_years"
 

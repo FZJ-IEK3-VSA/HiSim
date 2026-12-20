@@ -56,16 +56,16 @@ class RegisterCostField(str, enum.Enum):
     REMOVAL_COST = "removal_cost_in_euro"
 
     @property
-    def source_id(self) -> str:
-        """Return the inline source a stated amount cites, e.g. "inline:existing-asset register (removal_cost_in_euro)"."""
-        return f"inline:existing-asset register ({self.value})"
+    def source_text(self) -> str:
+        """Return the source a stated amount cites in words, e.g. "existing-asset register (removal_cost_in_euro)"."""
+        return f"{RegisterStatement.SOURCE_TEXT} ({self.value})"
 
     def record(self, asset: ExistingAsset, value: UncertainValue) -> ParameterProvenance:
         """Return the CONFIG_OVERRIDE record of an amount the register states for one asset, in euro.
 
         Example: a gas heater entry stating a removal cost of 0 EUR becomes the record
-        ``existing_assets.GAS_HEATER.removal_cost_in_euro`` = 0 EUR, citing ``inline:existing-asset register
-        (removal_cost_in_euro)``. The register carries no source of its own, so its statement is the source.
+        ``existing_assets.GAS_HEATER.removal_cost_in_euro`` = 0 EUR with the source text "existing-asset register
+        (removal_cost_in_euro)". The register carries no source of its own, so its statement is the source.
 
         Args:
             asset: The register entry.
@@ -78,8 +78,8 @@ class RegisterCostField(str, enum.Enum):
             parameter=f"existing_assets.{asset.asset_class.name}.{self.value}",
             value=value,
             origin=ParameterOrigin.CONFIG_OVERRIDE,
-            source_ids=(self.source_id,),
             unit="EUR",
+            source_text=self.source_text,
         )
 
 
@@ -88,12 +88,12 @@ class RegisterStatement:
 
     The age dates a kept asset's first replacement and a replaced asset's remaining life, so its sunk cost and its
     anyway credit; the size prices a replaced asset like for like from its class's row. The register carries no
-    source of its own, so each record cites the register; where the installation year is an assumption of the
+    source of its own, so each record states the register as its source in words; where the installation year is an assumption of the
     translator, the record's detail says which, and the mid-life default also cites the service life it halves.
     """
 
-    #: The inline source of every register statement recorded here.
-    SOURCE_ID: ClassVar[str] = "inline:existing-asset register"
+    #: The source text of every register statement recorded here.
+    SOURCE_TEXT: ClassVar[str] = "existing-asset register"
     #: What a record says about an installation year, by where the year came from (`ExistingAsset.installation_year_origin`).
     YEAR_DETAILS: ClassVar[Mapping[Optional[InstallationYearOrigin], str]] = MappingProxyType({
         None: "the installation year the register states",
@@ -127,17 +127,17 @@ class RegisterStatement:
                 parameter=f"{prefix}.stated_age_in_years",
                 value=float(asset.stated_age_in_years),
                 origin=ParameterOrigin.CONFIG_OVERRIDE,
-                source_ids=(RegisterStatement.SOURCE_ID,),
                 detail="the age at the plan's year 0 of a subject an earlier stage of the plan bought",
                 unit="a",
+                source_text=RegisterStatement.SOURCE_TEXT,
             )
         origin = asset.installation_year_origin
         return ParameterProvenance(
             parameter=f"{prefix}.installation_year",
             value=float(asset.installation_year),
             origin=ParameterOrigin.REQUEST if origin is InstallationYearOrigin.REQUEST else ParameterOrigin.CONFIG_OVERRIDE,
-            source_ids=(RegisterStatement.SOURCE_ID,),
             detail=RegisterStatement.YEAR_DETAILS[origin],
+            source_text=RegisterStatement.SOURCE_TEXT,
         )
 
     @staticmethod
@@ -147,8 +147,8 @@ class RegisterStatement:
             parameter=f"existing_assets.{asset.asset_class.name}.size",
             value=float(asset.size),
             origin=ParameterOrigin.CONFIG_OVERRIDE,
-            source_ids=(RegisterStatement.SOURCE_ID,),
             unit=asset.size_unit.value,
+            source_text=RegisterStatement.SOURCE_TEXT,
         )
 
     @staticmethod
@@ -495,15 +495,18 @@ def resolve_device(
             raise
 
     def override_record(field_name: str, value) -> int:
-        return ledger.record(ParameterProvenance.of_override(subject, field_name, value, facts.override_source))
+        return ledger.record(facts.override_record(subject, field_name, value))
 
+    # The size and the count every amount per size or per device is multiplied with; their origin is the builder's.
+    size_ids = tuple(ledger.record(record) for record in facts.size_records(subject))
+    count_id = size_ids[1]
     if facts.investment_cost_override_in_euro is not None:
         device_cost = facts.investment_cost_override_in_euro.scale(float(facts.count))
-        provenance_ids.append(override_record("investment_cost_override_in_euro", device_cost))
+        provenance_ids += [override_record("investment_cost_override_in_euro", device_cost), count_id]
     else:
         assert resolved is not None
         device_cost = resolved.entry.investment_for_size(facts.size).scale(float(facts.count))
-        provenance_ids.append(resolved.provenance_id("specific_investment"))
+        provenance_ids += [resolved.provenance_id("specific_investment"), *size_ids]
         if resolved.entry.per_unit is not None and resolved.entry.scaling_exponent is not None:
             # The price grows with the size to this power instead of linearly.
             provenance_ids.append(database.provenance_for_device(resolved.entry, ledger, "scaling_exponent"))
@@ -548,7 +551,7 @@ def resolve_device(
         embodied_co2_provenance_ids = (override_record("embodied_co2_override_in_kg", embodied_co2),)
     elif resolved is not None:
         embodied_co2 = resolved.entry.embodied_co2_for_size(facts.size) * facts.count
-        embodied_co2_provenance_ids = (resolved.provenance_id("embodied_co2_value"),)
+        embodied_co2_provenance_ids = (resolved.provenance_id("embodied_co2_value"), *size_ids)
     else:
         embodied_co2 = 0.0
 
@@ -843,7 +846,7 @@ def resolve_replaced_asset(
                     parameter=f"{costing.subject}.anyway_share",
                     value=anyway_share,
                     origin=ParameterOrigin.CONFIG_OVERRIDE,
-                    source_ids=("inline:existing-asset register (Sowieso-Kosten share, §4.1)",),
+                    source_text=f"{RegisterStatement.SOURCE_TEXT} (Sowieso-Kosten share, §4.1)",
                     detail=(
                         f"anyway credit = {anyway_share:.0%} x {credit_basis_description} "
                         f"@ year {credit_year} "

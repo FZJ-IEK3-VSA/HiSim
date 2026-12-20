@@ -52,6 +52,7 @@ from hisim.economics.facts import (
 )
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import load_default_bundle, select_applicable
+from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.scenarios import ScenarioSet
 from hisim.economics.serialization import write_inputs
 from hisim.economics.subsidies import SubsidyCatalog, SubsidyContext
@@ -140,6 +141,9 @@ class EconomicContext:
       divide costs between landlord and tenant.
     - `annual_heat_demand_in_kwh`: overrides the measured useful heat as the denominator of the cost per unit of heat;
       must be positive.
+    - `stated_origins`: where a value above comes from when it is not the setup's own statement, by field name, e.g.
+      REQUEST for the floor area the RenoVisor translator reads from the request. The ledger records each value with
+      it; a field without one is recorded as the setup's statement (CONFIG_OVERRIDE).
     - `scenario_set`: triggers the scenario cube evaluation and the report's scenario section.
 
     Without a context, only the greenfield perspectives are evaluated: every device is a new purchase, no subsidy is
@@ -173,6 +177,8 @@ class EconomicContext:
     # Scenario analysis (§4.6): evaluated into scenario_cube.csv/json and the report's
     # scenario section when set.
     scenario_set: Optional[ScenarioSet] = None
+    # Where a value above comes from, by field name (`STATABLE_FIELDS`), when the setup does not state it itself.
+    stated_origins: Dict[str, StatedProvenance] = field(default_factory=dict)
 
     #: The context fields that describe a quantity and can therefore only be non-negative.
     NON_NEGATIVE_FIELDS: ClassVar[Tuple[str, ...]] = (
@@ -182,6 +188,8 @@ class EconomicContext:
         "building_specific_emissions_in_kg_per_m2_a",
         "annual_heat_demand_in_kwh",
     )
+    #: The fields `stated_origins` may name: the building facts and the sizes subjects are bought at.
+    STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = (*NON_NEGATIVE_FIELDS, "purchased_sizes_by_subject")
 
     def __post_init__(self) -> None:
         """Refuse a negative quantity at declaration time, so the error names the field.
@@ -191,9 +199,12 @@ class EconomicContext:
         heat demand leaves the field unset.
 
         Raises:
-            ValueError: If any of `NON_NEGATIVE_FIELDS` is negative, or `annual_heat_demand_in_kwh` is zero or not
-                finite.
+            ValueError: If any of `NON_NEGATIVE_FIELDS` is negative, `annual_heat_demand_in_kwh` is zero or not
+                finite, or `stated_origins` names a field outside `STATABLE_FIELDS`.
         """
+        unknown = sorted(set(self.stated_origins) - set(self.STATABLE_FIELDS))
+        if unknown:
+            raise ValueError(f"EconomicContext.stated_origins names {unknown}; it may name {list(self.STATABLE_FIELDS)}.")
         negative = [
             name
             for name in self.NON_NEGATIVE_FIELDS
@@ -732,7 +743,10 @@ def build_evaluation_inputs(
         if determinants is not None:
             billing.append(determinants)
         if extraction.facts is not None:
-            cost_facts.append(SubjectCostFacts(subject=subject, facts=extraction.facts))
+            # The size is the one the simulation ran the component with; a statement of the facts' own wins.
+            simulated = StatedProvenance(ParameterOrigin.SIMULATION_OUTPUT, detail=f"the size of the simulated component {subject}")
+            stated = {"size": simulated, **extraction.facts.stated_provenance}
+            cost_facts.append(SubjectCostFacts(subject=subject, facts=replace(extraction.facts, stated_provenance=stated)))
         elif extraction.unresolved_reason is not None:
             # Registered class, no facts: neither undeclared nor priced; an unresolved subject.
             unresolved.append(UnresolvedSubject(subject=subject, reason=extraction.unresolved_reason))
@@ -814,8 +828,9 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
     """Merge the setup-declared `EconomicContext` into the simulation-derived inputs, in place.
 
     The register, the subsidy context and the extra cost subjects are added; technical attributes are updated into the
-    extracted facts; a declared purchased size replaces the extracted size of its subject; each scalar fills a gap and
-    never overrides an extracted value. "Declared" means `is not None`, so a declared 0.0 (a rent-free unit) is kept.
+    extracted facts; a declared purchased size replaces the extracted size of its subject, with the context's stated
+    origin for it (else the setup's); each scalar fills a gap and never overrides an extracted value, and its stated
+    origin goes with it. "Declared" means `is not None`, so a declared 0.0 (a rent-free unit) is kept.
 
     Args:
         inputs: The simulation-derived record, mutated in place.
@@ -838,7 +853,11 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
         purchased = context.purchased_sizes_by_subject.get(subject_facts.subject)
         if purchased is not None:
             resized_subjects.add(subject_facts.subject)
-            subject_facts.facts = replace(subject_facts.facts, size=purchased)
+            origin = context.stated_origins.get("purchased_sizes_by_subject") or StatedProvenance(
+                ParameterOrigin.CONFIG_OVERRIDE, source_text="stated in the economic context (purchased_sizes_by_subject)"
+            )
+            stated = {**subject_facts.facts.stated_provenance, "size": origin}
+            subject_facts.facts = replace(subject_facts.facts, size=purchased, stated_provenance=stated)
     zeroed_subjects = set()
     for subject_facts in inputs.cost_facts:
         part = context.costless_subjects.get(subject_facts.subject)
@@ -877,6 +896,8 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
         declared = getattr(context, name)
         if declared is not None:
             setattr(inputs, name, declared)
+            if name in context.stated_origins:
+                inputs.stated_origins[name] = context.stated_origins[name]
 
 
 #: Modules a cost run that draws figures (the opt-in audit heatmap or the report) needs before it

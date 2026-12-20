@@ -129,16 +129,17 @@ class TestEngineDefaultRecords:
 class TestOverrideRecord:
     """`ParameterProvenance.of_override`: a value the cost facts state in place of the row."""
 
-    def test_the_stated_source_is_the_inline_source_and_the_detail(self):
-        """The record names the subject and field and cites the facts' source text."""
+    def test_the_stated_source_is_the_source_text_and_the_detail(self):
+        """The record names the subject and field and states the facts' source text, with no source id or rating."""
         record = ParameterProvenance.of_override("HeatPump", "lifetime_override_in_years", 18, "installer offer")
         assert (record.parameter, record.value, record.origin) == ("HeatPump.lifetime_override_in_years", 18, ParameterOrigin.CONFIG_OVERRIDE)
-        assert (record.source_ids, record.detail) == (("inline:installer offer",), "installer offer")
+        assert (record.source_ids, record.source_text, record.detail) == ((), "installer offer", "installer offer")
+        assert (record.evidence_class, record.author) == (None, None)
 
     def test_an_override_without_a_source_says_so(self):
-        """An override without a source must still cite something, and must not pretend to have a source."""
+        """An override without a source must still state something, and must not pretend to have a source."""
         record = ParameterProvenance.of_override("HeatPump", "lifetime_override_in_years", 18.0, None)
-        assert record.source_ids == (f"inline:{ParameterProvenance.OVERRIDE_WITHOUT_SOURCE}",) and record.detail is None
+        assert record.source_text == ParameterProvenance.OVERRIDE_WITHOUT_SOURCE and record.detail is None
 
 
 class TestServiceLifeOfAnAssetClass:
@@ -214,7 +215,7 @@ class TestRegisterStatement:
         """A year the translator assumed must not read as one the request stated."""
         record = RegisterStatement.age_record(_asset(installation_year_origin=origin))
         assert (record.parameter, record.value, record.origin) == ("existing_assets.GAS_HEATER.installation_year", 2009.0, ledger_origin)
-        assert record.source_ids == (RegisterStatement.SOURCE_ID,) and detail_word in (record.detail or "")
+        assert record.source_text == RegisterStatement.SOURCE_TEXT and not record.source_ids and detail_word in (record.detail or "")
 
     def test_a_stated_age_is_recorded_instead_of_the_year(self):
         """A staged plan ages a subject an earlier stage bought by its stated age, which is what must be cited."""

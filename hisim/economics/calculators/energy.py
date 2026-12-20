@@ -27,6 +27,7 @@ from hisim.economics.calculators.annualization import (
     annualize_billing_determinants,
     check_simulated_period_fraction,
 )
+from hisim.economics.calculators.contract_terms import ContractTermRecords
 from hisim.economics.calculators.escalation import (
     EscalationRecords,
     escalate,
@@ -107,9 +108,10 @@ class StatedPrices:
     #: What a stated price's provenance record says it is, and where it came from.
     DETAIL: ClassVar[str] = "stated in the economics plan (parameters.energy_prices)"
 
-    #: The pseudo-source a stated price cites: a household's own bill has no registry entry, and
-    #: `inline:` is the convention for that.
-    SOURCE_ID: ClassVar[str] = f"inline:{DETAIL}"
+    #: The source id the contract of a carrier with stated terms adds to its `source_ids`: a contract built in memory
+    #: cites a source without a registry entry as `inline:<citation>` (`tariffs.py`). Its ledger records state
+    #: `DETAIL` as their source text instead.
+    CONTRACT_SOURCE_ID: ClassVar[str] = f"inline:{DETAIL}"
 
     #: The dotted parameter path a stated field is recorded under in the provenance ledger.
     PARAMETER_PATH: ClassVar[str] = "parameters.energy_prices.{carrier}.{field}"
@@ -306,7 +308,7 @@ def with_stated_terms(
         supply=supply,
         standing_charge_in_euro_per_year=standing,
         feed_in=remuneration,
-        source_ids=tuple(contract.source_ids) + (StatedPrices.SOURCE_ID,),
+        source_ids=tuple(contract.source_ids) + (StatedPrices.CONTRACT_SOURCE_ID,),
         is_default_contract=False,
     )
 
@@ -355,8 +357,8 @@ def _stated_record(
             parameter=StatedPrices.parameter(carrier, field_name),
             value=value,
             origin=ParameterOrigin.REQUEST,
-            source_ids=(StatedPrices.SOURCE_ID,),
             detail=detail,
+            source_text=StatedPrices.DETAIL,
         )
     )
 
@@ -480,22 +482,26 @@ def build_energy_flows(
         stated_standing = own_terms.standing_charge_in_euro_per_year if own_terms is not None else None
         stated_feed_in = feed_in_terms.working_price_in_euro_per_kwh if feed_in_terms is not None else None
         # One call resolves the price entry and records the provenance of the field this bill is
-        # priced from. A working price the plan stated is recorded as the plan's instead, so the
-        # database's figure, which then bills nothing, is not cited.
+        # priced from. A working price the plan stated, or an explicit contract, is recorded instead,
+        # so the database's figure, which then bills nothing, is not cited.
         resolved_price = database.resolve_energy_price(
             carrier,
             year,
             params.country,
             ledger,
-            ("working_price_in_euro_per_kwh",) if stated_working is None else (),
+            ("working_price_in_euro_per_kwh",) if stated_working is None and explicit is None else (),
         )
         price_entry = resolved_price.entry
         co2_per_kwh = year_one_co2_price_per_kwh(price_entry, params, database, year)
         contract = explicit or with_stated_terms(
             default_contract(carrier, year, database, params.country), price_entry, params, co2_per_kwh
         )
-        if stated_working is None:
-            price_provenance = resolved_price.provenance_id("working_price_in_euro_per_kwh")
+        # An explicit contract's bill cites the contract's terms, each category its own.
+        contract_term_ids = ContractTermRecords.record_all(explicit, ledger) if explicit is not None else {}
+        if explicit is not None:
+            price_provenance_ids = contract_term_ids[CostCategory.ENERGY_WORKING]
+        elif stated_working is None:
+            price_provenance_ids = (resolved_price.provenance_id("working_price_in_euro_per_kwh"),)
         else:
             detail = StatedPrices.DETAIL + "; the all-in year-1 price"
             if co2_per_kwh:
@@ -504,9 +510,7 @@ def build_energy_flows(
                     f"billed as a working price of "
                     f"{contract.supply.working_price_in_euro_per_kwh.best_estimate:.6g} EUR/kWh"
                 )
-            price_provenance = _stated_record(
-                ledger, carrier, StatedEnergyPrice.WORKING_PRICE_KEY, stated_working, detail
-            )
+            price_provenance_ids = (_stated_record(ledger, carrier, StatedEnergyPrice.WORKING_PRICE_KEY, stated_working, detail),)
         energy_provenance = ledger.record(
             ParameterProvenance(
                 parameter=f"simulation.{carrier.value}.energy_bought",
@@ -515,9 +519,11 @@ def build_energy_flows(
                 detail=f"annualized from simulated fraction {fraction:.4f}",
             )
         )
-        provenance_ids: Tuple[int, ...] = (price_provenance, energy_provenance)
+        provenance_ids: Tuple[int, ...] = price_provenance_ids + (energy_provenance,)
         standing_provenance_ids = provenance_ids
-        if stated_standing is not None:
+        if explicit is not None:
+            standing_provenance_ids = contract_term_ids[CostCategory.ENERGY_STANDING]
+        elif stated_standing is not None:
             standing_provenance_ids = (
                 _stated_record(
                     ledger,
@@ -532,7 +538,8 @@ def build_energy_flows(
                 database.provenance_for_price(price_entry, ledger, StatedEnergyPrice.STANDING_CHARGE_KEY),
             )
         bill = apply_tariff(annualized, contract)
-        feed_in_provenance_ids = provenance_ids
+        feed_in_provenance_ids = contract_term_ids.get(CostCategory.FEED_IN_REVENUE, ()) + provenance_ids
+        capacity_provenance_ids = contract_term_ids.get(CostCategory.ENERGY_CAPACITY_CHARGE, ()) + provenance_ids
         # A stated rate is always recorded, so the ledger names every term the plan stated; the
         # database's rate only when it earns a revenue.
         books_feed_in = CostCategory.FEED_IN_REVENUE in bill.by_category and not macro
@@ -619,7 +626,7 @@ def build_energy_flows(
                         category=CostCategory.ENERGY_CAPACITY_CHARGE,
                         subject=carrier.value,
                         subject_kind=SubjectKind.CARRIER,
-                        provenance_ids=provenance_ids + (grid_rate.provenance_id,),
+                        provenance_ids=capacity_provenance_ids + (grid_rate.provenance_id,),
                     )
                 )
             feed_in = bill.by_category.get(CostCategory.FEED_IN_REVENUE)

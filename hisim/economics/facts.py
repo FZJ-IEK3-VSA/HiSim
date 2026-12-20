@@ -17,6 +17,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
 
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import CostDataError, DeviceEntry
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
@@ -125,7 +126,10 @@ class ComponentCostFacts:
     `purchase_cost_override_in_euro` prices only the year-0 purchase as a whole (e.g. a reader's quote covering device,
     installation, planning and removal); later purchases are priced from the database. `override_source` is required
     when any override is set (strict mode) and is recorded in the provenance ledger. `technical_attributes` holds
-    values subsidy conditions read, such as an SCOP or a U-value, and must be JSON-serializable.
+    values subsidy conditions read, such as an SCOP or a U-value, and must be JSON-serializable. `stated_provenance`
+    says, per field, where the builder of the facts took a value from (`provenance.StatedProvenance`): the bridge
+    states the size of a simulated component as a simulation output, the RenoVisor translator an area or a price band
+    of the request as a request value. A field without a statement is the setup's own (CONFIG_OVERRIDE).
 
     Envelope measures (insulation, windows, doors, ventilation) use the same type, sized in m², wrapped in
     `evaluator.SubjectCostFacts` and injected into `EvaluationInputs` directly.
@@ -183,6 +187,9 @@ class ComponentCostFacts:
     share_of_energy_sold: float = 1.0
     # Technical attributes consumed by subsidy eligibility conditions (§5.4).
     technical_attributes: Dict[str, Any] = field(default_factory=dict)
+    # Where the builder of the facts took a value from, by field (`STATABLE_FIELDS`); the statement of `size` covers
+    # `count` too. A field without one is recorded as the setup's statement (CONFIG_OVERRIDE).
+    stated_provenance: Dict[str, StatedProvenance] = field(default_factory=dict)
 
     #: The per-field overrides, in declaration order: the authoritative list `has_overrides` reads.
     OVERRIDE_FIELDS: ClassVar[Tuple[str, ...]] = (
@@ -194,6 +201,10 @@ class ComponentCostFacts:
         "embodied_co2_override_in_kg",
         "purchase_cost_override_in_euro",
     )
+    #: The fields `stated_provenance` may state an origin for: the size (and with it the count) and every override.
+    STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = ("size", *OVERRIDE_FIELDS)
+    #: The source text of a size or count whose builder states no origin for it: the facts themselves state it.
+    SIZE_STATED_IN_FACTS: ClassVar[str] = "stated in the subject's cost facts"
 
     def __post_init__(self) -> None:
         """Validate the facts locally and turn plain-number overrides into exact bands.
@@ -206,7 +217,9 @@ class ComponentCostFacts:
             ValueError: If the asset class is not a `ComponentType`, the size is negative or not finite, the size unit
                 is not priceable, `count` is below 1, the maintenance-rate override leaves [0, 1] in any slot, a
                 purchase-cost override is negative in any slot, a lifetime override is not positive, the share of
-                energy sold is outside (0, 1], or the technical attributes are not JSON-serializable.
+                energy sold is outside (0, 1], the technical attributes are not JSON-serializable, or
+                `stated_provenance` names a field outside `STATABLE_FIELDS` or holds something else than a
+                `StatedProvenance`.
         """
         self.investment_cost_override_in_euro = _coerce_uncertain(self.investment_cost_override_in_euro)
         self.installation_cost_override_in_euro = _coerce_uncertain(self.installation_cost_override_in_euro)
@@ -247,6 +260,49 @@ class ComponentCostFacts:
             json.dumps(self.technical_attributes)
         except (TypeError, ValueError) as err:
             raise ValueError("technical_attributes must be JSON-serializable.") from err
+        unknown = sorted(set(self.stated_provenance) - set(self.STATABLE_FIELDS))
+        if unknown:
+            raise ValueError(f"stated_provenance names {unknown}, which are no fields it may state; expected {list(self.STATABLE_FIELDS)}.")
+        if not all(isinstance(statement, StatedProvenance) for statement in self.stated_provenance.values()):
+            raise ValueError("stated_provenance must map each field to a StatedProvenance.")
+
+    def override_record(self, subject: str, field_name: str, value: Union[UncertainValue, float]) -> ParameterProvenance:
+        """Return the record of one override as the subject is priced with it, with the origin its builder states.
+
+        Example: an envelope measure whose facts state ``stated_provenance={"investment_cost_override_in_euro":
+        StatedProvenance(ParameterOrigin.REQUEST, source_text="materials team, IE 2025")}`` records its investment as a
+        REQUEST with that source text and its `override_source` as detail; without a statement the record is the
+        setup's CONFIG_OVERRIDE with `override_source` as its source text (`ParameterProvenance.of_override`).
+
+        Args:
+            subject: The cost subject the facts belong to.
+            field_name: One of `OVERRIDE_FIELDS`.
+            value: The value as the subject is priced with it.
+
+        Returns:
+            The record, not yet interned.
+        """
+        return ParameterProvenance.of_override(subject, field_name, value, self.override_source, self.stated_provenance.get(field_name))
+
+    def size_records(self, subject: str) -> Tuple[ParameterProvenance, ParameterProvenance]:
+        """Return the records of the subject's size and count, with the origin the builder of the facts states for the size.
+
+        Example: a heat pump the bridge extracted at 9 kW is ``HeatPump.size`` = 9 kW and ``HeatPump.count`` = 1, both
+        SIMULATION_OUTPUT with the bridge's detail; facts a setup writes with no statement record both as
+        CONFIG_OVERRIDE, the source text `SIZE_STATED_IN_FACTS`. The count shares the size's statement, since whoever
+        states how large a subject is states how many there are.
+
+        Args:
+            subject: The cost subject the facts belong to.
+
+        Returns:
+            The size record (unit: the size unit's value) and the count record (unit "1"), not yet interned.
+        """
+        statement = self.stated_provenance.get("size") or StatedProvenance(ParameterOrigin.CONFIG_OVERRIDE, source_text=self.SIZE_STATED_IN_FACTS)
+        return (
+            statement.record(f"{subject}.size", float(self.size), self.size_unit.value),
+            statement.record(f"{subject}.count", float(self.count), "1"),
+        )
 
     def is_not_installed(self) -> bool:
         """Return True when the component is configured at zero size, i.e. declared but not built.

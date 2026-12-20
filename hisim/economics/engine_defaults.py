@@ -55,8 +55,8 @@ class EngineDefaults:
     """The engine's default table: the statement behind every engine default and the records built from it.
 
     Every engine default cites one registry entry, `SOURCE_ID`, rated judgement by a human, until the data track
-    sources each value. A value the caller set to something else is recorded as CONFIG_OVERRIDE with an inline source,
-    because `EconomicParameters` carries no source for what the caller states. Whether the caller set a value is told
+    sources each value. A value the caller set to something else is recorded as CONFIG_OVERRIDE with a stated source,
+    `CONFIGURED_SOURCE_TEXT`, because `EconomicParameters` carries no source for what the caller states. Whether the caller set a value is told
     by comparing it with the engine's own default: a value set to exactly the default cannot be told apart and is
     recorded as the engine default it equals.
 
@@ -70,8 +70,8 @@ class EngineDefaults:
     EVIDENCE_CLASS: ClassVar[EvidenceClass] = EvidenceClass.JUDGEMENT
     #: Who set the engine defaults: the team that wrote the engine.
     AUTHOR: ClassVar[EvidenceAuthor] = EvidenceAuthor.HUMAN
-    #: The inline source of a value the caller set in `EconomicParameters`.
-    CONFIGURED_SOURCE_ID: ClassVar[str] = "inline:set by the caller in EconomicParameters"
+    #: The source text of a value the caller set in `EconomicParameters`.
+    CONFIGURED_SOURCE_TEXT: ClassVar[str] = "set by the caller in EconomicParameters"
     #: First element of the dotted path of a parameter record.
     PARAMETER_PREFIX: ClassVar[str] = "parameters"
     #: Service life assumed for a replaced asset priced by an override that has no database row, in years.
@@ -154,7 +154,7 @@ class EngineDefaults:
 
         The engine's value is the field's default in `EconomicParameters` (the constant for the fallback service life).
         An ENGINE_DEFAULT record cites `SOURCE_ID` and is rated judgement by a human; a CONFIG_OVERRIDE record cites
-        the caller's inline source, carries no rating and names the engine default it replaces in `detail`.
+        the caller's stated source (`CONFIGURED_SOURCE_TEXT`), carries no rating and names the engine default it replaces in `detail`.
 
         Example: for ``EconomicParameters(interest_rate=0.05)`` and `INTEREST_RATE` the record is
         ``parameters.interest_rate`` = 0.05 (1/a), CONFIG_OVERRIDE, detail "replaces the engine default 0.03".
@@ -205,7 +205,8 @@ class EngineDefaults:
         """Return the CONFIG_OVERRIDE record of a value the caller set in `EconomicParameters`.
 
         Example: an explicit ``energy_price_escalation_rates={EnergyCarrier.ELECTRICITY: 0.04}`` is recorded as
-        ``parameters.energy_price_escalation_rates.ELECTRICITY`` = 0.04 (1/a), citing `CONFIGURED_SOURCE_ID`.
+        ``parameters.energy_price_escalation_rates.ELECTRICITY`` = 0.04 (1/a), with the source text
+        `CONFIGURED_SOURCE_TEXT`.
 
         Args:
             parameter_path: The dotted path of the field, starting with `PARAMETER_PREFIX`.
@@ -220,9 +221,9 @@ class EngineDefaults:
             parameter=parameter_path,
             value=value,
             origin=ParameterOrigin.CONFIG_OVERRIDE,
-            source_ids=(EngineDefaults.CONFIGURED_SOURCE_ID,),
             detail=detail,
             unit=unit,
+            source_text=EngineDefaults.CONFIGURED_SOURCE_TEXT,
         )
 
     @staticmethod

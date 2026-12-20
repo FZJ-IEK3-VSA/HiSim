@@ -78,7 +78,7 @@ from hisim.economics.perspectives import (
     Perspective,
     SubsidyModeKind,
 )
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, ResolvedSource
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, ResolvedSource, StatedProvenance
 from hisim.economics.results import (
     AnywayBasisKinds,
     AnywayCredit,
@@ -237,6 +237,10 @@ class EvaluationInputs:
     heated_floor_area_in_m2: Optional[float] = None
     living_area_in_m2: Optional[float] = None
     current_cold_rent_in_euro_per_m2_month: Optional[float] = None
+    #: Where the building facts above come from, by field name, as the builder of the inputs states it, e.g. REQUEST for
+    #: the living area the RenoVisor translator reads from the request. A fact without an entry is the setup's own
+    #: statement and is recorded as CONFIG_OVERRIDE. Older files load with an empty map.
+    stated_origins: Dict[str, StatedProvenance] = field(default_factory=dict)
     #: Component name -> KPI source of every component the run simulated; tells a subject that is
     #: a HiSim component from one that is not (envelope measure, carrier, synthetic subject).
     #: ``{}`` means no simulated components (inputs built in code), so every subject is a
@@ -875,8 +879,8 @@ class EconomicEvaluator:
                         parameter=f"{purchase.subject}.quoted_purchase_in_euro",
                         value=purchase.amount_in_euro,
                         origin=ParameterOrigin.CONFIG_OVERRIDE,
-                        source_ids=(f"inline:{purchase.source}",),
                         detail=purchase.source,
+                        source_text=purchase.source,
                     )
                 )
                 timeline.add(
@@ -1044,6 +1048,7 @@ class EconomicEvaluator:
                 avoided_maintenance_in_euro=build.basis.avoided_maintenance,
                 levy_subjects=build.basis.by_subject,
                 levy_provenance_ids=build.basis.provenance_ids,
+                stated_origins=inputs.stated_origins,
             ), ledger)
             timeline = ruleset.allocate(timeline, allocation_context)
             # The levy's ceiling verdict, asked of the ruleset that just applied it. The amount is

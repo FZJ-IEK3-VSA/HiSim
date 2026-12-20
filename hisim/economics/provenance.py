@@ -6,7 +6,9 @@ filter, pivot or discounting of entries, explaining a value is a union over the 
 interned (identical records share one id), which keeps `cost_provenance.json` compact and lets archived CSVs be
 explained offline. This module holds the records, the ledger and the `ProvenanceReport` shape; the loaders decide what
 to record. A record of a database value also carries its unit and the provenance block of its field: the evidence
-class, the author, the band basis and the derivation.
+class, the author, the band basis and the derivation. A value HiSim did not source (a setup's override, a request
+field, a scenario overlay) carries its origin and the source its caller states in words (`source_text`), and no
+evidence class (cost provenance spec D13).
 """
 
 from __future__ import annotations
@@ -69,6 +71,17 @@ class ParameterOrigin(str, enum.Enum):
         """
         return self in (ParameterOrigin.DATABASE_ENTRY, ParameterOrigin.ENGINE_DEFAULT)
 
+    @property
+    def takes_source_text(self) -> bool:
+        """Return whether a record of this origin may cite its source in words (`ParameterProvenance.source_text`).
+
+        Example: a heat pump's lifetime stated in a setup is a CONFIG_OVERRIDE whose source is "installer offer"; a
+        price band the RenoVisor request carries is a REQUEST whose source is the request's own `source` text. These
+        three origins are values HiSim did not source, so no registry entry stands behind them (D13). A data-file
+        value and an engine default cite the registry, and the exempt origins explain themselves in `detail`.
+        """
+        return self in (ParameterOrigin.CONFIG_OVERRIDE, ParameterOrigin.REQUEST, ParameterOrigin.SCENARIO_OVERLAY)
+
 
 @dataclass(frozen=True)
 class Derivation:
@@ -102,6 +115,12 @@ class ParameterProvenance:
     key, valid-from year); `detail` carries the free-form explanation other origins need (an `override_source`, a
     request field name, a scenario id). Frozen and hashable, because interning keys a dict on the record.
 
+    `source_ids` are ids of the source registries. `source_text` is the source of a value HiSim did not source, as its
+    caller states it: an override's `override_source`, the `source` of a RenoVisor request's cost band, "existing-asset
+    register". Only the origins of `ParameterOrigin.takes_source_text` carry one, and such a record carries no evidence
+    class or author (D13). A ledger archived before step 3e of the cost provenance spec spells it as the source id
+    ``inline:<text>`` instead; `from_json` reads that as written.
+
     `unit` is the unit of `value`, e.g. "EUR/kW" for a heat pump's specific investment, "a" for a service life, "1"
     for a dimensionless share and None for a categorical value. `evidence_class`, `author`, `band_basis` and
     `derivation` copy the provenance block of a database value's field, or the engine's statement for an engine
@@ -120,9 +139,14 @@ class ParameterProvenance:
     author: Optional[EvidenceAuthor] = None
     band_basis: Optional[BandBasis] = None
     derivation: Optional[Derivation] = None
+    source_text: Optional[str] = None
+
+    #: The prefix by which a ledger archived before step 3e spelled a stated source as a source id, "inline:<text>".
+    #: `ProvenanceLedger.record` refuses it in a new record; `from_json` keeps it in an archived one.
+    ARCHIVED_INLINE_PREFIX: ClassVar[str] = "inline:"
 
     def to_json(self) -> dict:
-        """Serialize all eleven fields for `cost_provenance.json`; bands go through `UncertainValue.to_json`, enums as their values."""
+        """Serialize all twelve fields for `cost_provenance.json`; bands go through `UncertainValue.to_json`, enums as their values."""
         value: Any = self.value
         if isinstance(value, UncertainValue):
             value = value.to_json()
@@ -138,37 +162,48 @@ class ParameterProvenance:
             "author": self.author.value if self.author is not None else None,
             "band_basis": self.band_basis.value if self.band_basis is not None else None,
             "derivation": self.derivation.to_json() if self.derivation is not None else None,
+            "source_text": self.source_text,
         }
 
-    #: What an override's inline source says when its cost facts name no `override_source` (migration mode).
+    #: The source text of an override whose cost facts name no `override_source` (migration mode).
     OVERRIDE_WITHOUT_SOURCE: ClassVar[str] = "override without source (migration mode)"
 
     @classmethod
     def of_override(
-        cls, subject: str, field_name: str, value: Union[UncertainValue, float], override_source: Optional[str]
+        cls,
+        subject: str,
+        field_name: str,
+        value: Union[UncertainValue, float],
+        override_source: Optional[str],
+        stated: Optional[StatedProvenance] = None,
     ) -> "ParameterProvenance":
-        """Return the CONFIG_OVERRIDE record of a value a subject's cost facts state in place of its device row.
+        """Return the record of a value a subject's cost facts state in place of its device row.
 
         Example: a heat pump whose facts state ``lifetime_override_in_years=18`` with the source "installer offer" is
-        recorded as ``HeatPump.lifetime_override_in_years`` = 18, citing ``inline:installer offer``. The facts carry
-        no registry source, so the stated text is the source; without one the record says so. The context
-        resolution and the staged plan's service-life lookup build the same record, so both intern to one id.
+        recorded as ``HeatPump.lifetime_override_in_years`` = 18, CONFIG_OVERRIDE, with the source text "installer
+        offer". Where the builder of the facts states where the value comes from (`ComponentCostFacts.stated_provenance`),
+        that origin and source text are recorded instead: an envelope measure priced from a RenoVisor request's cost
+        band is a REQUEST citing the band's `source`. The context resolution and the staged plan's service-life lookup
+        build the same record, so both intern to one id.
 
         Args:
             subject: The cost subject the facts belong to.
             field_name: The override field of `ComponentCostFacts`, e.g. "lifetime_override_in_years".
             value: The value as the subject is priced with it: a euro band, a rate band, years or kilograms.
-            override_source: The facts' `override_source`, or None.
+            override_source: The facts' `override_source`, or None; it is the record's detail unless `stated` has one.
+            stated: The origin the facts state for this field, or None for a value the setup states itself.
 
         Returns:
             The record, not yet interned.
         """
+        if stated is not None:
+            return stated.record(f"{subject}.{field_name}", value, None, default_detail=override_source)
         return cls(
             parameter=f"{subject}.{field_name}",
             value=value,
             origin=ParameterOrigin.CONFIG_OVERRIDE,
-            source_ids=(f"inline:{override_source or cls.OVERRIDE_WITHOUT_SOURCE}",),
             detail=override_source,
+            source_text=override_source or cls.OVERRIDE_WITHOUT_SOURCE,
         )
 
     @classmethod
@@ -177,7 +212,8 @@ class ParameterProvenance:
 
         Example: an archived record ``{"parameter": "devices_DE.HEAT_PUMP@2024.specific_investment", "value": 1600,
         "origin": "DATABASE_ENTRY", "data_file": "...", "source_ids": ["src_capex_22"], "detail": null}`` comes back
-        with `unit`, `evidence_class`, `author`, `band_basis` and `derivation` None. A value stored as a
+        with `unit`, `evidence_class`, `author`, `band_basis`, `derivation` and `source_text` None; a stated source an
+        archived record spells as the source id ``inline:<text>`` stays that id. A value stored as a
         ``{"min", "best_estimate", "max"}`` object becomes an `UncertainValue`; a bare number comes back as a float,
         even if written from a degenerate band. No check of `ProvenanceLedger.record` is applied, so an archived
         record loads as it was written.
@@ -211,7 +247,87 @@ class ParameterProvenance:
             author=EvidenceAuthor(raw["author"]) if raw.get("author") is not None else None,
             band_basis=BandBasis(raw["band_basis"]) if raw.get("band_basis") is not None else None,
             derivation=Derivation.from_mapping(derivation) if derivation is not None else None,
+            source_text=raw.get("source_text"),
         )
+
+
+@dataclass(frozen=True)
+class StatedProvenance:
+    """Where a value its caller hands to the engine comes from: the origin and, for a stated value, its source in words.
+
+    The builder of the evaluation inputs knows what the engine cannot: whether a subject's size is the size the
+    simulation ran, a value a RenoVisor request carries or one a setup writes, and which source a request's price band
+    names. It states that here, and the engine records the value with it (cost provenance spec §4.5, D13). Example: an
+    external wall insulation priced from the request's band carries ``StatedProvenance(ParameterOrigin.REQUEST,
+    source_text="materials.yaml measure_costs, IE")`` for its investment.
+
+    `origin` is one of the origins that state a source in words (`ParameterOrigin.takes_source_text`), which need
+    `source_text`, or SIMULATION_OUTPUT, which states none and says in `detail` which output it is. `detail` is what a
+    record says beside the value, e.g. which request field a value was read from.
+    """
+
+    origin: ParameterOrigin
+    source_text: Optional[str] = None
+    detail: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        """Refuse an origin the caller cannot state, a stated origin without its source, and a simulation output with one.
+
+        Raises:
+            ValueError: If the origin is a data-file value, an engine default, an in-memory definition or the legacy
+                shim; if an origin of `takes_source_text` has no source text; or if a SIMULATION_OUTPUT has a source
+                text or no detail.
+        """
+        origin = ParameterOrigin(self.origin)
+        object.__setattr__(self, "origin", origin)
+        if origin.takes_source_text:
+            if not self.source_text:
+                raise ValueError(f"A stated {origin.value} value needs the source its caller states in words (source_text).")
+        elif origin is ParameterOrigin.SIMULATION_OUTPUT:
+            if self.source_text is not None or not self.detail:
+                raise ValueError("A SIMULATION_OUTPUT states no source text; its detail says which output it is.")
+        else:
+            raise ValueError(
+                f"A caller cannot state the origin {origin.value}: only {[o.value for o in ParameterOrigin if o.takes_source_text]} "
+                "and SIMULATION_OUTPUT describe a value the caller hands to the engine."
+            )
+
+    def record(
+        self, parameter: str, value: Union[UncertainValue, float, str], unit: Optional[str], default_detail: Optional[str] = None
+    ) -> ParameterProvenance:
+        """Return the record of one value with this origin, e.g. ``external_insulation.size`` = 120 m2, REQUEST.
+
+        Args:
+            parameter: The dotted path the value is recorded under.
+            value: The value as the engine uses it.
+            unit: Its unit, or None.
+            default_detail: The record's detail where this statement has none, e.g. the facts' `override_source`.
+
+        Returns:
+            The record, not yet interned; no evidence class or author, since HiSim did not source the value.
+        """
+        return ParameterProvenance(
+            parameter=parameter,
+            value=value,
+            origin=self.origin,
+            detail=self.detail if self.detail is not None else default_detail,
+            unit=unit,
+            source_text=self.source_text,
+        )
+
+    def to_json(self) -> Dict[str, Optional[str]]:
+        """Return the statement as stored in `economic_inputs.json`: ``{"origin", "source_text", "detail"}``."""
+        return {"origin": self.origin.value, "source_text": self.source_text, "detail": self.detail}
+
+    @classmethod
+    def from_json(cls, raw: Mapping[str, Any]) -> "StatedProvenance":
+        """Rebuild a statement written by :meth:`to_json`.
+
+        Raises:
+            KeyError: If `origin` is missing.
+            ValueError: As :meth:`__post_init__`, or for an unknown origin.
+        """
+        return cls(origin=ParameterOrigin(raw["origin"]), source_text=raw.get("source_text"), detail=raw.get("detail"))
 
 
 class ProvenanceLedger:
@@ -240,13 +356,27 @@ class ProvenanceLedger:
             The record's stable id, for `CashFlowEntry.provenance_ids`.
 
         Raises:
-            ValueError: If the record's origin requires sources and it carries none, or requires the evidence class
-                and the author and lacks either.
+            ValueError: If the record's origin requires sources and it carries neither source ids nor, for an origin
+                that may state one, a source text; if it carries a source text its origin may not state; if it cites a
+                source id spelled ``inline:<text>``, the archived form of a source text; or if its origin requires the
+                evidence class and the author and it lacks either.
         """
-        if record.origin.requires_sources and not record.source_ids:
+        stated = record.origin.takes_source_text and bool(record.source_text)
+        if record.origin.requires_sources and not record.source_ids and not stated:
             raise ValueError(
                 f"Provenance record for {record.parameter!r} with origin {record.origin.value} "
-                "has no source ids — a datapoint without a source cannot enter a calculation (§3.10)."
+                "has no source ids and no stated source — a datapoint without a source cannot enter a calculation (§3.10)."
+            )
+        if record.source_text is not None and not record.origin.takes_source_text:
+            raise ValueError(
+                f"Provenance record for {record.parameter!r} with origin {record.origin.value} states its source in words; "
+                "only a value HiSim did not source (CONFIG_OVERRIDE, REQUEST, SCENARIO_OVERLAY) may (D13)."
+            )
+        inline = [source_id for source_id in record.source_ids if source_id.startswith(ParameterProvenance.ARCHIVED_INLINE_PREFIX)]
+        if inline:
+            raise ValueError(
+                f"Provenance record for {record.parameter!r} cites {inline}: a stated source is the record's source_text, "
+                "not a source id; the inline: spelling is read only from archived ledgers."
             )
         if record.origin.requires_evidence and (record.evidence_class is None or record.author is None):
             raise ValueError(
@@ -316,7 +446,7 @@ class ResolvedSource:
     """A fully resolved source registry entry, as shown at a report leaf.
 
     The presentation-side twin of `sources.SourceEntry`, so report and audit code need not import the data layer. All
-    fields but id and citation are optional, because some sources are synthesized (an `inline:` scheme definition is
+    fields but id and citation are optional, because some sources are synthesized (an archived `inline:` source id is
     rendered with `kind="INLINE"` and no url).
     """
 
@@ -362,8 +492,9 @@ class ProvenanceReport:
     def render_text(self) -> str:
         """Render the report as indented text for the `explain` CLI.
 
-        Value, then one line per contributing entry with its parameters and their source ids (or the origin name for
-        exempt origins), then the discounting parameters and the citations.
+        Value, then one line per contributing entry with its parameters and their source ids (or the origin name and
+        the stated source text for a value HiSim did not source, the origin name alone for exempt origins), then the
+        discounting parameters and the citations.
         """
         lines = [f"{self.value_path} = {self.value.to_json() if self.value else 'n/a'}"]
         for entry in self.entries:
@@ -372,7 +503,9 @@ class ProvenanceReport:
                 f"{json.dumps(entry.amount.to_json())}"
             )
             for parameter in entry.parameters:
-                source_list = ", ".join(parameter.source_ids) or parameter.origin.value
+                source_list = ", ".join(parameter.source_ids) or (
+                    f"{parameter.origin.value}: {parameter.source_text}" if parameter.source_text else parameter.origin.value
+                )
                 lines.append(f"      <- {parameter.parameter} = {parameter.to_json()['value']} [{source_list}]")
         if self.discounting_parameters:
             lines.append("  discounting/aggregation parameters:")

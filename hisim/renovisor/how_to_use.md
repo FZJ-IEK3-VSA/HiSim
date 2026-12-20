@@ -627,7 +627,9 @@ every envelope element with an area that no measure replaces is a cost subject `
 service life (the engine's fallback, `service_life_origin: engine_fallback`, where it has none), dated
 from its `installation_year` (mid-life when the request states none), on the reference and on every
 stage that keeps it. The renewal is unpriced: HiSim prices no envelope work, and a cost band reaches
-the translator only on a measure, so the row states the due years and no money. Its `asset_class` is
+the translator only on a measure, so the row states the due years and no money. A measure's band is recorded in
+`cost_provenance.json` as a `REQUEST` value stating the band's `source`, and each element's area as the request's
+where the request states it, as the Building's simulated TABULA area where it does not. Its `asset_class` is
 the cost class of the like-for-like renewal product that dates those years (a double-glazed window is
 `WindowsTripleGlazed`, a pitched roof `WarmRoofInsulation`), not a description of the element the
 house has; name such a row by its `subject` (renovisorissues #69). The plan is priced by

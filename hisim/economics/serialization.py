@@ -30,7 +30,7 @@ from hisim.economics.facts import (
     InstallationYearOrigin,
 )
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.provenance import ProvenanceLedger
+from hisim.economics.provenance import ProvenanceLedger, StatedProvenance
 from hisim.economics.results import (
     AnnualEnergyQuantities,
     AnywayBasisKinds,
@@ -82,10 +82,11 @@ class SerializationFileNames:
 
 
 def facts_to_json(facts: ComponentCostFacts) -> dict:
-    """Serialize `ComponentCostFacts`, including per-field overrides and `override_source`.
+    """Serialize `ComponentCostFacts`, including per-field overrides, `override_source` and the stated origins.
 
     Enums are stored by name (asset class, size unit) and the KPI tag by its value; `technical_attributes` passes
-    through unchanged, so it must be JSON-serializable.
+    through unchanged, so it must be JSON-serializable. `stated_provenance` is an object of
+    `StatedProvenance.to_json` per field.
     """
     return {
         "asset_class": facts.asset_class.name,
@@ -109,6 +110,7 @@ def facts_to_json(facts: ComponentCostFacts) -> dict:
         "own_register_entry": facts.own_register_entry,
         "share_of_energy_sold": facts.share_of_energy_sold,
         "technical_attributes": facts.technical_attributes,
+        "stated_provenance": {name: statement.to_json() for name, statement in facts.stated_provenance.items()},
     }
 
 
@@ -148,6 +150,8 @@ def facts_from_json(raw: dict) -> ComponentCostFacts:
         own_register_entry=bool(raw.get("own_register_entry", False)),
         share_of_energy_sold=float(raw.get("share_of_energy_sold", 1.0)),
         technical_attributes=raw.get("technical_attributes", {}),
+        # Optional key; a file written before the origins were stated loads with none.
+        stated_provenance={name: StatedProvenance.from_json(item) for name, item in raw.get("stated_provenance", {}).items()},
     )
 
 
@@ -406,6 +410,7 @@ def inputs_to_json(inputs: EvaluationInputs) -> dict:
         "heated_floor_area_in_m2": inputs.heated_floor_area_in_m2,
         "living_area_in_m2": inputs.living_area_in_m2,
         "current_cold_rent_in_euro_per_m2_month": inputs.current_cold_rent_in_euro_per_m2_month,
+        "stated_origins": {name: statement.to_json() for name, statement in inputs.stated_origins.items()},
         # Which subjects are HiSim components, and their KPI source (kpi_address_spec.md); the staged document's
         # rows carry it. None only for a record read from an older file.
         "component_sources": (
@@ -490,6 +495,8 @@ def inputs_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> Eval
         heated_floor_area_in_m2=raw.get("heated_floor_area_in_m2"),
         living_area_in_m2=raw.get("living_area_in_m2"),
         current_cold_rent_in_euro_per_m2_month=raw.get("current_cold_rent_in_euro_per_m2_month"),
+        # Optional key; older files load with no stated origin, so their facts are recorded as the setup's.
+        stated_origins={name: StatedProvenance.from_json(item) for name, item in raw.get("stated_origins", {}).items()},
         component_sources=_component_sources_from_json(raw),
         # Optional key; an older file, and inputs built without a run, read as None.
         port_energies=None if raw.get("port_energies") is None else PortEnergies.from_json(raw["port_energies"]),

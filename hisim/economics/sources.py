@@ -63,6 +63,10 @@ class HumanCheck:
             raise CostDataError(f"{context}: checked.on {raw['on']!r} is not a YYYY-MM-DD date.") from err
         return cls(checked_by=raw["by"], checked_on=checked_on, what_was_checked=raw["what"])
 
+    def to_json(self) -> Dict[str, str]:
+        """Return the block as a file states it, the inverse of :meth:`from_json`: ``{"by", "on", "what"}``."""
+        return {"by": self.checked_by, "on": self.checked_on.isoformat(), "what": self.what_was_checked}
+
 
 @dataclass(frozen=True)
 class Authorship:
@@ -102,6 +106,13 @@ class Authorship:
         if checked_raw is not None:
             raise CostDataError(f"{context}: a checked block belongs to author ai_checked_by_human only, not {author.value!r}.")
         return cls(author=author, checked=None)
+
+    def to_json(self) -> Dict[str, Any]:
+        """Return `author` and, for `ai_checked_by_human`, `checked`, as a row states them; the inverse of :meth:`from_json`."""
+        raw: Dict[str, Any] = {"author": self.author.value}
+        if self.checked is not None:
+            raw["checked"] = self.checked.to_json()
+        return raw
 
 
 @dataclass
@@ -186,6 +197,22 @@ class EvidenceStatement:
             band_basis=BandBasis.from_field(raw, "band_basis", context) if raw.get("band_basis") is not None else None,
             derivation=Derivation.from_mapping(derivation_raw) if derivation_raw is not None else None,
         )
+
+    def to_json(self) -> Dict[str, Any]:
+        """Return the statement as a row states it beside its values, the inverse of :meth:`from_json`.
+
+        Example: ``{"source_ids": ["src_x"], "evidence_class": "judgement", "author": "human"}``; `band_basis` and
+        `derivation` appear only when stated, as in the data files.
+
+        Returns:
+            The statement's keys.
+        """
+        raw: Dict[str, Any] = {"source_ids": list(self.source_ids), "evidence_class": self.evidence_class.value, **self.authorship.to_json()}
+        if self.band_basis is not None:
+            raw["band_basis"] = self.band_basis.value
+        if self.derivation is not None:
+            raw["derivation"] = self.derivation.to_json()
+        return raw
 
     def check_sources(self, sources: List[SourceEntry], context: str) -> None:
         """Refuse a statement whose class its resolved sources cannot back.

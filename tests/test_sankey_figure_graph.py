@@ -548,13 +548,24 @@ def test_a_source_class_wins_over_the_plain_source_port_and_an_own_port_wins_ove
 
 @pytest.mark.base
 def test_style_load_reads_the_shipped_table() -> None:
-    """The shipped style table loads, names the heat pump and gives the backup rod's port a readable name."""
+    """The shipped style table loads, names the heat pump, backup rod, and plain source-port fallback."""
     style = SankeyStyle.load()
     assert style.kinds["MoreAdvancedHeatPumpHPLib"].title == "Heat pump"
     assert style.port_names[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == (
         "Heating rod electricity",
         "Heating rod electricity",
     )
+    dynamic_in = Flow(
+        "Building|Building.Input_PVSystem_HeatToHeatedZoneInWatt_0",
+        "Building",
+        "Building.Input_PVSystem_HeatToHeatedZoneInWatt_0",
+        2.0,
+        "room_heat",
+        FlowKind.LINK,
+        "PVSystem",
+        source_label="PVSystem.HeatToHeatedZoneInWatt",
+    )
+    assert style.flow_name(dynamic_in, "Building", "PVSystem") == "Heat released into the rooms"
 
 
 @pytest.mark.base

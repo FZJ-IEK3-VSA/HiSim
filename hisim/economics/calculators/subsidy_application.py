@@ -128,7 +128,7 @@ def maximum_provenance_ids(
         groups += list(purchase_ids.values())
     elif not isinstance(scheme.benefit, OperationalBenefit):
         groups += [purchase_ids[category] for category in scheme.eligible_cost.categories if category in purchase_ids]
-        if scheme.eligible_cost.basis == "NET":
+        if scheme.eligible_cost.categories and scheme.eligible_cost.basis == "NET":
             groups.append(costing.ids_of(CostingInput.VAT_RATE))
     return ProvenanceLedger.union_of_ids(groups)
 

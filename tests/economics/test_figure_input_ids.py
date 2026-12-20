@@ -193,6 +193,8 @@ class TestSchemeMaxima:
         assert set(maximum_provenance_ids(1, share, costing, (2,))) == expected
         net = replace(share, eligible_cost=replace(share.eligible_cost, basis="NET"))
         assert set(maximum_provenance_ids(1, net, costing)) == (expected - {2}) | Ids.of(CostingInput.VAT_RATE)
+        net_empty = replace(share, eligible_cost=replace(share.eligible_cost, categories=[], basis="NET"))
+        assert maximum_provenance_ids(1, net_empty, costing) == (1,)
         loan = next(scheme for scheme in catalog.schemes if scheme.benefit_kind == BenefitKind.SOFT_LOAN)
         assert set(maximum_provenance_ids(1, loan, costing)) == {1}.union(*costing.purchase_ids_by_category().values())
         per_kwh = replace(

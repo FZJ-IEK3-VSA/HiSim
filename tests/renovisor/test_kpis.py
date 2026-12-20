@@ -119,7 +119,7 @@ def layers_of(*additions: AddedLayer) -> EnvelopeLayers:
     """
     areas = ElementAreas(
         areas={element: 100.0 for element in ThermalElement},
-        statements={element: StatedProvenance(ParameterOrigin.REQUEST, source_text="a test") for element in ThermalElement},
+        statements={element: StatedProvenance(ParameterOrigin.REQUEST, source_text="a test", detail="a test") for element in ThermalElement},
     )
     return EnvelopeLayers.of(additions, areas)
 

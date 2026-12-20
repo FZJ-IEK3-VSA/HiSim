@@ -909,6 +909,11 @@ class Translator:
         "(floor 0.5, others 1) instead of taking the TABULA row's"
     )
 
+    #: The loaded base files by path, with the ``(mtime_ns, size)`` stamp each was loaded at, so a
+    #: changed file is loaded again and replaces its old entry. Each caller receives a deep copy
+    #: so no translation can share mutable nested configuration with another.
+    _BASE_MODELS: ClassVar[Dict[str, Tuple[Tuple[int, int], EnergySystemFile]]] = {}
+
     def __init__(self, base_files_directory: Path, whitelist: Optional[Whitelist] = None) -> None:
         """Store the directory and the list; nothing is read until :meth:`translate`."""
         self._directory = Path(base_files_directory)
@@ -1007,6 +1012,26 @@ class Translator:
         report.assert_complete(request.document)
         return translated
 
+    @classmethod
+    def _load_base(cls, path: Path) -> EnergySystemFile:
+        """Return the base energy-system file at *path*, loading it once per file stamp.
+
+        The loaded model is frozen and the translator only reads the base; the copy handed out
+        keeps nested configuration mappings independent between translations. A missing or
+        unreadable file goes through ``load_energy_system`` so its ``EnergySystemFormatError``
+        (EF-03) is the error the caller sees, not a raw ``stat`` OSError.
+        """
+        try:
+            status = path.stat()
+        except OSError:
+            return load_energy_system(path).model_copy(deep=True)
+        stamp = (status.st_mtime_ns, status.st_size)
+        cached = cls._BASE_MODELS.get(str(path))
+        if cached is None or cached[0] != stamp:
+            cached = (stamp, load_energy_system(path))
+            cls._BASE_MODELS[str(path)] = cached
+        return cached[1].model_copy(deep=True)
+
     def _run_stages(
         self,
         request: Request,
@@ -1039,7 +1064,7 @@ class Translator:
             generator
         )
         base_file_name = BaseFiles.select(generator, with_solar_thermal)
-        base = load_energy_system(self._directory / base_file_name)
+        base = self._load_base(self._directory / base_file_name)
         editor = SystemEditor(base)
         report = MappingReport(request.schema_version, request.country.value)
         report.base_file = base_file_name

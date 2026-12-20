@@ -1320,7 +1320,9 @@ class EconomicContextBuilder:
         self._house = House.from_dict(applied.house)
         self._original = House.from_dict(dict(request.house_document))
         self._raw_original: Mapping[str, Any] = request.house_document
-        self._measure_ids = {measure.id for measure in request.measures}
+        # Only the measures the translation acted on replace or install anything: a measure matched at
+        # measure level in not_implemented_yet.yaml is declared by the request but acted on by nothing.
+        self._measure_ids = set(MeasureSubjects.acted_on(applied))
         # The Building the run builds: its design heat load sizes the existing generator and its
         # element areas size the envelope subjects -- the one rule the result payload uses too.
         self._envelope = SimulatedEnvelope(self._building, heating_reference_temperature_in_celsius)
@@ -1771,10 +1773,10 @@ class EconomicContextBuilder:
         realized configuration, so the entry describes the vessel exactly as the engine will price
         its successor, and the anyway credit compares like with like.
 
-        An entry is replaced when its row's measure is in the package, by the class the plan twin
-        installs in its place (the new emitters of ``heat_distribution_system`` may be of another
-        class than the old ones). Everything else is kept, and a kept entry is what keeps the
-        reference from buying it.
+        An entry is replaced when the package acts on its row's measure -- a measure merely listed
+        at measure level acts on nothing -- by the class the plan twin installs in its place (the
+        new emitters of ``heat_distribution_system`` may be of another class than the old ones).
+        Everything else is kept, and a kept entry is what keeps the reference from buying it.
 
         A measure can also take a part out without putting one in: a ``heating_system`` measure
         that installs electric heating leaves a twin with no buffer and no emitters. Such an entry
@@ -1926,7 +1928,7 @@ class EconomicContextBuilder:
         classes: List[ComponentType] = []
         share = AnywayShareByPlacement.LIKE_FOR_LIKE
         for layer in self._applied.layers:
-            if layer.element is not element:
+            if layer.measure_id not in self._measure_ids or layer.element is not element:
                 continue
             classes.append(EnvelopeAssets.of_placement(layer.placement))
             share = AnywayShareByPlacement.of(layer.placement)
@@ -1953,6 +1955,8 @@ class EconomicContextBuilder:
         """
         facts: List[SubjectCostFacts] = []
         for layer in self._applied.layers:
+            if layer.measure_id not in self._measure_ids:
+                continue
             facts.append(
                 self._envelope_subject(
                     measure_id=layer.measure_id,
@@ -2241,7 +2245,11 @@ class EconomicContextBuilder:
         # the schemes yet (hisim-planned-heat-pump-scop-to-subsidies-5b91). A scheme keyed on SCOP
         # therefore stays *undetermined*.
         attributes: Dict[str, Dict[str, Any]] = {}
-        placements = {layer.measure_id: layer.placement for layer in self._applied.layers}
+        placements = {
+            layer.measure_id: layer.placement
+            for layer in self._applied.layers
+            if layer.measure_id in self._measure_ids
+        }
         for subject_facts in facts:
             subject = subject_facts.subject
             entry: Dict[str, Any] = {}
@@ -2281,7 +2289,7 @@ class EconomicContextBuilder:
     def _element_of_subject(self, subject: str) -> Optional[ThermalElement]:
         """Which envelope element one cost subject improves, or ``None`` when it is not one."""
         for layer in self._applied.layers:
-            if layer.measure_id == subject:
+            if layer.measure_id in self._measure_ids and layer.measure_id == subject:
                 element: ThermalElement = layer.element
                 return element
         return EnvelopeAssets.UNIT_REPLACEMENTS.get(subject)

@@ -95,8 +95,8 @@ class HouseDesignCondition(NamedTuple):
 class EmitterOrigin(Enum):
     """Where the emitters of a translated house come from, which decides their rating Q_n (emitter spec D2, D3).
 
-    ``OWN``: a request without measures is its own base case and keeps its own emitters. ``KEPT``: a package without
-    the emitter measure keeps the emitters of the house before any measure. ``NEW_BY_MEASURE``: the
+    ``OWN``: a request with no acted-on measures is its own base case and keeps its own emitters. ``KEPT``: a package
+    without the emitter measure keeps the emitters of the house before any measure. ``NEW_BY_MEASURE``: the
     ``heat_distribution_system`` measure installs new emitters. ``FIRST_WATER_CIRCUIT``: the house before any measure
     has no water circuit (direct electric heating), so the emitters of a package that brings one are new, with or
     without the measure (owner decision 2026-12-05).
@@ -169,7 +169,7 @@ class EmitterRating:
         (``KEPT``), but gives a directly electrically heated house new ones (``FIRST_WATER_CIRCUIT``).
 
         Args:
-            own_base_case: Whether the request has no measures, so that its house is its own base case.
+            own_base_case: Whether the request has no acted-on measures, so that its house is its own base case.
             emitter_measure: Whether the package carries the emitter measure.
             base_case_has_water_circuit: Whether the twin of the house before any measure has a heat distribution
                 controller; not read for a request that is its own base case.

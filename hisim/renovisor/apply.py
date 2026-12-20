@@ -1847,8 +1847,8 @@ class AppliedPackage:
         removed_paths: Every house path a measure removed.
         code: The TABULA code the house is simulated as, selected once from the request.
         archetype: That row's envelope, which every element without a U-value started from.
-        occurrences: The measures applied, in package order: the request's, or none for the house
-            as it stands.
+            occurrences: The measures the package acts on, in package order: the request's without
+            those matched at measure level in the whitelist, or none for the house as it stands.
     """
 
     house: Dict[str, Any]
@@ -2010,30 +2010,53 @@ def apply(
         code = building_code_of(request)
     archetype = archetype_of(request, code)
     MeasureRegistry.assert_complete()
-    working: Dict[str, Any] = copy.deepcopy(dict(request.house_document))
-    effects = Effects(working, archetype)
-    contexts: List[MeasureContext] = []
-    for measure in measures:
-        line = MeasureLine(id=measure.id)
-        context = MeasureContext(measure=measure, effects=effects, line=line)
-        MeasureRegistry.function_for(measure.id)(context)
-        _record_unseen_options(context)
-        line.status = MeasureStatusRules.of(line, line.status)
-        contexts.append(context)
-    _resolve(contexts, effects.house, whitelist)
+    original = copy.deepcopy(dict(request.house_document))
+    selected = list(enumerate(measures))
+    lines: Dict[int, MeasureLine] = {}
+    if not selected:
+        working = copy.deepcopy(original)
+        effects = Effects(working, archetype)
+        acted_on: List[Tuple[int, Measure]] = []
+    else:
+        while True:
+            working = copy.deepcopy(original)
+            effects = Effects(working, archetype)
+            contexts: List[Tuple[int, Measure, MeasureContext]] = []
+            for index, measure in selected:
+                line = MeasureLine(id=measure.id)
+                context = MeasureContext(measure=measure, effects=effects, line=line)
+                MeasureRegistry.function_for(measure.id)(context)
+                _record_unseen_options(context)
+                line.status = MeasureStatusRules.of(line, line.status)
+                contexts.append((index, measure, context))
+            _resolve([context for _index, _measure, context in contexts], effects.house, whitelist)
+            remaining: List[Tuple[int, Measure]] = []
+            for index, measure, context in contexts:
+                lines[index] = context.line
+                if context.line.status is not ReportStatus.NOT_IMPLEMENTED_YET:
+                    remaining.append((index, measure))
+            if len(remaining) == len(selected):
+                acted_on = remaining
+                break
+            selected = remaining
+            if not selected:
+                working = copy.deepcopy(original)
+                effects = Effects(working, archetype)
+                acted_on = []
+                break
     notes = {
         element: effects.note_for(element)
         for element in {layer.element for layer in effects.layers()}
     }
     return AppliedPackage(
         house=effects.house,
-        measures=tuple(context.line for context in contexts),
+        measures=tuple(lines[index] for index in range(len(measures))),
         layers=effects.layers(),
         written_paths=effects.written_paths(),
         removed_paths=effects.removed_paths(),
         code=code,
         archetype=archetype,
-        occurrences=tuple(measures),
+        occurrences=tuple(measure for _index, measure in acted_on),
         _notes=notes,
     )
 
@@ -2094,6 +2117,13 @@ def _resolve(contexts: Sequence[MeasureContext], house: Mapping[str, Any], white
         if entry is not None:
             context.line.status = ReportStatus.NOT_IMPLEMENTED_YET
             context.line.note = entry.note
+            # A measure matched at measure level is acted on by nothing, so any target or option
+            # status its function recorded before this check must not stay in the report and claim
+            # it used or approximated something.
+            context.line.targets.clear()
+            for option in context.line.options:
+                option.status = ReportStatus.NOT_IMPLEMENTED_YET
+                option.note = entry.note
         elif not context.line.targets and not context.no_target_declared:
             raise _no_entry(context.measure.id)
         _resolve_values(context, house, whitelist)

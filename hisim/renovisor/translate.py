@@ -60,7 +60,7 @@ from hisim.renovisor.constants import (
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
 from hisim.renovisor.report import MappingReport
-from hisim.renovisor.request import FaceRecords, House, InventorySchema, Request, SemanticChecks
+from hisim.renovisor.request import FaceRecords, House, InventorySchema, Measure, Request, SemanticChecks
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode
 from hisim.renovisor.vocabulary import (
     HeatDistributionType,
@@ -933,8 +933,9 @@ class Translator:
         """
         # The house before any measure is written first: its heating load rates the emitters a
         # package without the emitter measure keeps (emitter spec D2), and its twin registers the
-        # equipment the house already has. A request without measures is its own base case.
-        base_case = self._base_case_stages(request, applied.code) if request.measures else None
+        # equipment the house already has. A request with no measure the package acts on is its own
+        # base case, a measure matched at measure level in the whitelist acting on nothing.
+        base_case = self._base_case_stages(request, applied.code) if applied.occurrences else None
         stages = self._run_stages(request, applied, base_case)
         base_file_name = stages.base_file_name
         editor = stages.editor
@@ -1023,8 +1024,8 @@ class Translator:
             applied: The house to write, with or without its package.
             base_case: The stages of the request's house before any measure, whose heating load
                 rates the emitters a package keeps and whose water circuit, or its absence, decides
-                whether the package's emitters are kept or new; ``None`` when *applied* is that
-                house itself.
+                whether the package's emitters are kept or new; ``None`` when *applied* acts on no
+                measure and its house is its own base case.
 
         Returns:
             The recorded twin, the editor holding the written house, the report, the edit log, the
@@ -1290,8 +1291,8 @@ class _TranslationState:
         design_condition: The house's heating load and room set temperature, set once the
             envelope and the weather are written.
         base_case: The stages of the house before any measure, whose heating load rates the
-            emitters a package keeps; ``None`` when the request has no measures and is its own
-            base case.
+            emitters a package keeps; ``None`` when the request has no acted-on measures and its
+            house is its own base case.
         design_day: The emitters on the design day, set by the heat distribution stage when the
             twin has a water circuit; the heat pump is rated at their supply.
     """
@@ -1389,6 +1390,16 @@ class _TranslationState:
         if entry is None:
             entry = self.whitelist.require(Unmapped(path, value), self.raw)
         self.report.not_implemented_yet(path, entry.note, value=value)
+
+    def planned(self, measure_id: str) -> Optional[Measure]:
+        """Return the package's measure of *measure_id* when translation acted on it, else ``None``.
+
+        A measure matched at measure level in the whitelist is declared by the request but acted on
+        by nothing, so it installs and replaces nothing.
+        """
+        if measure_id not in MeasureSubjects.acted_on(self.applied):
+            return None
+        return next((measure for measure in self.applied.occurrences if measure.id == measure_id), None)
 
     def present(self, path: str) -> bool:
         """Return whether the *request* carried one leaf, by its request path.
@@ -1837,7 +1848,7 @@ def _catalogue_word(state: _TranslationState, measure_id: str, option: str, fall
     Returns:
         The word.
     """
-    planned = next((measure for measure in state.applied.occurrences if measure.id == measure_id), None)
+    planned = state.planned(measure_id)
     if planned is not None and planned.options.get(option) is not None:
         return str(planned.options[option])
     stated = state.stated(InventoryPaths.occurrence_option(measure_id, option))
@@ -2360,7 +2371,8 @@ def _standing_ratings(state: _TranslationState) -> None:
         return
     twin = RealizedTwin.of(state.editor.build())
     generator = state.house.heating.type_of_system
-    planned = next((measure.options for measure in state.applied.occurrences if measure.id == "heating_system"), {})
+    heating_measure = state.planned("heating_system")
+    planned = heating_measure.options if heating_measure is not None else {}
     for option, path in pending.items():
         standing = _standing_rating(state, twin, option, replaced)
         if state.stated(path) is None:
@@ -2802,7 +2814,7 @@ def _simulated_records(state: _TranslationState, measure_id: str) -> List[Mappin
     A planned occurrence's records are the whole installation after the measure (contract ``a2dc2f4``);
     a planned collector without records keeps the building's (:meth:`MeasureRegistry.solar_thermal_system`).
     """
-    planned = next((measure for measure in state.applied.occurrences if measure.id == measure_id), None)
+    planned = state.planned(measure_id)
     records = planned.options.get("faces") if planned is not None else None
     if not records:
         records = state.stated(f"{InventoryPaths.occurrence(measure_id)}.faces")
@@ -3051,7 +3063,7 @@ def _report_collector(state: _TranslationState) -> None:
     area), and the orienting record's azimuth and tilt are ``used``, every other record's
     ``approximated`` (:meth:`MeasureRegistry.collector_faces`).
     """
-    planned = next((measure for measure in state.applied.occurrences if measure.id == "solar_thermal_system"), None)
+    planned = state.planned("solar_thermal_system")
     _report_building_supplies(state, planned)
     key = InventoryPaths.occurrence("solar_thermal_system")
     records = state.stated(f"{key}.faces")
@@ -3150,7 +3162,7 @@ def _unstated_keys(state: _TranslationState) -> None:
         path = InventoryPaths.occurrence(str(key))
         if isinstance(value, Mapping) or state.report.has(path):
             continue
-        planned = any(measure.id == key for measure in state.applied.occurrences)
+        planned = state.planned(str(key)) is not None
         if value == InventorySchema.NOT_PERFORMED and not planned:
             state.report.approximated(path, f"none: {UnstatedKeys.sentence(str(key))}, which is what the value states; it selects nothing", value=value)
         elif value == InventorySchema.NOT_PERFORMED:

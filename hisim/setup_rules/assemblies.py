@@ -407,7 +407,7 @@ class LibraryChecker:
                     for value in values:
                         if not ParameterChecks.condition_value_fits(declaration, value):
                             detail = (
-                                f"which is neither one of its allowed values nor none or {ParameterChecks.AUTO_SPELLING}"
+                                f"which is neither none nor {ParameterChecks.AUTO_SPELLING}"
                                 if declaration.type.is_numeric
                                 else "which it does not allow"
                             )

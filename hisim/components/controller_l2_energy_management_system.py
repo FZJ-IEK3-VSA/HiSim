@@ -1014,7 +1014,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         ):
             raise ValueError(
                 "Lengths of inputs, component types, and outputs must match."
-                f" Got {len(self.inputs_sorted)}, {len(self.component_types_sorted)}, and {len(self.outputs_sorted)}."
+                f" Got {len(self.inputs_sorted)}, {len(self.component_types_sorted)}, and {len(self.outputs_sorted)}. "
                 "Make sure all inputs have the same source weight as the corresponding output! "
                 "Please check all your default and manual connections. \n"
                 f"Inputs: {[input.fullname for input in self.inputs_sorted]} \n"

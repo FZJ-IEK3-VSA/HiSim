@@ -39,13 +39,13 @@ from hisim.components.pylpg_workspace import PylpgWorkspace
 from hisim import component as cp
 from hisim import loadtypes as lt
 from hisim import log, utils
-from hisim.components import lpg_local_time
+from hisim.components.shared import HouseholdWarmWaterDemandConfig, lpg_local_time
 from hisim.caching import CacheEntry
-from hisim.components.configuration import HouseholdWarmWaterDemandConfig, PhysicsConfig
+from hisim.components.configuration import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 from hisim.component import OpexCostDataClass
 from hisim.config import ConfigBase, ComponentID, DisplayConfig, FactContribution, constructor, preset
-from hisim.components.lpg_car_information import CarProfileHandover, GenericCarInformation
+from hisim.components.shared.lpg_car_information import CarProfileHandover, GenericCarInformation
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.sim_repository import SimRepository
@@ -1139,8 +1139,8 @@ class UtspLpgConnector(cp.DataSourceComponent):
         """The occupancy's raw LPG car report, read with the profile, which this loads first when no one has yet.
 
         The report holds ``car_states``, ``car_locations`` and ``driving_distances``, each a list with one entry per
-        household of the profile. It is what :class:`~hisim.components.lpg_car_information.GenericCarInformation` reads
-        (:class:`~hisim.components.lpg_car_information.CarDataProvider`), in the run's preparation and in a setup that
+        household of the profile. It is what :class:`~hisim.components.shared.lpg_car_information.GenericCarInformation` reads
+        (:class:`~hisim.components.shared.lpg_car_information.CarDataProvider`), in the run's preparation and in a setup that
         counts the cars before the run; the profile is loaded by whichever comes first (:meth:`ensure_built`).
         """
         self.ensure_built()
@@ -2089,7 +2089,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
         """Return the run's series of one household: its minutes on the run's clock, cut to the window and averaged.
 
         The minutes (:meth:`minute_values_of`) are put onto the run's standard-time clock and the run's window is
-        cut out (:meth:`hisim.components.lpg_local_time.LpgLocalTime.window_in_standard_time`); the profile starts
+        cut out (:meth:`hisim.components.shared.lpg_local_time.LpgLocalTime.window_in_standard_time`); the profile starts
         where its activity files say, laid onto the run's year. A timestep of several minutes then gets the mean of
         its minutes for a power, the sum for the warm water and the mean rounded down for the residents. Example: a
         900 s run of a week reads the week's 10 080 minutes and averages them to 672 timesteps.

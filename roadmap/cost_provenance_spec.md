@@ -439,7 +439,7 @@ the reference setups carries at least one id and that no calculator reads a data
 | Financing | `calculators/financing_application.py`: loan disbursement, interest, principal, financing subsidy | each entry cites the loan terms it was computed from (request or scheme record) |
 | Subsidies | subsidy records resolve only against the subsidy registry; the modernisation levy (`actors.py`) and the replacement reserve (`calculators/reserve.py`) carry no ids | the two registries are resolved together for the input list; levy and reserve entries cite the allocation rule and the entries they are computed from |
 | CO2 damage | `calculators/co2.py` | the entry cites the damage cost record and the emission records |
-| Embodied CO2 | no record (bead hisim-mlpl) | `embodied_co2` is a provenance field like any other (§4.2); since it enters no euro amount, its ids live in `lifecycle_costs.json` under `lifecycle_co2.embodied_provenance_ids_by_subject` (decided 2026-12-20), and the staged plan's CO2 result gains them in step 4 |
+| Embodied CO2 | no record (bead hisim-mlpl) | `embodied_co2` is a provenance field like any other (§4.2); since it enters no euro amount, its ids live in `lifecycle_costs.json` under `lifecycle_co2.embodied_provenance_ids_by_subject` (decided 2026-12-20), and the staged plan's CO2 result gains them, with its sunk-cost and operational ids, in the second step-4 preparation |
 | Residual values | computed from investment and service life | the entry carries the ids of both (already so; step 3 pins it with tests) |
 | Removal cost of a replaced asset | `context_resolution.py:423-431`: a raw lookup, 0 when the row is missing | a recorded lookup; a missing row fails with `CostDataError` (D6); a stated 0 stays a value (D8). A register entry that states the old asset's price (`replacement_cost_override_in_euro`) may state `removal_cost_in_euro` beside it; without a row and without that field the run fails (decided 2026-12-20) |
 | Old asset's price and life for sunk cost and anyway credit | `context_resolution.py:505-523` | recorded lookups |
@@ -453,6 +453,15 @@ from, which `LifecycleCostResult.explain` already computes for six value paths. 
 entries (delivered heat, payback year) lists the inputs of the values it is computed from. An input of an origin
 other than the cost database (a request value, a reader's quote, a scenario overlay, a simulation output) is listed
 with its origin and the source text the request carries, and `evidence_class` and `author` null (D13).
+
+Some figures are not built from cash-flow entries and cite records directly: operational CO2 per carrier
+(emission factor, energy bought), the sunk cost per subject (the replaced asset's price, size, life and age), the
+maximum of every subsidy scheme, awarded or not, the billed peak of a capacity charge, and the delivered heat the
+levelized cost of heat divides by (`divisor_parameters`). They carry their ids beside the figure
+(`operational_provenance_ids_by_carrier`, `sunk_cost_provenance_ids_by_subject`, `delivered_heat_provenance_ids`).
+The embodied-CO2 KPI of `result.json` rests on request values only (D21); its records live in the RenoVisor KPI
+block's own ledger (`KpiBlock.input_ledger`, `KpiBlock.input_ids`), since `hisim/economics` may not import
+`hisim.renovisor`.
 
 Proposed shape, to be agreed with the frontend team in one renovisorissues spec before any code (D4, D16; bead
 hisim-cost-inputs-contract-spec-crpz). The same three sections are added to `economics_result.json` and to

@@ -68,6 +68,7 @@ class FakeGitHubClient(roller.GitHubClient):
         bless_prs: Mapping[int, Dict[str, Any]] = (),  # type: ignore[assignment]
         run_failed_jobs_map: Mapping[int, List[Dict[str, Any]]] = (),  # type: ignore[assignment]
     ) -> None:
+        """Initialize the in-memory stub with fixture snapshots and logs."""
         super().__init__(runner=lambda _cmd: subprocess.CompletedProcess([], 0, "", ""))
         self.prs: Dict[int, roller.PullRequestSnapshot] = dict(prs)
         self.job_logs: Dict[int, str] = dict(job_logs)
@@ -81,35 +82,45 @@ class FakeGitHubClient(roller.GitHubClient):
         self.dispatched_blesses: List[Tuple[str, bool]] = []
 
     def fetch_pr(self, pr_number: int) -> roller.PullRequestSnapshot:
+        """Return the canned pull-request snapshot."""
         return self.prs[pr_number]
 
     def add_label(self, pr_number: int, label: str = roller.RUN_CI_LABEL) -> None:
+        """Record a label addition."""
         self.added_labels.append((pr_number, label))
 
     def remove_label(self, pr_number: int, label: str = roller.RUN_CI_LABEL) -> None:
+        """Record a label removal."""
         self.removed_labels.append((pr_number, label))
 
     def mark_ready(self, pr_number: int) -> None:
+        """Record a ready-for-review transition."""
         self.marked_ready.append(pr_number)
 
     def job_log(self, job_id: int) -> str:
+        """Return the canned log text for a job."""
         return self.job_logs.get(job_id, "")
 
     def rerun_failed_jobs(self, run_id: int) -> None:
+        """Record an automatic failed-job rerun."""
         self.reruns.append(run_id)
 
     def dispatch_golden_update(self, branch: str, reason: str, force_rewrite: bool) -> None:
+        """Record a golden-update workflow dispatch."""
         _ = reason
         self.dispatched_blesses.append((branch, force_rewrite))
 
     def latest_workflow_run(self, workflow: str, branch: str) -> Dict[str, Any] | None:
+        """Return the canned latest workflow run for a branch."""
         _ = workflow
         return self.latest_runs.get(branch)
 
     def find_bless_pr(self, run_id: int) -> Dict[str, Any] | None:
+        """Return the canned bless PR opened for a run."""
         return self.bless_prs.get(run_id)
 
     def run_failed_jobs(self, run_id: int) -> List[Dict[str, Any]]:
+        """Return canned failed jobs for a workflow run."""
         return self.run_failed_jobs_map.get(run_id, [])
 
 

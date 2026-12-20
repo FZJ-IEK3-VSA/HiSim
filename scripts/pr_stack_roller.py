@@ -233,6 +233,7 @@ class GitHubClient:
     """Thin, testable wrapper over ``gh`` CLI calls."""
 
     def __init__(self, repo: str = DEFAULT_REPO, runner: CommandRunner = _default_runner) -> None:
+        """Initialize the GitHub CLI wrapper for ``repo``."""
         self.repo = repo
         self._run = runner
 

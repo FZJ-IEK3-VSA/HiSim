@@ -12,13 +12,18 @@ positive-area sub-elements share one ``b`` stay bit-identical.
 
 import dataclasses
 from types import SimpleNamespace
-from typing import Optional, Sequence, Tuple
+from typing import Optional, Sequence, Tuple, cast
 
 import pandas as pd
 import pytest
 
 from hisim.config import ComponentID
 from hisim.components.building import BuildingConfig, BuildingInformation
+from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.report import MappingReport
+from hisim.renovisor.tabula import ArchetypeEnvelope
+from hisim.renovisor.translate import _element, _TranslationState
+from hisim.renovisor.vocabulary import ReportStatus, ThermalElement
 
 #: The default German single-family home: its wall has an 8.7 m2 sub-element to an unheated
 #: space (b = 0) beside the 141.2 m2 outside wall (b = 1).
@@ -373,3 +378,34 @@ def test_generic_example_rows_keep_the_factor_between_the_positive_area_extremes
             assert 0.0 <= adjustment_factor <= 1.0
             checked += 1
     assert checked == 3 * len(generic_rows)
+
+
+@pytest.mark.base
+def test_a_defaulted_mixed_b_element_reports_the_weighted_factor() -> None:
+    """DE.N.SFH.05's facade mixes b=1 and b=0; the report quotes the weighted 0.946893, not the max 1.
+
+    The request surface accepts IE and NL only, so this drives the translator's element renderer
+    with a German row directly to assert the weighted factor a mixed-b element carries.
+    """
+    block = SimpleNamespace(
+        u_value_in_watt_per_m2_per_kelvin=None,
+        area_in_m2=None,
+        shape=None,
+    )
+    state = cast(
+        _TranslationState,
+        SimpleNamespace(
+            house=SimpleNamespace(element=lambda name: block),
+            applied=SimpleNamespace(element_note=lambda element: None),
+            report=MappingReport(2, "IE"),
+        ),
+    )
+
+    _element(state, ThermalElement.FACADE, ArchetypeEnvelope.of(GERMAN_HOME_CODE, 140))
+
+    line = state.report.line(
+        InventoryPaths.element_field(ThermalElement.FACADE, "u_value_in_watt_per_m2_per_kelvin")
+    )
+    assert line is not None and line.status == ReportStatus.DEFAULTED
+    assert "with the row's transmission adjustment factor 0.946893" in str(line.note)
+    assert "transmission adjustment factor 1" not in str(line.note)

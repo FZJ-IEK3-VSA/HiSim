@@ -68,7 +68,7 @@ DELIVERED_HEAT_ORACLE_IN_KWH = {
 
 #: Allowed relative delta against the pinned delivered-heat oracle so a dropped or double-counted
 #: port fails while immaterial floating-point or weather-cache noise does not.
-DELIVERED_HEAT_RELATIVE_TOLERANCE = 0.01
+DELIVERED_HEAT_RELATIVE_TOLERANCE = 1e-3
 
 
 def _document(with_measures: bool) -> Dict[str, Any]:

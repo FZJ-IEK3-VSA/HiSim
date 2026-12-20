@@ -386,14 +386,15 @@ def test_a_utc_plus_one_nsrdb_file_drops_the_hour_before_the_year_and_repeats_it
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("time_zone", ["not-a-number", "1.5", "15", "-15", "24", "8760"])
+@pytest.mark.parametrize("time_zone", ["not-a-number", "nan", "inf", "-inf", "1.5", "15", "-15", "24", "8760"])
 def test_the_nsrdb_15min_reader_refuses_a_malformed_or_implausible_time_zone(
     tmp_path: pathlib.Path, time_zone: str
 ) -> None:
     """A corrupt ``Time Zone`` header is refused by name instead of fabricating a year or crashing.
 
-    Catches: accepting any whole-hour offset, which repeats a boundary hour until the index fills the year,
-    and an offset past the year end, which raised a bare IndexError after emptying the slice.
+    Catches: accepting non-finite or fractional offsets, accepting any whole-hour offset (which repeats
+    a boundary hour until the index fills the year), and an offset past the year end (which raised a
+    bare IndexError after emptying the slice).
     """
     source = ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/Dublin/165308_53.37_-6.26_2019.csv"
     lines = source.read_text(encoding="utf-8").splitlines()
@@ -409,6 +410,30 @@ def test_the_nsrdb_15min_reader_refuses_a_malformed_or_implausible_time_zone(
 
     assert str(target) in str(error.value)
     assert time_zone in str(error.value)
+
+
+@pytest.mark.base
+def test_a_utc_minus_one_nsrdb_file_repeats_its_first_hour_and_drops_its_last_hour(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A negative Time Zone offset shifts rows forward to UTC, padding the first hour and dropping the overflow."""
+    source = ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/Dublin/165308_53.37_-6.26_2019.csv"
+    lines = source.read_text(encoding="utf-8").splitlines()
+    names = lines[0].split(",")
+    values = lines[1].split(",")
+    values[names.index("Time Zone")] = "-1"
+    lines[1] = ",".join(values)
+    target = tmp_path / "nsrdb_utc_minus_1.csv"
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    raw = calculation.read_nsrdb_15min_data(str(target), 2019)
+    baseline = calculation.read_nsrdb_15min_data(str(source), 2019)
+    expected = pd.concat([baseline.iloc[:4], baseline.iloc[:-4]], ignore_index=True)
+
+    assert raw.index[0] == pd.Timestamp("2019-01-01 00:00", tz="UTC")
+    assert raw.index[-1] == pd.Timestamp("2019-12-31 23:45", tz="UTC")
+    assert len(raw.index) == 24 * 4 * 365
+    pd.testing.assert_frame_equal(raw.reset_index(drop=True), expected)
 
 
 @pytest.mark.base

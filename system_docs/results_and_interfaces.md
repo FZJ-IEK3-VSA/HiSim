@@ -8,12 +8,14 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` §9 and �
 
 - **A result change is any KPI that moves beyond the golden tolerance** (§3) in a pair of
   `scripts/golden_config.json`, or a KPI that appears, disappears or changes its unit or address. The golden
-  gate decides: on simulation-relevant pull requests against `main` selected by `scripts/ci_changes.py`
-  (and scheduled callers), `golden-check.yml` runs the one-week pairs and `golden-year.yml` the
-  full-year pairs, both at once and beside the rest of CI. Each runs at two step lengths,
-  60 s and RenoVisor's 900 s (`one_week_60s`, `one_week_900s`, `full_year_60s`, `full_year_900s`), because the
-  part-load rules and the start-of-step nodes act only above 600 s; `golden_references/README.md` lists the sets. A stacked pull request gets
-  neither until it is retargeted to `main`; dispatching both workflows on its branch checks it earlier. A fork pull
+  gate decides: on simulation-relevant pull requests against `main` (and stacked `bot/**` pull requests once
+  labeled `run-ci`) selected by `scripts/ci_changes.py` (and scheduled callers), `golden-check.yml` runs the
+  one-week pairs and `golden-year.yml` the full-year pairs, both at once and beside the rest of CI. Each runs
+  at two step lengths, 60 s and RenoVisor's 900 s (`one_week_60s`, `one_week_900s`, `full_year_60s`,
+  `full_year_900s`), because the part-load rules and the start-of-step nodes act only above 600 s;
+  `golden_references/README.md` lists the sets. Other stacked pull requests get neither until they are labeled
+  `run-ci` (on `bot/**`) or retargeted to `main`; dispatching both workflows on a branch checks it earlier. A
+  fork pull
   request never runs `golden-year.yml` (its fork guard), so the `base` tests that read committed full-year goldens
   only re-check those committed values on a fork rather than live code; that accepted coverage loss
   (`hisim-ci-speed-60sv.11`) leaves fork pull requests with the live one-week `golden-check.yml` tier, while branches
@@ -38,16 +40,18 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` §9 and �
    | gas + solar, 60 s | 358.7 -> 400.6 | 2761.5 -> 2719.9 | 426 -> 673 |
 
 3. **The goldens are blessed only in CI.** Dispatch `.github/workflows/golden-update.yml` on the pull request's
-   branch, with a reason that names the PR ("#942: the solar controller stops the pump at its own 80 °C
-   maximum"). The workflow re-runs every pair in the CI container and opens a bless PR into that branch. Review
-   its per-KPI diff against the deltas the PR description announced, then merge it into the branch, so the
-   result change and its goldens reach `main` together. Why: a golden written on another machine differs in the
-   last bits and fails the check (`roadmap/golden_ref_spec.md` §7).
+   branch — pick that branch under *Use workflow from* in the Run workflow dialog; the reason text does not
+   choose the branch — with a reason that names the PR ("#942: the solar controller stops the pump at its own
+   80 °C maximum"). The workflow re-runs every pair in the CI container and opens a bless PR into that branch,
+   naming the branch it ran on. Review its per-KPI diff against the deltas the PR description announced, then
+   merge it into the branch, so the result change and its goldens reach `main` together. Why: a golden written
+   on another machine differs in the last bits and fails the check (`roadmap/golden_ref_spec.md` §7).
    - Never commit a golden written by a local run. `scripts/golden_update.py` may run locally to inspect what a
      bless would write, with `--golden-dir` pointing at a scratch directory: by default it writes into the
      committed `golden_references/`. Nothing it writes is committed.
-   - `force_rewrite` is only for retiring a KPI, clearing accumulated noise or repairing an unreadable golden.
-     A normal bless is sticky: it rewrites only the KPIs that moved beyond the tolerance.
+   - Leave `force_rewrite` **unticked** for a normal bless: only KPIs beyond the gate's tolerance are rewritten.
+     Tick it only to retire a KPI, clear accumulated noise or repair an unreadable golden; it rewrites EVERY
+     value (float noise in every golden) and drops KPIs the runs no longer produce.
    - A pull request stacked on a re-blessed parent is blessed again on its own branch when its own change moves
      results.
 4. **A changed setup or configuration is re-recorded.** When a Python setup or a component's configuration

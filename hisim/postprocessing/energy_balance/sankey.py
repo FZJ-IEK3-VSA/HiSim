@@ -89,6 +89,7 @@ class SankeyLink:
         carrier: The carrier's value, or None for a residual of a component that converts between carriers.
         label: The port or the relation the flow comes from, shown on hover.
         kind: What kind of edge it is.
+        source_label: The source output's port label, for a link into a receiver input; empty otherwise.
     """
 
     source: str
@@ -97,6 +98,7 @@ class SankeyLink:
     carrier: Optional[str]
     label: str
     kind: EdgeKind
+    source_label: str = ""
 
 
 class SankeyNodes:
@@ -170,14 +172,21 @@ class SankeyBuilder:
         return self.node(peer.name, self.NODE_OF_PEER[peer.kind])
 
     def add(
-        self, source: str, target: str, kilowatt_hours: float, carrier: Optional[str], label: str, kind: EdgeKind
+        self,
+        source: str,
+        target: str,
+        kilowatt_hours: float,
+        carrier: Optional[str],
+        label: str,
+        kind: EdgeKind,
+        source_label: str = "",
     ) -> None:
         """Add an edge, turned round when its value is negative; one below the smallest link is left out."""
         if abs(kilowatt_hours) < self.SMALLEST_LINK_IN_KILOWATT_HOUR:
             return
         if kilowatt_hours < 0:
             source, target, kilowatt_hours = target, source, -kilowatt_hours
-        self.links.append(SankeyLink(source, target, kilowatt_hours, carrier, label, kind))
+        self.links.append(SankeyLink(source, target, kilowatt_hours, carrier, label, kind, source_label))
 
     def build(self) -> List[SankeyLink]:
         """All yearly edges of the run; :attr:`kinds` then holds the kind of every node they name."""
@@ -258,7 +267,8 @@ class SankeyBuilder:
         label = series.name
         edge = self.EDGE_OF_PEER[series.peer.kind]
         if role == lt.EnergyRole.CONSUMPTION:
-            self.add(self.node_of(series.peer), component, total, carrier, label, edge)
+            source_label = "" if series.reads is None else f"{series.reads[0]}.{series.reads[1]}"
+            self.add(self.node_of(series.peer), component, total, carrier, label, edge, source_label)
         elif role == lt.EnergyRole.STORED_CHANGE:
             self.add(component, self.node_of(series.peer), total, carrier, label, EdgeKind.STORAGE)
         elif role == lt.EnergyRole.LOSS:
@@ -354,6 +364,7 @@ class SankeyDiagram:
                     "carrier": link.carrier,
                     "kind": link.kind.value,
                     "label": link.label,
+                    "source_label": link.source_label,
                 }
                 for link in links
             ],
@@ -538,6 +549,7 @@ class SankeyDrawing:
                 link["carrier"],
                 link["label"],
                 EdgeKind(link["kind"]),
+                str(link.get("source_label", "")),
             )
             for link in diagram["links"]
         ]
@@ -717,8 +729,10 @@ class SankeyDrawing:
             label = parts[0].label
             if len(parts) > 1:
                 label = "<br>".join(f"{part.label}: {cls.amount(part.kilowatt_hours)} kWh" for part in parts)
+            labels = {part.source_label for part in parts}
+            source_label = parts[0].source_label if len(labels) == 1 else ""
             result.append(
-                SankeyLink(entry[0], entry[1], sum(part.kilowatt_hours for part in parts), entry[2], label, parts[0].kind)
+                SankeyLink(entry[0], entry[1], sum(part.kilowatt_hours for part in parts), entry[2], label, parts[0].kind, source_label)
             )
         others = [MergedNode(name, tuple(nodes), flows[name]) for name, nodes in members.items()]
         return result, others

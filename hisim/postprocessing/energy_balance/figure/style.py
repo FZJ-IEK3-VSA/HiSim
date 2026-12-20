@@ -80,17 +80,20 @@ class SankeyStyle:
             return entry
         return NodeStyle(self.role_titles.get(role.value, name), self.role_colors.get(role.value, SankeyStyle.FALLBACK_COLOR))
 
-    def flow_name(self, flow: Flow, owner_class: str = "") -> str:
+    def flow_name(self, flow: Flow, owner_class: str = "", source_class: str = "") -> str:
         """Return a flow's display name.
 
         Looked up by "<class>.<port>" (the class of the component that owns the port, so a composed file's prefixed
         instance names find it too), then by the port name alone (the label's last dotted part), choosing the
-        direction's entry; else a boundary flow is named after its boundary node ("Grid import"), a residual
-        "unaccounted loss" or "unaccounted gain", anything else after its port.
+        direction's entry. A flow whose own port has no entry and that carries a source label is then looked up by
+        the source output's port, "<source class>.<source port>" then the source port alone. Else a boundary flow is
+        named after its boundary node ("Grid import"), a residual "unaccounted loss" or "unaccounted gain", anything
+        else after its port.
 
         Args:
             flow: The flow.
             owner_class: The class of the component named by the flow label's first part, "" if unknown.
+            source_class: The class of the component named by the source label's first part, "" if unknown.
         """
         if flow.kind is FlowKind.RESIDUAL:
             return "unaccounted gain" if flow.is_input else "unaccounted loss"
@@ -98,6 +101,11 @@ class SankeyStyle:
         entry = self.port_names.get(f"{owner_class}.{port}") or self.port_names.get(port)
         if entry is not None:
             return entry[0] if flow.is_input else entry[1]
+        if flow.source_label:
+            source_port = flow.source_label.rsplit(".", 1)[-1]
+            source_entry = self.port_names.get(f"{source_class}.{source_port}") or self.port_names.get(source_port)
+            if source_entry is not None:
+                return source_entry[0] if flow.is_input else source_entry[1]
         if flow.kind is FlowKind.BOUNDARY and flow.other_end:
             return flow.other_end[0].upper() + flow.other_end[1:]
         return port

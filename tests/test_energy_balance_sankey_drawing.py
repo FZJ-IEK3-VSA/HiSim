@@ -5,10 +5,13 @@ hisim-sankey-readability-8e20). Every function of :class:`SankeyDrawing` is test
 can be read off the test; ``energy_sankey.json`` is never changed by the drawing.
 """
 
+from dataclasses import replace
 from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
 import pytest
 
+from hisim import loadtypes as lt
+from hisim.energy_port import EnergyPort
 from hisim.postprocessing.energy_balance.sankey import (
     DrawnNode,
     EdgeKind,
@@ -18,6 +21,7 @@ from hisim.postprocessing.energy_balance.sankey import (
     SankeyDrawing,
     SankeyLink,
 )
+from tests.test_energy_balance import CONSUMPTION, PRODUCTION, report, wired_input
 
 
 class K:
@@ -265,6 +269,51 @@ def test_links_read_back_from_the_json_are_the_links_written() -> None:
     """:meth:`SankeyDrawing.links_of` is the inverse of :meth:`SankeyDiagram.data`."""
     links, kinds = house_with_small_flows()
     assert SankeyDrawing.links_of(diagram_of(links, kinds)) == (links, kinds)
+
+
+@pytest.mark.base
+def test_links_keep_their_source_label_through_the_json() -> None:
+    """A link's source port label is written to the view and read back unchanged."""
+    links = [replace(link("PV", "Building", 5.7, K.ROOM_HEAT, label="Building.HeatToHeatedZoneInWattFromPV"), source_label="PV.HeatToHeatedZoneInWatt")]
+    kinds = {"PV": K.C, "Building": K.C}
+    assert SankeyDrawing.links_of(diagram_of(links, kinds)) == (links, kinds)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "input_name",
+    ("Input_PV_HeatToHeatedZoneInWatt_0", "HeatToHeatedZoneInWattFromPV"),
+)
+def test_a_link_into_a_dynamic_input_carries_the_source_output_port(input_name: str) -> None:
+    """The receiver's dynamic input names the link; its source output's port is carried alongside it for display."""
+    room_heat = lt.EnergyBalanceCarrier.ROOM_HEAT
+    balance_report = report(
+        [("PV", "HeatToHeatedZoneInWatt", lt.Units.KWH, EnergyPort(PRODUCTION, room_heat), [5.7])],
+        inputs={"Building": [wired_input(input_name, "PV", "HeatToHeatedZoneInWatt", EnergyPort(CONSUMPTION, room_heat))]},
+        extra_components=["Building"],
+    )
+    (sankey_link,) = [item for item in balance_report.sankeys()["overall"]["links"] if item["label"] == f"Building.{input_name}"]
+    assert sankey_link["source_label"] == "PV.HeatToHeatedZoneInWatt"
+
+
+@pytest.mark.base
+def test_merged_links_keep_source_label_only_when_all_merged_parts_agree() -> None:
+    """Merging links with the same source_label preserves it; differing source_labels clear it."""
+    agreeing = [
+        link("Grid", "Tank", 100.0),
+        replace(link("Tank · stored A", "Tank", 0.5, label="Tank.A"), source_label="Source.HeatOut"),
+        replace(link("Tank · stored B", "Tank", 0.25, label="Tank.B"), source_label="Source.HeatOut"),
+    ]
+    disagreeing = [
+        link("Grid", "Tank", 100.0),
+        replace(link("Tank · stored A", "Tank", 0.5, label="Tank.A"), source_label="SourceA.HeatOut"),
+        replace(link("Tank · stored B", "Tank", 0.25, label="Tank.B"), source_label="SourceB.HeatOut"),
+    ]
+    kinds = {"Grid": K.B, "Tank": K.C, "Tank · stored A": K.S, "Tank · stored B": K.S}
+    drawn_agree, _ = SankeyDrawing.merge_small(agreeing, kinds, 1.0)
+    drawn_disagree, _ = SankeyDrawing.merge_small(disagreeing, kinds, 1.0)
+    assert drawn_agree[1].source_label == "Source.HeatOut"
+    assert drawn_disagree[1].source_label == ""
 
 
 @pytest.mark.base

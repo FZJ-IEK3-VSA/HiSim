@@ -294,6 +294,14 @@ class TestTheArchetypeEnvelope:
         assert floor.adjustment_factor == 0.5
         assert floor.adjustment_factor_from_row
 
+    def test_a_facade_of_the_default_german_row_is_weighted_over_its_sub_areas(self) -> None:
+        """DE.N.SFH.05's facade mixes a b=1 outside wall with a b=0 unheated-space wall; the weighted factor is 0.9469."""
+        facade = ArchetypeEnvelope.of("DE.N.SFH.05.Gen.ReEx.001.002", 140).elements[ThermalElement.FACADE]
+
+        assert facade.adjustment_factor == pytest.approx(0.9468932965360708)
+        assert facade.adjustment_factor != 1.0
+        assert facade.adjustment_factor_from_row
+
     @pytest.mark.parametrize("code", ["IE.N.SFH.10.Gen.ReEx.001.002", "IE.N.SFH.99.Gen.ReEx.001.001"])
     def test_a_code_the_table_lacks_is_refused(self, code: str) -> None:
         """Every entry point refuses it as unresolvable, not with the Building's IndexError."""
@@ -303,14 +311,14 @@ class TestTheArchetypeEnvelope:
             ArchetypeEnvelope.for_code(BuildingCode(code=code, typology="SFH", notes=()), 140)
 
     def test_a_written_u_value_switches_to_the_fixed_factor_whatever_the_rows(self) -> None:
-        """AT.N.SFH.01's floor has b_Transmission 1; a stated or insulated floor uses the fixed 0.5 instead.
+        """AT.N.SFH.01's floor row factor is the weighted ~0.5851; a stated or insulated floor uses the fixed 0.5.
 
         Kept by owner decision (2026-09-26); the mapping note of a defaulted-then-insulated
         element names both numbers.
         """
         elements = ArchetypeEnvelope.of("AT.N.SFH.01.Gen.ReEx.001.001", 140).elements
 
-        assert elements[ThermalElement.FLOOR].adjustment_factor == pytest.approx(1.0)
+        assert elements[ThermalElement.FLOOR].adjustment_factor == pytest.approx(0.5850545802677629)
         assert elements[ThermalElement.FLOOR].fixed_adjustment_factor == pytest.approx(0.5)
         for element in (ThermalElement.ROOF, ThermalElement.FACADE, ThermalElement.WINDOW, ThermalElement.DOOR):
             assert elements[element].fixed_adjustment_factor == pytest.approx(1.0)

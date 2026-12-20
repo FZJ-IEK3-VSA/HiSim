@@ -164,8 +164,10 @@ class BuildingInformation:
         #: area-weighted U-value average pairs each U-value with its own sub-area.
         u_value_columns: Tuple[str, ...]
         #: TABULA columns holding the element's transmission adjustment factors
-        #: (``b_Transmission_*``); the largest one is used when the U-value comes from
-        #: TABULA. Empty for window and door, whose factor is never taken from TABULA.
+        #: (``b_Transmission_*``); when the U-value comes from TABULA, the element's factor
+        #: is the U-value-times-area-weighted average of these over its sub-elements with
+        #: positive reference area. Empty for window and door, whose factor is never taken
+        #: from TABULA.
         transmission_adjustment_columns: Tuple[str, ...]
         #: Name of the ``BuildingConfig`` field whose non-``None`` value replaces the
         #: scaled TABULA area for this element (the ``*_area_in_m2`` fields).
@@ -201,8 +203,9 @@ class BuildingInformation:
         adjustment_factor: float
         #: The descriptor's fixed factor, the one used whenever the U-value is configured.
         fixed_adjustment_factor: float
-        #: Whether :py:attr:`adjustment_factor` is the row's largest ``b_Transmission`` column
-        #: rather than the fixed factor: true for floor, wall and roof with a U-value from TABULA.
+        #: Whether :py:attr:`adjustment_factor` is the row's U-value-times-area-weighted
+        #: ``b_Transmission`` factor rather than the fixed factor: true for floor, wall and roof
+        #: with a U-value from TABULA.
         adjustment_factor_from_tabula_row: bool
         #: Where the U-value came from: ``configured``, the TABULA row's columns, or for a door
         #: the row does not state the estimate that replaced it.
@@ -1029,9 +1032,17 @@ class BuildingInformation:
         float no-op — it shifts the last mantissa bit for 164 TABULA codes (findings log
         entries 7 and 17) — so it must not be simplified algebraically. The guard skips
         the division only when the reference area is zero (door and window, hisim-component-physics-4g9.1
-        for the window's two columns) and keeps the raw first U-value. The
-        adjustment factor is the largest of the ``b_Transmission`` columns when the
-        descriptor names any, and the fixed factor otherwise (window and door).
+        for the window's two columns) and keeps the raw first U-value.
+
+        The adjustment factor of an element whose descriptor names ``b_Transmission``
+        columns is ``sum_i(U_i * A_i * b_i) / sum_i(U_i * A_i)`` over its sub-elements
+        with ``A_i > 0``, summed left to right in column order. When all those sub-elements
+        share one factor it is returned directly without dividing, so single-factor rows
+        stay bit-identical; a row without any positive-area sub-element keeps today's largest
+        column factor. When positive-area sub-elements have differing factors and their total
+        ``U_i * A_i`` is zero, the method raises ``ValueError`` naming the building code,
+        element, columns and values instead of dividing by zero. Descriptors without such
+        columns (window and door) use the fixed factor.
         """
         configured_u_value: Optional[float] = getattr(self.buildingconfig, element.configured_u_value_field)
         if configured_u_value is not None:
@@ -1054,15 +1065,44 @@ class BuildingInformation:
                 / total_reference_area_in_m2
             )
 
-        if element.transmission_adjustment_columns:
-            adjustment_factor = max(
-                float(self.buildingdata_ref[adjustment_column].values[0])
-                for adjustment_column in element.transmission_adjustment_columns
-            )
-        else:
-            adjustment_factor = element.fixed_adjustment_factor
+        if not element.transmission_adjustment_columns:
+            return u_value, element.fixed_adjustment_factor
 
-        return u_value, adjustment_factor
+        adjustment_factors = [
+            float(self.buildingdata_ref[adjustment_column].values[0])
+            for adjustment_column in element.transmission_adjustment_columns
+        ]
+        positive_area_sub_elements = [
+            (sub_u_value, sub_area_in_m2, sub_adjustment_factor)
+            for sub_u_value, sub_area_in_m2, sub_adjustment_factor in zip(
+                u_values, reference_areas_in_m2, adjustment_factors
+            )
+            if sub_area_in_m2 > 0
+        ]
+        if not positive_area_sub_elements:
+            return u_value, max(adjustment_factors)
+        if all(
+            sub_adjustment_factor == positive_area_sub_elements[0][2]
+            for _, _, sub_adjustment_factor in positive_area_sub_elements
+        ):
+            return u_value, positive_area_sub_elements[0][2]
+
+        total_weight_in_watt_per_kelvin = self._left_associated_float_sum(
+            sub_u_value * sub_area_in_m2
+            for sub_u_value, sub_area_in_m2, _ in positive_area_sub_elements
+        )
+        if total_weight_in_watt_per_kelvin == 0.0:
+            raise ValueError(
+                f"building code {self.buildingconfig.building_code}: element {element.element_name} has "
+                f"zero total U-value-times-area over its positive-area sub-elements; "
+                f"columns {element.u_value_columns + element.area_columns + element.transmission_adjustment_columns} "
+                f"have U-values {u_values}, areas {reference_areas_in_m2} and adjustment factors {adjustment_factors}"
+            )
+        weighted_adjustment_sum = self._left_associated_float_sum(
+            sub_u_value * sub_area_in_m2 * sub_adjustment_factor
+            for sub_u_value, sub_area_in_m2, sub_adjustment_factor in positive_area_sub_elements
+        )
+        return u_value, weighted_adjustment_sum / total_weight_in_watt_per_kelvin
 
     def _thermal_bridging_conductance_in_watt_per_kelvin(self) -> float:
         """Return the thermal-bridging heat-transfer conductance of the building [W/K].

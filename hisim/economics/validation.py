@@ -156,8 +156,8 @@ def validate_estimate_batches(database: CostDatabase) -> ValidationReport:
         The report.
     """
     report = ValidationReport()
-    batches = _load_estimate_batches(database, report)
-    named = _batches_named_by_the_registry(database, batches, report)
+    batches, failed_stems = _load_estimate_batches(database, report)
+    named = _batches_named_by_the_registry(database, batches, failed_stems, report)
     for name in sorted(set(batches) - set(named)):
         report.warnings.append(f"Estimate batch {name} is named by no registry entry (estimate_batch).")
     used = _check_committed_estimates(database, batches, report)
@@ -168,29 +168,35 @@ def validate_estimate_batches(database: CostDatabase) -> ValidationReport:
     return report
 
 
-def _load_estimate_batches(database: CostDatabase, report: ValidationReport) -> Dict[str, EstimateBatch]:
+def _load_estimate_batches(database: CostDatabase, report: ValidationReport) -> Tuple[Dict[str, EstimateBatch], Set[str]]:
     """Load every batch file of the database's ``estimates`` directory and resolve the sources its agents read.
 
-    A file that fails to load, or that names a source the registry lacks, is an error in `report` and is left out.
+    A file that fails to load, or that names a source the registry lacks, is an error in `report`, its stem is added
+    to `failed_stems`, and it is left out of `batches`.
 
     Returns:
-        The loaded batches by name.
+        `(loaded batches by name, stems of files under estimates/ that failed to load)`.
     """
     directory = os.path.join(database.base_path, EstimateBatch.DIRECTORY_NAME)
     file_names = sorted(name for name in os.listdir(directory) if name.endswith(".json")) if os.path.isdir(directory) else []
     batches: Dict[str, EstimateBatch] = {}
+    failed_stems: Set[str] = set()
     for file_name in file_names:
+        stem = file_name[: -len(".json")]
         try:
             batch = EstimateBatch.load(os.path.join(directory, file_name))
             database.sources.resolve(batch.sources_read(), f"Estimate batch {batch.name}.sources_read")
         except CostDataError as err:
             report.errors.append(str(err))
+            failed_stems.add(stem)
             continue
         batches[batch.name] = batch
-    return batches
+    return batches, failed_stems
 
 
-def _batches_named_by_the_registry(database: CostDatabase, batches: Dict[str, EstimateBatch], report: ValidationReport) -> Dict[str, str]:
+def _batches_named_by_the_registry(
+    database: CostDatabase, batches: Dict[str, EstimateBatch], failed_stems: Set[str], report: ValidationReport
+) -> Dict[str, str]:
     """Check the registry's AI estimate entries against the batch files and return which entry names which batch.
 
     Every EXPERT_ESTIMATE entry of author `ai` names a batch, except the legacy entries; a named batch file must
@@ -209,8 +215,8 @@ def _batches_named_by_the_registry(database: CostDatabase, batches: Dict[str, Es
             report.errors.append(f"Sources {named[entry.estimate_batch]!r} and {source_id!r} name one estimate batch {entry.estimate_batch!r}.")
             continue
         named[entry.estimate_batch] = source_id
-        batch_path = EstimateBatch.path_of(database.base_path, entry.estimate_batch)
-        if entry.estimate_batch not in batches and not os.path.isfile(batch_path):
+        if entry.estimate_batch not in batches and entry.estimate_batch not in failed_stems:
+            batch_path = EstimateBatch.path_of(database.base_path, entry.estimate_batch)
             report.errors.append(f"Source {source_id!r} names estimate batch {entry.estimate_batch!r}, but {batch_path} does not exist.")
     return named
 

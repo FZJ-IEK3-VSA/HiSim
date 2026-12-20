@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Union
@@ -463,6 +464,9 @@ class SourceRegistry:
         "FIELD_DATA",
     )
 
+    #: Pattern of a valid `estimate_batch` stem (`YYYY-MM-DD_<slug>`), shared with `EstimateBatch.NAME_PATTERN`.
+    ESTIMATE_BATCH_NAME_PATTERN: ClassVar["re.Pattern[str]"] = re.compile(r"(\d{4}-\d{2}-\d{2})_[a-z0-9]+(_[a-z0-9]+)*")
+
     def __init__(self, entries: Dict[str, SourceEntry], file_name: str) -> None:
         """Create a registry; use :meth:`load` instead of calling this directly.
 
@@ -507,8 +511,15 @@ class SourceRegistry:
                 raise CostDataError(f"Source {item['id']!r} has neither url nor notes explaining its absence.")
             authorship = Authorship.from_json(item, f"Source {item['id']!r} in {path}")
             estimate_batch = item.get("estimate_batch")
-            if estimate_batch is not None and (item["kind"] != "EXPERT_ESTIMATE" or authorship.author != EvidenceAuthor.AI):
-                raise CostDataError(f"Source {item['id']!r} names estimate_batch {estimate_batch!r}, which only an EXPERT_ESTIMATE entry of author ai may name.")
+            if estimate_batch is not None:
+                if item["kind"] != "EXPERT_ESTIMATE" or authorship.author != EvidenceAuthor.AI:
+                    raise CostDataError(
+                        f"Source {item['id']!r} names estimate_batch {estimate_batch!r}, which only an EXPERT_ESTIMATE entry of author ai may name."
+                    )
+                if not isinstance(estimate_batch, str) or not cls.ESTIMATE_BATCH_NAME_PATTERN.fullmatch(estimate_batch):
+                    raise CostDataError(
+                        f"Source {item['id']!r} has invalid estimate_batch {estimate_batch!r}; expected a batch name matching YYYY-MM-DD_<slug>."
+                    )
             entries[item["id"]] = SourceEntry(
                 source_id=item["id"],
                 citation=item["citation"],

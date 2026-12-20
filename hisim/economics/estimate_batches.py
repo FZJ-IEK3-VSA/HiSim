@@ -26,7 +26,7 @@ from hisim.economics.catalog_entries import CostDataError, DeviceEntry, EnergyPr
 from hisim.economics.database import CostDatabase
 from hisim.economics.evidence_vocabulary import EvidenceAuthor
 from hisim.economics.provenance import ParameterProvenance
-from hisim.economics.sources import EvidenceStatement
+from hisim.economics.sources import EvidenceStatement, SourceRegistry
 from hisim.economics.uncertainty import UncertainValue
 
 
@@ -197,7 +197,7 @@ class EstimateBatch:
     #: The keys of a batch file.
     KEYS: ClassVar[FrozenSet[str]] = frozenset({"batch", "date", "model", "brief", "estimates"})
     #: A batch name: an ISO date, an underscore and a lowercase name of letters, digits and underscores.
-    NAME_PATTERN: ClassVar["re.Pattern[str]"] = re.compile(r"(\d{4}-\d{2}-\d{2})_[a-z0-9]+(_[a-z0-9]+)*")
+    NAME_PATTERN: ClassVar["re.Pattern[str]"] = SourceRegistry.ESTIMATE_BATCH_NAME_PATTERN
 
     @classmethod
     def path_of(cls, cost_database_path: str, name: str) -> str:

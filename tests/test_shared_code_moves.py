@@ -1,25 +1,24 @@
-"""The shared-code move left no compatibility name in the modules that are free to change.
+"""The shared-code move left no compatibility alias or shim module in the old paths.
 
 ``HeatDistributionSystemType`` and ``HeatingMode`` live in :mod:`hisim.loadtypes`; the remaining shared
-types live in :mod:`hisim.components.shared`. The occupancy connector is a forbidden path for this bead, so the
-three old modules it imports keep a temporary ``DeprecationWarning`` shim until the connector may be edited;
-every other old module must not expose the moved names at all.
+types live in :mod:`hisim.components.shared`. No old component module exposes the moved names, and the
+old standalone ``lpg_car_information`` and ``lpg_local_time`` modules are removed.
 """
 
+import importlib
 import subprocess
 import sys
 
 import pytest
 
 from hisim.components import configuration, dual_circuit_system, heat_distribution_system, heating_curve
-from hisim.components import lpg_car_information, lpg_local_time
-from hisim.components.shared import CarProfileHandover, GenericCarInformation, HouseholdWarmWaterDemandConfig, LpgLocalTime
 
 
 @pytest.mark.base
 @pytest.mark.parametrize(
     ("module", "name"),
     [
+        (configuration, "HouseholdWarmWaterDemandConfig"),
         (dual_circuit_system, "HeatingMode"),
         (dual_circuit_system, "SetTemperatureConfig"),
         (heat_distribution_system, "HeatDistributionSystemType"),
@@ -27,21 +26,22 @@ from hisim.components.shared import CarProfileHandover, GenericCarInformation, H
     ],
 )
 def test_old_component_modules_no_longer_expose_moved_names(module: object, name: str) -> None:
-    """The modules that were free to change do not keep an alias of a moved shared type."""
+    """The old component modules do not keep an alias of any moved shared type."""
     assert not hasattr(module, name)
 
 
 @pytest.mark.base
-def test_temp_shims_warn_and_forward_to_the_new_modules() -> None:
-    """The forbidden connector's three old import paths still work, warn, and return the moved objects."""
-    with pytest.warns(DeprecationWarning, match="compatibility shim"):
-        assert configuration.HouseholdWarmWaterDemandConfig is HouseholdWarmWaterDemandConfig
-    with pytest.warns(DeprecationWarning, match="compatibility shim"):
-        assert lpg_car_information.GenericCarInformation is GenericCarInformation
-    with pytest.warns(DeprecationWarning, match="compatibility shim"):
-        assert lpg_car_information.CarProfileHandover is CarProfileHandover
-    with pytest.warns(DeprecationWarning, match="compatibility shim"):
-        assert lpg_local_time.LpgLocalTime is LpgLocalTime
+@pytest.mark.parametrize(
+    "module_name",
+    [
+        "hisim.components.lpg_car_information",
+        "hisim.components.lpg_local_time",
+    ],
+)
+def test_old_shared_helper_modules_are_removed(module_name: str) -> None:
+    """The old standalone LPG helper modules no longer exist under ``hisim.components``."""
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module(module_name)
 
 
 @pytest.mark.base

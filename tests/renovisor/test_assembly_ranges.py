@@ -13,7 +13,9 @@ import pytest
 
 from hisim.components.advanced_battery_bslib import BatteryConfig
 from hisim.components.simple_water_storage import HotWaterStorageSizingEnum, SimpleHotWaterStorageConfig
+from hisim.config import SizingContext, concrete
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
+from hisim.loadtypes import InstallationLocation
 from hisim.renovisor.constants import BatteryLaw
 from hisim.renovisor.request import Bounds
 
@@ -194,11 +196,17 @@ def test_auto_sizing_laws_stay_inside_their_declared_assembly_ranges() -> None:
     pv_low, pv_high = _range(resolver, "pv/array", "power_in_watt")
     capacity_low, capacity_high = _range(resolver, "storage/battery", "capacity_in_kwh")
     battery_power_low, battery_power_high = _range(resolver, "storage/battery", "power_in_watt")
-    capacity_law = BatteryConfig.CAPACITY_LAW
-    power_law = BatteryConfig.INVERTER_POWER_LAW
-    assert capacity_law is not None and power_law is not None
+    assert BatteryConfig.CAPACITY_LAW is not None and BatteryConfig.INVERTER_POWER_LAW is not None
     for pv_power in (pv_low, pv_high):
-        auto_capacity = round(pv_power * 1e-3, 2)
-        auto_power = round(pv_power * 0.5, 2)
-        assert capacity_low <= auto_capacity <= capacity_high, (pv_power, auto_capacity)
-        assert battery_power_low <= auto_power <= battery_power_high, (pv_power, auto_power)
+        for yearly_consumption in (0.0, 1_000_000.0):
+            resolved = BatteryConfig.preset_sized_to_pv("Battery").resolve(
+                SizingContext(
+                    household_electricity_consumption_in_kwh_per_year=yearly_consumption,
+                    pv_peak_power_in_watt=(pv_power,),
+                    technical_room_location=InstallationLocation.UNHEATED_SPACE,
+                )
+            )
+            auto_capacity = concrete(resolved.custom_battery_capacity_generic_in_kilowatt_hour)
+            auto_power = concrete(resolved.custom_pv_inverter_power_generic_in_watt)
+            assert capacity_low <= auto_capacity <= capacity_high, (pv_power, yearly_consumption, auto_capacity)
+            assert battery_power_low <= auto_power <= battery_power_high, (pv_power, yearly_consumption, auto_power)

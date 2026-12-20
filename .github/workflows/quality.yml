@@ -56,7 +56,7 @@ jobs:
         mode: start
     - name: Mark workspace as safe for git
       run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-    # Transition fallback: the :py311 image predating Dockerfile.test's pre-baked linters lacks mypy.
+    # Transition fallback: guarded install when a :py312 image predating pre-baked linters lacks mypy.
     # Once main has rebuilt and published that image this is skipped; mypy stays unpinned and refreshes weekly.
     - name: Install mypy if the prebuilt image lacks it
       run: |

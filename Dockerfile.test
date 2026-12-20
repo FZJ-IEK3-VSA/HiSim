@@ -33,7 +33,7 @@ RUN python -m pip install --upgrade pip \
 # downgraded by a second install step. mypy stays unpinned and refreshes only on Monday's
 # weekly docker-test-image rebuild; pylint and prospector keep exact reviewed pins plus
 # their linter-only transitive closure in requirements-ci-linters.txt. Until the rebuilt
-# :py311 image is published on main, quality.yml keeps guarded transition installs.
+# :py312 image is published on main, quality.yml keeps guarded transition installs.
 RUN uv pip install --system \
         --constraint requirements-ci-linters.txt \
         -r requirements.txt \

@@ -17,14 +17,14 @@ files:
 - {file: "hisim/components/simple_water_storage.py", count: 2169, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/solar_thermal_system.py", count: 1052, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/evaluator.py", count: 802, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/economics/report_plots.py", count: 1205, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/economics/report_plots.py", count: 1203, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/report_prose.py", count: 1923, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/economics/reporting/charts.py", count: 931, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/economics/reporting/sections_charts.py", count: 938, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/economics/reporting/charts.py", count: 929, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/economics/reporting/sections_charts.py", count: 937, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/staged.py", count: 1383, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/economics/staged_document.py", count: 1170, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/economics/staged_parameters.py", count: 955, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/economics/views.py", count: 2668, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/economics/staged_document.py", count: 1166, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/economics/staged_parameters.py", count: 954, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/economics/views.py", count: 2661, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/postprocessing/energy_balance/ports.py", count: 851, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/postprocessing/kpi_computation/kpi_preparation.py", count: 1757, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/postprocessing/postprocessing_main.py", count: 1105, bead: "hisim-repo-cleanup-o6a"}
@@ -55,4 +55,4 @@ files:
 - {file: "tests/test_heat_distribution_system.py", count: 773, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_heating_curve.py", count: 764, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_solar_thermal_system.py", count: 923, bead: "hisim-repo-cleanup-o6a"}
-- {file: "tests/worked_example_runners.py", count: 760, bead: "hisim-repo-cleanup-o6a"}
+- {file: "tests/worked_example_runners.py", count: 759, bead: "hisim-repo-cleanup-o6a"}

@@ -312,6 +312,34 @@ def test_a_file_with_a_metadata_block_runs_when_the_caller_asks_for_a_re_run(tmp
 
 
 @pytest.mark.base
+def test_a_file_with_an_invalid_entry_in_a_disabled_group_is_refused(tmp_path: Path) -> None:
+    """Catches a run checking only the expanded file, which would accept the disabled group until it is enabled."""
+    path = tmp_path / "disabled_group.energy_system.yaml"
+    path.write_text(
+        "schema_version: 3\n"
+        "name: a disabled invalid group\n"
+        "setup_kind: demo\n"
+        "components:\n"
+        "  weather:\n"
+        "    class: hisim.components.weather.Weather\n"
+        "    preset: aachen\n"
+        "groups:\n"
+        "  solar:\n"
+        "    enabled: false\n"
+        "    components:\n"
+        "      pv:\n"
+        "        class: hisim.components.generic_pv_system.PVSystem\n"
+        "        preset: rooftop\n"
+        "        constructor:\n"
+        "          sized_to: {power_in_watt: 1}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(EnergySystemFormatError, match="EF-11 at components.pv:"):
+        build_energy_system(path, Fixtures.parameters(tmp_path))
+
+
+@pytest.mark.base
 def test_the_simulation_parameters_are_read_from_their_own_file() -> None:
     """Catches a period or a post-processing option being lost between the file and the run.
 

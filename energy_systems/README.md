@@ -599,11 +599,13 @@ supply in place of the heat pump). `household_district_heating_building_sizer.co
 site plus seven (the connection feeding the heat distribution directly, without a buffer, and its heat meter; the
 distribution's `NO_STORAGE_MASS_FLOW_FIX` position is a site line), and
 `household_electric_heating_building_sizer.composed.energy_system.yaml` a site without heat distribution plus six (the
-direct electric heater, which the `Building` reads through a need of its own, in place of the heat pump). Of the two
-solar thermal twins, the gas-plus-solar one has its composed file
-(`household_gas_solar_thermal_building_sizer.composed.energy_system.yaml`), which imports `heating/solar_thermal`
-beside the gas boiler and binds the cylinder's optional `solar_dhw` end; the heat-pump solar composed file and the
-reorder/re-record of its twin are still to be built (§13 step 5). Since 2026-10-21 (owner decision on
+direct electric heater, which the `Building` reads through a need of its own, in place of the heat pump). Both
+solar thermal twins have their composed files: the gas-plus-solar one
+(`household_gas_solar_thermal_building_sizer.composed.energy_system.yaml`) imports `heating/solar_thermal`
+beside the gas boiler, and the heat-pump-plus-solar one
+(`household_heatpump_solar_thermal_building_sizer.composed.energy_system.yaml`) imports it beside the air-source heat
+pump, with that twin's two heat-pump controllers reordered before the pump so the heating block is contiguous; both
+bind the cylinder's optional `solar_dhw` end (§13 step 5). Since 2026-10-21 (owner decision on
 hisim-dhw-tank-one-return-7kq2) both cylinders take the generator on their primary coil and the collector on their
 secondary, solar coil, through the cylinder's default connections. The table
 `hisim/energy_system/assemblies/twins.py` names every composed file, its twin and the rename of its members to the

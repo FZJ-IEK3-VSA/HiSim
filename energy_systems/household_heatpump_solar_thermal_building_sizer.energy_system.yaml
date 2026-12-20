@@ -61,6 +61,21 @@ components:
     inputs:
       - Weather
       - RoomThermostat
+  MoreAdvancedHeatPumpHPLibControllerSH:
+    class: hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLibControllerSpaceHeating
+    preset: standard
+    inputs:
+      - MoreAdvancedHeatPumpHPLib
+      - HeatingCurveController
+      - Weather
+      - SimpleHotWaterStorage
+  HeatPumpControllerDHW:
+    class: hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLibControllerDHW
+    preset: standard
+    inputs:
+      - MoreAdvancedHeatPumpHPLib
+      - MoreAdvancedHeatPumpHPLibControllerSH
+      - DHWStorage
   MoreAdvancedHeatPumpHPLib:
     class: hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLib
     preset: air_water
@@ -244,18 +259,3 @@ components:
           - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
         weight: 1
         dispatch: {}
-  MoreAdvancedHeatPumpHPLibControllerSH:
-    class: hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLibControllerSpaceHeating
-    preset: standard
-    inputs:
-      - MoreAdvancedHeatPumpHPLib
-      - HeatingCurveController
-      - Weather
-      - SimpleHotWaterStorage
-  HeatPumpControllerDHW:
-    class: hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLibControllerDHW
-    preset: standard
-    inputs:
-      - MoreAdvancedHeatPumpHPLib
-      - MoreAdvancedHeatPumpHPLibControllerSH
-      - DHWStorage

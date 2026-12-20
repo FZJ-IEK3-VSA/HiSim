@@ -40,6 +40,7 @@ from hisim.renovisor.emitters import (
     HouseDesignCondition,
     RealizedDesignDay,
 )
+from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.apply import apply
 from hisim.renovisor.kpis import HeatingAdequacySources, KpiField
 from hisim.renovisor.request import Request
@@ -803,6 +804,76 @@ class TestTheTranslatorRatesTheEmitters:
         assert rating.value == pytest.approx(resolved)
         assert "has no water circuit, so the package's emitters are new" in rating.note
         assert package[HEAT_PUMP].flow_temperature_in_celsius == pytest.approx(55.0)
+
+    def test_a_heat_pump_bringing_the_first_water_circuit_to_a_house_that_states_no_emitters_gets_new_emitters(self) -> None:
+        """A house stating ``heat_distribution_system: none`` gets new emitters when the package brings a water circuit.
+
+        Owner decision of 2026-12-05 and bead hisim-renovisor-electric-house-no-emitters-heat-pump-a9e2: ``none``
+        describes the base case's lack of a water circuit, so the heat pump's twin gets conventional radiators at
+        its 55/45 °C design point (19,308 W on the mockup's house) and the report names the default.
+        """
+        document = mockup([HEAT_PUMP_MEASURE])
+        stated = document["home_inventory"]["already_performed_measures"]
+        stated["heating_system"] = {"type_of_system": "electric_heating"}
+        stated["heat_distribution_system"] = "none"
+        stated["hot_water_system"] = {"type_of_system": "electric_storage_water_heater"}
+        system = translate(document)
+        package = realized(system)
+        load = package["HeatingCurveController"].building_heating_load_in_watt
+
+        assert load == pytest.approx(16781.0, abs=1.0)
+        assert EmitterRating.FIELD not in selected_entry(system, Targets.HEAT_DISTRIBUTION_CONTROLLER).config
+        resolved = package["HeatDistributionController"].emitter_design_load_in_watt
+        assert selected_entry(system, Targets.HEAT_DISTRIBUTION_CONTROLLER).config[EmitterDesignPoint.FIELD] == "LOW_TEMPERATURE"
+        assert resolved == pytest.approx(19307.5, abs=0.1)
+        rating = line(system, EmitterRating.REPORT_PATH)
+        assert rating.value == pytest.approx(resolved)
+        assert "has no water circuit, so the package's emitters are new" in rating.note
+        assert package[HEAT_PUMP].flow_temperature_in_celsius == pytest.approx(55.0)
+        answer = system.report.line(InventoryPaths.occurrence("heat_distribution_system"))
+        assert answer is not None
+        assert (answer.status, answer.value) == (ReportStatus.DEFAULTED, {"type_of_system": "conventional_radiator"})
+        assert answer.note is not None
+        assert "conventional radiators" in answer.note and "default" in answer.note
+
+    @pytest.mark.parametrize("stated_emitters", ["none", None], ids=["none", "unstated"])
+    def test_a_warm_air_measure_beside_a_new_heat_pump_does_not_report_the_defaulted_emitter_as_used(
+        self, stated_emitters: Any
+    ) -> None:
+        """A warm-air plan on a house with no emitters defaults once and never claims the request stated RADIATOR."""
+        document = mockup([
+            HEAT_PUMP_MEASURE,
+            {"id": "heat_distribution_system", "options": {"type_of_system": "warm_air_heating"}},
+        ])
+        stated = document["home_inventory"]["already_performed_measures"]
+        stated["heating_system"] = {"type_of_system": "electric_heating"}
+        stated["heat_distribution_system"] = stated_emitters
+        stated["hot_water_system"] = {"type_of_system": "electric_storage_water_heater"}
+        system = translate(document)
+        system.report.assert_complete(document)
+
+        answer = system.report.line(InventoryPaths.occurrence("heat_distribution_system"))
+        assert answer is not None
+        assert (answer.status, answer.value) == (ReportStatus.DEFAULTED, {"type_of_system": "conventional_radiator"})
+        option = InventoryPaths.occurrence_option("heat_distribution_system", "type_of_system")
+        assert system.report.line(option) is None
+        assert realized(system)["HeatDistributionController"].heating_system is HeatDistributionSystemType.RADIATOR
+
+    def test_no_emitters_beside_direct_electric_heating_stay_the_house_without_a_water_circuit(self) -> None:
+        """``none`` with no package bringing a water circuit still reports the electric twin's absence of one."""
+        document = mockup([])
+        stated = document["home_inventory"]["already_performed_measures"]
+        stated["heating_system"] = {"type_of_system": "electric_heating"}
+        stated["heat_distribution_system"] = "none"
+        stated["hot_water_system"] = {"type_of_system": "electric_storage_water_heater"}
+        system = translate(document)
+        answer = system.report.line(InventoryPaths.occurrence("heat_distribution_system"))
+
+        assert answer is not None
+        assert (answer.status, answer.value) == (ReportStatus.USED, "none")
+        assert answer.note is not None
+        assert "no water circuit" in answer.note
+        assert system.report.line(EmitterRating.REPORT_PATH) is None
 
     @pytest.mark.parametrize(
         "measures",

@@ -15,9 +15,12 @@
 #     root on sys.path and autodoc *imports* hisim to read its docstrings, so a
 #     module that cannot be imported (a missing dependency, a circular import, a
 #     syntax error in a component) takes the whole documentation build down.
-# That third one is why this workflow is unfiltered: it runs on every pull request
-# rather than only when docs/ changes, because almost any change to hisim/ can break
-# the documentation build without touching docs/ at all.
+# That third one is why scripts/ci_changes.py marks every hisim/** and requirements.txt
+# change as docs-relevant alongside docs/**: the always-on `changes` job runs the path
+# gate on every pull request, and only a docs-relevant path starts the Sphinx job below.
+# Across CI that keeps about ten lightweight gate jobs on every pull request; a docs-only
+# pull request runs zero simulation, test, or linter jobs. The gate jobs remain because a
+# workflow-level path filter would leave branch-protection checks stuck in Expected.
 #
 # The build command mirrors what Read the Docs runs -- 'python -m sphinx -b html docs'
 # against docs/conf.py, with the package installed the way .readthedocs.yaml installs

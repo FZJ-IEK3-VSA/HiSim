@@ -7,7 +7,12 @@ and fails open: any non-``pull_request`` event (``push``, ``workflow_dispatch``,
 
 Keeping the path decision inside a lightweight job rather than in top-level ``on.pull_request.paths``
 ensures GitHub always registers every workflow and its summary/gate jobs as completed (passing), so
-branch-protection required checks never stall in ``Expected``.
+branch-protection required checks never stall in ``Expected``. Those always-on ``changes`` and
+``discover`` jobs plus the golden summaries are about ten lightweight gate jobs on a pull request;
+a metadata-only pull request (for example root or roadmap Markdown, ``.github`` Markdown, or beads)
+runs only those ~10 gate jobs and zero heavy jobs: no simulations, tests, or linters. ``docs/**``
+still starts the Sphinx docs build, and ``system_docs/**`` still starts the pytest matrix because
+tests read those documents.
 """
 
 from __future__ import annotations
@@ -67,6 +72,8 @@ METADATA_ONLY_PATTERNS: Tuple[str, ...] = (
     "LICENSE.*",
     ".gitignore",
     ".gitattributes",
+    ".github/*.md",
+    ".github/**/*.md",
     ".github/ISSUE_TEMPLATE/*",
     ".github/ISSUE_TEMPLATE/**",
     ".github/PULL_REQUEST_TEMPLATE*",

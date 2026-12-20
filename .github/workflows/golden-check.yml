@@ -1,5 +1,6 @@
 # Tier 1 of the golden-reference gate: re-runs the short (one-week) pairs on every
-# PR and push to main, comparing KPIs against the committed golden references, first
+# simulation-relevant PR (selected by scripts/ci_changes.py) and push to main,
+# comparing KPIs against the committed golden references, first
 # from the Python setups and then from their recorded '.energy_system.yaml' twins.
 #
 # BOTH STEP LENGTHS. The week horizon holds every parameter set built by the one_week_only factory,

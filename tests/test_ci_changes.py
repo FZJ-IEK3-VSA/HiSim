@@ -27,6 +27,19 @@ class TestGateSelection:
             run_quality=False,
         )
 
+    def test_github_markdown_skips_simulation_test_and_lint_gates(self) -> None:
+        """Editing CI notes such as ``.github/ci-monitoring.md`` skips every heavy gate."""
+        for path in (".github/ci-monitoring.md", ".github/nested/guide.md"):
+            gates = ci_changes.classify_paths([path])
+            assert gates == ci_changes.GateSelection(
+                run_tests=False,
+                run_goldens=False,
+                run_renovisor=False,
+                run_docs=False,
+                run_worked_examples=False,
+                run_quality=False,
+            )
+
     def test_roadmap_markdown_skips_heavy_workflows_but_translation_map_keeps_tests_and_renovisor(self) -> None:
         """Markdown roadmap specs skip CI, while generated ``translation_map.html`` still triggers tests & RenoVisor."""
         md_gates = ci_changes.classify_paths(["roadmap/rust_ideas/rust_simulator_spec.md"])

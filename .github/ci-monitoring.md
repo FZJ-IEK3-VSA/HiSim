@@ -23,6 +23,12 @@ GitHub reports none of the last two anywhere, which is why the action exists. It
 first, so no instrumentation is needed for durations and the report covers history that
 predates this monitoring.
 
+Pull requests whose changes are metadata-only (for example root or roadmap Markdown, `.github/*.md`,
+or beads) still register about ten lightweight path-gate and summary jobs, which report green, but
+run zero simulation, test, or linter jobs. `docs/**` still runs the Sphinx docs build, and
+`system_docs/**` still runs the pytest matrix because tests read those documents. `scripts/ci_changes.py` is the single source of that path decision;
+the workflow-level path triggers stay unfiltered so branch-protection checks never stall in `Expected`.
+
 The billing endpoint (`/actions/runs/{id}/timing`) is deliberately not consulted. This
 repository is public, Actions minutes are therefore free, and the endpoint answers that every
 run cost zero. "Runner-minutes" here means wall-clock time on a runner, computed from job

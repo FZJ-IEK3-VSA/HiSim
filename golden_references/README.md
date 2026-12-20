@@ -146,7 +146,8 @@ compares with an earlier run of its own.
 In CI this runs as two tiers (see `.github/workflows/`):
 
 - **`golden-check.yml`** — the January-week pairs of both step lengths (`one_week_60s`,
-  `one_week_900s`), on every PR and push to `main`, each pair's Python
+  `one_week_900s`), on simulation-relevant PRs to `main` selected by `scripts/ci_changes.py` (and
+  scheduled callers), each pair's Python
   setup, its recorded YAML twin and, where it has one, its composed file side by side
   (`golden_check.py --mode all`, one report per mode), in four shards
   (`scripts/golden_matrix.py --shards 4 --with-yaml --with-composed`) that run four simulations at
@@ -157,7 +158,8 @@ In CI this runs as two tiers (see `.github/workflows/`):
   CI to workstation time at 60 s, and a full-year weight that came out below its week's was raised
   to the week's (2026-10-26). Refresh them from the `duration_s` of the first CI runs at 900 s.
 - **`golden-year.yml`** — the full-year pairs of both step lengths (`full_year_60s`,
-  `full_year_900s`), on every PR and push to `main`, starting at the
+  `full_year_900s`), on simulation-relevant PRs to `main` selected by `scripts/ci_changes.py` (and
+  scheduled callers), starting at the
   same time as `golden-check` and the rest of CI on the self-hosted runners and reporting as
   ordinary checks of the pull request; a pull request from a fork skips it. One job per 60 s run
   (`golden_matrix.py --runs --with-composed`, `golden_check.py --jobs 1 --mode <mode> --pairs

@@ -8,8 +8,9 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` §9 and �
 
 - **A result change is any KPI that moves beyond the golden tolerance** (§3) in a pair of
   `scripts/golden_config.json`, or a KPI that appears, disappears or changes its unit or address. The golden
-  gate decides: on every pull request against `main`, `golden-check.yml` runs the one-week pairs and
-  `golden-year.yml` the full-year pairs, both at once and beside the rest of CI. Each runs at two step lengths,
+  gate decides: on simulation-relevant pull requests against `main` selected by `scripts/ci_changes.py`
+  (and scheduled callers), `golden-check.yml` runs the one-week pairs and `golden-year.yml` the
+  full-year pairs, both at once and beside the rest of CI. Each runs at two step lengths,
   60 s and RenoVisor's 900 s (`one_week_60s`, `one_week_900s`, `full_year_60s`, `full_year_900s`), because the
   part-load rules and the start-of-step nodes act only above 600 s; `golden_references/README.md` lists the sets. A stacked pull request gets
   neither until it is retargeted to `main`; dispatching both workflows on its branch checks it earlier. A fork pull
@@ -51,7 +52,8 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` §9 and �
      results.
 4. **A changed setup or configuration is re-recorded.** When a Python setup or a component's configuration
    changes, run `python scripts/record_all_setups.py` and commit the re-recorded twins under `energy_systems/`;
-   `energy-system-freshness.yml` fails a pull request against `main` whose twins are stale.
+   `energy-system-freshness.yml` fails a simulation-relevant pull request against `main` selected by
+   `scripts/ci_changes.py` whose twins are stale.
 5. **The other side is told** when the change moves what RenoVisor shows (§5).
 
 ## 3. The tolerance policy

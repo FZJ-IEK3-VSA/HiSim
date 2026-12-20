@@ -243,7 +243,7 @@ reader sees is that almost the whole database is judgement on the day step 4 shi
 
 ### 4.1 The vocabularies (step 1)
 
-String enums in `hisim/economics/sources.py`, values lowercase as they appear in the data files and the payload:
+String enums in `hisim/economics/evidence_vocabulary.py` (beside `sources.py`, which `provenance.py` cannot import without a cycle), values lowercase as they appear in the data files and the payload:
 
 | Enum | Members |
 |---|---|
@@ -308,9 +308,14 @@ carries its own block under `provenance`:
 ```
 
 `source_ids` and `field_sources` at row level are removed in the same pull request, with no fallback: a field
-without a block fails loading. The fields are those `DeviceEntry` and `EnergyPriceEntry` hand to a calculator; the
+without a block fails loading. A field left to its loader default needs a block too, since the default enters the calculation; unit
+qualifiers, row keys and `price_basis` (read by no calculator) get none, and `band_basis` is refused on a value that
+is not a band. Per-field blocks apply to the device, energy price, escalation (`carriers`, `asset_classes`) and
+allocation rows. CO2 paths, tariff contracts and subsidy schemes keep one statement per row: each is one object set
+by one source, and tariffs share their schema with the contracts embedded in stored `economic_inputs.json`. The fields are those `DeviceEntry` and `EnergyPriceEntry` hand to a calculator; the
 loader derives the list from the dataclass, so a new field cannot be added without its block. This closes the two
-unchecked points of bead hisim-mlpl (keys of `field_sources`, embodied CO2). The files grow: 167 device rows with
+unchecked loader points of bead hisim-mlpl (keys of `field_sources`, the unit of embodied CO2 equal to the
+investment's); its third point, a ledger record for the embodied CO2 booked, is step 3. The files grow: 167 device rows with
 about ten blocks each. A row default was considered and rejected, because it restores the ambiguity step 2 removes.
 
 `ParameterProvenance` gains `unit` (a string such as `EUR/kW`, taken from the entry's `per_unit`; the ledger has no

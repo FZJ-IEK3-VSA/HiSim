@@ -150,7 +150,8 @@ class SubsidyInputRecords:
             The record, not yet interned.
         """
         parameter = f"{SubsidyInputRecords.CONTEXT_PREFIX}.{field_name}"
-        unit = SubsidyInputRecords.UNITS.get(field_name) if isinstance(value, float) else None
+        is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        unit = SubsidyInputRecords.UNITS.get(field_name) if is_number else None
         statement = context.stated_origin(field_name)
         if statement is not None:
             return statement.record(parameter, value, unit)
@@ -180,7 +181,8 @@ class SubsidyInputRecords:
         statement = facts.stated_provenance.get(field_path.split(".", 1)[0])
         if statement is None:
             statement = StatedProvenance(ParameterOrigin.CONFIG_OVERRIDE, source_text=SubsidyInputRecords.FACTS_SOURCE_TEXT.format(field=field_path))
-        unit = SubsidyInputRecords.FACT_UNITS.get(field_path) if isinstance(value, float) else None
+        is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        unit = SubsidyInputRecords.FACT_UNITS.get(field_path) if is_number else None
         return statement.record(f"{subject}.{field_path}", value, unit)
 
     @staticmethod

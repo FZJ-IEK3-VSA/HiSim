@@ -283,10 +283,12 @@ class EconomicParameters:
                 )
                 for carrier, terms in stated.items()
             }
-        if cls.STATED_ORIGINS_KEY in values:
+        if values.get(cls.STATED_ORIGINS_KEY):
             values[cls.STATED_ORIGINS_KEY] = {
                 name: StatedProvenance.from_json(statement) for name, statement in values[cls.STATED_ORIGINS_KEY].items()
             }
+        elif cls.STATED_ORIGINS_KEY in values:
+            values[cls.STATED_ORIGINS_KEY] = {}
         return cls(**values)
 
     @staticmethod

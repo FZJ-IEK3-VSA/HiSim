@@ -400,7 +400,7 @@ class ProvenanceLedger:
                 f"Provenance record for {record.parameter!r} with origin {record.origin.value} states no evidence class "
                 "or no author; a data-file value or an engine default enters a calculation only with its rating."
             )
-        if record.is_numeric != bool(record.unit):
+        if record.is_numeric != bool(record.unit and record.unit.strip()):
             raise ValueError(
                 f"Provenance record for {record.parameter!r} = {record.value!r} has the unit {record.unit!r}: every number "
                 "states its unit (a share or a count is '1'), and a categorical value states none."

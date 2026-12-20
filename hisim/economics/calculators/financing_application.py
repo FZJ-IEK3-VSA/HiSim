@@ -353,6 +353,16 @@ def resolve_loan_plan(plan: FinancingPlan, decisions: List[SubsidyDecision]) -> 
     award = LoanTermRecords.applying_award(plan, decisions)
     if award is None:
         return plan
+    overridden = {
+        field_name
+        for field_name, award_val in (
+            (LoanTerm.INTEREST_RATE.value, award.loan_interest_rate),
+            (LoanTerm.TERM.value, award.loan_term_in_years),
+            (LoanTerm.REPAYMENT_GRANT_SHARE.value, award.loan_repayment_grant_share),
+        )
+        if award_val is not None
+    }
+    stated_origins = {name: origin for name, origin in plan.stated_origins.items() if name not in overridden}
     return replace(
         plan,
         nominal_interest_rate=award.loan_interest_rate if award.loan_interest_rate is not None else plan.nominal_interest_rate,
@@ -360,6 +370,7 @@ def resolve_loan_plan(plan: FinancingPlan, decisions: List[SubsidyDecision]) -> 
         repayment_grant_share=(
             award.loan_repayment_grant_share if award.loan_repayment_grant_share is not None else plan.repayment_grant_share
         ),
+        stated_origins=stated_origins,
     )
 
 

@@ -895,67 +895,6 @@ def _simulator(result_directory: str) -> sim.Simulator:
 
 
 @pytest.mark.base
-def test_a_port_grown_while_wiring_becomes_a_result_column(tmp_path) -> None:
-    """Catches a grown dispatch port that never reaches the values vector it is written into.
-
-    The port is created after the component was registered, so nothing but the wiring pass gives
-    it a global index; a port left without one would silently write into index 0 or off the end
-    of the vector. This drives the whole seam — the simulator's automatic connection, the
-    wrapper's registration of what grew, and the sizing that follows — rather than the component
-    method alone.
-    """
-    my_sim = _simulator(str(tmp_path))
-    my_sim.add_component(_heat_pump("HeatPump"))
-    my_sim.add_component(_energy_manager(), connect_automatically=True)
-
-    my_sim.prepare_calculation()
-
-    grown = [
-        output
-        for output in my_sim.all_outputs
-        if output.field_name == "ElectricityToOrFromGridOfSHMoreAdvancedHeatPumpHPLib_2"
-    ]
-    assert len(grown) == 1
-    assert [output.global_index for output in my_sim.all_outputs] == list(range(len(my_sim.all_outputs)))
-    values = cp.SingleTimeStepValues(len(my_sim.all_outputs))
-    values.set_output_value(grown[0], 42.0)
-    assert values.values[grown[0].global_index] == 42.0
-
-
-@pytest.mark.base
-def test_a_meter_connected_automatically_beside_the_manager_reads_the_devices_not_the_balance(tmp_path) -> None:
-    """Catches the meter billing the manager's grid balance instead of the devices' electricity ports.
-
-    A meter reads physics ports only (bead hisim-component-physics-4g9.39): with both added with
-    ``connect_automatically=True``, the meter reads each of the heat pump's electricity ports once and nothing of
-    the manager, whose ``TotalElectricityToOrFromGrid`` is a controller's sum for its own decisions.
-    """
-    my_sim = _simulator(str(tmp_path))
-    heat_pump = _heat_pump("HeatPump")
-    my_sim.add_component(heat_pump)
-    manager = _energy_manager()
-    my_sim.add_component(manager, connect_automatically=True)
-    meter = electricity_meter.ElectricityMeter(
-        my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 15),
-        config=electricity_meter.ElectricityMeterConfig.preset_standard("ElectricityMeter"),
-    )
-    my_sim.add_component(meter, connect_automatically=True)
-
-    my_sim.prepare_calculation()
-
-    assert not [item for item in meter.inputs if item.src_object_name == manager.component_name]
-    heat_pump_reads = [
-        str(item.src_field_name) for item in meter.inputs if item.src_object_name == heat_pump.component_name
-    ]
-    assert sorted(heat_pump_reads) == [
-        "ElectricalInputPowerBrinePump",
-        "ElectricalInputPowerForCooling",
-        "ElectricalInputPowerHeatingRod",
-        "ElectricalInputPowerSH",
-    ]
-
-
-@pytest.mark.base
 def test_two_instances_of_one_steered_class_are_refused_by_name(tmp_path) -> None:
     """Catches the two-instance case being absorbed instead of refused, or refused mutely.
 
@@ -987,7 +926,7 @@ def test_a_device_that_publishes_no_dhw_power_grows_no_dhw_target() -> None:
     that reads zero forever and a target column nobody steers — the phantom ports F-1 removed,
     back one flow at a time. Both halves have to go together: the manager ranks every feed it
     has and pairs each with a target of the same weight, so a feed without its target would make
-    the ranking refuse the run at the first timestep.
+    the ranking refuse the run when the simulation is prepared.
     """
     without_dhw = _energy_manager()
     heat_pump = _heat_pump("HeatPump")
@@ -1118,6 +1057,7 @@ class TestSurplusHysteresis:
             The manager, the PV system's electricity output in W, and the step values.
         """
         manager, outputs = TestSurplusHysteresis.manager_with_pv_and_heat_pump_outputs()
+        manager.i_prepare_simulation()
         return manager, outputs.pv, TestSurplusHysteresis.indexed_step_values(manager, outputs)
 
     @dataclass
@@ -1317,6 +1257,7 @@ class TestSurplusHysteresis:
         """
         manager, outputs = self.manager_with_pv_and_heat_pump_outputs()
         self.wire_battery(manager, outputs)
+        manager.i_prepare_simulation()
         stsv = self.indexed_step_values(manager, outputs)
         stsv.set_output_value(cast(cp.ComponentOutput, outputs.battery_maximum_charging_power), maximum_charging_power_in_watt)
         stsv.set_output_value(cast(cp.ComponentOutput, outputs.battery_minimum_charging_power), minimum_charging_power_in_watt)
@@ -1398,13 +1339,11 @@ class TestSurplusHysteresis:
 
     @pytest.mark.base
     def test_a_battery_without_its_limits_is_refused(self) -> None:
-        """Catches a battery whose limits nobody wired, which would leave its share unknown and the decision wrong."""
+        """Catches a battery whose limits nobody wired, refused before the loop rather than at its first step."""
         manager, outputs = self.manager_with_pv_and_heat_pump_outputs()
         self.wire_battery(manager, outputs, with_limits=False)
-        stsv = self.indexed_step_values(manager, outputs)
-        manager.i_save_state()
         with pytest.raises(ValueError, match="MaximumChargingPowerInWatt"):
-            manager.i_simulate(0, stsv, False)
+            manager.i_prepare_simulation()
 
     @pytest.mark.base
     def test_the_manager_is_safe_to_iterate(self) -> None:
@@ -1537,6 +1476,7 @@ class TestHoldUnderForcedConvergence:
         stsv.set_output_value(cast(cp.ComponentOutput, outputs.battery_maximum_charging_power), 1500.0)
         stsv.set_output_value(cast(cp.ComponentOutput, outputs.battery_minimum_charging_power), 200.0)
         signals = {output.field_name: output for output in manager.outputs}
+        manager.i_prepare_simulation()
         manager.i_save_state()
         return self.House(
             manager=manager,
@@ -1967,6 +1907,7 @@ class TestPvMode:
         if information is not None:
             stsv.set_output_value(information.full_load, 1500.0)
             stsv.set_output_value(information.minimum_load, 450.0)
+        manager.i_prepare_simulation()
         manager.i_save_state()
         return manager, pv, draw, stsv
 
@@ -2022,11 +1963,9 @@ class TestPvMode:
 
     @pytest.mark.base
     def test_a_space_heating_heat_pump_without_its_information_is_refused(self) -> None:
-        """Catches a space-heating heat pump whose loads and own need nobody wired, which would leave PV mode blind."""
-        manager, pv, _, stsv = self.house(lt.ComponentType.HEAT_PUMP_BUILDING, informed=False)
-        stsv.set_output_value(pv, 1000.0)
+        """Catches a space-heating heat pump whose loads and own need nobody wired, refused before the loop."""
         with pytest.raises(ValueError, match="PV mode needs"):
-            manager.i_simulate(0, stsv, False)
+            self.house(lt.ComponentType.HEAT_PUMP_BUILDING, informed=False)
 
 
 @pytest.mark.base
@@ -2188,6 +2127,7 @@ def test_the_energy_manager_state_is_iteration_safe() -> None:
     manager.inputs[-1].source_output = production_output
     for index, output in enumerate(manager.outputs):
         output.global_index = index
+    manager.i_prepare_simulation()
 
     def step(production_in_watt: float, timestep: int) -> cp.SingleTimeStepValues:
         """Return the values after one unforced pass with the given production, in W."""

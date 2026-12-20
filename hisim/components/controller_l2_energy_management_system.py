@@ -194,7 +194,7 @@ class HeatPumpInformationInputs:
 
     The heat pump publishes its full-load and minimum-load space-heating electricity, its space-heating controller
     the own need's electricity, and its hot-water controller, where the heat pump makes hot water, whether its charge
-    is its own need. The manager finds them on its channels at the first step
+    is its own need. The manager finds them on its channels when the simulation is prepared
     (:meth:`L2GenericEnergyManagementSystem.pair_heat_pump_information_inputs`).
     """
 
@@ -460,10 +460,10 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
 
         self.state = EMSState()
         self.previous_state = EMSState()
-        #: Each battery's charging-limit inputs, by the name of the battery component; paired at the first step.
+        #: Each battery's charging-limit inputs, by the name of the battery component; paired when the run is prepared.
         self.battery_charging_limit_inputs: Dict[str, BatteryChargingLimitInputs] = {}
-        #: The space-heating heat pump's information inputs, paired at the first step; None without such a heat pump,
-        #: and the raise is then decided on the surplus after the battery alone.
+        #: The space-heating heat pump's information inputs, paired when the run is prepared; None without such a
+        #: heat pump, and the raise is then decided on the surplus after the battery alone.
         self.heat_pump_information: Optional[HeatPumpInformationInputs] = None
 
         self.component_types_sorted: List[lt.ComponentType] = []
@@ -991,8 +991,41 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         """
 
     def i_prepare_simulation(self) -> None:
-        """Prepares the simulation."""
-        pass
+        """Derive the ranked participants and paired inputs from the wiring, once before the loop.
+
+        The participants, their dispatch outputs, the battery charging limits and the heat pump's information are
+        fixed by the wiring, so they are read here rather than at the first step. A bad wiring is then refused before
+        the loop starts, and every pass of every step is a function of the manager's state and inputs alone.
+
+        Raises:
+            ValueError: If a ranked participant has no dispatch output, a battery lacks one of its charging-limit
+                inputs, or a ranked space-heating heat pump's information inputs are missing or doubled.
+        """
+        (
+            self.inputs_sorted,
+            self.component_types_sorted,
+            self.outputs_sorted,
+            self.production_inputs,
+            self.consumption_uncontrolled_inputs,
+            self.consumption_ems_controlled_inputs,
+        ) = self.sort_source_weights_and_components()
+        if len(self.outputs_sorted) < len(self.inputs_sorted) or len(self.component_types_sorted) < len(
+            self.inputs_sorted
+        ):
+            raise ValueError(
+                "Lengths of inputs, component types, and outputs must match."
+                f" Got {len(self.inputs_sorted)}, {len(self.component_types_sorted)}, and {len(self.outputs_sorted)}. "
+                "Make sure all inputs have the same source weight as the corresponding output! "
+                "Please check all your default and manual connections. \n"
+                f"Inputs: {[input.fullname for input in self.inputs_sorted]} \n"
+                f"Outputs: {[output.full_name for output in self.outputs_sorted]} \n"
+            )
+        self.battery_charging_limit_inputs = self.pair_battery_charging_limit_inputs(
+            self.inputs_sorted, self.component_types_sorted
+        )
+        self.heat_pump_information = self.pair_heat_pump_information_inputs(
+            self.inputs_sorted, self.component_types_sorted
+        )
 
     def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
         """Doublechecks values."""
@@ -1563,20 +1596,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
 
         Returns:
             The grid balance, the surplus after the battery and the raise's budget.
-
-        Raises:
-            ValueError: If there are fewer outputs or component types than inputs.
         """
-        if len(outputs_sorted) < len(inputs_sorted) or len(component_types_sorted) < len(inputs_sorted):
-            raise ValueError(
-                "Lengths of inputs, component types, and outputs must match."
-                f" Got {len(inputs_sorted)}, {len(component_types_sorted)}, and {len(outputs_sorted)}."
-                "Make sure all inputs have the same source weight as the corresponding output! "
-                "Please check all your default and manual connections. \n"
-                f"Inputs: {[input.fullname for input in inputs_sorted]} \n"
-                f"Outputs: {[output.full_name for output in outputs_sorted]} \n"
-            )
-
         surplus_after_battery_in_watt = available_surplus_electricity_in_watt
         raise_budget_in_watt = available_surplus_electricity_in_watt
         for index, single_input_sorted in enumerate(inputs_sorted):
@@ -1649,22 +1669,6 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
             stsv: The step values the inputs are read from and the outputs written to.
             force_convergence: Whether the simulator forces the step to converge, so the manager holds its decisions.
         """
-        if timestep == 0:
-            (
-                self.inputs_sorted,
-                self.component_types_sorted,
-                self.outputs_sorted,
-                self.production_inputs,
-                self.consumption_uncontrolled_inputs,
-                self.consumption_ems_controlled_inputs,
-            ) = self.sort_source_weights_and_components()
-            self.battery_charging_limit_inputs = self.pair_battery_charging_limit_inputs(
-                self.inputs_sorted, self.component_types_sorted
-            )
-            self.heat_pump_information = self.pair_heat_pump_information_inputs(
-                self.inputs_sorted, self.component_types_sorted
-            )
-
         district_electricity_unused = stsv.get_input_value(component_input=self.electricity_to_building_from_district)
 
         stsv.set_output_value(self.electricity_to_building_from_district_output, district_electricity_unused)

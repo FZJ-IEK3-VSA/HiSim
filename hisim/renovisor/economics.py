@@ -1274,20 +1274,19 @@ class EconomicContextBuilder:
         A boiler, district heating and electric heating state ``power_in_watt``, which the run pins
         the generator's rated power to (``translate._write_rating``). A heat pump states its output at
         35 or 55 °C water; the run rates the machine with the one whose water temperature lies nearer the
-        flow temperature the translator rates the machine at (:meth:`GeneratorRatings.written_output`).
-        For a heat pump the package keeps, that is the plan twin's rating flow temperature, which the package's
-        emitters may have moved; for a generator the package replaces, it is the baseline twin's, whose machine
-        the stated ratings describe. For example, a gas boiler with ``power_in_watt: 30000`` is 30 kW, and a
-        heat pump stating W35 9000 W and W55 8000 W, rated at 52 °C, is 8 kW.
+        flow temperature it rates the machine at (:meth:`GeneratorRatings.written_output`), which the
+        baseline twin's heat pump carries (so an untouched existing heat pump keeps the same renewal cost
+        in the do-nothing reference and in an emitter-only retrofit plan). For example, a gas boiler with
+        ``power_in_watt: 30000`` is 30 kW, and a heat pump stating W35 9000 W and W55 8000 W, rated at
+        55 °C, is 8 kW.
 
         Returns:
             ``(size in kW, note)``, or ``None`` when the request states no rated output the
             generator takes.
 
         Raises:
-            TranslatorError: For a heat pump's stated output without the twin whose heat pump carries the
-                flow temperature that decides which output the run takes: the plan twin when kept, the
-                baseline twin when the package replaces the generator.
+            TranslatorError: For a heat pump's stated output without a baseline twin, whose heat pump
+                carries the flow temperature that decides which output the run takes.
         """
         heating = self._original.heating
         if heating.type_of_system not in HeatGenerator.heat_pumps():
@@ -1297,18 +1296,15 @@ class EconomicContextBuilder:
         stated = {option: float(getattr(heating, option)) for option in GeneratorRatings.HEAT_PUMP_OUTPUTS if getattr(heating, option) is not None}
         if not stated:
             return None
-        replaces_generator = self.HEATING_MEASURE_ID in self._measure_ids
-        twin = self._baseline_twin if replaces_generator else self._plan_twin
-        role = "baseline" if replaces_generator else "plan"
         heat_pump = next(
-            (config for _name, class_name, config in (twin.components if twin is not None else ())
+            (config for _name, class_name, config in (self._baseline_twin.components if self._baseline_twin is not None else ())
              if class_name == self.HEAT_PUMP_CLASS),
             None,
         )
         if heat_pump is None:
             raise TranslatorError(
                 "the existing heat pump's stated rated output is sized as the run takes it, at the flow temperature "
-                f"its twin rates the machine at, and no {role} twin with a heat pump was given"
+                "its twin rates the machine at, and no baseline twin with a heat pump was given"
             )
         flow_in_celsius = float(heat_pump.flow_temperature_in_celsius)
         option = GeneratorRatings.written_output(stated, flow_in_celsius)

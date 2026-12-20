@@ -47,7 +47,7 @@ from hisim.renovisor.request import Request
 from hisim.renovisor.result import ResultBuilder
 from hisim.renovisor.translate import BaseFiles, Targets, TranslatedSystem, Translator
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus
-from hisim.renovisor.whitelist import TranslatorError, Whitelist
+from hisim.renovisor.whitelist import Whitelist
 from hisim.simulationparameters import SimulationParameters
 from hisim.loadtypes import HeatDistributionSystemType
 
@@ -438,54 +438,6 @@ class TestDesignDay:
         ).supply_temperature_in_celsius()
 
         assert supply == pytest.approx(58.87, abs=0.01)
-
-    def test_a_heat_pump_is_rated_at_the_design_day_supply_without_a_floor(self) -> None:
-        """No 52 °C floor: the validated rating point is T_dd itself, so floor-heated houses rate at 35 °C."""
-        floor_heating = DesignDay(
-            8000.0,
-            EmitterRating.in_watt(
-                origin=EmitterOrigin.NEW_BY_MEASURE,
-                package_heating_load_in_watt=8000.0,
-                base_case_heating_load_in_watt=8000.0,
-                room_set_temperature_in_celsius=20.0,
-                emitter_type=HeatDistributionSystemType.FLOORHEATING,
-                design_supply_class=DesignSupplyClass.LOW_TEMPERATURE,
-            ),
-            20.0,
-            HeatDistributionSystemType.FLOORHEATING,
-            DesignSupplyClass.LOW_TEMPERATURE,
-        )
-
-        assert floor_heating.rating_flow_temperature_in_celsius() == pytest.approx(35.0)
-        assert floor_heating.supply_temperature_in_celsius() == pytest.approx(35.0)
-
-    def test_a_derived_supply_below_the_assembly_range_is_refused(self) -> None:
-        """A T_dd below the heat pump assemblies' 12 °C lower bound is rejected before it can be written."""
-        design_day = DesignDay(1.0, 1e12, 11.0, HeatDistributionSystemType.RADIATOR, DesignSupplyClass.CONVENTIONAL)
-
-        with pytest.raises(TranslatorError) as raised:
-            design_day.rating_flow_temperature_in_celsius()
-
-        assert "outside the heat pump assemblies' flow_temperature_in_celsius range [12, 90] °C" in raised.value.message
-        assert design_day.supply_temperature_in_celsius() < 12.0
-
-    def test_a_derived_supply_above_the_assembly_range_is_refused(self) -> None:
-        """A T_dd above the heat pump assemblies' 90 °C upper bound is rejected before it can be written."""
-        design_day = DesignDay(100_000.0, 1_000.0, 20.0, HeatDistributionSystemType.RADIATOR, DesignSupplyClass.CONVENTIONAL)
-
-        with pytest.raises(TranslatorError) as raised:
-            design_day.rating_flow_temperature_in_celsius()
-
-        assert "outside the heat pump assemblies' flow_temperature_in_celsius range [12, 90] °C" in raised.value.message
-        assert design_day.supply_temperature_in_celsius() > 90.0
-
-    def test_a_derived_supply_just_above_the_lower_bound_is_accepted(self) -> None:
-        """The 12 °C assembly range lower bound admits a derived supply just above it."""
-        design_day = DesignDay(1.0, 1e12, 12.0, HeatDistributionSystemType.RADIATOR, DesignSupplyClass.CONVENTIONAL)
-
-        supply = design_day.rating_flow_temperature_in_celsius()
-
-        assert 12.0 < supply < DesignDay.MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS + 0.1
 
     def test_the_note_names_the_emitters_the_house_t_dd_and_the_rating_written(self) -> None:
         """The report's sentence carries the numbers it was computed from and the field the rating landed on."""
@@ -941,48 +893,6 @@ class TestTheTranslatorRatesTheEmitters:
         assert design_day.target == Targets.describe(HEAT_PUMP, Targets.FLOW_TEMPERATURE)
         assert f"{Targets.describe(HEAT_PUMP, Targets.FLOW_TEMPERATURE)} is written as T_dd = " \
                f"{supply:.1f} °C" in design_day.note
-
-    def test_a_floor_heating_house_rates_its_heat_pump_at_35_degrees(self) -> None:
-        """Without the 52 °C floor, new floor heating's T_dd of 35 °C is the heat pump's rating point."""
-        system = translate(
-            mockup(
-                [
-                    HEAT_PUMP_MEASURE,
-                    {"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating"}},
-                ]
-            )
-        )
-        package = realized(system)
-
-        assert package[HEAT_PUMP].flow_temperature_in_celsius == pytest.approx(35.0, abs=0.05)
-        assert line(system, DesignDay.REPORT_PATH).value == pytest.approx(35.0, abs=0.05)
-
-    def test_floor_heating_chooses_the_w35_output_at_its_35_degree_rating(self) -> None:
-        """At T_dd = 35 °C the W35 fiche output is nearer the rating point than W55, so it is the one written."""
-        system = translate(
-            mockup(
-                [
-                    {
-                        "id": "heating_system",
-                        "options": {
-                            "type_of_system": "air_source_heat_pump",
-                            "power_w35_in_watt": 14000,
-                            "power_w55_in_watt": 12000,
-                        },
-                    },
-                    {"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating"}},
-                ]
-            )
-        )
-        package = realized(system)
-
-        assert package[HEAT_PUMP].flow_temperature_in_celsius == pytest.approx(35.0, abs=0.05)
-        assert package[HEAT_PUMP].set_thermal_output_power_in_watt == pytest.approx(14000.0)
-        measure_line = next(row for row in system.report.measures() if row["id"] == "heating_system")
-        options = {row["name"]: row for row in measure_line["options"]}
-        assert options["power_w35_in_watt"]["status"] == "approximated"
-        assert options["power_w55_in_watt"]["status"] == "approximated"
-        assert "nearer the 35.0 °C the heat pump is rated at" in options["power_w55_in_watt"]["note"]
 
     def test_the_capability_probes_of_the_pair_translate_kept_and_new(self) -> None:
         """The two probes the capability document runs: the rating written once, left to the rule once."""

@@ -611,10 +611,11 @@ occurred.
   that hisim-heat-pump-model-rework-fpqz.5 replaced hplib's capacity surface with the sourced relative-capacity law
   (rating at W35 vs W52 differs by about 6.4 %, the physical difference between the applications). `_flow_temperature`
   writes T_dd itself; a floor-heated house rates at 35 °C. The T_dd line's note names the field and the value written
-  there. The derived T_dd is validated against the heat pump assemblies' `flow_temperature_in_celsius` range,
-  12 to 90 °C (the room set point's lower bound to the stated design-flow upper bound), and fails the translation
-  loudly outside it; the sourced capacity law extrapolates below its 24 °C evidenced range and refuses a non-positive
-  capacity rather than clamping it.
+  there. The derived T_dd is checked against the heat pump assemblies' `flow_temperature_in_celsius` range,
+  12 to 90 °C (the room set point's lower bound to the stated design-flow upper bound): a non-finite T_dd or one
+  below 12 °C fails the translation loudly, while T_dd above 90 °C clamps the rating temperature to 90 °C and keeps
+  T_dd itself un-clamped so flag (a) still fires per D6; the sourced capacity law extrapolates outside its 24 to
+  65 °C evidenced range and refuses a non-positive capacity rather than clamping it.
 - *Amended (owner, 2026-12-05):* a package that gives a house without a water circuit its first one (the base case
   is direct electric heating, the package brings a heat pump without the emitter measure) gets new emitters, rated
   at 1.1 × the package's own load as under D3, not "kept" emitters at the base case's load: the base case ran no

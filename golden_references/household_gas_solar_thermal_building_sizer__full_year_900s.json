@@ -829,7 +829,7 @@
     },
     "tag": "Gas Boiler",
     "unit": "kg",
-    "value": 3393.744
+    "value": 3393.7524100914025
   },
   "BUI1.Gas Boiler.OPEX - Fuel costs (CondensingGasBoiler)": {
     "building": "BUI1",
@@ -844,7 +844,7 @@
     },
     "tag": "Gas Boiler",
     "unit": "EUR",
-    "value": 1053.4747
+    "value": 1053.4773106325395
   },
   "BUI1.Gas Boiler.OPEX - Maintenance costs (CondensingGasBoiler)": {
     "building": "BUI1",
@@ -904,7 +904,7 @@
     },
     "tag": "Gas Boiler",
     "unit": "kg",
-    "value": 3417.264
+    "value": 3417.2724100914024
   },
   "BUI1.Gas Boiler.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (CondensingGasBoiler)": {
     "building": "BUI1",
@@ -919,7 +919,7 @@
     },
     "tag": "Gas Boiler",
     "unit": "EUR",
-    "value": 1485.1146999999999
+    "value": 1485.1173106325393
   },
   "BUI1.Gas Boiler.Total Gas consumption (energy) (CondensingGasBoiler)": {
     "building": "BUI1",
@@ -964,7 +964,7 @@
     },
     "tag": "Gas Boiler",
     "unit": "l",
-    "value": 1278438.9
+    "value": 1278442.1
   },
   "BUI1.Gas Boiler.Total thermal energy delivered (CondensingGasBoiler)": {
     "building": "BUI1",

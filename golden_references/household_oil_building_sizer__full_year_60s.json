@@ -1385,7 +1385,7 @@
     },
     "tag": "Oil Boiler",
     "unit": "kWh",
-    "value": 15235.6
+    "value": 15235.5
   },
   "BUI1.Oil Boiler.Total Oil consumption (mass) (ConventionalOilBoiler)": {
     "building": "BUI1",

@@ -203,6 +203,23 @@ judgement, author human, until someone re-reads their sources, stores the excerp
 them is an early item of the data track (bead hisim-cost-reread-human-sources-hc87). No cost figure changes; what a
 reader sees is that almost the whole database is judgement on the day step 4 ships.
 
+**D18 — A KPI of `result.json` with at least one cost-database input of author `ai` is labelled `PARTIAL`, proposed
+to the frontend team as HiSim's suggestion** (owner, 2026-12-20). Measured on the Irish mockup over a full year, only
+the yearly emissions change; the KPI's `source` sentence says which of the two reasons for `PARTIAL` applies.
+
+**D19 — A cash-flow entry cites only the fields its amount uses** (owner, 2026-12-20): an investment cites price,
+size, count, scaling, installation and a zero planning cost, not the row's maintenance rate, service life or VAT
+(VAT enters only net-basis subsidies, which cite it). Done before step 4, with no number change.
+
+**D20 — Whoever builds the economic parameters states each value's origin** (owner, 2026-12-20), as step 3e does for
+sizes: a stated value equal to the engine default keeps its stated origin, not `ENGINE_DEFAULT`. The RenoVisor
+request carries no economic parameters; the backend's staged `--parameters` block states its keys as
+`CONFIG_OVERRIDE`, and a scenario that changes a field drops that field's statement. Units: a numeric record
+always has one (`calendar year` for years, `1` for shares), a categorical record none.
+
+**D21 — The embodied-CO2 KPI of `result.json` gets an input list too** (owner, 2026-12-20): its request inputs (the
+material footprint per m2 and the element areas) are recorded, although they are not cost-database values.
+
 ## 3. Terms
 
 - **Input**: one resolved number or categorical choice that enters the cost calculation, i.e. one
@@ -266,7 +283,7 @@ Rules the loader enforces (a `CostDataError`, as for an unknown source id today)
 | `field_data` | at least one source of kind `FIELD_DATA` (§4.3) |
 | `published` | an excerpt of a source that is not `EXPERT_ESTIMATE`, whose value and unit equal the stored best estimate, and that source's archive path and hash (§4.3) |
 | `derived` | a `derivation` whose operands are excerpts or other database values (§4.3) |
-| `judgement` | registered sources; an estimate (author `ai`, or a value no cited source states) also needs a source of kind `EXPERT_ESTIMATE` naming who estimated, when and on what basis, and for author `ai` its batch file (§4.7). A value whose cited source states it but has no checked excerpt is `judgement` with those sources alone (§3, D17) |
+| `judgement` | registered sources; an estimate (author `ai`, or a value no cited source states) also needs a source of kind `EXPERT_ESTIMATE` naming who estimated, when and on what basis, and for author `ai` or `ai_checked_by_human` its batch file (§4.7), named by that entry's `estimate_batch` field. `src_ai_estimates` is the one legacy entry without a batch; a ratchet test pins the number of values citing it, and each data pull request lowers it. An AI transcription of a source that states the value (the Irish subsidy schemes) is no estimate. A value whose cited source states it but has no checked excerpt is `judgement` with those sources alone (§3, D17) |
 | `ai_checked_by_human` | a `checked` block: `{"by": "<name>", "on": "<date>", "what": "<what was checked>"}` (D12) |
 | a band (`min` ≠ `max`) | `band_basis`; `source_statistic` and `source_range` need an excerpt or a `FIELD_DATA` source that states the two ends |
 | a device row | `price_scope` (D7) |
@@ -409,7 +426,7 @@ apportionable maintenance share without an allocation file (0). It leaves for th
 size and count and the economic-context facts, whose origin only the adapter knows; the terms of an explicit tariff
 contract; the subsidy context answers that decide eligibility and caps; the energy sold under an operational
 subsidy and the staged plan's share of energy sold (`SIMULATION_OUTPUT`). Some records stand uncited in a given
-perspective (the VAT rate where no net-cost scheme applies), so the completeness test asks for at least one id per
+perspective (the VAT rate of a subject no net-cost scheme concerns), so the completeness test asks for at least one id per
 entry and a record for every read, not a citation of every record. After the last one, a test asserts that every `CashFlowEntry` of
 the reference setups carries at least one id and that no calculator reads a database value without a record.
 
@@ -422,7 +439,7 @@ the reference setups carries at least one id and that no calculator reads a data
 | Financing | `calculators/financing_application.py`: loan disbursement, interest, principal, financing subsidy | each entry cites the loan terms it was computed from (request or scheme record) |
 | Subsidies | subsidy records resolve only against the subsidy registry; the modernisation levy (`actors.py`) and the replacement reserve (`calculators/reserve.py`) carry no ids | the two registries are resolved together for the input list; levy and reserve entries cite the allocation rule and the entries they are computed from |
 | CO2 damage | `calculators/co2.py` | the entry cites the damage cost record and the emission records |
-| Embodied CO2 | no record (bead hisim-mlpl) | `embodied_co2` is a provenance field like any other (§4.2); since it enters no euro amount, its ids live in `lifecycle_costs.json` under `lifecycle_co2.embodied_provenance_ids_by_subject` (decided 2026-12-20), and the staged plan's CO2 result gains them in step 4 |
+| Embodied CO2 | no record (bead hisim-mlpl) | `embodied_co2` is a provenance field like any other (§4.2); since it enters no euro amount, its ids live in `lifecycle_costs.json` under `lifecycle_co2.embodied_provenance_ids_by_subject` (decided 2026-12-20), and the staged plan's CO2 result gains them, with its sunk-cost and operational ids, in the second step-4 preparation |
 | Residual values | computed from investment and service life | the entry carries the ids of both (already so; step 3 pins it with tests) |
 | Removal cost of a replaced asset | `context_resolution.py:423-431`: a raw lookup, 0 when the row is missing | a recorded lookup; a missing row fails with `CostDataError` (D6); a stated 0 stays a value (D8). A register entry that states the old asset's price (`replacement_cost_override_in_euro`) may state `removal_cost_in_euro` beside it; without a row and without that field the run fails (decided 2026-12-20) |
 | Old asset's price and life for sunk cost and anyway credit | `context_resolution.py:505-523` | recorded lookups |
@@ -437,6 +454,15 @@ entries (delivered heat, payback year) lists the inputs of the values it is comp
 other than the cost database (a request value, a reader's quote, a scenario overlay, a simulation output) is listed
 with its origin and the source text the request carries, and `evidence_class` and `author` null (D13).
 
+Some figures are not built from cash-flow entries and cite records directly: operational CO2 per carrier
+(emission factor, energy bought), the sunk cost per subject (the replaced asset's price, size, life and age), the
+maximum of every subsidy scheme, awarded or not, the billed peak of a capacity charge, and the delivered heat the
+levelized cost of heat divides by (`divisor_parameters`). They carry their ids beside the figure
+(`operational_provenance_ids_by_carrier`, `sunk_cost_provenance_ids_by_subject`, `delivered_heat_provenance_ids`).
+The embodied-CO2 KPI of `result.json` rests on request values only (D21); its records live in the RenoVisor KPI
+block's own ledger (`KpiBlock.input_ledger`, `KpiBlock.input_ids`), since `hisim/economics` may not import
+`hisim.renovisor`.
+
 Proposed shape, to be agreed with the frontend team in one renovisorissues spec before any code (D4, D16; bead
 hisim-cost-inputs-contract-spec-crpz). The same three sections are added to `economics_result.json` and to
 `result.json`; no existing key changes:
@@ -445,7 +471,7 @@ hisim-cost-inputs-contract-spec-crpz). The same three sections are added to `eco
 "inputs": [
   {"id": 12, "parameter": "devices_IE.PV@2026.specific_investment",
    "value": {"min": 750, "best_estimate": 900, "max": 1150}, "unit": "EUR/kW",
-   "origin": "cost_database", "evidence_class": "judgement", "author": "ai", "band_basis": "judgement",
+   "origin": "DATABASE_ENTRY", "evidence_class": "judgement", "author": "ai", "band_basis": "judgement",
    "price_scope": "installed", "source_ids": ["src_ai_estimates"], "derivation": null, "checked": null,
    "detail": null}
 ],
@@ -460,8 +486,12 @@ hisim-cost-inputs-contract-spec-crpz). The same three sections are added to `eco
 ```
 
 `value_inputs` maps the JSON pointer of each figure of the document to the sorted ids of its inputs; a series (an
-annual row) has one list for the series. One table plus id lists keeps the documents small: the measured run has 46
-to 54 inputs per perspective and at most 5 per cash-flow entry (§7). No share, no weight and no rating of a value is
+annual row) has one list for the series. One table plus id lists keeps the documents small: on the Irish mockup after the
+step-4 preparation, 143 to 195 inputs per perspective, 1 to 11 per cash-flow entry, and the three sections add about
+104 kB to `economics_result.json` (13 kB with gzip). In `economics_result.json` an id is the input's index in the
+`cost_provenance.json` beside it; `result.json` copies the inputs it cites from two ledgers (the cost ledger and the
+KPI block's own) into one table and numbers them itself. The shape is the draft of the interface-bundle files
+`cost-inputs.*`, proposed to the frontend and backend teams before any code. No share, no weight and no rating of a value is
 written (D4). `sources` carries the citation, the URL and the excerpts, never `archive_path`: the archive is private
 (D14).
 
@@ -530,7 +560,11 @@ registry entry (kind `EXPERT_ESTIMATE`, author `ai`):
     "second_estimate": {"value": {…}, "sources_read": [...], "reasoning": "…", "agrees": true}}]}
 ```
 
-The repository check holds each committed `judgement`, `ai` value equal to the estimate its batch file states.
+The repository check holds each committed `judgement`, `ai` value equal to the estimate its batch file states. A field
+stored as one number equals the best estimate; a banded field equals the whole band. Until bead
+hisim-cost-citation-checks-6doj adds excerpts, `sources_read` names registry ids without `#excerpt`. The procedure
+and the brief template are in `hisim/cost_database/estimates/README.md`; the plausibility step is a person's check
+there, since the panel needs simulated reference setups.
 
 Order of work:
 
@@ -625,8 +659,13 @@ Bead hisim-envelope-cost-overlay-k5sy.
 - Data tests in `tests/test_economics_data_and_integration.py`: the shipped database passes the repository check; no
   value is rated `published` without an excerpt, an archive path and a hash; after step 2 no row has row-level
   sources; every committed AI estimate equals its batch file.
-- Ledger completeness (step 3): on the reference setups every cash-flow entry has at least one id and every record
-  has an evidence class or one of the origins of D13.
+- Ledger completeness (step 3; `tests/economics/test_ledger_completeness.py` and, marked `system_setups`,
+  `tests/test_ledger_completeness_runs.py`): on the reference setups every cash-flow entry has at least one id; every
+  record has an evidence class or one of the origins D13 lets go without one (`REQUEST`, `CONFIG_OVERRIDE`,
+  `SCENARIO_OVERLAY`, `SIMULATION_OUTPUT`, `IN_MEMORY_DEFINITION`), the ledger itself refusing an unrated
+  `DATABASE_ENTRY` or `ENGINE_DEFAULT`; and a test-only read tracker holds every read of a device row, price row,
+  escalation rate or CO2 path point during an evaluation to a record of the same parameter. The tracker sees only
+  the paths the reference setups exercise, and not tariff catalogs, allocation files or subsidy schemes.
 - Payload (step 4): both documents validate against their schemas; every pointer in `value_inputs` resolves to a
   figure of its document, every figure built from cash flows has a pointer, every id resolves in `inputs`, every
   source id in `sources`; no `archive_path` is written; `tests/renovisor/` holds the bundle's example to the schema

@@ -565,7 +565,7 @@ def build_energy_flows(
         volume_band = working_band + UncertainValue.exact(flexibility)
         # The flexibility correction escalates at the spread rate, recorded only when there is one.
         spread_rate = rates.spread(carrier) if flexibility else carrier_rate
-        if flexibility:
+        if flexibility and spread_rate.provenance_id not in working_provenance_ids:
             working_provenance_ids += (spread_rate.provenance_id,)
         general_rate = rates.general()
 

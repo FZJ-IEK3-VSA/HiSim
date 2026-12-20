@@ -25,6 +25,7 @@ from hisim.economics.perspectives import InstallationContext, Perspective, Subsi
 from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.economics.results import LifecycleCo2Result, LifecycleCostResult
 from hisim.economics.serialization import asset_from_json, asset_to_json, result_from_json
+from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
@@ -155,6 +156,17 @@ class TestEmbodiedCo2:
         """The key is always written, so a reader need not tell a missing key from no subject."""
         assert LifecycleCo2Result().to_json()["embodied_provenance_ids_by_subject"] == {}
 
+    def test_staged_evaluation_preserves_embodied_provenance_ids(self, database):
+        """`StagedEvaluator._splice_co2` merges `embodied_provenance_ids_by_subject` onto the plan's CO2 result."""
+        stages = [Stage(inputs=make_inputs(), from_year=0, label="stage 0")]
+        staged = StagedEvaluator(database).evaluate(stages, PARAMETERS, BROWNFIELD)
+        co2 = staged.plan.lifecycle_co2_result
+        assert staged.ledger is not None
+        assert "Envelope.Windows" in co2.embodied_provenance_ids_by_subject
+        assert "HeatPump" in co2.embodied_provenance_ids_by_subject
+        (win_id,) = co2.embodied_provenance_ids_by_subject["Envelope.Windows"]
+        assert staged.ledger.get(win_id).parameter == "devices_DE.WINDOWS_TRIPLE_GLAZED@2026.embodied_co2"
+
 
 class TestRemovalCost:
     """The removal cost of a replaced asset is read from that asset's row and recorded."""
@@ -219,6 +231,19 @@ class TestRemovalCost:
         assert [result.ledger.get(record_id).parameter for record_id in removal.provenance_ids] == [
             "devices_DE.GAS_HEATER@2026.removal_cost_in_euro"
         ]
+        assert "devices_DE.GAS_HEATER@2026.removal_cost_in_euro" not in _cited(result, "HeatPump", CostCategory.INVESTMENT)
+
+    def test_a_zero_removal_cost_is_cited_on_investment_when_no_removal_entry_is_emitted(self, result):
+        """Spec D8: when removal_cost_in_euro is 0 EUR (no REMOVAL entry), INVESTMENT cites the replaced asset's removal record."""
+        assert not [entry for entry in result.timeline.entries if entry.category is CostCategory.REMOVAL]
+        cited = _cited(result, "HeatPump", CostCategory.INVESTMENT)
+        assert "devices_DE.GAS_HEATER@2026.removal_cost_in_euro" in cited
+
+    @pytest.mark.parametrize("bad_removal", [-1.0, UncertainValue(0.0, -10.0, 50.0)])
+    def test_negative_removal_cost_on_existing_asset_is_rejected(self, bad_removal):
+        """A negative removal cost would skip REMOVAL while subtracting from modernization cost."""
+        with pytest.raises(ValueError, match="removal_cost_in_euro must be >= 0"):
+            _gas_heater(removal=bad_removal)
 
 
 class TestRegisterCostField:

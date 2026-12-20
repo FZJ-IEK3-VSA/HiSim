@@ -2609,29 +2609,29 @@ class StagedEvaluator:
         Returns:
             The plan's CO2 accounting.
         """
-        by_year: List[float] = []
-        for year in range(horizon + 1):
-            series = per_stage[active[year]].lifecycle_co2_result.operational_co2_by_year_in_kg
-            by_year.append(series[year] if year < len(series) else 0.0)
+        by_year = [
+            series[y] if y < len(series) else 0.0
+            for y in range(horizon + 1) for series in (per_stage[active[y]].lifecycle_co2_result.operational_co2_by_year_in_kg,)
+        ]
         by_carrier: Dict[str, float] = {}
         for index, result in enumerate(per_stage):
             years_active = sum(1 for year in range(1, horizon + 1) if active[year] == index)
-            if years_active == 0 or horizon == 0:
-                continue
-            for carrier, mass in result.lifecycle_co2_result.operational_co2_by_carrier_in_kg.items():
-                by_carrier[carrier] = by_carrier.get(carrier, 0.0) + mass * years_active / horizon
+            if years_active and horizon:
+                for carrier, mass in result.lifecycle_co2_result.operational_co2_by_carrier_in_kg.items():
+                    by_carrier[carrier] = by_carrier.get(carrier, 0.0) + mass * years_active / horizon
         embodied_by_subject: Dict[str, float] = {}
+        embodied_ids: Dict[str, List[int]] = {}
         factors: Dict[str, float] = {}
         for result in per_stage:
-            factors.update(result.lifecycle_co2_result.emission_factor_by_carrier_in_kg_per_kwh)
-            for subject, mass in result.lifecycle_co2_result.embodied_by_subject_in_kg.items():
+            co2 = result.lifecycle_co2_result
+            factors.update(co2.emission_factor_by_carrier_in_kg_per_kwh)
+            for subject, mass in co2.embodied_by_subject_in_kg.items():
                 embodied_by_subject[subject] = max(embodied_by_subject.get(subject, 0.0), mass)
+            for subject, ids in co2.embodied_provenance_ids_by_subject.items():
+                embodied_ids[subject] = list(dict.fromkeys(embodied_ids.get(subject, []) + ids))
         embodied = sum(embodied_by_subject.values())
         return LifecycleCo2Result(
-            embodied_co2_in_kg=embodied,
-            operational_co2_by_year_in_kg=by_year,
-            operational_co2_by_carrier_in_kg=by_carrier,
-            total_co2_in_kg=embodied + sum(by_year),
-            embodied_by_subject_in_kg=embodied_by_subject,
-            emission_factor_by_carrier_in_kg_per_kwh=factors,
+            embodied_co2_in_kg=embodied, operational_co2_by_year_in_kg=by_year, operational_co2_by_carrier_in_kg=by_carrier,
+            total_co2_in_kg=embodied + sum(by_year), embodied_by_subject_in_kg=embodied_by_subject,
+            emission_factor_by_carrier_in_kg_per_kwh=factors, embodied_provenance_ids_by_subject=embodied_ids,
         )

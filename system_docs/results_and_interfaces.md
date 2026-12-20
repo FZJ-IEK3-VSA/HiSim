@@ -8,12 +8,14 @@ rules are in `testing.md`, the commit and PR form in `coding_style.md` §9 and �
 
 - **A result change is any KPI that moves beyond the golden tolerance** (§3) in a pair of
   `scripts/golden_config.json`, or a KPI that appears, disappears or changes its unit or address. The golden
-  gate decides: on simulation-relevant pull requests against `main` selected by `scripts/ci_changes.py`
-  (and scheduled callers), `golden-check.yml` runs the one-week pairs and `golden-year.yml` the
-  full-year pairs, both at once and beside the rest of CI. Each runs at two step lengths,
-  60 s and RenoVisor's 900 s (`one_week_60s`, `one_week_900s`, `full_year_60s`, `full_year_900s`), because the
-  part-load rules and the start-of-step nodes act only above 600 s; `golden_references/README.md` lists the sets. A stacked pull request gets
-  neither until it is retargeted to `main`; dispatching both workflows on its branch checks it earlier. A fork pull
+  gate decides: on simulation-relevant pull requests against `main` (and stacked `bot/**` pull requests once
+  labeled `run-ci`) selected by `scripts/ci_changes.py` (and scheduled callers), `golden-check.yml` runs the
+  one-week pairs and `golden-year.yml` the full-year pairs, both at once and beside the rest of CI. Each runs
+  at two step lengths, 60 s and RenoVisor's 900 s (`one_week_60s`, `one_week_900s`, `full_year_60s`,
+  `full_year_900s`), because the part-load rules and the start-of-step nodes act only above 600 s;
+  `golden_references/README.md` lists the sets. Other stacked pull requests get neither until they are labeled
+  `run-ci` (on `bot/**`) or retargeted to `main`; dispatching both workflows on a branch checks it earlier. A
+  fork pull
   request never runs `golden-year.yml` (its fork guard), so the `base` tests that read committed full-year goldens
   only re-check those committed values on a fork rather than live code; that accepted coverage loss
   (`hisim-ci-speed-60sv.11`) leaves fork pull requests with the live one-week `golden-check.yml` tier, while branches

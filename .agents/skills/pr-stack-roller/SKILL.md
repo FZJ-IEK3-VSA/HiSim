@@ -18,8 +18,8 @@ interview** and **(2) clicking Merge on GitHub**.
   auditing a `golden-update.yml` bless PR, check out **only** the intended golden JSON files +
   `golden_references/manifest.json` into the corresponding feature PR.
 - **Never rebase or force-push**; always propagate fixes with `git merge --no-edit`.
-- **Never touch `/home/gemini/HiSim`**; work exclusively in dedicated worktrees (e.g.
-  `/home/gemini/HiSim-wt1` and `/home/gemini/HiSim-wt2`).
+- **Never touch the main checkout**; work exclusively in dedicated sibling git worktrees (e.g.
+  `../HiSim-wt1` and `../HiSim-wt2`).
 - **Keep max 2 concurrent PRs** in CI / `golden-update.yml`.
 - **Never silently widen `tests/time_resolution_tolerances.py` or skip/relax physics assertions**;
   always diagnose the root cause and ask the user via `ask_question`.

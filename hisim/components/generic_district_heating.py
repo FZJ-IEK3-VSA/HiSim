@@ -1261,12 +1261,15 @@ class DistrictHeatingController(L1ControllerComponent):
         pass
 
     def i_save_state(self) -> None:
-        """Save the current state."""
+        """Make the mode the step ended with the next step's start mode."""
         self.previous_controller_mode = self.controller_mode
 
     def i_restore_state(self) -> None:
-        """Restore the previous state."""
-        self.controller_mode = self.previous_controller_mode
+        """Restore nothing: every pass decides from the start-of-step mode, which no pass changes.
+
+        The end-of-step mode is not reset either. An unforced pass overwrites it; under forced convergence it stays
+        the mode of the last unforced pass, the one the held output shows.
+        """
 
     def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
         """Doublecheck."""
@@ -1338,7 +1341,7 @@ class DistrictHeatingController(L1ControllerComponent):
 
         self.controller_mode = DiverterValve.determine_operating_mode(
             with_domestic_hot_water_preparation=self.config.with_domestic_hot_water_preparation,
-            current_controller_mode=self.controller_mode,
+            current_controller_mode=self.previous_controller_mode,
             is_heating_season=is_heating_season,
             water_temperature_input_sh_in_celsius=sh_current_temperature_deg_c,
             water_temperature_input_dhw_in_celsius=(

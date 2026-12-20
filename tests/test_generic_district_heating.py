@@ -260,3 +260,60 @@ def test_the_connection_contributes_the_conventional_design_supply_class() -> No
     config.connected_load_in_w = 20000.0
     facts = DistrictHeatingConfig.sizing_facts(config, SizingContext())
     assert facts["generator_design_supply_class"] is lt.DesignSupplyClass.CONVENTIONAL
+
+
+@pytest.mark.base
+def test_the_controller_commits_the_mode_it_held_after_a_forced_pass() -> None:
+    """A forced pass must not discard the mode the step decided, or the next step loses the charge latch.
+
+    A forced pass republishes the outputs of the last unforced pass. Restoring the start-of-step mode into the
+    controller on every pass and saving that instead would commit a different mode than the output shows, and the
+    next step would ignore the running hot-water charge.
+    """
+    controller = given_default_controller_testee(with_warm_water=True)
+    stsv, fakes = AllInputsRig.build(controller)
+    step_values = {
+        DistrictHeatingController.WaterTemperatureInputFromHeatDistributionSystem: 30.0,
+        DistrictHeatingController.SpaceHeatingSupplyTemperatureSetInCelsius: 30.0,
+        DistrictHeatingController.HeatingSeason: 0.0,
+        DistrictHeatingController.WaterTemperatureInputFromWarmWaterStorage: 40.0,
+    }
+    controller.i_save_state()
+    controller.i_restore_state()
+    unforced = AllInputsRig.step(controller, stsv, fakes, step_values)
+    assert HeatingMode(unforced[DistrictHeatingController.OperatingMode]) is HeatingMode.DOMESTIC_HOT_WATER
+    controller.i_restore_state()
+    forced = AllInputsRig.step(controller, stsv, fakes, step_values, force_convergence=True)
+    assert forced[DistrictHeatingController.OperatingMode] == unforced[DistrictHeatingController.OperatingMode]
+    controller.i_save_state()
+    assert controller.previous_controller_mode is HeatingMode.DOMESTIC_HOT_WATER
+    controller.i_restore_state()
+    step_values[DistrictHeatingController.WaterTemperatureInputFromWarmWaterStorage] = 50.0
+    next_step = AllInputsRig.step(controller, stsv, fakes, step_values)
+    assert HeatingMode(next_step[DistrictHeatingController.OperatingMode]) is HeatingMode.DOMESTIC_HOT_WATER
+
+
+@pytest.mark.base
+def test_the_controller_decides_every_pass_from_the_start_of_step_mode() -> None:
+    """A second pass in the same step must decide from the start-of-step mode, not latch the first pass's mode.
+
+    The first pass sees a 40 °C tank and starts a hot-water charge. Raising the tank to 50 °C within the same step
+    must end the charge decision because the start-of-step mode was OFF; deciding from the first pass's mode would
+    keep charging to 60 °C.
+    """
+    controller = given_default_controller_testee(with_warm_water=True)
+    stsv, fakes = AllInputsRig.build(controller)
+    step_values = {
+        DistrictHeatingController.WaterTemperatureInputFromHeatDistributionSystem: 30.0,
+        DistrictHeatingController.SpaceHeatingSupplyTemperatureSetInCelsius: 30.0,
+        DistrictHeatingController.HeatingSeason: 0.0,
+        DistrictHeatingController.WaterTemperatureInputFromWarmWaterStorage: 40.0,
+    }
+    controller.i_save_state()
+    controller.i_restore_state()
+    first_pass = AllInputsRig.step(controller, stsv, fakes, step_values)
+    assert HeatingMode(first_pass[DistrictHeatingController.OperatingMode]) is HeatingMode.DOMESTIC_HOT_WATER
+    step_values[DistrictHeatingController.WaterTemperatureInputFromWarmWaterStorage] = 50.0
+    second_pass = AllInputsRig.step(controller, stsv, fakes, step_values)
+    assert HeatingMode(second_pass[DistrictHeatingController.OperatingMode]) is HeatingMode.OFF
+    assert controller.previous_controller_mode is HeatingMode.OFF

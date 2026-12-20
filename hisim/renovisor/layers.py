@@ -24,6 +24,8 @@ import copy
 import dataclasses
 from dataclasses import dataclass
 from enum import Enum
+import math
+import threading
 from typing import Any, ClassVar, Dict, Mapping, Optional, Sequence, Tuple
 
 from hisim.renovisor.apply import AddedLayer
@@ -70,7 +72,10 @@ class SimulatedEnvelope:
     #: A shared-cache hit gives the calling envelope its own deep copy, matching a fresh computation;
     #: within one envelope :meth:`information` also memoizes the result in ``_information``. The cache
     #: is bounded: inserting past :attr:`INFORMATION_CACHE_CAPACITY` evicts its oldest entry (FIFO).
-    _INFORMATION: ClassVar[Dict[Tuple[Any, Optional[float]], Any]] = {}
+    _INFORMATION: ClassVar[Dict[Tuple[Any, Any], Any]] = {}
+
+    #: Guards reads, writes, and FIFO eviction on :attr:`_INFORMATION`.
+    _INFORMATION_LOCK: ClassVar[threading.Lock] = threading.Lock()
 
     #: The most entries :attr:`_INFORMATION` keeps; zero disables the shared cache. A negative or
     #: non-integer value raises on the next :meth:`information` call.
@@ -108,7 +113,9 @@ class SimulatedEnvelope:
             frozen: Any = ("none",)
         elif isinstance(value, Enum):
             frozen = ("enum", type(value).__module__, type(value).__qualname__, cls._freeze(value.value))
-        elif isinstance(value, (bool, int, float, str, bytes)):
+        elif isinstance(value, float):
+            frozen = ("float_nan",) if math.isnan(value) else (type(value).__name__, value)
+        elif isinstance(value, (bool, int, str, bytes)):
             frozen = (type(value).__name__, value)
         elif dataclasses.is_dataclass(value) and not isinstance(value, type):
             frozen = (
@@ -171,12 +178,20 @@ class SimulatedEnvelope:
         """
         capacity = type(self)._information_cache_capacity()
         cache = type(self)._INFORMATION
-        while len(cache) > capacity:
-            del cache[next(iter(cache))]
+        lock = type(self)._INFORMATION_LOCK
+        with lock:
+            while len(cache) > capacity:
+                del cache[next(iter(cache))]
         if self._information is not None:
             return self._information
-        key = (self._freeze(self._config), self._temperature)
-        cached = cache.get(key)
+        temperature_key: Any = (
+            None
+            if self._temperature is None
+            else (("float_nan",) if math.isnan(self._temperature) else float(self._temperature))
+        )
+        key = (self._freeze(self._config), temperature_key)
+        with lock:
+            cached = cache.get(key)
         if cached is not None:
             self._information = copy.deepcopy(cached)
             return self._information
@@ -203,9 +218,12 @@ class SimulatedEnvelope:
             config.heating_reference_temperature_in_celsius = float(self._temperature)
         self._information = BuildingInformation(config)
         if capacity > 0:
-            while len(cache) >= capacity:
-                del cache[next(iter(cache))]
-            cache[key] = copy.deepcopy(self._information)
+            copied = copy.deepcopy(self._information)
+            with lock:
+                if key not in cache:
+                    while len(cache) >= capacity:
+                        del cache[next(iter(cache))]
+                cache[key] = copied
         return self._information
 
     def stated_area(self, element: ThermalElement) -> Optional[float]:

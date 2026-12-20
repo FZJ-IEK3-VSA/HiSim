@@ -17,10 +17,9 @@ import pytest
 import hisim.components.building as building_package
 from hisim.config import ComponentID
 from hisim.energy_system.errors import EnergySystemFormatError
-from hisim.renovisor import translate as translate_module
+from hisim.renovisor import base_models as base_models_module
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.layers import SimulatedEnvelope
-from hisim.renovisor.translate import Translator
 from hisim.renovisor.whitelist import Condition, ItemKind, Unmapped, Whitelist, WhitelistEntry
 
 pytestmark = pytest.mark.base
@@ -45,6 +44,7 @@ class TestContractFileCache:
         original = ContractFiles._load
 
         def counting(_cls: Any, filename: str) -> Any:
+            """Record one contract-file parse and delegate to the original loader."""
             calls.append(filename)
             return original(filename)
 
@@ -110,6 +110,7 @@ class TestContractFileCache:
         original = ContractFiles._load
 
         def counting(_cls: Any, filename: str) -> Any:
+            """Record one contract-file parse and delegate to the original loader."""
             calls.append(filename)
             return original(filename)
 
@@ -147,6 +148,7 @@ class TestWhitelistCache:
         original = Whitelist._entry
 
         def counting(_cls: Any, row: Mapping[str, Any], index: int) -> WhitelistEntry:
+            """Record one whitelist entry parse and delegate to the original parser."""
             calls.append(index)
             return original(row, index)
 
@@ -325,6 +327,11 @@ class TestSimulatedEnvelopeCache:
         with pytest.raises(TypeError, match="bytearray"):
             SimulatedEnvelope._freeze(bytearray(b"x"))
 
+    def test_freeze_normalizes_nan_so_it_does_not_churn_the_cache(self) -> None:
+        """Two NaN floats freeze to equal keys distinct from strings so NaN cannot cause cache churn."""
+        assert SimulatedEnvelope._freeze(float("nan")) == SimulatedEnvelope._freeze(float("nan"))
+        assert SimulatedEnvelope._freeze(float("nan")) != SimulatedEnvelope._freeze("nan")
+
     def test_information_is_computed_once_per_configuration_and_copied(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -334,6 +341,7 @@ class TestSimulatedEnvelopeCache:
         original = building_package.BuildingInformation
 
         def counting(config: Any) -> Any:
+            """Record one BuildingInformation build and delegate to the original class."""
             calls.append(config)
             return original(config)
 
@@ -399,6 +407,7 @@ class TestSimulatedEnvelopeCache:
         original = building_package.BuildingInformation
 
         def counting(config: Any) -> Any:
+            """Record one BuildingInformation build and delegate to the original class."""
             calls.append(config)
             return original(config)
 
@@ -484,7 +493,7 @@ class TestSimulatedEnvelopeCache:
 
 
 class TestBaseModelCache:
-    """``Translator._BASE_MODELS`` loads once per stamp, copies, invalidates, and preserves loader errors."""
+    """``base_models._BASE_MODELS`` loads once per stamp, copies, invalidates, and preserves loader errors."""
 
     BASE_TEXT = (
         "schema_version: 3\n"
@@ -502,18 +511,19 @@ class TestBaseModelCache:
         """An unchanged base loads once; nested config is isolated; a changed twin replaces its entry."""
         base = tmp_path / "base.energy_system.yaml"
         base.write_text(self.BASE_TEXT.format(name="first"), encoding="utf-8")
-        monkeypatch.setattr(Translator, "_BASE_MODELS", {})
+        monkeypatch.setattr(base_models_module, "_BASE_MODELS", {})
         loads: List[Path] = []
-        original = translate_module.load_energy_system
+        original = base_models_module.load_energy_system
 
         def counting(path: Path) -> Any:
+            """Record one base-file load and delegate to the original loader."""
             loads.append(path)
             return original(path)
 
-        monkeypatch.setattr(translate_module, "load_energy_system", counting)
+        monkeypatch.setattr(base_models_module, "load_energy_system", counting)
 
-        first = Translator._load_base(base)
-        second = Translator._load_base(base)
+        first = base_models_module.load_base_model(base)
+        second = base_models_module.load_base_model(base)
 
         assert loads == [base]
         assert first is not second
@@ -524,14 +534,14 @@ class TestBaseModelCache:
         second_config = second.components["Dummy"].config
         assert isinstance(second_config, dict)
         second_config["marker"] = "changed_on_hit"
-        assert "marker" not in Translator._load_base(base).components["Dummy"].config
+        assert "marker" not in base_models_module.load_base_model(base).components["Dummy"].config
 
         base.write_text(self.BASE_TEXT.format(name="second") + "# padding\n", encoding="utf-8")
-        third = Translator._load_base(base)
+        third = base_models_module.load_base_model(base)
 
         assert third.name == "second"
         assert loads == [base, base]
-        assert len(Translator._BASE_MODELS) == 1
+        assert len(base_models_module._BASE_MODELS) == 1
 
     def test_same_size_mtime_change_reloads_base_model(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -543,20 +553,20 @@ class TestBaseModelCache:
         assert len(first_text.encode("utf-8")) == len(second_text.encode("utf-8"))
         base.write_text(first_text, encoding="utf-8")
         first_stat = base.stat()
-        monkeypatch.setattr(Translator, "_BASE_MODELS", {})
+        monkeypatch.setattr(base_models_module, "_BASE_MODELS", {})
 
-        assert Translator._load_base(base).name == "alpha"
+        assert base_models_module.load_base_model(base).name == "alpha"
 
         base.write_text(second_text, encoding="utf-8")
         os.utime(base, ns=(first_stat.st_atime_ns, first_stat.st_mtime_ns + 1_000_000_000))
         assert base.stat().st_size == first_stat.st_size
-        assert Translator._load_base(base).name == "bravo"
-        assert len(Translator._BASE_MODELS) == 1
+        assert base_models_module.load_base_model(base).name == "bravo"
+        assert len(base_models_module._BASE_MODELS) == 1
 
     def test_a_missing_base_file_keeps_the_loaders_format_error(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         """A missing base is an EF-03 format error, not a raw stat OSError outside the loader's contract."""
-        monkeypatch.setattr(Translator, "_BASE_MODELS", {})
+        monkeypatch.setattr(base_models_module, "_BASE_MODELS", {})
         with pytest.raises(EnergySystemFormatError):
-            Translator._load_base(tmp_path / "missing.energy_system.yaml")
+            base_models_module.load_base_model(tmp_path / "missing.energy_system.yaml")

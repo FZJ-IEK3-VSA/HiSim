@@ -258,6 +258,12 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     SurveyEntry("hisim.energy_system.names:NameRules._ADMITTED_EXPANDED_NAMES", "the admitted expanded component names", "the name", StateKind.PURE),
     # -- RenoVisor translator ---------------------------------------------------------------------
     SurveyEntry("hisim.renovisor.apply:MeasureRegistry.BY_ID", "the measure-application functions by measure id", "the measure id", StateKind.PURE),
+    SurveyEntry(
+        "hisim.renovisor.base_models:_BASE_MODELS",
+        "the loaded base energy-system files, one entry per path",
+        "path, mtime_ns and size",
+        StateKind.PURE,
+    ),
     SurveyEntry("hisim.renovisor.capabilities:ProbeSet._BUILT", "the built probe set and field plan", "the built artifact's key", StateKind.PURE),
     SurveyEntry(
         "hisim.renovisor.contract:ContractFiles._CACHED",
@@ -271,6 +277,12 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         "hisim.renovisor.layers:SimulatedEnvelope._INFORMATION",
         "the computed building information per building configuration, bounded to 256 entries",
         "the type-tagged frozen configuration mapping and design temperature",
+        StateKind.PURE,
+    ),
+    SurveyEntry(
+        "hisim.renovisor.layers:SimulatedEnvelope._INFORMATION_LOCK",
+        "the lock guarding SimulatedEnvelope._INFORMATION reads, writes, and FIFO eviction",
+        "nothing",
         StateKind.PURE,
     ),
     SurveyEntry(
@@ -297,12 +309,6 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         StateKind.PURE,
     ),
     SurveyEntry("hisim.renovisor.translate:_REPLACING_MEASURES", "the house paths a replacing measure writes", "the measure id", StateKind.PURE),
-    SurveyEntry(
-        "hisim.renovisor.translate:Translator._BASE_MODELS",
-        "the loaded base energy-system files, one entry per path",
-        "path, mtime_ns and size",
-        StateKind.PURE,
-    ),
     SurveyEntry("hisim.renovisor.variants:TabulaMeasures.entries", "the refurbishment-variant mapping", "the TABULA code", StateKind.PURE),
     SurveyEntry(
         "hisim.renovisor.whitelist:Whitelist._LOADED",

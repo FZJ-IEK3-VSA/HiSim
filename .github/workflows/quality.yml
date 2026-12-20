@@ -51,12 +51,12 @@ jobs:
         mode: start
     - name: Mark workspace as safe for git
       run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-    # Transition fallback: the :py311 image predating Dockerfile.test's linter pins lacks mypy.
-    # Once main has rebuilt and published that image this is skipped, and no linter is installed.
-    - name: Install mypy if the prebuilt image lacks the pinned version
+    # Transition fallback: the :py311 image predating Dockerfile.test's pre-baked linters lacks mypy.
+    # Once main has rebuilt and published that image this is skipped; mypy stays unpinned and refreshes weekly.
+    - name: Install mypy if the prebuilt image lacks it
       run: |
-        if ! python -c "import importlib.metadata as metadata; raise SystemExit(metadata.version('mypy') != '2.5.0')"; then
-          uv pip install --system --constraint requirements-ci-linters.txt mypy==2.5.0
+        if ! python -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('mypy') else 1)"; then
+          uv pip install --system mypy
         fi
     - name: mypy hisim
       run: mypy -p hisim --config-file mypy.ini
@@ -97,7 +97,12 @@ jobs:
     # Transition fallback, as in the mypy job; skipped once the rebuilt image is published on main.
     - name: Install pylint if the prebuilt image lacks the pinned version
       run: |
-        if ! python -c "import importlib.metadata as metadata; raise SystemExit(metadata.version('pylint') != '4.2.0')"; then
+        if ! python -c "import importlib.metadata as m, sys
+        try:
+            v = m.version('pylint')
+        except m.PackageNotFoundError:
+            v = None
+        sys.exit(0 if v == '4.2.0' else 1)"; then
           uv pip install --system --constraint requirements-ci-linters.txt pylint==4.2.0
         fi
     - name: Analysing the code with pylint
@@ -181,7 +186,12 @@ jobs:
     # Transition fallback, as in the mypy job; skipped once the rebuilt image is published on main.
     - name: Install prospector if the prebuilt image lacks the pinned version
       run: |
-        if ! python -c "import importlib.metadata as metadata; raise SystemExit(metadata.version('prospector') != '1.21.0')"; then
+        if ! python -c "import importlib.metadata as m, sys
+        try:
+            v = m.version('prospector')
+        except m.PackageNotFoundError:
+            v = None
+        sys.exit(0 if v == '1.21.0' else 1)"; then
           uv pip install --system --constraint requirements-ci-linters.txt prospector==1.21.0
         fi
     - name: Install HiSim package

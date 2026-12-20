@@ -191,6 +191,9 @@ class SetupRuleCommands:
                 document=document,
                 source_lines=source_lines,
             )
+            declared = self.registry.findings(RuleStage.LOAD, executor.declared_document(), model.setup_kind)
+            if declared.faults:
+                return [declared]
             expanded, _expansion, imports = executor.expand()
             stages = [self.registry.findings(RuleStage.LOAD, executor.loaded_document(expanded, imports), model.setup_kind)]
             if last_stage == RuleStage.LOAD or stages[0].faults:

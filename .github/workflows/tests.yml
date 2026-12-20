@@ -6,11 +6,11 @@ name: tests
 
 on:
   pull_request:
-    branches: [ main ]
-  # Runs on pull requests (not on push to main: main is already gated by the PR run and verified
-  # nightly by nightly-main.yml and Monday mornings by weekly-cold-cache.yml).
-  # Runnable by hand as well, because pull_request only fires for PRs targeting main; a stacked
-  # PR can be checked by dispatching this workflow directly.
+    branches: [ main, 'bot/**' ]
+    types: [ opened, synchronize, reopened, ready_for_review, labeled ]
+  # Runs on pull requests targeting main, and on stacked bot/** pull requests once labeled 'run-ci'
+  # (not on push to main: main is already gated by the PR run and verified nightly by nightly-main.yml
+  # and Monday mornings by weekly-cold-cache.yml). Runnable by hand as well via workflow_dispatch.
   workflow_dispatch:
   # Called by weekly-cold-cache.yml, the weekly run without any cache; see there.
   workflow_call:
@@ -26,13 +26,18 @@ permissions:
 
 concurrency:
   # The weekly cold run (cold_cache) has a group of its own, so it neither waits for nor cancels a push's run.
-  group: tests-${{ github.ref }}${{ inputs.cold_cache && '-cold' || '' }}
+  # Unrelated label events or unlabeled stacked PR events use a -noop group so they never cancel a live run.
+  group: tests-${{ github.ref }}${{ inputs.cold_cache && '-cold' || '' }}${{ (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name != 'run-ci') || (github.event.action != 'labeled' && github.base_ref != 'main' && !contains(github.event.pull_request.labels.*.name, 'run-ci')))) && '-noop' || '' }}
   # Cancel superseded runs on feature branches, but let every push to main finish.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   changes:
     name: detect changed paths
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+      (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     outputs:
       run_tests: ${{ steps.filter.outputs.run_tests }}

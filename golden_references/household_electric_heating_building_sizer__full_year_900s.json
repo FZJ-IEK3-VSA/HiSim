@@ -532,7 +532,7 @@
     },
     "tag": "Electric Heating",
     "unit": "kg",
-    "value": 5784.116
+    "value": 5784.110544452711
   },
   "BUI1.Electric Heating.OPEX - Energy costs (ElectricHeating)": {
     "building": "BUI1",
@@ -547,7 +547,7 @@
     },
     "tag": "Electric Heating",
     "unit": "EUR",
-    "value": 4239.3338
+    "value": 4239.329801483023
   },
   "BUI1.Electric Heating.OPEX - Maintenance costs (ElectricHeating)": {
     "building": "BUI1",
@@ -577,7 +577,7 @@
     },
     "tag": "Electric Heating",
     "unit": "kg",
-    "value": 5784.546
+    "value": 5784.540544452711
   },
   "BUI1.Electric Heating.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (ElectricHeating)": {
     "building": "BUI1",
@@ -592,7 +592,7 @@
     },
     "tag": "Electric Heating",
     "unit": "EUR",
-    "value": 4374.6438
+    "value": 4374.639801483023
   },
   "BUI1.Electric Heating.Total energy consumption (ElectricHeating)": {
     "building": "BUI1",

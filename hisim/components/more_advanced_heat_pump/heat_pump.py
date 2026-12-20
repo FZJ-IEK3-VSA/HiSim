@@ -2827,23 +2827,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 must fail instead of running a mixed weather.
         """
         with_hot_water = self.with_domestic_hot_water_preparation
-        source_temperature_in_celsius = stsv.get_input_value(self.t_in_primary)
-        ambient_temperature_in_celsius = stsv.get_input_value(self.t_amb)
-        temperature_outside_in_celsius = stsv.get_input_value(self.temperature_outside_channel)
-        if self.defrosts and not (
-            source_temperature_in_celsius
-            == ambient_temperature_in_celsius
-            == temperature_outside_in_celsius
-        ):
-            raise ValueError(
-                "The air-source heat pump's source, ambient and defrost temperatures must all be the same hourly "
-                f"outdoor air, got {self.TemperatureInputPrimary}={source_temperature_in_celsius!r} °C, "
-                f"{self.TemperatureAmbient}={ambient_temperature_in_celsius!r} °C and "
-                f"{self.TemperatureOutsideInCelsius}={temperature_outside_in_celsius!r} °C."
-            )
         return HeatPumpStepConditions(
-            source_temperature_in_celsius=source_temperature_in_celsius,
-            ambient_temperature_in_celsius=ambient_temperature_in_celsius,
+            source_temperature_in_celsius=stsv.get_input_value(self.t_in_primary),
+            ambient_temperature_in_celsius=stsv.get_input_value(self.t_amb),
             space_heating_return_temperature_in_celsius=stsv.get_input_value(self.t_in_secondary_space_heating),
             hot_water_return_temperature_in_celsius=(
                 stsv.get_input_value(self.t_in_secondary_dhw) if with_hot_water else 0
@@ -2863,10 +2849,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             minimal_cooling_supply_temperature_in_celsius=stsv.get_input_value(
                 self.cooling_supply_temperature_floor_channel
             ),
-            temperature_outside_in_celsius=temperature_outside_in_celsius,
+            temperature_outside_in_celsius=stsv.get_input_value(self.temperature_outside_channel),
             relative_humidity_in_percent=stsv.get_input_value(self.relative_humidity_outside_channel),
             pressure_in_pascal=stsv.get_input_value(self.pressure_outside_channel),
-        )
+        ).validate_air_source_temperatures(self.defrosts)
 
     def operation_in_mode(
         self,

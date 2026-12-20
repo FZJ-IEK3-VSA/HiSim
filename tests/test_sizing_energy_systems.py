@@ -187,8 +187,8 @@ def simulation_for_one_timestep(
     )
 
     # Set Battery
-    # 3,650 kWh/a gives 0.6 * 3650 / 365 = 6.0 kWh on the original house, a half-kWh rounding
-    # step, so the scaled house lands on exactly 5 * 6.0 = 30.0 kWh rather than on a rounding edge.
+    # 3,650 kWh/a gives 2.0 * 3650 / 365 = 20.0 kWh on the original house, a half-kWh rounding
+    # step, so the scaled house lands on exactly 5 * 20.0 = 100.0 kWh rather than on a rounding edge.
     household_electricity_consumption_in_kwh_per_year = (
         3_650.0 * scaling_factor_for_absolute_conditioned_floor_area
     )

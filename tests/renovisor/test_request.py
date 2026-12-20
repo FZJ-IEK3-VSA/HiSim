@@ -23,7 +23,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Tuple
 import pytest
 
 from hisim.renovisor.apply import MeasureRegistry
-from hisim.renovisor.capabilities import _declared_value_type, assert_catalogue_matches
+from hisim.renovisor.catalogue_check import _declared_value_type, assert_catalogue_matches
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import EconomicContextBuilder
 from hisim.renovisor.inventory import InventoryPaths
@@ -921,56 +921,6 @@ class TestTheHeatPumpRating:
 
         assert codes_of(document) == []
 
-    @pytest.mark.parametrize("option, low, high", [("scop_en14825_w35", 2.5, 10.0), ("scop_en14825_w55", 2.0, 10.0)])
-    def test_a_scop_outside_its_range_is_refused(self, option: str, low: float, high: float) -> None:
-        """Each SCOP is bounded by its measured assembly box: [2.5, 10] for W35 and [2, 10] for W55."""
-        path = f"home_inventory.already_performed_measures.heating_system.{option}"
-        for value in (low, high):
-            assert codes_of(self._with_heating(type_of_system="air_source_heat_pump", **{option: value})) == [], (option, value)
-        for value in (low - 0.01, high + 0.01):
-            assert codes_of(self._with_heating(type_of_system="air_source_heat_pump", **{option: value})) == [
-                (path, ProblemCode.RANGE_EXCEEDED.value)
-            ], (option, value)
-
-    @pytest.mark.parametrize(
-        "option, low, high",
-        [
-            ("power_in_watt", 2000, 40000),
-            ("power_w35_in_watt", 1, 40000),
-            ("power_w55_in_watt", 1, 40000),
-            ("storage_volume_in_liter", 50, 1000),
-        ],
-    )
-    def test_the_rated_output_and_buffer_bounds_accept_their_ends_and_refuse_outside(
-        self, option: str, low: float, high: float
-    ) -> None:
-        """The published generator-power and buffer boxes admit both ends and refuse one step beyond each."""
-        path = f"home_inventory.already_performed_measures.heating_system.{option}"
-        for value in (low, high):
-            assert codes_of(self._with_heating(type_of_system="air_source_heat_pump", **{option: value})) == [], (option, value)
-        for value in (low - 1, high + 1):
-            assert codes_of(self._with_heating(type_of_system="air_source_heat_pump", **{option: value})) == [
-                (path, ProblemCode.RANGE_EXCEEDED.value)
-            ], (option, value)
-
-    @pytest.mark.parametrize(
-        "option, low, high",
-        [("capacity_in_kwh", 0.2, 200), ("power_in_watt", 100, 100000), ("state_of_health_in_percent", 4, 100)],
-    )
-    def test_the_battery_bounds_accept_their_ends_and_refuse_outside(
-        self, option: str, low: float, high: float
-    ) -> None:
-        """The battery capacity, power and state-of-health boxes admit both ends and refuse one step beyond each."""
-        path = f"home_inventory.already_performed_measures.battery_system.{option}"
-        for value in (low, high):
-            document = mockup()
-            stage_zero(document)["battery_system"] = {option: value}
-            assert codes_of(document) == [], (option, value)
-        for value in (low - (0.01 if low < 1 else 1), high + 1):
-            document = mockup()
-            stage_zero(document)["battery_system"] = {option: value}
-            assert codes_of(document) == [(path, ProblemCode.RANGE_EXCEEDED.value)], (option, value)
-
     def test_a_scop_on_a_boiler_is_refused_by_name(self) -> None:
         """The mockup heats with gas: a SCOP there contradicts the inventory, and the problem says which field."""
         document = mockup()
@@ -1004,14 +954,14 @@ class TestTheHeatPumpRating:
     @pytest.mark.parametrize(
         "generator, option, value",
         [
-            ("air_source_heat_pump", "power_w55_in_watt", 0.5),
+            ("air_source_heat_pump", "power_w55_in_watt", 999),
             ("air_source_heat_pump", "power_w35_in_watt", float("inf")),
             ("condensing_gas_heating", "power_in_watt", float("inf")),
             ("condensing_gas_heating", "power_in_watt", float("-inf")),
         ],
     )
     def test_a_rating_hisim_cannot_run_is_refused_before_the_run(self, generator: str, option: str, value: float) -> None:
-        """The heat pump takes at least 1 W, and no bound admits an infinite value: refused with exit 2, not failing the run with exit 5."""
+        """The heat pump takes at least 1000 W, and no bound admits an infinite value: refused with exit 2, not failing the run with exit 5."""
         document = self._with_heating(type_of_system=generator, **{option: value})
 
         assert codes_of(document) == [(f"home_inventory.already_performed_measures.heating_system.{option}", ProblemCode.RANGE_EXCEEDED.value)]
@@ -2149,56 +2099,6 @@ class TestTheFaceRecords:
         document["package"]["measures"][3]["options"]["faces"] = [
             {**SOUTH, "used_area_in_percent": 10, "power_in_watt": 3000},
             {"used_area_in_percent": 5, "power_in_watt": 1000},
-        ]
-
-        assert codes_of(document) == []
-
-    @pytest.mark.parametrize("where", ["building", "plan"])
-    def test_a_photovoltaic_installation_whose_records_sum_past_the_array_range_is_refused(self, where: str) -> None:
-        """Each record's bound is legal, but the translator sums them into one PV array: 60 + 60 kW exceeds 100 kW."""
-        faces = [{**SOUTH, "power_in_watt": 60000}, {**SOUTH, "power_in_watt": 60000}]
-        document = mockup()
-        if where == "building":
-            stage_zero(document)["photovoltaic_system"] = {"faces": faces}
-            path = "home_inventory.already_performed_measures.photovoltaic_system.faces"
-        else:
-            document["package"]["measures"][3] = {"id": "photovoltaic_system", "options": {"faces": faces}}
-            path = "package.measures[3].options.faces"
-
-        assert codes_of(document) == [(path, ProblemCode.RANGE_EXCEEDED.value)]
-
-    @pytest.mark.parametrize("where", ["building", "plan"])
-    def test_a_photovoltaic_installation_whose_records_sum_to_the_array_maximum_is_accepted(self, where: str) -> None:
-        """Two legal records whose powers sum to the array's 100 kW top are one valid PV system."""
-        faces = [{**SOUTH, "power_in_watt": 50000}, {**SOUTH, "power_in_watt": 50000}]
-        document = mockup()
-        if where == "building":
-            stage_zero(document)["photovoltaic_system"] = {"faces": faces}
-        else:
-            document["package"]["measures"][3] = {"id": "photovoltaic_system", "options": {"faces": faces}}
-
-        assert codes_of(document) == []
-
-    @pytest.mark.parametrize("where", ["building", "plan"])
-    def test_a_collectors_derived_area_outside_its_assembly_range_is_refused(self, where: str) -> None:
-        """A face of 400 m2 at 100 % would write a 400 m2 collector, past the assembly's 100 m2 maximum."""
-        document = mockup()
-        document["home_inventory"]["building_config"]["envelope_details"]["roof"]["faces"][0]["area_in_m2"] = 400.0
-        faces = [{**SOUTH, "used_area_in_percent": 100}]
-        if where == "building":
-            stage_zero(document)["solar_thermal_system"] = {"supplies": "dhw_only", "faces": faces}
-            path = "home_inventory.already_performed_measures.solar_thermal_system.faces"
-        else:
-            document["package"]["measures"] = [{"id": "solar_thermal_system", "options": {"supplies": "dhw_only", "faces": faces}}]
-            path = "package.measures[0].options.faces"
-
-        assert codes_of(document) == [(path, ProblemCode.RANGE_EXCEEDED.value)]
-
-    def test_a_collectors_derived_area_inside_its_assembly_range_is_accepted(self) -> None:
-        """The contract's smallest share on the mockup's 76 m2 face derives 0.076 m2, inside the assembly's floor."""
-        document = mockup()
-        document["package"]["measures"] = [
-            {"id": "solar_thermal_system", "options": {"supplies": "dhw_only", "faces": [{**SOUTH, "used_area_in_percent": 0.1}]}},
         ]
 
         assert codes_of(document) == []

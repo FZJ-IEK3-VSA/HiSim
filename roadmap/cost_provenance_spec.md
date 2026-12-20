@@ -400,7 +400,7 @@ below did not list; the last pull request records them too: `vat_rate`, `energy_
 cold rent and building emissions that set the levy caps and the CO2 tiers (request or simulation values, recorded
 with that origin), and the `tax_and_levy_share` the macroeconomic view strips. Loan flows cite the loan terms and
 the year-0 entries their principal is netted from; the levy cites every parameter of its rule and its whole basis;
-emission factors are recorded for every billed carrier. One small pull request per row or group of rows. After the last one, a test asserts that every `CashFlowEntry` of
+emission factors are recorded for every billed carrier. After the last one, a test asserts that every `CashFlowEntry` of
 the reference setups carries at least one id and that no calculator reads a database value without a record.
 
 | Break | Where | Fix |

@@ -16,16 +16,38 @@ class TestGateSelection:
     """Conservative, fail-open classification of changed repository paths."""
 
     def test_beads_only_skips_heavy_workflows(self) -> None:
-        """Beads metadata PRs cannot affect code, tests, docs, or simulation results."""
-        gates = ci_changes.classify_paths([".beads/issues.jsonl"])
-        assert gates == ci_changes.GateSelection(
-            run_tests=False,
-            run_goldens=False,
-            run_renovisor=False,
-            run_docs=False,
-            run_worked_examples=False,
-            run_quality=False,
+        """Beads and agent-skill metadata PRs cannot affect code, tests, docs, or simulation results."""
+        for path in (".beads/issues.jsonl", ".agents/skills/pr-stack-roller/SKILL.md"):
+            gates = ci_changes.classify_paths([path])
+            assert gates == ci_changes.GateSelection(
+                run_tests=False,
+                run_goldens=False,
+                run_renovisor=False,
+                run_docs=False,
+                run_worked_examples=False,
+                run_quality=False,
+            ), path
+
+    def test_all_pr_workflows_support_stacked_run_ci_trigger(self) -> None:
+        """Every PR workflow accepts stacked ``bot/**`` PRs gated by ``run-ci`` without cancelling live runs."""
+        workflows_dir = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+        pr_workflows = (
+            "tests.yml",
+            "quality.yml",
+            "golden-check.yml",
+            "golden-year.yml",
+            "energy-system-freshness.yml",
+            "docs-build.yml",
+            "worked-examples.yml",
         )
+        for filename in pr_workflows:
+            text = (workflows_dir / filename).read_text(encoding="utf-8")
+            assert "'bot/**'" in text, f"{filename} missing bot/** stacked branch trigger"
+            assert "labeled" in text, f"{filename} missing pull_request labeled trigger"
+            assert "run-ci" in text, f"{filename} missing run-ci label gate"
+            assert "-noop" in text, f"{filename} missing -noop concurrency isolation for skipped events"
+        golden_check = (workflows_dir / "golden-check.yml").read_text(encoding="utf-8")
+        assert "needs.discover.result != 'skipped'" in golden_check
 
     def test_roadmap_markdown_skips_heavy_workflows_but_translation_map_keeps_tests_and_renovisor(self) -> None:
         """Markdown roadmap specs skip CI, while generated ``translation_map.html`` still triggers tests & RenoVisor."""

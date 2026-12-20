@@ -199,7 +199,9 @@ moves a pair between a job of its own and a shard unannounced.
 Do **not** hand-edit these files. Regenerate them via the CI workflow so the
 reference environment matches the check environment:
 
-> Actions → **golden-update** → *Run workflow* → give a reason.
+> Actions → **golden-update** → *Run workflow* → pick the pull request's branch under
+> *Use workflow from* → give a reason. The reason text does not choose the branch; the
+> bless PR names the branch it ran on.
 
 It regenerates every pair of every parameter set in the CI container (a job per 60 s full-year
 pair, four shards for the 900 s years, four for each week; 35 jobs) and opens a PR with
@@ -210,6 +212,11 @@ sticky like the CI one — every leaf the gate would still accept (value within
 tolerance, unit and address fields equal) stays exactly as committed, a changed unit
 always reaches the diff, and nothing is dropped — so add `--force-rewrite` to see the
 fresh leaves verbatim.)
+
+Leave the `force_rewrite` checkbox unticked for a normal bless: only KPIs beyond the gate's
+tolerance are rewritten, so the PR shows only what really moved. Tick it only to clear
+accumulated noise, retire a KPI or repair an unreadable golden: it rewrites EVERY value
+(float noise in every golden) and drops KPIs the runs no longer produce.
 
 ## Seeing how the references moved
 

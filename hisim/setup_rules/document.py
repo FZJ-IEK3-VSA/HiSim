@@ -13,11 +13,13 @@ component in a variant option nobody selected are both written down, so both hav
 file enables the group and selects the option -- and a reference into either is legal, because the expansion drops
 such a reference rather than failing on it.
 
-Which document the rules see: :func:`~hisim.energy_system.loader.load_energy_system` hands them the file as the
-reader built it; a run (:meth:`~hisim.energy_system.executor.EnergySystemExecutor.construct`) hands them the file
-after its imports and groups were expanded, because a file that imports assemblies names their members only once
-they are expanded. Those are the two documents the structural validator saw before it moved here, so no rule accepts
-or refuses anything it did not. The checks the reader makes while it builds the model -- a name that is no
+Which documents the rules see: :func:`~hisim.energy_system.loader.load_energy_system` hands them the file as the
+reader built it; a run (:meth:`~hisim.energy_system.executor.EnergySystemExecutor.construct`) hands them that
+declared file first, then the file after its imports and groups were expanded, because a file that imports assemblies
+names their members only once they are expanded. The declared pass refuses an invalid entry in a disabled group or an
+unselected option before the expansion drops it; the expanded pass checks the selected world and imported members.
+Those are the two documents the structural validator saw before it moved here, so no rule accepts or refuses anything
+it did not. The checks the reader makes while it builds the model -- a name that is no
 identifier, an unknown key, an input item of no shape, a malformed reference or constructor block, a group without
 its flag or members, a variant selecting no option -- stay in the reader (``hisim/setup_rules/inventory.py`` says
 why for each).

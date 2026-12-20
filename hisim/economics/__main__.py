@@ -72,32 +72,39 @@ class CliFileNames:
 
 
 class AuditLayerProbe:
-    """Checks that every module `evaluate` needs for its audit files is importable, before anything is written.
+    """Checks that every module a command needs for its audit files is importable, before anything is written.
 
-    `evaluate` writes `cost_audit.csv`/`.json` and the ledger heatmap PNG beside the numeric exports, so
-    `hisim.economics.audit`, the renderer and matplotlib are probed first; a missing one refuses the command by name
-    instead of leaving a half-written directory. `bridge._require_plot_layer` does the same for postprocessing.
+    `evaluate` writes `cost_audit.csv`/`.json` beside the numeric exports, and with `--audit-heatmap` also the ledger
+    heatmap PNG; `report` draws its charts. So `hisim.economics.audit`, and for a command that draws figures also the
+    renderer and matplotlib, are probed first; a missing one refuses the command by name instead of leaving a
+    half-written directory. `bridge._require_plot_layer` does the same for postprocessing.
     """
 
-    #: Modules that must be importable for `evaluate` to write a complete export set: the audit
-    #: layer, the renderer of the audit's own figure, and the library that figure is drawn with.
-    MODULE_NAMES = ("hisim.economics.audit", "matplotlib", "hisim.economics.report_plots")
+    #: Modules every command that writes or renders the audit needs: the audit layer.
+    AUDIT_MODULE_NAMES = ("hisim.economics.audit",)
+    #: Modules a command that draws figures needs as well: the renderer and the library it draws with.
+    FIGURE_MODULE_NAMES = ("matplotlib", "hisim.economics.report_plots")
 
     @classmethod
-    def require(cls) -> None:
-        """Raise unless every module the audit outputs need is importable.
+    def require(cls, draws_figures: bool) -> None:
+        """Raise unless every module the command's outputs need is importable.
 
-        Uses `importlib.util.find_spec`, so nothing is imported.
+        Uses `importlib.util.find_spec`, so nothing is imported. For example `evaluate` without `--audit-heatmap`
+        passes False and runs on an installation without matplotlib.
+
+        Args:
+            draws_figures: Whether the command draws PNGs, so matplotlib and the renderer are probed too.
 
         Raises:
             CostDataError: If any of them is absent; `main` turns it into exit code 2.
         """
-        missing = [name for name in cls.MODULE_NAMES if importlib.util.find_spec(name) is None]
+        names = cls.AUDIT_MODULE_NAMES + (cls.FIGURE_MODULE_NAMES if draws_figures else ())
+        missing = [name for name in names if importlib.util.find_spec(name) is None]
         if not missing:
             return
         raise CostDataError(
-            f"{', '.join(missing)} is not importable, so `evaluate` cannot write the audit that "
-            "belongs to a stored evaluation (W4.5) — its tables or its ledger heatmap — and would "
+            f"{', '.join(missing)} is not importable, so the command cannot write the audit that "
+            "belongs to a stored evaluation (W4.5), or the figures it was asked for, and would "
             "leave a half-written export set behind. Nothing was written."
         )
 
@@ -244,15 +251,15 @@ def _cmd_evaluate(args: argparse.Namespace) -> int:
     """Run `evaluate`: re-price a stored result directory, or evaluate a scenario cube over it.
 
     Without `--scenarios`, evaluates the applicable perspectives and overwrites the directory's `lifecycle_costs.json`,
-    `component_costs.*`, `cash_flow_timeline.csv`, `cost_provenance.json`, `cost_audit.csv`/`.json` and the ledger
-    heatmap, so a later `report` needs no cost database; prints the number of perspectives. With `--scenarios`, writes
-    only `scenario_cube.csv`/`.json` and prints the number of cells. The audit-layer probe runs before any file is
-    written.
+    `component_costs.*`, `cash_flow_timeline.csv`, `cost_provenance.json` and `cost_audit.csv`/`.json`, so a later
+    `report` needs no cost database; with `--audit-heatmap` also the ledger heatmap PNG. Prints the number of
+    perspectives. With `--scenarios`, writes only `scenario_cube.csv`/`.json` and prints the number of cells. The
+    audit-layer probe runs before any file is written.
 
     Returns:
         0; failures are exceptions that `main` turns into exit code 2.
     """
-    AuditLayerProbe.require()
+    AuditLayerProbe.require(draws_figures=args.audit_heatmap)
     context = _build_context(args.results_dir, args)
     if args.scenarios:
         cube = _write_scenario_cube(context, args.scenarios, args.results_dir)
@@ -271,14 +278,16 @@ def _cmd_evaluate(args: argparse.Namespace) -> int:
             build_input_audit,
             write_cost_audit,
         )
-        from hisim.economics.report_plots import write_audit_plots
 
         audit = build_input_audit(context.inputs, context.database, context.parameters, first)
         write_cost_audit(audit, args.results_dir)
         write_input_audit(audit, args.results_dir)
-        # The ledger heatmap travels with the audit tables, so it is refreshed exactly when the
-        # audit is. The renderer returns what it did not draw; the CLI prints it.
-        _print_plot_skips(write_audit_plots(first, args.results_dir))
+        if args.audit_heatmap:
+            from hisim.economics.report_plots import write_audit_plots
+
+            # The opt-in ledger heatmap travels with the audit tables, so it is refreshed exactly
+            # when the audit is. The renderer returns what it did not draw; the CLI prints it.
+            _print_plot_skips(write_audit_plots(first, args.results_dir))
     log.console(f"Re-evaluated {len(matrix.results)} perspectives into {args.results_dir}.")
     return 0
 
@@ -331,7 +340,7 @@ def _evaluate_directory(
     Raises:
         CostDataError: If the audit layer is not importable, or the data will not load.
     """
-    AuditLayerProbe.require()
+    AuditLayerProbe.require(draws_figures=True)
     # Imported here rather than at module level so that `AuditLayerProbe` can report a missing
     # audit layer as a message instead of an import traceback during startup.
     from hisim.economics.audit import build_input_audit
@@ -522,6 +531,12 @@ def main(argv=None) -> int:
     evaluate_parser.add_argument("--scenarios", help="scenario-set JSON file")
     evaluate_parser.add_argument("--parameters", help="EconomicParameters JSON file")
     evaluate_parser.add_argument("--subsidy-catalog", dest="subsidy_catalog", help="subsidy catalog directory")
+    evaluate_parser.add_argument(
+        "--audit-heatmap",
+        dest="audit_heatmap",
+        action="store_true",
+        help="also draw cost_audit_timeline_heatmap.png beside cost_audit.csv (needs matplotlib)",
+    )
     evaluate_parser.set_defaults(func=_cmd_evaluate)
 
     explain_parser = subparsers.add_parser("explain", help="trace a result value to its sources (§3.10)")

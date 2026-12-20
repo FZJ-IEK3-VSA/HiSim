@@ -3,8 +3,8 @@
 `write_report_plots` draws the report set next to `lifecycle_report.html`, one set per perspective
 (`lifecycle_<chart>_<perspective_id>.png`) plus `lifecycle_perspective_costs.png` once; comparison charts are drawn
 only for the perspective the reference variant names. `write_audit_plots` draws the year × category ledger heatmap next
-to `cost_audit.csv` on every cost run, which makes matplotlib a dependency of the plain cost path. The PNGs are for
-pasting into documents; the HTML report is the full output.
+to `cost_audit.csv`, only when a run asks for it (option LIFECYCLE_COST_AUDIT_HEATMAP, or `evaluate --audit-heatmap`).
+The PNGs are for pasting into documents; the HTML report is the full output.
 
 Nothing is computed here: figures come from `views.py` and `results.py`, colours and display groups from
 `presentation_style.py`, and the shared captions from `report_prose.py`. A chart with nothing to draw writes no file
@@ -1149,7 +1149,8 @@ AUDIT_HEATMAP_FILE_NAME = "cost_audit_timeline_heatmap.png"
 def write_audit_plots(result: LifecycleCostResult, result_directory: str) -> PlotsWritten:
     """Write the audit-side heatmap next to `cost_audit.csv`.
 
-    Called by `bridge.compute_lifecycle_costs` and the `evaluate` CLI command, the two writers of `cost_audit.csv`. A
+    Called by `bridge.compute_lifecycle_costs` and the `evaluate` CLI command, the two writers of `cost_audit.csv`,
+    only when the run opted in (option LIFECYCLE_COST_AUDIT_HEATMAP, or `evaluate --audit-heatmap`). A
     rendering failure becomes a skip (with the exception's type and message as reason) rather than a run failure,
     because a failed run removes its exports and the CSV must not be lost over a picture. A half-written PNG is
     removed.

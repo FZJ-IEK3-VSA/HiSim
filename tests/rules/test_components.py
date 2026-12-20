@@ -209,10 +209,22 @@ class TestCostDeclarations:
         assert issubclass(UndeclaredCostRelevanceError, ValueError) and issubclass(UnpriceableComponentError, ValueError)
 
     def test_requested(self) -> None:
-        """Catches a report run (LIFECYCLE_COST_REPORT) that the rules let through to fail after the simulation."""
+        """Catches a report or heatmap run that the rules let through to fail after the simulation."""
         assert CostDeclarationRule.requested(Rig.added([], PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS))
         assert CostDeclarationRule.requested(Rig.added([], PostProcessingOptions.LIFECYCLE_COST_REPORT))
+        assert CostDeclarationRule.requested(Rig.added([], PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP))
         assert not CostDeclarationRule.requested(Rig.added([], PostProcessingOptions.COMPUTE_KPIS))
+
+    def test_requests_lifecycle_costs(self) -> None:
+        """Catches an option that adds a cost-engine file without implying the engine, or a cost-free set that runs it."""
+        for option in (
+            PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS,
+            PostProcessingOptions.LIFECYCLE_COST_REPORT,
+            PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP,
+        ):
+            assert PostProcessingOptions.requests_lifecycle_costs([PostProcessingOptions.PLOT_LINE, option]), option
+        assert not PostProcessingOptions.requests_lifecycle_costs([PostProcessingOptions.COMPUTE_CAPEX])
+        assert not PostProcessingOptions.requests_lifecycle_costs([])
 
     def test_has_cost_facts_source(self) -> None:
         """Catches a check that disagrees with the adapter's precedence: hook first, table second."""

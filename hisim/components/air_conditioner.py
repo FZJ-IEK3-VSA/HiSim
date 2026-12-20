@@ -497,10 +497,7 @@ class AirConditioner(cp.PhysicsComponent):
         # The outside air is the device's source while it heats and its sink while it cools; the energy balance links
         # the one to the "ambient heat source" boundary node and the other to "ambient heat sink" (owner decision Q-M).
         self.heat_from_ambient_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
-            self.HeatFromAmbientInWatt,
-            LoadTypes.HEATING,
-            Units.WATT,
+            self.component_name, self.HeatFromAmbientInWatt, LoadTypes.HEATING, Units.WATT,
             output_description=(
                 f"Heat the device takes from the outside air while it heats, in W: {self.HeatDeliveredInWatt} minus "
                 f"{self.ElectricalPowerConsumption} in a step in which it heats, else 0."
@@ -508,10 +505,7 @@ class AirConditioner(cp.PhysicsComponent):
             energy_port=EnergyPort(EnergyRole.CONSUMPTION, EnergyBalanceCarrier.AMBIENT_HEAT),
         )
         self.heat_to_ambient_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
-            self.HeatToAmbientInWatt,
-            LoadTypes.HEATING,
-            Units.WATT,
+            self.component_name, self.HeatToAmbientInWatt, LoadTypes.HEATING, Units.WATT,
             output_description=(
                 f"Heat the device rejects to the outside air while it cools, in W, >= 0: {self.HeatDrawnForCoolingInWatt} "
                 f"plus {self.ElectricalPowerConsumption} in a step in which it cools, else 0."
@@ -519,33 +513,19 @@ class AirConditioner(cp.PhysicsComponent):
             energy_port=EnergyPort(EnergyRole.PRODUCTION, EnergyBalanceCarrier.AMBIENT_HEAT),
         )
         self.thermal_energy_generation_channel = self.add_output(
-            object_name=self.component_name,
-            field_name=self.ThermalEnergyDelivered,
-            load_type=LoadTypes.HEATING,
-            unit=Units.WATT_HOUR,
-            output_description="Delivered thermal energy",
+            self.component_name, self.ThermalEnergyDelivered, LoadTypes.HEATING, Units.WATT_HOUR, output_description="Delivered thermal energy"
         )
         self.electrical_power_consumption_channel = self.add_output(
-            self.component_name,
-            self.ElectricalPowerConsumption,
-            LoadTypes.ELECTRICITY,
-            Units.WATT,
+            self.component_name, self.ElectricalPowerConsumption, LoadTypes.ELECTRICITY, Units.WATT,
             # Without this flag the KPI layer never counts the air conditioner: it gathers total
             # electricity consumption from the postprocessing flags, not from the load type, so an
             # untagged consumer makes grid import exceed total consumption and the KPI run refuses.
             postprocessing_flag=[InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
             output_description="Electrical power consumption",
-            energy_port=EnergyPort(
-                EnergyRole.CONSUMPTION,
-                EnergyBalanceCarrier.ELECTRICITY,
-                cooling_share_output=self.ElectricalPowerConsumptionForCoolingInWatt,
-            ),
+            energy_port=EnergyPort(EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, cooling_share_output=self.ElectricalPowerConsumptionForCoolingInWatt),
         )
         self.electrical_power_consumption_for_cooling_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
-            self.ElectricalPowerConsumptionForCoolingInWatt,
-            LoadTypes.ELECTRICITY,
-            Units.WATT,
+            self.component_name, self.ElectricalPowerConsumptionForCoolingInWatt, LoadTypes.ELECTRICITY, Units.WATT,
             output_description=(
                 f"The cooling part of {self.ElectricalPowerConsumption}, in W, >= 0: the electricity the device draws "
                 "while it cools, else 0. Unported: the shared electricity port already books it in the balance and the "
@@ -553,27 +533,15 @@ class AirConditioner(cp.PhysicsComponent):
             ),
         )
         self.electrical_energy_consumption_channel = self.add_output(
-            self.component_name,
-            self.ElectricalEnergyConsumption,
-            LoadTypes.ELECTRICITY,
-            Units.WATT_HOUR,
-            output_description="Electrical energy consumption",
+            self.component_name, self.ElectricalEnergyConsumption, LoadTypes.ELECTRICITY, Units.WATT_HOUR, output_description="Electrical energy consumption"
         )
         self.eer_channel = self.add_output(
-            self.component_name,
-            self.Efficiency,
-            LoadTypes.ANY,
-            Units.ANY,
-            output_description="Energy efficiency ratio for cooling.",
+            self.component_name, self.Efficiency, LoadTypes.ANY, Units.ANY, output_description="Energy efficiency ratio for cooling."
         )
 
         # Connect default inputs
-        self.add_default_connections(
-            self.get_default_connections_from_weather()
-        )
-        self.add_default_connections(
-            self.get_default_connections_from_controller()
-        )
+        self.add_default_connections(self.get_default_connections_from_weather())
+        self.add_default_connections(self.get_default_connections_from_controller())
 
     def get_default_connections_from_weather(self) -> List[cp.ComponentConnection]:
         """Connect to default weather component for outside temperature."""
@@ -772,21 +740,13 @@ class AirConditioner(cp.PhysicsComponent):
 
         # Write outputs
         stsv.set_output_value(self.eer_channel, efficiency)
-        stsv.set_output_value(
-            self.electrical_power_consumption_channel,
-            electrical_power_consumption_w,
-        )
+        stsv.set_output_value(self.electrical_power_consumption_channel, electrical_power_consumption_w)
         stsv.set_output_value(
             self.electrical_power_consumption_for_cooling_channel,
-            electrical_power_consumption_w if modulation_signal < 0 else 0.0,
+            electrical_power_consumption_w if thermal_power_delivered_w < 0 else 0.0,
         )
-        stsv.set_output_value(
-            self.electrical_energy_consumption_channel,
-            electrical_energy_consumption_wh,
-        )
-        stsv.set_output_value(
-            self.thermal_power_generation_channel, thermal_power_delivered_w
-        )
+        stsv.set_output_value(self.electrical_energy_consumption_channel, electrical_energy_consumption_wh)
+        stsv.set_output_value(self.thermal_power_generation_channel, thermal_power_delivered_w)
         stsv.set_output_value(self.heat_delivered_channel, max(0.0, thermal_power_delivered_w))
         stsv.set_output_value(self.heat_drawn_for_cooling_channel, max(0.0, -thermal_power_delivered_w))
         stsv.set_output_value(
@@ -797,9 +757,7 @@ class AirConditioner(cp.PhysicsComponent):
             self.heat_to_ambient_channel,
             electrical_power_consumption_w - thermal_power_delivered_w if thermal_power_delivered_w < 0 else 0.0,
         )
-        stsv.set_output_value(
-            self.thermal_energy_generation_channel, thermal_energy_delivered_wh
-        )
+        stsv.set_output_value(self.thermal_energy_generation_channel, thermal_energy_delivered_wh)
 
     def get_component_kpi_entries(
         self,
@@ -807,7 +765,6 @@ class AirConditioner(cp.PhysicsComponent):
         postprocessing_results: pd.DataFrame,
     ) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""
-        list_of_kpi_entries: List[KpiEntry] = []
         opex_dataclass = self.get_cost_opex(
             all_outputs=all_outputs,
             postprocessing_results=postprocessing_results,
@@ -817,126 +774,46 @@ class AirConditioner(cp.PhysicsComponent):
             self.config, self.my_simulation_parameters
         )
 
-        # Energy related KPIs
-        electricity_consumption_kwh = KpiEntry(
-            name="Electrical energy consumption",
-            unit="kWh",
-            value=opex_dataclass.total_consumption_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(electricity_consumption_kwh)
-
-        thermal_energy_delivered_cooling_in_kwh: float
+        thermal_energy_delivered_cooling_in_kwh = 0.0
+        thermal_energy_delivered_heating_in_kwh = 0.0
         for index, output in enumerate(all_outputs):
-            if output.component_name == self.component_name:
-                if (
-                    output.field_name == self.ThermalEnergyDelivered
-                    and output.unit == Units.WATT_HOUR
-                ):
-                    thermal_energy_delivered_cooling_in_kwh = round(
-                        postprocessing_results.iloc[:, index][
-                            postprocessing_results.iloc[:, index] < 0
-                        ].sum()
-                        * 1e-3,
-                        1,
-                    )
-                    thermal_energy_delivered_heating_in_kwh = round(
-                        postprocessing_results.iloc[:, index][
-                            postprocessing_results.iloc[:, index] > 0
-                        ].sum()
-                        * 1e-3,
-                        1,
-                    )
-                    break
+            if (
+                output.component_name == self.component_name
+                and output.field_name == self.ThermalEnergyDelivered
+                and output.unit == Units.WATT_HOUR
+            ):
+                series = postprocessing_results.iloc[:, index]
+                thermal_energy_delivered_cooling_in_kwh = round(series[series < 0].sum() * 1e-3, 1)
+                thermal_energy_delivered_heating_in_kwh = round(series[series > 0].sum() * 1e-3, 1)
+                break
 
-        thermal_energy_delivered_cooling_entry = KpiEntry(
-            name="Thermal energy delivered - cooling",
-            unit="kWh",
-            value=thermal_energy_delivered_cooling_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-
-        list_of_kpi_entries.append(thermal_energy_delivered_cooling_entry)
-
-        thermal_energy_delivered_heating_entry = KpiEntry(
-            name="Thermal energy delivered - heating",
-            unit="kWh",
-            value=thermal_energy_delivered_heating_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-
-        list_of_kpi_entries.append(thermal_energy_delivered_heating_entry)
-
-        # Economic and environmental KPIs
-        capex = KpiEntry(
-            name="CAPEX - Investment cost",
-            unit="EUR",
-            value=capex_dataclass.capex_investment_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(capex)
-
-        co2_footprint_capex = KpiEntry(
-            name="CAPEX - CO2 Footprint",
-            unit="kg",
-            value=capex_dataclass.device_co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint_capex)
-
-        opex = KpiEntry(
-            name="OPEX - Electricity costs",
-            unit="EUR",
-            value=opex_dataclass.opex_energy_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(opex)
-
-        maintenance_costs = KpiEntry(
-            name="OPEX - Maintenance costs",
-            unit="EUR",
-            value=opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(maintenance_costs)
-
-        co2_footprint = KpiEntry(
-            name="OPEX - CO2 Footprint",
-            unit="kg",
-            value=opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint)
-
-        total_costs = KpiEntry(
-            name="Total Costs (CAPEX for simulated period + OPEX energy and maintenance)",
-            unit="EUR",
-            value=capex_dataclass.capex_investment_cost_for_simulated_period_in_euro
-            + opex_dataclass.opex_energy_cost_in_euro
-            + opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(total_costs)
-
-        total_co2_footprint = KpiEntry(
-            name="Total CO2 Footprint (CAPEX for simulated period + OPEX)",
-            unit="kg",
-            value=capex_dataclass.device_co2_footprint_for_simulated_period_in_kg
-            + opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(total_co2_footprint)
-        return list_of_kpi_entries
+        kpi_specs = [
+            ("Electrical energy consumption", "kWh", opex_dataclass.total_consumption_in_kwh),
+            ("Thermal energy delivered - cooling", "kWh", thermal_energy_delivered_cooling_in_kwh),
+            ("Thermal energy delivered - heating", "kWh", thermal_energy_delivered_heating_in_kwh),
+            ("CAPEX - Investment cost", "EUR", capex_dataclass.capex_investment_cost_in_euro),
+            ("CAPEX - CO2 Footprint", "kg", capex_dataclass.device_co2_footprint_in_kg),
+            ("OPEX - Electricity costs", "EUR", opex_dataclass.opex_energy_cost_in_euro),
+            ("OPEX - Maintenance costs", "EUR", opex_dataclass.opex_maintenance_cost_in_euro),
+            ("OPEX - CO2 Footprint", "kg", opex_dataclass.co2_footprint_in_kg),
+            (
+                "Total Costs (CAPEX for simulated period + OPEX energy and maintenance)",
+                "EUR",
+                capex_dataclass.capex_investment_cost_for_simulated_period_in_euro
+                + opex_dataclass.opex_energy_cost_in_euro
+                + opex_dataclass.opex_maintenance_cost_in_euro,
+            ),
+            (
+                "Total CO2 Footprint (CAPEX for simulated period + OPEX)",
+                "kg",
+                capex_dataclass.device_co2_footprint_for_simulated_period_in_kg
+                + opex_dataclass.co2_footprint_in_kg,
+            ),
+        ]
+        return [
+            KpiEntry(name=name, unit=unit, value=value, tag=opex_dataclass.kpi_tag, description=self.component_name)
+            for name, unit, value in kpi_specs
+        ]
 
 
 @dataclass_json

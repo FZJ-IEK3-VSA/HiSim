@@ -138,6 +138,11 @@ class TestHumanCheck:
         with pytest.raises(CostDataError, match="must be an object"):
             HumanCheck.from_json("checked by A. Person", "row")
 
+    def test_an_unknown_key_is_refused(self):
+        """A misspelt or extra key in the checked block fails rather than being silently ignored."""
+        with pytest.raises(CostDataError, match=r"unknown key\(s\) in checked block: \['note'\]"):
+            HumanCheck.from_json({**_check_block(), "note": "extra"}, "row")
+
 
 class TestAuthorship:
     """`author` and the `checked` block belong together."""
@@ -187,6 +192,12 @@ class TestEvidenceStatement:
     def test_a_statement_without_sources_is_refused(self, source_ids):
         """An unsourced value stays inadmissible."""
         with pytest.raises(CostDataError, match="has no source_ids"):
+            EvidenceStatement.from_json(_statement(source_ids=source_ids), "row")
+
+    @pytest.mark.parametrize("source_ids", ["src_a", 123, [""], [123]])
+    def test_non_list_or_invalid_source_ids_are_refused(self, source_ids: Any):
+        """A bare string or non-list source_ids fails immediately as CostDataError instead of unpacking characters."""
+        with pytest.raises(CostDataError, match="source_ids must be a list of non-empty strings"):
             EvidenceStatement.from_json(_statement(source_ids=source_ids), "row")
 
     def test_a_statement_without_class_is_refused(self):

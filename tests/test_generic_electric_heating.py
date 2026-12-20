@@ -20,6 +20,7 @@ import pytest
 from hisim import hydronics
 from hisim import loadtypes as lt
 from hisim.component import ComponentOutput
+from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
 from hisim.config import ComponentID, DisplayConfig, Size, SizingContext
 from hisim.components.dual_circuit_system import HeatingMode
 from hisim.components.generic_electric_heating import ElectricHeating, ElectricHeatingConfig
@@ -129,6 +130,33 @@ def test_get_cost_opex_computes_consumption_from_both_outputs() -> None:
     assert opex.consumption_for_domestic_hot_water_in_kwh == pytest.approx(4.0)
     assert opex.total_consumption_in_kwh == pytest.approx(6.0)
     assert opex.loadtype == lt.LoadTypes.ELECTRICITY
+
+
+def test_get_cost_opex_rounds_the_total_once_not_each_part() -> None:
+    """Catches electric heating summing two rounded parts instead of rounding the total once.
+
+    76.531 kWh for space heating and 10.635 kWh for hot water total 87.166 kWh: rounding each part first gave
+    76.5 + 10.6 = 87.1 kWh; rounding the unrounded total once gives 87.2 kWh.
+    """
+    electric_heating = _make_electric_heating()
+    all_outputs = _matching_outputs(electric_heating)
+    postprocessing_results = _postprocessing_results(
+        all_outputs,
+        electric_heating,
+        sh_power_watts=[38000.0, 38531.0],
+        dhw_power_watts=[10000.0, 635.0],
+    )
+
+    opex = electric_heating.get_cost_opex(
+        all_outputs=all_outputs, postprocessing_results=postprocessing_results
+    )
+
+    assert opex.consumption_for_space_heating_in_kwh == pytest.approx(76.5)
+    assert opex.consumption_for_domestic_hot_water_in_kwh == pytest.approx(10.6)
+    assert opex.total_consumption_in_kwh == pytest.approx(87.2)
+    factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(2021, "DE")
+    assert opex.co2_footprint_in_kg == pytest.approx(87.166 * factors.electricity_footprint_in_kg_per_kwh)
+    assert opex.opex_energy_cost_in_euro == pytest.approx(87.166 * factors.electricity_costs_in_euro_per_kwh)
 
 
 def test_get_cost_opex_raises_when_space_heating_output_missing() -> None:

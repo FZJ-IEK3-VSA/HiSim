@@ -2481,7 +2481,12 @@ class GenericBoiler(PhysicsComponent):
         all_outputs: List,
         postprocessing_results: pd.DataFrame,
     ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of energy and maintenance costs."""
+        """Calculate OPEX costs, consisting of energy and maintenance costs.
+
+        The total fuel consumption is rounded once from the unrounded sum of both parts; each part is
+        rounded separately for its own KPI. Fuel volume, mass, carrier cost and CO2 are derived from
+        the unrounded total, so they stay aligned with the fuel meter and the goldens.
+        """
         sh_consumption_in_kilowatt_hour = None
         dhw_consumption_in_kwh = None
         for index, output in enumerate(all_outputs):
@@ -2490,26 +2495,23 @@ class GenericBoiler(PhysicsComponent):
                 and output.field_name == self.EnergyDemandSh
                 and output.unit == lt.Units.WATT_HOUR
             ):
-                sh_consumption_in_kilowatt_hour = round(sum(postprocessing_results.iloc[:, index]) * 1e-3, 1)
+                sh_consumption_in_kilowatt_hour = sum(postprocessing_results.iloc[:, index]) * 1e-3
             if (
                 output.component_name == self.component_name
                 and output.field_name == self.EnergyDemandDhw
                 and output.unit == lt.Units.WATT_HOUR
             ):
-                dhw_consumption_in_kwh = round(sum(postprocessing_results.iloc[:, index]) * 1e-3, 1)
+                dhw_consumption_in_kwh = sum(postprocessing_results.iloc[:, index]) * 1e-3
 
         assert sh_consumption_in_kilowatt_hour is not None
         assert dhw_consumption_in_kwh is not None
-        self.config.consumption_in_kilowatt_hour = sh_consumption_in_kilowatt_hour + dhw_consumption_in_kwh
+        unrounded_total_consumption_in_kwh = sh_consumption_in_kilowatt_hour + dhw_consumption_in_kwh
+        sh_consumption_in_kilowatt_hour = round(sh_consumption_in_kilowatt_hour, 1)
+        dhw_consumption_in_kwh = round(dhw_consumption_in_kwh, 1)
+        self.config.consumption_in_kilowatt_hour = round(unrounded_total_consumption_in_kwh, 1)
 
-        self.fuel_consumption_in_liter = round(
-            self.config.consumption_in_kilowatt_hour / self.heating_value_of_fuel_in_kwh_per_liter,
-            1,
-        )
-        self.fuel_consumption_in_kg = round(
-            self.fuel_consumption_in_liter * 1e-3 * self.fuel_density_in_kg_per_m3,
-            1,
-        )
+        self.fuel_consumption_in_liter = round(unrounded_total_consumption_in_kwh / self.heating_value_of_fuel_in_kwh_per_liter, 1)
+        self.fuel_consumption_in_kg = round(self.fuel_consumption_in_liter * 1e-3 * self.fuel_density_in_kg_per_m3, 1)
         emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
             self.my_simulation_parameters.year, self.my_simulation_parameters.country
         )
@@ -2517,8 +2519,8 @@ class GenericBoiler(PhysicsComponent):
             kpi_tag = KpiTagEnumClass.GAS_BOILER
             co2_per_unit = emissions_and_cost_factors.gas_footprint_in_kg_per_kwh
             euro_per_unit = emissions_and_cost_factors.gas_costs_in_euro_per_kwh
-            co2_per_simulated_period_in_kg = self.config.consumption_in_kilowatt_hour * co2_per_unit
-            opex_energy_cost_per_simulated_period_in_euro = self.config.consumption_in_kilowatt_hour * euro_per_unit
+            co2_per_simulated_period_in_kg = unrounded_total_consumption_in_kwh * co2_per_unit
+            opex_energy_cost_per_simulated_period_in_euro = unrounded_total_consumption_in_kwh * euro_per_unit
 
         elif self.energy_carrier == lt.LoadTypes.OIL:
             kpi_tag = KpiTagEnumClass.OIL_BOILER
@@ -2531,21 +2533,21 @@ class GenericBoiler(PhysicsComponent):
             kpi_tag = KpiTagEnumClass.HYDROGEN_BOILER
             co2_per_unit = emissions_and_cost_factors.green_hydrogen_gas_footprint_in_kg_per_kwh
             euro_per_unit = emissions_and_cost_factors.green_hydrogen_gas_costs_in_euro_per_kwh
-            co2_per_simulated_period_in_kg = self.config.consumption_in_kilowatt_hour * co2_per_unit
-            opex_energy_cost_per_simulated_period_in_euro = self.config.consumption_in_kilowatt_hour * euro_per_unit
+            co2_per_simulated_period_in_kg = unrounded_total_consumption_in_kwh * co2_per_unit
+            opex_energy_cost_per_simulated_period_in_euro = unrounded_total_consumption_in_kwh * euro_per_unit
 
         elif self.energy_carrier == lt.LoadTypes.PELLETS:
             kpi_tag = KpiTagEnumClass.PELLET_BOILER
             co2_per_unit = emissions_and_cost_factors.pellet_footprint_in_kg_per_kwh
             euro_per_unit = emissions_and_cost_factors.pellet_costs_in_euro_per_t
-            co2_per_simulated_period_in_kg = self.config.consumption_in_kilowatt_hour * co2_per_unit
+            co2_per_simulated_period_in_kg = unrounded_total_consumption_in_kwh * co2_per_unit
             opex_energy_cost_per_simulated_period_in_euro = self.fuel_consumption_in_kg / 1000 * euro_per_unit
 
         elif self.energy_carrier == lt.LoadTypes.WOOD_CHIPS:
             kpi_tag = KpiTagEnumClass.WOOD_CHIP_BOILER
             co2_per_unit = emissions_and_cost_factors.wood_chip_footprint_in_kg_per_kwh
             euro_per_unit = emissions_and_cost_factors.wood_chip_costs_in_euro_per_t
-            co2_per_simulated_period_in_kg = self.config.consumption_in_kilowatt_hour * co2_per_unit
+            co2_per_simulated_period_in_kg = unrounded_total_consumption_in_kwh * co2_per_unit
             opex_energy_cost_per_simulated_period_in_euro = self.fuel_consumption_in_kg / 1000 * euro_per_unit
 
         else:
@@ -2584,19 +2586,17 @@ class GenericBoiler(PhysicsComponent):
         for index, output in enumerate(all_outputs):
             if output.component_name == self.component_name:
                 if output.field_name == self.ThermalOutputEnergySh and output.unit == lt.Units.WATT_HOUR:
-                    sh_thermal_energy_delivered_in_kilowatt_hour = round(
-                        sum(postprocessing_results.iloc[:, index]) * 1e-3, 1
-                    )
+                    sh_thermal_energy_delivered_in_kilowatt_hour = sum(postprocessing_results.iloc[:, index]) * 1e-3
                 if output.field_name == self.ThermalOutputEnergyDhw and output.unit == lt.Units.WATT_HOUR:
-                    dhw_thermal_energy_delivered_in_kilowatt_hour = round(
-                        sum(postprocessing_results.iloc[:, index]) * 1e-3, 1
-                    )
+                    dhw_thermal_energy_delivered_in_kilowatt_hour = sum(postprocessing_results.iloc[:, index]) * 1e-3
 
         assert sh_thermal_energy_delivered_in_kilowatt_hour is not None
         assert dhw_thermal_energy_delivered_in_kilowatt_hour is not None
-        total_thermal_energy_delivered_in_kilowatt_hour = (
-            sh_thermal_energy_delivered_in_kilowatt_hour + dhw_thermal_energy_delivered_in_kilowatt_hour
+        total_thermal_energy_delivered_in_kilowatt_hour = round(
+            sh_thermal_energy_delivered_in_kilowatt_hour + dhw_thermal_energy_delivered_in_kilowatt_hour, 1
         )
+        sh_thermal_energy_delivered_in_kilowatt_hour = round(sh_thermal_energy_delivered_in_kilowatt_hour, 1)
+        dhw_thermal_energy_delivered_in_kilowatt_hour = round(dhw_thermal_energy_delivered_in_kilowatt_hour, 1)
         thermal_energy_delivered_entry = KpiEntry(
             name="Total thermal energy delivered",
             unit="kWh",

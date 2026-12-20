@@ -29,6 +29,7 @@ from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
 from hisim.simulationparameters import SimulationParameters
 from scripts.golden_kpis import load_golden
 from tests.part_load_rigs import AllInputsRig
+from tests.time_resolution_tolerances import RELAXED_TOLERANCES
 from tests.test_energy_balance_generators import balance_entry
 from tests.test_heat_distribution_pump import HdsRig
 
@@ -392,36 +393,45 @@ class TwinRun(NamedTuple):
         return self.results.iloc[:, matches[0].global_index]
 
 
+class FloorHeatingGoldens:
+    """The committed full-year goldens of the floor-heated heat-pump twin and its mixing KPIs."""
+
+    ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
+    TWIN: ClassVar[str] = "household_heatpump_building_sizer"
+    PARAMETER_SETS: ClassVar[Tuple[str, ...]] = ("full_year_60s", "full_year_900s")
+
+    @classmethod
+    def kpi(cls, parameter_set: str, kpi_name: str, member: str, unit: str) -> float:
+        """The one KPI of ``member`` named ``kpi_name`` in the twin's golden of ``parameter_set``.
+
+        Raises:
+            AssertionError: When the golden holds not exactly one such KPI, or its unit is not ``unit``.
+        """
+        path = cls.ROOT / "golden_references" / f"{cls.TWIN}__{parameter_set}.json"
+        matches = [
+            leaf
+            for leaf in load_golden(path).values()
+            if leaf["name"] == kpi_name
+            and leaf["building"] == "BUI1"
+            and leaf["source"] is not None
+            and leaf["source"]["member"] == member
+        ]
+        assert len(matches) == 1, (str(path), kpi_name, len(matches))
+        assert matches[0]["unit"] == unit, (str(path), kpi_name, matches[0]["unit"])
+        return float(matches[0]["value"])
+
+
 class FloorHeatingRuns:
-    """Runs the recorded floor-heated heat-pump twin and gives its per-step columns and KPIs to the tests."""
+    """Runs the recorded floor-heated heat-pump twin and gives its per-step columns and KPIs to the live spring-week test."""
 
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
     TWIN: ClassVar[Path] = ROOT / "energy_systems" / "household_heatpump_building_sizer.energy_system.yaml"
     HDS_COMPONENT: ClassVar[str] = "HeatDistributionSystem"
     EMS_COMPONENT: ClassVar[str] = "L2EMSElectricityController"
     BUFFER_COMPONENT: ClassVar[str] = "SimpleHotWaterStorage"
-    YEAR: ClassVar[Tuple[str, str]] = ("2021-01-01T00:00:00", "2022-01-01T00:00:00")
     #: A sunny heating-season week at 60 s where the energy manager raises the buffer well above 40 °C while
     #: HeatingSeason is active (outside the heating season, e.g. July, the raise is gated off).
     SPRING_WEEK: ClassVar[Tuple[str, str]] = ("2021-04-12T00:00:00", "2021-04-19T00:00:00")
-    #: The committed full-year 900 s golden of the twin, from which the comfort reference is read so the test
-    #: stays tied to the blessed golden rather than a hardcoded constant.
-    GOLDEN_900_S: ClassVar[Path] = ROOT / "golden_references" / "household_heatpump_building_sizer__full_year_900s.json"
-    #: The comfort the mixing may cost, as a factor on the golden's recorded hours: 1 % (the bead's acceptance criterion).
-    COMFORT_TOLERANCE: ClassVar[float] = 1.01
-
-    @classmethod
-    def golden_underheating_hours_at_900_seconds(cls) -> float:
-        """Return the Building's heating-season underheating hours from the committed full-year 900 s golden, in h."""
-        leaves = load_golden(cls.GOLDEN_900_S)
-        matches = [
-            leaf
-            for leaf in leaves.values()
-            if leaf["name"] == Building.HEATING_SEASON_UNDERHEATING_HOURS_KPI and leaf["building"] == "BUI1"
-        ]
-        assert len(matches) == 1, (cls.GOLDEN_900_S, Building.HEATING_SEASON_UNDERHEATING_HOURS_KPI, len(matches))
-        assert matches[0]["unit"] == "h", (cls.GOLDEN_900_S, matches[0]["unit"])
-        return float(matches[0]["value"])
 
     @classmethod
     def run(
@@ -510,6 +520,8 @@ def test_a_spring_week_with_the_raise_on_mixes_and_closes_the_component_balance(
     assert (raise_modifier > 0).any()
     assert inlet.max() > run.maximal_emitter_supply_in_celsius
     assert effective.max() <= run.maximal_emitter_supply_in_celsius + 1e-9
+    assert run.leaves[HeatDistribution.MAXIMAL_FLOW_TEMPERATURE_KPI] == pytest.approx(effective.max(), abs=1e-9)
+    assert run.leaves[HeatDistribution.MAXIMAL_INLET_TEMPERATURE_KPI] == pytest.approx(inlet.max(), abs=1e-9)
     assert (returned <= effective + 1e-9).all()
     # the buffer's start-of-step node, and therefore the part-load lowering rule, books the reduced drawn flow
     assert np.allclose(buffer_flow.to_numpy(), drawn.to_numpy(), rtol=0, atol=1e-12)
@@ -524,25 +536,56 @@ def test_a_spring_week_with_the_raise_on_mixes_and_closes_the_component_balance(
     assert abs(entry["residual_kwh"]) <= 1e-6
 
 
-@pytest.mark.extendedbase
-def test_the_floor_heating_keeps_its_design_supply_and_its_comfort_over_the_year(tmp_path: Path) -> None:
-    """Catches a supply above the emitters' limit over a year at 900 s, or a comfort loss of more than 1 %.
+@pytest.mark.base
+@pytest.mark.parametrize("parameter_set", FloorHeatingGoldens.PARAMETER_SETS)
+def test_the_floor_heating_keeps_its_design_supply_and_the_hot_buffer_visible_over_the_year(parameter_set: str) -> None:
+    """Catches a blessed year whose effective supply exceeds the emitters' floor cap, or whose mixing did not run.
 
-    The twin runs over 2021 as committed, with the local occupancy profile, at 900 s. The maximal effective supply must
-    stay at the floor's 35 °C design supply plus the 5 K margin; the Building's heating-season underheating hours may
-    not exceed the recorded hours by more than 1 %; the maximal-flow KPI reads the effective supply and the
-    maximal-inlet KPI keeps the hot buffer visible. The 60 s year is pinned by its golden pair
-    (household_heatpump_building_sizer__full_year_60s), not here (owner decision of 2026-12-13).
+    The committed full-year goldens of the floor-heated heat-pump twin at 60 s and 900 s carry the maximal flow
+    temperature (the effective supply) and maximal inlet temperature. The effective supply must stay at or below the
+    floor's 35 °C design supply plus the 5 K margin, while a hotter inlet keeps the buffer visible and proves the
+    mixing is exercised in the year.
     """
-    run = FloorHeatingRuns.run(
-        tmp_path, 900, FloorHeatingRuns.YEAR, ("COMPUTE_KPIS", "WRITE_KPIS_TO_JSON"), predefined_profile=False
+    maximal_flow_in_celsius = FloorHeatingGoldens.kpi(
+        parameter_set,
+        HeatDistribution.MAXIMAL_FLOW_TEMPERATURE_KPI,
+        "HeatDistributionSystem",
+        "°C",
     )
-    inlet = run.column(FloorHeatingRuns.HDS_COMPONENT, HeatDistribution.WaterTemperatureInlet)
-    effective = run.column(FloorHeatingRuns.HDS_COMPONENT, HeatDistribution.EffectiveSupplyTemperatureInCelsius)
-    assert inlet.max() > run.maximal_emitter_supply_in_celsius  # the mixing is exercised in this year
-    assert effective.max() <= run.maximal_emitter_supply_in_celsius + 1e-9
-    assert run.leaves[Building.HEATING_SEASON_UNDERHEATING_HOURS_KPI] <= (
-        FloorHeatingRuns.golden_underheating_hours_at_900_seconds() * FloorHeatingRuns.COMFORT_TOLERANCE
+    maximal_inlet_in_celsius = FloorHeatingGoldens.kpi(
+        parameter_set,
+        HeatDistribution.MAXIMAL_INLET_TEMPERATURE_KPI,
+        "HeatDistributionSystem",
+        "°C",
     )
-    assert run.leaves[HeatDistribution.MAXIMAL_FLOW_TEMPERATURE_KPI] == pytest.approx(effective.max(), abs=1e-9)
-    assert run.leaves[HeatDistribution.MAXIMAL_INLET_TEMPERATURE_KPI] == pytest.approx(inlet.max(), abs=1e-9)
+    cap_in_celsius = 35.0 + HeatDistribution.SUPPLY_MARGIN_ABOVE_DESIGN_IN_KELVIN
+    assert maximal_inlet_in_celsius > cap_in_celsius
+    assert maximal_flow_in_celsius > 0.0
+    assert maximal_flow_in_celsius <= cap_in_celsius + 1e-9
+    assert maximal_flow_in_celsius < maximal_inlet_in_celsius
+
+
+@pytest.mark.base
+def test_the_floor_heating_keeps_its_comfort_within_the_registered_exception_over_the_year() -> None:
+    """Catches a 900 s golden whose underheating hours exceed the 60 s golden beyond the registered 11 % bound.
+
+    After #1462 the 60 s golden has 14.23 h of heating-season underheating and the 900 s golden 15.75 h (+10.66 %);
+    the wider tolerance is the registered relaxation for bead hisim-component-physics-4g9.141. Fork pull requests skip
+    golden-year and only re-check the committed goldens here, an accepted coverage loss (hisim-ci-speed-60sv.11)
+    that leaves them the live week tier in golden-check.yml.
+    """
+    underheating_at_60_s = FloorHeatingGoldens.kpi(
+        "full_year_60s",
+        Building.HEATING_SEASON_UNDERHEATING_HOURS_KPI,
+        "Building",
+        "h",
+    )
+    underheating_at_900_s = FloorHeatingGoldens.kpi(
+        "full_year_900s",
+        Building.HEATING_SEASON_UNDERHEATING_HOURS_KPI,
+        "Building",
+        "h",
+    )
+    relaxation = RELAXED_TOLERANCES["underheating_hours_60s_vs_900s"]
+    assert underheating_at_60_s > 0.0
+    assert underheating_at_900_s <= underheating_at_60_s * (1.0 + relaxation.tolerance)

@@ -4,7 +4,6 @@
   "seconds": {
     "tests/renovisor/test_economics_context.py": 11,
     "tests/test_battery_installation_location.py": 8,
-    "tests/test_battery_round_trip_band.py": 98,
     "tests/test_boiler_space_heating_balance.py": 9,
     "tests/test_building.py": 37,
     "tests/test_complete_energy_sankeys.py": 4,
@@ -32,7 +31,6 @@
     "tests/test_fuel_meter.py": 2,
     "tests/test_gas_meter.py": 15,
     "tests/test_generic_pv_system.py": 7,
-    "tests/test_heat_distribution_mixing.py": 278,
     "tests/test_heat_distribution_mixing.py::spring-week": 26,
     "tests/test_heat_pump_cooling_into_buffer.py": 18,
     "tests/test_heat_pump_defrost_season.py": 120,
@@ -51,10 +49,6 @@
     "tests/test_pv_mode_twin.py": 28,
     "tests/test_simulation_with_and_without_simulation_params.py": 2,
     "tests/test_space_heating_buffer_twins.py": 74,
-    "tests/test_space_heating_time_resolution.py::household_gas_building_sizer": 30,
-    "tests/test_space_heating_time_resolution.py::household_heatpump_building_sizer": 564,
-    "tests/test_space_heating_time_resolution.py::household_heatpump_solar_thermal_building_sizer": 52,
-    "tests/test_space_heating_time_resolution.py::household_pellets_building_sizer": 27,
     "tests/test_system_setups_dynamic_components.py": 4,
     "tests/test_time_resolution.py": 8,
     "tests/test_water_storage_installation_location.py": 12

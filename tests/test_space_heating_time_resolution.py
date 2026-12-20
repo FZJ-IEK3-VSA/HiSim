@@ -14,29 +14,23 @@ reference, and kept it for the two-mode buffer:
 * recorded, not asserted: the generator's booked space heat, the fuel and the electricity, and every 3600 s value
   (stage D's pull requests and ``roadmap/hydronic_coupling_spec.md`` §12 list them).
 
-**The reference is the blessed golden, not a run** (owner, 2026-10-16). The test runs only the 900 s year and compares
-its KPI "Thermal output energy of heat distribution system" with the same KPI of the twin's committed full-year
-golden, ``golden_references/<twin>__full_year_60s.json``, which the golden gate already keeps equal to a 60 s run of
-the same setup. Both are run as committed, with the local LoadProfileGenerator's occupancy, and the KPI counts the
-steps in which the distribution system heats. Since the two-mode buffer's bless (owner decision Q5, 2026-10-18) the
-goldens are the iterated buffer's 60 s values; measured on 2026-10-18, the four 900 s years lie within 1 % of them:
-gas −0.16 %, pellets −0.04 %, heat pump −0.45 %, heat pump with solar thermal +0.15 %; since the heat pump's
-space-heating charge aims half the band's upper offset above the supply temperature (hisim-hydronics-fxix.27, re-measured
-2026-10-19) heat pump −0.32 % and heat pump with solar thermal +0.18 %
-(``SpaceHeatingResolutionRuns.MEASURED_AGAINST_ITERATED_60_S_GOLDENS``).
-
-The comparison needs the year, not a window: the delivered heat at a coarse step drifts with the buffer's charge and
-the room's comfort over the heating season, and a month would hide a shortfall the year shows. Each test runs one twin
-at 900 s for a full year (18 to 41 s on a local machine with the occupancy profile cached; generating the profile
-with the local LoadProfileGenerator adds about two to four minutes), so it is ``extendedbase``.
+**The references are the blessed goldens, not runs** (owner, 2026-10-16; golden-year deduplication of
+hisim-ci-speed-60sv.11). On branches with push access the golden-year gate runs all four twins over 2021 at both
+60 s and 900 s and keeps ``golden_references/<twin>__full_year_60s.json`` and
+``golden_references/<twin>__full_year_900s.json`` equal to live code, so the year's delivered heat is compared from
+those golden KPIs in a base test that runs no simulation. Fork pull requests skip golden-year and only re-check the
+committed goldens here, an accepted coverage loss (hisim-ci-speed-60sv.11) that leaves them the live week tier in
+golden-check.yml. The
+900 s goldens against the 60 s goldens measure gas -0.03 %, pellets -0.03 %, heat pump +0.04 % and heat pump with
+solar thermal +0.06 % for the delivered heat.
 
 The week runs at the end of the module (:class:`SpaceHeatingWeekRuns`, ``system_setups``, about 35 s for all 22 runs
-with the predefined occupancy) check that neither model of the buffer aborts at the step lengths it runs: the iterated
-buffer at 300 and 600 s within 50 passes per step, the start-of-step buffer at 900, 1800 and 3600 s. Their pass
-counts, forced steps and delivered heat against 60 s are recorded, not asserted (owner decision Q7).
+with the predefined occupancy) are live runs because they check per-step behaviour absent from the KPIs: neither model
+of the buffer aborts at the step lengths it runs: the iterated buffer at 300 and 600 s within 50 passes per step, the
+start-of-step buffer at 900, 1800 and 3600 s. Their pass counts, forced steps and delivered heat against 60 s are
+recorded, not asserted (owner decision Q7).
 """
 
-import json
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Tuple
 
@@ -44,78 +38,34 @@ import pytest
 import yaml
 
 from hisim.calculation_scope import CalculationScope
-from hisim.energy_system.executor import SimulationParametersReader, build_energy_system, run_energy_system
-from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
-from scripts.golden_kpis import golden_leaves, load_golden
+from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
+from scripts.golden_kpis import load_golden
+from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
 
 
-class SpaceHeatingResolutionRuns:
-    """The full year 2021 of a twin at 900 s, and the heat its distribution system delivered, from the KPI."""
+class SpaceHeatingGoldenRuns:
+    """The delivered heat of a twin's committed full-year 60 s and 900 s goldens."""
 
     #: The repository's root.
-    ROOT = Path(__file__).resolve().parents[1]
+    ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
 
     #: The twins with a space-heating buffer whose delivered heat the owner holds stage D to.
-    TWINS: Tuple[str, ...] = (
+    TWINS: ClassVar[Tuple[str, ...]] = (
         "household_gas_building_sizer",
         "household_pellets_building_sizer",
         "household_heatpump_building_sizer",
         "household_heatpump_solar_thermal_building_sizer",
     )
 
-    #: The window: the full year 2021, the window of the ``full_year_60s`` goldens.
-    WINDOW: Tuple[str, str] = ("2021-01-01T00:00:00", "2022-01-01T00:00:00")
-
-    #: The compared resolution, s: RenoVisor's.
-    COMPARED_SECONDS: int = 900
+    #: The compared resolution's golden parameter set, s: RenoVisor's.
+    COMPARED_PARAMETER_SET: ClassVar[str] = "full_year_900s"
 
     #: The golden parameter set the 900 s year is compared with.
-    REFERENCE_PARAMETER_SET: str = "full_year_60s"
+    REFERENCE_PARAMETER_SET: ClassVar[str] = "full_year_60s"
 
     #: The KPI that is the heat delivered to the building: the distribution system's heating output over the run,
     #: kWh (``HeatDistribution.get_component_kpi_entries``).
-    DELIVERED_HEAT_KPI_NAME: str = "Thermal output energy of heat distribution system"
-
-    #: The post-processing that writes the KPIs, as the golden parameter sets do.
-    POST_PROCESSING_OPTIONS: Tuple[str, ...] = ("COMPUTE_KPIS", "WRITE_KPIS_TO_JSON")
-
-    #: Relative tolerance of the delivered heat: the 1 % of ``system_docs/modelling_guide.md`` §3 for a coarse-step
-    #: model against the 60 s reference, which the owner kept for stage D on 2026-10-16.
-    DELIVERED_HEAT_RELATIVE_TOLERANCE: float = 0.01
-
-    #: Measured 2026-10-18 on the two-mode buffer (T3), a record and not asserted: per twin the 900 s KPI, kWh, and
-    #: its relative deviation (a fraction) from the golden blessed with the iterated buffer at 60 s (T2). The goldens
-    #: themselves were gas 10766.6, pellets 10778.4, heat pump 11469.1, heat pump with solar thermal 11466.9 kWh. The
-    #: 900 s runs are those of the start-of-step buffer, which the two-mode buffer leaves bit-equal. The two heat-pump
-    #: twins were re-measured on 2026-10-19 with the heat pump's space-heating target half the band's upper offset
-    #: above the supply temperature (hisim-hydronics-fxix.27), against their goldens of that day, 11490.2 and 11457.5 kWh
-    #: (before the change: 11425.3 kWh, -0.57 %, and 11485.3 kWh, +0.24 %).
-    MEASURED_AGAINST_ITERATED_60_S_GOLDENS: ClassVar[Dict[str, Tuple[float, float]]] = {
-        "household_gas_building_sizer": (10749.5, -0.0016),
-        "household_pellets_building_sizer": (10774.0, -0.0004),
-        "household_heatpump_building_sizer": (11454.0, -0.0032),
-        "household_heatpump_solar_thermal_building_sizer": (11478.1, +0.0018),
-    }
-
-    @classmethod
-    def twin_parameters(cls) -> List[Any]:
-        """One parameter per twin of :attr:`TWINS`, in ``extendedbase`` and in an ``xdist_group`` of its own.
-
-        The group, ``tests/test_space_heating_time_resolution.py::<twin>``, is the twin's unit in the CI split of main
-        (``tests/ci_split.py``) and its scheduling unit under ``--dist loadgroup``, so the four twins may run in
-        different jobs and on different workers.
-        """
-        return [
-            pytest.param(
-                twin,
-                marks=[
-                    pytest.mark.extendedbase,
-                    pytest.mark.xdist_group(f"tests/test_space_heating_time_resolution.py::{twin}"),
-                ],
-                id=twin,
-            )
-            for twin in cls.TWINS
-        ]
+    DELIVERED_HEAT_KPI_NAME: ClassVar[str] = "Thermal output energy of heat distribution system"
 
     @classmethod
     def delivered_heat_leaf(cls, leaves: Mapping[str, Mapping[str, Any]], origin: str) -> Mapping[str, Any]:
@@ -134,55 +84,27 @@ class SpaceHeatingResolutionRuns:
         return matches[0]
 
     @classmethod
-    def golden_delivered_heat_in_kwh(cls, twin: str) -> float:
-        """The delivered heat of the twin's committed full-year 60 s golden, kWh."""
-        path = cls.ROOT / "golden_references" / f"{twin}__{cls.REFERENCE_PARAMETER_SET}.json"
+    def delivered_heat_in_kwh(cls, twin: str, parameter_set: str) -> float:
+        """The delivered heat of the twin's committed full-year golden of ``parameter_set``, kWh."""
+        path = cls.ROOT / "golden_references" / f"{twin}__{parameter_set}.json"
         return float(cls.delivered_heat_leaf(load_golden(path), str(path))["value"])
 
-    @classmethod
-    def run(cls, twin: str, work: Path) -> float:
-        """Run the twin as committed over :attr:`WINDOW` at 900 s in ``work``; return its delivered-heat KPI, kWh."""
-        energy_system = cls.ROOT / "energy_systems" / f"{twin}.energy_system.yaml"
-        parameters = work / "year.simulation.yaml"
-        start, end = cls.WINDOW
-        parameters.write_text(
-            yaml.safe_dump(
-                {
-                    "start_date": start,
-                    "end_date": end,
-                    "seconds_per_timestep": cls.COMPARED_SECONDS,
-                    "country": "DE",
-                    "logging_level": 3,
-                    "post_processing_options": list(cls.POST_PROCESSING_OPTIONS),
-                },
-                sort_keys=False,
-            ),
-            encoding="utf-8",
-        )
-        results = work / "results"
-        run_energy_system(energy_system, parameters, result_directory=str(results))
-        kpi_files = sorted(results.rglob(ALL_KPIS_FILE_NAME))
-        assert len(kpi_files) == 1, kpi_files
-        leaves = golden_leaves(json.loads(kpi_files[0].read_text(encoding="utf-8")))
-        return float(cls.delivered_heat_leaf(leaves, str(kpi_files[0]))["value"])
 
-
-@pytest.mark.parametrize("twin", SpaceHeatingResolutionRuns.twin_parameters())
-def test_the_heat_delivered_to_the_building_at_900_s_is_within_1_percent_of_the_60_s_golden(
-    twin: str, tmp_path: Path
-) -> None:
-    """The year's heat delivered at 900 s lies within 1 % of the twin's blessed full-year 60 s golden.
+@pytest.mark.base
+@pytest.mark.parametrize("twin", SpaceHeatingGoldenRuns.TWINS)
+def test_the_heat_delivered_to_the_building_at_900_s_is_within_1_percent_of_the_60_s_golden(twin: str) -> None:
+    """The blessed year's heat delivered at 900 s lies within 1 % of the twin's blessed full-year 60 s golden.
 
     Fails when the buffer's part-load mode no longer keeps a coarse step's space heating on the 60 s reference: a
     generator or distribution circuit that ran whole steps into the start-of-step buffer, a floor that let the buffer
     drain, or a comfort remainder that went missing would each move the heat delivered at 900 s away from 60 s.
     """
-    reference = SpaceHeatingResolutionRuns.golden_delivered_heat_in_kwh(twin)
-    compared = SpaceHeatingResolutionRuns.run(twin, tmp_path)
+    reference = SpaceHeatingGoldenRuns.delivered_heat_in_kwh(twin, SpaceHeatingGoldenRuns.REFERENCE_PARAMETER_SET)
+    compared = SpaceHeatingGoldenRuns.delivered_heat_in_kwh(twin, SpaceHeatingGoldenRuns.COMPARED_PARAMETER_SET)
     # Every one of the four houses takes about 11,000 kWh a year; a reference far below it would be the wrong KPI or
     # a broken golden, which a relative comparison would not notice.
     assert reference > 5000.0
-    assert compared == pytest.approx(reference, rel=SpaceHeatingResolutionRuns.DELIVERED_HEAT_RELATIVE_TOLERANCE)
+    assert compared == pytest.approx(reference, rel=COARSE_STEP_ENERGY_RELATIVE_TOLERANCE)
 
 
 class SpaceHeatingWeekRuns:
@@ -213,7 +135,7 @@ class SpaceHeatingWeekRuns:
     }
 
     #: The twins with a buffer that the iterated buffer is run in, one per generator kind of the golden gate.
-    ITERATED_TWINS: ClassVar[Tuple[str, ...]] = SpaceHeatingResolutionRuns.TWINS
+    ITERATED_TWINS: ClassVar[Tuple[str, ...]] = SpaceHeatingGoldenRuns.TWINS
 
     #: The step lengths of the iterated buffer's runs, s: up to the default part-load threshold of 600 s.
     ITERATED_SECONDS: ClassVar[Tuple[int, ...]] = (300, 600)

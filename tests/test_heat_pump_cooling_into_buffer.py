@@ -46,6 +46,7 @@ from tests import functions_for_testing as fft
 from tests.test_energy_balance_building import result_column
 from tests.test_energy_balance_generators import run_household
 from tests.test_heat_pump_flow_booking import SingleStep
+from tests.time_resolution_tolerances import RELAXED_TOLERANCES
 
 
 class Expected:
@@ -67,11 +68,10 @@ class Expected:
     #: A whole 60 s step into the iterated mixed node can end a little below the target; the part-load target band
     #: is the tolerance the coarse-step rules themselves accept, in K.
     TARGET_TOLERANCE_IN_KELVIN: ClassVar[float] = PartLoadRule.TARGET_BAND_IN_KELVIN
-    #: The cooling the building receives at 900 s must lie this close to its 60 s reference, dimensionless.
-    #: Measured +5.19 % with the constant nominal secondary flow (76.089 vs 80.035 kWh), because the 60 s run crosses
-    #: the 20 °C switch-off and opens windows across its 5 K hysteresis band while 900 s part-load holds 20 °C;
-    #: tracked in bead ``hisim-cooling-step-length-27a7`` alongside 3600 s (-26.2 %).
-    STEP_LENGTH_TOLERANCE: ClassVar[float] = 0.06
+    #: The cooling the building receives at 900 s must lie this close to its 60 s reference, dimensionless; the 6 %
+    #: exception is registered in tests/time_resolution_tolerances.py (measured +5.19 %: 76.089 vs 80.035 kWh).
+    #: The 3600 s divergence (-26.2 %) remains tracked in bead ``hisim-cooling-step-length-27a7``.
+    STEP_LENGTH_TOLERANCE: ClassVar[float] = RELAXED_TOLERANCES["cooling_building_heat_900s"].tolerance
 
 
 class CoolingControllerStep:

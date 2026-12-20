@@ -17,6 +17,11 @@
 # THE FORK GUARD. A pull request from a fork never runs the full-year tier: the `discover` job
 # is skipped for it, and every other job depends on that one. Fork pull requests still get
 # tier 1 and everything below it; the full-year tier is for branches with push access.
+# Because the KPI-only full-year invariant tests read committed goldens (hisim-ci-speed-60sv.11),
+# a fork pull request's base tests compare committed goldens with committed goldens rather than
+# exercising live full-year code. That coverage loss is accepted: fork pull requests still run the
+# live week tier in golden-check.yml, and the live full-year gate remains for branches with push
+# access and after merge on main.
 #
 # THE FULL-YEAR PAIRS run the Python setups and, for each setup that has one, the composed
 # file (golden_check.py --mode composed, assemblies_spec.md §13 step 4): the assemblies

@@ -248,7 +248,7 @@ def test_the_pilot_chain_resolves_without_any_sources_mapping():
     assert resolved_hds.absolute_conditioned_floor_area_in_m2 == pytest.approx(121.2)
     assert heating_load is not None
     assert resolved_boiler.maximal_thermal_power_in_watt == pytest.approx(heating_load * 1.1)
-    assert resolved_boiler.minimal_thermal_power_in_watt == 0.0
+    assert resolved_boiler.minimal_thermal_power_in_watt == pytest.approx(heating_load * 1.1 * 0.2)
     assert resolved_boiler.sizing_record  # provenance for the audit trail
 
 

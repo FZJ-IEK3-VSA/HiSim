@@ -568,11 +568,7 @@ def plot_payback_curve(
         axis = axes[0]
         # Named by world, not as optimistic/pessimistic: which one pays back first depends on
         # which uncertainty dominates the savings.
-        styles = PerSlot(
-            low=(":", 1.2, "LOW world"),
-            best_estimate=("-", 2.2, "expected"),
-            high=("--", 1.2, "HIGH world"),
-        )
+        styles = PerSlot(low=(":", 1.2, "LOW world"), best_estimate=("-", 2.2, "expected"), high=("--", 1.2, "HIGH world"))
         for curve, (linestyle, linewidth, label) in zip(curves.values(), styles.values()):
             axis.plot(years, curve, linestyle, linewidth=linewidth,
                       color=PresentationStyle.GROUP_COLORS_LIGHT[0], label=label)
@@ -886,16 +882,12 @@ def plot_liquidity_fan(
         )
         axes[0].set_ylabel("cumulative nominal cost [EUR]", color=_Palette.MUTED, fontsize=9)
         axes[0].legend(fontsize=7.5, frameon=False, labelcolor=_Palette.INK)
-        axes[0].set_title(
-            f"Cash curve — {result.perspective_id} (cumulative position, costs plotted upward)",
-            fontsize=10, color=_Palette.INK, loc="left",
-        )
+        axes[0].set_title(f"Cash curve — {result.perspective_id} (cumulative position, costs plotted upward)", fontsize=10, color=_Palette.INK, loc="left")
         if comparison is not None:
             curves = comparison.cumulative_discounted_savings_in_euro
             if curves is None or any(not curve for curve in curves.values()):
                 raise views.CostDataError(
-                    f"The comparison of perspective {comparison.perspective_id!r} carries no "
-                    "complete cumulative savings curves, so the cash curve cannot draw its band."
+                    f"The comparison of perspective {comparison.perspective_id!r} carries no complete cumulative savings curves, so the cash curve cannot draw its band."
                 )
             low, best_estimate, high = curves.low, curves.best_estimate, curves.high
             if len(best_estimate) != len(years):
@@ -911,9 +903,7 @@ def plot_liquidity_fan(
             note = payback_interval_sentence(envelope.earliest, envelope.central, envelope.latest)
         else:
             discounted = views.cumulative_discounted_cost_series(result)
-            low = discounted.low
-            best_estimate = discounted.best_estimate
-            high = discounted.high
+            low, best_estimate, high = discounted.low, discounted.best_estimate, discounted.high
             lower_label = "cumulative discounted cost [EUR]"
             note = f"end point = NPV {result.total_npv_in_euro.best_estimate:,.0f} EUR"
         axes[1].fill_between(years, low, high, color=hue, alpha=0.18, linewidth=0)

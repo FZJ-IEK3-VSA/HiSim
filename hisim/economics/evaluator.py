@@ -270,16 +270,7 @@ class EvaluationInputs:
         """
         if self.annual_heat_demand_in_kwh is not None:
             return False
-        if self.port_energies is not None:
-            room_heat = heat_flows.delivered_room_heat_in_kwh(self.port_energies)
-            hot_water = heat_flows.delivered_hot_water_in_kwh(self.port_energies)
-        else:
-            by_carrier = self.useful_heat_of_simulated_period_by_kind_in_kwh
-            room_heat = by_carrier.get(heat_flows.ROOM_HEAT_CARRIER.name, 0.0)
-            hot_water = by_carrier.get(heat_flows.HOT_WATER_CARRIER.name, 0.0)
-        if room_heat <= 0.0:
-            return False
-        return hot_water <= 0.0
+        return heat_flows.omits_hot_water(self.port_energies, self.useful_heat_of_simulated_period_by_kind_in_kwh)
 
 
 @dataclass(frozen=True)

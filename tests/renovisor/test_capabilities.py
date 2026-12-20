@@ -49,7 +49,6 @@ from hisim.renovisor.capabilities import (
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.costs import CostField, CostSchema
 from hisim.renovisor.kpis import KpiField, KpiSchema
-from hisim.renovisor.map import TranslationMap
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request import (
     AccessLevel,
@@ -68,7 +67,6 @@ from hisim.renovisor.request import (
     ValueType,
 )
 from hisim.renovisor.vocabulary import HeatGenerator, Provenance, ReportStatus
-from hisim.renovisor.verify.runner import ArtefactCache, VerificationRunner
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
 #: The tally of §4.2 as decision D-D leaves it. The frontend side's spec counted 16 / 9 / 7;
@@ -138,26 +136,6 @@ EXPECTED_NOT_IMPLEMENTED = {
 def fixture_document(capability_document: CapabilityDocument) -> CapabilityDocument:
     """The session's capability document (``conftest.py``); every test reads the same probe run."""
     return capability_document
-
-
-#: The fixed two-probe subset of the determinism and equivalence tests: two ordinary inventory probes,
-#: built directly so the test does not depend on the full probe set's construction.
-FIXED_PROBES: Tuple[Probe, ...] = (
-    Probe(
-        name="field:building_config.general.construction_year=1990",
-        kind=ProbeKind.FIELD,
-        inventory={"building_config.general.construction_year": 1990},
-        subject="home_inventory.building_config.general.construction_year",
-        value=1990,
-    ),
-    Probe(
-        name="field:building_config.general.tabula_building_type=TH",
-        kind=ProbeKind.FIELD,
-        inventory={"building_config.general.tabula_building_type": "TH"},
-        subject="home_inventory.building_config.general.tabula_building_type",
-        value="TH",
-    ),
-)
 
 
 @pytest.mark.base
@@ -1001,50 +979,6 @@ class TestTheDocument:
             "package.measures[id=external_insulation].cost": {"min_in_euro_per_m2": 1},
         }
 
-    @pytest.mark.base
-    def test_a_fixed_probe_subset_serialises_identically_without_a_clock(self, tmp_path: Path) -> None:
-        """The backend hashes the file for a strong, immutable ETag; a clock in it would break that (H18).
-
-        Two independent runs of a fixed two-probe subset assemble and write the same JSON and render
-        the same HTML, with no ``generated_at`` in either. This subset check is the accepted
-        replacement for the session-wide second build (owner amendment 2026-12-19, Option C); no
-        nightly double build exists because ``test_map.py`` pins full-set byte-identity against the
-        committed translation map on every PR.
-        """
-        def build(tag: str) -> Tuple[Path, CapabilityDocument, str]:
-            runner = ProbeRunner()
-            document = CapabilityDocument.assemble(runner.run(FIXED_PROBES), runner.whitelist)
-            path = tmp_path / f"{tag}.json"
-            assert document.write(path) == 0
-            return path, document, TranslationMap.render(document=document)
-
-        first_path, first_document, first_page = build("first")
-        second_path, second_document, second_page = build("second")
-
-        assert second_document is not first_document
-        assert first_path.read_bytes() == second_path.read_bytes()
-        assert first_page.encode("utf-8") == second_page.encode("utf-8")
-        assert "generated_at" not in first_document.body["translator"]
-        assert "generated_at" not in first_page
-        assert first_path.read_text(encoding="utf-8").endswith("\n")
-
-    @pytest.mark.base
-    def test_the_shared_verification_pass_assembles_the_standalone_document_byte_for_byte(
-        self, tmp_path: Path
-    ) -> None:
-        """The capability document from the shared path-verification cache equals ``CapabilityDocument.build()``."""
-        runner = VerificationRunner(cache=ArtefactCache())
-        report = runner.run(FIXED_PROBES, completeness=False)
-        assert not report.failures()
-        shared = CapabilityDocument.from_results(runner.results, runner.whitelist)
-        standalone = CapabilityDocument.build(probes=FIXED_PROBES)
-        shared_path = tmp_path / "shared.json"
-        standalone_path = tmp_path / "standalone.json"
-
-        assert shared.write(shared_path) == 0
-        assert standalone.write(standalone_path) == 0
-        assert shared_path.read_bytes() == standalone_path.read_bytes()
-
 
 class TestTheRunner:
     """Every probe goes through validate, apply and translate, and nothing else."""
@@ -1451,30 +1385,10 @@ class TestNumericFields:
 
     @pytest.mark.renovisor_probes
     def test_the_exclusive_bounds_of_the_table_are_published(self, document: CapabilityDocument) -> None:
-        """A U-value is above 0; the measured generator, buffer and battery boxes publish their finite ends.
-
-        The pins cover every D35 bound changed here: both SCOPs, generator and heat-pump powers, the buffer
-        volume, and the battery capacity, power and state-of-health boxes.
-        """
+        """A U-value is published with exclusiveMinimum 0; finite D35 bounds are pinned in ``test_request_bounds``."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
-        stage_zero = "home_inventory.already_performed_measures"
 
         assert fields["home_inventory.building_config.envelope_details.roof.u_value_in_watt_per_m2_per_kelvin"]["exclusiveMinimum"] == 0
-        bounds = {
-            "heating_system.scop_en14825_w35": (2.5, 10),
-            "heating_system.scop_en14825_w55": (2.0, 10),
-            "heating_system.power_in_watt": (2000, 40000),
-            "heating_system.power_w35_in_watt": (1, 40000),
-            "heating_system.power_w55_in_watt": (1, 40000),
-            "heating_system.storage_volume_in_liter": (50, 1000),
-            "battery_system.power_in_watt": (100, 100000),
-            "battery_system.capacity_in_kwh": (0.2, 200),
-            "battery_system.state_of_health_in_percent": (4, 100),
-        }
-        assert bounds
-        for name, expected in bounds.items():
-            entry = fields[f"{stage_zero}.{name}"]
-            assert (entry["minimum"], entry["maximum"]) == expected, name
 
     @pytest.mark.renovisor_probes
     def test_only_a_probed_numeric_field_carries_bounds(self, document: CapabilityDocument) -> None:

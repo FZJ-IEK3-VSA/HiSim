@@ -739,7 +739,7 @@
     },
     "tag": "Gas Boiler",
     "unit": "kg",
-    "value": 135.456
+    "value": 135.46696402640484
   },
   "BUI1.Gas Boiler.OPEX - Fuel costs (boiler)": {
     "building": "BUI1",
@@ -754,7 +754,7 @@
     },
     "tag": "Gas Boiler",
     "unit": "EUR",
-    "value": 42.047799999999995
+    "value": 42.05120341652983
   },
   "BUI1.Gas Boiler.OPEX - Maintenance costs (boiler)": {
     "building": "BUI1",
@@ -814,7 +814,7 @@
     },
     "tag": "Gas Boiler",
     "unit": "kg",
-    "value": 135.90599999999998
+    "value": 135.91696402640483
   },
   "BUI1.Gas Boiler.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (boiler)": {
     "building": "BUI1",
@@ -829,7 +829,7 @@
     },
     "tag": "Gas Boiler",
     "unit": "EUR",
-    "value": 50.327799999999996
+    "value": 50.33120341652983
   },
   "BUI1.Gas Boiler.Total Gas consumption (energy) (boiler)": {
     "building": "BUI1",
@@ -874,7 +874,7 @@
     },
     "tag": "Gas Boiler",
     "unit": "l",
-    "value": 51026.9
+    "value": 51031.0
   },
   "BUI1.Gas Boiler.Total thermal energy delivered (boiler)": {
     "building": "BUI1",

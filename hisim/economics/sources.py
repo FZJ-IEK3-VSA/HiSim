@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Union
@@ -54,6 +55,9 @@ class HumanCheck:
         """
         if not isinstance(raw, dict):
             raise CostDataError(f"{context}: checked must be an object {{by, on, what}}, got {raw!r}.")
+        unknown = sorted(set(raw) - {"by", "on", "what"})
+        if unknown:
+            raise CostDataError(f"{context}: unknown key(s) in checked block: {unknown} (allowed: by, on, what).")
         for key in ("by", "on", "what"):
             if not isinstance(raw.get(key), str) or not raw[key].strip():
                 raise CostDataError(f"{context}: the checked block misses {key!r} (it needs by, on and what), got {raw!r}.")
@@ -187,7 +191,12 @@ class EvidenceStatement:
             CostDataError: If `source_ids` is missing or empty, the class, author or band basis is missing or unknown,
                 the author `ai_checked_by_human` has no complete `checked` block, or `derivation` is not an object.
         """
-        source_ids = tuple(raw.get("source_ids") or ())
+        raw_ids = raw.get("source_ids")
+        if raw_ids is None:
+            raise CostDataError(f"{context} has no source_ids — unsourced datapoints are not admissible (§3.10).")
+        if not isinstance(raw_ids, list) or not all(isinstance(item, str) and item.strip() for item in raw_ids):
+            raise CostDataError(f"{context}: source_ids must be a list of non-empty strings, got {raw_ids!r}.")
+        source_ids = tuple(raw_ids)
         if not source_ids:
             raise CostDataError(f"{context} has no source_ids — unsourced datapoints are not admissible (§3.10).")
         derivation_raw = raw.get("derivation")
@@ -276,6 +285,8 @@ class RowEvidence:
         banded = cls.banded_fields(raw)
         if banded and evidence.statement.band_basis is None:
             raise CostDataError(f"{context}: {banded[0]} is a band (min != max), so the row must state band_basis.")
+        if not banded and evidence.statement.band_basis is not None:
+            raise CostDataError(f"{context}: band_basis is stated, but the row holds no band (min != max).")
         return evidence
 
     @staticmethod
@@ -453,6 +464,9 @@ class SourceRegistry:
         "FIELD_DATA",
     )
 
+    #: Pattern of a valid `estimate_batch` stem (`YYYY-MM-DD_<slug>`), shared with `EstimateBatch.NAME_PATTERN`.
+    ESTIMATE_BATCH_NAME_PATTERN: ClassVar["re.Pattern[str]"] = re.compile(r"(\d{4}-\d{2}-\d{2})_[a-z0-9]+(_[a-z0-9]+)*")
+
     def __init__(self, entries: Dict[str, SourceEntry], file_name: str) -> None:
         """Create a registry; use :meth:`load` instead of calling this directly.
 
@@ -497,8 +511,15 @@ class SourceRegistry:
                 raise CostDataError(f"Source {item['id']!r} has neither url nor notes explaining its absence.")
             authorship = Authorship.from_json(item, f"Source {item['id']!r} in {path}")
             estimate_batch = item.get("estimate_batch")
-            if estimate_batch is not None and (item["kind"] != "EXPERT_ESTIMATE" or authorship.author != EvidenceAuthor.AI):
-                raise CostDataError(f"Source {item['id']!r} names estimate_batch {estimate_batch!r}, which only an EXPERT_ESTIMATE entry of author ai may name.")
+            if estimate_batch is not None:
+                if item["kind"] != "EXPERT_ESTIMATE" or authorship.author != EvidenceAuthor.AI:
+                    raise CostDataError(
+                        f"Source {item['id']!r} names estimate_batch {estimate_batch!r}, which only an EXPERT_ESTIMATE entry of author ai may name."
+                    )
+                if not isinstance(estimate_batch, str) or not cls.ESTIMATE_BATCH_NAME_PATTERN.fullmatch(estimate_batch):
+                    raise CostDataError(
+                        f"Source {item['id']!r} has invalid estimate_batch {estimate_batch!r}; expected a batch name matching YYYY-MM-DD_<slug>."
+                    )
             entries[item["id"]] = SourceEntry(
                 source_id=item["id"],
                 citation=item["citation"],

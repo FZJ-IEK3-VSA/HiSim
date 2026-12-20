@@ -28,6 +28,7 @@ from hisim.economics.calculators.financing_application import (
     LoanTermRecords,
     Year0NetInvestment,
     build_financing_flows,
+    resolve_loan_plan,
 )
 from hisim.economics.calculators.reserve import build_replacement_reserve_entries
 from hisim.economics.carriers import EnergyCarrier
@@ -39,7 +40,7 @@ from hisim.economics.facts import BillingDeterminants
 from hisim.economics.financing import FinancingPlan, LoanType
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyMode
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
 from hisim.economics.results import LifecycleCo2Result, LifecycleCostResult
 from hisim.economics.sources import Authorship, SourceEntry, SourceRegistry
 from hisim.economics.staged import Stage, StagedEvaluator
@@ -145,6 +146,22 @@ class TestLoanTermRecords:
         decisions = _loan_decisions(self.KFW_LOAN_ID, loan_interest_rate=0.02) + _loan_decisions(self.KFW_LOAN_ID, loan_interest_rate=0.01)
         award = LoanTermRecords.applying_award(plan, decisions)
         assert award is not None and award.loan_interest_rate == 0.01
+
+    def test_resolve_loan_plan_preserves_non_overridden_stated_origins(self):
+        """A soft-loan award keeps stated_origins on untouched terms in a fresh copy and drops overridden ones."""
+        share_origin = StatedProvenance(ParameterOrigin.REQUEST, source_text="user plan")
+        rate_origin = StatedProvenance(ParameterOrigin.REQUEST, source_text="user rate")
+        plan = FinancingPlan(
+            financed_share=0.7,
+            nominal_interest_rate=0.045,
+            subsidized_by_scheme_id=self.KFW_LOAN_ID,
+            stated_origins={"financed_share": share_origin, "nominal_interest_rate": rate_origin},
+        )
+        resolved = resolve_loan_plan(plan, _loan_decisions(self.KFW_LOAN_ID, loan_interest_rate=0.01))
+        assert resolved.nominal_interest_rate == 0.01
+        assert resolved.stated_origins == {"financed_share": share_origin}
+        assert resolved.stated_origins is not plan.stated_origins
+        assert "nominal_interest_rate" in plan.stated_origins
 
     def test_an_award_states_its_three_terms_a_zero_included(self):
         """A stated 0.0 % is a rate to record; the financed share and the shape are never the scheme's."""
@@ -414,10 +431,24 @@ class TestReplacementReserveCitesItsFlowsAndTheDiscounting:
             "HeatPump.lifetime_override_in_years",
         } <= cited
 
-    def test_a_staged_reserve_cites_every_stages_replacements(self, database):
-        """The plan's reserve is levelled from all stages' flows, so each of its entries cites all of them."""
+    def test_a_staged_reserve_omits_dropped_stage_0_replacements(self, database):
+        """A stage-0 replacement falling after stage 1 starts is dropped from the reserve and must not be cited."""
         view = Perspective(id="operating", installation_context=InstallationContext.OPERATING_ONLY)
         stages = [Stage(inputs=make_inputs(), from_year=0, label="reference"), Stage(inputs=make_inputs(investment=20000.0), from_year=3, label="package")]
+        result = StagedEvaluator(database).evaluate(stages, PARAMETERS, view, None, plan_start_year=2027)
+        reserve = [entry for entry in result.plan.timeline.entries if entry.category is CostCategory.REPLACEMENT_RESERVE]
+        assert reserve and len({entry.provenance_ids for entry in reserve}) == 1 and result.ledger is not None
+        records = [result.ledger.get(record_id) for record_id in reserve[0].provenance_ids]
+        prices = {record.value for record in records if record.parameter == "HeatPump.investment_cost_override_in_euro"}
+        assert {price.best_estimate for price in prices if isinstance(price, UncertainValue)} == {20000.0}
+        assert {"parameters.interest_rate", "parameters.observation_period_in_years"} <= {record.parameter for record in records}
+
+    def test_a_staged_reserve_cites_every_surviving_stages_replacements(self, database):
+        """When stage 0 has a replacement before stage 1 starts and stage 1 has one after, both surviving flows are cited."""
+        view = Perspective(id="operating", installation_context=InstallationContext.OPERATING_ONLY)
+        early = make_inputs(investment=16000.0)
+        early.cost_facts[0] = replace(early.cost_facts[0], facts=replace(early.cost_facts[0].facts, lifetime_override_in_years=2.0))
+        stages = [Stage(inputs=early, from_year=0, label="reference"), Stage(inputs=make_inputs(investment=20000.0), from_year=3, label="package")]
         result = StagedEvaluator(database).evaluate(stages, PARAMETERS, view, None, plan_start_year=2027)
         reserve = [entry for entry in result.plan.timeline.entries if entry.category is CostCategory.REPLACEMENT_RESERVE]
         assert reserve and len({entry.provenance_ids for entry in reserve}) == 1 and result.ledger is not None

@@ -80,7 +80,7 @@ guarantee a battery exists.
 PV capacity is sized as a share of the rooftop potential rather than as an
 absolute value; the absolute peak power is computed downstream from the
 building's roof area and ``share_of_maximum_pv_potential``. The battery
-capacity is capped at 1.5 kWh per kWp of that peak power (and floored at 5 kWh),
+capacity is capped at 1.5 kWh per kWp of that peak power (and floored at 10 kWh),
 so storage follows demand up to the generation cap rather than generation alone.
 
 This config carries no battery capacity and no heat-pump power: in the

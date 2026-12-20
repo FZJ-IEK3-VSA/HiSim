@@ -219,7 +219,7 @@ class ParameterProvenance:
             origin=ParameterOrigin.CONFIG_OVERRIDE,
             detail=override_source,
             unit=unit,
-            source_text=override_source or cls.OVERRIDE_WITHOUT_SOURCE,
+            source_text=override_source if override_source and override_source.strip() else cls.OVERRIDE_WITHOUT_SOURCE,
         )
 
     @classmethod
@@ -297,10 +297,10 @@ class StatedProvenance:
         origin = ParameterOrigin(self.origin)
         object.__setattr__(self, "origin", origin)
         if origin.takes_source_text:
-            if not self.source_text:
+            if not (self.source_text and self.source_text.strip()):
                 raise ValueError(f"A stated {origin.value} value needs the source its caller states in words (source_text).")
         elif origin is ParameterOrigin.SIMULATION_OUTPUT:
-            if self.source_text is not None or not self.detail:
+            if self.source_text is not None or not (self.detail and self.detail.strip()):
                 raise ValueError("A SIMULATION_OUTPUT states no source text; its detail says which output it is.")
         else:
             raise ValueError(
@@ -378,7 +378,7 @@ class ProvenanceLedger:
                 evidence class and the author and it lacks either; or if a numeric value has no unit or a categorical
                 value has one.
         """
-        stated = record.origin.takes_source_text and bool(record.source_text)
+        stated = record.origin.takes_source_text and bool(record.source_text and record.source_text.strip())
         if record.origin.requires_sources and not record.source_ids and not stated:
             raise ValueError(
                 f"Provenance record for {record.parameter!r} with origin {record.origin.value} "
@@ -400,7 +400,7 @@ class ProvenanceLedger:
                 f"Provenance record for {record.parameter!r} with origin {record.origin.value} states no evidence class "
                 "or no author; a data-file value or an engine default enters a calculation only with its rating."
             )
-        if record.is_numeric != bool(record.unit):
+        if record.is_numeric != bool(record.unit and record.unit.strip()):
             raise ValueError(
                 f"Provenance record for {record.parameter!r} = {record.value!r} has the unit {record.unit!r}: every number "
                 "states its unit (a share or a count is '1'), and a categorical value states none."

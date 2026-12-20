@@ -63,9 +63,10 @@ def _edit_json(path: str, change: Callable[[Any], None]) -> None:
 
 def _example_row(devices: Dict[str, Any]) -> Dict[str, Any]:
     """The row of a parsed `devices_IE.json` the example batch estimates."""
-    return next(
-        row for row in devices["entries"] if row["component_type"] == Example.COMPONENT_TYPE and row["valid_from_year"] == Example.VALID_FROM_YEAR
+    row: Dict[str, Any] = next(
+        entry for entry in devices["entries"] if entry["component_type"] == Example.COMPONENT_TYPE and entry["valid_from_year"] == Example.VALID_FROM_YEAR
     )
+    return row
 
 
 def _database_citing_the_example(tmp_path) -> str:
@@ -378,6 +379,14 @@ class TestRepositoryCheck:
         directory = _database_citing_the_example(tmp_path)
         _edit_json(os.path.join(directory, "sources.json"), lambda registry: registry["sources"][-1].update(author="human"))
         with pytest.raises(CostDataError, match="only an EXPERT_ESTIMATE entry of author ai may name"):
+            SourceRegistry.load(os.path.join(directory, "sources.json"))
+
+    @pytest.mark.parametrize("bad_batch", ["../devices_DE", 123, "", "not_a_date_slug"])
+    def test_a_path_traversal_or_non_string_estimate_batch_is_refused(self, tmp_path, bad_batch):
+        """Path traversal or a non-string estimate_batch is refused when loading sources.json."""
+        directory = _database_citing_the_example(tmp_path)
+        _edit_json(os.path.join(directory, "sources.json"), lambda registry: registry["sources"][-1].update(estimate_batch=bad_batch))
+        with pytest.raises(CostDataError, match="invalid estimate_batch"):
             SourceRegistry.load(os.path.join(directory, "sources.json"))
 
 

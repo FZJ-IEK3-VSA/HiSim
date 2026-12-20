@@ -80,7 +80,7 @@ def fixture_tracker() -> Iterator[DatabaseReadTracker]:
         yield tracker
 
 
-def _entry(provenance_ids=(1,)) -> CashFlowEntry:
+def _entry(provenance_ids=(0,)) -> CashFlowEntry:
     """An investment of 100 EUR in year 0 citing the given ids."""
     return CashFlowEntry(
         year=0,
@@ -115,6 +115,13 @@ class TestLedgerCompleteness:
         ledger = ProvenanceLedger()
         ledger.record(ParameterProvenance(parameter="x", value=1.0, origin=ParameterOrigin.REQUEST, source_text="the request", unit="1"))
         assert not LedgerCompleteness.problems("view", CashFlowTimeline(entries=[_entry()]), ledger)
+
+    def test_an_out_of_range_record_id_is_a_problem(self):
+        """An entry citing a record id outside [0, len(ledger)) is reported."""
+        ledger = ProvenanceLedger()
+        ledger.record(ParameterProvenance(parameter="x", value=1.0, origin=ParameterOrigin.REQUEST, source_text="the request", unit="1"))
+        problems = LedgerCompleteness.problems("view", CashFlowTimeline(entries=[_entry((1,))]), ledger)
+        assert problems == ["view: entry year 0 INVESTMENT HeatPump cites out-of-range record id 1 (ledger has 1)"]
 
 
 class TestDatabaseReadTracker:

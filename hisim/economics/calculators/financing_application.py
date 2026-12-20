@@ -145,6 +145,8 @@ class RecordedLoanPlan:
 
     plan: FinancingPlan
     provenance_ids: Mapping[LoanTerm, int]
+    #: Eligibility/input records of the applying LOAN_TERMS subsidy scheme, cited by schedule and repayment-grant flows.
+    eligibility_provenance_ids: Tuple[int, ...] = ()
 
     def ids_of(self, terms: Sequence[LoanTerm]) -> Tuple[int, ...]:
         """Return the ledger ids of the records of the given terms, in the given order."""
@@ -283,7 +285,11 @@ class LoanTermRecords:
 
     @staticmethod
     def record(
-        plan: FinancingPlan, decisions: List[SubsidyDecision], ledger: ProvenanceLedger, catalog: Optional[SubsidyCatalog]
+        plan: FinancingPlan,
+        decisions: List[SubsidyDecision],
+        ledger: ProvenanceLedger,
+        catalog: Optional[SubsidyCatalog],
+        eligibility_provenance_ids_by_scheme: Optional[Mapping[str, Tuple[int, ...]]] = None,
     ) -> RecordedLoanPlan:
         """Resolve the plan against its soft-loan award (:func:`resolve_loan_plan`) and record each of its five terms.
 
@@ -318,7 +324,14 @@ class LoanTermRecords:
                 provenance_ids[term] = catalog.provenance_for_scheme(
                     scheme, ledger, float(stated), LoanTermRecords.SCHEME_BENEFIT_KEYS[term], LoanTermRecords.UNITS[term]
                 )
-        return RecordedLoanPlan(plan=resolve_loan_plan(plan, decisions), provenance_ids=MappingProxyType(provenance_ids))
+        eligibility_ids = (
+            (eligibility_provenance_ids_by_scheme or {}).get(award.scheme_id, ()) if award is not None else ()
+        )
+        return RecordedLoanPlan(
+            plan=resolve_loan_plan(plan, decisions),
+            provenance_ids=MappingProxyType(provenance_ids),
+            eligibility_provenance_ids=eligibility_ids,
+        )
 
 
 def resolve_loan_plan(plan: FinancingPlan, decisions: List[SubsidyDecision]) -> FinancingPlan:
@@ -340,6 +353,16 @@ def resolve_loan_plan(plan: FinancingPlan, decisions: List[SubsidyDecision]) -> 
     award = LoanTermRecords.applying_award(plan, decisions)
     if award is None:
         return plan
+    overridden = {
+        field_name
+        for field_name, award_val in (
+            (LoanTerm.INTEREST_RATE.value, award.loan_interest_rate),
+            (LoanTerm.TERM.value, award.loan_term_in_years),
+            (LoanTerm.REPAYMENT_GRANT_SHARE.value, award.loan_repayment_grant_share),
+        )
+        if award_val is not None
+    }
+    stated_origins = {name: origin for name, origin in plan.stated_origins.items() if name not in overridden}
     return replace(
         plan,
         nominal_interest_rate=award.loan_interest_rate if award.loan_interest_rate is not None else plan.nominal_interest_rate,
@@ -347,6 +370,7 @@ def resolve_loan_plan(plan: FinancingPlan, decisions: List[SubsidyDecision]) -> 
         repayment_grant_share=(
             award.loan_repayment_grant_share if award.loan_repayment_grant_share is not None else plan.repayment_grant_share
         ),
+        stated_origins=stated_origins,
     )
 
 
@@ -380,7 +404,7 @@ def build_financing_flows(
     entries: List[CashFlowEntry] = []
     principal_ids = ProvenanceLedger.union_of_ids([year0_net.provenance_ids, loan.ids_of((LoanTerm.FINANCED_SHARE,))])
     schedule_ids = ProvenanceLedger.union_of_ids(
-        [principal_ids, loan.ids_of((LoanTerm.INTEREST_RATE, LoanTerm.TERM, LoanTerm.LOAN_TYPE))]
+        [principal_ids, loan.ids_of((LoanTerm.INTEREST_RATE, LoanTerm.TERM, LoanTerm.LOAN_TYPE)), loan.eligibility_provenance_ids]
     )
     principal = loan_principal_in_euro(year0_net.amount, loan_plan.financed_share)
     disbursement, schedule = loan_flows(loan_plan, principal)
@@ -402,7 +426,9 @@ def build_financing_flows(
                 category=CostCategory.SUBSIDY,
                 subject=FinancingConstants.FINANCING_SUBJECT,
                 subsidy_scheme_id=loan_plan.subsidized_by_scheme_id,
-                provenance_ids=ProvenanceLedger.union_of_ids([principal_ids, loan.ids_of((LoanTerm.REPAYMENT_GRANT_SHARE,))]),
+                provenance_ids=ProvenanceLedger.union_of_ids(
+                    [principal_ids, loan.ids_of((LoanTerm.REPAYMENT_GRANT_SHARE,)), loan.eligibility_provenance_ids]
+                ),
             )
         )
     for year, interest, repayment in schedule:

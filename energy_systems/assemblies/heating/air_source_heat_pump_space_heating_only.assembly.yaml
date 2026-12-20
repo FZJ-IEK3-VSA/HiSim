@@ -13,9 +13,9 @@ description: Air-to-water heat pump (hplib) with a parallel space-heating buffer
 
 parameters:
   thermal_power_in_watt:
-    {type: float, unit: WATT, default: AUTO, range: {min: 1, max: 40000},
+    {type: float, unit: WATT, default: AUTO, range: {min: 1000, max: 40000},
      description: Rated thermal output; AUTO is the building's heating load.}
-     # range: widened to the request's heat-pump power edges, 1 W to 40 kW (D35)
+     # range: narrowed lower end to 1 kW (so 50 l/kW AUTO buffer stays >= 50 l), upper end 40 kW (D35)
   flow_temperature_in_celsius:
     {type: float, unit: CELSIUS, default: 52.0, range: {min: 20, max: 90},
      description: Outlet temperature the capacity law is rated at; 52.0 is the preset's A-7/W52 rating point.}
@@ -36,9 +36,9 @@ parameters:
      # The two ranges overlap: a W55 above the W35 is refused by the heat pump itself (ConfigurationRefusedError),
      # not by these ranges, and the harness counts such a sample as refused, not failed (§9.4)
   buffer_volume_in_liter:
-    {type: float, unit: LITER, default: AUTO, range: {min: 0.05, max: 2000},
+    {type: float, unit: LITER, default: AUTO, range: {min: 50, max: 2000},
      description: Buffer volume; AUTO is 50 l per kW of the heat pump.}
-     # range: covers the request's 50 to 1000 l buffer box and the 50 l/kW AUTO law over 1 W to 40 kW (D35)
+     # range: covers the request's 50 to 1000 l buffer box and the 50 l/kW AUTO law over 1 kW to 40 kW (D35)
 
 components:
   ControllerSH:
@@ -112,9 +112,11 @@ tests:
     - {output: HeatPump.ElectricalInputPowerSH, unit: WATT, min: 0, max: 40000}               # 80 kW at a COP >= 2
     - {output: HeatPump.ElectricalInputPowerForCooling, unit: WATT, min: 0, max: 40000}       # zero: heating only
     - {output: HeatPump.ElectricalInputPowerBrinePump, unit: WATT, min: 0, max: 1000}         # zero for an air source
+    - {output: HeatPump.ElectricalPowerBrinePumpForCoolingInWatt, unit: WATT, min: 0, max: 1000}  # zero for an air source
     - {output: HeatPump.ElectricalInputPowerHeatingRod, unit: WATT, min: 0, max: 20000}       # at most its 20 kW range
     - {output: HeatPump.ElectricalInputPowerStartUpLoss, unit: WATT, min: 0, max: 40000}  # at most the full load less the draw; in the per-mode electricity
     - {output: HeatPump.StartUpLossPowerInWatt, unit: WATT, min: 0, max: 40000}          # the same power as a loss
+    - {output: HeatPump.StartUpLossPowerForCoolingInWatt, unit: WATT, min: 0, max: 40000}  # cooling share of start-up loss; zero here
     - {output: HeatPump.TemperatureInputSH, unit: CELSIUS, min: 0, max: 90}
     - {output: HeatPump.TemperatureOutputSH, unit: CELSIUS, min: 0, max: 90}
     - {output: HeatPump.ThermalPowerInputFromEnvironment, unit: WATT, min: -10000, max: 80000}

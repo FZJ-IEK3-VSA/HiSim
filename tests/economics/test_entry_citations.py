@@ -184,21 +184,24 @@ class TestTheEvaluatedEntriesCiteTheirFormulas:
         return _cited_by(EconomicEvaluator(database, PARAMETERS).evaluate(_gas_inputs(), PERSPECTIVES[0]))
 
     def test_a_stated_investment_replaces_the_rows_price_and_the_size(self, cited):
-        """The heat pump's override and count stand for the row's specific investment and the size."""
+        """The heat pump's override, size, count, installation, zero planning, and zero removal of the replaced boiler."""
         assert cited[(CostCategory.INVESTMENT, "HeatPump")] == {
             "HeatPump.investment_cost_override_in_euro",
+            "HeatPump.size",
             "HeatPump.count",
             "devices_DE.HEAT_PUMP@2026.fixed_installation_cost_in_euro",
             "devices_DE.HEAT_PUMP@2026.planning_cost_in_euro",
+            "devices_DE.GAS_HEATER@2026.removal_cost_in_euro",
         }
 
     def test_a_row_priced_investment_cites_the_row_and_the_size(self, cited):
-        """The windows' specific investment times their area, plus installation and a zero planning cost."""
+        """The windows' specific investment times their area, plus installation, zero planning, and zero removal."""
         row = "devices_DE.WINDOWS_TRIPLE_GLAZED@2026"
         assert cited[(CostCategory.INVESTMENT, "Envelope.Windows")] == {
             f"{row}.specific_investment",
             f"{row}.fixed_installation_cost_in_euro",
             f"{row}.planning_cost_in_euro",
+            f"{row}.removal_cost_in_euro",
             "Envelope.Windows.size",
             "Envelope.Windows.count",
         }
@@ -272,4 +275,10 @@ class TestTheEvaluatedEntriesCiteTheirFormulas:
         inputs.tariff_contracts = {EnergyCarrier.ELECTRICITY: _flat_contract(feed_in=feed_in)}
         cited = _cited_by(EconomicEvaluator(database, PARAMETERS).evaluate(inputs, PERSPECTIVES[0]))
         feed_in_cited = [names for (category, _subject), names in cited.items() if category is CostCategory.FEED_IN_REVENUE]
-        assert feed_in_cited == [{"tariffs.TEST_FLAT.feed_in.rate_in_euro_per_kwh", "simulation.ELECTRICITY.energy_sold"}]
+        assert feed_in_cited == [
+            {
+                "tariffs.TEST_FLAT.feed_in.rate_in_euro_per_kwh",
+                "tariffs.TEST_FLAT.feed_in.duration_in_years",
+                "simulation.ELECTRICITY.energy_sold",
+            }
+        ]

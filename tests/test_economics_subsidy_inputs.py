@@ -20,13 +20,17 @@ from hisim.economics.database import CostDatabase
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
-from hisim.economics.facts import ComponentCostFacts
+from hisim.economics.facts import ComponentCostFacts, ExistingAsset, InstallationYearOrigin
+from hisim.economics.financing import FinancingPlan
+from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
 from hisim.economics.serialization import subsidy_context_from_json, subsidy_context_to_json
 from hisim.economics.sources import SourceRegistry
 from hisim.economics.subsidies import (
+    ApplicantProfile,
     BenefitKind,
     Condition,
+    LoanTermsBenefit,
     OperationalBenefit,
     PayoutKind,
     PerUnitBenefit,
@@ -79,6 +83,11 @@ class TestFieldsRead:
         scheme = make_scheme("X", Condition(kind="all"), BenefitKind.PER_UNIT, PerUnitBenefit(amount=100.0, size_unit=Units.KILOWATT))
         assert SubsidyInputRecords.fields_read(scheme) == ("measure.size",)
 
+    def test_a_regional_scheme_reads_applicant_region(self):
+        """A scheme scoped to a region depends on applicant.region."""
+        scheme = replace(make_scheme("REG", Condition(kind="all")), region="BY")
+        assert SubsidyInputRecords.fields_read(scheme) == ("applicant.region",)
+
 
 class TestRecordedValue:
     """`SubsidyInputRecords.recorded_value`: an answer as a ledger record states it."""
@@ -91,8 +100,21 @@ class TestRecordedValue:
         """A truth value is not a number; a list is one text."""
         assert SubsidyInputRecords.recorded_value(answer) == expected
 
+    def test_a_nested_dataclass_or_mapping_is_recorded_as_present(self):
+        """An exists condition on building.existing_heating resolves to ExistingAsset and records cleanly."""
+        asset = ExistingAsset(asset_class=ComponentType.GAS_HEATER, size=18.0, size_unit=Units.KILOWATT, installation_year=2005)
+        assert SubsidyInputRecords.recorded_value(asset) == "present"
+        assert SubsidyInputRecords.recorded_value({"scop": 4.2}) == "present"
+        scheme = make_scheme("EXISTS", Condition(kind="leaf", fieldname="building.existing_heating", op="exists"))
+        context = SubsidyContext(building=SubsidyBuildingContext(existing_heating=asset))
+        ledger = ProvenanceLedger()
+        ids = SubsidyInputRecords.record_answers(ledger, scheme, context, "HeatPump", _heat_pump())
+        assert [(ledger.get(record_id).parameter, ledger.get(record_id).value) for record_id in ids] == [
+            ("subsidy_context.building.existing_heating", "present")
+        ]
+
     def test_a_whole_object_is_refused(self):
-        """A nested object has no value a record could state."""
+        """An arbitrary opaque object has no value a record could state."""
         with pytest.raises(TypeError, match="cannot be recorded"):
             SubsidyInputRecords.recorded_value(object())
 
@@ -118,6 +140,13 @@ class TestAnswerRecord:
         record = SubsidyInputRecords.answer_record(context, "building.construction_year", 1985.0)
         assert (record.origin, record.source_text) == (ParameterOrigin.CONFIG_OVERRIDE, "stated in the subsidy context (building.construction_year)")
 
+    def test_an_int_answer_carries_its_unit_and_enters_the_ledger(self):
+        """An int answer like household_size=4 gets its unit and does not fail the ledger's unit check."""
+        context = SubsidyContext(applicant=ApplicantProfile(household_size=4))
+        record = SubsidyInputRecords.answer_record(context, "applicant.household_size", 4)
+        assert record.unit == "1"
+        assert ProvenanceLedger().record(record) == 0
+
 
 class TestFactRecord:
     """`SubsidyInputRecords.fact_record`: a measure fact with the origin its facts state, else the setup's."""
@@ -132,6 +161,12 @@ class TestFactRecord:
         """The statement of ``technical_attributes`` covers every attribute."""
         facts = replace(_heat_pump(), stated_provenance={"technical_attributes": REQUEST})
         assert SubsidyInputRecords.fact_record("HeatPump", facts, "technical_attributes.scop", 4.2).origin is ParameterOrigin.REQUEST
+
+    def test_an_int_fact_carries_its_unit_and_enters_the_ledger(self):
+        """An int numeric fact gets its unit and enters the ledger cleanly."""
+        record = SubsidyInputRecords.fact_record("HeatPump", _heat_pump(), "technical_attributes.scop", 4)
+        assert record.unit == "1"
+        assert ProvenanceLedger().record(record) == 0
 
 
 class TestRecordAnswers:
@@ -246,6 +281,22 @@ class TestStatedOrigins:
         assert context.stated_origin("building.existing_heating.energy_carrier") is REQUEST
         assert context.stated_origin("building.construction_year") is None
 
+    def test_a_mid_life_installation_year_does_not_inherit_request_origin(self):
+        """An assumed mid-life installation year must not be mislabeled REQUEST via its parent."""
+        asset = ExistingAsset(
+            asset_class=ComponentType.GAS_HEATER,
+            size=18.0,
+            size_unit=Units.KILOWATT,
+            installation_year=2016,
+            installation_year_origin=InstallationYearOrigin.MID_LIFE_DEFAULT,
+        )
+        context = SubsidyContext(
+            building=SubsidyBuildingContext(existing_heating=asset),
+            stated_origins={"building.existing_heating": REQUEST},
+        )
+        assert context.stated_origin("building.existing_heating.installation_year") is None
+        assert context.stated_origin("building.existing_heating.asset_class") is REQUEST
+
     @pytest.mark.parametrize("name", ["building.no_such_field", "package.installed_asset_classes", "building.residential_share"])
     def test_a_field_no_caller_states_is_refused(self, name):
         """An unknown field, the evaluator's own package root and a derived field."""
@@ -289,3 +340,26 @@ class TestTheEntriesCiteTheirInputs:
         result = EconomicEvaluator(database, PARAMETERS, make_catalog([scheme])).evaluate(make_inputs(), Views.BROWNFIELD)
         cited = _cited(result, CostCategory.SUBSIDY, "HeatPump")
         assert {"simulation.ELECTRICITY.energy_sold", "HeatPump.share_of_energy_sold"} <= cited
+
+    def test_a_soft_loan_wires_its_eligibility_answers_into_financing_flows(self, database):
+        """A LOAN_TERMS scheme's eligibility answers are cited by the loan interest, principal, and repayment grant."""
+        benefit = LoanTermsBenefit(interest_rate=0.01, term=15, repayment_grant_rate=0.05)
+        scheme = make_scheme(
+            "SOFT_LOAN",
+            _leaf("applicant.taxable_household_income_in_euro", "<=", 90000.0),
+            BenefitKind.SOFT_LOAN,
+            benefit,
+            payout_kind=PayoutKind.LOAN_TERMS,
+        )
+        perspective = Perspective(
+            id="financed",
+            installation_context=InstallationContext.BROWNFIELD,
+            subsidy_mode=SubsidyMode.full(),
+            financing=FinancingPlan(financed_share=0.8, subsidized_by_scheme_id="SOFT_LOAN"),
+        )
+        inputs = make_inputs()
+        inputs.subsidy_context = SubsidyContext(applicant=ApplicantProfile(taxable_household_income_in_euro=35000.0))
+        result = EconomicEvaluator(database, PARAMETERS, make_catalog([scheme])).evaluate(inputs, perspective)
+        assert "subsidy_context.applicant.taxable_household_income_in_euro" in _cited(result, CostCategory.LOAN_INTEREST, "financing")
+        assert "subsidy_context.applicant.taxable_household_income_in_euro" in _cited(result, CostCategory.LOAN_PRINCIPAL, "financing")
+        assert "subsidy_context.applicant.taxable_household_income_in_euro" in _cited(result, CostCategory.SUBSIDY, "financing")

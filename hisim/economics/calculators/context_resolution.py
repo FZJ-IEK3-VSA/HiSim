@@ -261,7 +261,6 @@ class DeviceCosting:
     #: device, installation, planning and removal *of this purchase only*: replacements, the
     #: residual of a replacement and the maintenance base stay `gross_investment`.
     purchase_override: Optional[UncertainValue] = None
-
     #: The inputs of the year-0 investment, device plus installation.
     INVESTMENT_INPUTS: ClassVar[Tuple[CostingInput, ...]] = (CostingInput.PRICE, CostingInput.INSTALLATION)
     #: The inputs of `gross_investment`: device, installation and planning.
@@ -587,7 +586,7 @@ def resolve_device(
     count_id = size_ids[1]
     if facts.investment_cost_override_in_euro is not None:
         device_cost = facts.investment_cost_override_in_euro.scale(float(facts.count))
-        input_ids[CostingInput.PRICE] = (*override_record("investment_cost_override_in_euro", device_cost), count_id)
+        input_ids[CostingInput.PRICE] = (*override_record("investment_cost_override_in_euro", device_cost), *size_ids)
     else:
         assert resolved is not None
         device_cost = resolved.entry.investment_for_size(facts.size).scale(float(facts.count))
@@ -664,17 +663,23 @@ def resolve_device(
         first_replacement_year = int(round(service_life))
 
     removal_cost = UncertainValue.exact(0.0)
-    # The anyway rule and the VAT rate are read for every subject (`DeviceCosting`), so they are recorded for every
-    # subject; a replacement's anyway credit cites the rule, a net-cost subsidy of a new investment the VAT rate.
-    input_ids[CostingInput.ANYWAY_RULE] = _anyway_rule_record_ids(entry, database, parameters, ledger)
+    energy_related_cost_share = UncertainValue.exact(EngineDefaults.ROWLESS_ENERGY_RELATED_COST_SHARE)
+    anyway_threshold_years = parameters.anyway_threshold_years
     if is_new_investment and replaced_asset is not None:
         # Disposal of the replaced device type (§3.5 removal_cost), from the replaced asset's own row.
         removal_cost, input_ids[CostingInput.REMOVAL] = resolve_removal_cost(replaced_asset, database, parameters.country, year, ledger)
-    input_ids[CostingInput.VAT_RATE] = (
-        (database.provenance_for_device(entry, ledger, "vat_rate"),)
-        if entry is not None
-        else (ledger.record(EngineDefaults.default_record(EngineParameter.ROWLESS_VAT_RATE)),)
-    )
+        input_ids[CostingInput.ANYWAY_RULE] = _anyway_rule_record_ids(entry, database, parameters, ledger)
+        if entry is not None:
+            energy_related_cost_share = entry.energy_related_cost_share
+            if entry.anyway_threshold_years_override is not None:
+                anyway_threshold_years = entry.anyway_threshold_years_override
+    vat_rate = EngineDefaults.ROWLESS_VAT_RATE
+    if is_new_investment:
+        if entry is not None:
+            vat_rate = entry.vat_rate
+            input_ids[CostingInput.VAT_RATE] = (database.provenance_for_device(entry, ledger, "vat_rate"),)
+        else:
+            input_ids[CostingInput.VAT_RATE] = (ledger.record(EngineDefaults.default_record(EngineParameter.ROWLESS_VAT_RATE)),)
 
     return DeviceCosting(
         subject=subject,
@@ -688,20 +693,12 @@ def resolve_device(
         fixed_operation_cost=fixed_operation,
         service_life_years=service_life,
         embodied_co2_kg=embodied_co2,
-        vat_rate=entry.vat_rate if entry is not None else EngineDefaults.ROWLESS_VAT_RATE,
+        vat_rate=vat_rate,
         input_ids=MappingProxyType(input_ids),
         is_new_investment=is_new_investment,
         first_replacement_year=first_replacement_year,
-        energy_related_cost_share=(
-            entry.energy_related_cost_share
-            if entry is not None
-            else UncertainValue.exact(EngineDefaults.ROWLESS_ENERGY_RELATED_COST_SHARE)
-        ),
-        anyway_threshold_years=(
-            entry.anyway_threshold_years_override
-            if entry is not None and entry.anyway_threshold_years_override is not None
-            else parameters.anyway_threshold_years
-        ),
+        energy_related_cost_share=energy_related_cost_share,
+        anyway_threshold_years=anyway_threshold_years,
         replaced_asset=replaced_asset,
         purchase_override=purchase_override,
     )
@@ -804,6 +801,8 @@ def _replaced_asset_price_and_life(
             old_entry, record_ids = resolved.entry, resolved.provenance_ids
             if override is None:
                 record_ids += (ledger.record(RegisterStatement.size_record(replaced)),)
+                if old_entry.per_unit is not None and old_entry.scaling_exponent is not None:
+                    record_ids += (database.provenance_for_device(old_entry, ledger, "scaling_exponent"),)
         like_for_like = override if override is not None else old_entry.investment_for_size(replaced.size)
         old_life = old_entry.service_life_in_years
     except CostDataError as err:

@@ -12,6 +12,7 @@ the engine's default where it equals the context's default value, else as the se
 
 from __future__ import annotations
 
+from dataclasses import is_dataclass
 from types import MappingProxyType
 from typing import Any, ClassVar, List, Mapping, Optional, Tuple, Union
 
@@ -99,6 +100,8 @@ class SubsidyInputRecords:
             The fields, each once, sorted.
         """
         names: List[str] = list(scheme_context_fields(scheme))
+        if scheme.region is not None:
+            names.append("applicant.region")
         if scheme.benefit_kind in SubsidyInputRecords.PER_SIZE_BENEFITS:
             names.append(SubsidyInputRecords.MEASURE_SIZE)
         return tuple(sorted({target for name in names for target in question_targets(name)}))
@@ -126,6 +129,8 @@ class SubsidyInputRecords:
             return answer
         if isinstance(answer, (tuple, list)):
             return ", ".join(str(item) for item in answer)
+        if (is_dataclass(answer) and not isinstance(answer, type)) or isinstance(answer, Mapping):
+            return "present"
         raise TypeError(f"A subsidy answer of type {type(answer).__name__} cannot be recorded: {answer!r}.")
 
     @staticmethod
@@ -145,7 +150,8 @@ class SubsidyInputRecords:
             The record, not yet interned.
         """
         parameter = f"{SubsidyInputRecords.CONTEXT_PREFIX}.{field_name}"
-        unit = SubsidyInputRecords.UNITS.get(field_name) if isinstance(value, float) else None
+        is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        unit = SubsidyInputRecords.UNITS.get(field_name) if is_number else None
         statement = context.stated_origin(field_name)
         if statement is not None:
             return statement.record(parameter, value, unit)
@@ -175,7 +181,8 @@ class SubsidyInputRecords:
         statement = facts.stated_provenance.get(field_path.split(".", 1)[0])
         if statement is None:
             statement = StatedProvenance(ParameterOrigin.CONFIG_OVERRIDE, source_text=SubsidyInputRecords.FACTS_SOURCE_TEXT.format(field=field_path))
-        unit = SubsidyInputRecords.FACT_UNITS.get(field_path) if isinstance(value, float) else None
+        is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        unit = SubsidyInputRecords.FACT_UNITS.get(field_path) if is_number else None
         return statement.record(f"{subject}.{field_path}", value, unit)
 
     @staticmethod

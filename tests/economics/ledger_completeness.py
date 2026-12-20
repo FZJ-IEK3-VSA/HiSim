@@ -61,11 +61,18 @@ class LedgerCompleteness:
         Returns:
             The problems, empty when the evaluation is complete.
         """
-        lines = [
-            f"{label}: entry year {entry.year} {entry.category.value} {entry.subject} cites no record"
-            for entry in timeline.entries
-            if not entry.provenance_ids
-        ]
+        lines: List[str] = []
+        record_count = len(ledger)
+        for entry in timeline.entries:
+            if not entry.provenance_ids:
+                lines.append(f"{label}: entry year {entry.year} {entry.category.value} {entry.subject} cites no record")
+                continue
+            for record_id in entry.provenance_ids:
+                if not 0 <= record_id < record_count:
+                    lines.append(
+                        f"{label}: entry year {entry.year} {entry.category.value} {entry.subject} "
+                        f"cites out-of-range record id {record_id} (ledger has {record_count})"
+                    )
         for record in ledger.records:
             if record.origin.requires_evidence:
                 if record.evidence_class is None or record.author is None:
@@ -130,6 +137,11 @@ class DatabaseReadTracker:
 
     #: Files of the data layer: a read made here is the row's own method, a lookup or a record helper, not a calculator.
     DATA_LAYER_FILES: ClassVar[Tuple[str, ...]] = (catalog_entries.__file__, database_module.__file__)
+    #: Transparent wrapper files walked past to reach the true caller (row methods and collections.abc.Mapping helpers).
+    TRANSPARENT_FILES: ClassVar[Tuple[str, ...]] = (
+        catalog_entries.__file__,
+        AbstractMapping.get.__code__.co_filename,
+    )
     #: Standard-library modules whose reads are structural copies of a row, not reads of its value.
     COPYING_MODULES: ClassVar[Tuple[str, ...]] = ("dataclasses", "copy")
 
@@ -154,7 +166,7 @@ class DatabaseReadTracker:
         """Count one read if an evaluation is open and the reader is outside the data layer; `parameter` names its record."""
         if self._depth == 0:
             return
-        while frame is not None and frame.f_code.co_filename == catalog_entries.__file__:
+        while frame is not None and frame.f_code.co_filename in self.TRANSPARENT_FILES:
             frame = frame.f_back
         if frame is None or frame.f_code.co_filename in self.DATA_LAYER_FILES:
             return
@@ -176,13 +188,19 @@ class DatabaseReadTracker:
         @functools.wraps(evaluate)
         def wrapped(*args: Any, **kwargs: Any) -> Any:
             self._depth += 1
+            succeeded = False
+            result: Any = None
             try:
                 result = evaluate(*args, **kwargs)
+                succeeded = True
             finally:
                 self._depth -= 1
-            if self._depth == 0:
-                self.check(label, getattr(result, "ledger", None))
-                self.results.append((label, result))
+                if self._depth == 0:
+                    if succeeded:
+                        self.check(label, getattr(result, "ledger", None))
+                        self.results.append((label, result))
+                    else:
+                        self.reads.clear()
             return result
 
         return wrapped

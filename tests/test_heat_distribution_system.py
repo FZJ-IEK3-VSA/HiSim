@@ -14,7 +14,6 @@ from hisim.components.heating_curve import HeatingCurveController
 from hisim import loadtypes as lt
 from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID, ConfigSizingError, SizingContext, concrete
-from hisim.loadtypes import HeatDistributionSystemType
 from tests.part_load_rigs import AllInputsRig
 
 
@@ -101,7 +100,7 @@ def simulate_hds_for_a_given_theoretical_heating_demand_from_building(
             generator_design_supply_class=lt.DesignSupplyClass.CONVENTIONAL,
         )
     )
-    my_hds_controller_config.heating_system = HeatDistributionSystemType.RADIATOR
+    my_hds_controller_config.heating_system = lt.HeatDistributionSystemType.RADIATOR
     my_hds_controller_information = heat_distribution_system.HeatDistributionControllerInformation(
         config=my_hds_controller_config
     )
@@ -384,13 +383,13 @@ class TestEmitterLaw:
 
     #: A rating per emitter type for the tests, in W.
     RATINGS_IN_WATT = {
-        HeatDistributionSystemType.RADIATOR: 16270.0,
-        HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR: 6030.0,
-        HeatDistributionSystemType.FLOORHEATING: 4475.0,
+        lt.HeatDistributionSystemType.RADIATOR: 16270.0,
+        lt.HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR: 6030.0,
+        lt.HeatDistributionSystemType.FLOORHEATING: 4475.0,
     }
 
     @staticmethod
-    def law_of(emitter: HeatDistributionSystemType) -> heat_distribution_system.EmitterLaw:
+    def law_of(emitter: lt.HeatDistributionSystemType) -> heat_distribution_system.EmitterLaw:
         """Return the law of an emitter type at its test rating."""
         return heat_distribution_system.EmitterLaw(
             emitter_design_load_in_watt=TestEmitterLaw.RATINGS_IN_WATT[emitter],
@@ -432,8 +431,8 @@ class TestEmitterLaw:
         )
 
     @pytest.mark.base
-    @pytest.mark.parametrize("emitter", list(HeatDistributionSystemType))
-    def test_the_design_point_reproduces_the_rating(self, emitter: HeatDistributionSystemType) -> None:
+    @pytest.mark.parametrize("emitter", list(lt.HeatDistributionSystemType))
+    def test_the_design_point_reproduces_the_rating(self, emitter: lt.HeatDistributionSystemType) -> None:
         """Catches constants that do not reproduce the rating at the design supply, a 20 °C room and the design flow."""
         law = self.law_of(emitter)
         excess_in_kelvin = law.emitter_design.maximal_supply_temperature_in_celsius - 20.0
@@ -444,13 +443,13 @@ class TestEmitterLaw:
     @pytest.mark.base
     def test_the_radiator_constants_match_the_worked_example(self) -> None:
         """Catches a log-mean excess or coefficient computed with a wrong room or spread."""
-        law = self.law_of(HeatDistributionSystemType.RADIATOR)
+        law = self.law_of(lt.HeatDistributionSystemType.RADIATOR)
         assert law.design_log_mean_excess_in_kelvin == pytest.approx(42.05509878085694, rel=1e-12)
         assert law.coefficient_in_watt_per_kelvin_to_the_exponent == pytest.approx(126.01530598860204, rel=1e-12)
 
     @pytest.mark.base
-    @pytest.mark.parametrize("emitter", list(HeatDistributionSystemType))
-    def test_the_solve_agrees_with_a_bracketed_root_finder(self, emitter: HeatDistributionSystemType) -> None:
+    @pytest.mark.parametrize("emitter", list(lt.HeatDistributionSystemType))
+    def test_the_solve_agrees_with_a_bracketed_root_finder(self, emitter: lt.HeatDistributionSystemType) -> None:
         """Catches a Newton solve that stops early or converges to a wrong root, over excesses and part flows."""
         law = self.law_of(emitter)
         worst_relative_error = 0.0
@@ -468,14 +467,14 @@ class TestEmitterLaw:
     @pytest.mark.parametrize("excess_in_kelvin", [0.0, -0.1, -15.0])
     def test_water_not_warmer_than_the_room_gives_no_heat(self, excess_in_kelvin: float) -> None:
         """Catches heat from water at or below the room's temperature: the dead zone of the law."""
-        law = self.law_of(HeatDistributionSystemType.FLOORHEATING)
+        law = self.law_of(lt.HeatDistributionSystemType.FLOORHEATING)
         assert self.heat_in_watt(law, excess_in_kelvin, self.design_flow_of(law)) == 0.0
 
     @pytest.mark.base
     def test_a_solve_that_does_not_converge_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Catches a solve that returns an unconverged heat instead of failing, which would hide a wrong result."""
         monkeypatch.setattr(heat_distribution_system.EmitterLaw, "MAXIMAL_NEWTON_ITERATIONS", 1)
-        law = self.law_of(HeatDistributionSystemType.RADIATOR)
+        law = self.law_of(lt.HeatDistributionSystemType.RADIATOR)
         with pytest.raises(heat_distribution_system.EmitterLawDidNotConvergeError, match="no root"):
             self.heat_in_watt(law, 30.0, self.design_flow_of(law))
 
@@ -487,7 +486,7 @@ class TestEmitterLaw:
             heat_distribution_system.EmitterLaw(
                 emitter_design_load_in_watt=rating_in_watt,
                 emitter_design=heat_distribution_system.EmitterDesign.for_type_and_class(
-                    HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL
+                    lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL
                 ),
             )
 
@@ -514,7 +513,7 @@ class TestEmitterLaw:
         self, demand_in_watt: float, expected_delivered_in_watt: float, expected_shortfall_in_watt: float
     ) -> None:
         """Catches a delivery above the emitters' capacity, a missing shortfall, or a return the two ends book apart."""
-        law = self.law_of(HeatDistributionSystemType.RADIATOR)
+        law = self.law_of(lt.HeatDistributionSystemType.RADIATOR)
         exchange = heat_distribution_system.HeatDistribution.exchange_with_the_building(
             emitter_law=law,
             supply_temperature_in_celsius=43.3,
@@ -531,7 +530,7 @@ class TestEmitterLaw:
     @pytest.mark.base
     def test_cooling_is_capped_by_the_law_with_the_excess_reversed(self) -> None:
         """Catches unlimited cooling through the emitters, a shortfall booked for a cooling demand, or a wrong sign."""
-        law = self.law_of(HeatDistributionSystemType.RADIATOR)
+        law = self.law_of(lt.HeatDistributionSystemType.RADIATOR)
         capacity_in_watt = self.heat_in_watt(law, 10.0, 0.26)
         exchange = heat_distribution_system.HeatDistribution.exchange_with_the_building(
             emitter_law=law,
@@ -549,7 +548,7 @@ class TestEmitterLaw:
     def test_water_on_the_wrong_side_of_the_room_exchanges_nothing(self) -> None:
         """Catches heat from water colder than the room while heating: the dead zone leaves the whole demand short."""
         exchange = heat_distribution_system.HeatDistribution.exchange_with_the_building(
-            emitter_law=self.law_of(HeatDistributionSystemType.FLOORHEATING),
+            emitter_law=self.law_of(lt.HeatDistributionSystemType.FLOORHEATING),
             supply_temperature_in_celsius=18.0,
             room_temperature_in_celsius=20.0,
             mass_flow_in_kg_per_second=0.2,
@@ -566,7 +565,7 @@ class TestDesignPointByGenerator:
 
     @staticmethod
     def resolved(
-        emitter: HeatDistributionSystemType,
+        emitter: lt.HeatDistributionSystemType,
         generator_design_supply_class: lt.DesignSupplyClass,
         heating_load_in_watt: float = 6030.0,
         written_class: Optional[lt.DesignSupplyClass] = None,
@@ -600,27 +599,27 @@ class TestDesignPointByGenerator:
     @pytest.mark.parametrize(
         ("emitter", "generator_design_supply_class", "expected_supply_in_celsius", "expected_return_in_celsius"),
         [
-            (HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.LOW_TEMPERATURE, 55.0, 45.0),
+            (lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.LOW_TEMPERATURE, 55.0, 45.0),
             (
-                HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR,
+                lt.HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR,
                 lt.DesignSupplyClass.LOW_TEMPERATURE,
                 45.0,
                 35.0,
             ),
-            (HeatDistributionSystemType.FLOORHEATING, lt.DesignSupplyClass.LOW_TEMPERATURE, 35.0, 28.0),
-            (HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL, 70.0, 55.0),
+            (lt.HeatDistributionSystemType.FLOORHEATING, lt.DesignSupplyClass.LOW_TEMPERATURE, 35.0, 28.0),
+            (lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL, 70.0, 55.0),
             (
-                HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR,
+                lt.HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR,
                 lt.DesignSupplyClass.CONVENTIONAL,
                 55.0,
                 45.0,
             ),
-            (HeatDistributionSystemType.FLOORHEATING, lt.DesignSupplyClass.CONVENTIONAL, 35.0, 28.0),
+            (lt.HeatDistributionSystemType.FLOORHEATING, lt.DesignSupplyClass.CONVENTIONAL, 35.0, 28.0),
         ],
     )
     def test_the_controller_rates_its_emitters_at_the_design_point_of_their_type_and_generator(
         self,
-        emitter: HeatDistributionSystemType,
+        emitter: lt.HeatDistributionSystemType,
         generator_design_supply_class: lt.DesignSupplyClass,
         expected_supply_in_celsius: float,
         expected_return_in_celsius: float,
@@ -642,7 +641,7 @@ class TestDesignPointByGenerator:
     def test_a_written_class_is_taken_as_it_is(self) -> None:
         """Catches a written class that the generator's fact overrides: kept radiators keep their 70/55 °C."""
         config = self.resolved(
-            HeatDistributionSystemType.RADIATOR,
+            lt.HeatDistributionSystemType.RADIATOR,
             lt.DesignSupplyClass.LOW_TEMPERATURE,
             written_class=lt.DesignSupplyClass.CONVENTIONAL,
         )
@@ -663,9 +662,9 @@ class TestDesignPointByGenerator:
 
     @pytest.mark.base
     @pytest.mark.parametrize("generator_design_supply_class", list(lt.DesignSupplyClass))
-    @pytest.mark.parametrize("emitter", list(HeatDistributionSystemType))
+    @pytest.mark.parametrize("emitter", list(lt.HeatDistributionSystemType))
     def test_the_curve_and_the_distribution_built_from_the_facts_share_the_controllers_design_point(
-        self, emitter: HeatDistributionSystemType, generator_design_supply_class: lt.DesignSupplyClass
+        self, emitter: lt.HeatDistributionSystemType, generator_design_supply_class: lt.DesignSupplyClass
     ) -> None:
         """Catches a curve or an emitter law that rates the emitters at another design point than the controller."""
         config = self.resolved(emitter, generator_design_supply_class)
@@ -709,7 +708,7 @@ class TestDesignPointByGenerator:
         flows_in_kg_per_second = {
             design_supply_class: heat_distribution_system.HeatDistributionControllerInformation(
                 config=self.resolved(
-                    HeatDistributionSystemType.RADIATOR,
+                    lt.HeatDistributionSystemType.RADIATOR,
                     design_supply_class,
                     heating_load_in_watt=self.TWIN_HEATING_LOAD_IN_WATT,
                 )
@@ -741,7 +740,7 @@ class TestEmitterSizing:
                 generator_design_supply_class=lt.DesignSupplyClass.CONVENTIONAL,
             )
         )
-        config.heating_system = HeatDistributionSystemType.RADIATOR
+        config.heating_system = lt.HeatDistributionSystemType.RADIATOR
         return config
 
     @pytest.mark.base
@@ -754,7 +753,7 @@ class TestEmitterSizing:
             1.1 * heat_distribution_system.HeatDistributionControllerInformation.water_mass_flow_rate_for(
                 heating_load_in_watt=6030.0,
                 emitter_design=heat_distribution_system.EmitterDesign.for_type_and_class(
-                    HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL
+                    lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL
                 ),
             ),
             rel=1e-14,
@@ -814,7 +813,7 @@ class TestEmitterSizing:
         assert heat_distribution_system.HeatDistributionControllerConfig.emitter_design_load_for(
             heating_load_of_building_in_watt=6030.0,
             set_heating_temperature_for_building_in_celsius=set_point_in_celsius,
-            heating_system=HeatDistributionSystemType.FLOORHEATING,
+            heating_system=lt.HeatDistributionSystemType.FLOORHEATING,
             emitter_design_supply_class=lt.DesignSupplyClass.CONVENTIONAL,
         ) == pytest.approx(expected_rating_in_watt, abs=0.005)
 
@@ -823,7 +822,7 @@ class TestEmitterSizing:
 
     @staticmethod
     def resolved_at(
-        emitter: HeatDistributionSystemType,
+        emitter: lt.HeatDistributionSystemType,
         set_point_in_celsius: float,
         emitter_design_load_in_watt: Optional[float] = None,
     ) -> heat_distribution_system.HeatDistributionControllerConfig:
@@ -871,9 +870,9 @@ class TestEmitterSizing:
 
     @pytest.mark.base
     @pytest.mark.parametrize("set_point_in_celsius", SET_POINTS_IN_CELSIUS)
-    @pytest.mark.parametrize("emitter", list(HeatDistributionSystemType))
+    @pytest.mark.parametrize("emitter", list(lt.HeatDistributionSystemType))
     def test_a_new_emitter_gives_the_margin_times_the_load_on_the_design_day_at_every_set_point(
-        self, emitter: HeatDistributionSystemType, set_point_in_celsius: float
+        self, emitter: lt.HeatDistributionSystemType, set_point_in_celsius: float
     ) -> None:
         """Catches new emitters that give less than 1.1 times the load in a room warmer than 20 °C (owner decision 2026-12-08).
 
@@ -885,9 +884,9 @@ class TestEmitterSizing:
         assert self.design_day_heat_in_watt(config) == pytest.approx(1.1 * 6030.0, abs=1e-6 * 6030.0)
 
     @pytest.mark.base
-    @pytest.mark.parametrize("emitter", list(HeatDistributionSystemType))
+    @pytest.mark.parametrize("emitter", list(lt.HeatDistributionSystemType))
     def test_at_20_celsius_the_rating_and_the_flow_are_bit_identical_to_the_margin_times_the_load(
-        self, emitter: HeatDistributionSystemType
+        self, emitter: lt.HeatDistributionSystemType
     ) -> None:
         """Catches a conversion that moves anything at 20 °C, where every twin and golden stands."""
         config = self.resolved_at(emitter, 20.0)
@@ -903,7 +902,7 @@ class TestEmitterSizing:
     @pytest.mark.parametrize("set_point_in_celsius", SET_POINTS_IN_CELSIUS)
     def test_a_written_rating_stays_as_stated_at_every_set_point(self, set_point_in_celsius: float) -> None:
         """Catches a written rating, an EN 442 catalogue value at 20 °C, converted or given a margin by the set point."""
-        config = self.resolved_at(HeatDistributionSystemType.RADIATOR, set_point_in_celsius, 16270.0)
+        config = self.resolved_at(lt.HeatDistributionSystemType.RADIATOR, set_point_in_celsius, 16270.0)
         assert config.emitter_design_load_in_watt == 16270.0
 
     @pytest.mark.base
@@ -913,9 +912,9 @@ class TestEmitterSizing:
         Radiators rated 16,270 W at 20 °C give 15,260 W at 70/55 °C in a 22 °C room: the curve scales by
         6030 / 15260 x 1.1 and the design flow carries 15,260 W at the 15 K spread.
         """
-        config = self.resolved_at(HeatDistributionSystemType.RADIATOR, 22.0, 16270.0)
+        config = self.resolved_at(lt.HeatDistributionSystemType.RADIATOR, 22.0, 16270.0)
         radiator = heat_distribution_system.EmitterDesign.for_type_and_class(
-            HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL
+            lt.HeatDistributionSystemType.RADIATOR, lt.DesignSupplyClass.CONVENTIONAL
         )
         heat_in_the_room_in_watt = 16270.0 * (radiator.log_mean_excess_in_kelvin(22.0) / radiator.log_mean_excess_in_kelvin(20.0)) ** 1.3
         assert heat_in_the_room_in_watt == pytest.approx(15260.3, abs=0.05)

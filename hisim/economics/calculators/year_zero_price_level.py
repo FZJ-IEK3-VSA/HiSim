@@ -192,8 +192,7 @@ class YearZeroPriceLevel:
             rate, duration = self.feed_in[subject]
             factor = 1.0 if entry.year <= duration else self.factor(rate)
         elif category is CostCategory.ENERGY_CO2_PRICE:
-            factor, point_id = self._co2_price_factor(entry.year)
-            entry = replace(entry, provenance_ids=entry.provenance_ids + point_id)
+            return self._shift_co2_price(entry)
         elif category is CostCategory.CO2_DAMAGE:
             factor = 1.0
         else:
@@ -213,17 +212,27 @@ class YearZeroPriceLevel:
             amount = amount + UncertainValue.exact(correction * (self.factor(rate) - self.factor(spread)))
         return replace(entry, amount_in_euro=amount)
 
-    def _co2_price_factor(self, year: int) -> Tuple[float, Tuple[int, ...]]:
-        """The CO2 path read ``years`` later than the calculator read it for plan year ``year``, and the read point's record.
+    def _shift_co2_price(self, entry: CashFlowEntry) -> CashFlowEntry:
+        """Shift an ENERGY_CO2_PRICE entry and replace any prior CO2-path point id with the shifted year's point.
 
-        Returns:
-            The factor, and the ledger id of the path point read for the shifted year (empty when nothing is read).
+        When a negative shift lands before the path's first recorded point, the shifted carbon price is 0 EUR/t and
+        carries no CO2-path point citation.
         """
         path = self.database.get_co2_price_path(self.parameters.country, self.parameters.co2_price_scenario)
         if path is None:
-            return 1.0, ()
-        read = path.price(self.price_basis_year + year - 1)
+            return entry
+        read = path.price(self.price_basis_year + entry.year - 1)
         if not read:
-            return 1.0, ()
-        shifted_year = self.price_basis_year + self.years + year - 1
-        return path.price(shifted_year) / read, (self.database.provenance_for_co2_price(path, shifted_year, self.ledger),)
+            return entry
+        prefix = f"{CostDatabase.CO2_FILE_STEM}."
+        kept = tuple(
+            record_id
+            for record_id in entry.provenance_ids
+            if not (0 <= record_id < len(self.ledger) and self.ledger.get(record_id).parameter.startswith(prefix))
+        )
+        shifted_year = self.price_basis_year + self.years + entry.year - 1
+        if path.point_at(shifted_year) is None:
+            return replace(entry, amount_in_euro=entry.amount_in_euro.scale(0.0), provenance_ids=kept)
+        factor = path.price(shifted_year) / read
+        point_id = self.database.provenance_for_co2_price(path, shifted_year, self.ledger)
+        return replace(entry, amount_in_euro=entry.amount_in_euro.scale(factor), provenance_ids=kept + (point_id,))

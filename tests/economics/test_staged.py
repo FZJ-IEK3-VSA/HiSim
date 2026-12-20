@@ -859,7 +859,7 @@ class TestOnePlanOneLedger:
         for _stage, entry in purchases:
             assert entry.provenance_ids
             cited = [result.ledger.get(record_id).parameter for record_id in entry.provenance_ids]
-            assert all(parameter.startswith(f"{entry.subject}.") for parameter in cited), (entry.subject, cited)
+            assert all(parameter.startswith(f"{entry.subject}.") or parameter.endswith(".removal_cost_in_euro") for parameter in cited), (entry.subject, cited)
 
     def test_one_record_has_one_id_across_the_stages(self, result):
         """A price every stage reads is interned once: no record appears under two ids."""
@@ -991,8 +991,9 @@ class TestStatedEnergyPrices:
             assert record.parameter == f"parameters.energy_prices.ELECTRICITY.{field_name}"
             assert record.value == value
             assert (record.source_ids, record.source_text) == ((), StatedPrices.DETAIL)
-        cited = {ledger.get(record_id).parameter for entry in result.plan.timeline.entries for record_id in entry.provenance_ids}
-        assert not any(name.endswith("ELECTRICITY@2024.working_price_in_euro_per_kwh") for name in cited), "the database's price billed nothing"
+        assert not any(
+            record.parameter.endswith("ELECTRICITY@2024.working_price_in_euro_per_kwh") for record in ledger.records
+        ), "the database's working price billed nothing and is not recorded"
 
     def test_the_echo_states_the_prices_and_rates_used_with_their_origins(self, result):
         """Stated terms say ``stated``; the feed-in rate nobody stated is the database's."""

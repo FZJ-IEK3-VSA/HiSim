@@ -432,8 +432,9 @@ conditions that gave the status, e.g. `not_implemented_yet (where
 home_inventory.already_performed_measures.heating_system.type_of_system = "electric_heating")`.
 
 CI runs it inside the `pytest (renovisor-probes)` job of `tests.yml` on RenoVisor-relevant pull requests
-that target `main` (selected by `scripts/ci_changes.py`), and by hand (`workflow_dispatch`); the same
-single probe pass also builds the capability document and the translation map. The job writes the report
+that target `main` (and stacked `bot/**` pull requests labeled `run-ci`), selected by `scripts/ci_changes.py`,
+and by hand (`workflow_dispatch`); the same single probe pass also builds the capability document and the
+translation map. The job writes the report
 under `results/path-verification-report/` and uploads it as the artifact **`path-verification-report`**.
 
 ## The measure catalogue

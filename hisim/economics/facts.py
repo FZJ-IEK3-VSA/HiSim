@@ -521,6 +521,11 @@ class ExistingAsset:
         """
         self.replacement_cost_override_in_euro = _coerce_uncertain(self.replacement_cost_override_in_euro)
         self.removal_cost_in_euro = _coerce_uncertain(self.removal_cost_in_euro)
+        if self.removal_cost_in_euro is not None and self.removal_cost_in_euro.minimum < 0:
+            raise ValueError(
+                f"ExistingAsset.removal_cost_in_euro must be >= 0, got {self.removal_cost_in_euro!r} for "
+                f"{self.asset_class.value}."
+            )
         if self.size <= 0 or not math.isfinite(self.size):
             raise ValueError("ExistingAsset.size must be finite and > 0.")
         if not math.isfinite(self.anyway_share) or not 0.0 < self.anyway_share <= 1.0:

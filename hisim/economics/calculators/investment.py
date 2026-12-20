@@ -175,13 +175,18 @@ entries cite the record of the asset rate beside the subject's provenance ids; t
         schedule.modernization_cost_addends.extend([costing.purchased_gross, removal])
         schedule.embodied_co2_addends.append(costing.embodied_co2_kg)
     elif include_investment and costing.is_new_investment:
+        investment_ids = (
+            costing.provenance_ids
+            if costing.removal_cost_of_replaced.maximum > 0
+            else tuple(dict.fromkeys(costing.provenance_ids + costing.removal_provenance_ids))
+        )
         schedule.year_zero_entries.append(
             CashFlowEntry(
                 year=0,
                 amount_in_euro=costing.device_cost + costing.installation_cost,
                 category=CostCategory.INVESTMENT,
                 subject=subject,
-                provenance_ids=costing.provenance_ids,
+                provenance_ids=investment_ids,
             )
         )
         if costing.planning_cost.maximum > 0:

@@ -16,14 +16,12 @@ from dataclasses_json import dataclass_json
 
 from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater
 from hisim.components.shared import SetTemperatureConfig
-from hisim import hydronics
-from hisim import loadtypes as lt
+from hisim import hydronics, loadtypes as lt
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.loadtypes import (
     DesignSupplyClass,
     EnergyBalanceCarrier,
-    EnergyRole,
-    HeatingMode,
+    EnergyRole, HeatingMode,
     LoadTypes,
     Units,
     ComponentType,

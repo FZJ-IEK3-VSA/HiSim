@@ -1591,25 +1591,21 @@ class GenericBoiler(PhysicsComponent):
 
         space_heating_firing: Optional[BoilerFiring] = None
         hot_water_firing: Optional[BoilerFiring] = None
-        requested_hot_water_ratio = 0.0
-        requested_space_heating_ratio = 0.0
+        requested_hot_water_ratio, requested_space_heating_ratio = 0.0, 0.0
         commanded_space_heating_signal: Optional[float] = None
         # a circuit without a lift moves no water, so it carries no heat and the controller asks for no fire
         if fired is not None and lift_in_kelvin > 0:
             firing, requested_ratio = self.commanded_firing(
-                stsv,
-                fired=fired,
-                control_signal=control_signal,
-                lift_in_kelvin=lift_in_kelvin,
-                is_modulating=is_modulating,
+                stsv, fired=fired, control_signal=control_signal, lift_in_kelvin=lift_in_kelvin, is_modulating=is_modulating
             )
             if fired is self.hot_water_circuit:
-                hot_water_firing = firing
-                requested_hot_water_ratio = requested_ratio
+                hot_water_firing, requested_hot_water_ratio = firing, requested_ratio
             else:
-                space_heating_firing = firing
-                requested_space_heating_ratio = requested_ratio
-                commanded_space_heating_signal = control_signal
+                space_heating_firing, requested_space_heating_ratio, commanded_space_heating_signal = (
+                    firing,
+                    requested_ratio,
+                    control_signal,
+                )
         if fired is self.hot_water_circuit:
             hot_water_run_fraction = 0.0
             if hot_water_firing is not None:
@@ -1622,60 +1618,41 @@ class GenericBoiler(PhysicsComponent):
                     is_modulating=is_modulating,
                 )
             remainder = self.space_heating_remainder_firing(
-                stsv,
-                is_modulating=is_modulating,
-                available_fraction=max(0.0, 1.0 - hot_water_run_fraction),
+                stsv, is_modulating=is_modulating, available_fraction=max(0.0, 1.0 - hot_water_run_fraction)
             )
             if remainder is not None:
                 space_heating_firing, requested_space_heating_ratio = remainder
-                commanded_space_heating_signal = stsv.get_input_value(
-                    self.control_signal_for_space_heating_remainder_channel
-                )
+                commanded_space_heating_signal = stsv.get_input_value(self.control_signal_for_space_heating_remainder_channel)
         asked_to_burn = (hot_water_firing is not None and hot_water_firing.fuel_power_in_watt > 0) or (
             space_heating_firing is not None and space_heating_firing.fuel_power_in_watt > 0
         )
         seconds_per_timestep = self.my_simulation_parameters.seconds_per_timestep
         burner_is_lit = self.burner_times.burner_is_lit(
-            asked_to_burn=asked_to_burn,
-            committed=self.committed_burner_state,
-            seconds_per_timestep=seconds_per_timestep,
+            asked_to_burn=asked_to_burn, committed=self.committed_burner_state, seconds_per_timestep=seconds_per_timestep
         )
         # From the requested to the actual ratios: a fired circuit runs its requested ratio, a circuit not fired runs 0,
         # and the burner's minimum times override both.
-        actual_hot_water_ratio = requested_hot_water_ratio
-        actual_space_heating_ratio = requested_space_heating_ratio
+        actual_hot_water_ratio, actual_space_heating_ratio = requested_hot_water_ratio, requested_space_heating_ratio
         if burner_is_lit and not asked_to_burn:
             # held lit by the minimum firing time: the whole step to the space-heating buffer at the pump's largest flow
-            hot_water_firing = None
+            hot_water_firing, actual_hot_water_ratio, actual_space_heating_ratio = None, 0.0, 1.0
             space_heating_firing = self.whole_step_firing(
                 stsv, fired=self.space_heating_circuit, control_signal=control_signal, lift_in_kelvin=0.0
             )
-            actual_hot_water_ratio = 0.0
-            actual_space_heating_ratio = 1.0
             commanded_space_heating_signal = control_signal
         elif asked_to_burn and not burner_is_lit:
             # held out by the minimum pause
-            hot_water_firing = None
-            space_heating_firing = None
-            actual_hot_water_ratio = 0.0
-            actual_space_heating_ratio = 0.0
-            commanded_space_heating_signal = None
+            hot_water_firing, space_heating_firing, commanded_space_heating_signal = None, None, None
+            actual_hot_water_ratio, actual_space_heating_ratio = 0.0, 0.0
         fuel_is_burning = (hot_water_firing is not None and hot_water_firing.fuel_power_in_watt > 0) or (
             space_heating_firing is not None and space_heating_firing.fuel_power_in_watt > 0
         )
-        self.burner_state = self.committed_burner_state.after_step(
-            is_lit=fuel_is_burning,
-            seconds_per_timestep=seconds_per_timestep,
-        )
+        self.burner_state = self.committed_burner_state.after_step(is_lit=fuel_is_burning, seconds_per_timestep=seconds_per_timestep)
         self.dhw_part_load_command.publish_actual_ratio(stsv, actual_hot_water_ratio)
         self.space_heating_part_load_command.publish_actual_ratio(stsv, actual_space_heating_ratio)
         stsv.set_output_value(
             self.actual_control_signal_sh_channel,
-            self.actual_control_signal(
-                self.burner,
-                commanded_signal=commanded_space_heating_signal,
-                actual_ratio=actual_space_heating_ratio,
-            ),
+            self.actual_control_signal(self.burner, commanded_signal=commanded_space_heating_signal, actual_ratio=actual_space_heating_ratio),
         )
         self.publish_firings(stsv, space_heating=space_heating_firing, hot_water=hot_water_firing)
 

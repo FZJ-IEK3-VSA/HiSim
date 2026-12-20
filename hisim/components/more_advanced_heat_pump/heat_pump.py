@@ -3489,15 +3489,9 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         set_output_value(self.electrical_energy_hp_tot_channel, totals.electrical_total_in_watt_hour)
         set_output_value(self.electrical_energy_hp_space_heating_channel, totals.electrical_space_heating_in_watt_hour)
         set_output_value(self.cumulative_hp_thermal_energy_tot_channel, totals.cumulative_thermal_total_in_watt_hour)
-        set_output_value(
-            self.cumulative_hp_thermal_energy_space_heating_channel, totals.cumulative_thermal_space_heating_in_watt_hour
-        )
-        set_output_value(
-            self.cumulative_hp_electrical_energy_tot_channel, totals.cumulative_electrical_total_in_watt_hour
-        )
-        set_output_value(
-            self.cumulative_hp_electrical_energy_space_heating_channel, totals.cumulative_electrical_space_heating_in_watt_hour
-        )
+        set_output_value(self.cumulative_hp_thermal_energy_space_heating_channel, totals.cumulative_thermal_space_heating_in_watt_hour)
+        set_output_value(self.cumulative_hp_electrical_energy_tot_channel, totals.cumulative_electrical_total_in_watt_hour)
+        set_output_value(self.cumulative_hp_electrical_energy_space_heating_channel, totals.cumulative_electrical_space_heating_in_watt_hour)
         set_output_value(self.counter_on_off_channel, counters.on_off)
         # Publish the active mode's condenser lift (negative while cooling or pure defrost). During a coarse DHW step
         # that also defrosts on the SH loop, both circuits flow; publish the hot-water lift in mode 2.

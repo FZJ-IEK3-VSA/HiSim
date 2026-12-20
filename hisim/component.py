@@ -390,7 +390,7 @@ class SingleTimeStepValues:
     def is_close_enough_to_previous(self, previous_values: "SingleTimeStepValues") -> bool:
         """Checks if the values are sufficiently similar to another array."""
         threshold = self.CONVERGENCE_THRESHOLD
-        for before, current in zip(previous_values.values, self.values):
+        for before, current in zip(previous_values.values, self.values, strict=True):
             if abs(before - current) > threshold:
                 return False
         return True

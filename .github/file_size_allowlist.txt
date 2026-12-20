@@ -5,16 +5,16 @@
 # Update stale entries with `python scripts/check_file_size.py --write-allowlist` (it deletes or lowers, never adds).
 files:
 - {file: "hisim/components/air_conditioner.py", count: 831, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/building/building.py", count: 2057, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/building/building.py", count: 2048, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/controller_l2_energy_management_system.py", count: 1228, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/generic_boiler.py", count: 2238, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/generic_boiler.py", count: 2229, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/generic_district_heating.py", count: 1014, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/generic_electric_heating.py", count: 804, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/heat_distribution_system.py", count: 1318, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/loadprofilegenerator_utsp_connector.py", count: 1374, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/more_advanced_heat_pump/controller_space_heating.py", count: 783, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/more_advanced_heat_pump/heat_pump.py", count: 2873, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/simple_water_storage.py", count: 2169, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/more_advanced_heat_pump/heat_pump.py", count: 2868, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/simple_water_storage.py", count: 2161, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/solar_thermal_system.py", count: 1052, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/evaluator.py", count: 802, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/report_plots.py", count: 1203, bead: "hisim-repo-cleanup-o6a"}

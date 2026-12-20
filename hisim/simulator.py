@@ -93,8 +93,14 @@ __email__ = "n.pflugradt@fz-juelich.de"
 __status__ = "production"
 
 
-#: The ComponentWrapper lifecycle methods a call recorder or a test may replace on an instance.
+#: The ComponentWrapper lifecycle methods a call recorder or a test may replace on an instance or class.
 _WRAPPER_LIFECYCLE_METHODS = frozenset(("save_state", "restore_state", "calculate_component", "doublecheck"))
+_WRAPPER_ORIGINAL_METHODS = (
+    ComponentWrapper.save_state,
+    ComponentWrapper.restore_state,
+    ComponentWrapper.calculate_component,
+    ComponentWrapper.doublecheck,
+)
 
 
 class Simulator:
@@ -430,12 +436,19 @@ class Simulator:
 
         # Wrappers delegate every lifecycle call to the wrapped component. When no wrapper has
         # been replaced (the call recorder and tests may replace a wrapper method on the
-        # instance), call the components directly, which keeps the per-pass dispatch off the
-        # method wrapper; the traced path keeps going through the wrappers.
-        direct_calls = all(
-            wrapped_component.__class__ is ComponentWrapper
-            and _WRAPPER_LIFECYCLE_METHODS.isdisjoint(wrapped_component.__dict__)
-            for wrapped_component in self.wrapped_components
+        # instance or on ComponentWrapper itself), call the components directly, which keeps
+        # the per-pass dispatch off the method wrapper; the traced path keeps going through
+        # the wrappers.
+        direct_calls = (
+            ComponentWrapper.save_state is _WRAPPER_ORIGINAL_METHODS[0]
+            and ComponentWrapper.restore_state is _WRAPPER_ORIGINAL_METHODS[1]
+            and ComponentWrapper.calculate_component is _WRAPPER_ORIGINAL_METHODS[2]
+            and ComponentWrapper.doublecheck is _WRAPPER_ORIGINAL_METHODS[3]
+            and all(
+                wrapped_component.__class__ is ComponentWrapper
+                and _WRAPPER_LIFECYCLE_METHODS.isdisjoint(wrapped_component.__dict__)
+                for wrapped_component in self.wrapped_components
+            )
         )
         if direct_calls:
             components = [wrapped_component.my_component for wrapped_component in self.wrapped_components]

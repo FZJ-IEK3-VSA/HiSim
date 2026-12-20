@@ -1856,16 +1856,9 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
             self.thermal_energy_in_storage_channel,
             self.heat_capacity_in_joule_per_kelvin * end_temperature_in_celsius / joules_per_watt_hour,
         )
-        set_output_value(
-            self.thermal_energy_from_heat_generator_channel, heat_primary_in_joule / joules_per_watt_hour
-        )
-        set_output_value(
-            self.thermal_energy_from_secondary_heat_generator_channel, heat_secondary_in_joule / joules_per_watt_hour
-        )
-        set_output_value(
-            self.thermal_energy_input_heat_distribution_system_channel,
-            heat_distribution_in_joule / joules_per_watt_hour,
-        )
+        set_output_value(self.thermal_energy_from_heat_generator_channel, heat_primary_in_joule / joules_per_watt_hour)
+        set_output_value(self.thermal_energy_from_secondary_heat_generator_channel, heat_secondary_in_joule / joules_per_watt_hour)
+        set_output_value(self.thermal_energy_input_heat_distribution_system_channel, heat_distribution_in_joule / joules_per_watt_hour)
         set_output_value(
             self.thermal_energy_increase_in_storage_channel,
             self.heat_capacity_in_joule_per_kelvin
@@ -1880,9 +1873,7 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         )
         set_output_value(self.thermal_power_heat_distribution_channel, -heat_distribution_in_joule / dt_in_seconds)
         set_output_value(self.thermal_power_from_heat_generator_channel, heat_primary_in_joule / dt_in_seconds)
-        set_output_value(
-            self.thermal_power_from_secondary_heat_generator_channel, heat_secondary_in_joule / dt_in_seconds
-        )
+        set_output_value(self.thermal_power_from_secondary_heat_generator_channel, heat_secondary_in_joule / dt_in_seconds)
         self.mean_water_temperature_in_water_storage_in_celsius = end_temperature_in_celsius
         self.state.mean_water_temperature_in_celsius = end_temperature_in_celsius
         self.state.heat_loss_in_watt = loss_in_joule / dt_in_seconds
@@ -3071,15 +3062,11 @@ class SimpleDHWStorage(SimpleWaterStorage):
 
     def i_save_state(self) -> None:
         """Save the tank's state at the start of a step, a whole copy."""
-        self.previous_state = DhwTankState(
-            temperature_at_start_of_step_in_celsius=self.state.temperature_at_start_of_step_in_celsius
-        )
+        self.previous_state = DhwTankState(temperature_at_start_of_step_in_celsius=self.state.temperature_at_start_of_step_in_celsius)
 
     def i_restore_state(self) -> None:
         """Restore the tank's state at the start of the step, a whole copy."""
-        self.state = DhwTankState(
-            temperature_at_start_of_step_in_celsius=self.previous_state.temperature_at_start_of_step_in_celsius
-        )
+        self.state = DhwTankState(temperature_at_start_of_step_in_celsius=self.previous_state.temperature_at_start_of_step_in_celsius)
 
     def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
         """Check the converged end temperature of the step, the next step's start temperature."""
@@ -3290,20 +3277,10 @@ class SimpleDHWStorage(SimpleWaterStorage):
         the balance closes (:meth:`publish_tank_step`). The end temperature becomes the state the next step starts
         from. Each coil's flow leaves as it arrived, back to its generator: the tank moves no water.
         """
-        primary_mass_flow_in_kg_per_second = stsv.get_input_value(
-            self.water_mass_flow_rate_heat_generator_input_channel
-        )
-        secondary_mass_flow_in_kg_per_second = stsv.get_input_value(
-            self.water_mass_flow_rate_secondary_heat_generator_input_channel
-        )
-        stsv.set_output_value(
-            self.water_mass_flow_rate_to_heat_generator_channel,
-            primary_mass_flow_in_kg_per_second,
-        )
-        stsv.set_output_value(
-            self.water_mass_flow_rate_to_secondary_heat_generator_channel,
-            secondary_mass_flow_in_kg_per_second,
-        )
+        primary_mass_flow_in_kg_per_second = stsv.get_input_value(self.water_mass_flow_rate_heat_generator_input_channel)
+        secondary_mass_flow_in_kg_per_second = stsv.get_input_value(self.water_mass_flow_rate_secondary_heat_generator_input_channel)
+        stsv.set_output_value(self.water_mass_flow_rate_to_heat_generator_channel, primary_mass_flow_in_kg_per_second)
+        stsv.set_output_value(self.water_mass_flow_rate_to_secondary_heat_generator_channel, secondary_mass_flow_in_kg_per_second)
         demand_in_kg_per_second = (
             stsv.get_input_value(self.water_consumption_channel)
             * hydronics.Water.DENSITY_KG_PER_LITER
@@ -3369,13 +3346,9 @@ class SimpleDHWStorage(SimpleWaterStorage):
         set_output_value(self.water_temperature_at_start_of_step_channel, start_temperature_in_celsius)
         set_output_value(self.water_temperature_at_end_of_step_in_celsius_channel, node.t_end_c)
         set_output_value(self.temperature_loss_channel, node.loss_j / heat_capacity_in_joule_per_kelvin)
-        set_output_value(
-            self.thermal_energy_in_storage_channel, heat_capacity_in_joule_per_kelvin * node.t_end_c / joules_per_watt_hour
-        )
+        set_output_value(self.thermal_energy_in_storage_channel, heat_capacity_in_joule_per_kelvin * node.t_end_c / joules_per_watt_hour)
         set_output_value(self.thermal_energy_from_heat_generator_channel, heat_primary_in_joule / joules_per_watt_hour)
-        set_output_value(
-            self.thermal_energy_from_secondary_heat_generator_channel, heat_secondary_in_joule / joules_per_watt_hour
-        )
+        set_output_value(self.thermal_energy_from_secondary_heat_generator_channel, heat_secondary_in_joule / joules_per_watt_hour)
         set_output_value(self.thermal_energy_dhw_channel, heat_tap_in_joule / joules_per_watt_hour)
         set_output_value(
             self.thermal_energy_unmet_dhw_in_watt_hour_channel,
@@ -3393,9 +3366,7 @@ class SimpleDHWStorage(SimpleWaterStorage):
         )
         set_output_value(self.thermal_power_dhw_channel, heat_tap_in_joule / dt_in_seconds)
         set_output_value(self.thermal_power_from_heat_generator_channel, heat_primary_in_joule / dt_in_seconds)
-        set_output_value(
-            self.thermal_power_from_secondary_heat_generator_channel, heat_secondary_in_joule / dt_in_seconds
-        )
+        set_output_value(self.thermal_power_from_secondary_heat_generator_channel, heat_secondary_in_joule / dt_in_seconds)
         set_output_value(self.water_mass_flow_rate_dhw_output_channel, demand_in_kg_per_second)
         set_output_value(
             self.hot_water_mass_flow_rate_from_storage_in_kg_per_second_channel,

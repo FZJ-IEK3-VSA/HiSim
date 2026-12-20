@@ -1353,7 +1353,7 @@ class TestNumericOptions:
             measure_id, name = qualified.split(".")
             return dict(next(entry for entry in measures[measure_id]["options"] if entry["name"] == name))
 
-        for qualified in ("heating_system.power_in_watt", "window_shading.area_in_m2"):
+        for qualified in ("temperature_setpoints.cooling_setpoint_in_celsius", "window_shading.area_in_m2"):
             assert not {"minimum", "maximum"} & set(option(qualified)), qualified
 
 
@@ -1401,16 +1401,10 @@ class TestNumericFields:
 
     @pytest.mark.renovisor_probes
     def test_the_exclusive_bounds_of_the_table_are_published(self, document: CapabilityDocument) -> None:
-        """hisim-9h7t: a U-value, a SCOP, a generator's rated output and a battery's power are > 0 or > 1."""
+        """A U-value is published with exclusiveMinimum 0; finite D35 bounds are pinned in ``test_request_bounds``."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
-        stage_zero = "home_inventory.already_performed_measures"
 
         assert fields["home_inventory.building_config.envelope_details.roof.u_value_in_watt_per_m2_per_kelvin"]["exclusiveMinimum"] == 0
-        assert fields[f"{stage_zero}.heating_system.scop_en14825_w35"]["exclusiveMinimum"] == 1
-        assert fields[f"{stage_zero}.heating_system.power_in_watt"]["exclusiveMinimum"] == 0
-        assert fields[f"{stage_zero}.battery_system.power_in_watt"]["exclusiveMinimum"] == 0
-        assert fields[f"{stage_zero}.battery_system.power_in_watt"]["maximum"] == 100000
-        assert "minimum" not in fields[f"{stage_zero}.battery_system.power_in_watt"]
 
     @pytest.mark.renovisor_probes
     def test_only_a_probed_numeric_field_carries_bounds(self, document: CapabilityDocument) -> None:
@@ -1953,7 +1947,7 @@ class TestARefusedPair:
 
     def test_a_subset_holding_a_real_refused_pair_aggregates(self) -> None:
         """The path verifier's subsets pass through the aggregation: a SCOP beside a gas boiler alone, its field without an entry."""
-        name = "pair:already_performed_measures.heating_system.scop_en14825_w35=1.009,type_of_system=conventional_gas_heating"
+        name = "pair:already_performed_measures.heating_system.scop_en14825_w35=2.5,type_of_system=conventional_gas_heating"
         [pair] = [probe for probe in ProbeSet.build() if probe.name == name]
         result = _validated(pair)
 
@@ -1988,7 +1982,7 @@ class TestAPairsSetupIsNoTerm:
         """The value's own prelude (ProbeSet.VALUE_PRELUDE) is the pair's setup, the generator a term."""
         [pair] = [
             probe for probe in ProbeSet.prelude_pairs()
-            if probe.name.endswith("scop_en14825_w35=1.009,type_of_system=electric_storage_heater")
+            if probe.name.endswith("scop_en14825_w35=2.5,type_of_system=electric_storage_heater")
         ]
 
         assert pair.setup == ("already_performed_measures.hot_water_system",)
@@ -2028,13 +2022,13 @@ class TestTheRatingPairs:
         """A building's pair states the generator's prelude as setup; a plan's pair states the generator in its package entry."""
         pairs = {probe.name: probe for probe in ProbeSet.rating_pairs()}
         building = pairs["pair:power_in_watt=2000,type_of_system=electric_storage_heater"]
-        plan = pairs["pair:heating_system.scop_en14825_w55=1.009,type_of_system=pellet_heating"]
+        plan = pairs["pair:heating_system.scop_en14825_w55=2.0,type_of_system=pellet_heating"]
 
         assert building.setup == ("already_performed_measures.hot_water_system",)
         assert Conditions.terms(Conditions.changes(building), "home_inventory.already_performed_measures.heating_system.power_in_watt", building.name) == [
             {"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["electric_storage_heater"]},
         ]
-        assert plan.measures is not None and dict(plan.measures[0]["options"]) == {"type_of_system": "pellet_heating", "scop_en14825_w55": 1.009}
+        assert plan.measures is not None and dict(plan.measures[0]["options"]) == {"type_of_system": "pellet_heating", "scop_en14825_w55": 2.0}
         assert not [name for name in pairs if name.startswith("pair:scop_en14825") or name.startswith("pair:power_w")], "prelude_pairs covers those fields"
 
 

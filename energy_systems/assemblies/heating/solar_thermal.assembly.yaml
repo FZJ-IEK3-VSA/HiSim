@@ -21,9 +21,9 @@ description: Flat-plate solar thermal collectors with their pump controller, cha
 
 parameters:
   area_in_m2:
-    {type: float, unit: SQUARE_METER, default: AUTO, range: {min: 2, max: 20},
+    {type: float, unit: SQUARE_METER, default: AUTO, range: {min: 0.01, max: 100},
      description: "Collector aperture area; AUTO is the class law, 4 m² per apartment."}
-     # range: one small collector (2 m²) up to a combi system of a large house (20 m²)
+     # range: the derived collector-area box, 0.01 to 100 m², whose records the request validation bounds (D35)
   azimuth_in_degree:
     {type: float, unit: DEGREES, default: 180, range: {min: 0, max: 360},
      description: "Orientation in degrees clockwise from north; 180 is south."}
@@ -73,20 +73,20 @@ tests:
   #
   # One day at 900 s on the test weather beside a DHW cylinder at the other end of the solar_dhw circuit. The bounds
   # are sized for the physical ceiling, not for the test day: irradiance on the collector plane is at most about
-  # 1200 W/m², so over the box's 20 m² at most 24 kW, of which a flat plate delivers at most about 80 %; per-step
+  # 1200 W/m², so over the box's 100 m² at most 120 kW, of which a flat plate delivers at most about 80 %; per-step
   # energies are those powers x 0.25 h. The new solar pump draws 10 W while it runs (an old one 35 W). The
   # Controller's pump signal is binary; its target and part-load ratio have bounds listed below.
   bounds:
-    - {output: Collector.ThermalPowerOutput, unit: WATT, min: 0, max: 20000}
-      # 20 m² x 1200 W/m² x 0.8 ≈ 19.2 kW; never negative: the collector clips its efficiency at zero
-    - {output: Collector.ThermalEnergyOutput, unit: WATT_HOUR, min: 0, max: 5000}         # the power band x 0.25 h
+    - {output: Collector.ThermalPowerOutput, unit: WATT, min: 0, max: 100000}
+      # 100 m² x 1200 W/m² x 0.8 ≈ 96 kW; never negative: the collector clips its efficiency at zero
+    - {output: Collector.ThermalEnergyOutput, unit: WATT_HOUR, min: 0, max: 25000}       # the power band x 0.25 h
     - {output: Collector.WaterTemperatureOutput, unit: CELSIUS, min: -30, max: 200}       # winter night to stagnation
     - {output: Collector.CollectorSensorTemperatureAtStartOfStepInCelsius, unit: CELSIUS, min: -30, max: 250}
       # the stagnation temperature of a standing pump: winter night air to about 205 °C at 1200 W/m² in 40 °C air
     - {output: Collector.ElectricityConsumptionOutput, unit: WATT, min: 0, max: 200}
       # the pump draws 10 W (new) or 35 W (old) while it runs; 200 W is margin
-    - {output: Collector.SolarPowerOnCollector, unit: WATT, min: 0, max: 25000}           # 20 m² x 1200 W/m² = 24 kW, with margin
-    - {output: Collector.CollectorHeatLoss, unit: WATT, min: -5000, max: 25000}
+    - {output: Collector.SolarPowerOnCollector, unit: WATT, min: 0, max: 125000}          # 100 m² x 1200 W/m² = 120 kW, with margin
+    - {output: Collector.CollectorHeatLoss, unit: WATT, min: -25000, max: 125000}
       # the incident power minus the heat delivered: at most the incident power; negative when the collector fluid
       # is colder than its surroundings and gains heat from them
     - {output: Collector.SolarPumpHeatLoss, unit: WATT, min: 0, max: 200}                 # at most the pump's electricity
@@ -99,7 +99,7 @@ tests:
       # the fraction of the step the pump ran, reported back to the Controller
   monotone:
     - {parameter: area_in_m2, kpi: CAPEX - Investment cost, member: Collector, direction: increasing}
-      # the investment is priced per m² of collector (3188 EUR for the default 4 m², 1594 to 15940 EUR over the
+      # the investment is priced per m² of collector (3188 EUR for the default 4 m², 79.7 to 79700 EUR over the
       # range); the heat delivered is no measure on the test day: unlike the 1200 W/m² ceiling the bounds are sized
       # for, the test day measures at most 53 W/m² on the collector plane, at which the collector stagnates far below
       # the cylinder, so the pump never starts and every area of the range delivers 0 kWh

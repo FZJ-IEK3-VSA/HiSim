@@ -665,10 +665,6 @@ class ProbeSet:
         "vehicles.cars.battery_capacity_in_kwh": (20, 100),
         "window_shading.solar_transmittance": (0.1, 0.9),
         "window_shading.area_in_m2": (1, 50),
-        "heating_system.storage_volume_in_liter": (50, 1000),
-        "heating_system.power_in_watt": (2000, 40000),
-        "heating_system.power_w35_in_watt": (1, 40000),
-        "heating_system.power_w55_in_watt": (1, 40000),
         # A collector field of about 40 m2 gross at the median flat plate's 0.73 kW/m2 (the catalogue's note).
         "solar_thermal_system.faces.power_in_watt": (1, 30000),
         "temperature_setpoints.cooling_setpoint_in_celsius": (22, 28),

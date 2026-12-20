@@ -921,12 +921,6 @@ class TestTheHeatPumpRating:
 
         assert codes_of(document) == []
 
-    def test_a_scop_outside_its_range_is_refused(self) -> None:
-        """A SCOP is above 1 and at most 10; 1 and below is no heat pump at all."""
-        document = self._with_heating(type_of_system="air_source_heat_pump", scop_en14825_w35=1)
-
-        assert codes_of(document) == [("home_inventory.already_performed_measures.heating_system.scop_en14825_w35", ProblemCode.RANGE_EXCEEDED.value)]
-
     def test_a_scop_on_a_boiler_is_refused_by_name(self) -> None:
         """The mockup heats with gas: a SCOP there contradicts the inventory, and the problem says which field."""
         document = mockup()
@@ -960,14 +954,14 @@ class TestTheHeatPumpRating:
     @pytest.mark.parametrize(
         "generator, option, value",
         [
-            ("air_source_heat_pump", "power_w55_in_watt", 0.5),
+            ("air_source_heat_pump", "power_w55_in_watt", 999),
             ("air_source_heat_pump", "power_w35_in_watt", float("inf")),
             ("condensing_gas_heating", "power_in_watt", float("inf")),
             ("condensing_gas_heating", "power_in_watt", float("-inf")),
         ],
     )
     def test_a_rating_hisim_cannot_run_is_refused_before_the_run(self, generator: str, option: str, value: float) -> None:
-        """The heat pump takes at least 1 W, and no bound admits an infinite value: refused with exit 2, not failing the run with exit 5."""
+        """The heat pump takes at least 1000 W, and no bound admits an infinite value: refused with exit 2, not failing the run with exit 5."""
         document = self._with_heating(type_of_system=generator, **{option: value})
 
         assert codes_of(document) == [(f"home_inventory.already_performed_measures.heating_system.{option}", ProblemCode.RANGE_EXCEEDED.value)]

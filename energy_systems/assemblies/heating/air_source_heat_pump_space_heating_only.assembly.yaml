@@ -13,9 +13,9 @@ description: Air-to-water heat pump (hplib) with a parallel space-heating buffer
 
 parameters:
   thermal_power_in_watt:
-    {type: float, unit: WATT, default: AUTO, range: {min: 2000, max: 20000},
+    {type: float, unit: WATT, default: AUTO, range: {min: 1000, max: 40000},
      description: Rated thermal output; AUTO is the building's heating load.}
-     # range: residential air-to-water heat pumps, a small flat (2 kW) to a large old detached house (20 kW)
+     # range: narrowed lower end to 1 kW (so 50 l/kW AUTO buffer stays >= 50 l), upper end 40 kW (D35)
   flow_temperature_in_celsius:
     {type: float, unit: CELSIUS, default: 52.0, range: {min: 20, max: 90},
      description: Outlet temperature the capacity law is rated at; 52.0 is the preset's A-7/W52 rating point.}
@@ -26,19 +26,19 @@ parameters:
        smaller; 0 is no rod.'}
      # range: 0 is no rod; 20 kW covers the 9 kW AUTO cap and larger residential rods (owner decision 2026-12-17)
   scop_en14825_w35:
-    {type: float, unit: ANY, default: none, range: {min: 2.5, max: 6.0},
+    {type: float, unit: ANY, default: none, range: {min: 2.5, max: 10},
      description: Datasheet SCOP at W35 (EN 14825); none leaves the pooled Keymark unit's Carnot-efficiency COP.}
-     # range: EN 14825 average-climate W35 SCOPs of air-to-water units on the market span about 3 to 5.5; with margin
+     # range: 2.5 is the request's narrowed lower edge; 10 is the request's upper edge, measured to hold (D35)
   scop_en14825_w55:
-    {type: float, unit: ANY, default: none, range: {min: 2.0, max: 4.5},
+    {type: float, unit: ANY, default: none, range: {min: 2.0, max: 10},
      description: Datasheet SCOP at W55 (EN 14825); none leaves the pooled Keymark unit's Carnot-efficiency COP.}
-     # range: W55 SCOPs on the market span about 2.5 to 4; with margin. The two ranges overlap: a W55 above the
-     # W35 is refused by the heat pump itself (ConfigurationRefusedError), not by these ranges, and the harness
-     # counts such a sample as refused, not failed (§9.4)
+     # range: 2 is the request's narrowed lower edge; 10 is the request's upper edge, measured to hold (D35).
+     # The two ranges overlap: a W55 above the W35 is refused by the heat pump itself (ConfigurationRefusedError),
+     # not by these ranges, and the harness counts such a sample as refused, not failed (§9.4)
   buffer_volume_in_liter:
-    {type: float, unit: LITER, default: AUTO, range: {min: 50, max: 1000},
+    {type: float, unit: LITER, default: AUTO, range: {min: 50, max: 2000},
      description: Buffer volume; AUTO is 50 l per kW of the heat pump.}
-     # range: 50 l/kW over the thermal power range (100 to 1000 l), down to a 50 l separator
+     # range: covers the request's 50 to 1000 l buffer box and the 50 l/kW AUTO law over 1 kW to 40 kW (D35)
 
 components:
   ControllerSH:
@@ -101,40 +101,40 @@ interface:
 
 tests:
   # One day at 900 s beside the site partners (the building it heats, its heat distribution, an energy manager, the
-  # grid). Powers are bounded by the largest machine of the box (20 kW rated; hplib's output at a mild
+  # grid). Powers are bounded by the largest machine of the box (40 kW rated; hplib's output at a mild
   # ambient exceeds the rating, so 2x), per-step energies by power x 0.25 h, the day's cumulative ones by power x 24 h.
   # Water stays liquid, flows below hplib's 75 °C limit plus margin. The controllers' only power output is the
   # space-heating controller's own need, a signal bounded by the heat pump's electricity; its temperature outputs
   # are the space-heating target and the condensation floor of the cooling supply. The heat pump has no DHW outputs.
   bounds:
-    - {output: HeatPump.ThermalOutputPowerSH, unit: WATT, min: -40000, max: 40000}
+    - {output: HeatPump.ThermalOutputPowerSH, unit: WATT, min: -80000, max: 80000}
       # negative while a reverse-cycle defrost draws its melt heat out of the water circuit
-    - {output: HeatPump.ElectricalInputPowerSH, unit: WATT, min: 0, max: 20000}               # 40 kW at a COP >= 2
-    - {output: HeatPump.ElectricalInputPowerForCooling, unit: WATT, min: 0, max: 20000}       # zero: heating only
+    - {output: HeatPump.ElectricalInputPowerSH, unit: WATT, min: 0, max: 40000}               # 80 kW at a COP >= 2
+    - {output: HeatPump.ElectricalInputPowerForCooling, unit: WATT, min: 0, max: 40000}       # zero: heating only
     - {output: HeatPump.ElectricalInputPowerBrinePump, unit: WATT, min: 0, max: 1000}         # zero for an air source
     - {output: HeatPump.ElectricalInputPowerHeatingRod, unit: WATT, min: 0, max: 20000}       # at most its 20 kW range
-    - {output: HeatPump.ElectricalInputPowerStartUpLoss, unit: WATT, min: 0, max: 20000}  # at most the full load less the draw; in the per-mode electricity
-    - {output: HeatPump.StartUpLossPowerInWatt, unit: WATT, min: 0, max: 20000}          # the same power as a loss
+    - {output: HeatPump.ElectricalInputPowerStartUpLoss, unit: WATT, min: 0, max: 40000}  # at most the full load less the draw; in the per-mode electricity
+    - {output: HeatPump.StartUpLossPowerInWatt, unit: WATT, min: 0, max: 40000}          # the same power as a loss
     - {output: HeatPump.TemperatureInputSH, unit: CELSIUS, min: 0, max: 90}
     - {output: HeatPump.TemperatureOutputSH, unit: CELSIUS, min: 0, max: 90}
-    - {output: HeatPump.ThermalPowerInputFromEnvironment, unit: WATT, min: -5000, max: 40000}
-    - {output: HeatPump.HeatFromAmbientInWatt, unit: WATT, min: 0, max: 40000}           # the ambient heat taken, never negative
-    - {output: HeatPump.HeatToAmbientInWatt, unit: WATT, min: 0, max: 40000}             # rejected while cooling; zero here
-    - {output: HeatPump.ElectricityLostInWatt, unit: WATT, min: 0, max: 20000}           # at most the electricity it takes
+    - {output: HeatPump.ThermalPowerInputFromEnvironment, unit: WATT, min: -10000, max: 80000}
+    - {output: HeatPump.HeatFromAmbientInWatt, unit: WATT, min: 0, max: 80000}           # the ambient heat taken, never negative
+    - {output: HeatPump.HeatToAmbientInWatt, unit: WATT, min: 0, max: 80000}             # rejected while cooling; zero here
+    - {output: HeatPump.ElectricityLostInWatt, unit: WATT, min: 0, max: 40000}           # at most the electricity it takes
       # ambient heat; hplib may book a small negative value at part load (measured 0 to 19.9 kW)
-    - {output: HeatPump.ThermalPowerDeliveredForSpaceHeating, unit: WATT, min: 0, max: 40000}
-    - {output: HeatPump.ThermalPowerDrawnForCooling, unit: WATT, min: 0, max: 40000}          # zero here: no cooling mode; a defrost's draw is not cooling
-    - {output: HeatPump.ThermalEnergySH, unit: WATT_HOUR, min: -10000, max: 10000}
+    - {output: HeatPump.ThermalPowerDeliveredForSpaceHeating, unit: WATT, min: 0, max: 80000}
+    - {output: HeatPump.ThermalPowerDrawnForCooling, unit: WATT, min: 0, max: 80000}          # zero here: no cooling mode; a defrost's draw is not cooling
+    - {output: HeatPump.ThermalEnergySH, unit: WATT_HOUR, min: -20000, max: 20000}
       # the same defrost draw, per step at 900 s
-    - {output: HeatPump.ElectricalEnergySH, unit: WATT_HOUR, min: 0, max: 5000}
-    - {output: HeatPump.CumulativeThermalEnergySH, unit: WATT_HOUR, min: 0, max: 1000000}
-    - {output: HeatPump.CumulativeElectricalEnergySH, unit: WATT_HOUR, min: 0, max: 500000}
-    - {output: HeatPump.ElectricalInputPowerTotalHeatpump, unit: WATT, min: 0, max: 20000}    # space heating alone
-    - {output: HeatPump.ThermalOutputPowerTotalHeatpump, unit: WATT, min: -40000, max: 40000}  # negative in a step a defrost draws from the circuit
-    - {output: HeatPump.ThermalEnergyTotal, unit: WATT_HOUR, min: -10000, max: 10000}         # negative in a step a defrost draws from the circuit
-    - {output: HeatPump.ElectricalEnergyTotal, unit: WATT_HOUR, min: 0, max: 6250}
-    - {output: HeatPump.CumulativeThermalEnergyTotal, unit: WATT_HOUR, min: 0, max: 1000000}
-    - {output: HeatPump.CumulativeElectricalEnergyTotal, unit: WATT_HOUR, min: 0, max: 600000}
+    - {output: HeatPump.ElectricalEnergySH, unit: WATT_HOUR, min: 0, max: 10000}
+    - {output: HeatPump.CumulativeThermalEnergySH, unit: WATT_HOUR, min: 0, max: 2000000}
+    - {output: HeatPump.CumulativeElectricalEnergySH, unit: WATT_HOUR, min: 0, max: 1000000}
+    - {output: HeatPump.ElectricalInputPowerTotalHeatpump, unit: WATT, min: 0, max: 40000}    # space heating alone
+    - {output: HeatPump.ThermalOutputPowerTotalHeatpump, unit: WATT, min: -80000, max: 80000}  # negative in a step a defrost draws from the circuit
+    - {output: HeatPump.ThermalEnergyTotal, unit: WATT_HOUR, min: -20000, max: 20000}         # negative in a step a defrost draws from the circuit
+    - {output: HeatPump.ElectricalEnergyTotal, unit: WATT_HOUR, min: 0, max: 12500}
+    - {output: HeatPump.CumulativeThermalEnergyTotal, unit: WATT_HOUR, min: 0, max: 2000000}
+    - {output: HeatPump.CumulativeElectricalEnergyTotal, unit: WATT_HOUR, min: 0, max: 1200000}
     - {output: HeatPump.DeltaTHeatpumpSecondarySide, unit: KELVIN, min: -10, max: 40}         # hydronic spreads, 3-15 K
     - {output: HeatPump.ActualPartLoadRatioSh, unit: FRACTION, min: 0, max: 1}
       # the fraction of the step the space-heating charge ran, reported back to the controller
@@ -146,13 +146,13 @@ tests:
       # the heating curve's condensation floor (19 °C), which the controller forwards to guard the cooling outlet
     - {output: ControllerSH.TargetTemperatureWithoutRaiseInCelsius, unit: CELSIUS, min: 0, max: 100}
       # the same target without the energy manager's raise; equal to it with no raise
-    - {output: ControllerSH.OwnNeedElectricalPowerInWatt, unit: WATT, min: 0, max: 20000}
+    - {output: ControllerSH.OwnNeedElectricalPowerInWatt, unit: WATT, min: 0, max: 40000}
       # the space-heating electricity the controller would run without the energy manager's raise: at most the full load
-    - {output: HeatPump.ElectricalPowerAtFullLoadSpaceHeatingInWatt, unit: WATT, min: 0, max: 20000}
+    - {output: HeatPump.ElectricalPowerAtFullLoadSpaceHeatingInWatt, unit: WATT, min: 0, max: 40000}
       # what the heat pump would draw at full load from the step's start temperatures, a signal; 40 kW at a COP >= 2
-    - {output: HeatPump.ElectricalPowerAtMinimumLoadSpaceHeatingInWatt, unit: WATT, min: 0, max: 20000}
+    - {output: HeatPump.ElectricalPowerAtMinimumLoadSpaceHeatingInWatt, unit: WATT, min: 0, max: 40000}
       # the minimum thermal power over the full-load COP, at most the full load
-    - {output: HeatPump.ThermalPowerAtMinimumLoadSpaceHeatingInWatt, unit: WATT, min: 0, max: 40000}
+    - {output: HeatPump.ThermalPowerAtMinimumLoadSpaceHeatingInWatt, unit: WATT, min: 0, max: 80000}
       # the sized minimum output (a share of the rated capacity), which the space-heating controller's starts estimate reads
     - {output: Buffer.WaterTemperatureToHeatDistribution, unit: CELSIUS, min: 0, max: 100}
     - {output: Buffer.WaterTemperatureToHeatGenerator, unit: CELSIUS, min: 0, max: 100}
@@ -165,23 +165,23 @@ tests:
     - {output: Buffer.WaterTemperatureAtEndOfStepWithoutHeatDistributionInCelsius, unit: CELSIUS, min: -300, max: 300}
       # hypothetical end temperatures without one circuit, from which the controllers set their fractions: a step's
       # whole draw or charge without its counterpart can carry them far outside the range of liquid water
-    - {output: Buffer.ThermalEnergyInStorage, unit: WATT_HOUR, min: 0, max: 150000}           # 1000 l at 100 °C: 116 kWh
-    - {output: Buffer.ThermalEnergyFromHeatGenerator, unit: WATT_HOUR, min: -10000, max: 10000}
-    - {output: Buffer.ThermalEnergyFromSecondaryHeatGenerator, unit: WATT_HOUR, min: -10000, max: 10000}  # zero here
-    - {output: Buffer.ThermalEnergyFromHeatDistribution, unit: WATT_HOUR, min: -10000, max: 10000}
-    - {output: Buffer.ThermalEnergyIncreaseInStorage, unit: WATT_HOUR, min: -20000, max: 20000}
-    - {output: Buffer.HeatLossInWatt, unit: WATT, min: -500, max: 500}
-    - {output: Buffer.HeatToHeatedZoneInWatt, unit: WATT, min: -500, max: 500}
-      # a 1000 l vessel loses about 100-200 W; negative while it is colder than its room (measured -13 to 174 W)
+    - {output: Buffer.ThermalEnergyInStorage, unit: WATT_HOUR, min: 0, max: 300000}           # 2000 l at 100 °C: 232 kWh
+    - {output: Buffer.ThermalEnergyFromHeatGenerator, unit: WATT_HOUR, min: -20000, max: 20000}
+    - {output: Buffer.ThermalEnergyFromSecondaryHeatGenerator, unit: WATT_HOUR, min: -20000, max: 20000}  # zero here
+    - {output: Buffer.ThermalEnergyFromHeatDistribution, unit: WATT_HOUR, min: -20000, max: 20000}
+    - {output: Buffer.ThermalEnergyIncreaseInStorage, unit: WATT_HOUR, min: -40000, max: 40000}
+    - {output: Buffer.HeatLossInWatt, unit: WATT, min: -1000, max: 1000}
+    - {output: Buffer.HeatToHeatedZoneInWatt, unit: WATT, min: -1000, max: 1000}
+      # a 2000 l vessel loses about 200-400 W; negative while it is colder than its room (measured -13 to 174 W at the default)
     - {output: Buffer.SurroundingTemperatureInCelsius, unit: CELSIUS, min: -30, max: 40}
       # the temperature of the place it stands in, in the test house its unheated cellar: between the outside air and
       # the indoor air, within the weather's range in every location
-    - {output: Buffer.ThermalPowerConsumptionHeatDistribution, unit: WATT, min: -40000, max: 40000}
-    - {output: Buffer.ThermalPowerFromHeatGenerator, unit: WATT, min: -40000, max: 40000}
-    - {output: Buffer.ThermalPowerFromSecondaryHeatGenerator, unit: WATT, min: -40000, max: 40000}    # zero here
-    - {output: HeatPump.DefrostHeatFromCircuitInWatt, unit: WATT, min: 0, max: 40000}
+    - {output: Buffer.ThermalPowerConsumptionHeatDistribution, unit: WATT, min: -80000, max: 80000}
+    - {output: Buffer.ThermalPowerFromHeatGenerator, unit: WATT, min: -80000, max: 80000}
+    - {output: Buffer.ThermalPowerFromSecondaryHeatGenerator, unit: WATT, min: -80000, max: 80000}    # zero here
+    - {output: HeatPump.DefrostHeatFromCircuitInWatt, unit: WATT, min: 0, max: 80000}
       # the melt heat the reverse cycle takes out of the water circuit; zero without frosting
-    - {output: HeatPump.DefrostHeatToAmbientInWatt, unit: WATT, min: 0, max: 40000}
+    - {output: HeatPump.DefrostHeatToAmbientInWatt, unit: WATT, min: 0, max: 80000}
       # that heat plus the defrost electricity, rejected outdoors at the evaporator
   monotone:
     - {parameter: scop_en14825_w35, kpi: Total electrical input energy of SH heat pump, member: HeatPump,

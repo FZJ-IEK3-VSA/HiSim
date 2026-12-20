@@ -532,7 +532,7 @@
     },
     "tag": "District Heating",
     "unit": "kg",
-    "value": 171.30400000000003
+    "value": 171.3095023253325
   },
   "BUI1.District Heating.OPEX - Energy costs (DistrictHeating)": {
     "building": "BUI1",
@@ -547,7 +547,7 @@
     },
     "tag": "District Heating",
     "unit": "EUR",
-    "value": 50.638686
+    "value": 50.6403125266706
   },
   "BUI1.District Heating.OPEX - Maintenance costs (DistrictHeating)": {
     "building": "BUI1",
@@ -577,7 +577,7 @@
     },
     "tag": "District Heating",
     "unit": "kg",
-    "value": 171.56400000000002
+    "value": 171.56950232533248
   },
   "BUI1.District Heating.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (DistrictHeating)": {
     "building": "BUI1",
@@ -592,7 +592,7 @@
     },
     "tag": "District Heating",
     "unit": "EUR",
-    "value": 62.178686
+    "value": 62.180312526670605
   },
   "BUI1.District Heating.Total energy consumption (DistrictHeating)": {
     "building": "BUI1",

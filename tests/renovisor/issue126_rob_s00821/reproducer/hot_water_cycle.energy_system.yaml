@@ -101,9 +101,9 @@ components:
       - input: RelativeHumidityOutsideInPercent
         from: Weather.RelativeHumidity
       - input: TemperatureAmbient
-        from: Weather.DailyAverageOutsideTemperatures
+        from: Weather.TemperatureOutside
       - input: TemperatureInputPrimary
-        from: Weather.DailyAverageOutsideTemperatures
+        from: Weather.TemperatureOutside
       - input: TemperatureOutsideInCelsius
         from: Weather.TemperatureOutside
   SimpleHotWaterStorage:

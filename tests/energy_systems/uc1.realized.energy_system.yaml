@@ -160,7 +160,7 @@ components:
     config: # built from preset: condensing_gas
       energy_carrier: GAS
       boiler_type: CONDENSING
-      minimal_thermal_power_in_watt: 0.0 # author default (constant law)
+      minimal_thermal_power_in_watt: 1699.9427060000007 # sized from self.maximal_thermal_power_in_watt=8499.713530000003
       maximal_thermal_power_in_watt: 8499.713530000003 # sized from building.heating_load_in_watt=7727.012300000001, building.number_of_apartments=1
       seasonal_efficiency: null
       installation_year: null
@@ -187,7 +187,7 @@ components:
     class: hisim.components.generic_boiler.GenericBoilerController
     config: # built from preset: modulating
       is_modulating: true
-      minimal_thermal_power_in_watt: 0.0 # sized from boiler.minimal_thermal_power_in_watt=0.0
+      minimal_thermal_power_in_watt: 1699.9427060000007 # sized from boiler.minimal_thermal_power_in_watt=1699.9427060000007
       maximal_thermal_power_in_watt: 8499.713530000003 # sized from boiler.maximal_thermal_power_in_watt=8499.713530000003
       set_temperature_difference_for_full_power: 5.0
       minimum_runtime_in_seconds: 1800.0

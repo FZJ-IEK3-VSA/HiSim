@@ -8,8 +8,14 @@
 # rewritten, so the PR diff carries only what actually moved. When nothing moved at
 # all, the diff is the manifest alone. Nothing is ever dropped: a KPI the run no
 # longer produces stays in its golden and the gate goes on reporting it as missing.
-# The force_rewrite input dumps the fresh values verbatim instead — the way to clear
-# accumulated noise, to retire a KPI, and to repair an unreadable golden.
+# Leave force_rewrite UNTICKED for a normal bless. Ticking it dumps the fresh values
+# verbatim instead — it rewrites EVERY value (float noise in every golden) and drops
+# KPIs the runs no longer produce — and is only right to clear accumulated noise,
+# retire a KPI or repair an unreadable golden.
+#
+# Pick the pull request's branch under "Use workflow from" in the Run workflow
+# dialog: the reason text does not choose the branch, and the bless PR names the
+# branch it ran on.
 #
 # A bless regenerates the goldens of golden_config.json's entries, every pair in all three horizons:
 # 46 January-week pairs (23 at 60 s, 23 at 900 s), 23 July-week pairs and 46 full-year pairs (23 at
@@ -57,11 +63,11 @@ on:
   workflow_dispatch:
     inputs:
       reason:
-        description: "Why are you re-blessing the goldens?"
+        description: "Why are you re-blessing the goldens? Pick the PR's branch under \"Use workflow from\"; this text does not choose the branch."
         required: true
         default: "intentional simulation-output change"
       force_rewrite:
-        description: "Overwrite every stored value with the fresh one, dropping KPIs the runs no longer produce."
+        description: "Leave UNTICKED for a normal bless. Tick only to clear noise, retire a KPI or repair an unreadable golden: it rewrites EVERY value (float noise in every golden) and drops KPIs the runs no longer produce."
         type: boolean
         required: false
         default: false
@@ -255,23 +261,31 @@ jobs:
           import json, os, urllib.request
           repo = os.environ["PR_REPO"]
           forced = os.environ.get("PR_FORCED", "false") == "true"
-          how = (
-              "This bless was FORCED (--force-rewrite): every value was overwritten with\n"
-              "the fresh one and any KPI the runs no longer produce was dropped.\n\n"
-              if forced
-              else
-              "Only KPIs that moved beyond the gate's tolerance were rewritten, so a\n"
-              "manifest-only diff means every value reproduced within the gate's tolerance.\n\n"
-              "Any key the per-pair logs list as absent is still in its golden file: a bless\n"
-              "never removes a KPI, so the gate keeps reporting it as missing until someone\n"
-              "retires it deliberately by re-running this workflow with force_rewrite.\n\n"
-          )
-          body = (
-              "Re-ran the golden KPI references in the CI container.\n\n"
-              f"Reason: {os.environ['PR_REASON']}\n\n"
-              f"{how}"
-              "Review the per-KPI diff before merging."
-          )
+          branch_note = f"Ran on branch `{os.environ['PR_BASE']}`.\n\n"
+          if forced:
+              body = (
+                  "Warning: this was a FORCED bless (`--force-rewrite`). Every golden was\n"
+                  "rewritten verbatim and carries float noise, not only the intended change.\n"
+                  "Look for the intended change among the files and check the other files\n"
+                  "for nothing but last-digit changes. Any KPI the runs no longer produce was\n"
+                  "dropped.\n\n"
+                  f"{branch_note}"
+                  "Re-ran the golden KPI references in the CI container.\n\n"
+                  f"Reason: {os.environ['PR_REASON']}\n\n"
+                  "Review the per-KPI diff before merging."
+              )
+          else:
+              body = (
+                  f"{branch_note}"
+                  "Re-ran the golden KPI references in the CI container.\n\n"
+                  f"Reason: {os.environ['PR_REASON']}\n\n"
+                  "Only KPIs beyond the gate's tolerance were rewritten, so a\n"
+                  "manifest-only diff means every value reproduced within the gate's tolerance.\n\n"
+                  "Any key the per-pair logs list as absent is still in its golden file: a bless\n"
+                  "never removes a KPI, so the gate keeps reporting it as missing until someone\n"
+                  "retires it deliberately by re-running this workflow with force_rewrite.\n\n"
+                  "Review the per-KPI diff before merging."
+              )
           payload = json.dumps({
               "title": "Bless golden references",
               "head": os.environ["PR_HEAD"],

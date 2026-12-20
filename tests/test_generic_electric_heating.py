@@ -20,6 +20,7 @@ import pytest
 from hisim import hydronics
 from hisim import loadtypes as lt
 from hisim.component import ComponentOutput
+from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
 from hisim.config import ComponentID, DisplayConfig, Size, SizingContext
 from hisim.loadtypes import HeatingMode
 from hisim.components.generic_electric_heating import ElectricHeating, ElectricHeatingConfig
@@ -153,6 +154,9 @@ def test_get_cost_opex_rounds_the_total_once_not_each_part() -> None:
     assert opex.consumption_for_space_heating_in_kwh == pytest.approx(76.5)
     assert opex.consumption_for_domestic_hot_water_in_kwh == pytest.approx(10.6)
     assert opex.total_consumption_in_kwh == pytest.approx(87.2)
+    factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(2021, "DE")
+    assert opex.co2_footprint_in_kg == pytest.approx(87.166 * factors.electricity_footprint_in_kg_per_kwh)
+    assert opex.opex_energy_cost_in_euro == pytest.approx(87.166 * factors.electricity_costs_in_euro_per_kwh)
 
 
 def test_get_cost_opex_raises_when_space_heating_output_missing() -> None:
@@ -390,11 +394,11 @@ def test_maximum_electric_power_accepts_a_per_preset_sizing_law() -> None:
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("invalid_power_in_watt", [0.0, -8000.0, float("nan")])
+@pytest.mark.parametrize("invalid_power_in_watt", [0.0, -8000.0, float("nan"), float("inf")])
 def test_invalid_maximum_electric_power_is_refused_when_built_and_before_use(
     invalid_power_in_watt: float,
 ) -> None:
-    """Refuses a zero, negative or NaN maximum at config build, component build and before a step."""
+    """Refuses a zero, negative, NaN or infinite maximum at config build, component build and simulation preparation."""
     with pytest.raises(ValueError, match="maximum_electric_power_w"):
         ElectricHeatingConfig(
             component_id=ComponentID(name="ElectricHeating"),
@@ -415,16 +419,7 @@ def test_invalid_maximum_electric_power_is_refused_when_built_and_before_use(
     heater = _make_electric_heating()
     heater.config.maximum_electric_power_w = invalid_power_in_watt
     with pytest.raises(ValueError, match="maximum_electric_power_w"):
-        AllInputsRig.step_once(
-            heater,
-            {
-                ElectricHeating.HeatingMode: HeatingMode.SPACE_HEATING.value,
-                ElectricHeating.TheoreticalHeatingDemand: 3000.0,
-                ElectricHeating.TheoreticalHeatingEnergyDemand: 750.0,
-                ElectricHeating.WaterInputTemperatureDhw: 52.5,
-                ElectricHeating.SupplyTemperatureSetForDHWInCelsius: 75.0,
-            },
-        )
+        heater.i_prepare_simulation()
 
 
 @pytest.mark.base

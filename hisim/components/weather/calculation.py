@@ -635,7 +635,9 @@ def interpolate(pd_database: Any, year: int, pad_start_with_first_sample: bool =
 
     The hourly sources label each hour at its middle, 00:30 to 23:30, in their station's time zone,
     which the series' index carries; the padding is placed at midnight and at 23:59 of that zone
-    (Berlin for the German and the hourly NSRDB sources, a fixed UTC offset for an EPW), so the
+    (Berlin for the German and the hourly NSRDB sources, a fixed UTC offset for an EPW; the
+    quarter-hourly NSRDB sources are aligned to UTC by their header's ``Time Zone`` in
+    :func:`read_nsrdb_15min_data`), so the
     one-minute series always starts at the station's own 1 January 00:00. A zero is prepended at midnight
     (the first sample instead when ``pad_start_with_first_sample`` is set: a zero is the irradiance of
     the night before, but a relative humidity of zero would be air drier than any outdoor air, and a
@@ -1173,7 +1175,9 @@ def _nsrdb_15min_utc_frame(
             "of a 365-day year at quarter-hourly resolution."
         )
     target_index = pd.date_range(f"{year}-01-01 00:00:00", periods=rows_per_year, freq="900s", tz="UTC")
-    if not math.isfinite(time_zone_offset_in_hours) or not time_zone_offset_in_hours.is_integer():
+    # float.is_integer() returns False for NaN and +/-inf too, so this rejects non-finite offsets
+    # without adding a finiteness check to the hot-path module scan.
+    if not time_zone_offset_in_hours.is_integer():
         raise ValueError(
             f"The NSRDB 15-minute weather file {filepath!r} states Time Zone "
             f"{time_zone_offset_in_hours!r}, which is not a whole number of hours from UTC."
@@ -1190,7 +1194,7 @@ def _nsrdb_15min_utc_frame(
     local_index = pd.date_range(f"{year}-01-01 00:00:00", periods=rows_per_year, freq="900s")
     utc_index = (local_index - pd.Timedelta(hours=time_zone_offset_in_hours)).tz_localize("UTC")
     data.index = utc_index
-    inside = data.loc[target_index[0] : target_index[-1]].copy()
+    inside = data.loc[target_index[0]:target_index[-1]].copy()
     if inside.empty:
         raise ValueError(
             f"The NSRDB 15-minute weather file {filepath!r} states Time Zone "
@@ -1226,9 +1230,12 @@ def _nsrdb_15min_utc_frame(
 def read_nsrdb_15min_data(filepath: str, year: int) -> pd.DataFrame:
     """Reads a set of NSRDB data in 15 min resolution, indexed in UTC.
 
-    The header's ``Time Zone`` states the offset the rows are stamped in. The reader converts the rows
-    to UTC, laying them onto the simulated calendar year: a UTC+1 file's first hour falls before the
-    year and is dropped, and its missing last hour repeats the hour before it.
+    The header's ``Time Zone`` (not ``Local Time Zone``) states the offset the rows are stamped in:
+    among the shipped files, Potsdam carries ``Time Zone=0`` and ``Local Time Zone=1`` while its
+    irradiance closes only at UTC (0), whereas Amsterdam and Stockholm carry ``Time Zone=1`` and
+    close only after shifting from UTC+1 to UTC. The reader converts the rows to UTC, laying them
+    onto the simulated calendar year: a UTC+1 file's first hour falls before the year and is dropped,
+    and its missing last hour repeats the hour before it.
 
     Args:
         filepath: the data file.

@@ -16,6 +16,7 @@ from typing import FrozenSet, List, Optional, Protocol, Tuple
 
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.results import LevyBindingMechanism
+from hisim.economics.sources import RowEvidence
 from hisim.economics.timeline import (
     Actor,
     AllocationTarget,
@@ -376,11 +377,14 @@ class DE2024Ruleset:
             OSError: If the file does not exist.
             KeyError: If a mandatory block or field is missing.
             CostDataError: If ``heating_measure_component_types`` names something that is not a
-                `loadtypes.ComponentType`.
+                `loadtypes.ComponentType`, or the file's evidence statement (``source_ids``, ``evidence_class``,
+                ``author``) is missing or invalid.
         """
         path = os.path.join(base_path or DE2024Ruleset.DEFAULT_ALLOCATION_PATH, "allocation_DE_2024.json")
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
+        # The sources are resolved by the data-file check (`validation.validate_cost_database`), which holds the registry.
+        RowEvidence.from_row(raw, path)
         levy_raw = raw["modernization_levy"]
         levy = ModernizationLevyParameters(
             levy_rate_per_year=levy_raw["levy_rate_per_year"],

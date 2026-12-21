@@ -38,7 +38,9 @@
         ],
         "source_ids": [
           "src_nehs_ets2"
-        ]
+        ],
+        "evidence_class": "judgement",
+        "author": "human"
       },
       "central": {
         "points": {
@@ -54,7 +56,9 @@
         ],
         "source_ids": [
           "src_nehs_ets2"
-        ]
+        ],
+        "evidence_class": "judgement",
+        "author": "human"
       },
       "high": {
         "points": {
@@ -70,7 +74,9 @@
         ],
         "source_ids": [
           "src_nehs_ets2"
-        ]
+        ],
+        "evidence_class": "judgement",
+        "author": "human"
       }
     },
     "AT": {
@@ -87,7 +93,9 @@
         ],
         "source_ids": [
           "src_expert_engine_defaults"
-        ]
+        ],
+        "evidence_class": "judgement",
+        "author": "human"
       },
       "central": {
         "points": {
@@ -102,7 +110,9 @@
         ],
         "source_ids": [
           "src_expert_engine_defaults"
-        ]
+        ],
+        "evidence_class": "judgement",
+        "author": "human"
       },
       "high": {
         "points": {
@@ -117,7 +127,9 @@
         ],
         "source_ids": [
           "src_expert_engine_defaults"
-        ]
+        ],
+        "evidence_class": "judgement",
+        "author": "human"
       }
     },
     "IE": {
@@ -135,7 +147,9 @@
         "include_eu_shared": [],
         "source_ids": [
           "src_ai_estimates"
-        ]
+        ],
+        "evidence_class": "judgement",
+        "author": "ai"
       },
       "central": {
         "points": {
@@ -151,7 +165,9 @@
         "include_eu_shared": [],
         "source_ids": [
           "src_ai_estimates"
-        ]
+        ],
+        "evidence_class": "judgement",
+        "author": "ai"
       },
       "high": {
         "points": {
@@ -167,7 +183,9 @@
         "include_eu_shared": [],
         "source_ids": [
           "src_ai_estimates"
-        ]
+        ],
+        "evidence_class": "judgement",
+        "author": "ai"
       }
     }
   }

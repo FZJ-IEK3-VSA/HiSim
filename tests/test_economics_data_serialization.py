@@ -38,6 +38,8 @@ SCHEME_TEMPLATE: Dict[str, Any] = {
     # Catalog schemes must cite sources since W2.4 (there is no sources.json in the tmp
     # catalogs these fixtures write, so the id is only checked for presence).
     "source_ids": ["src_synthetic_validation_test"],
+    "evidence_class": "judgement",
+    "author": "human",
 }
 
 
@@ -127,21 +129,29 @@ class TestValidationGaps:
         report = validate_tariff_contracts(str(tmp_path))
         assert any("BROKEN.json" in error and "failed to parse" in error for error in report.errors)
 
-    def test_tariff_contract_id_must_match_its_file_name(self, tmp_path):
-        """Contracts are resolved by file name, so a mismatching id is unreachable."""
-        import json
-
-        from hisim.economics.validation import validate_tariff_contracts
-
-        contract = {
-            "id": "DIFFERENT_ID",
+    @staticmethod
+    def _flat_contract(contract_id: str, **overrides: Any) -> Dict[str, Any]:
+        """A valid flat electricity contract file with the given id, with the given keys replaced."""
+        contract: Dict[str, Any] = {
+            "id": contract_id,
             "carrier": "ELECTRICITY",
             "jurisdiction": {"country": "DE", "region": None},
             "valid_from_year": 2024,
             "supply": {"kind": "FLAT", "working_price_in_euro_per_kwh": 0.3},
             "standing_charge_in_euro_per_year": 100,
             "source_ids": ["src_expert_migration"],
+            "evidence_class": "judgement",
+            "author": "human",
         }
+        return {**contract, **overrides}
+
+    def test_tariff_contract_id_must_match_its_file_name(self, tmp_path):
+        """Contracts are resolved by file name, so a mismatching id is unreachable."""
+        import json
+
+        from hisim.economics.validation import validate_tariff_contracts
+
+        contract = self._flat_contract("DIFFERENT_ID")
         with open(tmp_path / "FILE_NAME.json", "w", encoding="utf-8") as file:
             json.dump(contract, file)
         report = validate_tariff_contracts(str(tmp_path))
@@ -154,15 +164,7 @@ class TestValidationGaps:
         from hisim.economics.database import SourceRegistry
         from hisim.economics.validation import validate_tariff_contracts
 
-        contract = {
-            "id": "SRC_TEST",
-            "carrier": "ELECTRICITY",
-            "jurisdiction": {"country": "DE", "region": None},
-            "valid_from_year": 2024,
-            "supply": {"kind": "FLAT", "working_price_in_euro_per_kwh": 0.3},
-            "standing_charge_in_euro_per_year": 100,
-            "source_ids": ["src_does_not_exist"],
-        }
+        contract = self._flat_contract("SRC_TEST", source_ids=["src_does_not_exist"])
         with open(tmp_path / "SRC_TEST.json", "w", encoding="utf-8") as file:
             json.dump(contract, file)
         registry = SourceRegistry.load(os.path.join(CostDatabase.DEFAULT_PATH, "sources.json"))
@@ -175,15 +177,7 @@ class TestValidationGaps:
 
         from hisim.economics.validation import validate_tariff_contracts
 
-        contract = {
-            "id": "SPOT_TEST",
-            "carrier": "ELECTRICITY",
-            "jurisdiction": {"country": "DE", "region": None},
-            "valid_from_year": 2024,
-            "supply": {"kind": "DYNAMIC", "spot_series": "no_such_series"},
-            "standing_charge_in_euro_per_year": 100,
-            "source_ids": ["src_expert_migration"],
-        }
+        contract = self._flat_contract("SPOT_TEST", supply={"kind": "DYNAMIC", "spot_series": "no_such_series"})
         with open(tmp_path / "SPOT_TEST.json", "w", encoding="utf-8") as file:
             json.dump(contract, file)
         report = validate_tariff_contracts(str(tmp_path))
@@ -195,15 +189,7 @@ class TestValidationGaps:
 
         from hisim.economics.validation import validate_tariff_contracts
 
-        contract = {
-            "id": "INLINE_TEST",
-            "carrier": "ELECTRICITY",
-            "jurisdiction": {"country": "DE", "region": None},
-            "valid_from_year": 2024,
-            "supply": {"kind": "FLAT", "working_price_in_euro_per_kwh": 0.3},
-            "standing_charge_in_euro_per_year": 100,
-            "source_ids": ["inline:a citation nobody can review"],
-        }
+        contract = self._flat_contract("INLINE_TEST", source_ids=["inline:a citation nobody can review"])
         with open(tmp_path / "INLINE_TEST.json", "w", encoding="utf-8") as file:
             json.dump(contract, file)
         report = validate_tariff_contracts(str(tmp_path))
@@ -669,14 +655,17 @@ class TestSerializationRoundtrip:
         assert not contracts_from_json({"tariff_contract_ids": {"ELECTRICITY": "DE_DEFAULT_ELECTRICITY_2024"}})
 
     def test_embedded_contract_is_a_valid_catalog_file(self, tmp_path):
-        """contract_to_json emits the §8.2 catalog schema, so one parser serves both."""
+        """contract_to_json emits the §8.2 catalog schema, so one parser serves both.
+
+        A file adds the evidence statement the contract does not carry; with it, the written contract loads back equal.
+        """
         import json
 
         from hisim.economics.tariffs import contract_to_json, load_tariff_contract
 
         contract = self._in_memory_contract()
         with open(tmp_path / f"{contract.id}.json", "w", encoding="utf-8") as file:
-            json.dump(contract_to_json(contract), file)
+            json.dump({**contract_to_json(contract), "evidence_class": "judgement", "author": "human", "band_basis": "judgement"}, file)
         assert load_tariff_contract(contract.id, str(tmp_path)) == contract
 
     def test_context_without_existing_heating_key_still_reads(self):

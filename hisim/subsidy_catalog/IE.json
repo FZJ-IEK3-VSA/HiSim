@@ -18,6 +18,8 @@
         "src_seai_attic_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "TOP_CEILING_UPPER_INSULATION"
@@ -90,6 +92,8 @@
         "src_seai_attic_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "TOP_CEILING_UPPER_INSULATION"
@@ -176,6 +180,8 @@
         "src_seai_attic_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "TOP_CEILING_UPPER_INSULATION"
@@ -248,6 +254,8 @@
         "src_seai_attic_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "TOP_CEILING_UPPER_INSULATION"
@@ -334,6 +342,8 @@
         "src_seai_attic_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "TOP_CEILING_UPPER_INSULATION"
@@ -406,6 +416,8 @@
         "src_seai_attic_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "TOP_CEILING_UPPER_INSULATION"
@@ -492,6 +504,8 @@
         "src_seai_attic_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "TOP_CEILING_UPPER_INSULATION"
@@ -564,6 +578,8 @@
         "src_seai_attic_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "TOP_CEILING_UPPER_INSULATION"
@@ -649,6 +665,8 @@
       "source_ids": [
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "ROOF_INSULATION_BETWEEN_JOISTS",
@@ -728,6 +746,8 @@
       "source_ids": [
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "ROOF_INSULATION_BETWEEN_JOISTS",
@@ -804,6 +824,8 @@
       "source_ids": [
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "ROOF_INSULATION_BETWEEN_JOISTS",
@@ -881,6 +903,8 @@
         "src_seai_walls_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WALL_INTERNAL_INSULATION"
@@ -958,6 +982,8 @@
         "src_seai_walls_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WALL_INTERNAL_INSULATION"
@@ -1040,6 +1066,8 @@
         "src_seai_walls_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WALL_INTERNAL_INSULATION"
@@ -1117,6 +1145,8 @@
         "src_seai_walls_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WALL_INTERNAL_INSULATION"
@@ -1199,6 +1229,8 @@
         "src_seai_walls_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WALL_INTERNAL_INSULATION"
@@ -1276,6 +1308,8 @@
         "src_seai_walls_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WALL_INTERNAL_INSULATION"
@@ -1358,6 +1392,8 @@
         "src_seai_walls_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WALL_INTERNAL_INSULATION"
@@ -1435,6 +1471,8 @@
         "src_seai_walls_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WALL_INTERNAL_INSULATION"
@@ -1517,6 +1555,8 @@
         "src_seai_walls_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WALL_INTERNAL_INSULATION"
@@ -1592,6 +1632,8 @@
         "src_seai_walls_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WALL_INTERNAL_INSULATION"
@@ -1667,6 +1709,8 @@
         "src_seai_walls_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WALL_INTERNAL_INSULATION"
@@ -1742,6 +1786,8 @@
         "src_seai_walls_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WALL_INTERNAL_INSULATION"
@@ -1817,6 +1863,8 @@
         "src_seai_walls_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WALL_EXTERNAL_INSULATION"
@@ -1887,6 +1935,8 @@
         "src_seai_walls_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WALL_EXTERNAL_INSULATION"
@@ -1957,6 +2007,8 @@
         "src_seai_walls_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WALL_EXTERNAL_INSULATION"
@@ -2027,6 +2079,8 @@
         "src_seai_walls_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WALL_EXTERNAL_INSULATION"
@@ -2096,6 +2150,8 @@
       "source_ids": [
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "BASEMENT_CEILING_BOTTOM_INSULATION",
@@ -2168,6 +2224,8 @@
         "src_seai_windows_doors_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WINDOWS_TRIPLE_GLAZED"
@@ -2243,6 +2301,8 @@
         "src_seai_windows_doors_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WINDOWS_TRIPLE_GLAZED"
@@ -2318,6 +2378,8 @@
         "src_seai_windows_doors_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WINDOWS_TRIPLE_GLAZED"
@@ -2393,6 +2455,8 @@
         "src_seai_windows_doors_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "WINDOWS_TRIPLE_GLAZED"
@@ -2468,6 +2532,8 @@
         "src_seai_windows_doors_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "EXTERIOR_DOOR"
@@ -2533,6 +2599,8 @@
         "src_seai_heatpump_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "HEAT_PUMP"
@@ -2612,6 +2680,8 @@
         "src_seai_heatpump_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "HEAT_PUMP"
@@ -2687,6 +2757,8 @@
         "src_seai_heatpump_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING",
@@ -2773,6 +2845,8 @@
         "src_seai_heatpump_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING",
@@ -2855,6 +2929,8 @@
         "src_seai_heatpump_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "HEAT_PUMP"
@@ -2934,6 +3010,8 @@
       "source_ids": [
         "src_seai_heatpump_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "HEAT_PUMP"
@@ -2997,6 +3075,8 @@
         "src_seai_pv_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "PV"
@@ -3073,6 +3153,8 @@
         "src_seai_thermal_2026",
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "SOLAR_THERMAL_SYSTEM"
@@ -3137,6 +3219,8 @@
       "source_ids": [
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "VENTILATION_SYSTEM"
@@ -3206,6 +3290,8 @@
       "source_ids": [
         "src_seai_oss_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "AIR_SEALING"
@@ -3275,6 +3361,8 @@
       "source_ids": [
         "src_seai_warmer_homes_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "TOP_CEILING_UPPER_INSULATION",
@@ -3404,6 +3492,8 @@
         "src_seai_loan_2026",
         "src_seai_landlords_2026"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
       "applies_to": {
         "asset_classes": [
           "TOP_CEILING_UPPER_INSULATION",

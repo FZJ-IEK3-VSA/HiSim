@@ -23,6 +23,7 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import FeedInKind
 from hisim.economics.database import CostDataError, SourceRegistry
 from hisim.economics.facts import BillingDeterminants
+from hisim.economics.sources import RowEvidence
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 
@@ -348,7 +349,8 @@ def contract_to_json(contract: TariffContract) -> dict:
     """Serialize a contract in the catalog schema, the exact inverse of `TariffContract.from_json`.
 
     Embeds contracts in ``economic_inputs.json`` so a stored result can be re-priced without a catalog lookup.
-    The output is a valid ``cost_database/tariffs/*.json`` file.
+    The output is a ``cost_database/tariffs/*.json`` file without the evidence statement (`evidence_class`,
+    `author`) a file states beside `source_ids`, which the contract does not carry.
     """
     supply = contract.supply
     raw: Dict[str, Any] = {
@@ -407,7 +409,8 @@ def contract_to_json(contract: TariffContract) -> dict:
 def load_tariff_contract(contract_id: str, base_path: Optional[str] = None) -> TariffContract:
     """Load one contract by id from the tariffs directory.
 
-    The id must equal the file's base name. No source registry is passed, so citations are not resolved here;
+    The id must equal the file's base name. The file must state its evidence class and author beside its
+    `source_ids` (`sources.RowEvidence`). No source registry is passed, so citations are not resolved here;
     ``validation.validate_tariff_contracts`` checks the shipped catalog's sources.
 
     Args:
@@ -418,14 +421,17 @@ def load_tariff_contract(contract_id: str, base_path: Optional[str] = None) -> T
         The parsed contract.
 
     Raises:
-        CostDataError: If no file of that name exists, or the document fails the schema checks.
+        CostDataError: If no file of that name exists, the document fails the schema checks, or its evidence
+            statement is missing or invalid.
     """
     base = base_path or TariffContract.DEFAULT_PATH
     path = os.path.join(base, f"{contract_id}.json")
     if not os.path.isfile(path):
         raise CostDataError(f"No tariff contract {contract_id!r} at {path}.")
     with open(path, encoding="utf-8") as file:
-        return TariffContract.from_json(json.load(file))
+        raw = json.load(file)
+    RowEvidence.from_row(raw, f"tariff {contract_id}")
+    return TariffContract.from_json(raw)
 
 
 def load_spot_series(series_id: str, base_path: Optional[str] = None) -> List[float]:

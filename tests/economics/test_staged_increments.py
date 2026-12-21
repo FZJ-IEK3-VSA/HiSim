@@ -73,6 +73,9 @@ def fixture_database(tmp_path_factory) -> CostDatabase:
                 "vat_rate": 0.0,
                 "price_basis": "NET",
                 "source_ids": ["src_staged_test"],
+                "evidence_class": "judgement",
+                "author": "human",
+                "price_scope": "installed",
                 "notes": "Synthetic PV price for the increment tests.",
             }
         ]

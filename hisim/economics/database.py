@@ -2,9 +2,10 @@
 
 Reads ``devices_<COUNTRY>.json``, ``energy_prices_<COUNTRY>.json``, ``co2_price_paths.json``,
 ``escalation_defaults_<COUNTRY>.json`` and ``sources.json`` from ``hisim/cost_database/``. Every entry must cite at
-least one source in ``sources.json``. A lookup for year Y returns the entry with the greatest `valid_from_year`
-(devices) or `year` (prices) not exceeding Y, so repricing means adding a row, never editing one. Bad data raises
-`CostDataError`. Tariffs and the subsidy catalog have their own modules.
+least one source in ``sources.json`` and state its evidence class and author (`sources.RowEvidence`). A lookup for
+year Y returns the entry with the greatest `valid_from_year` (devices) or `year` (prices) not exceeding Y, so
+repricing means adding a row, never editing one. Bad data raises `CostDataError`. Tariffs and the subsidy catalog
+have their own modules.
 """
 
 from __future__ import annotations
@@ -28,10 +29,9 @@ from hisim.economics.catalog_entries import (
     ResolvedDeviceEntry,
     ResolvedPriceEntry,
     _uncertainty_band,
-    _require_sources,
 )
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
-from hisim.economics.sources import SourceEntry, SourceRegistry
+from hisim.economics.sources import PriceScope, RowEvidence, SourceEntry, SourceRegistry
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import CalorificBasis, ComponentType, LoadTypes
 
@@ -230,10 +230,10 @@ class CostDatabase:
     def _load_devices(self, path: str, file_name: str) -> List[DeviceEntry]:
         """Parse one ``devices_<COUNTRY>.json`` into validated `DeviceEntry` rows.
 
-        Each row must cite resolvable sources. Monetary fields may be a bare number (an exact band) or a band
-        (minimum, best estimate, maximum). Four constraints are enforced: service life must be positive, `per_unit`
-        must be a known unit, `energy_related_cost_share` must lie in [0, 1], and `maintenance_rate_per_year` must lie
-        in [0, 1]. Optional fields default to zero cost, share 1.0 and no override.
+        Each row must cite resolvable sources, state its evidence (`_read_evidence`) and its `price_scope`. Monetary
+        fields may be a bare number (an exact band) or a band (minimum, best estimate, maximum). Four constraints are
+        enforced: service life must be positive, `per_unit` must be a known unit, `energy_related_cost_share` must lie
+        in [0, 1], and `maintenance_rate_per_year` must lie in [0, 1]. Optional fields default to zero cost, share 1.0 and no override.
 
         Args:
             path: Absolute path of the file.
@@ -244,8 +244,9 @@ class CostDatabase:
                 `valid_from_year`.
 
         Raises:
-            CostDataError: On an unknown component type, a missing or unresolvable source, a malformed band, or a
-                violated constraint, including a maintenance rate above one.
+            CostDataError: On an unknown component type, a missing or unresolvable source, a missing or invalid
+                evidence statement or price scope, a malformed band, or a violated constraint, including a maintenance
+                rate above one.
         """
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
@@ -253,13 +254,9 @@ class CostDatabase:
         for item in raw.get("entries", []):
             context = f"{file_name}:{item.get('component_type')}@{item.get('valid_from_year')}"
             component_type = _component_type_from_name(item["component_type"], context)
-            source_ids = _require_sources(item, context)
-            self.sources.resolve(source_ids, context)
-            field_sources = {
-                key: tuple(value) for key, value in (item.get("field_sources") or {}).items()
-            }
-            for ids in field_sources.values():
-                self.sources.resolve(ids, context)
+            evidence = self._read_evidence(item, context)
+            # Checked for every row; no calculation reads the scope.
+            PriceScope.from_field(item, "price_scope", context)
             specific_investment_raw = item["specific_investment"]
             entry = DeviceEntry(
                 component_type=component_type,
@@ -280,8 +277,8 @@ class CostDatabase:
                 embodied_co2_value=float((item.get("embodied_co2") or {}).get("value", 0.0)),
                 embodied_co2_per_unit=(item.get("embodied_co2") or {}).get("per_unit"),
                 vat_rate=float(item.get("vat_rate", 0.0)),
-                source_ids=source_ids,
-                field_sources=field_sources,
+                source_ids=evidence.row.source_ids,
+                field_sources=evidence.field_source_ids(),
                 energy_related_cost_share=_uncertainty_band(item, "energy_related_cost_share", context, default=1.0),
                 anyway_threshold_years_override=(
                     float(item["anyway_threshold_years_override"])
@@ -319,19 +316,15 @@ class CostDatabase:
             The entries in file order; the `(carrier, year)` lookup selects between them.
 
         Raises:
-            CostDataError: On an unknown carrier, a missing or unresolvable source, a malformed band, or a
-                `feed_in_kind` a row cannot state.
+            CostDataError: On an unknown carrier, a missing or unresolvable source, a missing or invalid evidence
+                statement, a malformed band, or a `feed_in_kind` a row cannot state.
         """
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
         entries = []
         for item in raw.get("entries", []):
             context = f"{file_name}:{item.get('carrier')}@{item.get('year')}"
-            source_ids = _require_sources(item, context)
-            self.sources.resolve(source_ids, context)
-            field_sources = {key: tuple(value) for key, value in (item.get("field_sources") or {}).items()}
-            for ids in field_sources.values():
-                self.sources.resolve(ids, context)
+            evidence = self._read_evidence(item, context)
             carrier = _energy_carrier_from_name(item.get("carrier"), context)
             entries.append(
                 EnergyPriceEntry(
@@ -344,8 +337,8 @@ class CostDatabase:
                     co2_price_exposure=float(item.get("co2_price_exposure", 0.0)),
                     tax_and_levy_share=float(item.get("tax_and_levy_share", 0.0)),
                     quantity_unit=item.get("quantity_unit", "kWh"),
-                    source_ids=source_ids,
-                    field_sources=field_sources,
+                    source_ids=evidence.row.source_ids,
+                    field_sources=evidence.field_source_ids(),
                     notes=item.get("notes"),
                     data_file=file_name,
                     feed_in_kind=_feed_in_kind_of_row(item, carrier, context),
@@ -362,8 +355,8 @@ class CostDatabase:
         are pulled in by `include_eu_shared`. Points are sorted after merging.
 
         Raises:
-            CostDataError: On a missing or unresolvable source, or an `include_eu_shared` reference to an unknown
-                segment.
+            CostDataError: On a missing or unresolvable source, a missing or invalid evidence statement, or an
+                `include_eu_shared` reference to an unknown segment.
         """
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
@@ -373,8 +366,7 @@ class CostDatabase:
         for country, paths in (raw.get("countries") or {}).items():
             for name, definition in paths.items():
                 context = f"co2_price_paths.json:{country}/{name}"
-                source_ids = _require_sources(definition, context)
-                self.sources.resolve(source_ids, context)
+                source_ids = self._read_evidence(definition, context).row.source_ids
                 points: List[Tuple[int, float]] = []
                 for year, price in (definition.get("points") or {}).items():
                     points.append((int(year), float(price)))
@@ -386,12 +378,25 @@ class CostDatabase:
                     country=country, name=name, points=sorted(points), source_ids=source_ids
                 )
 
+    def _read_evidence(self, item: Dict[str, Any], context: str) -> RowEvidence:
+        """Read a row's evidence statements and resolve their sources against the registry.
+
+        Every row of every file this database loads goes through here, so a row without `source_ids`,
+        `evidence_class` or `author`, or a band without `band_basis`, fails the load.
+
+        Raises:
+            CostDataError: If a statement is missing or invalid, or cites an unknown source or one that cannot back
+                its class.
+        """
+        evidence = RowEvidence.from_row(item, context)
+        self.sources.resolve_evidence(evidence, context)
+        return evidence
+
     def _load_escalation_defaults(self, path: str, country: str) -> EscalationDefaults:
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
         context = f"escalation_defaults_{country}.json"
-        source_ids = _require_sources(raw, context)
-        self.sources.resolve(source_ids, context)
+        source_ids = self._read_evidence(raw, context).row.source_ids
         carrier_rates = {
             EnergyCarrier(carrier): float(rate) for carrier, rate in (raw.get("carriers") or {}).items()
         }

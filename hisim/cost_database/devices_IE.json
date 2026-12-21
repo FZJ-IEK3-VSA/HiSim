@@ -31,6 +31,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -64,6 +68,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -97,6 +105,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -130,6 +142,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -163,6 +179,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -196,6 +216,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -229,6 +253,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -262,6 +290,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -295,6 +327,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -328,6 +364,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -361,6 +401,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -394,6 +438,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. The space-heating buffer vessel's row, copied unchanged from THERMAL_ENERGY_STORAGE when the buffer and the hot-water cylinder became two asset classes (the existing-asset register matches by class); a price law of its own is hisim-4wo2."
     },
     {
@@ -427,6 +475,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. The domestic-hot-water cylinder's row, copied unchanged from THERMAL_ENERGY_STORAGE when the buffer and the hot-water cylinder became two asset classes (the existing-asset register matches by class); a price law of its own is hisim-4wo2."
     },
     {
@@ -460,6 +512,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -493,6 +549,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -526,6 +586,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -555,6 +619,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -584,6 +652,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -617,6 +689,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -650,6 +726,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -683,6 +763,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -716,6 +800,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -749,6 +837,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -782,6 +874,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -815,6 +911,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -848,6 +948,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -881,6 +985,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -914,6 +1022,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -947,6 +1059,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -980,6 +1096,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -1013,6 +1133,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. The space-heating buffer vessel's row, copied unchanged from THERMAL_ENERGY_STORAGE when the buffer and the hot-water cylinder became two asset classes (the existing-asset register matches by class); a price law of its own is hisim-4wo2."
     },
     {
@@ -1046,6 +1170,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. The domestic-hot-water cylinder's row, copied unchanged from THERMAL_ENERGY_STORAGE when the buffer and the hot-water cylinder became two asset classes (the existing-asset register matches by class); a price law of its own is hisim-4wo2."
     },
     {
@@ -1079,6 +1207,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -1112,6 +1244,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -1145,6 +1281,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -1174,6 +1314,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -1203,6 +1347,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -1236,6 +1384,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT."
     },
     {
@@ -1271,6 +1423,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. External composite insulation of the facade (WDVS)."
     },
     {
@@ -1306,6 +1462,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Interior-side insulation of the external walls."
     },
     {
@@ -1341,6 +1501,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Insulation between the rafters (Zwischensparren)."
     },
     {
@@ -1376,6 +1540,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Insulation above the rafters (Aufsparren); re-roofing included."
     },
     {
@@ -1411,6 +1579,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Warm (flat) roof insulation."
     },
     {
@@ -1446,6 +1618,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Insulation on top of the top-floor ceiling."
     },
     {
@@ -1481,6 +1657,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Insulation under the basement ceiling."
     },
     {
@@ -1516,6 +1696,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Interior insulation of heated-basement walls."
     },
     {
@@ -1551,6 +1735,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Perimeter insulation of ground-contacting components; excavation included."
     },
     {
@@ -1586,6 +1774,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Replacement with triple-glazed windows."
     },
     {
@@ -1623,15 +1815,28 @@
         "src_ai_estimates",
         "src_iwu_2015_hinz_component_costs"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "Priced per m2 of door (renovisorissues #74). Price: the RenoVisor contract's Irish band for energy-efficient doors, 500-1500 EUR/m2, best estimate the midpoint. Embodied CO2: the earlier AI estimate of 120 kg per door over IWU's mean front-door area of 2.79 m2 (single-family houses, n = 170). Service life, maintenance and the remaining fields: AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a.",
       "field_sources": {
-        "specific_investment": [
-          "src_renovisor_contract_measure_costs_36af54a"
-        ],
-        "embodied_co2": [
-          "src_ai_estimates",
-          "src_iwu_2015_hinz_component_costs"
-        ]
+        "specific_investment": {
+          "source_ids": [
+            "src_renovisor_contract_measure_costs_36af54a"
+          ],
+          "evidence_class": "judgement",
+          "author": "human",
+          "band_basis": "judgement"
+        },
+        "embodied_co2": {
+          "source_ids": [
+            "src_ai_estimates",
+            "src_iwu_2015_hinz_component_costs"
+          ],
+          "evidence_class": "judgement",
+          "author": "ai"
+        }
       }
     },
     {
@@ -1667,6 +1872,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a."
     },
     {
@@ -1706,6 +1915,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a."
     },
     {
@@ -1741,6 +1954,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. External composite insulation of the facade (WDVS)."
     },
     {
@@ -1776,6 +1993,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Interior-side insulation of the external walls."
     },
     {
@@ -1811,6 +2032,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Insulation between the rafters (Zwischensparren)."
     },
     {
@@ -1846,6 +2071,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Insulation above the rafters (Aufsparren); re-roofing included."
     },
     {
@@ -1881,6 +2110,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Warm (flat) roof insulation."
     },
     {
@@ -1916,6 +2149,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Insulation on top of the top-floor ceiling."
     },
     {
@@ -1951,6 +2188,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Insulation under the basement ceiling."
     },
     {
@@ -1986,6 +2227,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Interior insulation of heated-basement walls."
     },
     {
@@ -2021,6 +2266,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Perimeter insulation of ground-contacting components; excavation included."
     },
     {
@@ -2056,6 +2305,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a. Replacement with triple-glazed windows."
     },
     {
@@ -2093,16 +2346,29 @@
         "src_ai_estimates",
         "src_iwu_2015_hinz_component_costs"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "Priced per m2 of door (renovisorissues #74). Price: the 2026 contract band carried forward by the AI estimate's own 2026-2035 escalation of the per-door price (min x 2650/2300, best x 3900/3400, max x 5900/5200). Embodied CO2: the earlier AI estimate of 120 kg per door over IWU's mean front-door area of 2.79 m2 (single-family houses, n = 170). Service life, maintenance and the remaining fields: AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a.",
       "field_sources": {
-        "specific_investment": [
-          "src_renovisor_contract_measure_costs_36af54a",
-          "src_ai_estimates"
-        ],
-        "embodied_co2": [
-          "src_ai_estimates",
-          "src_iwu_2015_hinz_component_costs"
-        ]
+        "specific_investment": {
+          "source_ids": [
+            "src_renovisor_contract_measure_costs_36af54a",
+            "src_ai_estimates"
+          ],
+          "evidence_class": "judgement",
+          "author": "ai",
+          "band_basis": "judgement"
+        },
+        "embodied_co2": {
+          "source_ids": [
+            "src_ai_estimates",
+            "src_iwu_2015_hinz_component_costs"
+          ],
+          "evidence_class": "judgement",
+          "author": "ai"
+        }
       }
     },
     {
@@ -2138,6 +2404,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a."
     },
     {
@@ -2177,6 +2447,10 @@
       "source_ids": [
         "src_ai_estimates"
       ],
+      "evidence_class": "judgement",
+      "author": "ai",
+      "band_basis": "judgement",
+      "price_scope": "installed",
       "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Values are final household prices incl. VAT. Envelope measure (roadmap/cost_spec.md Q7): energy_related_cost_share deliberately 1.0 for now (coupled-cost credit disabled), anyway threshold 5 a."
     }
   ]

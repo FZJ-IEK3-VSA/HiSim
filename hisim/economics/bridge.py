@@ -144,6 +144,10 @@ class EconomicContext:
     - `stated_origins`: where a value above comes from when it is not the setup's own statement, by field name, e.g.
       REQUEST for the floor area the RenoVisor translator reads from the request. The ledger records each value with
       it; a field without one is recorded as the setup's statement (CONFIG_OVERRIDE).
+    - `technical_attribute_origins`: where one technical attribute of one subject comes from, by subject and
+      attribute, e.g. ``{"windows": {"achieved_u_value_in_watt_per_m2_per_kelvin": REQUEST}}`` for a U-value one
+      request field states. It wins over the statement `stated_origins` gives all technical attributes, and names only
+      attributes of `technical_attributes_by_subject`.
     - `scenario_set`: triggers the scenario cube evaluation and the report's scenario section.
 
     Without a context, only the greenfield perspectives are evaluated: every device is a new purchase, no subsidy is
@@ -179,6 +183,8 @@ class EconomicContext:
     scenario_set: Optional[ScenarioSet] = None
     # Where a value above comes from, by field name (`STATABLE_FIELDS`), when the setup does not state it itself.
     stated_origins: Dict[str, StatedProvenance] = field(default_factory=dict)
+    # Where one technical attribute of one subject comes from, by subject and attribute.
+    technical_attribute_origins: Dict[str, Dict[str, StatedProvenance]] = field(default_factory=dict)
 
     #: The context fields that describe a quantity and can therefore only be non-negative.
     NON_NEGATIVE_FIELDS: ClassVar[Tuple[str, ...]] = (
@@ -201,11 +207,22 @@ class EconomicContext:
 
         Raises:
             ValueError: If any of `NON_NEGATIVE_FIELDS` is negative, `annual_heat_demand_in_kwh` is zero or not
-                finite, or `stated_origins` names a field outside `STATABLE_FIELDS`.
+                finite, `stated_origins` names a field outside `STATABLE_FIELDS`, or `technical_attribute_origins` names
+                an attribute `technical_attributes_by_subject` does not publish.
         """
         unknown = sorted(set(self.stated_origins) - set(self.STATABLE_FIELDS))
         if unknown:
             raise ValueError(f"EconomicContext.stated_origins names {unknown}; it may name {list(self.STATABLE_FIELDS)}.")
+        unpublished = sorted(
+            f"{subject}.{name}"
+            for subject, origins in self.technical_attribute_origins.items()
+            for name in origins
+            if name not in self.technical_attributes_by_subject.get(subject, {})
+        )
+        if unpublished:
+            raise ValueError(
+                f"EconomicContext.technical_attribute_origins names {unpublished}, which technical_attributes_by_subject does not publish."
+            )
         negative = [
             name
             for name in self.NON_NEGATIVE_FIELDS
@@ -829,8 +846,9 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
     """Merge the setup-declared `EconomicContext` into the simulation-derived inputs, in place.
 
     The register, the subsidy context and the extra cost subjects are added; technical attributes are updated into the
-    extracted facts; a declared purchased size replaces the extracted size of its subject, with the context's stated
-    origin for it (else the setup's); each scalar fills a gap and never overrides an extracted value, and its stated
+    extracted facts, each with the origin the context states for it, else the one it states for all of them; a declared
+    purchased size replaces the extracted size of its subject, with the context's stated origin for it (else the
+    setup's); each scalar fills a gap and never overrides an extracted value, and its stated
     origin goes with it. "Declared" means `is not None`, so a declared 0.0 (a rent-free unit) is kept.
 
     Args:
@@ -850,9 +868,10 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
             matched_subjects.add(subject_facts.subject)
             subject_facts.facts.technical_attributes.update(extra_attributes)
             statement = context.stated_origins.get("technical_attributes_by_subject")
-            if statement is not None:
-                stated = {**subject_facts.facts.stated_provenance, "technical_attributes": statement}
-                subject_facts.facts = replace(subject_facts.facts, stated_provenance=stated)
+            stated = {**subject_facts.facts.stated_provenance, **({"technical_attributes": statement} if statement is not None else {})}
+            for name, origin in context.technical_attribute_origins.get(subject_facts.subject, {}).items():
+                stated[ComponentCostFacts.attribute_field(name)] = origin
+            subject_facts.facts = replace(subject_facts.facts, stated_provenance=stated)
     resized_subjects = set()
     for subject_facts in inputs.cost_facts:
         purchased = context.purchased_sizes_by_subject.get(subject_facts.subject)

@@ -120,6 +120,9 @@ class RequestCostOrigins:
     #: The answers below the existing heat generator that its ``type_of_system`` decides, which the subsidy context
     #: states one by one so that each carries the pointer of that field.
     EXISTING_HEATING_ANSWERS: ClassVar[Tuple[str, ...]] = ("building.existing_heating.asset_class", "building.existing_heating.energy_carrier")
+    #: The request field the existing heat generator's installation year is stated at, which the answer
+    #: ``building.existing_heating.installation_year`` points at when the request states it.
+    EXISTING_HEATING_YEAR_PATH: ClassVar[str] = InventoryPaths.occurrence_option("heating_system", "installation_year")
     #: What the living area's record says: the contract has no such field.
     LIVING_AREA_DETAIL: ClassVar[str] = "the conditioned floor area stands in for the living area, which the contract does not state"
     #: The request field holding one envelope element's area. The translator writes a stated one onto the ``Building``
@@ -132,11 +135,19 @@ class RequestCostOrigins:
         "the element's area as the Building simulates it: absent from the request ({path}), so the "
         "TABULA row's area scaled to the conditioned floor area"
     )
-    #: The source text of the technical attributes the subsidy conditions read of a subject.
-    TECHNICAL_ATTRIBUTES: ClassVar[str] = (
-        "the calculation request as translated: the build-up position of the applied layer, the achieved U-value the "
-        "translator writes onto the Building config, the peak power of the array the request pins"
-    )
+    #: The source text of a value the translator computes from the request rather than reads from one of its fields,
+    #: a CONFIG_OVERRIDE of the translator; ``{what}`` says what it computed.
+    TRANSLATOR_COMPUTATION: ClassVar[str] = "the translator's computation from the calculation request: {what}"
+    #: What the translator computed for each technical attribute it publishes, by attribute
+    #: (`hisim.renovisor.economics.EconomicContextBuilder`'s ``*_ATTRIBUTE`` names).
+    TECHNICAL_ATTRIBUTE_COMPUTATIONS: ClassVar[Mapping[str, str]] = MappingProxyType({
+        "placement": "the build-up position its table of insulation measures gives the measure's layer",
+        "achieved_u_value_in_watt_per_m2_per_kelvin": "the element's U-value after the package, written onto the Building config",
+        "peak_power_in_kwp": "the renovated array's peak power, the summed power_in_watt of its face records in kWp",
+    })
+    #: The option a window or door replacement of the package may state its U-value in; the element's achieved U-value
+    #: is then that field's value.
+    U_VALUE_OPTION_KEY: ClassVar[str] = "u_value_in_watt_per_m2_per_kelvin"
     #: The request key of the applicant's role, which the subsidy context answers as ``applicant.actor``; every other
     #: key of the request's ``applicant`` block is the field of the same name.
     APPLICANT_ROLE_KEY: ClassVar[str] = "role"
@@ -156,10 +167,10 @@ class RequestCostOrigins:
             "the existing heat generator of the house as it was, the one the package replaces",
         ),
     })
-    #: The source text of a battery's rated capacity, the size it is bought at.
+    #: What the translator computed for a battery's rated capacity, the size it is bought at.
     BATTERY_CAPACITY: ClassVar[str] = (
-        "the calculation request: the battery's rated capacity, its simulated usable capacity divided by the "
-        "state_of_health_in_percent it states"
+        "the battery's rated capacity, its simulated usable capacity divided by the state_of_health_in_percent the "
+        "request states"
     )
 
     @classmethod
@@ -260,13 +271,12 @@ class RequestCostOrigins:
         """Return the origins of the subsidy context's answers the translator fills (`SubsidyContext.stated_origins`).
 
         Every answer is a REQUEST value naming its request field: the keys the request's ``applicant`` block states,
-        its ``role`` as ``applicant.actor``, and the building facts of `BUILDING_ANSWERS`. When the existing heating's
-        installation year was assumed by the translator (e.g. `MID_LIFE_DEFAULT` or `CONSTRUCTION_YEAR_DEFAULT`), that
-        sub-field is recorded as `CONFIG_OVERRIDE` instead of inheriting `REQUEST`. An applicant key the block
+        its ``role`` as ``applicant.actor``, and the building facts of `BUILDING_ANSWERS`. An applicant key the block
         omits gets no statement: its answer stays unanswered, or for the role, the context's default. Each statement
         points at its request field; the answers `EXISTING_HEATING_ANSWERS` are stated one by one with the pointer of
-        the generator's ``type_of_system``, and a stated installation year of it shares the statement of
-        ``building.existing_heating`` without a pointer (`SubsidyContext.stated_origin`).
+        the generator's ``type_of_system``. The existing generator's installation year is a statement of its own: a
+        year the request states is a REQUEST value pointing at `EXISTING_HEATING_YEAR_PATH`, a year the translator
+        assumed (e.g. `MID_LIFE_DEFAULT` or `CONSTRUCTION_YEAR_DEFAULT`) a `CONFIG_OVERRIDE` of the register.
 
         Example: ``subsidy_context(["main_residence"])["applicant.main_residence"]`` is REQUEST with the source text
         "the calculation request (applicant.main_residence)" and the request pointer ``/applicant/main_residence``.
@@ -287,7 +297,9 @@ class RequestCostOrigins:
         heating = origins["building.existing_heating"]
         origins.update({name: heating for name in cls.EXISTING_HEATING_ANSWERS})
         origins["building.existing_heating"] = heating.for_another_value()
-        if existing_heating_year_origin not in (None, InstallationYearOrigin.REQUEST):
+        if existing_heating_year_origin is InstallationYearOrigin.REQUEST:
+            origins["building.existing_heating.installation_year"] = cls.request_field(cls.EXISTING_HEATING_YEAR_PATH)
+        elif existing_heating_year_origin is not None:
             origins["building.existing_heating.installation_year"] = StatedProvenance(
                 ParameterOrigin.CONFIG_OVERRIDE,
                 source_text=RegisterStatement.SOURCE_TEXT,
@@ -300,9 +312,9 @@ class RequestCostOrigins:
         """Return the origins of the economic context's facts the translator fills (`EconomicContext.stated_origins`).
 
         The heated floor area and the living area are the request's conditioned floor area, a field every request
-        states, and point at it; a purchased size is the battery's rated capacity the request states; the technical
-        attributes are the translator's reading of the request (`TECHNICAL_ATTRIBUTES`). Neither of the last two is
-        one field of the request, so they carry no request pointer and their source text says what they are read from.
+        states, and point at it. A purchased size is the battery's rated capacity, which the translator computes from
+        two fields of the request, so it is the translator's CONFIG_OVERRIDE (`BATTERY_CAPACITY`). The technical
+        attributes are stated one by one (`technical_attributes`).
 
         Args:
             has_purchased_sizes: Whether the context declares a purchased size.
@@ -313,8 +325,63 @@ class RequestCostOrigins:
         origins = {
             "heated_floor_area_in_m2": cls.request_field(InventoryPaths.CONDITIONED_FLOOR_AREA),
             "living_area_in_m2": cls.request_field(InventoryPaths.CONDITIONED_FLOOR_AREA, cls.LIVING_AREA_DETAIL),
-            "technical_attributes_by_subject": StatedProvenance(ParameterOrigin.REQUEST, source_text=cls.TECHNICAL_ATTRIBUTES),
         }
         if has_purchased_sizes:
-            origins["purchased_sizes_by_subject"] = StatedProvenance(ParameterOrigin.REQUEST, source_text=cls.BATTERY_CAPACITY)
+            origins["purchased_sizes_by_subject"] = cls.translator_computation(cls.BATTERY_CAPACITY)
+        return origins
+
+    @classmethod
+    def translator_computation(cls, what: str) -> StatedProvenance:
+        """Return the statement of a value the translator computes from the request: its CONFIG_OVERRIDE, saying what.
+
+        Example: ``translator_computation("the battery's rated capacity, ...")`` is CONFIG_OVERRIDE with the source text
+        "the translator's computation from the calculation request: the battery's rated capacity, ...". Such a value is
+        no field of the request, so it has no request pointer.
+
+        Args:
+            what: What the translator computed, in words.
+
+        Returns:
+            The statement.
+        """
+        return StatedProvenance(ParameterOrigin.CONFIG_OVERRIDE, source_text=cls.TRANSLATOR_COMPUTATION.format(what=what))
+
+    @classmethod
+    def technical_attributes(
+        cls, document: Mapping[str, Any], attributes: Mapping[str, Mapping[str, Any]]
+    ) -> Dict[str, Dict[str, StatedProvenance]]:
+        """Return where each technical attribute the translator publishes comes from (`EconomicContext.technical_attribute_origins`).
+
+        An achieved U-value that a window or door replacement of the package states as its option (`U_VALUE_OPTION_KEY`)
+        is that field's REQUEST value and points at it; every other attribute is the translator's computation
+        (`TECHNICAL_ATTRIBUTE_COMPUTATIONS`). An envelope subject of a package measure is named by the measure's id.
+
+        Example: ``{"windows": {"achieved_u_value_in_watt_per_m2_per_kelvin": 0.9}}``, with the package's second
+        measure ``windows`` stating ``u_value_in_watt_per_m2_per_kelvin: 0.9``, points at
+        ``/package/measures/1/options/u_value_in_watt_per_m2_per_kelvin``; the U-value of an insulated facade is the
+        translator's computation.
+
+        Args:
+            document: The request as read.
+            attributes: Subject -> attribute -> value, as the context publishes them (`technical_attributes_by_subject`).
+
+        Returns:
+            Subject -> attribute -> its statement, for every attribute of `attributes`.
+
+        Raises:
+            ValueError: If an attribute is none the translator publishes, so nothing says how it was made.
+        """
+        measures = document.get(InventoryPaths.PACKAGE, {}).get("measures", [])
+        options_by_measure = {raw.get("id"): raw.get("options") or {} for raw in measures if isinstance(raw, Mapping)}
+        origins: Dict[str, Dict[str, StatedProvenance]] = {}
+        for subject, entry in attributes.items():
+            for name, value in entry.items():
+                if name not in cls.TECHNICAL_ATTRIBUTE_COMPUTATIONS:
+                    known = sorted(cls.TECHNICAL_ATTRIBUTE_COMPUTATIONS)
+                    raise ValueError(f"the technical attribute {name!r} of {subject!r} is none the translator publishes: {known}")
+                statement = cls.translator_computation(cls.TECHNICAL_ATTRIBUTE_COMPUTATIONS[name])
+                stated = options_by_measure.get(subject, {}).get(cls.U_VALUE_OPTION_KEY)
+                if name == "achieved_u_value_in_watt_per_m2_per_kelvin" and stated is not None and stated == value:
+                    statement = cls.request_field(f"{InventoryPaths.package_measure_of(document, subject)}.options.{cls.U_VALUE_OPTION_KEY}")
+                origins.setdefault(subject, {})[name] = statement
         return origins

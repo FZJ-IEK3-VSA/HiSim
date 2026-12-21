@@ -973,8 +973,8 @@ class TestStatedEnergyPrices:
             assert not tariff.is_default_contract
             assert StatedPrices.CONTRACT_SOURCE_ID in tariff.source_ids
 
-    def test_the_stated_fields_are_request_records_in_the_ledger(self, result):
-        """The working and the standing entries cite the plan's statement, not the database row."""
+    def test_the_stated_fields_are_config_override_records_in_the_ledger(self, result):
+        """The working and the standing entries cite the parameters' statement, not the database row (D20)."""
         ledger = result.ledger
         assert ledger is not None
         for category, field_name, value in (
@@ -987,10 +987,10 @@ class TestStatedEnergyPrices:
                 if entry.subject == "ELECTRICITY" and entry.category is category
             )
             record = ledger.get(entry.provenance_ids[0])
-            assert record.origin is ParameterOrigin.REQUEST
+            assert record.origin is ParameterOrigin.CONFIG_OVERRIDE
             assert record.parameter == f"parameters.energy_prices.ELECTRICITY.{field_name}"
             assert record.value == value
-            assert (record.source_ids, record.source_text) == ((), StatedPrices.DETAIL)
+            assert (record.source_ids, record.source_text) == ((), StatedPrices.UNSTATED_ORIGIN_SOURCE_TEXT)
         assert not any(
             record.parameter.endswith("ELECTRICITY@2024.working_price_in_euro_per_kwh") for record in ledger.records
         ), "the database's working price billed nothing and is not recorded"
@@ -1028,7 +1028,7 @@ class TestStatedEnergyPrices:
         entry = next(entry for entry in result.plan.timeline.entries if entry.category is CostCategory.FEED_IN_REVENUE)
         assert result.ledger is not None
         record = result.ledger.get(entry.provenance_ids[0])
-        assert record.origin is ParameterOrigin.REQUEST
+        assert record.origin is ParameterOrigin.CONFIG_OVERRIDE
         assert record.parameter == "parameters.energy_prices.ELECTRICITY_FEED_IN.working_price_in_euro_per_kwh"
         assert result.energy_echo is not None
         assert result.energy_echo.prices[EnergyCarrier.ELECTRICITY_FEED_IN].working_price_origin is EchoOrigin.STATED

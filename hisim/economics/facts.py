@@ -213,8 +213,11 @@ class ComponentCostFacts:
         "purchase_cost_override_in_euro": "EUR",
     })
     #: The fields `stated_provenance` may state an origin for: the size (and with it the count), every override, and the
-    #: technical attributes, which subsidy conditions read.
+    #: technical attributes, which subsidy conditions read. One technical attribute may also be stated on its own, as
+    #: `attribute_field` names it.
     STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = ("size", *OVERRIDE_FIELDS, "technical_attributes")
+    #: The prefix of the key one technical attribute's statement is stored under, e.g. "technical_attributes.placement".
+    ATTRIBUTE_FIELD_PREFIX: ClassVar[str] = "technical_attributes."
     #: The source text of a size or count whose builder states no origin for it: the facts themselves state it.
     SIZE_STATED_IN_FACTS: ClassVar[str] = "stated in the subject's cost facts"
 
@@ -272,11 +275,27 @@ class ComponentCostFacts:
             json.dumps(self.technical_attributes)
         except (TypeError, ValueError) as err:
             raise ValueError("technical_attributes must be JSON-serializable.") from err
-        unknown = sorted(set(self.stated_provenance) - set(self.STATABLE_FIELDS))
+        unknown = sorted(
+            name
+            for name in self.stated_provenance
+            if name not in self.STATABLE_FIELDS and not (name.startswith(self.ATTRIBUTE_FIELD_PREFIX) and name != self.ATTRIBUTE_FIELD_PREFIX)
+        )
         if unknown:
-            raise ValueError(f"stated_provenance names {unknown}, which are no fields it may state; expected {list(self.STATABLE_FIELDS)}.")
+            raise ValueError(
+                f"stated_provenance names {unknown}, which are no fields it may state; expected {list(self.STATABLE_FIELDS)} "
+                f"or one technical attribute as {self.ATTRIBUTE_FIELD_PREFIX}<attribute>."
+            )
         if not all(isinstance(statement, StatedProvenance) for statement in self.stated_provenance.values()):
             raise ValueError("stated_provenance must map each field to a StatedProvenance.")
+
+    @classmethod
+    def attribute_field(cls, attribute: str) -> str:
+        """Return the `stated_provenance` key of one technical attribute, e.g. "technical_attributes.placement" for "placement".
+
+        A statement under this key covers that attribute alone and wins over the one under "technical_attributes",
+        which covers them all (`SubsidyInputRecords.fact_record`).
+        """
+        return f"{cls.ATTRIBUTE_FIELD_PREFIX}{attribute}"
 
     def override_record(self, subject: str, field_name: str, value: Union[UncertainValue, float]) -> ParameterProvenance:
         """Return the record of one override as the subject is priced with it, with the origin its builder states.

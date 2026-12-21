@@ -167,8 +167,9 @@ class SubsidyInputRecords:
         """Return the record of one field of the measure's cost facts that a condition reads, other than its size.
 
         Example: ``technical_attributes.scop`` = 4.2 of the subject "HeatPump" is ``HeatPump.technical_attributes.scop``
-        (unit "1", `FACT_UNITS`), with the origin the facts state for ``technical_attributes``, else a CONFIG_OVERRIDE
-        with the source text "stated in the subject's cost facts (technical_attributes.scop)".
+        (unit "1", `FACT_UNITS`), with the origin the facts state for ``technical_attributes.scop``, else the one they
+        state for ``technical_attributes``, else a CONFIG_OVERRIDE with the source text "stated in the subject's cost
+        facts (technical_attributes.scop)".
 
         Args:
             subject: The cost subject.
@@ -179,7 +180,7 @@ class SubsidyInputRecords:
         Returns:
             The record, not yet interned.
         """
-        statement = facts.stated_provenance.get(field_path.split(".", 1)[0])
+        statement = facts.stated_provenance.get(field_path) or facts.stated_provenance.get(field_path.split(".", 1)[0])
         if statement is None:
             statement = StatedProvenance(ParameterOrigin.CONFIG_OVERRIDE, source_text=SubsidyInputRecords.FACTS_SOURCE_TEXT.format(field=field_path))
         is_number = isinstance(value, (int, float)) and not isinstance(value, bool)

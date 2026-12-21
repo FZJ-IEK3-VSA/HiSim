@@ -581,22 +581,25 @@ class TestTheEndToEndDocument:
 class TestTheRequestPointers:
     """Every REQUEST input of the priced plan that names a request field points at a value of the request (step 4)."""
 
-    def test_every_pointer_of_the_ledger_resolves_in_the_package_request(self, runs, priced_document) -> None:
-        """The package request has the baseline's inventory and the package, so it holds every field either stage read."""
+    def test_every_pointer_of_the_ledger_resolves_in_its_stages_request(self, runs, priced_document) -> None:
+        """Each pointer names the stage whose request it points into: stage 0 the baseline's, stage 1 the package's."""
         directory, _baseline, _package = runs
         assert priced_document
-        request = json.loads((directory / "package.json").read_text(encoding="utf-8"))
+        requests = [json.loads((directory / f"{name}.json").read_text(encoding="utf-8")) for name in ("baseline", "package")]
         ledgers = json.loads((directory / "priced" / "cost_provenance.json").read_text(encoding="utf-8"))
         pointed = [record for ledger in ledgers.values() for record in ledger["records"] if record["request_pointer"] is not None]
         assert {record["origin"] for record in pointed} == {"REQUEST"}
-        assert {record["parameter"] for record in pointed} >= {
+        assert {record["request_stage"] for record in pointed} == {0, 1}
+        assert {record["parameter"] for record in pointed if record["request_stage"] == 1} >= {
             "subsidy_context.building.construction_year",
             "existing_assets.GAS_HEATER.installation_year",
             "external_insulation.size",
             "external_insulation.investment_cost_override_in_euro",
         }
         for record in pointed:
-            assert resolve(request, record["request_pointer"]) is not None, record
+            assert resolve(requests[record["request_stage"]], record["request_pointer"]) is not None, record
+        unpointed = [record for ledger in ledgers.values() for record in ledger["records"] if record["request_pointer"] is None]
+        assert all(record["request_stage"] is None for record in unpointed)
 
 
 class TestTheEquipmentTheHouseAlreadyHas:

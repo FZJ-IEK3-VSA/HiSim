@@ -79,11 +79,11 @@ class TestTheRecord:
         with pytest.raises(ValueError, match="JSON Pointer"):
             ProvenanceLedger().record(record)
 
-    def test_the_pointer_is_written_last_and_read_back(self):
+    def test_the_pointer_is_written_before_the_stage_and_read_back(self):
         """`cost_provenance.json` gains the key; reading it back gives an equal record, so ids keep their records."""
         record = _request_statement().record("Envelope.size", 140.0, "m2")
         written = record.to_json()
-        assert list(written)[-1] == "request_pointer" and written["request_pointer"] == Pointers.AREA
+        assert list(written)[-2] == "request_pointer" and written["request_pointer"] == Pointers.AREA
         assert ParameterProvenance.from_json(json.loads(json.dumps(written))) == record
 
     def test_an_archived_record_without_the_key_reads_as_none(self):

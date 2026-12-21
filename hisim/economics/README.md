@@ -187,8 +187,8 @@ rate, paid the way the country's feed-in row says (fixed for 20 years in Germany
 Ireland). The plan's reference and every stage are priced with it; a carrier some stage bills
 under an explicit contract cannot be given a stated price. The provenance ledger records each
 stated term as a `CONFIG_OVERRIDE` record, "the staged command's --parameters block
-(parameters.energy_prices)"; a stated price no builder states an origin for is a `REQUEST` record,
-"stated in the economics plan (parameters.energy_prices)". The same holds for every assumption the
+(parameters.energy_prices)"; a stated price no builder states an origin for is a `CONFIG_OVERRIDE` record,
+"stated in the economic parameters (parameters.energy_prices)". The same holds for every assumption the
 block sets: it is recorded as the block's `CONFIG_OVERRIDE`, also at the engine's default value
 (`staged_parameter_origins.StagedParameterOrigins`, cost provenance spec D20).
 The document echoes the rates and prices *actually used* — for every carrier a stage bills and
@@ -576,7 +576,11 @@ carries that field's RFC 6901 JSON Pointer (`request_pointer`, e.g. `/home_inven
 which the builder states beside the origin (`StatedProvenance.request_pointer`; for a register's installation year
 `ExistingAsset.installation_year_request_pointer`); the ledger refuses one beside any other origin. A value the
 statement covers beside its own field -- a subject's count, a subsidy answer below the stated field -- is recorded
-without it, and a value no single request field states (a battery's rated capacity, the technical attributes) has none. A priced subject's investment and embodied CO2 cite its
+without it. A value the translator computes from several request fields (a battery's rated capacity, an insulated
+element's U-value, the array's peak power) is the translator's `CONFIG_OVERRIDE` and has none; the technical
+attributes are stated one by one (`EconomicContext.technical_attribute_origins`). A staged plan prices each stage
+inside `ProvenanceLedger.recording_stage`, so a pointer there also names the stage whose request it points into
+(`request_stage`, the index of `stages`); a calculation priced alone has one request and states none. A priced subject's investment and embodied CO2 cite its
 `<subject>.size` and `<subject>.count` records, whose origin the builder states per field
 (`ComponentCostFacts.stated_provenance`): `SIMULATION_OUTPUT` for the size of a simulated component,
 `REQUEST` for a size or price band the RenoVisor request states (citing the band's `source`),

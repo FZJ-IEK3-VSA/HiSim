@@ -155,6 +155,9 @@ class TestTheBuiltContext:
         for item in context.extra_cost_facts:
             for name, statement in item.facts.stated_provenance.items():
                 yield f"{item.subject}.{name}", statement
+        for subject, origins in context.technical_attribute_origins.items():
+            for name, statement in origins.items():
+                yield f"attributes.{subject}.{name}", statement
 
     @staticmethod
     def _year_pointers(document: Dict[str, Any]) -> List[Tuple[str, str]]:
@@ -181,9 +184,16 @@ class TestTheBuiltContext:
         years = dict(self._year_pointers(_mockup()))
         assert years["GAS_HEATER"] == "/home_inventory/already_performed_measures/heating_system/installation_year"
 
-    def test_what_no_one_field_states_carries_no_pointer(self):
-        """The translator's reading of several fields is a REQUEST without a pointer; its source text names the fields."""
+    def test_what_the_translator_computes_is_its_config_override_without_a_pointer(self):
+        """The facade layer's placement and the array's peak power are no request field: the translator's CONFIG_OVERRIDE."""
         statements = dict(self._statements(_mockup()))
-        attributes = statements["context.technical_attributes_by_subject"]
-        assert (attributes.origin, attributes.request_pointer) == (ParameterOrigin.REQUEST, None)
-        assert attributes.source_text == RequestCostOrigins.TECHNICAL_ATTRIBUTES
+        for name in ("attributes.external_insulation.placement", "attributes.PVSystem.peak_power_in_kwp"):
+            computed = statements[name]
+            assert (computed.origin, computed.request_pointer) == (ParameterOrigin.CONFIG_OVERRIDE, None)
+            assert str(computed.source_text).startswith(RequestCostOrigins.TRANSLATOR_COMPUTATION.format(what=""))
+
+    def test_a_stated_installation_year_of_the_existing_generator_points_at_its_field(self):
+        """The mockup's boiler states its year: the subsidy answer points where the register's year points."""
+        statements = dict(self._statements(_mockup()))
+        answer = statements["subsidy_context.building.existing_heating.installation_year"]
+        assert answer.request_pointer == dict(self._year_pointers(_mockup()))["GAS_HEATER"]

@@ -205,7 +205,8 @@ reader sees is that almost the whole database is judgement on the day step 4 shi
 
 **D18 — A KPI of `result.json` with at least one cost-database input of author `ai` is labelled `PARTIAL`, proposed
 to the frontend team as HiSim's suggestion** (owner, 2026-12-20). Measured on the Irish mockup over a full year, only
-the yearly emissions change; the KPI's `source` sentence says which of the two reasons for `PARTIAL` applies.
+the yearly emissions change; the KPI's `partial_reasons` says which of the two reasons for `PARTIAL` applies
+(D25).
 
 **D19 — A cash-flow entry cites only the fields its amount uses** (owner, 2026-12-20): an investment cites price,
 size, count, scaling, installation and a zero planning cost, not the row's maintenance rate, service life or VAT
@@ -219,6 +220,32 @@ always has one (`calendar year` for years, `1` for shares), a categorical record
 
 **D21 — The embodied-CO2 KPI of `result.json` gets an input list too** (owner, 2026-12-20): its request inputs (the
 material footprint per m2 and the element areas) are recorded, although they are not cost-database values.
+
+D22 to D28 are HiSim's answers to the open questions of the step-4 proposal (owner, 2026-12-21). They go to the
+frontend and backend teams as proposals; the teams may still object.
+
+**D22 — Every input carries a readable English `label`** beside its identifier, e.g. "Photovoltaics, price per kW"
+for `devices_IE.PV@2026.specific_investment`, so the frontend shows it without a lookup file.
+
+**D23 — The three keys sit inside the document**, not in a second resource: `economics_result.json` grows from
+98 kB to 202 kB (20 kB to 33 kB with gzip), with no new route and no second fetch.
+
+**D24 — Every row of an annual series gets its own input list**, not one list for the series, so a figure of year 12
+shows the inputs of year 12 (3 to 4 kB more per evaluation, measured).
+
+**D25 — A `PARTIAL` KPI states why in `partial_reasons`**, a list from a closed set (`short_run`,
+`unreviewed_input`), instead of the reader parsing the `source` sentence.
+
+**D26 — The request states `evidence_class` and `author` for the values it carries** (price bands, material
+footprints from `materials.yaml`), so the materials team rates its own numbers; proposed as a change of the
+frontend's contract. Until the contract carries them, D13 holds.
+
+**D27 — The keys are `input_values`, `input_sources` and `value_inputs`**: one prefix, general enough for CO2
+inputs, and not confusable with the existing `source` and `provenance` keys.
+
+**D28 — An input's band is spelled `{min, best_estimate, max}` in both documents**, one schema for the inputs
+table, whatever the spelling of the figures beside it. `result.json` gains a `schema_version` with this change,
+so a reader fails loudly on an unknown version instead of testing for a key.
 
 ## 3. Terms
 
@@ -468,14 +495,14 @@ hisim-cost-inputs-contract-spec-crpz). The same three sections are added to `eco
 `result.json`; no existing key changes:
 
 ```jsonc
-"inputs": [
+"input_values": [
   {"id": 12, "parameter": "devices_IE.PV@2026.specific_investment",
    "value": {"min": 750, "best_estimate": 900, "max": 1150}, "unit": "EUR/kW",
    "origin": "DATABASE_ENTRY", "evidence_class": "judgement", "author": "ai", "band_basis": "judgement",
    "price_scope": "installed", "source_ids": ["src_ai_estimates"], "derivation": null, "checked": null,
    "detail": null}
 ],
-"sources": [
+"input_sources": [
   {"id": "src_ai_estimates", "kind": "EXPERT_ESTIMATE", "citation": "…", "url": null, "retrieved": "2026-07-07",
    "excerpts": [], "field_data": null}
 ],
@@ -492,7 +519,7 @@ step-4 preparation, 143 to 195 inputs per perspective, 1 to 11 per cash-flow ent
 `cost_provenance.json` beside it; `result.json` copies the inputs it cites from two ledgers (the cost ledger and the
 KPI block's own) into one table and numbers them itself. The shape is the draft of the interface-bundle files
 `cost-inputs.*`, proposed to the frontend and backend teams before any code. No share, no weight and no rating of a value is
-written (D4). `sources` carries the citation, the URL and the excerpts, never `archive_path`: the archive is private
+written (D4). `input_sources` carries the citation, the URL and the excerpts, never `archive_path`: the archive is private
 (D14).
 
 - **`economics_result.json`**: every figure built from cash flows gets a pointer. Schema version 14.
@@ -667,8 +694,8 @@ Bead hisim-envelope-cost-overlay-k5sy.
   escalation rate or CO2 path point during an evaluation to a record of the same parameter. The tracker sees only
   the paths the reference setups exercise, and not tariff catalogs, allocation files or subsidy schemes.
 - Payload (step 4): both documents validate against their schemas; every pointer in `value_inputs` resolves to a
-  figure of its document, every figure built from cash flows has a pointer, every id resolves in `inputs`, every
-  source id in `sources`; no `archive_path` is written; `tests/renovisor/` holds the bundle's example to the schema
+  figure of its document, every figure built from cash flows has a pointer, every id resolves in `input_values`, every
+  source id in `input_sources`; no `archive_path` is written; `tests/renovisor/` holds the bundle's example to the schema
   and to the generator.
 - Overlay (D9): the retirement test; a request without a cost block is priced from the overlay and its input list
   names the overlay row; a request with a block ignores the overlay.
@@ -722,7 +749,7 @@ Epic hisim-cost-provenance-k3r5 (P2, `economics`, under hisim-economics-engine-c
 | hisim-cost-citation-archive-repo-sh0w (P2, `external`) | D14: the private repository on jugit, its pipeline, who maintains it | – |
 | hisim-cost-ledger-breaks-74fb (P2) | Step 3: the ledger breaks of §4.5, one pull request per row | – |
 | hisim-cost-inputs-contract-spec-crpz (P2, `external`) | Step 4: the renovisorissues spec of the input list for both documents, the KPI label rule and the contract's class and author for request values (D13) | – |
-| hisim-cost-inputs-payload-6pp4 (P2) | Step 4: `inputs`, `sources`, `value_inputs` in `economics_result.json` (schema 14) and `result.json`, the bundle files | – |
+| hisim-cost-inputs-payload-6pp4 (P2) | Step 4: `input_values`, `input_sources`, `value_inputs` in `economics_result.json` (schema 14) and `result.json`, the bundle files | – |
 | hisim-renovisor-co2-kpi-label-780o (P2) | The operational CO2 KPI is labelled `SIMULATED` on placeholder emission factors; fixed with step 4 | – |
 | hisim-cost-estimate-batches-jwep (P2) | D11, §4.7: the batch file's schema and loader, the check holding committed AI values equal to their batch, the brief template and the two-agent procedure | – |
 | hisim-cost-systematic-sources-search-ypx4 (P2) | §4.7: one systematic cost study per country (DE, AT, IE, NL) read and recorded, the Eurostat index checked | – |

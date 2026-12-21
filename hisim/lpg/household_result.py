@@ -15,7 +15,7 @@ class LpgMinuteProfile:
     This is what the occupancy caches for a household it had the LoadProfileGenerator compute: every series it reads
     from the result files, before anything of the run is applied to it. Putting the minutes onto the run's
     standard-time clock, cutting out the run's window and averaging them to the run's timestep happen when the
-    profile is read (:meth:`hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector.series_of_the_run`),
+    profile is read (:meth:`hisim.lpg.run_series.HouseholdRunSeries.of_household`),
     so one entry serves every window and every timestep of the year it was computed for. For example, the local
     generator's profile of CHR01 for any run in 2021 has 527 040 minutes, from 1 January 2021 00:00 to 1 January 2022
     23:59 on the wall clock.

@@ -48,6 +48,7 @@ class BuildingDay:
     OUTPUTS: List[str] = [Building.HeatRemovedByCoolingInWatt]
     LOSSES: List[str] = [
         Building.VentilationLossInWatt,
+        Building.AiringLossInWatt,
         Building.TransmissionLossWindowsAndDoorsInWatt,
         Building.TransmissionLossOpaqueInWatt,
         Building.GainsLostThroughWindowsInWatt,
@@ -152,10 +153,10 @@ def fixture_building(redirected_solar_gain_cache) -> Building:
 def test_the_building_s_ports_close_in_every_step_of_the_synthetic_day(variant_name: str, redirected_solar_gain_cache) -> None:
     """In minus loss minus stored change is zero in every step: heating, CHP, sun, internal gains and airing.
 
-    The scaled variant opens its windows in the afternoon; airing overwrites the published air temperature after the
-    solve and moves no heat, so the losses must use the solve's air temperature. Catches: a loss against the
-    published (aired) air temperature, a stored change of the step-average state (half the persistent change), and a
-    gain share that reaches no node and no port.
+    The scaled variant opens its windows in the afternoon; airing raises the air node's ventilation conductance in the
+    solve and books its heat on its own loss port. Catches: a loss against the wrong air temperature, a stored change
+    of the step-average state (half the persistent change), a gain share that reaches no node and no port, and an
+    airing loss that does not close the balance.
     """
     del redirected_solar_gain_cache
     steps = BuildingDay.run(variant_name, {})
@@ -167,8 +168,16 @@ def test_the_building_s_ports_close_in_every_step_of_the_synthetic_day(variant_n
     assert not unbalanced, f"the building does not close in {len(unbalanced)} steps, first {unbalanced[:3]}"
     assert sum(step[Building.ThermalPowerCHP] for step in steps) > 0.0
     assert sum(step[Building.SolarGainThroughWindows] for step in steps) > 0.0
+    airing_steps = [step for step in steps if step[Building.OpenWindow] > 0]
+    closed_steps = [step for step in steps if step[Building.OpenWindow] == 0]
     if variant_name == OneDaySnapshot.SCALED_VARIANT_NAME:
-        assert sum(step[Building.OpenWindow] for step in steps) > 0, "the scaled variant airs on the synthetic day"
+        assert airing_steps, "the scaled variant airs on the synthetic day"
+        assert all(step[Building.AiringLossInWatt] > 0.0 for step in airing_steps)
+        assert all(step[Building.WindowOpenShareOfStep] > 0.0 for step in airing_steps)
+    else:
+        assert not airing_steps
+    assert all(step[Building.AiringLossInWatt] == 0.0 for step in closed_steps)
+    assert all(step[Building.WindowOpenShareOfStep] == 0.0 for step in closed_steps)
 
 
 @pytest.mark.base
@@ -202,6 +211,7 @@ def test_the_losses_are_each_conductance_times_its_node_above_the_outside(buildi
         solar_heat_gains_in_watt=1000.0,
     )
     assert losses.ventilation_in_watt == pytest.approx(building.thermal_conductance_by_ventilation_in_watt_per_kelvin * 26.0)
+    assert losses.airing_in_watt == 0.0
     assert losses.windows_and_doors_in_watt == pytest.approx(
         building.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin * 24.0
     )
@@ -219,6 +229,22 @@ def test_the_losses_are_each_conductance_times_its_node_above_the_outside(buildi
     )
     assert warm_outside.ventilation_in_watt < 0.0 and warm_outside.windows_and_doors_in_watt < 0.0
     assert warm_outside.opaque_in_watt < 0.0 and warm_outside.gains_lost_through_windows_in_watt == 0.0
+    airing_conductance_in_watt_per_kelvin = 0.25 * building.airing_conductance_in_watt_per_kelvin
+    effective_conductance_in_watt_per_kelvin = (
+        building.thermal_conductance_by_ventilation_in_watt_per_kelvin + airing_conductance_in_watt_per_kelvin
+    )
+    aired = building.heat_losses_to_outside_in_watt(
+        indoor_air_temperature_in_celsius=21.0,
+        internal_surface_temperature_in_celsius=19.0,
+        thermal_mass_temperature_in_celsius=18.0,
+        outside_temperature_in_celsius=-5.0,
+        internal_heat_gains_in_watt=400.0,
+        solar_heat_gains_in_watt=1000.0,
+        ventilation_conductance_in_watt_per_kelvin=effective_conductance_in_watt_per_kelvin,
+        airing_conductance_in_watt_per_kelvin=airing_conductance_in_watt_per_kelvin,
+    )
+    assert aired.ventilation_in_watt == pytest.approx(building.thermal_conductance_by_ventilation_in_watt_per_kelvin * 26.0)
+    assert aired.airing_in_watt == pytest.approx(airing_conductance_in_watt_per_kelvin * 26.0)
 
 
 @pytest.mark.base
@@ -297,6 +323,7 @@ def test_the_building_tags_its_receiving_inputs_and_keeps_no_copy_outputs(buildi
     assert output_ports == {
         Building.SolarGainThroughWindows,
         Building.VentilationLossInWatt,
+        Building.AiringLossInWatt,
         Building.TransmissionLossWindowsAndDoorsInWatt,
         Building.TransmissionLossOpaqueInWatt,
         Building.GainsLostThroughWindowsInWatt,

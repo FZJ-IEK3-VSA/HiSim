@@ -9,6 +9,7 @@ facts it contributes to every other component of a scenario. The physics behind 
 # (the only backward edges are runtime-local imports of Building and BuildingInformation;
 # module import order is acyclic)
 
+import math
 from dataclasses import dataclass
 from typing import ClassVar, Optional, Tuple
 
@@ -96,7 +97,14 @@ class BuildingConfig(ConfigBase):
     building_code: str
     #: TABULA thermal-mass class, one of "very light" … "very heavy".
     building_heat_capacity_class: str = "medium"
+    #: Indoor air and thermal mass temperature at the start of the run, in °C. It only starts the run; it is not the
+    #: temperature the occupants close the windows at (:attr:`window_closing_temperature_in_celsius`).
     initial_internal_temperature_in_celsius: float = 22.0
+    #: The indoor air temperature the occupants air toward, in °C: airing runs for the share of the step that brings the
+    #: room to it, and saturates at the whole step when even full opening cannot reach it. Owner decision 2026-12-10
+    #: (hisim-airing-books-no-heat-uws3), closing hisim-component-physics-4g9.14; the default equals the former
+    #: initial-temperature floor, 22 °C.
+    window_closing_temperature_in_celsius: float = 22.0
     #: Heated floor area. Unset lets the Building derive it from the archetype, and the same
     #: holds for every measurement below it: unset means "take the TABULA row's value".
     absolute_conditioned_floor_area_in_m2: Optional[float] = None
@@ -159,14 +167,15 @@ class BuildingConfig(ConfigBase):
     )
 
     def __post_init__(self) -> None:
-        """Refuse a technical room outdoors or a non-bool ``both_set_points_every_step``.
+        """Refuse a technical room outdoors, a non-bool set-point switch or a non-finite window closing temperature.
 
         A technical room is under the house's roof, in the heated zone or in an unheated space; a device that stands
-        outdoors says so in its own configuration.
+        outdoors says so in its own configuration. A non-finite closing temperature would make the chained opening
+        comparison false and silently disable airing, so it is refused at configuration construction.
 
         Raises:
-            ValueError: If ``technical_room_location`` is ``OUTDOORS`` or ``both_set_points_every_step`` is not a
-                ``bool``.
+            ValueError: If ``technical_room_location`` is ``OUTDOORS``, ``both_set_points_every_step`` is not a
+                ``bool`` or ``window_closing_temperature_in_celsius`` is not finite.
         """
         if self.technical_room_location is lt.InstallationLocation.OUTDOORS:
             raise ValueError(
@@ -179,6 +188,11 @@ class BuildingConfig(ConfigBase):
                 f"The building {self.component_id.name!r} has both_set_points_every_step="
                 f"{self.both_set_points_every_step!r} ({type(self.both_set_points_every_step).__name__}), "
                 "which must be a bool (True or False)."
+            )
+        if not math.isfinite(self.window_closing_temperature_in_celsius):
+            raise ValueError(
+                f"The building {self.component_id.name!r} has window_closing_temperature_in_celsius="
+                f"{self.window_closing_temperature_in_celsius!r}, which must be a finite temperature in °C."
             )
 
     @staticmethod

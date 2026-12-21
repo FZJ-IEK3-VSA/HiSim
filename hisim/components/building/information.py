@@ -99,6 +99,10 @@ class BuildingInformation:
     HEAT_TRANSFER_COEFF_INDOOR_AIR_AND_INTERNAL_SURFACE_IN_WATT_PER_M2_PER_KELVIN: float = 3.45
     #: Volumetric heat capacity of air [Wh/(m3 K)], used for the ventilation conductance.
     HEAT_CAPACITY_OF_AIR_PER_VOLUME_IN_WATT_HOUR_PER_M3_PER_KELVIN: float = 0.34
+    #: Indoor design temperature the maximum thermal building demand is sized against, in °C. Kept at the former
+    #: default initial indoor temperature so sizing is unchanged until the owner decides the design temperature and
+    #: its source; ``initial_internal_temperature_in_celsius`` now only starts the run.
+    INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 22.0
     #: Average living area per apartment in Germany in 2021 [m2], from the table at
     #: https://www.umweltbundesamt.de/daten/private-haushalte-konsum/wohnen/wohnflaeche#zahl-der-wohnungen-gestiegen
     AVERAGE_LIVING_AREA_PER_APARTMENT_IN_2021_IN_M2: float = 92.1
@@ -399,6 +403,25 @@ class BuildingInformation:
         The ventilation conductance adds it to the row's use-related air exchange rate.
         """
         return float(self.buildingdata_ref["n_air_infiltration"].values[0])
+
+    @property
+    def air_volume_in_m3(self) -> float:
+        """Heated air volume of the building, in m3: room height times scaled conditioned floor area."""
+        return float(self.buildingdata_ref["h_room"].values[0]) * self.scaled_conditioned_floor_area_in_m2
+
+    @staticmethod
+    def airing_conductance_in_watt_per_kelvin(*, air_change_rate_per_hour: float, air_volume_in_m3: float) -> float:
+        """Return the ventilation conductance of an air-change rate over a volume, in W/K.
+
+        The volumetric heat capacity of air times the air-change rate times the air volume:
+        0.34 Wh/(m3 K) times an air-change rate in 1/h times a volume in m3 gives W/K. For example,
+        8 1/h over 300 m3 gives 816 W/K.
+        """
+        return (
+            BuildingInformation.HEAT_CAPACITY_OF_AIR_PER_VOLUME_IN_WATT_HOUR_PER_M3_PER_KELVIN
+            * air_change_rate_per_hour
+            * air_volume_in_m3
+        )
 
     @property
     def thermal_bridging_surcharge_in_watt_per_m2_per_kelvin(self) -> float:
@@ -1136,13 +1159,18 @@ class BuildingInformation:
         )
 
     def get_max_thermal_building_demand(self) -> None:
-        """Calculate max thermal demand."""
+        """Calculate max thermal demand.
+
+        The indoor temperature is the fixed design temperature :attr:`INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS`, not
+        ``initial_internal_temperature_in_celsius``: the initial temperature only starts the run, so a mid-year run
+        cannot silently resize every heater, heat pump and distribution component.
+        """
         if self.buildingconfig.max_thermal_building_demand_in_watt is None:
 
             self.max_thermal_building_demand_in_watt = (
                 self.total_heat_conductance_transmission + self.total_heat_conductance_ventilation
             ) * (
-                self.buildingconfig.initial_internal_temperature_in_celsius
+                self.INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS
                 - self.heating_reference_temperature_in_celsius
             )
         else:

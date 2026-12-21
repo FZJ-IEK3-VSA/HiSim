@@ -8,10 +8,11 @@ moved verbatim from the former single-module ``building.py``.
 
 import importlib
 import math
-from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple, Union
+from typing import Any, Callable, ClassVar, Dict, List, NamedTuple, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import brentq
 
 from hisim import component as cp
 from hisim import loadtypes as lt
@@ -93,11 +94,15 @@ class BuildingHeatLossesInWatt(NamedTuple):
 
     The 5R1C model of ISO 13790 (annex C) loses heat through three conductances to the outside temperature, each
     against the node temperature the step's solve used, and through the share of the gains its gain split gives to
-    no node. A flow is negative in a step in which its node is colder than the outside: the zone gains through it.
+    no node. Open windows raise the ventilation conductance from the indoor air node: the effective conductance is
+    split into base ventilation and airing so each leaves on its own port while both use the same solved air
+    temperature. A flow is negative in a step in which its node is colder than the outside: the zone gains through it.
     """
 
-    #: H_ve (theta_air - theta_e): the ventilation's loss from the indoor air node, in W.
+    #: H_ve,base (theta_air - theta_e): the base ventilation's loss from the indoor air node, in W.
     ventilation_in_watt: float
+    #: H_ve,airing (theta_air - theta_e): the loss through open windows from the indoor air node, in W.
+    airing_in_watt: float
     #: H_tr_w (theta_s - theta_e): the transmission loss through windows and doors from the surface node, in W.
     windows_and_doors_in_watt: float
     #: H_tr_em (theta_m - theta_e): the transmission loss through the opaque elements from the thermal mass, in W.
@@ -251,6 +256,11 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     #: set temperature and the aired temperature from pass to pass). The margin lies far above that noise and far
     #: above the simulator's convergence tolerance, and far below a temperature anyone would notice.
     WINDOW_OPENING_MARGIN_IN_KELVIN: ClassVar[float] = 0.01
+    #: Air-change rate of the heated air volume while the occupants have the windows open, in 1/h.
+    #: EXPERT_ESTIMATE, to be sourced: the range for fully opened windows is about 5 to 15 1/h (DIN 1946-6,
+    #: VDI 2078, EN 16798-7); owner decision 2026-12-10 (hisim-airing-books-no-heat-uws3) allows 8 1/h marked
+    #: EXPERT_ESTIMATE until a sourcing bead reads the standards. Not a standard table value.
+    AIRING_AIR_CHANGE_RATE_PER_HOUR: ClassVar[float] = 8.0
     #: The indoor air temperature at the start of the step, the value the previous step converged to: a sensor
     #: value no pass of the step moves, for components that decide on the room temperature within the step.
     #: On the first step it is the configured initial indoor temperature.
@@ -278,6 +288,10 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     # Outputs -> the energy ports of the heated zone (its losses to the outside and the change of the heat its thermal
     # mass holds)
     VentilationLossInWatt = "VentilationLossInWatt"
+    #: The heat open windows carry from the indoor air to the outside, in W: the airing part of the ventilation loss.
+    AiringLossInWatt = "AiringLossInWatt"
+    #: The share of the step the occupants have the windows open, dimensionless in [0, 1].
+    WindowOpenShareOfStep = "WindowOpenShareOfStep"
     TransmissionLossWindowsAndDoorsInWatt = "TransmissionLossWindowsAndDoorsInWatt"
     TransmissionLossOpaqueInWatt = "TransmissionLossOpaqueInWatt"
     GainsLostThroughWindowsInWatt = "GainsLostThroughWindowsInWatt"
@@ -687,6 +701,17 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             lt.Units.TIMESTEPS,
             output_description=f"here a description for {self.OpenWindow} will follow.",
         )
+        self.window_open_share_of_step_channel: cp.ComponentOutput = self.add_output(
+            self.component_name,
+            self.WindowOpenShareOfStep,
+            lt.LoadTypes.ANY,
+            lt.Units.ANY,
+            output_description=(
+                "The share of the step the occupants have the windows open, dimensionless from 0 (shut) to 1 (open "
+                "the whole step), solved so the airing-cooled air cools toward the window closing temperature, or 1 "
+                "when even a fully open step cannot reach it."
+            ),
+        )
         self.unheated_cellar_temperature_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
             self.TemperatureUnheatedCellarInCelsius,
@@ -751,8 +776,20 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             lt.LoadTypes.HEATING,
             lt.Units.WATT,
             output_description=(
-                "The heat the ventilation carries from the indoor air to the outside, in W: H_ve times the indoor air "
-                "temperature of the model's solve minus the outside temperature; negative while the outside is warmer."
+                "The heat the base ventilation carries from the indoor air to the outside, in W: H_ve times the indoor "
+                "air temperature of the model's solve minus the outside temperature; negative while the outside is warmer."
+            ),
+            energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ROOM_HEAT),
+        )
+        self.airing_loss_channel: cp.ComponentOutput = self.add_output(
+            self.component_name,
+            self.AiringLossInWatt,
+            lt.LoadTypes.HEATING,
+            lt.Units.WATT,
+            output_description=(
+                "The heat open windows carry from the indoor air to the outside, in W: the airing conductance times the "
+                "indoor air temperature of the model's solve minus the outside temperature; zero while the windows are "
+                "shut and negative while the outside is warmer."
             ),
             energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.ROOM_HEAT),
         )
@@ -1085,7 +1122,74 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             internal_heat_gains_in_watt + solar_heat_gain_through_windows_in_watt + thermal_power_delivered_in_watt
         )
 
+        base_ventilation_conductance_in_watt_per_kelvin = self.thermal_conductance_by_ventilation_in_watt_per_kelvin
+        airing_conductance_in_watt_per_kelvin = self.airing_conductance_in_watt_per_kelvin
+
+        def calc_step_with_ventilation_conductance(
+            ventilation_conductance_in_watt_per_kelvin: float,
+        ) -> Tuple[float, float, float, float, float, float, float, float]:
+            return self.calc_crank_nicolson(
+                thermal_power_delivered_in_watt=thermal_power_delivered_in_watt,
+                internal_heat_gains_in_watt=internal_heat_gains_in_watt,
+                solar_heat_gains_in_watt=solar_heat_gain_through_windows_in_watt,
+                outside_temperature_in_celsius=temperature_outside_in_celsius,
+                thermal_mass_temperature_prev_in_celsius=previous_thermal_mass_temperature_in_celsius,
+                ventilation_conductance_in_watt_per_kelvin=ventilation_conductance_in_watt_per_kelvin,
+            )
+
         # calc temperatures and heat flow rates with crank nicolson method from ISO 13790
+        step_result = calc_step_with_ventilation_conductance(base_ventilation_conductance_in_watt_per_kelvin)
+        step_results_by_share: Dict[float, Tuple[float, float, float, float, float, float, float, float]] = {
+            0.0: step_result
+        }
+        effective_ventilation_conductance_in_watt_per_kelvin = base_ventilation_conductance_in_watt_per_kelvin
+        airing_used_conductance_in_watt_per_kelvin = 0.0
+        window_open_share_of_step = 0.0
+
+        # The heating season is a daily signal, so it cannot change between the passes of one step: it decides whether
+        # the occupants may open the windows and, by default (``both_set_points_every_step=False``), which of the two
+        # set temperatures the theoretical demand holds.
+        is_heating_season = stsv.get_input_value(self.heating_season_channel) > 0.5
+
+        def calc_step_for_share(
+            share: float,
+        ) -> Tuple[float, float, float, float, float, float, float, float]:
+            cached = step_results_by_share.get(share)
+            if cached is None:
+                cached = calc_step_with_ventilation_conductance(
+                    base_ventilation_conductance_in_watt_per_kelvin + share * airing_conductance_in_watt_per_kelvin
+                )
+                step_results_by_share[share] = cached
+            return cached
+
+        # Outside the heating season, a room too warm at the start of the step makes the occupants open the windows.
+        # The decision reads the restored start-of-step air, not this pass's solved air, so it cannot flip between
+        # passes. Airing raises the air node's ventilation conductance; the open share of the step is solved so the
+        # air cools toward the closing temperature and saturates at 1 when even full opening cannot reach it (the
+        # outdoor air may lie at or above the closing temperature). The last evaluated step result is reused, so the
+        # solve adds only a few 5R1C evaluations to the pass.
+        if self.buildingconfig.enable_opening_windows is True and self.occupants_open_the_windows(
+            is_heating_season=is_heating_season,
+            window_closing_temperature_in_celsius=self.buildingconfig.window_closing_temperature_in_celsius,
+            set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
+            indoor_air_temperature_in_celsius=indoor_air_temperature_at_start_of_step_in_celsius,
+            outside_temperature_in_celsius=temperature_outside_in_celsius,
+        ):
+            window_open_share_of_step = self.solve_airing_open_share(
+                lambda share: calc_step_for_share(share)[2],
+                self.buildingconfig.window_closing_temperature_in_celsius,
+            )
+            airing_used_conductance_in_watt_per_kelvin = (
+                window_open_share_of_step * airing_conductance_in_watt_per_kelvin
+            )
+            effective_ventilation_conductance_in_watt_per_kelvin = (
+                base_ventilation_conductance_in_watt_per_kelvin + airing_used_conductance_in_watt_per_kelvin
+            )
+            step_result = calc_step_for_share(window_open_share_of_step)
+            self.window_open = 1 if window_open_share_of_step > 0.0 else 0
+        else:
+            self.window_open = 0
+
         (
             thermal_mass_average_bulk_temperature_in_celsius,
             # heat_loss_in_watt,
@@ -1096,19 +1200,13 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             next_thermal_mass_temperature_in_celsius,
             internal_heat_flux_to_indoor_air_in_watt,
             total_thermal_mass_heat_flux_in_watt,
-        ) = self.calc_crank_nicolson(
-            thermal_power_delivered_in_watt=thermal_power_delivered_in_watt,
-            internal_heat_gains_in_watt=internal_heat_gains_in_watt,
-            solar_heat_gains_in_watt=solar_heat_gain_through_windows_in_watt,
-            outside_temperature_in_celsius=temperature_outside_in_celsius,
-            thermal_mass_temperature_prev_in_celsius=previous_thermal_mass_temperature_in_celsius,
-        )
+        ) = step_result
         # The next step starts from the mass's end-of-step temperature T_m,t (ISO 13790 C.4). The step average
         # (T_m,t-1 + T_m,t) / 2 (C.9) is what this step's surface and air equations use and what the thermal mass
         # output publishes; carrying the average forward would let the mass keep only half its net heat per step.
         self.state.thermal_mass_temperature_in_celsius = next_thermal_mass_temperature_in_celsius
-        # The losses use the node temperatures of the solve, before airing below overwrites the published air
-        # temperature: airing moves no heat in this model.
+        # Both ventilation flows use the step's solved air temperature and the same effective conductance the node
+        # equations used, split into the base ventilation part and the airing part so each leaves on its own port.
         heat_losses = self.heat_losses_to_outside_in_watt(
             indoor_air_temperature_in_celsius=indoor_air_temperature_in_celsius,
             internal_surface_temperature_in_celsius=internal_surface_temperature_in_celsius,
@@ -1116,34 +1214,14 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             outside_temperature_in_celsius=temperature_outside_in_celsius,
             internal_heat_gains_in_watt=internal_heat_gains_in_watt,
             solar_heat_gains_in_watt=solar_heat_gain_through_windows_in_watt,
+            ventilation_conductance_in_watt_per_kelvin=effective_ventilation_conductance_in_watt_per_kelvin,
+            airing_conductance_in_watt_per_kelvin=airing_used_conductance_in_watt_per_kelvin,
         )
         thermal_mass_stored_energy_increase_in_watt_hour = (
             self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
             * (next_thermal_mass_temperature_in_celsius - previous_thermal_mass_temperature_in_celsius)
             / SECONDS_PER_HOUR
         )
-
-        # The heating season is a daily signal, so it cannot change between the passes of one step: it decides whether
-        # the occupants may open the windows and, by default (``both_set_points_every_step=False``), which of the two
-        # set temperatures the theoretical demand holds.
-        is_heating_season = stsv.get_input_value(self.heating_season_channel) > 0.5
-
-        # Outside the heating season, a room too warm makes the occupants exchange its air by opening the windows, until
-        # the outside temperature or the initial temperature is reached.
-        if self.buildingconfig.enable_opening_windows is True and self.occupants_open_the_windows(
-            is_heating_season=is_heating_season,
-            initial_temperature_in_celsius=self.buildingconfig.initial_internal_temperature_in_celsius,
-            set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
-            indoor_air_temperature_in_celsius=indoor_air_temperature_in_celsius,
-            outside_temperature_in_celsius=temperature_outside_in_celsius,
-        ):
-            indoor_air_temperature_in_celsius = max(
-                self.buildingconfig.initial_internal_temperature_in_celsius,
-                temperature_outside_in_celsius,
-            )
-            self.window_open = 1
-        else:
-            self.window_open = 0
 
         # The thermostat owns the room band and has already applied both L2 shifts to its effective set point.
         set_heating_temperature_modified_in_celsius = stsv.get_input_value(self.effective_set_heating_temperature_channel)
@@ -1158,6 +1236,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
                 next_thermal_mass_temperature_in_celsius=next_thermal_mass_temperature_in_celsius,
                 heat_flux_indoor_air_in_watt=internal_heat_flux_to_indoor_air_in_watt,
                 heat_flux_internal_room_surface_in_watt=internal_heat_flux_to_internal_room_surface_in_watt,
+                ventilation_conductance_in_watt_per_kelvin=effective_ventilation_conductance_in_watt_per_kelvin,
             )
         except ValueError as error:
             raise ValueError(f"Building {self.component_name!r} at timestep {timestep}: {error}") from error
@@ -1261,7 +1340,9 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             self.open_window_channel,
             self.window_open,
         )
+        stsv.set_output_value(self.window_open_share_of_step_channel, window_open_share_of_step)
         stsv.set_output_value(self.ventilation_loss_channel, heat_losses.ventilation_in_watt)
+        stsv.set_output_value(self.airing_loss_channel, heat_losses.airing_in_watt)
         stsv.set_output_value(self.transmission_loss_windows_and_doors_channel, heat_losses.windows_and_doors_in_watt)
         stsv.set_output_value(self.transmission_loss_opaque_channel, heat_losses.opaque_in_watt)
         stsv.set_output_value(self.gains_lost_through_windows_channel, heat_losses.gains_lost_through_windows_in_watt)
@@ -1306,12 +1387,98 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             indoor_air_temperature_in_celsius - outside_temperature_in_celsius
         )
 
+    @staticmethod
+    def solve_airing_open_share(
+        air_temperature_for_share: Callable[[float], float],
+        closing_temperature_in_celsius: float,
+        *,
+        tolerance_in_kelvin: float = 1e-4,
+        maximum_iterations: int = 60,
+    ) -> float:
+        """Return the share of the step the windows are open so the solved air cools toward the closing temperature.
+
+        The air temperature is a continuous function of the window-open share f in [0, 1], falling as more
+        ventilation to the cooler outdoors is applied. If the shut-window air already ends at or below the closing
+        temperature, f is 0; if even a full step of airing stays at or above it, f is 1. Otherwise a bracketed Brent
+        root search finds the share whose air is half a tolerance above the closing temperature, so the returned side
+        is at or above the closing temperature and within ``tolerance_in_kelvin`` above it. Returning that side
+        guarantees a strict thermostat at the closing temperature never sees an undershoot. For example, with
+        T(f) = 25 - 6 f and a closing temperature of 22 °C, the solved share is about 0.5.
+
+        Args:
+            air_temperature_for_share: The step's solved indoor air temperature in °C for a candidate open share.
+            closing_temperature_in_celsius: The temperature the aired air cools toward, in °C.
+            tolerance_in_kelvin: Distance above the closing temperature at which the hotter bracket side is accepted,
+                in K; the default matches the simulator's 1e-4 K convergence threshold.
+            maximum_iterations: The root-search steps allowed before the search fails loudly.
+
+        Returns:
+            The open share in [0, 1], whose solved air is at or above the closing temperature when a root exists.
+
+        Raises:
+            ValueError: If a temperature evaluation or the closing temperature is non-finite, the tolerance or
+                iteration limit is invalid, or the search does not converge within the iteration limit.
+        """
+        if not math.isfinite(closing_temperature_in_celsius):
+            raise ValueError(
+                f"The closing temperature {closing_temperature_in_celsius!r} is not finite; the airing share cannot be solved."
+            )
+        if not math.isfinite(tolerance_in_kelvin) or tolerance_in_kelvin <= 0.0:
+            raise ValueError(
+                f"The airing root tolerance {tolerance_in_kelvin!r} K must be finite and positive."
+            )
+        if maximum_iterations < 1:
+            raise ValueError(f"The airing root search needs at least one iteration, got {maximum_iterations!r}.")
+
+        def evaluate(share: float) -> float:
+            temperature_in_celsius = air_temperature_for_share(share)
+            if not math.isfinite(temperature_in_celsius):
+                raise ValueError(
+                    f"The air temperature {temperature_in_celsius!r} at window-open share {share!r} is not finite; "
+                    "the airing share cannot be solved."
+                )
+            return float(temperature_in_celsius)
+
+        temperature_at_shut_in_celsius = evaluate(0.0)
+        if temperature_at_shut_in_celsius <= closing_temperature_in_celsius + 0.5 * tolerance_in_kelvin:
+            return 0.0
+        temperature_at_open_in_celsius = evaluate(1.0)
+        if temperature_at_open_in_celsius >= closing_temperature_in_celsius:
+            return 1.0
+
+        target_temperature_in_celsius = closing_temperature_in_celsius + 0.5 * tolerance_in_kelvin
+        try:
+            share = float(
+                brentq(
+                    lambda candidate_share: evaluate(candidate_share) - target_temperature_in_celsius,
+                    0.0,
+                    1.0,
+                    xtol=1e-12,
+                    rtol=1e-12,
+                    maxiter=maximum_iterations,
+                )
+            )
+        except (ValueError, RuntimeError) as error:
+            raise ValueError(
+                f"The airing share did not reach the closing temperature {closing_temperature_in_celsius!r} °C within "
+                f"{maximum_iterations} iterations and {tolerance_in_kelvin!r} K tolerance: {error}"
+            ) from error
+        solved_temperature_in_celsius = evaluate(share)
+        if not closing_temperature_in_celsius <= solved_temperature_in_celsius <= (
+            closing_temperature_in_celsius + tolerance_in_kelvin
+        ):
+            raise ValueError(
+                f"The airing share did not reach the closing temperature {closing_temperature_in_celsius!r} °C within "
+                f"{tolerance_in_kelvin!r} K tolerance: share {share!r} gives {solved_temperature_in_celsius!r} °C."
+            )
+        return share
+
     @classmethod
     def occupants_open_the_windows(
         cls,
         *,
         is_heating_season: bool,
-        initial_temperature_in_celsius: float,
+        window_closing_temperature_in_celsius: float,
         set_cooling_temperature_in_celsius: float,
         indoor_air_temperature_in_celsius: float,
         outside_temperature_in_celsius: float,
@@ -1320,24 +1487,24 @@ class Building(DynamicComponent, cp.PhysicsComponent):
 
         They do outside the heating season only, when the room is more than :attr:`WINDOW_OPENING_MARGIN_IN_KELVIN`
         above the cooling set temperature, the outside is cooler than the room, and the cooling set temperature lies
-        above the initial temperature the aired room falls back to. For example, with a 22 °C initial and a 25 °C
-        cooling set temperature, a room at 25.5 °C with 18 °C outside is aired outside the heating season, a room at
-        exactly 25.0 °C (where a distribution system cooling it in the same step leaves it) is not, and no room is
-        aired in the heating season. A building whose configuration does not enable opening windows never airs, and
-        :meth:`i_simulate` checks that before it asks.
+        above the window closing temperature the aired room cools toward. For example, with a 22 °C closing
+        temperature and a 25 °C cooling set temperature, a room at 25.5 °C with 18 °C outside is aired outside the
+        heating season, a room at exactly 25.0 °C (where a distribution system cooling it in the same step leaves it)
+        is not, and no room is aired in the heating season. A building whose configuration does not enable opening
+        windows never airs, and :meth:`i_simulate` checks that before it asks.
 
-        Why the heating season (owner decision of 2026-12-02, renovisorissues #126): in the heating season the room is
-        heated, and airing it here only overwrites the published air temperature with the initial one, so a room heated
-        to 28 °C against a 25 °C cooling set temperature would publish 22 °C whenever it crossed the opening threshold,
-        and its windows would open and shut with every pass in which the delivered heat changes. The heating season is a
-        daily signal, so it cannot change within a step.
+        The decision reads the air temperature at the start of the step, which no pass moves, so it cannot flip within
+        a step (:meth:`i_simulate`). Airing itself is a ventilation heat flow that cools through the 5R1C solve toward
+        :attr:`BuildingConfig.window_closing_temperature_in_celsius`, saturating at a fully open step when even that
+        cannot reach it (for example when the outdoor air lies at or above the closing temperature), and booked on its
+        own energy port. Why the heating season stays shut (owner decision of 2026-12-02, renovisorissues #126): the
+        room is heated then, and the heating season is a daily signal that cannot change within a step.
 
         Args:
             is_heating_season: Whether this day belongs to the heating season, the heating curve's ``HeatingSeason``.
-            initial_temperature_in_celsius: The building's initial indoor temperature, which an aired room falls back
-                to unless the outside is warmer, in °C.
+            window_closing_temperature_in_celsius: The temperature the aired room cools toward, in °C.
             set_cooling_temperature_in_celsius: The cooling set temperature, in °C.
-            indoor_air_temperature_in_celsius: The indoor air temperature of this step before airing, in °C.
+            indoor_air_temperature_in_celsius: The indoor air temperature at the start of the step, in °C.
             outside_temperature_in_celsius: The outside temperature, in °C.
 
         Returns:
@@ -1345,7 +1512,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         """
         return (
             not is_heating_season
-            and initial_temperature_in_celsius
+            and window_closing_temperature_in_celsius
             < set_cooling_temperature_in_celsius
             < indoor_air_temperature_in_celsius - cls.WINDOW_OPENING_MARGIN_IN_KELVIN
             and outside_temperature_in_celsius < indoor_air_temperature_in_celsius
@@ -1566,6 +1733,12 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             self.heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin,
             self.thermal_conductance_by_ventilation_in_watt_per_kelvin,
         ) = self.get_conductances()
+        #: The extra ventilation conductance open windows add to the indoor air node, in W/K: the class air-change
+        #: rate times the heated air volume's volumetric heat capacity.
+        self.airing_conductance_in_watt_per_kelvin = BuildingInformation.airing_conductance_in_watt_per_kelvin(
+            air_change_rate_per_hour=self.AIRING_AIR_CHANGE_RATE_PER_HOUR,
+            air_volume_in_m3=self.my_building_information.air_volume_in_m3,
+        )
         #: The share of the solar gains and of the internal gains' half not given to the air that ISO 13790's gain
         #: split (C.2, C.3) puts on no node, H_tr_w / (h_ms A_t), dimensionless: the gains on the window surfaces,
         #: which leave through the windows. About 0.8 % in the household twins.
@@ -2225,6 +2398,36 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     # Calculation of the heat transfer coefficients or thermal conductances.
     # (**/*** Check header)
 
+    def _effective_ventilation_conductance_in_watt_per_kelvin(
+        self, ventilation_conductance_in_watt_per_kelvin: Optional[float]
+    ) -> float:
+        """Return the ventilation conductance argument, or the building's base conductance when it is ``None``."""
+        if ventilation_conductance_in_watt_per_kelvin is None:
+            return self.thermal_conductance_by_ventilation_in_watt_per_kelvin
+        return ventilation_conductance_in_watt_per_kelvin
+
+    def _transmission_heat_transfer_coeffs_in_watt_per_kelvin(
+        self, ventilation_conductance_in_watt_per_kelvin: float
+    ) -> Tuple[float, float, float]:
+        """Return H_tr_1, H_tr_2 and H_tr_3 (ISO 13790 C.6 to C.8) for one ventilation conductance, in W/K."""
+        transmission_heat_transfer_coeff_1_in_watt_per_kelvin = 1.0 / (
+            1.0 / ventilation_conductance_in_watt_per_kelvin
+            + 1.0 / self.heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin
+        )
+        transmission_heat_transfer_coeff_2_in_watt_per_kelvin = (
+            transmission_heat_transfer_coeff_1_in_watt_per_kelvin
+            + self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin
+        )
+        transmission_heat_transfer_coeff_3_in_watt_per_kelvin = 1.0 / (
+            1.0 / transmission_heat_transfer_coeff_2_in_watt_per_kelvin
+            + 1.0 / self.internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
+        )
+        return (
+            transmission_heat_transfer_coeff_1_in_watt_per_kelvin,
+            transmission_heat_transfer_coeff_2_in_watt_per_kelvin,
+            transmission_heat_transfer_coeff_3_in_watt_per_kelvin,
+        )
+
     @property
     def transmission_heat_transfer_coeff_1_in_watt_per_kelvin(
         self,
@@ -2234,10 +2437,9 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         # (C.6) in [C.3 ISO 13790]
         Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] (** Check header)
         """
-        return 1.0 / (
-            1.0 / self.thermal_conductance_by_ventilation_in_watt_per_kelvin
-            + 1.0 / self.heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin
-        )
+        return self._transmission_heat_transfer_coeffs_in_watt_per_kelvin(
+            self.thermal_conductance_by_ventilation_in_watt_per_kelvin
+        )[0]
 
     @property
     def transmission_heat_transfer_coeff_2_in_watt_per_kelvin(
@@ -2248,10 +2450,9 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         # (C.7) in [C.3 ISO 13790]
         Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] (** Check header)
         """
-        return (
-            self.transmission_heat_transfer_coeff_1_in_watt_per_kelvin
-            + self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin
-        )
+        return self._transmission_heat_transfer_coeffs_in_watt_per_kelvin(
+            self.thermal_conductance_by_ventilation_in_watt_per_kelvin
+        )[1]
 
     @property
     def transmission_heat_transfer_coeff_3_in_watt_per_kelvin(
@@ -2262,10 +2463,9 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         # (C.8) in [C.3 ISO 13790]
         Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] (** Check header)
         """
-        return 1.0 / (
-            1.0 / self.transmission_heat_transfer_coeff_2_in_watt_per_kelvin
-            + 1.0 / self.internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
-        )
+        return self._transmission_heat_transfer_coeffs_in_watt_per_kelvin(
+            self.thermal_conductance_by_ventilation_in_watt_per_kelvin
+        )[2]
 
     def get_thermal_conductance_between_exterior_and_windows_and_door_in_watt_per_kelvin(
         self,
@@ -2479,12 +2679,19 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         self,
         previous_thermal_mass_temperature_in_celsius: float,
         equivalent_heat_flux_in_watt: float,
+        ventilation_conductance_in_watt_per_kelvin: Optional[float] = None,
     ) -> float:
         """Primary Equation, calculates the temperature of the next time step: T_m,t.
 
         # (C.4) in [C.3 ISO 13790]
         Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] (** Check header)
         """
+        effective_ventilation_conductance_in_watt_per_kelvin = self._effective_ventilation_conductance_in_watt_per_kelvin(
+            ventilation_conductance_in_watt_per_kelvin
+        )
+        transmission_heat_transfer_coeff_3_in_watt_per_kelvin = self._transmission_heat_transfer_coeffs_in_watt_per_kelvin(
+            effective_ventilation_conductance_in_watt_per_kelvin
+        )[2]
         next_thermal_mass_temperature_in_celsius = float(
             (
                 previous_thermal_mass_temperature_in_celsius
@@ -2495,7 +2702,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
                     )
                     - 0.5
                     * (
-                        self.transmission_heat_transfer_coeff_3_in_watt_per_kelvin
+                        transmission_heat_transfer_coeff_3_in_watt_per_kelvin
                         + self.external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
                     )
                 )
@@ -2508,7 +2715,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             )
             + 0.5
             * (
-                self.transmission_heat_transfer_coeff_3_in_watt_per_kelvin
+                transmission_heat_transfer_coeff_3_in_watt_per_kelvin
                 + self.external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
             )
         )
@@ -2522,6 +2729,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         heat_flux_thermal_mass_in_watt: float,
         heat_flux_internal_room_surface_in_watt: float,
         heat_flux_indoor_air_in_watt: float,
+        ventilation_conductance_in_watt_per_kelvin: Optional[float] = None,
     ) -> float:
         """Calculate a global heat transfer: Phi_m_tot.
 
@@ -2533,26 +2741,34 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         # ASSUMPTION: Supply air comes straight from the outside air
         # here Phi_HC,nd is not heating or cooling demand but thermal power delivered
         t_supply = temperature_outside_in_celsius
+        effective_ventilation_conductance_in_watt_per_kelvin = self._effective_ventilation_conductance_in_watt_per_kelvin(
+            ventilation_conductance_in_watt_per_kelvin
+        )
+        (
+            transmission_heat_transfer_coeff_1_in_watt_per_kelvin,
+            transmission_heat_transfer_coeff_2_in_watt_per_kelvin,
+            transmission_heat_transfer_coeff_3_in_watt_per_kelvin,
+        ) = self._transmission_heat_transfer_coeffs_in_watt_per_kelvin(effective_ventilation_conductance_in_watt_per_kelvin)
 
         equivalent_heat_flux_in_watt = float(
             heat_flux_thermal_mass_in_watt
             + self.external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
             * temperature_outside_in_celsius
-            + self.transmission_heat_transfer_coeff_3_in_watt_per_kelvin
+            + transmission_heat_transfer_coeff_3_in_watt_per_kelvin
             * (
                 heat_flux_internal_room_surface_in_watt
                 + self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin
                 * temperature_outside_in_celsius
-                + self.transmission_heat_transfer_coeff_1_in_watt_per_kelvin
+                + transmission_heat_transfer_coeff_1_in_watt_per_kelvin
                 * (
                     (
                         (heat_flux_indoor_air_in_watt + thermal_power_delivered_in_watt)
-                        / self.thermal_conductance_by_ventilation_in_watt_per_kelvin
+                        / effective_ventilation_conductance_in_watt_per_kelvin
                     )
                     + t_supply
                 )
             )
-            / self.transmission_heat_transfer_coeff_2_in_watt_per_kelvin
+            / transmission_heat_transfer_coeff_2_in_watt_per_kelvin
         )
 
         return equivalent_heat_flux_in_watt
@@ -2576,6 +2792,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         thermal_power_delivered_in_watt: float,
         heat_flux_internal_room_surface_in_watt: float,
         heat_flux_indoor_air_in_watt: float,
+        ventilation_conductance_in_watt_per_kelvin: Optional[float] = None,
     ) -> float:
         """Calculate the temperature of the inside room surfaces: T_s.
 
@@ -2586,22 +2803,28 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         # ASSUMPTION: Supply air comes straight from the outside air
         # here Phi_HC,nd is not heating or cooling demand but thermal power delivered
         t_supply = temperature_outside_in_celsius
+        effective_ventilation_conductance_in_watt_per_kelvin = self._effective_ventilation_conductance_in_watt_per_kelvin(
+            ventilation_conductance_in_watt_per_kelvin
+        )
+        transmission_heat_transfer_coeff_1_in_watt_per_kelvin = self._transmission_heat_transfer_coeffs_in_watt_per_kelvin(
+            effective_ventilation_conductance_in_watt_per_kelvin
+        )[0]
 
         return float(
             self.internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
             * thermal_mass_temperature_in_celsius
             + heat_flux_internal_room_surface_in_watt
             + self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin * temperature_outside_in_celsius
-            + self.transmission_heat_transfer_coeff_1_in_watt_per_kelvin
+            + transmission_heat_transfer_coeff_1_in_watt_per_kelvin
             * (
                 t_supply
                 + (heat_flux_indoor_air_in_watt + thermal_power_delivered_in_watt)
-                / self.thermal_conductance_by_ventilation_in_watt_per_kelvin
+                / effective_ventilation_conductance_in_watt_per_kelvin
             )
         ) / float(
             self.internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
             + self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin
-            + self.transmission_heat_transfer_coeff_1_in_watt_per_kelvin
+            + transmission_heat_transfer_coeff_1_in_watt_per_kelvin
         )
 
     def calc_temperature_of_the_inside_air_in_celsius(
@@ -2610,6 +2833,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         temperature_internal_room_surfaces_in_celsius: float,
         thermal_power_delivered_in_watt: float,
         heat_flux_indoor_air_in_watt: float,
+        ventilation_conductance_in_watt_per_kelvin: Optional[float] = None,
     ) -> float:
         """Calculate the temperature of the air node: T_air.
 
@@ -2620,16 +2844,19 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         # ASSUMPTION: Supply air comes straight from the outside air
         # here Phi_HC,nd is not heating or cooling demand but thermal power delivered
         t_supply = temperature_outside_in_celsius
+        effective_ventilation_conductance_in_watt_per_kelvin = self._effective_ventilation_conductance_in_watt_per_kelvin(
+            ventilation_conductance_in_watt_per_kelvin
+        )
 
         return (
             self.heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin
             * temperature_internal_room_surfaces_in_celsius
-            + self.thermal_conductance_by_ventilation_in_watt_per_kelvin * t_supply
+            + effective_ventilation_conductance_in_watt_per_kelvin * t_supply
             + thermal_power_delivered_in_watt
             + heat_flux_indoor_air_in_watt
         ) / (
             self.heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin
-            + self.thermal_conductance_by_ventilation_in_watt_per_kelvin
+            + effective_ventilation_conductance_in_watt_per_kelvin
         )
 
     def calc_crank_nicolson(
@@ -2639,6 +2866,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         outside_temperature_in_celsius: float,
         thermal_mass_temperature_prev_in_celsius: float,
         thermal_power_delivered_in_watt: float,
+        ventilation_conductance_in_watt_per_kelvin: Optional[float] = None,
     ) -> Tuple[float, float, float, float, float, float, float, float]:  # , float]:
         """Determine node temperatures and computes derivation to determine the new node temperatures.
 
@@ -2666,12 +2894,14 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             heat_flux_indoor_air_in_watt=heat_flux_to_indoor_air_in_watt,
             heat_flux_internal_room_surface_in_watt=heat_flux_to_internal_room_surface_in_watt,
             heat_flux_thermal_mass_in_watt=heat_flux_to_thermal_mass_in_watt,
+            ventilation_conductance_in_watt_per_kelvin=ventilation_conductance_in_watt_per_kelvin,
         )
 
         # calculates the new bulk temperature POINT from the old one # CHECKED Requires t_m_prev
         next_thermal_mass_temperature_in_celsius = self.calc_next_thermal_mass_temperature_in_celsius(
             thermal_mass_temperature_prev_in_celsius,
             equivalent_heat_flux_in_watt=total_thermal_mass_heat_flux_in_watt,
+            ventilation_conductance_in_watt_per_kelvin=ventilation_conductance_in_watt_per_kelvin,
         )
 
         # calculates the AVERAGE bulk temperature used for the remaining
@@ -2690,6 +2920,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             thermal_power_delivered_in_watt,
             heat_flux_indoor_air_in_watt=heat_flux_to_indoor_air_in_watt,
             heat_flux_internal_room_surface_in_watt=heat_flux_to_internal_room_surface_in_watt,
+            ventilation_conductance_in_watt_per_kelvin=ventilation_conductance_in_watt_per_kelvin,
         )
 
         # Updates indoor air temperature (t_air)
@@ -2698,6 +2929,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             internal_room_surface_temperature_in_celsius,
             thermal_power_delivered_in_watt,
             heat_flux_indoor_air_in_watt=heat_flux_to_indoor_air_in_watt,
+            ventilation_conductance_in_watt_per_kelvin=ventilation_conductance_in_watt_per_kelvin,
         )
 
         return (
@@ -2721,16 +2953,20 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         outside_temperature_in_celsius: float,
         internal_heat_gains_in_watt: float,
         solar_heat_gains_in_watt: float,
+        ventilation_conductance_in_watt_per_kelvin: Optional[float] = None,
+        airing_conductance_in_watt_per_kelvin: float = 0.0,
     ) -> BuildingHeatLossesInWatt:
         """Return the heat flows by which the heated zone loses heat to the outside over one step, in W.
 
         The 5R1C model of ISO 13790 (annex C) connects its three nodes to the outside through three conductances: the
-        ventilation H_ve from the indoor air (the supply air is outside air), H_tr_w through windows and doors from
-        the internal surface, and the external part of the opaque elements H_tr_em from the thermal mass. Its gain
-        split (C.2, C.3) gives the share H_tr_w / (h_ms A_t) of the solar gains and of half the internal gains to no
-        node: the gains on the window surfaces, which leave through the windows. Over a step solved with these node
-        temperatures, the heating and the gains equal the four losses plus C_m times the mass's temperature change
-        per second. For example, with the indoor air at 20 °C and 0 °C outside, the ventilation loses H_ve * 20 K.
+        ventilation from the indoor air (the supply air is outside air), H_tr_w through windows and doors from the
+        internal surface, and the external part of the opaque elements H_tr_em from the thermal mass. Its gain split
+        (C.2, C.3) gives the share H_tr_w / (h_ms A_t) of the solar gains and of half the internal gains to no node:
+        the gains on the window surfaces, which leave through the windows. Open windows raise the air node's
+        ventilation conductance; the effective conductance is split into base ventilation and airing so each flow is
+        booked separately. Over a step solved with these node temperatures, the heating and the gains equal the losses
+        plus C_m times the mass's temperature change per second. For example, with the indoor air at 20 °C and 0 °C
+        outside, the ventilation loses H_ve * 20 K.
 
         Args:
             indoor_air_temperature_in_celsius: The indoor air temperature of the step's solve, in °C.
@@ -2740,14 +2976,27 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             outside_temperature_in_celsius: The outside temperature, in °C.
             internal_heat_gains_in_watt: The internal heat gains of residents and devices, in W.
             solar_heat_gains_in_watt: The solar heat gains through the windows, in W.
+            ventilation_conductance_in_watt_per_kelvin: The effective total ventilation conductance of the step's
+                solve, in W/K; ``None`` uses the building's base ventilation conductance.
+            airing_conductance_in_watt_per_kelvin: The part of the effective ventilation conductance that open
+                windows add, in W/K; zero while the windows are shut.
 
         Returns:
-            The four losses, each in W, negative where the outside is warmer than its node.
+            The five losses, each in W, negative where the outside is warmer than its node.
         """
+        effective_ventilation_conductance_in_watt_per_kelvin = (
+            self.thermal_conductance_by_ventilation_in_watt_per_kelvin
+            if ventilation_conductance_in_watt_per_kelvin is None
+            else ventilation_conductance_in_watt_per_kelvin
+        )
+        base_ventilation_conductance_in_watt_per_kelvin = (
+            effective_ventilation_conductance_in_watt_per_kelvin - airing_conductance_in_watt_per_kelvin
+        )
+        indoor_air_minus_outside_in_kelvin = indoor_air_temperature_in_celsius - outside_temperature_in_celsius
         # positional, in the order of the fields: this runs in every pass, and keyword arguments cost more
         return BuildingHeatLossesInWatt(
-            self.thermal_conductance_by_ventilation_in_watt_per_kelvin
-            * (indoor_air_temperature_in_celsius - outside_temperature_in_celsius),
+            base_ventilation_conductance_in_watt_per_kelvin * indoor_air_minus_outside_in_kelvin,
+            airing_conductance_in_watt_per_kelvin * indoor_air_minus_outside_in_kelvin,
             self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin
             * (internal_surface_temperature_in_celsius - outside_temperature_in_celsius),
             self.external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
@@ -2769,6 +3018,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         next_thermal_mass_temperature_in_celsius: float,
         heat_flux_internal_room_surface_in_watt: float,
         heat_flux_indoor_air_in_watt: float,
+        ventilation_conductance_in_watt_per_kelvin: Optional[float] = None,
     ) -> float:
         """Return the thermal power that holds the room at its set temperature in this step, in W (ISO 13790 C.4).
 
@@ -2809,6 +3059,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             next_thermal_mass_temperature_in_celsius=next_thermal_mass_temperature_in_celsius,
             heat_flux_indoor_air_in_watt=heat_flux_indoor_air_in_watt,
             heat_flux_internal_room_surface_in_watt=heat_flux_internal_room_surface_in_watt,
+            ventilation_conductance_in_watt_per_kelvin=ventilation_conductance_in_watt_per_kelvin,
         )
 
         # The set temperature the free room misses in this step, if any.
@@ -2832,6 +3083,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             next_thermal_mass_temperature_in_celsius=next_thermal_mass_temperature_in_celsius,
             heat_flux_indoor_air_in_watt=heat_flux_indoor_air_in_watt,
             heat_flux_internal_room_surface_in_watt=heat_flux_internal_room_surface_in_watt,
+            ventilation_conductance_in_watt_per_kelvin=ventilation_conductance_in_watt_per_kelvin,
         )
         return float(
             self.calc_theoretical_thermal_building_demand_when_heating_or_cooling_needed_step_two(
@@ -2897,6 +3149,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         next_thermal_mass_temperature_in_celsius: float,
         heat_flux_internal_room_surface_in_watt: float,
         heat_flux_indoor_air_in_watt: float,
+        ventilation_conductance_in_watt_per_kelvin: Optional[float] = None,
     ) -> Any:
         """Calculate indoor air temperature for zero thermal power delivered (Phi_HC_nd) according to ISO 13790 (C.4.2)."""
 
@@ -2917,6 +3170,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             thermal_power_delivered_in_watt=zero_thermal_power_delivered_in_watt,
             heat_flux_indoor_air_in_watt=heat_flux_indoor_air_in_watt,
             heat_flux_internal_room_surface_in_watt=heat_flux_internal_room_surface_in_watt,
+            ventilation_conductance_in_watt_per_kelvin=ventilation_conductance_in_watt_per_kelvin,
         )
 
         # indoor air temperature named zero
@@ -2925,6 +3179,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             temperature_internal_room_surfaces_in_celsius=internal_room_surface_temperature_in_celsius,
             thermal_power_delivered_in_watt=zero_thermal_power_delivered_in_watt,
             heat_flux_indoor_air_in_watt=heat_flux_indoor_air_in_watt,
+            ventilation_conductance_in_watt_per_kelvin=ventilation_conductance_in_watt_per_kelvin,
         )
         return indoor_air_temperature_zero_in_celsius
 
@@ -2935,6 +3190,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         next_thermal_mass_temperature_in_celsius: float,
         heat_flux_internal_room_surface_in_watt: float,
         heat_flux_indoor_air_in_watt: float,
+        ventilation_conductance_in_watt_per_kelvin: Optional[float] = None,
     ) -> Any:
         """Calculate indoor air temperature for thermal power delivered (Phi_HC_nd) of 10 W/m2 according to ISO 13790 (C.4.2)."""
         heating_power_in_watt_per_m2 = 10
@@ -2956,6 +3212,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             thermal_power_delivered_in_watt=ten_thermal_power_delivered_in_watt,
             heat_flux_indoor_air_in_watt=heat_flux_indoor_air_in_watt,
             heat_flux_internal_room_surface_in_watt=heat_flux_internal_room_surface_in_watt,
+            ventilation_conductance_in_watt_per_kelvin=ventilation_conductance_in_watt_per_kelvin,
         )
 
         # indoor air temperature named zero
@@ -2964,6 +3221,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             temperature_internal_room_surfaces_in_celsius=internal_room_surface_temperature_in_celsius,
             thermal_power_delivered_in_watt=ten_thermal_power_delivered_in_watt,
             heat_flux_indoor_air_in_watt=heat_flux_indoor_air_in_watt,
+            ventilation_conductance_in_watt_per_kelvin=ventilation_conductance_in_watt_per_kelvin,
         )
 
         return (

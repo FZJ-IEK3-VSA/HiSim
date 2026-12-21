@@ -87,4 +87,4 @@ tests:
       # 84.0 kWh at 21 kW)
   expect:
     - {kpi: Total energy consumption, member: Generator, min: 66, max: 96}
-      # 80.1 kWh measured at the defaults on the test day (1 January, Aachen), 8.3 kWh of it for DHW
+      # 80.3 kWh measured at the defaults on the test day (1 January, Aachen), 10.0 kWh of it for DHW

@@ -39,5 +39,5 @@ tests:
   monotone: []                                              # no numeric parameter: nothing to sweep
   expect:
     - {kpi: Total energy from grid, member: ElectricityMeter, min: 7, max: 10.5}
-      # 8.9 kWh measured: the residents' day (couple_both_at_work, 1 January) with the LPG seed 1; the seed decides
-      # what the couple does on one day (11.2 kWh with seed 0)
+      # 8.3 kWh measured: the residents' day (couple_both_at_work, 1 January) with the LPG seed 1 (8.9 kWh with
+      # LoadProfileGenerator 10.10.0, 11.2 kWh with its seed 0)

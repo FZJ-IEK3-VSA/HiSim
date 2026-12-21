@@ -154,4 +154,4 @@ tests:
       # a larger vessel has more surface
   expect:
     - {kpi: Total Gas consumption (energy), member: Boiler, min: 85, max: 120}
-      # 100.9 kWh measured at the defaults on the test day (1 January, Aachen)
+      # 93.6 kWh measured at the defaults on the test day (1 January, Aachen)

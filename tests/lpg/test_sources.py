@@ -7,7 +7,7 @@ import json
 import os
 import pathlib
 import types
-from typing import List
+from typing import Any, List, cast
 
 import pytest
 from pylpg import lpg_execution
@@ -128,11 +128,11 @@ def request_json_of(calcspec: LpgCalcSpec) -> dict:
     Returns:
         dict: the request's JSON.
     """
-    executor = types.SimpleNamespace(calculation_directory="/calculation")
+    executor = types.SimpleNamespace(calculation_src_directory="/calculation")
     executor.make_default_lpg_settings = lambda year: lpg_execution.LPGExecutor.make_default_lpg_settings(executor, year)  # type: ignore[arg-type]
     with contextlib.redirect_stdout(io.StringIO()):
         request = LocalPylpgSource.request_of(executor, calcspec)  # type: ignore[arg-type]  # the stand-in has what is read
-    request_json: dict = json.loads(request.to_json())
+    request_json: dict = json.loads(cast(Any, request).to_json())
     return request_json
 
 

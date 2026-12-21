@@ -61,17 +61,17 @@ OCCUPANCY_SERIES = (
     "number_of_residents",
 )
 
-#: The hash of a single CHR01 household's full-year 2021 series with seed 1, measured with the local LPG and the
-#: default configuration below. Another seed or a changed single-household loading path would move it.
-SINGLE_CHR01_SERIES_SHA256 = "516b05cf6fde6215b53a4d190e124cda6aad030810c169178d99e093e9cac74a"
+#: The hash of a single CHR01 household's full-year 2021 series with seed 1, measured with LoadProfileGenerator
+#: 11.0.0 (pylpg 0.2.0) and the default configuration below. Another release, another seed or a changed single-household
+#: loading path would move it.
+SINGLE_CHR01_SERIES_SHA256 = "1f7bb735b854265aa3f6fc2f7314a1748e353b076834bc971eb0b1543b8215b7"
 
-#: Measured 2021 deviations of two CHR02 duplicates (seeds 1 and 2) from 2 x one household with the local LPG:
-#: electricity 0.31 %, device heat 0.33 %, water 0.83 %, resident heat 0.01 %, residents 0.07 %. Another pair of
-#: seeds measured up to 1.38 %. The 5 % band leaves wide headroom over both.
+#: Measured 2021 deviations of two CHR02 duplicates (seeds 1 and 2) from 2 x one household with
+#: LoadProfileGenerator 11.0.0: electricity 0.24 %, device heat 0.17 %, water 1.51 %, resident heat 0.10 %, residents
+#: 0.10 % (with 10.10.0: 0.31 %, 0.33 %, 0.83 %, 0.01 %, 0.07 %). The 5 % band leaves wide headroom over both.
 DUPLICATE_YEARLY_SPREAD_BAND_RELATIVE = 0.05
 #: The LPG seed also chooses bodily-activity profiles, so even the resident count is not exactly additive;
-#: its measured 2021 deviation is 0.07 % (0.12 % with another pair of seeds), pinned here to 0.3 % to catch a dropped
-#: or mis-scaled household.
+#: its measured 2021 deviation is 0.10 %, pinned here to 0.3 % to catch a dropped or mis-scaled household.
 RESIDENT_COUNT_SPREAD_BAND_RELATIVE = 0.003
 
 
@@ -120,7 +120,7 @@ def test_occupancy_scaling_with_local_lpg(tmp_path: pathlib.Path) -> None:
 
     The one-household baseline's sums are all non-zero. The two identical CHR02 households are seeded
     differently, so their stochastic yearly sums stay within the measured duplicate-spread band of twice
-    one household (largest measured 2021 deviation 0.83 %, asserted at 5 %), and the resident count, which
+    one household (largest measured 2021 deviation 1.51 %, asserted at 5 %), and the resident count, which
     also varies with the LPG seed's activity choices, stays within its tight measured 0.3 % band. Their
     summed electricity peak is strictly below twice the single peak (coincidence factor < 1 relative to two
     independent copies). The old assertion of exact 2x instantaneous equality pinned the bug of identical
@@ -184,7 +184,7 @@ def test_duplicate_household_profiles_differ_and_reproduce_across_processes(tmp_
     """Catches two CHR01 duplicates sharing one profile, or a rerun differing across cache state or processes.
 
     The pair is two calcspecs, seeded 1 and 2, each with a cache entry of its own. Their electricity
-    arrays differ and their yearly sums lie within the measured duplicate-spread band (0.79 % measured for
+    arrays differ and their yearly sums lie within the measured duplicate-spread band (0.41 % measured for
     CHR01 in 2021, asserted at 5 %); a warm rebuild and a cold subprocess rerun under another PYTHONHASHSEED
     reproduce the full-year series bit for bit.
     """

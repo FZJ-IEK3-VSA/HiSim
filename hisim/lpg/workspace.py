@@ -1,9 +1,9 @@
 """Allocates and reclaims the working directory that a local LoadProfileGenerator run computes in.
 
-``pylpg`` does not let a caller choose where it works. ``LPGExecutor.__init__`` hard-codes
-``self.working_directory = pathlib.Path(__file__).parent.absolute()`` and then derives
-``"C" + str(calculation_index)`` beneath it, so the run happens *inside the installed package* and
-the calculation index is the only isolation the library offers. HiSim used to default that index to
+Until 0.2.0 ``pylpg`` did not let a caller choose where it works: ``LPGExecutor.__init__`` hard-coded
+``self.working_directory = pathlib.Path(__file__).parent.absolute()`` and derived
+``"C" + str(calculation_index)`` beneath it, so the run happened *inside the installed package* and
+the calculation index was the only isolation the library offered. HiSim used to default that index to
 the constant ``1``, which meant every local-LPG process in one virtual environment computed in the
 same ``pylpg/C1`` directory: two at once corrupted each other's sqlite files, and whichever finished
 first deleted the directory the other was still using.
@@ -131,16 +131,17 @@ class PylpgWorkspace:
     def run_the_copy_not_the_original(cls, executor: "lpg_execution.LPGExecutor") -> None:
         """Points a constructed executor at the binary in its own directory instead of the shared one.
 
-        ``LPGExecutor.__init__`` copies the whole of ``LPG_linux`` into the calculation's ``C<index>``
-        directory -- the executable, the dlls and the 51 MB ``profilegenerator.db3`` -- and then
-        ``lpg_simengine_filepath`` returns the path in the *source* directory anyway, so every
-        calculation runs the one shared binary with only its working directory to itself. .NET
+        :meth:`start_executor` copies the whole of ``LPG_linux`` into the calculation's ``C<index>``
+        directory -- the executable, the dlls and the 52 MB ``profilegenerator.db3`` -- but
+        ``lpg_simengine_filepath`` returns the path in the *source* directory, so without this every
+        calculation would run the one shared binary with only its working directory to itself. .NET
         resolves the sqlite database beside the executable, which means concurrent calculations all
         open the same ``LPG_linux/profilegenerator.db3`` and the loser dies with
         ``SQLiteException ... database is locked``. It also means the shared executable is running
         whenever any calculation is, which is what makes a concurrent install fail with ``ETXTBSY``.
 
-        The isolation pylpg needs is therefore already on disk and simply not used. Redirecting the
+        That was measured with LoadProfileGenerator 10.10.0. pylpg 0.2.0 no longer copies the binaries and states
+        that release 11.0.0 only reads the database; HiSim keeps the copy, which is safe either way. Redirecting the
         source directory to the calculation directory makes ``lpg_simengine_filepath`` resolve to the
         copy, so each calculation runs its own binary next to its own database. ``copytree`` preserves
         the executable bit, so the copy is runnable as it stands.
@@ -218,14 +219,15 @@ class PylpgWorkspace:
     BINARY_DIRECTORY_NAME: ClassVar[str] = "pylpg"
 
     #: How the release is spelled in the download URL of ``LPGExecutor.retrieve_lpg_binaries``, e.g.
-    #: ``https://www.loadprofilegenerator.de/setup/LPG10.10.0_linux.zip``.
-    RELEASE_IN_DOWNLOAD_URL: ClassVar["re.Pattern[str]"] = re.compile(r"/(LPG\d+(?:\.\d+)+)_[A-Za-z]+\.zip")
+    #: ``https://github.com/FZJ-IEK3-VSA/LoadProfileGenerator/releases/download/v11.0.0/LPG11.0.0_linux_simengine.zip``.
+    #: ``Dockerfile.test`` repeats the pattern, because it runs before HiSim is in the image.
+    RELEASE_IN_DOWNLOAD_URL: ClassVar["re.Pattern[str]"] = re.compile(r"/(LPG\d+(?:\.\d+)+)_[A-Za-z_]+\.zip")
 
     _release: ClassVar[Optional[str]] = None
 
     @classmethod
     def lpg_release(cls) -> str:
-        """Returns the LoadProfileGenerator release pylpg downloads, e.g. ``LPG10.10.0``.
+        """Returns the LoadProfileGenerator release pylpg downloads, e.g. ``LPG11.0.0``.
 
         pylpg exposes the release nowhere but in the URLs hard-coded inside
         ``LPGExecutor.retrieve_lpg_binaries``, and the distribution carries no version metadata to
@@ -263,7 +265,7 @@ class PylpgWorkspace:
         return release
 
     #: The environment variable naming a preinstalled, read-only LoadProfileGenerator installation:
-    #: a directory holding ``<release>/LPG_linux/simengine2``, the layout of :meth:`binary_root`. The
+    #: a directory holding ``<release>/LPG_linux/SimEngine2``, the layout of :meth:`binary_root`. The
     #: CI test image (``Dockerfile.test``) sets it to ``/opt/hisim/pylpg``.
     PREINSTALLED_ROOT_ENVIRONMENT_VARIABLE: ClassVar[str] = "HISIM_LPG_BINARY_ROOT"
 
@@ -271,12 +273,12 @@ class PylpgWorkspace:
     def preinstalled_binary_root(cls) -> Optional[pathlib.Path]:
         """Returns the preinstalled LoadProfileGenerator installation to use, or ``None`` to use the cache.
 
-        Example: with ``HISIM_LPG_BINARY_ROOT=/opt/hisim/pylpg`` and pylpg downloading ``LPG10.10.0``,
-        this is ``/opt/hisim/pylpg/LPG10.10.0`` when ``/opt/hisim/pylpg/LPG10.10.0/LPG_linux/simengine2``
+        Example: with ``HISIM_LPG_BINARY_ROOT=/opt/hisim/pylpg`` and pylpg downloading ``LPG11.0.0``,
+        this is ``/opt/hisim/pylpg/LPG11.0.0`` when ``/opt/hisim/pylpg/LPG11.0.0/LPG_linux/SimEngine2``
         exists.
 
         The CI test image ships the binaries so that no job has to download them: a job whose cache
-        missed used to fetch the 65 MB zip from loadprofilegenerator.de, and fails when that server
+        missed fetches the 64 MB zip from GitHub, and fails when that server
         refuses the connection. The installation is only read. :meth:`start_executor` copies it into
         the calculation's own directory, as it copies an installation in the cache directory, so the
         write guard never has to admit it.
@@ -352,7 +354,7 @@ class PylpgWorkspace:
         nowhere a caller can reach before constructing one, and constructing one is the very thing
         :meth:`start_executor` avoids.
         """
-        return "simengine2.exe" if sys.platform.startswith("win") else "simengine2"
+        return "SimEngine2.exe" if sys.platform.startswith("win") else "SimEngine2"
 
     @classmethod
     def binary_path(cls, cache_directory: str) -> pathlib.Path:
@@ -365,7 +367,7 @@ class PylpgWorkspace:
             cache_directory: The calculation's cache write directory.
 
         Returns:
-            pathlib.Path: ``<binary_root>/LPG_linux/simengine2`` (``LPG_win/simengine2.exe`` on Windows).
+            pathlib.Path: ``<binary_root>/LPG_linux/SimEngine2`` (``LPG_win/SimEngine2.exe`` on Windows).
         """
         return cls.binary_root(cache_directory) / cls.binary_folder_name() / cls.executable_name()
 
@@ -715,16 +717,17 @@ class PylpgWorkspace:
     def start_executor(cls, calculation_index: int, cache_directory: str) -> "lpg_execution.LPGExecutor":
         """Builds a pylpg executor that computes in the cache directory instead of inside the package.
 
-        ``LPGExecutor.__init__`` hard-codes both its binaries and its calculation directory below the
-        installed package and copies the one into the other. This does what that constructor does --
-        minus the binary installation, which :meth:`install_binaries_if_missing` has done under the
-        lock -- with the binaries taken from :meth:`binary_root` and the calculation directory
-        ``C<index>`` below :meth:`work_root`, and then points the executor at its own copy of the
-        binary (:meth:`run_the_copy_not_the_original`).
+        This sets what ``LPGExecutor.__init__`` sets, without running it: the constructor installs
+        missing binaries into the package, prints, and gives the calculation an empty directory. Here
+        :meth:`install_binaries_if_missing` has installed the binaries under the lock, they are taken
+        from :meth:`binary_root` and copied into the calculation directory ``C<index>`` below
+        :meth:`work_root`, and the executor is pointed at its own copy of the binary
+        (:meth:`run_the_copy_not_the_original`).
 
-        ``working_directory`` is set to the binary root rather than to the package, so no attribute
-        of the executor names the package directory. None of the executor's methods HiSim calls reads
-        it: ``make_default_lpg_settings`` names the database in the calculation directory,
+        ``working_directory`` and ``package_directory`` are set to the binary root rather than to the
+        package, so no attribute of the executor names the package directory. None of the executor's
+        methods HiSim calls reads them: ``make_default_lpg_settings`` names the database in the
+        calculation directory (the source directory it reads is the copy by then),
         :meth:`run_generator` runs the binary with the calculation directory as its working
         directory, and the connector reads the results from there itself.
 
@@ -737,7 +740,8 @@ class PylpgWorkspace:
             The executor, its toolchain copied into its calculation directory.
         """
         executor = lpg_execution.LPGExecutor.__new__(lpg_execution.LPGExecutor)
-        executor.working_directory = cls.binary_root(cache_directory)
+        executor.package_directory = cls.binary_root(cache_directory)
+        executor.working_directory = executor.package_directory
         source = cls.binary_path(cache_directory)
         executor.calculation_src_directory = source.parent
         executor.simengine_src_filename = source.name
@@ -751,7 +755,7 @@ class PylpgWorkspace:
     def working_directory(calculation_index: int, root: pathlib.Path) -> pathlib.Path:
         """Returns the directory a calculation with the given index computes in.
 
-        ``LPGExecutor.__init__`` would put it below the installed ``pylpg`` package; HiSim puts it
+        ``LPGExecutor.__init__`` would put it below the process's working directory; HiSim puts it
         below *root*, a directory of the cache (:meth:`work_root`), because writing into an installed
         package is the underlying mistake and a calculation may not do it (``hisim.write_guard``).
 

@@ -669,6 +669,7 @@ class DE2024Ruleset:
             unit=unit,
             evidence_class=statement.evidence_class,
             author=statement.authorship.author,
+            checked=statement.authorship.checked,
             band_basis=statement.band_basis,
             derivation=statement.derivation,
         )

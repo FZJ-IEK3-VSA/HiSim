@@ -6,7 +6,8 @@ filter, pivot or discounting of entries, explaining a value is a union over the 
 interned (identical records share one id), which keeps `cost_provenance.json` compact and lets archived CSVs be
 explained offline. This module holds the records, the ledger and the `ProvenanceReport` shape; the loaders decide what
 to record. A record of a database value also carries its unit and the provenance block of its field: the evidence
-class, the author, the band basis and the derivation. A value HiSim did not source (a setup's override, a request
+class, the author (with the person's check of a value an AI set), the band basis and the derivation, and for a device
+price what the price covers. A value HiSim did not source (a setup's override, a request
 field, a scenario overlay) carries its origin and the source its caller states in words (`source_text`), and no
 evidence class (cost provenance spec D13). A value read from one field of a RenoVisor calculation request also carries
 that field's JSON Pointer into the request (`request_pointer`, step 4), and in a staged plan, whose every stage has a
@@ -22,7 +23,7 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple, Union
 
-from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
+from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck, PriceScope
 from hisim.economics.uncertainty import UncertainValue
 
 
@@ -143,6 +144,10 @@ class ParameterProvenance:
     into, e.g. 1 for a price band of the package stage 1 carries out; each stage of a plan is translated from a request
     of its own (`ProvenanceLedger.recording_stage`). It is None for a value without a pointer and for a pointer of a
     calculation priced alone, which has one request.
+
+    `price_scope` says what a device price of the cost database covers, e.g. INSTALLED for a heat pump's specific
+    investment that includes labour; it is None on every other record. `checked` is the person's signed check of a value
+    an AI set, present exactly when `author` is AI_CHECKED_BY_HUMAN (`ProvenanceLedger.record`).
     """
 
     parameter: str  # dotted path, e.g. "devices_DE.HEAT_PUMP@2024.specific_investment"
@@ -159,6 +164,8 @@ class ParameterProvenance:
     source_text: Optional[str] = None
     request_pointer: Optional[str] = None
     request_stage: Optional[int] = None
+    price_scope: Optional[PriceScope] = None
+    checked: Optional[HumanCheck] = None
 
     #: The prefix by which a ledger archived before step 3e spelled a stated source as a source id, "inline:<text>".
     #: `ProvenanceLedger.record` refuses it in a new record; `from_json` keeps it in an archived one.
@@ -224,7 +231,7 @@ class ParameterProvenance:
         return isinstance(self.value, (UncertainValue, int, float)) and not isinstance(self.value, bool)
 
     def to_json(self) -> dict:
-        """Serialize all fourteen fields for `cost_provenance.json`; bands go through `UncertainValue.to_json`, enums as their values."""
+        """Serialize all sixteen fields for `cost_provenance.json`; bands go through `UncertainValue.to_json`, enums as their values."""
         value: Any = self.value
         if isinstance(value, UncertainValue):
             value = value.to_json()
@@ -243,6 +250,8 @@ class ParameterProvenance:
             "source_text": self.source_text,
             "request_pointer": self.request_pointer,
             "request_stage": self.request_stage,
+            "price_scope": self.price_scope.value if self.price_scope is not None else None,
+            "checked": self.checked.to_json() if self.checked is not None else None,
         }
 
     #: The source text of an override whose cost facts name no `override_source` (migration mode).
@@ -295,8 +304,9 @@ class ParameterProvenance:
 
         Example: an archived record ``{"parameter": "devices_DE.HEAT_PUMP@2024.specific_investment", "value": 1600,
         "origin": "DATABASE_ENTRY", "data_file": "...", "source_ids": ["src_capex_22"], "detail": null}`` comes back
-        with `unit`, `evidence_class`, `author`, `band_basis`, `derivation`, `source_text`, `request_pointer` and `request_stage` None; a stated source an
-        archived record spells as the source id ``inline:<text>`` stays that id. A value stored as a
+        with `unit`, `evidence_class`, `author`, `band_basis`, `derivation`, `source_text`, `request_pointer`,
+        `request_stage`, `price_scope` and `checked` None; a stated source an archived record spells as the source id
+        ``inline:<text>`` stays that id. A value stored as a
         ``{"min", "best_estimate", "max"}`` object becomes an `UncertainValue`; a bare number comes back as a float,
         even if written from a degenerate band. No check of `ProvenanceLedger.record` is applied, so an archived
         record loads as it was written.
@@ -333,6 +343,8 @@ class ParameterProvenance:
             source_text=raw.get("source_text"),
             request_pointer=raw.get("request_pointer"),
             request_stage=raw.get("request_stage"),
+            price_scope=PriceScope(raw["price_scope"]) if raw.get("price_scope") is not None else None,
+            checked=HumanCheck.from_json(raw["checked"], raw["parameter"]) if raw.get("checked") is not None else None,
         )
 
 
@@ -502,7 +514,9 @@ class ProvenanceLedger:
                 source id spelled ``inline:<text>``, the archived form of a source text; if its origin requires the
                 evidence class and the author and it lacks either; if a numeric value has no unit or a categorical
                 value has one; if its request pointer is no JSON Pointer or stands beside another origin than
-                REQUEST; or if its request stage is no stage index or stands beside no pointer.
+                REQUEST; if its request stage is no stage index or stands beside no pointer; if it carries a check
+                exactly when its author is not AI_CHECKED_BY_HUMAN; or if a value other than a database value states a
+                price scope.
         """
         if self._request_stage is not None and record.request_pointer is not None and record.request_stage is None:
             record = replace(record, request_stage=self._request_stage)
@@ -539,6 +553,13 @@ class ProvenanceLedger:
         stage_problem = ParameterProvenance.request_stage_problem(record.request_stage, record.request_pointer)
         if stage_problem is not None:
             raise ValueError(f"Provenance record for {record.parameter!r}: {stage_problem}.")
+        if (record.checked is not None) != (record.author is EvidenceAuthor.AI_CHECKED_BY_HUMAN):
+            raise ValueError(
+                f"Provenance record for {record.parameter!r} with author {record.author}: a value carries the person's "
+                "check exactly when its author is ai_checked_by_human."
+            )
+        if record.price_scope is not None and record.origin is not ParameterOrigin.DATABASE_ENTRY:
+            raise ValueError(f"Provenance record for {record.parameter!r}: only a device price of the database states a price scope.")
         existing = self._index.get(record)
         if existing is not None:
             return existing
@@ -613,6 +634,8 @@ class ResolvedSource:
     retrieved: Optional[str]
     kind: Optional[str]
     notes: Optional[str] = None
+    #: Who entered the source into its registry, not who wrote the document; None for a synthesized source.
+    author: Optional[EvidenceAuthor] = None
 
 
 @dataclass

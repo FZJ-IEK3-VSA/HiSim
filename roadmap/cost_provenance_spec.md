@@ -225,7 +225,9 @@ D22 to D28 are HiSim's answers to the open questions of the step-4 proposal (own
 frontend and backend teams as proposals; the teams may still object.
 
 **D22 — Every input carries a readable English `label`** beside its identifier, e.g. "Photovoltaics, price per kW"
-for `devices_IE.PV@2026.specific_investment`, so the frontend shows it without a lookup file.
+for `devices_IE.PV@2026.specific_investment`, so the frontend shows it without a lookup file. HiSim writes the names (owner,
+2026-12-21): committed tables with one English text per field, a display name on every cost row and subsidy scheme,
+and the contract's own names for materials; a test fails on a row without a name.
 
 **D23 — The three keys sit inside the document**, not in a second resource: `economics_result.json` grows from
 98 kB to 234 kB (20 kB to 35 kB with gzip) with D22 and D24, measured, with no new route and no second fetch.
@@ -239,7 +241,8 @@ to y), the CO2 by year and the comparison's cumulative difference; 25 kB more co
 
 **D26 — The request states `evidence_class` and `author` for the values it carries** (price bands, material
 footprints from `materials.yaml`), so the materials team rates its own numbers; proposed as a change of the
-frontend's contract. Until the contract carries them, D13 holds.
+frontend's contract. The request may state the author `human` or `ai` only: `ai_checked_by_human` stays reserved for
+values with a signed `checked` block in HiSim (D12) (owner, 2026-12-21). Until the contract carries them, D13 holds.
 
 **D27 — The keys are `input_values`, `input_sources` and `value_inputs`**: one prefix, general enough for CO2
 inputs, and not confusable with the existing `source` and `provenance` keys.

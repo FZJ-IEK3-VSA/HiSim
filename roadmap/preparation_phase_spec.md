@@ -329,7 +329,8 @@ producer requests.
 - **`LPG_HOUSEHOLD_RESULT`**: the same scheme (D16), with the calcspec as the request. The calcspec holds the
   seed and the LPG release. The fingerprint is taken from the reader's modules (`result_files.py`,
   `household_result.py`), which import neither the sources nor the workspace, so only an edit to the reader moves
-  the key. After such an edit every entry misses once. With `lpg_source: PYLPG_SERVICE` the miss is a download,
+  the key. The closure also holds the packages above them, `hisim/__init__.py` and `hisim/lpg/__init__.py`; both
+  stay import-free and unchanged (below). After such an edit every entry misses once. With `lpg_source: PYLPG_SERVICE` the miss is a download,
   because the service caches by the calcspec alone and answers `200` with `cached: true`. With `LOCAL_PYLPG` it is
   one LPG run per household, minutes each.
 - **What replaces `weather_identity` and `occupancy_identity`**: nothing. The upstream key inside the request does
@@ -339,7 +340,13 @@ producer requests.
   - LPG household results: every entry misses when the key changes from the configuration's JSON to the calcspec
     (PR 4), when the seeds change (PR 7) and when the LPG release changes (PR 8). Locally each miss is one LPG run
     per household and year. The service computes every profile once, when it is warmed for PR 10.
-  - Car driving series: miss once (the request changes to the typed car record). Cheap.
+  - Car driving series: missed once already in PR 1, and miss once more in PR 17 (the request changes to the
+    typed car record). Cheap. The miss of PR 1: the producer's code fingerprint hashes the name and source of
+    every module it imports and of the packages above them, and the LPG time conversion moved from
+    `hisim/components/shared/lpg_local_time.py` to `hisim/lpg/local_time.py`. For the same reason
+    `hisim/lpg/__init__.py` stays import-free and lists no module: every producer that imports a module of
+    `hisim/lpg/` fingerprints it, so an edit there moves the keys of the car series and, from PR 4, of every LPG
+    household result.
   - Weather, PV and solar gains: no miss expected, because the request classes and producer modules stay as they
     are. Each of the three PRs asserts the key digest of one fixed request before and after.
 
@@ -359,8 +366,11 @@ configuration's step got.
   SimRepository is deleted (D23): data that exists before the time loop comes from the store.
 - Results are numpy arrays marked read-only. A component keeps a reference, not a copy.
 - `hisim/preparation/` may import `hisim.config`, `hisim.caching` and numpy; never `hisim.component`, the
-  simulator or a component package. `hisim/lpg/` may also import pandas and pylpg, and nothing of
-  `hisim.component`, the simulator or `hisim.renovisor`. Both become groups in `system_docs/module_graph.yaml`.
+  simulator or a component package. `hisim/lpg/` may import pandas, numpy and pylpg, and the groups the group
+  `lpg` of `system_docs/module_graph.yaml` lists: the leaves (`hisim.log`, `hisim.window_offset`, ...), the
+  physics constants, the configuration layer and the infrastructure (`hisim.caching`, the write guard); nothing of
+  the component model, the components, the simulator or `hisim.renovisor`. Both become groups in
+  `system_docs/module_graph.yaml`; `lpg` is one since PR 1.
 
 ### 4.7 The LPG in the phase: batch, service, CI (proposed, within D3 to D7)
 
@@ -553,7 +563,7 @@ changes.
 | PR | Content | Numbers |
 |---|---|---|
 | 1 | Move `pylpg_workspace.py`, `lpg_duplicate_seeding.py`, `shared/lpg_local_time.py` and the records into `hisim/lpg/`; module-graph group | same |
-| 2 | `hisim/lpg/result_files.py`: file names and the reader, which reads both electricity files, with direct tests | same |
+| 2 | `hisim/lpg/result_files.py`: file names and the reader, with direct tests; both electricity files named and required of every run, the record holding the one the configuration asks for until PR 4 adds the second (its cache layout is key material) | same |
 | 3 | `hisim/lpg/run_series.py` | same |
 | 4 | `LpgCalcSpec`, `ShippedProfileSource`, `LocalPylpgSource`, `LpgProfileStore` with the batch call and the counter; the connector calls the store; the key becomes calcspec plus fingerprint (D16; one-time miss); today's seeds written into the calcspec | same (parity test) |
 | 5 | `hisim/preparation/`: step, plan, store, unsized view, the generic test; the phase in `ConfigurationOutcome.attempt` and `Simulator.prepare_calculation`; the household's two steps; the sizing contribution and `translate.py` read prepared results; `electricity_consumption_of` and the SimRepository before sizing go | same |

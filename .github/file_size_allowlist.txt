@@ -11,7 +11,7 @@ files:
 - {file: "hisim/components/generic_district_heating.py", count: 1014, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/generic_electric_heating.py", count: 804, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/heat_distribution_system.py", count: 1318, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/loadprofilegenerator_utsp_connector.py", count: 1097, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/loadprofilegenerator_utsp_connector.py", count: 1012, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/more_advanced_heat_pump/controller_space_heating.py", count: 783, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/more_advanced_heat_pump/heat_pump.py", count: 2873, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/simple_water_storage.py", count: 2169, bead: "hisim-repo-cleanup-o6a"}

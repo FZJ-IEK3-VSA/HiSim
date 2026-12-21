@@ -38,6 +38,7 @@ from hisim.config import ComponentID, ConfigBase, ConfigSizingError, Contributio
 from hisim.energy_system import executor as executor_module
 from hisim.energy_system.configure import configure_energy_system
 from hisim.lpg.household_result import LpgMinuteProfile
+from hisim.lpg.result_files import LpgResultReader
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.executor import EnergySystemExecutor
 from hisim.energy_system.loader import EnergySystemReader, load_energy_system, parse_energy_system
@@ -313,7 +314,7 @@ def test_the_facts_command_sizes_a_household_without_a_run(monkeypatch: pytest.M
 class _ProfileLoads:
     """Counts the profile loads of the occupancy: a shipped profile's files parsed, a generator request computed or read.
 
-    The occupancy reads a shipped profile with :meth:`UtspLpgConnector.read_minute_profile` and the minute profiles of a
+    The occupancy reads a shipped profile with :meth:`LpgResultReader.minute_profile` and the minute profiles of a
     generator request with :meth:`UtspLpgConnector.minute_profiles_of_the_request` (from its cache entry or the
     generator). Both are wrapped, so a test sees how often a run loads what, and the generator is replaced by a constant
     profile per household, as the generator itself would give one profile per request.
@@ -331,12 +332,12 @@ class _ProfileLoads:
         self.shipped_files_parsed = 0
         self.requests_loaded = 0
         self.generator_runs: List[str] = []
-        read_minute_profile = UtspLpgConnector.read_minute_profile
+        read_minute_profile = LpgResultReader.minute_profile
         of_the_request = UtspLpgConnector.minute_profiles_of_the_request
 
-        def counted_read(connector: UtspLpgConnector, result_files: Any) -> LpgMinuteProfile:
+        def counted_read(result_files: Any, with_flexible_appliances: bool) -> LpgMinuteProfile:
             self.shipped_files_parsed += 1
-            minute_profile: LpgMinuteProfile = read_minute_profile(connector, result_files)
+            minute_profile: LpgMinuteProfile = read_minute_profile(result_files, with_flexible_appliances)
             return minute_profile
 
         def counted_request(connector: UtspLpgConnector, cache_entry: Any, household_config: UtspLpgConnectorConfig) -> List[LpgMinuteProfile]:
@@ -349,7 +350,7 @@ class _ProfileLoads:
             self.generator_runs.append(household)
             return [_constant_profile(days=3)]
 
-        monkeypatch.setattr(UtspLpgConnector, "read_minute_profile", counted_read)
+        monkeypatch.setattr(LpgResultReader, "minute_profile", counted_read)
         monkeypatch.setattr(UtspLpgConnector, "minute_profiles_of_the_request", counted_request)
         monkeypatch.setattr(UtspLpgConnector, "minute_profiles_from_the_generator", generate)
 

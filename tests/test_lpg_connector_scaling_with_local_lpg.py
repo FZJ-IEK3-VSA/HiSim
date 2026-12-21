@@ -43,7 +43,10 @@ from hisim.components.loadprofilegenerator_utsp_connector import (
     UtspLpgConnector,
     UtspLpgConnectorConfig,
 )
+from hisim.caching import CacheEntry
 from hisim.config import ComponentID
+from hisim.lpg.sources import LocalPylpgSource
+from hisim.lpg.store import LpgProfileStore
 from hisim.simulationparameters import SimulationParameters
 
 #: The five series an occupancy publishes, used for bit-for-bit comparisons and hashes.
@@ -79,6 +82,19 @@ def series_of(occupancy: UtspLpgConnector) -> List[list]:
         List[list]: the five series, one value per timestep.
     """
     return [getattr(occupancy, name) for name in OCCUPANCY_SERIES]
+
+
+def cache_entries_of(occupancy: UtspLpgConnector) -> List[CacheEntry]:
+    """Return the cache entry of every household of an occupancy, in list order.
+
+    Args:
+        occupancy: the occupancy, its profile read.
+
+    Returns:
+        List[CacheEntry]: one entry per calcspec.
+    """
+    store = LpgProfileStore(occupancy.my_simulation_parameters.cache_locations(), LocalPylpgSource(base_calculation_index=1))
+    return [store.entry_of(calcspec) for calcspec in occupancy.calcspecs]
 
 
 def series_hash(occupancy: UtspLpgConnector) -> str:
@@ -146,11 +162,12 @@ def test_occupancy_scaling_with_local_lpg(tmp_path: pathlib.Path) -> None:
 
 @pytest.mark.local_lpg
 def test_a_single_household_profile_is_bit_identical_to_main(tmp_path: pathlib.Path) -> None:
-    """Catches the local seed or a changed key finding path leaking into a single-household run.
+    """Catches the local seed or a changed request leaking into a single-household run.
 
-    A single CHR01 household's full-year series hash is pinned to the value measured on main; the
-    first occurrence must keep the generator's default seed and its old cache key, and a warm rebuild
-    must reproduce the same series bit for bit.
+    A single CHR01 household's full-year series hash is pinned to the value measured on main before
+    duplicate seeding; the first occurrence must keep the generator's default seed, which its calcspec
+    states as 0, and a warm rebuild must reproduce the same series bit for bit. The hash was measured
+    again under the calcspec key (preparation phase PR 4): the profile computed afresh is the same.
     """
     occupancy, mode = build_lpg_utsp_connector(Households.CHR01_Couple_both_at_Work, tmp_path)
     assert mode == LpgDataAcquisitionMode.USE_LOCAL_LPG
@@ -164,7 +181,7 @@ def test_a_single_household_profile_is_bit_identical_to_main(tmp_path: pathlib.P
 def test_duplicate_household_profiles_differ_and_reproduce_across_processes(tmp_path: pathlib.Path) -> None:
     """Catches two CHR01 duplicates sharing one profile, or a rerun differing across cache state or processes.
 
-    The explicit-guid pair is one request whose cache entry holds both minute profiles. Their electricity
+    The explicit-guid pair is two calcspecs, each with a cache entry of its own. Their electricity
     arrays differ and their yearly sums lie within the measured duplicate-spread band (1.62 % measured for
     CHR01 in 2021, asserted at 5 %); a warm rebuild and a cold subprocess rerun under another PYTHONHASHSEED
     reproduce the full-year series bit for bit.
@@ -172,11 +189,10 @@ def test_duplicate_household_profiles_differ_and_reproduce_across_processes(tmp_
     household = Households.CHR01_Couple_both_at_Work
     cold, mode = build_lpg_utsp_connector([household, household], tmp_path)
     assert mode == LpgDataAcquisitionMode.USE_LOCAL_LPG
-    entries = cold.minute_profile_cache_entries
-    assert len(entries) == 1, "an explicit-guid list is one request and one cache entry"
+    entries = cache_entries_of(cold)
+    assert len({entry.path for entry in entries}) == 2, "an explicit-guid list is one calcspec and one cache entry per household"
 
-    minute_profiles = UtspLpgConnector.read_cached_minute_profiles(entries[0].path)
-    assert len(minute_profiles) == 2
+    minute_profiles = [LpgProfileStore.read_entry(entry.path) for entry in entries]
     first_electricity = minute_profiles[0].electricity_per_minute_in_kwh
     second_electricity = minute_profiles[1].electricity_per_minute_in_kwh
     assert first_electricity != second_electricity, "duplicated households must not share an identical profile"
@@ -202,10 +218,10 @@ def test_duplicate_household_profiles_differ_and_reproduce_across_processes(tmp_
         "import sys\n"
         "from pathlib import Path\n"
         "from pylpg.lpgdata import Households\n"
-        "from tests.test_lpg_connector_scaling_with_local_lpg import build_lpg_utsp_connector, series_hash\n"
+        "from tests.test_lpg_connector_scaling_with_local_lpg import build_lpg_utsp_connector, cache_entries_of, series_hash\n"
         "occupancy, _ = build_lpg_utsp_connector("
         "[Households.CHR01_Couple_both_at_Work, Households.CHR01_Couple_both_at_Work], Path(sys.argv[1]))\n"
-        "print('CACHE_ENTRIES=' + str(len(occupancy.minute_profile_cache_entries)))\n"
+        "print('CACHE_ENTRIES=' + str(len(cache_entries_of(occupancy))))\n"
         "print('SERIES_HASH=' + series_hash(occupancy))\n"
     )
     environment = dict(os.environ)
@@ -222,7 +238,7 @@ def test_duplicate_household_profiles_differ_and_reproduce_across_processes(tmp_
     hash_lines = [line for line in completed.stdout.splitlines() if line.startswith("SERIES_HASH=")]
     assert len(hash_lines) == 1
     assert hash_lines[0].split("=", 1)[1] == expected_hash
-    assert "CACHE_ENTRIES=1" in completed.stdout.splitlines()
+    assert "CACHE_ENTRIES=2" in completed.stdout.splitlines()
     assert list((child_directory / "cache").iterdir()), "the cold child run must have written its cache entry"
 
 

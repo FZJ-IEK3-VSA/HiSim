@@ -123,9 +123,13 @@ Every device is a `Component` subclass, through the one kind base class it inher
 A shared dictionary injected into every component. Components read/write values here to communicate state that doesn't fit the I/O wiring model (e.g., car location, global energy prices).
 
 ### LPG service layer (`hisim/lpg/`)
-What HiSim does with the LoadProfileGenerator that is not a component: the working directories and binaries of a
-local run (`workspace.py`), the seeds of duplicated households, the conversion of the LPG's wall-clock minutes to
-standard time (`local_time.py`) and the records of a household's result. It imports no component, simulator or
+What HiSim does with the LoadProfileGenerator that is not a component: the job description of one household
+(`calcspec.py`, `LpgCalcSpec`), the sources of result files (`sources.py`: the shipped profile and the local pylpg),
+the store that answers a batch of calcspecs from the cache or the source and counts what it newly computed in
+`<cache>/lpg/newly_computed/<pid>.jsonl` (`store.py`; key = calcspec + code fingerprint of `result_files.py` and
+`household_result.py`), the working directories and binaries of a local run (`workspace.py`), the seeds of
+duplicated households, the conversion of the LPG's wall-clock minutes to standard time (`local_time.py`) and to run
+series (`run_series.py`). It imports no component, simulator or
 RenoVisor module (group `lpg` of `system_docs/module_graph.yaml`), because the preparation phase of
 `roadmap/preparation_phase_spec.md` runs it before any component exists. The household component,
 `hisim/components/loadprofilegenerator_utsp_connector.py`, uses it.

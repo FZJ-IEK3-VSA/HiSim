@@ -48,7 +48,7 @@ groups:
     modules: [hisim.components.shared]
     may_import: [leaves, physics_constants, config]
   lpg:
-    description: the LoadProfileGenerator service layer (local runs' working directories, seeds, time conversion, result records); not a component, so the preparation phase can run it before any component exists
+    description: the LoadProfileGenerator service layer (calcspecs, sources, the profile store, local runs' working directories, seeds, time conversion, result records); not a component, so the preparation phase can run it before any component exists
     modules: [hisim.lpg]
     may_import: [leaves, physics_constants, config, infrastructure]
   subcomponents:

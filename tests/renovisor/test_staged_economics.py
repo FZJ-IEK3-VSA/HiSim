@@ -27,6 +27,8 @@ from hisim.renovisor.request import CatalogueTable
 from hisim.renovisor.run import Calculation, ExitCode
 from hisim.renovisor.simulation import Period, SimulationSetup
 
+from tests.renovisor.test_request_pointers import resolve
+
 pytestmark = pytest.mark.system_setups
 
 #: Where the recorded twins the translator writes into live.
@@ -574,6 +576,27 @@ class TestTheEndToEndDocument:
     def test_the_run_still_leaves_no_costs_block_in_the_payload(self, priced_document) -> None:
         """The other half of the split: one implementation of the money, and this is it."""
         assert priced_document["plan"]["totals"]["npv_in_euro"]["best"] != 0.0
+
+
+class TestTheRequestPointers:
+    """Every REQUEST input of the priced plan that names a request field points at a value of the request (step 4)."""
+
+    def test_every_pointer_of_the_ledger_resolves_in_the_package_request(self, runs, priced_document) -> None:
+        """The package request has the baseline's inventory and the package, so it holds every field either stage read."""
+        directory, _baseline, _package = runs
+        assert priced_document
+        request = json.loads((directory / "package.json").read_text(encoding="utf-8"))
+        ledgers = json.loads((directory / "priced" / "cost_provenance.json").read_text(encoding="utf-8"))
+        pointed = [record for ledger in ledgers.values() for record in ledger["records"] if record["request_pointer"] is not None]
+        assert {record["origin"] for record in pointed} == {"REQUEST"}
+        assert {record["parameter"] for record in pointed} >= {
+            "subsidy_context.building.construction_year",
+            "existing_assets.GAS_HEATER.installation_year",
+            "external_insulation.size",
+            "external_insulation.investment_cost_override_in_euro",
+        }
+        for record in pointed:
+            assert resolve(request, record["request_pointer"]) is not None, record
 
 
 class TestTheEquipmentTheHouseAlreadyHas:

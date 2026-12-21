@@ -8,14 +8,16 @@ explained offline. This module holds the records, the ledger and the `Provenance
 to record. A record of a database value also carries its unit and the provenance block of its field: the evidence
 class, the author, the band basis and the derivation. A value HiSim did not source (a setup's override, a request
 field, a scenario overlay) carries its origin and the source its caller states in words (`source_text`), and no
-evidence class (cost provenance spec D13).
+evidence class (cost provenance spec D13). A value read from one field of a RenoVisor calculation request also carries
+that field's JSON Pointer into the request (`request_pointer`, step 4).
 """
 
 from __future__ import annotations
 
 import enum
 import json
-from dataclasses import dataclass, field
+import re
+from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Dict, Iterable, List, Mapping, Optional, Tuple, Union
 
 from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
@@ -128,6 +130,12 @@ class ParameterProvenance:
     `derivation` copy the provenance block of a database value's field, or the engine's statement for an engine
     default; a DATABASE_ENTRY and an ENGINE_DEFAULT record always state the class and the author, other origins leave
     all four None, as does a ledger archived before they were recorded.
+
+    `request_pointer` is the RFC 6901 JSON Pointer of the calculation-request field a REQUEST value was read from, e.g.
+    ``/home_inventory/building_config/general/construction_year``, so a reader can show the value where the user
+    entered it. It is None for every other origin, and for a REQUEST value no single field states: a value the
+    translator derives from several fields, or one a setup states without a calculation request. The record's
+    `source_text` and `detail` then say where it came from.
     """
 
     parameter: str  # dotted path, e.g. "devices_DE.HEAT_PUMP@2024.specific_investment"
@@ -142,6 +150,7 @@ class ParameterProvenance:
     band_basis: Optional[BandBasis] = None
     derivation: Optional[Derivation] = None
     source_text: Optional[str] = None
+    request_pointer: Optional[str] = None
 
     #: The prefix by which a ledger archived before step 3e spelled a stated source as a source id, "inline:<text>".
     #: `ProvenanceLedger.record` refuses it in a new record; `from_json` keeps it in an archived one.
@@ -149,6 +158,32 @@ class ParameterProvenance:
     #: The unit of a calendar year, e.g. an installation year 2008 or a construction year 1985: a date on the calendar,
     #: not a duration ("a").
     CALENDAR_YEAR_UNIT: ClassVar[str] = "calendar year"
+    #: An RFC 6901 JSON Pointer to a value below the document's root: reference tokens, each a "/" followed by
+    #: characters in which "~" appears only in the escapes "~0" (a "~") and "~1" (a "/").
+    JSON_POINTER: ClassVar["re.Pattern[str]"] = re.compile(r"(?:/(?:[^~/]|~[01])*)+")
+
+    @classmethod
+    def request_pointer_problem(cls, pointer: Optional[str], origin: ParameterOrigin) -> Optional[str]:
+        """Return why a request pointer cannot stand beside a value of this origin, or None when it can.
+
+        Example: ``/applicant/main_residence`` beside a REQUEST value is fine; the same pointer beside a CONFIG_OVERRIDE
+        names a request field for a value the request did not state, and ``applicant.main_residence``, a dotted path,
+        is no JSON Pointer. A missing pointer is always fine.
+
+        Args:
+            pointer: The pointer, or None.
+            origin: The origin of the value it would stand beside.
+
+        Returns:
+            The problem in words, or None.
+        """
+        if pointer is None:
+            return None
+        if origin is not ParameterOrigin.REQUEST:
+            return f"a request pointer ({pointer!r}) stands only beside a REQUEST value, not a {origin.value}"
+        if cls.JSON_POINTER.fullmatch(pointer) is None:
+            return f"the request pointer {pointer!r} is no RFC 6901 JSON Pointer below the request's root"
+        return None
 
     @property
     def is_numeric(self) -> bool:
@@ -159,7 +194,7 @@ class ParameterProvenance:
         return isinstance(self.value, (UncertainValue, int, float)) and not isinstance(self.value, bool)
 
     def to_json(self) -> dict:
-        """Serialize all twelve fields for `cost_provenance.json`; bands go through `UncertainValue.to_json`, enums as their values."""
+        """Serialize all thirteen fields for `cost_provenance.json`; bands go through `UncertainValue.to_json`, enums as their values."""
         value: Any = self.value
         if isinstance(value, UncertainValue):
             value = value.to_json()
@@ -176,6 +211,7 @@ class ParameterProvenance:
             "band_basis": self.band_basis.value if self.band_basis is not None else None,
             "derivation": self.derivation.to_json() if self.derivation is not None else None,
             "source_text": self.source_text,
+            "request_pointer": self.request_pointer,
         }
 
     #: The source text of an override whose cost facts name no `override_source` (migration mode).
@@ -228,7 +264,7 @@ class ParameterProvenance:
 
         Example: an archived record ``{"parameter": "devices_DE.HEAT_PUMP@2024.specific_investment", "value": 1600,
         "origin": "DATABASE_ENTRY", "data_file": "...", "source_ids": ["src_capex_22"], "detail": null}`` comes back
-        with `unit`, `evidence_class`, `author`, `band_basis`, `derivation` and `source_text` None; a stated source an
+        with `unit`, `evidence_class`, `author`, `band_basis`, `derivation`, `source_text` and `request_pointer` None; a stated source an
         archived record spells as the source id ``inline:<text>`` stays that id. A value stored as a
         ``{"min", "best_estimate", "max"}`` object becomes an `UncertainValue`; a bare number comes back as a float,
         even if written from a degenerate band. No check of `ProvenanceLedger.record` is applied, so an archived
@@ -264,6 +300,7 @@ class ParameterProvenance:
             band_basis=BandBasis(raw["band_basis"]) if raw.get("band_basis") is not None else None,
             derivation=Derivation.from_mapping(derivation) if derivation is not None else None,
             source_text=raw.get("source_text"),
+            request_pointer=raw.get("request_pointer"),
         )
 
 
@@ -279,23 +316,33 @@ class StatedProvenance:
 
     `origin` is one of the origins that state a source in words (`ParameterOrigin.takes_source_text`), which need
     `source_text`, or SIMULATION_OUTPUT, which states none and says in `detail` which output it is. `detail` is what a
-    record says beside the value, e.g. which request field a value was read from.
+    record says beside the value, e.g. which request field a value was read from. `request_pointer` is the JSON Pointer
+    of that field in the calculation request, for a REQUEST value one field states (`ParameterProvenance`).
+
+    A statement may cover more values than the one its pointer names: the count of a subject shares its size's
+    statement, and a subsidy answer the statement of the field above it. Such a value is recorded without the pointer
+    (`for_another_value`), since the pointer names the one field the statement was made for.
     """
 
     origin: ParameterOrigin
     source_text: Optional[str] = None
     detail: Optional[str] = None
+    request_pointer: Optional[str] = None
 
     def __post_init__(self) -> None:
         """Refuse an origin the caller cannot state, a stated origin without its source, and a simulation output with one.
 
         Raises:
             ValueError: If the origin is a data-file value, an engine default, an in-memory definition or the legacy
-                shim; if an origin of `takes_source_text` has no source text; or if a SIMULATION_OUTPUT has a source
-                text or no detail.
+                shim; if an origin of `takes_source_text` has no source text; if a SIMULATION_OUTPUT has a source
+                text or no detail; or if the request pointer is no JSON Pointer or stands beside another origin than
+                REQUEST.
         """
         origin = ParameterOrigin(self.origin)
         object.__setattr__(self, "origin", origin)
+        pointer_problem = ParameterProvenance.request_pointer_problem(self.request_pointer, origin)
+        if pointer_problem is not None:
+            raise ValueError(f"A stated value: {pointer_problem}.")
         if origin.takes_source_text:
             if not (self.source_text and self.source_text.strip()):
                 raise ValueError(f"A stated {origin.value} value needs the source its caller states in words (source_text).")
@@ -329,11 +376,22 @@ class StatedProvenance:
             detail=self.detail if self.detail is not None else default_detail,
             unit=unit,
             source_text=self.source_text,
+            request_pointer=self.request_pointer,
         )
 
+    def for_another_value(self) -> "StatedProvenance":
+        """Return this statement for a value other than the one field it names: the same, without the request pointer.
+
+        Example: the size of an envelope subject is the area the request states at
+        ``/home_inventory/building_config/envelope_details/facade/area_in_m2``; its count of 1 shares the statement but
+        is not that field, so it is recorded with this copy and no pointer. A statement without a pointer is returned
+        as it is.
+        """
+        return self if self.request_pointer is None else replace(self, request_pointer=None)
+
     def to_json(self) -> Dict[str, Optional[str]]:
-        """Return the statement as stored in `economic_inputs.json`: ``{"origin", "source_text", "detail"}``."""
-        return {"origin": self.origin.value, "source_text": self.source_text, "detail": self.detail}
+        """Return the statement as stored in `economic_inputs.json`: ``{"origin", "source_text", "detail", "request_pointer"}``."""
+        return {"origin": self.origin.value, "source_text": self.source_text, "detail": self.detail, "request_pointer": self.request_pointer}
 
     @classmethod
     def from_json(cls, raw: Mapping[str, Any]) -> "StatedProvenance":
@@ -343,7 +401,12 @@ class StatedProvenance:
             KeyError: If `origin` is missing.
             ValueError: As :meth:`__post_init__`, or for an unknown origin.
         """
-        return cls(origin=ParameterOrigin(raw["origin"]), source_text=raw.get("source_text"), detail=raw.get("detail"))
+        return cls(
+            origin=ParameterOrigin(raw["origin"]),
+            source_text=raw.get("source_text"),
+            detail=raw.get("detail"),
+            request_pointer=raw.get("request_pointer"),
+        )
 
 
 class ProvenanceLedger:
@@ -375,8 +438,9 @@ class ProvenanceLedger:
             ValueError: If the record's origin requires sources and it carries neither source ids nor, for an origin
                 that may state one, a source text; if it carries a source text its origin may not state; if it cites a
                 source id spelled ``inline:<text>``, the archived form of a source text; if its origin requires the
-                evidence class and the author and it lacks either; or if a numeric value has no unit or a categorical
-                value has one.
+                evidence class and the author and it lacks either; if a numeric value has no unit or a categorical
+                value has one; or if its request pointer is no JSON Pointer or stands beside another origin than
+                REQUEST.
         """
         stated = record.origin.takes_source_text and bool(record.source_text and record.source_text.strip())
         if record.origin.requires_sources and not record.source_ids and not stated:
@@ -405,6 +469,9 @@ class ProvenanceLedger:
                 f"Provenance record for {record.parameter!r} = {record.value!r} has the unit {record.unit!r}: every number "
                 "states its unit (a share or a count is '1'), and a categorical value states none."
             )
+        pointer_problem = ParameterProvenance.request_pointer_problem(record.request_pointer, record.origin)
+        if pointer_problem is not None:
+            raise ValueError(f"Provenance record for {record.parameter!r}: {pointer_problem}.")
         existing = self._index.get(record)
         if existing is not None:
             return existing

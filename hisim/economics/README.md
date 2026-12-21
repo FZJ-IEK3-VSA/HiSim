@@ -571,7 +571,12 @@ words (`source_text`, e.g. an override's `override_source`) with no source id, e
 (cost provenance spec D13). Whoever builds `EconomicParameters` states each value's origin per field
 (`EconomicParameters.stated_origins`, cost provenance spec D20); only a field nobody states is told by
 comparing it with the engine's default, and a scenario that changes a field takes its statement away. A ledger archived before these records existed spells that text as a source
-id `inline:<text>`; it loads as written. A priced subject's investment and embodied CO2 cite its
+id `inline:<text>`; it loads as written. A `REQUEST` value read from one field of a RenoVisor calculation request also
+carries that field's RFC 6901 JSON Pointer (`request_pointer`, e.g. `/home_inventory/building_config/general/construction_year`),
+which the builder states beside the origin (`StatedProvenance.request_pointer`; for a register's installation year
+`ExistingAsset.installation_year_request_pointer`); the ledger refuses one beside any other origin. A value the
+statement covers beside its own field -- a subject's count, a subsidy answer below the stated field -- is recorded
+without it, and a value no single request field states (a battery's rated capacity, the technical attributes) has none. A priced subject's investment and embodied CO2 cite its
 `<subject>.size` and `<subject>.count` records, whose origin the builder states per field
 (`ComponentCostFacts.stated_provenance`): `SIMULATION_OUTPUT` for the size of a simulated component,
 `REQUEST` for a size or price band the RenoVisor request states (citing the band's `source`),

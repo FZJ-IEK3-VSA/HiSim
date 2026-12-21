@@ -5,7 +5,7 @@ a renovation (decision Q22). Under rule 5 of the contract the request carries th
 properties rather than its id, so the footprint travels on the layer itself and no database is
 read here::
 
-    layers = EnvelopeLayers.of(applied.layers, areas)
+    layers = EnvelopeLayers.of(applied.layers, areas, measure_paths)
     layers.total_embodied_co2_in_kg()      # 3 614.5
 
 Where an area comes from: the area the ``Building`` of the realized energy-system record
@@ -218,11 +218,7 @@ class ElementAreas:
                 areas[element] = area
                 # A stated config area is the request's, which the translator wrote; otherwise the Building computed it.
                 statements[element] = (
-                    StatedProvenance(
-                        ParameterOrigin.REQUEST,
-                        source_text=InventoryPaths.element_field(element, "area_in_m2"),
-                        detail=f"realized.energy_system.yaml: Building.config.{field_name}",
-                    )
+                    cls.request_area(element, f"realized.energy_system.yaml: Building.config.{field_name}")
                     if stated is not None
                     else StatedProvenance(
                         ParameterOrigin.SIMULATION_OUTPUT,
@@ -234,12 +230,26 @@ class ElementAreas:
             from_request = house.element(element.value).area_in_m2
             if from_request is not None:
                 areas[element] = float(from_request)
-                statements[element] = StatedProvenance(
-                    ParameterOrigin.REQUEST,
-                    source_text=InventoryPaths.element_field(element, "area_in_m2"),
-                    detail=f"the request: {cls.request_path(element)}",
-                )
+                statements[element] = cls.request_area(element, f"the request: {cls.request_path(element)}")
         return cls(areas=areas, statements=statements)
+
+    @staticmethod
+    def request_area(element: ThermalElement, detail: str) -> StatedProvenance:
+        """Return the statement of an element area the request states: REQUEST, naming its field and pointing at it.
+
+        Example: the facade's area is REQUEST with the source text
+        ``home_inventory.building_config.envelope_details.facade.area_in_m2`` and the request pointer
+        ``/home_inventory/building_config/envelope_details/facade/area_in_m2``.
+
+        Args:
+            element: The envelope element.
+            detail: Where the area was read, e.g. the realized record's Building field.
+
+        Returns:
+            The statement.
+        """
+        path = InventoryPaths.element_field(element, "area_in_m2")
+        return StatedProvenance(ParameterOrigin.REQUEST, source_text=path, detail=detail, request_pointer=InventoryPaths.pointer(path))
 
     def area_of(self, element: ThermalElement) -> Optional[float]:
         """Return one element's area in square metres, or ``None`` when neither source had it."""
@@ -269,6 +279,8 @@ class EnvelopeLayer:
         measure_id: The catalogue measure that added the layer.
         area_statement: Where that area came from, as the origin its ledger record states (`ElementAreas`), or
             ``None`` when it has none.
+        material_pointer: The JSON Pointer of the request field naming the layer's material, e.g.
+            ``/package/measures/2/options/material``, which the footprint's record points at.
     """
 
     #: The unit of the footprint and of the area records.
@@ -279,6 +291,8 @@ class EnvelopeLayer:
         "package.measures[id={measure_id}].options.material = {asp_id}: co2_footprint_a1_a3_c3_c4_kg_m2 of that "
         "material's row in the contract's materials.yaml"
     )
+    #: The request path of the field naming a layer's material, below its measure's path ``package.measures[i]``.
+    MATERIAL_PATH: ClassVar[str] = "{measure_path}.options.material"
 
     element: ThermalElement
     material: Material
@@ -287,6 +301,7 @@ class EnvelopeLayer:
     area_source: str
     measure_id: str
     area_statement: Optional[StatedProvenance] = None
+    material_pointer: Optional[str] = None
 
     def volume_in_m3(self) -> Optional[float]:
         """Return the installed volume in cubic metres, or ``None`` when the area is unknown."""
@@ -309,7 +324,9 @@ class EnvelopeLayer:
         """Return the record of the material's CO2 footprint per square metre, or ``None`` when the request states none.
 
         Example: an EPS layer of the measure ``external_insulation`` is ``materials.eps_rigid_board.co2_footprint_a1_a3_c3_c4_kg_m2``
-        = 11.42 kg/m2, REQUEST, with the source text naming ``package.measures[id=external_insulation].options.material``.
+        = 11.42 kg/m2, REQUEST, with the source text naming ``package.measures[id=external_insulation].options.material``
+        and the request pointer of that field (`material_pointer`): the request names the material, whose row states
+        the footprint.
         """
         footprint = self.material.co2_footprint_a1_a3_c3_c4_kg_m2
         if footprint is None:
@@ -317,6 +334,7 @@ class EnvelopeLayer:
         statement = StatedProvenance(
             ParameterOrigin.REQUEST,
             source_text=self.FOOTPRINT_SOURCE_TEXT.format(measure_id=self.measure_id, asp_id=self.material.asp_id),
+            request_pointer=self.material_pointer,
         )
         return statement.record(f"materials.{self.material.asp_id}.co2_footprint_a1_a3_c3_c4_kg_m2", float(footprint), self.FOOTPRINT_UNIT)
 
@@ -360,12 +378,14 @@ class EnvelopeLayers:
         self._layers = tuple(layers)
 
     @classmethod
-    def of(cls, additions: Sequence[AddedLayer], areas: ElementAreas) -> "EnvelopeLayers":
+    def of(cls, additions: Sequence[AddedLayer], areas: ElementAreas, measure_paths: Mapping[str, str]) -> "EnvelopeLayers":
         """Build the collection from the package's recorded layers.
 
         Args:
             additions: The layers ``apply`` produced, in order.
             areas: The resolved element areas.
+            measure_paths: Measure id -> its request path, ``package.measures[i]`` (`InventoryPaths.package_measure_of`),
+                for every measure that added a layer; the footprint record points at the measure's material field.
 
         Returns:
             One :class:`EnvelopeLayer` per addition, each carrying the area of its element.
@@ -380,6 +400,9 @@ class EnvelopeLayers:
                     area_source=areas.source_of(addition.element),
                     measure_id=addition.measure_id,
                     area_statement=areas.statement_of(addition.element),
+                    material_pointer=InventoryPaths.pointer(
+                        EnvelopeLayer.MATERIAL_PATH.format(measure_path=measure_paths[addition.measure_id])
+                    ),
                 )
                 for addition in additions
             ]

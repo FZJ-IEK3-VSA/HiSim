@@ -304,7 +304,8 @@ class ComponentCostFacts:
         Example: a heat pump the bridge extracted at 9 kW is ``HeatPump.size`` = 9 kW and ``HeatPump.count`` = 1, both
         SIMULATION_OUTPUT with the bridge's detail; facts a setup writes with no statement record both as
         CONFIG_OVERRIDE, the source text `SIZE_STATED_IN_FACTS`. The count shares the size's statement, since whoever
-        states how large a subject is states how many there are.
+        states how large a subject is states how many there are, but not its request pointer, which names the field of
+        the size (`StatedProvenance.for_another_value`).
 
         Args:
             subject: The cost subject the facts belong to.
@@ -315,7 +316,7 @@ class ComponentCostFacts:
         statement = self.stated_provenance.get("size") or StatedProvenance(ParameterOrigin.CONFIG_OVERRIDE, source_text=self.SIZE_STATED_IN_FACTS)
         return (
             statement.record(f"{subject}.size", float(self.size), self.size_unit.value),
-            statement.record(f"{subject}.count", float(self.count), "1"),
+            statement.for_another_value().record(f"{subject}.count", float(self.count), "1"),
         )
 
     def is_not_installed(self) -> bool:
@@ -512,6 +513,11 @@ class ExistingAsset:
     #: Where `installation_year` came from; published beside the year in the result document, never read by
     #: the arithmetic. None when the register's author did not say.
     installation_year_origin: Optional[InstallationYearOrigin] = None
+    #: The JSON Pointer of the calculation-request field `installation_year` was read from, e.g.
+    #: ``/home_inventory/already_performed_measures/heating_system/installation_year``; only beside the origin
+    #: REQUEST, and None for a register that does not come from a calculation request. The ledger records the year
+    #: with it (`ParameterProvenance.request_pointer`).
+    installation_year_request_pointer: Optional[str] = None
     #: The age the engine uses for this asset instead of measuring `installation_year` against year 0 of the
     #: timeline (`age_in_years`); not floored. None for every register of a house. Only the staged evaluator
     #: sets it, for a subject an earlier stage bought: if kept, its age at plan year 0 (negative for a stage
@@ -529,8 +535,9 @@ class ExistingAsset:
 
         Raises:
             ValueError: If the size is not finite and positive, `anyway_share` is outside (0, 1] (a share of zero means
-                not declaring the asset as replaced), or `installation_year_origin` is neither None nor an
-                `InstallationYearOrigin`.
+                not declaring the asset as replaced), `installation_year_origin` is neither None nor an
+                `InstallationYearOrigin`, or `installation_year_request_pointer` is no JSON Pointer or stands beside
+                another origin than REQUEST.
         """
         self.replacement_cost_override_in_euro = _coerce_uncertain(self.replacement_cost_override_in_euro)
         self.removal_cost_in_euro = _coerce_uncertain(self.removal_cost_in_euro)
@@ -554,6 +561,10 @@ class ExistingAsset:
                 f"ExistingAsset.installation_year_origin must be None or an InstallationYearOrigin, got "
                 f"{self.installation_year_origin!r} for {self.asset_class.value}."
             )
+        pointer_origin = ParameterOrigin.REQUEST if self.installation_year_origin is InstallationYearOrigin.REQUEST else ParameterOrigin.CONFIG_OVERRIDE
+        pointer_problem = ParameterProvenance.request_pointer_problem(self.installation_year_request_pointer, pointer_origin)
+        if pointer_problem is not None:
+            raise ValueError(f"ExistingAsset {self.asset_class.value}, installation year: {pointer_problem}.")
 
     def age_in_years(self, reference_year: int) -> int:
         """Return the age at the reference (simulation) year, floored at 0.

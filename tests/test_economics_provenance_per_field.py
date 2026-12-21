@@ -405,11 +405,12 @@ class TestLedgerFile:
         derivation=Derivation.from_mapping({"expression": "a * b", "operands": {"a": {"source": "src_a#x"}}}),
     )
 
-    def test_the_record_writes_twelve_keys(self):
+    def test_the_record_writes_thirteen_keys(self):
         """A key missing from the file would be lost to every reader of an archived result."""
         written = self.RECORD.to_json()
         assert list(written) == [
             "parameter", "value", "origin", "data_file", "source_ids", "detail", "unit", "evidence_class", "author", "band_basis", "derivation", "source_text",
+            "request_pointer",
         ]
         assert (written["unit"], written["evidence_class"], written["author"], written["band_basis"]) == ("EUR/m2", "derived", "human", "judgement")
         assert written["derivation"] == {"expression": "a * b", "operands": {"a": {"source": "src_a#x"}}}

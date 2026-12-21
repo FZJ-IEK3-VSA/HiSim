@@ -536,7 +536,7 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         applied = apply(request, request.measures, Whitelist.load())
 
         areas = ElementAreas.resolve(record, House.from_dict(applied.house))
-        layers = EnvelopeLayers.of(applied.layers, areas)
+        layers = EnvelopeLayers.of(applied.layers, areas, {layer.measure_id: InventoryPaths.package_measure_of(document, layer.measure_id) for layer in applied.layers})
         building = _building_areas(translated)
 
         assert not layers.unresolved()
@@ -560,7 +560,7 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         monkeypatch.setattr(SimulatedEnvelope, "information", lambda self: building)
 
         areas = ElementAreas.resolve(_building(), House.from_dict(applied.house))
-        layers = EnvelopeLayers.of(applied.layers, areas)
+        layers = EnvelopeLayers.of(applied.layers, areas, {layer.measure_id: InventoryPaths.package_measure_of(document, layer.measure_id) for layer in applied.layers})
 
         assert areas.area_of(ThermalElement.FACADE) == 100.0
         assert areas.area_of(ThermalElement.FLOOR) is None

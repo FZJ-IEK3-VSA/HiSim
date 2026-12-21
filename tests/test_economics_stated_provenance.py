@@ -132,10 +132,10 @@ class TestTheLedgerChecks:
             ProvenanceLedger().record(record)
 
     def test_the_record_writes_its_source_text_and_reads_it_back(self):
-        """The source text is the twelfth key of a record in cost_provenance.json."""
+        """The source text is the twelfth key of a record in cost_provenance.json, before the request pointer."""
         record = ParameterProvenance(parameter="HP.size", value=9.0, origin=ParameterOrigin.REQUEST, source_text="the request", unit="kW")
         written = record.to_json()
-        assert list(written)[-1] == "source_text" and written["source_text"] == "the request"
+        assert list(written)[-2:] == ["source_text", "request_pointer"] and written["source_text"] == "the request"
         assert ParameterProvenance.from_json(json.loads(json.dumps(written))) == record
 
     def test_the_explain_text_shows_the_stated_source(self):
@@ -163,12 +163,12 @@ class TestAnArchivedLedgerWithInlineIds:
         assert (override.source_ids, override.source_text) == (("inline:golden fixture",), None)
         assert ledger.get(4).source_ids == ("inline:stated in the economic context (living_area_in_m2)",)
 
-    def test_it_is_written_back_with_the_new_key_only(self, ledger):
-        """Writing the loaded ledger adds `source_text` null and changes nothing else."""
+    def test_it_is_written_back_with_the_new_keys_only(self, ledger):
+        """Writing the loaded ledger adds `source_text` and `request_pointer` null and changes nothing else."""
         path = os.path.join(os.path.dirname(__file__), "economics", "cost_provenance_with_inline_sources.json")
         with open(path, encoding="utf-8") as file:
             stored = json.load(file)["landlord"]["records"]
-        assert ledger.to_json()["records"] == [{**record, "source_text": None} for record in stored]
+        assert ledger.to_json()["records"] == [{**record, "source_text": None, "request_pointer": None} for record in stored]
 
 
 class TestStatedProvenance:

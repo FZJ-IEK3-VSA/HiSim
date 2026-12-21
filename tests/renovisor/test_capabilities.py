@@ -97,8 +97,9 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: predecessor was (14 / 10 / 26 unchanged). Contract a2dc2f4 (2026-12-14) made `solar_thermal_system.supplies`
 #: an `advanced` option, and only `basic` options decide a measure's status (owner decision of 2026-12-14), so the
 #: `dhw_only` the twins wire whatever the request says no longer approximates the collector, which moves from
-#: `approximated` to `supported` (14 / 10 / 26 became 15 / 9 / 26).
-EXPECTED_TALLY: Dict[str, int] = {"supported": 15, "approximated": 9, "not_implemented_yet": 26}
+#: `approximated` to `supported` (14 / 10 / 26 became 15 / 9 / 26). The five assessments with Irish cost rows
+#: (batch 2026-12-21_ie_assessments) left the list and are `supported` (15 / 9 / 26 became 20 / 9 / 21).
+EXPECTED_TALLY: Dict[str, int] = {"supported": 20, "approximated": 9, "not_implemented_yet": 21}
 
 #: The measures the list carries at measure level, which is what the tally above counts.
 EXPECTED_NOT_IMPLEMENTED = {
@@ -123,12 +124,7 @@ EXPECTED_NOT_IMPLEMENTED = {
     "low_energy_lighting",
     "consumer_unit",
     "other_electricity_generation",
-    "hygrothermal_assessment",
-    "ventilation_concept",
     "wooden_beam_end_survey",
-    "airtightness_test",
-    "overheating_risk_assessment",
-    "electrical_grid_capacity_check",
 }
 
 

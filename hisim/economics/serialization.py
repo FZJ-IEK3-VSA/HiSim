@@ -215,6 +215,7 @@ def asset_to_json(asset: ExistingAsset) -> dict:
         "installation_year_origin": (
             asset.installation_year_origin.value if asset.installation_year_origin is not None else None
         ),
+        "installation_year_request_pointer": asset.installation_year_request_pointer,
         "subject": asset.subject,
     }
 
@@ -245,6 +246,8 @@ def asset_from_json(item: dict) -> ExistingAsset:
             if item.get("installation_year_origin")
             else None
         ),
+        # Optional key; older files lack it.
+        installation_year_request_pointer=item.get("installation_year_request_pointer"),
         # Optional key; older files lack it.
         subject=item.get("subject"),
     )

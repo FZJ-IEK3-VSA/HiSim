@@ -169,6 +169,7 @@
     "building.existing_heating.replaced_by_asset_classes": "what replaces the existing heat generator",
     "building.existing_heating.anyway_share": "share of the existing heat generator's replacement that was due anyway",
     "building.existing_heating.installation_year_origin": "where the installation year of the existing heat generator comes from",
+    "building.existing_heating.installation_year_request_pointer": "request field of the installation year of the existing heat generator",
     "building.existing_heating.stated_age_in_years": "age of the existing heat generator",
     "building.existing_heating.subject": "cost item of the existing heat generator",
     "building.has_renovation_roadmap": "whether the building has a renovation roadmap"

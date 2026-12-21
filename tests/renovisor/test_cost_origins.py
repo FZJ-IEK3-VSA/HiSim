@@ -50,9 +50,9 @@ class TestRequestCostBand:
             RequestCostBand.of_block(block)
 
     def test_the_investment_it_prices_is_a_request_value_citing_its_source(self):
-        """Origin REQUEST, the band's source as source text; the subject's override source stays the record's detail."""
-        statement = RequestCostBand(100.0, 200.0, "materials.yaml measure_costs").investment_provenance()
-        assert statement == StatedProvenance(ParameterOrigin.REQUEST, source_text="materials.yaml measure_costs")
+        """Origin REQUEST, the band's source as source text, pointing at the band; the override source stays the detail."""
+        statement = RequestCostBand(100.0, 200.0, "materials.yaml measure_costs").investment_provenance("package.measures[2]")
+        assert statement == StatedProvenance(ParameterOrigin.REQUEST, source_text="materials.yaml measure_costs", request_pointer="/package/measures/2/cost")
 
     def test_the_builder_reads_the_keys_the_request_checks(self):
         """The translator and the request's semantic checks read the same two keys."""
@@ -70,6 +70,7 @@ class TestRequestCostOrigins:
         assert (statement.origin, statement.source_text, statement.detail) == (
             ParameterOrigin.REQUEST, f"the calculation request ({path})", f"the element's area as the request states it ({path})",
         )
+        assert statement.request_pointer == "/home_inventory/building_config/envelope_details/facade/area_in_m2"
 
     def test_an_area_the_request_leaves_out_is_the_buildings(self):
         """The Building scales its TABULA row, which is a simulation output, not a request value."""
@@ -89,16 +90,42 @@ class TestRequestCostOrigins:
         assert set(origins) == {"heated_floor_area_in_m2", "living_area_in_m2", "technical_attributes_by_subject"}
         assert origins["living_area_in_m2"].source_text == f"the calculation request ({InventoryPaths.CONDITIONED_FLOOR_AREA})"
         assert origins["living_area_in_m2"].detail == RequestCostOrigins.LIVING_AREA_DETAIL
+        assert {origins[name].request_pointer for name in ("heated_floor_area_in_m2", "living_area_in_m2")} == {
+            "/home_inventory/building_config/general/conditioned_floor_area_in_m2"
+        }
         assert RequestCostOrigins.context(True)["purchased_sizes_by_subject"].origin is ParameterOrigin.REQUEST
+
+    def test_what_no_single_request_field_states_points_at_none(self):
+        """The technical attributes and a battery's rated capacity are read from several fields: no pointer, and the
+        source text says what they are read from."""
+        origins = RequestCostOrigins.context(True)
+        assert origins["technical_attributes_by_subject"].request_pointer is None
+        assert origins["purchased_sizes_by_subject"].request_pointer is None
 
     def test_the_applicants_stated_keys_and_the_building_facts_are_request_answers(self):
         """The role answers ``applicant.actor``; every statement names its request field; the context accepts them all."""
         origins = RequestCostOrigins.subsidy_context(["role", "main_residence"])
-        assert set(origins) == {"applicant.actor", "applicant.main_residence", *RequestCostOrigins.BUILDING_ANSWERS}
+        expected = {"applicant.actor", "applicant.main_residence", *RequestCostOrigins.BUILDING_ANSWERS, *RequestCostOrigins.EXISTING_HEATING_ANSWERS}
+        assert set(origins) == expected
         assert {statement.origin for statement in origins.values()} == {ParameterOrigin.REQUEST}
         assert origins["applicant.actor"].source_text == "the calculation request (applicant.role)"
+        assert origins["applicant.actor"].request_pointer == "/applicant/role"
         assert origins["building.construction_year"].source_text == f"the calculation request ({InventoryPaths.CONSTRUCTION_YEAR})"
-        assert SubsidyContext(stated_origins=origins).stated_origin("building.existing_heating.asset_class") is origins["building.existing_heating"]
+        assert origins["building.construction_year"].request_pointer == "/home_inventory/building_config/general/construction_year"
+        assert SubsidyContext(stated_origins=origins).stated_origin("building.existing_heating.asset_class") is origins["building.existing_heating.asset_class"]
+
+    def test_the_existing_generators_answers_point_at_its_type_and_nothing_else_inherits_the_pointer(self):
+        """Its class and carrier are read from ``type_of_system`` and point there, with the parent's words; a field
+        below the parent that no statement names, such as a stated installation year, shares the parent's statement
+        without the pointer."""
+        origins = RequestCostOrigins.subsidy_context([])
+        parent = origins["building.existing_heating"]
+        type_pointer = "/home_inventory/already_performed_measures/heating_system/type_of_system"
+        for name in RequestCostOrigins.EXISTING_HEATING_ANSWERS:
+            assert (origins[name].source_text, origins[name].detail, origins[name].request_pointer) == (parent.source_text, parent.detail, type_pointer)
+        assert parent.request_pointer is None
+        inherited = SubsidyContext(stated_origins=origins).stated_origin("building.existing_heating.installation_year")
+        assert inherited is not None and (inherited.source_text, inherited.request_pointer) == (parent.source_text, None)
 
     def test_an_applicant_key_the_request_omits_has_no_statement(self):
         """An omitted key stays unanswered, or for the role the context's default, which the engine records itself."""

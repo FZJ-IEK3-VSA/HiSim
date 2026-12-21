@@ -1217,9 +1217,7 @@ class EconomicContextBuilder:
             is_functional=True,
             energy_carrier=carrier,
             replaced_by_asset_classes=replaced,
-            installation_year_origin=self._year_origin(
-                self._raw_original.get("heating"), InstallationYearOrigin.MID_LIFE_DEFAULT
-            ),
+            **self._year_statement("heating"),
         )
 
     def _generator_size(self, result: EconomicContextResult) -> float:
@@ -1372,7 +1370,7 @@ class EconomicContextBuilder:
                     replaced_by_asset_classes=(
                         [device.asset_class] if device.measure_id in self._measure_ids else []
                     ),
-                    installation_year_origin=self._year_origin(block, InstallationYearOrigin.MID_LIFE_DEFAULT),
+                    **self._year_statement(device.house_block),
                 )
             )
         return assets
@@ -1513,7 +1511,7 @@ class EconomicContextBuilder:
                     installation_year=year,
                     is_functional=True,
                     replaced_by_asset_classes=replaced,
-                    installation_year_origin=self._year_origin(block, InstallationYearOrigin.MID_LIFE_DEFAULT),
+                    **self._year_statement(equipment.dated_by),
                     # Costless: nothing of it is written off, credited or removed when it goes (#77).
                     replacement_cost_override_in_euro=costless,
                     removal_cost_in_euro=costless,
@@ -1573,9 +1571,7 @@ class EconomicContextBuilder:
                     is_functional=True,
                     replaced_by_asset_classes=replaced,
                     anyway_share=share,
-                    installation_year_origin=self._year_origin(
-                        self._raw_element(element), InstallationYearOrigin.MID_LIFE_DEFAULT
-                    ),
+                    **self._year_statement(f"building.{element.value}"),
                 )
             )
         return assets
@@ -1820,6 +1816,8 @@ class EconomicContextBuilder:
             raise TranslatorError(self.ELEMENT_AREA_MESSAGE.format(measure_id=measure_id, element=element.value))
         price = self._measure_price(measure_id)
         result.subjects[measure_id] = measure_id
+        # The area's origin, and for a priced measure the request's band with the source it names.
+        stated: Dict[str, StatedProvenance] = {"size": self._area_statement(element)}
         if price is None:
             result.unpriced_subjects.append(measure_id)
             result.subject_notes[measure_id] = self.UNPRICED_NOTE
@@ -1827,6 +1825,7 @@ class EconomicContextBuilder:
             investment = UncertainValue.exact(0.0)
         else:
             unpriced = False
+            stated["investment_cost_override_in_euro"] = price.investment_provenance(InventoryPaths.package_measure_of(self._request.document, measure_id))
             minimum, maximum = price.minimum_in_euro_per_m2, price.maximum_in_euro_per_m2
             investment = UncertainValue(best_estimate=(minimum + maximum) / 2.0 * area, minimum=minimum * area, maximum=maximum * area)
         return SubjectCostFacts(
@@ -1846,11 +1845,7 @@ class EconomicContextBuilder:
                 embodied_co2_override_in_kg=0.0 if unpriced else None,
                 # The zero is a placeholder: a fixed-amount grant is not capped at it (#77).
                 price_is_unknown=unpriced,
-                # The area's origin, and for a priced measure the request's band with the source it names.
-                stated_provenance={
-                    "size": self._area_statement(element),
-                    **({} if price is None else {"investment_cost_override_in_euro": price.investment_provenance()}),
-                },
+                stated_provenance=stated,
             ),
         )
 
@@ -2201,18 +2196,27 @@ class EconomicContextBuilder:
             result.approximations.append((self.year_path(block_name), year, note))
         return year
 
-    @classmethod
-    def _year_origin(cls, block: Any, default: InstallationYearOrigin) -> InstallationYearOrigin:
-        """Where the installation year the register records for one block came from.
+    def _year_statement(self, block_name: Optional[str]) -> Dict[str, Any]:
+        """Where the installation year the register records for one house-model block came from, as register fields.
+
+        A year the block states (:meth:`_stated_year`) is a REQUEST with the JSON Pointer of its request field
+        (:meth:`year_path`, the oldest face record's for a record-dated block); otherwise the year is the mid-life
+        default and has no pointer. Example: a heating block stating 2008 gives ``installation_year_origin`` REQUEST and
+        ``installation_year_request_pointer`` ``/home_inventory/already_performed_measures/heating_system/installation_year``.
 
         Args:
-            block: The raw block the year is read from, as :meth:`_stated_year` reads it.
-            default: What stands in when the block states none: the mid-life year.
+            block_name: The house-model block the year is read from, ``building.<element>`` for an envelope element,
+                or None for a part dated by no block of its own.
 
         Returns:
-            ``REQUEST`` for a stated year, ``default`` otherwise.
+            The `ExistingAsset` fields ``installation_year_origin`` and ``installation_year_request_pointer``.
         """
-        return InstallationYearOrigin.REQUEST if cls._stated_year(block) is not None else default
+        element = block_name.split(".", 1)[1] if block_name and block_name.startswith("building.") else None
+        block = self._raw_element(ThermalElement(element)) if element else self._raw_original.get(block_name) if block_name else None
+        if block_name is None or self._stated_year(block) is None:
+            return {"installation_year_origin": InstallationYearOrigin.MID_LIFE_DEFAULT, "installation_year_request_pointer": None}
+        pointer = RequestCostOrigins.year_pointer(self._request.document, self.year_path(block_name))
+        return {"installation_year_origin": InstallationYearOrigin.REQUEST, "installation_year_request_pointer": pointer}
 
     @classmethod
     def _stated_year(cls, block: Any) -> Optional[int]:

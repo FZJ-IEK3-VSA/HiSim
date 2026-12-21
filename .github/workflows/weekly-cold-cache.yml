@@ -8,8 +8,10 @@
 # happens to miss. This run makes the miss happen once a week, on purpose (owner decision 2026-10-18).
 #
 # WHEN. Mondays at 05:00 UTC, two hours after the weekly rebuild of the test image
-# (docker-test-image.yml, 03:00), so it also tests the fresh image; and by hand (Actions > weekly cold
-# cache > Run workflow), e.g. after a change to the input readers.
+# (docker-test-image.yml, 03:00), so it also tests the fresh image; automatically on push to main
+# whenever a file hashed into the cache scheme changes (so main immediately seeds the new lineage
+# instead of leaving every subsequent PR cold); and by hand (Actions > weekly cold cache > Run
+# workflow), e.g. after a change to the input readers.
 #
 # HOW. One caller of the three workflows rather than a schedule in each: they run unchanged as
 # reusable workflows (workflow_call) with cold_cache: true, which skips each job's cache restore and
@@ -30,6 +32,13 @@ name: weekly cold cache
 on:
   schedule:
     - cron: "0 5 * * 1"
+  push:
+    branches:
+      - main
+    paths:
+      - hisim/utils.py
+      - hisim/caching/**
+      - .github/actions/hisim-cache/**
   workflow_dispatch:
 
 permissions:

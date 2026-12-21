@@ -928,7 +928,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Seen only as a search result for the second estimate of the hygrothermal assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"If the cost of the goods used in carrying out the work does not exceed two-thirds of the total price, the rate which applies to the service then applies to the entire transaction.\" It does not support the point it was listed for, that a consultant's service carries 23 % VAT: the page does not state the rate of professional services. Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings. Excerpt: \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\""
+      "notes": "Seen only as a search result for the second estimate of the hygrothermal assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"If the cost of the goods used in carrying out the work does not exceed two-thirds of the total price, the rate which applies to the service then applies to the entire transaction.\" It does not support the point it was listed for, that a consultant's service carries 23 % VAT: the page does not state the rate of professional services. Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading. Excerpt: \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\""
     },
     {
       "id": "src_web_aivc_sites_default_files_vip_48_3_pdf",
@@ -1209,7 +1209,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings. Excerpt: \"The supply of construction services which includes construction work generally; renovation and demolition of buildings; maintenance and repair of buildings; the installation of plumbing, heating and electrical services\""
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading. Excerpt: \"The supply of construction services which includes construction work generally; renovation and demolition of buildings; maintenance and repair of buildings; the installation of plumbing, heating and electrical services\""
     },
     {
       "id": "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates",
@@ -1219,7 +1219,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings. Excerpt: \"1 January 2026 23 13.5 9 4.8 4.5\""
+      "notes": "Page opened by both estimators for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading. Excerpt: \"1 January 2026 23 13.5 9 4.8 4.5\" Excerpt: \"1 January 2026 23 13.5 9\""
     },
     {
       "id": "src_web_bbntimes_financial_pound_to_euro_gbp_eur_rate",
@@ -1229,7 +1229,7 @@
       "retrieved": "2026-12-21",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings. Excerpt: \"\u00a31 buys about \u20ac1.20\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading. Excerpt: \"\u00a31 buys about \u20ac1.20\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_greencalculus_standards_ice_database_embodied_carbon",
@@ -1239,7 +1239,7 @@
       "retrieved": "2026-12-21",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings. Excerpt: \"Portland cement (CEM I) ~0.91\" Excerpt: \"Brick, common (fired clay) ~0.23\" Excerpt: \"Softwood timber (kiln-dried) ~0.31\" Excerpt: \"Aluminium, EU/world average ~6.67\" Excerpt: \"Concrete, generic 30 MPa (RC30) ~0.13\" Excerpt: \"Steel, virgin (primary, BF-BOF route) ~2.46\""
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading. Excerpt: \"Portland cement (CEM I) ~0.91\" Excerpt: \"Brick, common (fired clay) ~0.23\" Excerpt: \"Softwood timber (kiln-dried) ~0.31\" Excerpt: \"Aluminium, EU/world average ~6.67\" Excerpt: \"Concrete, generic 30 MPa (RC30) ~0.13\" Excerpt: \"Steel, virgin (primary, BF-BOF route) ~2.46\" Excerpt: \"XPS (extruded polystyrene) ~3.60\u20134.50\""
     },
     {
       "id": "src_web_checkatrade_blog_cost_guides_house_cladding_cost",
@@ -1542,6 +1542,157 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices (materials.yaml, measure_costs) and the July 2026 placeholder rows of this database; the second was told to read no other file on the machine, and its logged tool calls name neither. After the first estimate was made, an example that hinted at a VAT rate was taken out of the brief and a sentence on the price basis added; items and units did not change. The estimators named no page they had seen only as a search result.",
       "estimate_batch": "2026-12-21_ie_roof_coverings"
+    },
+    {
+      "id": "src_web_hausjournal_rolladen_nachruesten_kosten",
+      "citation": "hausjournal.net: Rolladen nachr\u00fcsten - \u27b1 Kosten & Tipps \u3010Update: 2022\u3011",
+      "url": "https://hausjournal.net/rolladen-nachruesten-kosten",
+      "publication_year": 2022,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_window_shading. Excerpt: \"Gesamtkosten 990 EUR\" Excerpt: \"liegen im Durchschnitt zwischen 250 und 450 EUR\""
+    },
+    {
+      "id": "src_web_zoofy_en_price_guides_rollar_shutter_prices",
+      "citation": "zoofy.nl: Rollar shutter prices | Zoofy",
+      "url": "https://zoofy.nl/en/price-guides/rollar-shutter-prices/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_window_shading. Excerpt: \"Installing roller shutters costs between \u20ac200 and \u20ac1,050 per shutter, including installation and VAT.\" Excerpt: \"Aluminium roller shutters last 20 to 30 years with good maintenance.\""
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_window_shutter_installation_cos",
+      "citation": "checkatrade.com: Window Shutter Installation Cost Guide 2026 | Checkatrade",
+      "url": "https://www.checkatrade.com/blog/cost-guides/window-shutter-installation-cost/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_window_shading. Excerpt: \"Electric roller shutter installation cost (supply + install per window) \u00a31,500\u2013\u00a33,000 \u00a32,250\" Excerpt: \"Manual roller shutter installation cost (supply + install per window) \u00a3500\u2013\u00a31,500 \u00a31,000\""
+    },
+    {
+      "id": "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+      "citation": "revenue.ie: fixtures-and-fittings.pdf",
+      "url": "https://revenue.ie/en/tax-professionals/tdm/value-added-tax/part11-immovable-goods/fixtures-and-fittings/fixtures-and-fittings.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_window_shading. Excerpt: \"The supply and installation of a fixture is work on immovable goods and is taxable at the reduced rate of VAT, subject to the two-thirds rule.\" Excerpt: \"For example, roller shutters, such as a blackout unit and sunshield.\" Excerpt: \"The supply and installation of a fitting and is taxable at the standard rate of VAT.\" Excerpt: \"Blinds are not normally regarded as fixtures.\" Excerpt: \"Curtains\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_clean_invoice_wissen_allgemein_rolllaeden_nachruesten_kosten",
+      "citation": "clean-invoice.com: Rolll\u00e4den nachr\u00fcsten: Kosten pro Fenster | Clean Invoice",
+      "url": "https://www.clean-invoice.com/wissen/allgemein/rolllaeden-nachruesten-kosten",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_window_shading. Excerpt: \"Vorbau-Rollladen (elektrisch, Alu) 250 \u2013 450 \u20ac 500 \u2013 850 \u20ac\" Excerpt: \"Vorbau-Rollladen (manuell, Alu) 150 \u2013 280 \u20ac 350 \u2013 580 \u20ac\""
+    },
+    {
+      "id": "src_web_donedeal_windows_for_sale_storm_protection_aluminium_roller",
+      "citation": "donedeal.ie: Storm Protection Aluminium Roller Shutters for sale in Dublin for \u20ac220 on DoneDeal",
+      "url": "https://www.donedeal.ie/windows-for-sale/storm-protection-aluminium-roller-shutters/23427497",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_window_shading. Excerpt: \"Prices start from \u20ac220 per square meter (10,76 square feet) supply only.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_cibsejournal_technical_embodied_energy_the_whole_picture",
+      "citation": "cibsejournal.com: Embodied energy: the whole picture - CIBSE Journal",
+      "url": "https://www.cibsejournal.com/technical/embodied-energy-the-whole-picture/",
+      "publication_year": 2021,
+      "retrieved": "2026-12-21",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_window_shading. Excerpt: \"an average measure of 9kgCO2e per kg of product weight\""
+    },
+    {
+      "id": "src_web_42watt_magazin_rollladenkasten_daemmen",
+      "citation": "42watt.de: Rollladenkasten d\u00e4mmen: Material, Kosten und Anleitung 2026",
+      "url": "https://42watt.de/magazin/rollladenkasten-daemmen",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_window_shading. Excerpt: \"Fachbetrieb ca. 150\u2013250 \u20ac je Kasten\" Excerpt: \"Vorbaurollladen ca. 500\u20131.000 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_myjobquote_costs_installing_blinds",
+      "citation": "myjobquote.co.uk: Installing Blinds Cost Guide 2026: How Much is Fitting Blinds?",
+      "url": "https://www.myjobquote.co.uk/costs/installing-blinds",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_window_shading. Excerpt: \"Costs for installing a blind for a standard-sized domestic window usually range between \u00a335 and \u00a3110, with the average price around \u00a370.\" Excerpt: \"Electric Blinds \u00a380\u2013\u00a3170\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_hillarys_looking_for_prices",
+      "citation": "hillarys.ie: Looking for prices | Hillarys\u2122",
+      "url": "https://www.hillarys.ie/looking-for-prices/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_window_shading. Excerpt: \"Measuring, fitting and a professional in-home service are all included in the price\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_how_much_do_blinds_cost_to_be_f",
+      "citation": "checkatrade.com: How Much Do Blinds Cost To Be Fitted in 2026? | Checkatrade",
+      "url": "https://www.checkatrade.com/blog/cost-guides/how-much-do-blinds-cost-to-be-fitted/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_window_shading. Excerpt: \"Large Roller Blind 120cm x 140cm \u00a347 \u00a357 \u00a352\" Excerpt: \"Large Venetian Blind 120cm x 140cm \u00a383 \u00a393 \u00a388\" Excerpt: \"Average blind fitting costs range from \u00a320 to \u00a330\""
+    },
+    {
+      "id": "src_web_makemyblinds_blog_post_cost_of_electric_blinds",
+      "citation": "makemyblinds.ie: How Much Do Electric Blinds Cost?",
+      "url": "https://www.makemyblinds.ie/blog/post/cost-of-electric-blinds",
+      "publication_year": 2022,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_window_shading. Excerpt: \"Roller Blind 120 x 120 cm \u00a331.46\" Excerpt: \"Day and Night Blind 120 x 120 cm \u00a382.10\" Excerpt: \"Riva Bare 120 x 120 cm \u00a397.51\" Excerpt: \"Electric Roller Blind 120 x 120 cm \u00a397.51\" Excerpt: \"full-on automation could add as much as \u00a3100 extra for the whole home\""
+    },
+    {
+      "id": "src_web_mybuilder_electrical_price_guides_electric_blind_cost",
+      "citation": "mybuilder.com: Electric Blind Cost Guide - MyBuilder",
+      "url": "https://www.mybuilder.com/electrical/price-guides/electric-blind-cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_window_shading. Excerpt: \"costs can range from \u00a3200 to \u00a31,200 per blind\""
+    },
+    {
+      "id": "src_web_homeguide_costs_motorized_blinds_cost",
+      "citation": "homeguide.com: How Much Do Motorized Blinds Cost? (2026)",
+      "url": "https://homeguide.com/costs/motorized-blinds-cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_window_shading. Excerpt: \"Motorized blinds cost $300 to $1,000 per window installed on average.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_21_ie_window_shading",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-21): installed prices of roller shutters and inside blinds in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices (materials.yaml, measure_costs) and the July 2026 placeholder rows of this database; the second was told to read no other file on the machine, and its logged tool calls name neither. After the first estimate was made, an example that hinted at a VAT rate was taken out of the brief and a sentence on the price basis added; items and units did not change. Pages seen only as search results, never opened: https://www.hillarys.ie/value-collection/.",
+      "estimate_batch": "2026-12-21_ie_window_shading"
     }
   ]
 }

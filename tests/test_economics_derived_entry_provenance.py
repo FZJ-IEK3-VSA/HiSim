@@ -176,7 +176,7 @@ class TestLoanTermRecords:
         """A caller's 12 years would otherwise pass for the engine's judgement; a shape is named, not formatted."""
         record = LoanTermRecords.plan_record(FinancingPlan(term_in_years=12), LoanTerm.TERM)
         assert (record.origin, record.value, record.unit) == (ParameterOrigin.CONFIG_OVERRIDE, 12.0, "a")
-        assert record.source_ids == (LoanTermRecords.CONFIGURED_SOURCE_ID,)
+        assert (record.source_ids, record.source_text) == ((), LoanTermRecords.CONFIGURED_SOURCE_TEXT)
         assert record.detail == "replaces the engine default 20"
         bullet = LoanTermRecords.plan_record(FinancingPlan(type=LoanType.INTEREST_ONLY_WITH_BULLET), LoanTerm.LOAN_TYPE)
         assert bullet.detail == "replaces the engine default ANNUITY" and bullet.unit is None

@@ -18,6 +18,7 @@ from typing import ClassVar, Dict, List, Mapping, Optional, Tuple
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import (
+    ParameterProvenance,
     ProvenanceLedger,
     ProvenanceReport,
     ProvenanceReportEntry,
@@ -757,9 +758,10 @@ class LifecycleCostResult:
         entries). The report goes from the value to the contributing entries, to the `ParameterProvenance` records they
         were built from, to the resolved sources with citation, URL and retrieval date. The records of the interest
         rate and the horizon, which discount every entry, are listed as its `discounting_parameters`. It backs `python -m
-        hisim.economics explain` and works on archived results, since ledger and result are stored together. Source ids
-        ``inline:...`` are values the engine introduced (a scenario overlay, an override's `override_source`) and
-        appear as `INLINE` sources.
+        hisim.economics explain` and works on archived results, since ledger and result are stored together. A value
+        HiSim did not source (an override, a request value, a scenario overlay) states its source on its record
+        (`source_text`), not among the sources; a ledger archived before that spells it as the source id
+        ``inline:<text>``, which appears as an `INLINE` source.
 
         Args:
             value_path: One of the paths above, using the result's field names.
@@ -800,11 +802,11 @@ class LifecycleCostResult:
                 if source_id in seen:
                     continue
                 seen.add(source_id)
-                if source_id.startswith("inline:"):
+                if source_id.startswith(ParameterProvenance.ARCHIVED_INLINE_PREFIX):
                     report.sources.append(
                         ResolvedSource(
                             source_id=source_id,
-                            citation=source_id[len("inline:"):],
+                            citation=source_id[len(ParameterProvenance.ARCHIVED_INLINE_PREFIX):],
                             url=None,
                             publication_year=None,
                             retrieved=None,

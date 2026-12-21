@@ -657,16 +657,17 @@ class TestSerializationRoundtrip:
     def test_embedded_contract_is_a_valid_catalog_file(self, tmp_path):
         """contract_to_json emits the §8.2 catalog schema, so one parser serves both.
 
-        A file adds the evidence statement the contract does not carry; with it, the written contract loads back equal.
+        A file adds the evidence statement the in-memory contract does not carry; with it, the written contract loads back
+        equal, and writes that statement back with it.
         """
         import json
 
         from hisim.economics.tariffs import contract_to_json, load_tariff_contract
 
         contract = self._in_memory_contract()
-        with open(tmp_path / f"{contract.id}.json", "w", encoding="utf-8") as file:
-            json.dump({**contract_to_json(contract), "evidence_class": "judgement", "author": "human", "band_basis": "judgement"}, file)
-        assert load_tariff_contract(contract.id, str(tmp_path)) == contract
+        written = {**contract_to_json(contract), "evidence_class": "judgement", "author": "human", "band_basis": "judgement"}
+        (tmp_path / f"{contract.id}.json").write_text(json.dumps(written), encoding="utf-8")
+        assert contract_to_json(load_tariff_contract(contract.id, str(tmp_path))) == written
 
     def test_context_without_existing_heating_key_still_reads(self):
         """Files written before the field was serialized still load; the field stays None."""

@@ -16,7 +16,7 @@ from typing import Optional, Tuple
 from hisim.economics.database import CostDatabase
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.facts import ComponentCostFacts
-from hisim.economics.provenance import ParameterProvenance, ProvenanceLedger
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.loadtypes import ComponentType
 
 
@@ -95,7 +95,7 @@ class ServiceLifeLookup:
         """Return a cost subject's service life by the engine's chain and record where it came from.
 
         A `lifetime_override_in_years` on the facts wins and is recorded as the facts' override
-        (`ParameterProvenance.of_override`); an override that is the engine's fallback also cites the ENGINE_DEFAULT
+        (`ComponentCostFacts.override_record`); an override that is the engine's fallback also cites the ENGINE_DEFAULT
         record of the fallback life. Otherwise the device row of `lifetime_of_asset_class` (the class of the system the
         subject is part of) or of the subject's own class states it. Example: a battery's energy-management controller
         with `lifetime_of_asset_class=BATTERY` lives the battery row's life and cites that row's record.
@@ -116,7 +116,7 @@ class ServiceLifeLookup:
         """
         stated = facts.lifetime_override_in_years
         if stated is not None:
-            override_id = ledger.record(ParameterProvenance.of_override(subject, "lifetime_override_in_years", stated, facts.override_source))
+            override_id = ledger.record(facts.override_record(subject, "lifetime_override_in_years", stated))
             if facts.lifetime_is_engine_fallback:
                 fallback_id = ledger.record(EngineDefaults.default_record(EngineParameter.FALLBACK_SERVICE_LIFE))
                 return ServiceLife(stated, LifeOrigin.ENGINE_FALLBACK, (override_id, fallback_id))

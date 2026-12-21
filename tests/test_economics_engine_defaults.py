@@ -80,7 +80,7 @@ class TestEngineDefaultRecords:
         record = EngineDefaults.record_for(EconomicParameters(interest_rate=0.05), EngineParameter.INTEREST_RATE)
         assert record.origin is ParameterOrigin.CONFIG_OVERRIDE
         assert record.value == 0.05
-        assert record.source_ids == (EngineDefaults.CONFIGURED_SOURCE_ID,)
+        assert (record.source_ids, record.source_text) == ((), EngineDefaults.CONFIGURED_SOURCE_TEXT)
         assert record.detail == "replaces the engine default 0.03"
         assert record.evidence_class is None and record.author is None
 
@@ -106,11 +106,11 @@ class TestEngineDefaultRecords:
         """The ledger would state one life while the calculator assumed another if the two constants drifted."""
         assert ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS == EngineDefaults.FALLBACK_SERVICE_LIFE_IN_YEARS
 
-    def test_the_configured_record_cites_the_inline_source(self):
+    def test_the_configured_record_states_the_callers_source(self):
         """A per-carrier rate the caller set would enter the ledger unsourced, which the ledger refuses."""
         record = EngineDefaults.configured_record("parameters.energy_price_escalation_rates.ELECTRICITY", 0.04, "1/a", None)
         assert record.origin is ParameterOrigin.CONFIG_OVERRIDE
-        assert record.source_ids == ("inline:set by the caller in EconomicParameters",)
+        assert (record.source_ids, record.source_text) == ((), "set by the caller in EconomicParameters")
         assert ProvenanceLedger().record(record) == 0
 
     def test_every_evaluation_records_the_seven_defaults_once(self):
@@ -170,7 +170,7 @@ class TestDiscountingParameters:
         for parameter in report.discounting_parameters:
             assert set(parameter.source_ids) <= resolved_ids
         assert EngineDefaults.SOURCE_ID in resolved_ids
-        assert EngineDefaults.CONFIGURED_SOURCE_ID in resolved_ids
+        assert any(parameter.source_text == EngineDefaults.CONFIGURED_SOURCE_TEXT for parameter in report.discounting_parameters)
 
 
 class TestEscalationRecords:
@@ -403,7 +403,8 @@ class TestYearZeroShift:
                 parameter="energy_prices_DE.NATURAL_GAS@2026.working_price_in_euro_per_kwh",
                 value=0.1,
                 origin=ParameterOrigin.CONFIG_OVERRIDE,
-                source_ids=("inline:test",),
+                source_text="test",
+                unit="EUR/kWh",
             )
         )
         path = database.get_co2_price_path("DE", "central")
@@ -442,7 +443,8 @@ class TestYearZeroShift:
                 parameter="energy_prices_IE.NATURAL_GAS@2024.working_price_in_euro_per_kwh",
                 value=0.1,
                 origin=ParameterOrigin.CONFIG_OVERRIDE,
-                source_ids=("inline:test",),
+                source_text="test",
+                unit="EUR/kWh",
             )
         )
         path = database.get_co2_price_path("IE", "central")

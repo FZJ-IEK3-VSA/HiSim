@@ -169,8 +169,8 @@ class LoanTermRecords:
 
     #: First element of the dotted path of a plan term's record.
     PARAMETER_PREFIX: ClassVar[str] = "financing"
-    #: The inline source of a plan term the caller set.
-    CONFIGURED_SOURCE_ID: ClassVar[str] = "inline:set by the caller in the perspective's financing plan"
+    #: The source text of a plan term the caller set.
+    CONFIGURED_SOURCE_TEXT: ClassVar[str] = "set by the caller in the perspective's financing plan"
     #: Unit of each term as the ledger records it: "1" a share, "1/a" a rate per year, "a" years, None categorical.
     UNITS: ClassVar[Mapping[LoanTerm, Optional[str]]] = MappingProxyType({
         LoanTerm.FINANCED_SHARE: "1",
@@ -242,7 +242,7 @@ class LoanTermRecords:
         """Return the record of a term the plan sets: ENGINE_DEFAULT at the `FinancingPlan` default, else CONFIG_OVERRIDE.
 
         An ENGINE_DEFAULT record cites `EngineDefaults.SOURCE_ID` and is rated as the engine's other defaults are; a
-        CONFIG_OVERRIDE record cites `CONFIGURED_SOURCE_ID`, carries no rating and names the default it replaces.
+        CONFIG_OVERRIDE record states `CONFIGURED_SOURCE_TEXT` as its source, carries no rating and names the default it replaces.
 
         Example: for ``FinancingPlan(term_in_years=12)`` and `TERM` the record is ``financing.term_in_years`` = 12.0
         (a), CONFIG_OVERRIDE, detail "replaces the engine default 20".
@@ -271,9 +271,9 @@ class LoanTermRecords:
             parameter=parameter,
             value=value,
             origin=ParameterOrigin.CONFIG_OVERRIDE,
-            source_ids=(LoanTermRecords.CONFIGURED_SOURCE_ID,),
             detail=f"replaces the engine default {default:g}" if isinstance(default, float) else f"replaces the engine default {default}",
             unit=LoanTermRecords.UNITS[term],
+            source_text=LoanTermRecords.CONFIGURED_SOURCE_TEXT,
         )
 
     @staticmethod

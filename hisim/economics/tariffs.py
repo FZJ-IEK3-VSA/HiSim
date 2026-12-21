@@ -5,9 +5,10 @@ One :class:`TariffContract` per energy carrier is the single price source for bo
 price than the one billed. The module bills one year of one carrier (:func:`apply_tariff`); escalation over the
 horizon lives in ``calculators/energy.py``.
 
-Contracts loaded from ``cost_database/tariffs/*.json`` must cite ids from ``sources.json``. Contracts built in memory
-(tests, worked examples, the provider's ``SYNTHETIC_TEST``) cite sources as ``inline:<citation>``, which is rendered
-verbatim as an INLINE source and never appears in shipped data.
+Contracts loaded from ``cost_database/tariffs/*.json`` must cite ids from ``sources.json`` and carry the file's evidence
+statement. Contracts built in memory (tests, worked examples, the provider's ``SYNTHETIC_TEST``) carry none and cite
+sources as ``inline:<citation>``, which never appears in shipped data; the ledger records the terms of such a contract
+as an in-memory definition naming the citation (`calculators/contract_terms.py`).
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import FeedInKind
 from hisim.economics.database import CostDataError, SourceRegistry
 from hisim.economics.facts import BillingDeterminants
-from hisim.economics.sources import RowEvidence
+from hisim.economics.sources import EvidenceStatement, RowEvidence
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 
@@ -182,7 +183,9 @@ class TariffContract:
     both the simulation and the billing engine read the same object. Contracts come from
     ``cost_database/tariffs/<id>.json`` (the file name is the id), from in-memory construction in tests and examples,
     or, for a carrier without a contract, from ``calculators/energy.default_contract``, which builds a flat contract
-    from the price entries and sets ``is_default_contract``.
+    from the price entries and sets ``is_default_contract``. `evidence` is the evidence statement a catalog file states
+    beside its `source_ids` (`sources.RowEvidence`), which the ledger records the contract's terms with; a contract
+    built in memory has none.
     """
 
     #: Default location of shipped tariff contracts.
@@ -206,6 +209,7 @@ class TariffContract:
     controllability_discount: ControllabilityDiscount = field(default_factory=ControllabilityDiscount)
     source_ids: Tuple[str, ...] = ()
     is_default_contract: bool = False  # generated from the §3.5 price entries
+    evidence: Optional[EvidenceStatement] = None
 
     @classmethod
     def default_contract_id(cls, country: str, carrier: EnergyCarrier, year: int) -> str:
@@ -248,7 +252,10 @@ class TariffContract:
 
         Used by the file loader, by ``serialization.py`` and by the data-file checks. Monetary fields may be an exact
         number or a min/best_estimate/max band. Only ``supply``, ``carrier`` and ``source_ids`` are required; an absent
-        block means no capacity charge, no feed-in or no discount.
+        block means no capacity charge, no feed-in or no discount. A document that states an evidence class or an
+        author is read with its evidence statement (`sources.RowEvidence`), a catalog file and its embedded copy in
+        ``economic_inputs.json`` alike; one that states neither (a contract built in memory, an older embedded copy)
+        has none.
 
         Args:
             raw: The parsed contract JSON.
@@ -258,7 +265,8 @@ class TariffContract:
             The parsed contract.
 
         Raises:
-            CostDataError: If ``source_ids`` is empty or a cited id is unknown to the registry.
+            CostDataError: If ``source_ids`` is empty, a cited id is unknown to the registry, or a stated evidence
+                statement is incomplete or invalid.
             KeyError / ValueError: On a structurally invalid document (missing ``supply`` or ``carrier``, unknown enum
                 member).
         """
@@ -330,6 +338,11 @@ class TariffContract:
             controllability_discount=discount,
             source_ids=source_ids,
             is_default_contract=bool(raw.get("is_default_contract", False)),
+            evidence=(
+                RowEvidence.from_row(raw, f"tariff {contract_id}").statement
+                if "evidence_class" in raw or "author" in raw
+                else None
+            ),
         )
 
     def marginal_purchase_price_components(self) -> UncertainValue:
@@ -349,8 +362,8 @@ def contract_to_json(contract: TariffContract) -> dict:
     """Serialize a contract in the catalog schema, the exact inverse of `TariffContract.from_json`.
 
     Embeds contracts in ``economic_inputs.json`` so a stored result can be re-priced without a catalog lookup.
-    The output is a ``cost_database/tariffs/*.json`` file without the evidence statement (`evidence_class`,
-    `author`) a file states beside `source_ids`, which the contract does not carry.
+    The output is a ``cost_database/tariffs/*.json`` file; its evidence statement (`evidence_class`, `author`,
+    `band_basis`) is written when the contract carries one, so a re-priced result records the terms as the run did.
     """
     supply = contract.supply
     raw: Dict[str, Any] = {
@@ -401,6 +414,8 @@ def contract_to_json(contract: TariffContract) -> dict:
         },
         "source_ids": list(contract.source_ids),
     }
+    if contract.evidence is not None:
+        raw.update({key: value for key, value in contract.evidence.to_json().items() if key != "source_ids"})
     if contract.is_default_contract:
         raw["is_default_contract"] = True
     return raw

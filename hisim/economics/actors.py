@@ -18,7 +18,7 @@ from typing import ClassVar, FrozenSet, Iterable, List, Mapping, Optional, Proto
 
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
 from hisim.economics.results import LevyBindingMechanism
 from hisim.economics.sources import FieldEvidence
 from hisim.economics.timeline import (
@@ -92,7 +92,8 @@ class TenancyFact(str, enum.Enum):
     """A building or tenancy fact the allocation rules read; the value is its field of `AllocationContext`.
 
     The caller states each one in the evaluation inputs (`bridge.EconomicContext`; the RenoVisor translator fills the
-    living area from the request's floor area), so a record cites the economic context. The emission intensity selects
+    living area from the request's floor area), and with it where the value comes from
+    (`EvaluationInputs.stated_origins`); a fact stated without an origin is the setup's, citing the economic context. The emission intensity selects
     the CO2KostAufG tier, the living area turns the levy caps per m2 into euro, and the cold rent selects the cap.
     """
 
@@ -109,22 +110,21 @@ class TenancyFact(str, enum.Enum):
             TenancyFact.COLD_RENT: "EUR/(m2*month)",
         }[self]
 
-    def record(self, value: float) -> ParameterProvenance:
-        """Return the CONFIG_OVERRIDE record of the fact's value, e.g. ``economic_context.living_area_in_m2`` = 70 m2.
+    def record(self, value: float, stated: Optional[StatedProvenance] = None) -> ParameterProvenance:
+        """Return the record of the fact's value, e.g. ``economic_context.living_area_in_m2`` = 70 m2.
+
+        Example: a setup's living area of 70 m2 is a CONFIG_OVERRIDE with the source text "stated in the economic
+        context (living_area_in_m2)"; the RenoVisor translator states it as a REQUEST naming the request field.
 
         Args:
             value: The value the evaluation inputs state, in the fact's unit.
+            stated: The origin the builder of the inputs states for it, or None for the setup's own statement.
 
         Returns:
-            The record, citing the economic context as an inline source; not yet interned.
+            The record, not yet interned.
         """
-        return ParameterProvenance(
-            parameter=f"economic_context.{self.value}",
-            value=float(value),
-            origin=ParameterOrigin.CONFIG_OVERRIDE,
-            source_ids=(f"inline:stated in the economic context ({self.value})",),
-            unit=self.unit,
-        )
+        statement = stated or StatedProvenance(ParameterOrigin.CONFIG_OVERRIDE, source_text=f"stated in the economic context ({self.value})")
+        return statement.record(f"economic_context.{self.value}", float(value), self.unit)
 
 
 @dataclass
@@ -161,6 +161,9 @@ class AllocationContext:
     co2_split_provenance_ids: Tuple[int, ...] = ()
     #: The record the split maintenance entries cite: the apportionable maintenance share.
     maintenance_split_provenance_ids: Tuple[int, ...] = ()
+    #: Where the building facts come from, by `TenancyFact` value, as the builder of the evaluation inputs states it
+    #: (`EvaluationInputs.stated_origins`); a fact without an entry is the setup's statement.
+    stated_origins: Mapping[str, StatedProvenance] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Check that the per-measure levy breakdown adds up to the aggregate levy basis.
@@ -670,7 +673,9 @@ class DE2024Ruleset:
             derivation=statement.derivation,
         )
 
-    def co2_split_records(self, emissions_in_kg_per_m2_a: Optional[float]) -> List[ParameterProvenance]:
+    def co2_split_records(
+        self, emissions_in_kg_per_m2_a: Optional[float], emissions_origin: Optional[StatedProvenance] = None
+    ) -> List[ParameterProvenance]:
         """Return the records of the tenant's share of the CO2 price: the tier and the intensity that chose it.
 
         Example: at 34 kg CO2/(m2*a) the shipped table gives the tier record
@@ -681,6 +686,7 @@ class DE2024Ruleset:
 
         Args:
             emissions_in_kg_per_m2_a: The building's specific emissions in kg CO2 per m2 and year, or None if unknown.
+            emissions_origin: Where the intensity comes from, or None for the setup's statement (`TenancyFact.record`).
 
         Returns:
             The records, not yet interned: the share's first.
@@ -698,7 +704,7 @@ class DE2024Ruleset:
                 "1",
                 "the tier of buildings " + ("above every bound" if bound is None else f"below {bound:g} kg/(m2*a)"),
             ),
-            TenancyFact.BUILDING_EMISSIONS.record(emissions_in_kg_per_m2_a),
+            TenancyFact.BUILDING_EMISSIONS.record(emissions_in_kg_per_m2_a, emissions_origin),
         ]
 
     def maintenance_share_record(self) -> ParameterProvenance:
@@ -722,14 +728,18 @@ class DE2024Ruleset:
         """
         levy_ids = [ledger.record(record) for record in self.levy_rule_records()]
         if self.apply_modernization_levy and ctx.living_area_in_m2 is not None:
-            levy_ids.append(ledger.record(TenancyFact.LIVING_AREA.record(ctx.living_area_in_m2)))
+            levy_ids.append(ledger.record(TenancyFact.LIVING_AREA.record(ctx.living_area_in_m2, ctx.stated_origins.get(TenancyFact.LIVING_AREA.value))))
             if ctx.current_cold_rent_in_euro_per_m2_month is not None:
-                levy_ids.append(ledger.record(TenancyFact.COLD_RENT.record(ctx.current_cold_rent_in_euro_per_m2_month)))
+                rent_origin = ctx.stated_origins.get(TenancyFact.COLD_RENT.value)
+                levy_ids.append(ledger.record(TenancyFact.COLD_RENT.record(ctx.current_cold_rent_in_euro_per_m2_month, rent_origin)))
         return replace(
             ctx,
             levy_provenance_ids=ProvenanceLedger.union_of_ids([ctx.levy_provenance_ids, levy_ids]),
             co2_split_provenance_ids=tuple(
-                ledger.record(record) for record in self.co2_split_records(ctx.building_specific_emissions_in_kg_per_m2_a)
+                ledger.record(record)
+                for record in self.co2_split_records(
+                    ctx.building_specific_emissions_in_kg_per_m2_a, ctx.stated_origins.get(TenancyFact.BUILDING_EMISSIONS.value)
+                )
             ),
             maintenance_split_provenance_ids=(ledger.record(self.maintenance_share_record()),),
         )

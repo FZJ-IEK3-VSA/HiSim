@@ -376,13 +376,6 @@ class TestTheEnvelopeCostSubjects:
         facts = {entry.subject: entry.facts for entry in built.context.extra_cost_facts}
         assert facts["external_insulation"].investment_cost_override_in_euro.best_estimate == 0.0
 
-    def test_a_cost_block_on_the_measure_prices_the_subject_per_square_metre(self) -> None:
-        """The frontend copies the price out of the contract; the translator reads no catalogue."""
-        builder = _builder(_mockup(), with_cost_block=True)
-        # pylint: disable=protected-access
-        assert builder._measure_price("external_insulation") == (100.0, 200.0)
-        assert builder._measure_price("windows") is None
-
     def test_the_request_cost_block_prices_the_envelope_subject(self) -> None:
         """The mockup's facade band times the facade's area is the subject's investment."""
         document = _mockup()

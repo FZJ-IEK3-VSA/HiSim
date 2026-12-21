@@ -95,11 +95,11 @@ def fixture_week_results(request: pytest.FixtureRequest, tmp_path_factory: pytes
 
 @pytest.fixture(name="mixed_week_results", scope="module")
 def fixture_mixed_week_results(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The air-conditioned household over 8-15 May 2021 at 3600 s, a week that both heats and cools."""
+    """The air-conditioned household over 28 Apr-15 May 2021 at 3600 s, straddling heating and cooling seasons."""
     return run_household(
         tmp_path_factory.mktemp("air_conditioned_house_mixed"),
         "air_conditioned_house",
-        start="2021-05-08",
+        start="2021-04-28",
         end="2021-05-15",
         seconds_per_timestep=3600,
     )
@@ -246,14 +246,15 @@ def test_the_cooling_subsystem_view_closes_and_shows_cooling_electricity_and_eer
 def test_the_air_conditioner_s_cooling_view_uses_only_cooling_electricity_in_a_mixed_heating_and_cooling_week(
     mixed_week_results: Path,
 ) -> None:
-    """A week that both heats and cools shows only the cooling share of the air conditioner's shared electricity.
+    """A period that both heats and cools shows only the cooling share of the air conditioner's shared electricity.
 
-    On 8-15 May 2021 in Seville the air conditioner heats in some steps and cools in others. Its cooling electricity
-    in the cooling-subsystem view equals the rejection minus the cooling it drew (the air conditioner rejects its
-    drawn heat plus the electricity of the cooling step), is strictly below its whole-run ElectricityConsumption, and
-    the device node closes within tolerance; the pure electricity view keeps the whole electricity. Catches a cooling
-    view that uses the shared electricity port's whole heating-and-cooling total and so shows an unexplained inflow
-    and a wrong seasonal EER.
+    Over 28 Apr-15 May 2021 in Seville the heating season ends midway (cool late-April days below the heating limit
+    followed by warm May days above it), so the air conditioner heats in some steps and cools in others. Its cooling
+    electricity in the cooling-subsystem view equals the rejection minus the cooling it drew (the air conditioner
+    rejects its drawn heat plus the electricity of the cooling step), is strictly below its whole-run
+    ElectricityConsumption, and the device node closes within tolerance; the pure electricity view keeps the whole
+    electricity. Catches a cooling view that uses the shared electricity port's whole heating-and-cooling total and so
+    shows an unexplained inflow and a wrong seasonal EER.
     """
     results = mixed_week_results
     device = Expected.DEVICES["air_conditioned_house"]

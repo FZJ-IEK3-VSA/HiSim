@@ -30,9 +30,9 @@ has is not applied (the contract's DRAFT rule, §3.3.3, is not implemented): a s
 includes it, and without one the TABULA variant's stands.
 
 *Nothing is refused here.* Every former refusal of this layer is now either a plain write or an
-entry of ``not_implemented_yet.yaml``. A measure this translator has no model for
-(:attr:`MeasureRegistry.NOT_MODELLED`) writes nothing, and a measure whose value the house model
-has no word for writes only what the model can hold; either gets its note from the list. A
+entry of ``not_implemented_yet.yaml``. A measure priced in the economics only
+(:attr:`hisim.renovisor.economics_only.EconomicsOnly.SPECS`) writes no HiSim target, and a measure whose value the
+house model has no word for writes only what the model can hold; either gets its note from the list. A
 measure, option or value that is neither mapped nor listed fails the translator's build, and the
 question is asked once, at the end, against the renovated house -- because whether a separate
 hot-water heat pump can be modelled depends on the generator the *package* installs.
@@ -48,6 +48,7 @@ from hisim.renovisor.constants import (
     OpeningUValues,
     Placement,
 )
+from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.envelope import LayerNote, UValueComposer
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request import (
@@ -761,16 +762,6 @@ class MeasureRegistry:
             context.effects.set("building.window.outside_shading", True)
 
     @classmethod
-    def not_modelled(cls, context: MeasureContext) -> None:
-        """Apply a measure HiSim has no model for: write nothing, and leave every option to the list.
-
-        The measures that describe something no request field and no HiSim parameter holds -- the
-        assessments and surveys, a chimney removed, a dehumidifier, the household's cars -- are
-        listed in ``not_implemented_yet.yaml`` at measure level, which is what their report line says.
-        """
-        del context
-
-    @classmethod
     def window_thermal_covers(cls, context: MeasureContext) -> None:
         """Fit removable night covers to the windows; ``Building`` has no parameter for them."""
         context.effects.set("building.window.thermocover", True)
@@ -779,15 +770,15 @@ class MeasureRegistry:
 
     @classmethod
     def ventilation_system(cls, context: MeasureContext) -> None:
-        """Install a ventilation system; HiSim reads the air-change rate from the TABULA row.
+        """Record the ventilation type in the house; HiSim reads the air-change rate from the TABULA row.
 
         A type the house block has no word for (``intermittent_extract_ventilation``,
-        ``passive_stack_ventilation``, contract ``12da9bb``) is not written; the measure is listed.
+        ``passive_stack_ventilation``, contract ``12da9bb``) is not written. The measure is economics-only
+        (:class:`~hisim.renovisor.economics_only.EconomicsOnly`), whose handler reports the type.
         """
         ventilation = context.option("type_of_system")
         if ventilation in {member.value for member in VentilationType}:
             context.effects.set("ventilation.type_of_system", ventilation)
-        context.defer(f"{context.measure.id}.type_of_system", ventilation, "type_of_system")
 
     @classmethod
     def shallow_air_tightness_measures(cls, context: MeasureContext) -> None:
@@ -894,16 +885,6 @@ class MeasureRegistry:
         if context.stage_zero and flow is not None:
             context.effects.set("heating.flow_temperature_in_celsius", flow)
 
-    @classmethod
-    def air_conditioners(cls, context: MeasureContext) -> None:
-        """Install air conditioning; the measure is listed, and nothing is written.
-
-        The rating points (contract ``12da9bb``) would size the unit by the cooling capacity nearest
-        35 °C (§3.3.6); no twin has an air-conditioner group yet, so the whole measure is
-        ``not_implemented_yet``, on the building and in a plan.
-        """
-        del context
-
     #: ``hot_water_system.type_of_system`` (contract ``12da9bb``) -> the ``hot_water.supply`` of the
     #: house model that states the same thing, v1's three-way supply (calculation-request.md
     #: §3.3.6): the two systems the space-heating
@@ -957,15 +938,14 @@ class MeasureRegistry:
 
     @classmethod
     def temperature_control_system(cls, context: MeasureContext) -> None:
-        """Install a heating control; the recorded base files have no night-setback group.
+        """Record the heating control in the house; the recorded base files have no night-setback group.
 
-        A type the house block has no word for (``energy_management_system``, contract
-        ``12da9bb``) is not written; the measure is listed either way.
+        A type the house block has no word for (``energy_management_system``, contract ``12da9bb``) is not
+        written. The measure is economics-only, whose handler reports the type.
         """
         control = context.option("type_of_system")
         if control in {member.value for member in TemperatureControl}:
             context.effects.set("temperature_control.type_of_system", control)
-        context.defer(f"{context.measure.id}.type_of_system", control, "type_of_system")
 
     # ------------------------------------------------------------------ appliances and renewables
 
@@ -1393,34 +1373,15 @@ class MeasureRegistry:
         """Shift the household's loads into the sunshine; the twins have no EMS without a battery."""
         context.effects.set("occupancy.pv_self_consumption_optimised", True)
 
-    #: The measures HiSim has no model for: :meth:`not_modelled` applies each. ``vehicles`` (contract
-    #: ``7df3b02``, every car of the household) is one of them: a car needs a driving profile the
-    #: image cannot compute.
-    NOT_MODELLED: ClassVar[Tuple[str, ...]] = (
-        "external_foundation_insulation",
-        "facade_surface",
-        "roof_covering",
-        "chimney_removal",
-        "dehumidifier",
-        "hydraulic_balancing",
-        "radiator_reflector_panels",
-        "low_energy_lighting",
-        "consumer_unit",
-        "other_electricity_generation",
-        "vehicles",
-        "hygrothermal_assessment",
-        "ventilation_concept",
-        "wooden_beam_end_survey",
-        "airtightness_test",
-        "overheating_risk_assessment",
-        "electrical_grid_capacity_check",
-    )
+    #: The target an economics-only measure's line names, which the translator's economics-only leaves name too.
+    ECONOMICS_TARGET: ClassVar[str] = EconomicsOnly.TARGET
 
-    #: catalogue id -> the function that applies it, for every measure that is not insulation.
+    #: catalogue id -> the function that applies it, for every measure that is not insulation; every
+    #: economics-only measure runs :class:`~hisim.renovisor.economics_only.EconomicsOnly`'s handler.
     BY_ID: ClassVar[Dict[str, Callable[[MeasureContext], None]]] = {}
 
 
-MeasureRegistry.BY_ID = {
+MeasureRegistry.BY_ID = EconomicsOnly.bind({
     "windows": MeasureRegistry.windows,
     "window_shading": MeasureRegistry.window_shading,
     "external_doors": MeasureRegistry.external_doors,
@@ -1431,7 +1392,6 @@ MeasureRegistry.BY_ID = {
     "hot_water_tank_and_pipe_insulation": MeasureRegistry.hot_water_tank_and_pipe_insulation,
     "heating_system": MeasureRegistry.heating_system,
     "heat_distribution_system": MeasureRegistry.heat_distribution_system,
-    "air_conditioners": MeasureRegistry.air_conditioners,
     "hot_water_system": MeasureRegistry.hot_water_system,
     "temperature_control_system": MeasureRegistry.temperature_control_system,
     "white_appliances": MeasureRegistry.white_appliances,
@@ -1441,8 +1401,7 @@ MeasureRegistry.BY_ID = {
     "temperature_setpoints": MeasureRegistry.temperature_setpoints,
     "optimize_behaviour_for_self_consumption_of_pv":
         MeasureRegistry.optimize_behaviour_for_self_consumption_of_pv,
-    **{measure_id: MeasureRegistry.not_modelled for measure_id in MeasureRegistry.NOT_MODELLED},
-}
+})
 
 
 @dataclass(frozen=True)

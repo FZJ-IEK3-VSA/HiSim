@@ -150,7 +150,7 @@ def build_input_audit(
                 origin_kind=origin_kind,
                 override_source=facts.override_source,
                 entry_key=entry.entry_key if entry is not None else None,
-                source_ids=list(entry.source_ids) if entry is not None else [],
+                source_ids=list(entry.cited_source_ids()) if entry is not None else [],
                 unit_price_in_euro=unit_price,
                 lifetime_in_years=lifetime,
                 investment_gross_in_euro=breakdown.investment_gross_in_euro if breakdown else None,

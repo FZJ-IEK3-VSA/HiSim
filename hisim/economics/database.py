@@ -1,8 +1,9 @@
 """Cost database: loads and validates the versioned cost data files.
 
 Reads ``devices_<COUNTRY>.json``, ``energy_prices_<COUNTRY>.json``, ``co2_price_paths.json``,
-``escalation_defaults_<COUNTRY>.json`` and ``sources.json`` from ``hisim/cost_database/``. Every entry must cite at
-least one source in ``sources.json`` and state its evidence class and author (`sources.RowEvidence`). A lookup for
+``escalation_defaults_<COUNTRY>.json`` and ``sources.json`` from ``hisim/cost_database/``. Every value of a device,
+price or escalation row states its evidence in its own provenance block (`sources.FieldEvidence`), a CO2 path once
+for the path (`sources.RowEvidence`); each cites at least one source in ``sources.json``. A lookup for
 year Y returns the entry with the greatest `valid_from_year` (devices) or `year` (prices) not exceeding Y, so
 repricing means adding a row, never editing one. Bad data raises `CostDataError`. Tariffs and the subsidy catalog
 have their own modules.
@@ -14,7 +15,7 @@ import copy
 import json
 import os
 from types import MappingProxyType
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from hisim import log
 from hisim.economics.carriers import EnergyCarrier
@@ -31,7 +32,8 @@ from hisim.economics.catalog_entries import (
     _uncertainty_band,
 )
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
-from hisim.economics.sources import PriceScope, RowEvidence, SourceEntry, SourceRegistry
+from hisim.economics.evidence_vocabulary import PriceScope
+from hisim.economics.sources import EvidenceStatement, FieldEvidence, RowEvidence, SourceEntry, SourceRegistry
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import CalorificBasis, ComponentType, LoadTypes
 
@@ -230,10 +232,12 @@ class CostDatabase:
     def _load_devices(self, path: str, file_name: str) -> List[DeviceEntry]:
         """Parse one ``devices_<COUNTRY>.json`` into validated `DeviceEntry` rows.
 
-        Each row must cite resolvable sources, state its evidence (`_read_evidence`) and its `price_scope`. Monetary
-        fields may be a bare number (an exact band) or a band (minimum, best estimate, maximum). Four constraints are
-        enforced: service life must be positive, `per_unit` must be a known unit, `energy_related_cost_share` must lie
-        in [0, 1], and `maintenance_rate_per_year` must lie in [0, 1]. Optional fields default to zero cost, share 1.0 and no override.
+        Each row must state a provenance block with resolvable sources for every field `DeviceEntry.provenance_keys`
+        names (`_read_field_evidence`) and its `price_scope`. Monetary
+        fields may be a bare number (an exact band) or a band (minimum, best estimate, maximum). Five constraints are
+        enforced: service life must be positive, `per_unit` must be a known unit, a stated `embodied_co2.per_unit` must
+        equal it, `energy_related_cost_share` must lie in [0, 1], and `maintenance_rate_per_year` must lie in [0, 1].
+        Optional fields default to zero cost, share 1.0 and no override.
 
         Args:
             path: Absolute path of the file.
@@ -254,7 +258,7 @@ class CostDatabase:
         for item in raw.get("entries", []):
             context = f"{file_name}:{item.get('component_type')}@{item.get('valid_from_year')}"
             component_type = _component_type_from_name(item["component_type"], context)
-            evidence = self._read_evidence(item, context)
+            evidence = self._read_field_evidence(item, DeviceEntry.provenance_keys(), context)
             # Checked for every row; no calculation reads the scope.
             PriceScope.from_field(item, "price_scope", context)
             specific_investment_raw = item["specific_investment"]
@@ -277,8 +281,7 @@ class CostDatabase:
                 embodied_co2_value=float((item.get("embodied_co2") or {}).get("value", 0.0)),
                 embodied_co2_per_unit=(item.get("embodied_co2") or {}).get("per_unit"),
                 vat_rate=float(item.get("vat_rate", 0.0)),
-                source_ids=evidence.row.source_ids,
-                field_sources=evidence.field_source_ids(),
+                provenance=evidence.fields,
                 energy_related_cost_share=_uncertainty_band(item, "energy_related_cost_share", context, default=1.0),
                 anyway_threshold_years_override=(
                     float(item["anyway_threshold_years_override"])
@@ -296,6 +299,8 @@ class CostDatabase:
             )
             if entry.per_unit not in DeviceEntry.PER_UNIT_TO_SIZE_UNIT:
                 raise CostDataError(f"{context}: unknown per_unit {entry.per_unit!r}.")
+            if "embodied_co2" in item:
+                DeviceEntry.check_embodied_co2_per_unit(entry.per_unit, entry.embodied_co2_per_unit, context)
             DeviceEntry.check_energy_related_cost_share(entry.energy_related_cost_share, context)
             entries.append(entry)
         return entries
@@ -316,16 +321,16 @@ class CostDatabase:
             The entries in file order; the `(carrier, year)` lookup selects between them.
 
         Raises:
-            CostDataError: On an unknown carrier, a missing or unresolvable source, a missing or invalid evidence
-                statement, a malformed band, or a `feed_in_kind` a row cannot state.
+            CostDataError: On an unknown carrier, a missing or unresolvable source, a missing, unknown or invalid
+                provenance block, a malformed band, or a `feed_in_kind` a row cannot state.
         """
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
         entries = []
         for item in raw.get("entries", []):
             context = f"{file_name}:{item.get('carrier')}@{item.get('year')}"
-            evidence = self._read_evidence(item, context)
             carrier = _energy_carrier_from_name(item.get("carrier"), context)
+            evidence = self._read_field_evidence(item, EnergyPriceEntry.provenance_keys_for(carrier), context)
             entries.append(
                 EnergyPriceEntry(
                     carrier=carrier,
@@ -337,8 +342,7 @@ class CostDatabase:
                     co2_price_exposure=float(item.get("co2_price_exposure", 0.0)),
                     tax_and_levy_share=float(item.get("tax_and_levy_share", 0.0)),
                     quantity_unit=item.get("quantity_unit", "kWh"),
-                    source_ids=evidence.row.source_ids,
-                    field_sources=evidence.field_source_ids(),
+                    provenance=evidence.fields,
                     notes=item.get("notes"),
                     data_file=file_name,
                     feed_in_kind=_feed_in_kind_of_row(item, carrier, context),
@@ -366,7 +370,9 @@ class CostDatabase:
         for country, paths in (raw.get("countries") or {}).items():
             for name, definition in paths.items():
                 context = f"co2_price_paths.json:{country}/{name}"
-                source_ids = self._read_evidence(definition, context).row.source_ids
+                evidence = RowEvidence.from_row(definition, context)
+                self.sources.resolve_evidence(evidence, context)
+                source_ids = evidence.statement.source_ids
                 points: List[Tuple[int, float]] = []
                 for year, price in (definition.get("points") or {}).items():
                     points.append((int(year), float(price)))
@@ -378,25 +384,31 @@ class CostDatabase:
                     country=country, name=name, points=sorted(points), source_ids=source_ids
                 )
 
-    def _read_evidence(self, item: Dict[str, Any], context: str) -> RowEvidence:
-        """Read a row's evidence statements and resolve their sources against the registry.
+    def _read_field_evidence(self, item: Dict[str, Any], field_names: Sequence[str], context: str) -> FieldEvidence:
+        """Read a row's provenance blocks and resolve their sources against the registry.
 
-        Every row of every file this database loads goes through here, so a row without `source_ids`,
-        `evidence_class` or `author`, or a band without `band_basis`, fails the load.
+        Every device, price and escalation row goes through here, so a row without a block for one of `field_names`,
+        a block without `source_ids`, `evidence_class` or `author`, or a band without `band_basis` fails the load.
 
         Raises:
-            CostDataError: If a statement is missing or invalid, or cites an unknown source or one that cannot back
-                its class.
+            CostDataError: If a block is missing, unknown or invalid, or cites an unknown source or one that cannot
+                back its class.
         """
-        evidence = RowEvidence.from_row(item, context)
+        evidence = FieldEvidence.from_row(item, field_names, context)
         self.sources.resolve_evidence(evidence, context)
         return evidence
 
     def _load_escalation_defaults(self, path: str, country: str) -> EscalationDefaults:
+        """Parse one ``escalation_defaults_<COUNTRY>.json``: the carrier and asset-class rates and their two blocks.
+
+        Raises:
+            CostDataError: On a missing, unknown or invalid provenance block, an unresolvable source or an unknown
+                asset class.
+        """
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
         context = f"escalation_defaults_{country}.json"
-        source_ids = self._read_evidence(raw, context).row.source_ids
+        evidence = self._read_field_evidence(raw, EscalationDefaults.provenance_keys(), context)
         carrier_rates = {
             EnergyCarrier(carrier): float(rate) for carrier, rate in (raw.get("carriers") or {}).items()
         }
@@ -408,7 +420,7 @@ class CostDatabase:
             country=country,
             carrier_rates=carrier_rates,
             asset_class_rates=asset_class_rates,
-            source_ids=source_ids,
+            provenance=evidence.fields,
         )
 
     # ------------------------------------------------------------------ lookups
@@ -666,24 +678,51 @@ class CostDatabase:
     def provenance_for_device(self, entry: DeviceEntry, ledger: ProvenanceLedger, parameter_field: str) -> int:
         """Add a DATABASE_ENTRY provenance record for one field of a device entry and return its id.
 
-        Sourcing is per field: `field_sources` overrides the entry's `source_ids` for individual fields. Values that
-        are not a band, float or string are stringified so the ledger can be serialized.
+        The record carries the field's provenance block and unit (`database_record`). Values that are not a band,
+        float or string are stringified so the ledger can be serialized.
 
         Returns:
             The interned ledger id, stored on the cash-flow entries the field contributed to.
         """
-        source_ids = entry.field_sources.get(parameter_field, entry.source_ids)
         value: Any = getattr(entry, parameter_field, None)
         if not isinstance(value, (UncertainValue, float, str)):
             value = str(value)
-        return ledger.record(
-            ParameterProvenance(
-                parameter=f"{entry.entry_key}.{parameter_field}",
-                value=value,
-                origin=ParameterOrigin.DATABASE_ENTRY,
-                data_file=f"{entry.data_file}#{entry.entry_key}",
-                source_ids=source_ids,
-            )
+        return ledger.record(self.database_record(entry, parameter_field, value, None))
+
+    @staticmethod
+    def database_record(
+        entry: Union[DeviceEntry, EnergyPriceEntry], parameter_field: str, value: Union[UncertainValue, float, str], detail: Optional[str]
+    ) -> ParameterProvenance:
+        """Return the DATABASE_ENTRY record of one field of a device or price entry, with its provenance block.
+
+        Example: the specific investment of `devices_DE.HEAT_PUMP@2024` becomes the record
+        ``devices_DE.HEAT_PUMP@2024.specific_investment`` = 1600 EUR/kW, citing that block's sources, class and author.
+
+        Args:
+            entry: The entry the value was read from.
+            parameter_field: The dataclass field read, e.g. "service_life_in_years".
+            value: The value as the ledger stores it.
+            detail: The record's explanation, e.g. a unit conversion; None if there is none.
+
+        Returns:
+            The record, not yet interned.
+
+        Raises:
+            CostDataError: If the entry has no provenance block or no unit for the field.
+        """
+        statement: EvidenceStatement = entry.statement_for(parameter_field)
+        return ParameterProvenance(
+            parameter=f"{entry.entry_key}.{parameter_field}",
+            value=value,
+            origin=ParameterOrigin.DATABASE_ENTRY,
+            data_file=f"{entry.data_file}#{entry.entry_key}",
+            source_ids=statement.source_ids,
+            detail=detail,
+            unit=entry.unit_of(parameter_field),
+            evidence_class=statement.evidence_class,
+            author=statement.authorship.author,
+            band_basis=statement.band_basis,
+            derivation=statement.derivation,
         )
 
     def conversion_detail(self, entry: EnergyPriceEntry, parameter_field: str) -> Optional[str]:
@@ -716,26 +755,16 @@ class CostDatabase:
     def provenance_for_price(self, entry: EnergyPriceEntry, ledger: ProvenanceLedger, parameter_field: str) -> int:
         """Add a DATABASE_ENTRY provenance record for one field of an energy price entry and return its id.
 
-        Same `field_sources` rule and return value as :meth:`provenance_for_device`. The record's `detail` describes
-        the unit conversion of a row quoted per ton or per liter (:meth:`conversion_detail`). The feed-in kind is
-        recorded as its plain string, e.g. "MARKET_LINKED".
+        Same provenance block, unit and return value as :meth:`provenance_for_device`. The record's `detail`
+        describes the unit conversion of a row quoted per ton or per liter (:meth:`conversion_detail`). The feed-in
+        kind is recorded as its plain string, e.g. "MARKET_LINKED".
         """
-        source_ids = entry.field_sources.get(parameter_field, entry.source_ids)
         value: Any = getattr(entry, parameter_field, None)
         if isinstance(value, FeedInKind):
             value = value.value
         if not isinstance(value, (UncertainValue, float, str)):
             value = str(value)
-        return ledger.record(
-            ParameterProvenance(
-                parameter=f"{entry.entry_key}.{parameter_field}",
-                value=value,
-                origin=ParameterOrigin.DATABASE_ENTRY,
-                data_file=f"{entry.data_file}#{entry.entry_key}",
-                source_ids=source_ids,
-                detail=self.conversion_detail(entry, parameter_field),
-            )
-        )
+        return ledger.record(self.database_record(entry, parameter_field, value, self.conversion_detail(entry, parameter_field)))
 
     # ------------------------------------------------------------------ scenario overlays (§4.6)
 

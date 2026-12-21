@@ -383,7 +383,8 @@ simulation in shadow mode).
 | `parameters.py` | `EconomicParameters`: horizon, interest, escalation rates, CO2 scenario, country, data paths (§3.2). |
 | `facts.py` | What components/meters declare: `ComponentCostFacts`, `EnergyFlowFacts`, `BillingDeterminants`, `ExistingAsset(Register)`, `CostRelevance` (§3.3, §3.4, §9.2). Deliberately a leaf module so `hisim/component.py` can import it. |
 | `database.py` | Loads/validates `hisim/cost_database/` (device entries, energy prices, CO2 paths, escalation defaults, source registry) and applies scenario **data overlays** (§3.5, §4.6). |
-| `provenance.py` | The provenance ledger: interned `ParameterProvenance` records, `ProvenanceReport` rendering (§3.10). |
+| `provenance.py` | The provenance ledger: interned `ParameterProvenance` records with the unit and evidence of each database value, `ProvenanceReport` rendering (§3.10). |
+| `sources.py`, `evidence_vocabulary.py` | The source registry and the evidence statements of the data files: the per-field provenance blocks (`FieldEvidence`), the one statement of a CO2 path, tariff or scheme (`RowEvidence`), and the vocabularies `EvidenceClass`, `EvidenceAuthor`, `BandBasis`, `PriceScope` (§3.0a). |
 | `timeline.py` | `CashFlowEntry`, `CashFlowTimeline`, `CostCategory`, `Actor` — the canonical timeline and its NPV/pivot helpers (§3.6). |
 | `financing.py` | `FinancingPlan` and annuity / interest-only loan schedules (§4.4). |
 | `perspectives.py` | `Perspective` and its five dimensions; loads the default bundle (§4, §7.1). |
@@ -422,45 +423,65 @@ hisim/cost_database/          prices, lifetimes, emission factors, tariffs, allo
 hisim/subsidy_catalog/        subsidy schemes and the user questionnaire
 ```
 
-Each directory has its own `sources.json` registry. **Every data entry must reference at least
+Each directory has its own `sources.json` registry. **Every value must reference at least
 one source id** — an unsourced datapoint fails loading (§3.10) — **and state its evidence** (§3.0a).
 After any edit, run `python -m hisim.economics validate` (the same checks run in
 `tests/test_economics_data_and_integration.py`).
 
 ### 3.0a Evidence statements — what stands behind a number
 
-Beside `source_ids`, every row of a file that cites sources (devices, energy prices, escalation
-defaults, CO2 paths, the allocation rules, tariff contracts, subsidy schemes) states:
+Every value states, beside the `source_ids` it cites:
 
 | Field | Values | Meaning |
 |---|---|---|
 | `evidence_class` | `field_data`, `published`, `derived`, `judgement` | what stands behind the best estimate: an aggregate of completed projects delivered under a data agreement; a source that states the value for this item, country and unit; stated arithmetic on such values; an estimate by an expert or an AI without a source that states the value |
 | `author` | `human`, `ai`, `ai_checked_by_human` | who set the value and its citation |
 | `checked` | `{"by": "<name>", "on": "YYYY-MM-DD", "what": "<what was checked>"}` | mandatory with `ai_checked_by_human`, refused with any other author; only the person who checked writes it, and a pull request approval is no check |
-| `band_basis` | `source_statistic`, `source_range`, `judgement` | mandatory where the statement covers a band (`min` ≠ `max`): a statistic of the source (e.g. 10th and 90th percentile), a range the source gives, or an assumption |
-| `price_scope` | `installed`, `device_only` | device rows only, mandatory: `installed` is what the household pays for the finished job (device or material, small parts, labour, commissioning; no planning, no removal of the old device), `device_only` the device or material alone |
+| `band_basis` | `source_statistic`, `source_range`, `judgement` | mandatory where the value is a band (`min` ≠ `max`), refused where it is not: a statistic of the source (e.g. 10th and 90th percentile), a range the source gives, or an assumption |
+| `derivation` | an object | optional: the arithmetic that reproduces the value from cited operands; carried into `cost_provenance.json` as it stands, not yet checked |
+
+**Where the statement stands.** A row of the device, energy price, escalation and allocation
+files states it **per field**: one provenance block per field under the row's `provenance` key,
+keyed by the field's name in the file. There is no row-level statement and no default: a field
+without its block, a block for a name that is not a field of the row, a row-level `source_ids` and
+the retired `field_sources` all fail loading. The fields that need a block are derived from the
+row's dataclass (`DeviceEntry`, `EnergyPriceEntry`, `EscalationDefaults`; `DE2024Ruleset.PROVENANCE_KEYS`
+for the allocation file), so a field added to a row type needs a block in every row. A field the
+row leaves to the loader's default (`energy_related_cost_share` 1.0 on a device that is no envelope
+measure, `feed_in_kind` FIXED_TARIFF on the German feed-in row) needs its block too, because the
+default enters the calculation as a stated value does.
+
+```jsonc
+"provenance": {
+  "specific_investment":   {"evidence_class": "judgement", "author": "human", "band_basis": "judgement",
+                            "source_ids": ["src_iwu_2015_hinz_component_costs", "src_destatis_index"]},
+  "service_life_in_years": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
+  ...                      // one block for every other field of the row
+}
+```
+
+A CO2 path, a tariff contract and a subsidy scheme are each one priced object set by one source
+(one carbon price series, one supplier's offer, one legal act) and state **one statement for the
+row**, beside their other keys; `provenance` or `field_sources` on such a row fails loading.
+`price_scope` (device rows, mandatory: `installed` is what the household pays for the finished job —
+device or material, small parts, labour, commissioning; no planning, no removal of the old device —
+`device_only` the device or material alone) and `price_basis` say what a device price covers and stay
+at row level.
 
 The class and the author rate a value, not a source: the same study can back a `published` value
 in one row and be an operand of a `derived` one in another. The band states the spread between
 buildings (asbestos doubling a roof's cost), not the quality of the data: an estimate gets no
 wider band for being an estimate. The classes have no order; nothing in the engine prefers one.
 
-A row whose fields rest on different sources states one statement per field under
-`field_sources`; a field without an entry there is covered by the row's statement:
-
-```jsonc
-"source_ids": ["src_iwu_2015_hinz_component_costs", "src_ai_estimates"],
-"evidence_class": "judgement", "author": "ai", "band_basis": "judgement",   // every field not listed below
-"field_sources": {
-  "specific_investment": {"source_ids": ["src_iwu_2015_hinz_component_costs"],
-                          "evidence_class": "judgement", "author": "human", "band_basis": "judgement"}
-}
-```
-
 The loaders refuse a missing or unknown value, `ai_checked_by_human` without a complete `checked`
-block, a band whose covering statement has no `band_basis`, a device row without `price_scope`,
-and `field_data` without a source of kind `FIELD_DATA`. A `judgement` value needs only its
-registered sources.
+block, a band without `band_basis` and a `band_basis` without a band, a device row without
+`price_scope`, and `field_data` without a source of kind `FIELD_DATA`. A `judgement` value needs
+only its registered sources.
+
+Every `DATABASE_ENTRY` record of the provenance ledger (`cost_provenance.json`) carries the block of
+its field — `evidence_class`, `author`, `band_basis`, `derivation` — and the value's `unit`
+(`"EUR/kW"`, `"EUR/a"`, `"1/a"`, `"a"`, `"1"` for a dimensionless share, null for a categorical
+value). A ledger archived before these keys existed loads with them null.
 
 Today every value is `judgement`: no source in the registries stores the passage that states the
 number, so none can be checked. The author is `ai` where the statement cites an AI-made source
@@ -503,13 +524,21 @@ rather than editing an old one — old basis years keep reproducing their publis
   "price_basis": "AS_LEGACY",                // see assumptions below
   "energy_related_cost_share": 1.0,          // coupled-cost share for envelope measures, see §3.2b
   "anyway_threshold_years_override": null,   // per-class anyway threshold; envelope ships 5.0
-  "source_ids": ["src_ai_estimates"],        // mandatory
-  "evidence_class": "judgement",             // mandatory, §3.0a
-  "author": "ai",                            // mandatory, §3.0a
-  "band_basis": "judgement",                 // mandatory: the row covers bands
-  "price_scope": "installed",                // mandatory on a device row
-  "field_sources": {"service_life_in_years": {"source_ids": ["src_vdi2067"], "evidence_class": "judgement",
-                                              "author": "human"}},   // optional per-field statement
+  "price_scope": "installed",                // mandatory on a device row, §3.0a
+  "provenance": {                            // mandatory: one block per field, §3.0a
+    "specific_investment": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
+    "scaling_exponent": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
+    "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
+    "planning_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
+    "removal_cost_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
+    "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
+    "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
+    "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_vdi2067"]},
+    "embodied_co2": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
+    "vat_rate": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
+    "energy_related_cost_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
+    "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
+  },
   "notes": "..."
 }
 ```
@@ -589,8 +618,14 @@ CO2 component:
   "tax_and_levy_share": 0.25,                // stripped in the MACROECONOMIC view
   "quantity_unit": "kWh",                    // "kWh" | "liter" (oil, diesel) | "ton" (pellets, wood chips)
   "calorific_basis": "GROSS",                // fuel rows only: "GROSS" (gas, hydrogen) | "NET" (oil, pellets, wood chips, diesel)
-  "source_ids": ["src_ai_estimates"],
-  "evidence_class": "judgement", "author": "ai", "band_basis": "judgement"   // §3.0a
+  "provenance": {                            // one block per field, §3.0a; feed_in_kind on a feed-in row only
+    "working_price_in_euro_per_kwh": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
+    "standing_charge_in_euro_per_year": {"evidence_class": "judgement", "author": "ai", "band_basis": "judgement", "source_ids": ["src_ai_estimates"]},
+    "grid_exit_fee_in_euro": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
+    "emission_factor_in_kg_per_kwh": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
+    "co2_price_exposure": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
+    "tax_and_levy_share": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
+  }
 }
 ```
 
@@ -618,20 +653,23 @@ may state `feed_in_kind`: `FIXED_TARIFF` (the default, Germany's EEG: nominal fo
 `feed_in_escalation_rate`) or `MARKET_LINKED` (Ireland's Clean Export Guarantee, a supplier-set rate
 that must reflect the market value of the export, CRU decision CRU202454: no fixed period, it
 escalates with the `ELECTRICITY` rate from year 1). The revenue cites the row's working price and
-its `feed_in_kind`, each with the row's sources, and the annualized energy sold.
+its `feed_in_kind`, each with the sources of its own block, and the annualized energy sold.
 
 ### 3.4 `co2_price_paths.json` — carbon price trajectories
 
 Named `low`/`central`/`high` paths per country, as year→€/t points with **step interpolation**
 (the last defined point ≤ the year applies). Shared EU segments live under `eu_shared` and are
 referenced via `include_eu_shared` instead of duplicated. Selected via
-`EconomicParameters.co2_price_scenario` (`"none"` disables carbon pricing).
+`EconomicParameters.co2_price_scenario` (`"none"` disables carbon pricing). A path states one
+evidence statement beside its `points` (§3.0a).
 
 ### 3.5 `escalation_defaults_<COUNTRY>.json` — price-change defaults
 
 Default nominal escalation rates per carrier and (optionally) per asset class (learning
 curves). Fallback chain (§3.2): explicit `EconomicParameters` value → this file → the general
 rate. The per-asset-class table ships empty on purpose (spec Q2) until reviewed sources exist.
+Each table has its provenance block, `"provenance": {"carriers": {...}, "asset_classes": {...}}`
+(§3.0a); a rate taken from the file cites the sources of its table's block.
 
 ### 3.6 `sources.json` — the source registry
 
@@ -654,7 +692,8 @@ registry entry first.
 The default perspective bundle (§7.1) and the German rented-building allocation parameters:
 modernization-levy rate/caps (§559 BGB), the avoided-maintenance deduction, the apportionable
 maintenance share, and the CO2KostAufG tenant/landlord tier table. All legally sensitive —
-flagged for legal review (issues #10).
+flagged for legal review (issues #10). The allocation file has one provenance block per rule:
+`maintenance_apportionable_share`, `modernization_levy` and `co2_cost_split_tiers` (§3.0a).
 
 ### 3.8 `tariffs/*.json` and `spot_series/*.csv`
 

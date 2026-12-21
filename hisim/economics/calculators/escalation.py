@@ -85,7 +85,7 @@ def resolve_carrier_escalation_rate(
         database: Loaded cost database, consulted for `escalation_defaults_<COUNTRY>.json`.
 
     Returns:
-        The rate, its origin and, for a defaults-file hit, that file's source ids.
+        The rate, its origin and, for a defaults-file hit, the source ids of that file's carriers block.
     """
     if carrier in parameters.energy_price_escalation_rates:
         return ResolvedRate(
@@ -96,7 +96,7 @@ def resolve_carrier_escalation_rate(
         return ResolvedRate(
             rate=defaults.carrier_rates[carrier],
             origin=RateOrigin.COUNTRY_DEFAULTS,
-            source_ids=list(defaults.source_ids),
+            source_ids=list(defaults.statement_for("carrier_rates").source_ids),
         )
     return ResolvedRate(
         rate=parameters.general_price_escalation_rate, origin=RateOrigin.GENERAL_FALLBACK
@@ -161,7 +161,7 @@ def resolve_investment_escalation_rate(
         database: Loaded cost database, consulted for `escalation_defaults_<COUNTRY>.json`.
 
     Returns:
-        The rate, its origin and, for a defaults-file hit, that file's source ids.
+        The rate, its origin and, for a defaults-file hit, the source ids of that file's asset_classes block.
     """
     if asset_class in parameters.investment_price_escalation_rates:
         return ResolvedRate(
@@ -173,7 +173,7 @@ def resolve_investment_escalation_rate(
         return ResolvedRate(
             rate=defaults.asset_class_rates[asset_class],
             origin=RateOrigin.COUNTRY_DEFAULTS,
-            source_ids=list(defaults.source_ids),
+            source_ids=list(defaults.statement_for("asset_class_rates").source_ids),
         )
     return ResolvedRate(
         rate=parameters.investment_price_escalation_rate, origin=RateOrigin.GENERAL_FALLBACK

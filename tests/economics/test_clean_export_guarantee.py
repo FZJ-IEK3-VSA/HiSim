@@ -148,8 +148,8 @@ class TestTheIrishRow:
         entry = database.get_energy_price(EnergyCarrier.ELECTRICITY_FEED_IN, 2026, "IE")
         assert entry.feed_in_kind is FeedInKind.MARKET_LINKED
         assert entry.working_price_in_euro_per_kwh == Case.IE_RATE_IN_EURO_PER_KWH
-        assert Case.CRU_SOURCE_ID in entry.source_ids
-        assert "src_ai_estimates" not in entry.source_ids
+        assert Case.CRU_SOURCE_ID in entry.cited_source_ids()
+        assert "src_ai_estimates" not in entry.cited_source_ids()
 
     def test_no_unsourced_later_row_replaces_it(self, database) -> None:
         """A run priced in 2035 still starts from the 2026 rate; the market-linked path projects it."""

@@ -5,7 +5,8 @@ integer id; every `CashFlowEntry` carries the ids of the records behind its amou
 filter, pivot or discounting of entries, explaining a value is a union over the contributing entries' ids. Records are
 interned (identical records share one id), which keeps `cost_provenance.json` compact and lets archived CSVs be
 explained offline. This module holds the records, the ledger and the `ProvenanceReport` shape; the loaders decide what
-to record.
+to record. A record of a database value also carries its unit and the provenance block of its field: the evidence
+class, the author, the band basis and the derivation.
 """
 
 from __future__ import annotations
@@ -13,8 +14,9 @@ from __future__ import annotations
 import enum
 import json
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
 
+from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
 from hisim.economics.uncertainty import UncertainValue
 
 
@@ -57,6 +59,38 @@ class ParameterOrigin(str, enum.Enum):
             ParameterOrigin.LEGACY_MIGRATION_SHIM,
         )
 
+    @property
+    def requires_evidence(self) -> bool:
+        """Return whether a record of this origin must state the evidence class and the author of its value.
+
+        Only a data-file value (DATABASE_ENTRY) has a provenance block that states them; the other origins carry no
+        rating. `ProvenanceLedger.record` enforces this.
+        """
+        return self == ParameterOrigin.DATABASE_ENTRY
+
+
+@dataclass(frozen=True)
+class Derivation:
+    """The `derivation` object of a data file's provenance block, carried unread from the file into the ledger.
+
+    A derivation states the arithmetic that reproduces a value from cited operands, for example a 2015 price times a
+    construction price index. Its grammar and its recomputation are not checked yet; until they are, the object is
+    kept as canonical JSON text (sorted keys), which keeps a ledger record hashable for interning and writes the
+    object back unchanged.
+    """
+
+    canonical_json_text: str
+
+    @classmethod
+    def from_mapping(cls, raw: Mapping[str, Any]) -> "Derivation":
+        """Return the derivation of a parsed JSON object, e.g. ``{"expression": "a * b", "operands": {...}}``."""
+        return cls(canonical_json_text=json.dumps(raw, sort_keys=True, ensure_ascii=False))
+
+    def to_json(self) -> Dict[str, Any]:
+        """Return the derivation as the JSON object it was read from (keys sorted)."""
+        parsed: Dict[str, Any] = json.loads(self.canonical_json_text)
+        return parsed
+
 
 @dataclass(frozen=True)
 class ParameterProvenance:
@@ -66,6 +100,11 @@ class ParameterProvenance:
     for rates and lifetimes, or a string for categorical choices. `data_file` locates a DATABASE_ENTRY (file, entry
     key, valid-from year); `detail` carries the free-form explanation other origins need (an `override_source`, a
     request field name, a scenario id). Frozen and hashable, because interning keys a dict on the record.
+
+    `unit` is the unit of `value`, e.g. "EUR/kW" for a heat pump's specific investment, "a" for a service life, "1"
+    for a dimensionless share and None for a categorical value. `evidence_class`, `author`, `band_basis` and
+    `derivation` copy the provenance block of a database value's field; a DATABASE_ENTRY record always states the
+    class and the author, other origins leave all four None, as does a ledger archived before they were recorded.
     """
 
     parameter: str  # dotted path, e.g. "devices_DE.HEAT_PUMP@2024.specific_investment"
@@ -74,9 +113,14 @@ class ParameterProvenance:
     data_file: Optional[str] = None  # file / entry key / valid_from_year for DATABASE_ENTRY
     source_ids: Tuple[str, ...] = ()
     detail: Optional[str] = None  # override_source text, request field name, scenario id, ...
+    unit: Optional[str] = None
+    evidence_class: Optional[EvidenceClass] = None
+    author: Optional[EvidenceAuthor] = None
+    band_basis: Optional[BandBasis] = None
+    derivation: Optional[Derivation] = None
 
     def to_json(self) -> dict:
-        """Serialize all six fields for `cost_provenance.json`; bands go through `UncertainValue.to_json`."""
+        """Serialize all eleven fields for `cost_provenance.json`; bands go through `UncertainValue.to_json`, enums as their values."""
         value: Any = self.value
         if isinstance(value, UncertainValue):
             value = value.to_json()
@@ -87,7 +131,54 @@ class ParameterProvenance:
             "data_file": self.data_file,
             "source_ids": list(self.source_ids),
             "detail": self.detail,
+            "unit": self.unit,
+            "evidence_class": self.evidence_class.value if self.evidence_class is not None else None,
+            "author": self.author.value if self.author is not None else None,
+            "band_basis": self.band_basis.value if self.band_basis is not None else None,
+            "derivation": self.derivation.to_json() if self.derivation is not None else None,
         }
+
+    @classmethod
+    def from_json(cls, raw: Mapping[str, Any]) -> "ParameterProvenance":
+        """Rebuild one record written by :meth:`to_json`, also one written before the unit and the evidence were recorded.
+
+        Example: an archived record ``{"parameter": "devices_DE.HEAT_PUMP@2024.specific_investment", "value": 1600,
+        "origin": "DATABASE_ENTRY", "data_file": "...", "source_ids": ["src_capex_22"], "detail": null}`` comes back
+        with `unit`, `evidence_class`, `author`, `band_basis` and `derivation` None. A value stored as a
+        ``{"min", "best_estimate", "max"}`` object becomes an `UncertainValue`; a bare number comes back as a float,
+        even if written from a degenerate band. No check of `ProvenanceLedger.record` is applied, so an archived
+        record loads as it was written.
+
+        Args:
+            raw: One element of the `records` list of a stored ledger.
+
+        Returns:
+            The record.
+
+        Raises:
+            KeyError: If `parameter`, `value` or `origin` is missing.
+            ValueError: If the origin, the class, the author or the band basis is not a member of its vocabulary.
+        """
+        stored_value = raw["value"]
+        value: Union[UncertainValue, float, str] = (
+            UncertainValue.from_json(stored_value)
+            if isinstance(stored_value, dict) and {"min", "best_estimate", "max"} <= set(stored_value.keys())
+            else stored_value
+        )
+        derivation = raw.get("derivation")
+        return cls(
+            parameter=raw["parameter"],
+            value=value,
+            origin=ParameterOrigin(raw["origin"]),
+            data_file=raw.get("data_file"),
+            source_ids=tuple(raw.get("source_ids", [])),
+            detail=raw.get("detail"),
+            unit=raw.get("unit"),
+            evidence_class=EvidenceClass(raw["evidence_class"]) if raw.get("evidence_class") is not None else None,
+            author=EvidenceAuthor(raw["author"]) if raw.get("author") is not None else None,
+            band_basis=BandBasis(raw["band_basis"]) if raw.get("band_basis") is not None else None,
+            derivation=Derivation.from_mapping(derivation) if derivation is not None else None,
+        )
 
 
 class ProvenanceLedger:
@@ -116,12 +207,18 @@ class ProvenanceLedger:
             The record's stable id, for `CashFlowEntry.provenance_ids`.
 
         Raises:
-            ValueError: If the record's origin requires sources and it carries none.
+            ValueError: If the record's origin requires sources and it carries none, or requires the evidence class
+                and the author and lacks either.
         """
         if record.origin.requires_sources and not record.source_ids:
             raise ValueError(
                 f"Provenance record for {record.parameter!r} with origin {record.origin.value} "
                 "has no source ids — a datapoint without a source cannot enter a calculation (§3.10)."
+            )
+        if record.origin.requires_evidence and (record.evidence_class is None or record.author is None):
+            raise ValueError(
+                f"Provenance record for {record.parameter!r} with origin {record.origin.value} states no evidence class "
+                "or no author; a data-file value enters a calculation only with the provenance block of its field."
             )
         existing = self._index.get(record)
         if existing is not None:
@@ -152,25 +249,14 @@ class ProvenanceLedger:
     def from_json(cls, data: dict) -> "ProvenanceLedger":
         """Rebuild a stored ledger, e.g. for an offline `explain` on archived results.
 
-        Records are read in file order so stored ids keep pointing at the same records. Values stored as `{"min",
-        "best_estimate", "max"}` objects become `UncertainValue`; bare numbers come back as floats, even if written
-        from a degenerate band. Records are appended directly, without `record`'s checks, so ids cannot be renumbered.
-        The interning index is rebuilt (first occurrence wins), so a later `record` of an existing datapoint still
-        reuses its id.
+        Records are read in file order (`ParameterProvenance.from_json`) so stored ids keep pointing at the same
+        records; a ledger archived before records carried their unit and evidence loads with those fields None.
+        Records are appended directly, without `record`'s checks, so ids cannot be renumbered. The interning index is
+        rebuilt (first occurrence wins), so a later `record` of an existing datapoint still reuses its id.
         """
         ledger = cls()
         for raw in data.get("records", []):
-            value = raw.get("value")
-            if isinstance(value, dict) and {"min", "best_estimate", "max"} <= set(value.keys()):
-                value = UncertainValue.from_json(value)
-            record = ParameterProvenance(
-                parameter=raw["parameter"],
-                value=value,
-                origin=ParameterOrigin(raw["origin"]),
-                data_file=raw.get("data_file"),
-                source_ids=tuple(raw.get("source_ids", [])),
-                detail=raw.get("detail"),
-            )
+            record = ParameterProvenance.from_json(raw)
             ledger._index.setdefault(record, len(ledger._records))  # noqa: SLF001 — controlled rehydration
             ledger._records.append(record)  # noqa: SLF001 — controlled rehydration
         return ledger

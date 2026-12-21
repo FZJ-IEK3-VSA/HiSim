@@ -382,8 +382,7 @@ class TestLedgerRecords:
             ProvenanceLedger().record(record)
 
     def test_only_a_database_entry_and_an_engine_default_require_evidence(self):
-        """An override, a request value or a simulation output has no provenance block to state; an engine default
-        states the rating of the engine's default table."""
+        """Only database entries and engine defaults require evidence metadata; overrides and request values do not."""
         assert [origin for origin in ParameterOrigin if origin.requires_evidence] == [ParameterOrigin.DATABASE_ENTRY, ParameterOrigin.ENGINE_DEFAULT]
 
 

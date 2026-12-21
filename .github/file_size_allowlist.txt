@@ -27,11 +27,11 @@ files:
 - {file: "hisim/postprocessing/energy_balance/ports.py", count: 851, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/postprocessing/kpi_computation/kpi_preparation.py", count: 1757, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/postprocessing/postprocessing_main.py", count: 1105, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/renovisor/apply.py", count: 986, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/renovisor/apply.py", count: 985, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/capabilities.py", count: 1628, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/renovisor/economics.py", count: 1078, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/renovisor/economics.py", count: 1077, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/request.py", count: 2034, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/renovisor/translate.py", count: 1692, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/renovisor/translate.py", count: 1685, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/setup_rules/inventory.py", count: 1326, bead: "hisim-repo-cleanup-o6a"}
 - {file: "scripts/ci_usage_report.py", count: 892, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/assemblies/test_harness.py", count: 1055, bead: "hisim-repo-cleanup-o6a"}

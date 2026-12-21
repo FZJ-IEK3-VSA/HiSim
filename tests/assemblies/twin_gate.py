@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import pandas as pd
 import yaml
@@ -49,14 +49,19 @@ class TwinGate:
         entry: The twin, its composed file and the rename map, from
             :data:`~hisim.energy_system.assemblies.twins.COMPOSED_TWINS`; the site entries keep the twin's names.
         neutral_swaps: The neutral swaps of the sequence, each a pair of twin names adjacent in the twin's sequence.
-        g7_component: The twin's name of the component whose fact ports write the ``sizing_sources`` lines (G7).
-        g7_line: That component's ``sizing_sources`` as the composed file writes it, renamed.
+        g7_component: The twin's name of the component whose fact ports write the ``sizing_sources`` lines (G7),
+            or ``None`` for a gate without G7 (the metered_directly shape drops the battery).
+        g7_line: That component's ``sizing_sources`` as the composed file writes it, renamed, or ``None`` with
+            ``g7_component``.
+        twin_document: The twin's document when it is derived in memory rather than read from :attr:`twin_path`
+            (the metered_directly option of a grouped twin); ``None`` reads the flat twin file.
     """
 
     entry: ComposedTwin
     neutral_swaps: Tuple[Tuple[str, str], ...]
-    g7_component: str
-    g7_line: Mapping[str, Any]
+    g7_component: Optional[str]
+    g7_line: Optional[Mapping[str, Any]]
+    twin_document: Optional[Mapping[str, Any]] = None
 
     @property
     def twin_path(self) -> Path:
@@ -67,6 +72,13 @@ class TwinGate:
     def composed_path(self) -> Path:
         """The composed file's path."""
         return ENERGY_SYSTEMS / self.entry.composed
+
+    def twin_contents(self) -> Dict[str, Any]:
+        """The twin's document: the derived one when the gate carries it, else the flat twin file."""
+        if self.twin_document is not None:
+            return dict(self.twin_document)
+        document: Dict[str, Any] = yaml.safe_load(self.twin_path.read_text(encoding="utf-8"))
+        return document
 
     def renamed(self, text: str) -> str:
         """A component reference (``Name`` or ``Name.Output``) with its component renamed to the twin's name."""
@@ -120,11 +132,11 @@ class TwinGate:
 
 @dataclass
 class Run:
-    """What one of the two runs produced: its file as built, its result columns and its KPIs."""
+    """What one run produced: its file as built, and its result columns and KPIs when it simulated a day."""
 
     document: Dict[str, Any]
-    results: pd.DataFrame
-    kpis: Dict[str, Tuple[Any, Any]]
+    results: Optional[pd.DataFrame] = None
+    kpis: Optional[Dict[str, Tuple[Any, Any]]] = None
 
 
 def kpi_values(gate: TwinGate, path: Path, rename: bool) -> Dict[str, Tuple[Any, Any]]:
@@ -176,7 +188,7 @@ def run_both(gate: TwinGate, directory: Path) -> Dict[str, Run]:
 
 def check_components(gate: TwinGate, runs: Dict[str, Run]) -> None:
     """Every component of the built composed file is the twin's under the rename, G7 aside."""
-    twin = yaml.safe_load(gate.twin_path.read_text(encoding="utf-8"))
+    twin = gate.twin_contents()
     composed = runs["composed"].document
     assert yaml.safe_load(gate.composed_path.read_text(encoding="utf-8"))["schema_version"] == 4
     assert (composed["schema_version"], composed["name"], composed["description"]) == (
@@ -185,9 +197,11 @@ def check_components(gate: TwinGate, runs: Dict[str, Run]) -> None:
         twin["description"],
     )
     components = {gate.renamed(name): gate.renamed_entry(entry) for name, entry in composed["components"].items()}
-    # G7, the one intended difference inside a component: the fact ports' sizing lines, where the twin writes none.
-    assert components[gate.g7_component].pop("sizing_sources") == gate.g7_line
-    assert "sizing_sources" not in twin["components"][gate.g7_component]
+    if gate.g7_component is not None:
+        # G7, the one intended difference inside a component: the fact ports' sizing lines, where the twin writes none.
+        assert gate.g7_line is not None
+        assert components[gate.g7_component].pop("sizing_sources") == gate.g7_line
+        assert "sizing_sources" not in twin["components"][gate.g7_component]
     # The twin's names are no addresses, so renaming leaves them as they are and only sorts the feeds.
     expected = {name: gate.renamed_entry(entry) for name, entry in twin["components"].items()}
     assert sorted(components) == sorted(expected)
@@ -197,7 +211,7 @@ def check_components(gate: TwinGate, runs: Dict[str, Run]) -> None:
 
 def check_sequence(gate: TwinGate, runs: Dict[str, Run]) -> None:
     """The built composed file evaluates the twin's sequence up to the neutral swaps, each checked to be neutral."""
-    twin = yaml.safe_load(gate.twin_path.read_text(encoding="utf-8"))["components"]
+    twin = gate.twin_contents()["components"]
     sequence = list(twin)
     for first, second in gate.neutral_swaps:
         position = sequence.index(first)
@@ -212,6 +226,7 @@ def check_sequence(gate: TwinGate, runs: Dict[str, Run]) -> None:
 
 def check_columns(runs: Dict[str, Run]) -> None:
     """Every result column of the composed run equals the twin's, to the last bit."""
+    assert runs["twin"].results is not None and runs["composed"].results is not None
     twin, composed = runs["twin"].results, runs["composed"].results
     assert sorted(composed.columns) == sorted(twin.columns)
     unequal = [column for column in twin.columns if not twin[column].equals(composed[column])]
@@ -220,6 +235,7 @@ def check_columns(runs: Dict[str, Run]) -> None:
 
 def check_kpis(runs: Dict[str, Run]) -> None:
     """Every KPI of the composed run equals the twin's under the address rename."""
+    assert runs["twin"].kpis is not None and runs["composed"].kpis is not None
     twin, composed = runs["twin"].kpis, runs["composed"].kpis
     assert sorted(composed) == sorted(twin)
     unequal = {key: (twin[key], composed[key]) for key in twin if twin[key] != composed[key]}

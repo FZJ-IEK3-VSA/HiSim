@@ -260,8 +260,9 @@ class EscalationRecords:
         configured = self.parameters.spread_escalation_rate
         if configured is None:
             return self.carrier(carrier)
-        record = EngineDefaults.configured_record(
-            f"{EngineDefaults.PARAMETER_PREFIX}.spread_escalation_rate", configured, self.UNIT, "replaces the carrier rate on the flexibility value"
+        record = EngineDefaults.caller_record(
+            self.parameters, "spread_escalation_rate", f"{EngineDefaults.PARAMETER_PREFIX}.spread_escalation_rate", configured, self.UNIT,
+            "replaces the carrier rate on the flexibility value",
         )
         return RecordedRate(rate=configured, provenance_id=self.ledger.record(record))
 
@@ -270,8 +271,9 @@ class EscalationRecords:
         configured = self.parameters.grid_fee_escalation_rate
         if configured is None:
             return self.general()
-        record = EngineDefaults.configured_record(
-            f"{EngineDefaults.PARAMETER_PREFIX}.grid_fee_escalation_rate", configured, self.UNIT, "replaces the general rate on capacity charges"
+        record = EngineDefaults.caller_record(
+            self.parameters, "grid_fee_escalation_rate", f"{EngineDefaults.PARAMETER_PREFIX}.grid_fee_escalation_rate", configured, self.UNIT,
+            "replaces the general rate on capacity charges",
         )
         return RecordedRate(rate=configured, provenance_id=self.ledger.record(record))
 
@@ -299,7 +301,8 @@ class EscalationRecords:
             The resolved rate, unchanged, with the id of its record.
         """
         if resolved.origin is RateOrigin.CONFIGURATION:
-            record = EngineDefaults.configured_record(configured_path, resolved.rate, self.UNIT, None)
+            # The path's second element is the field of `EconomicParameters` the caller set the rate in.
+            record = EngineDefaults.caller_record(self.parameters, configured_path.split(".")[1], configured_path, resolved.rate, self.UNIT, None)
         elif resolved.origin is RateOrigin.COUNTRY_DEFAULTS:
             defaults = self.database.get_escalation_defaults(self.parameters.country)
             record = self.country_default_record(defaults, table_key[0], table_key[1], resolved.rate)

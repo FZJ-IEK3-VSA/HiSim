@@ -1191,9 +1191,10 @@ class SubsidyCatalog:
         Args:
             scheme: The scheme.
             ledger: The evaluation's ledger.
-            value: The award's amount, or its payout kind; with `benefit_key`, the benefit's value.
+            value: The award's amount in euro, or its payout kind; with `benefit_key`, the benefit's value.
             benefit_key: The key under the scheme's `benefit` the value is read from, or None for the award itself.
-            unit: The unit of a benefit value, e.g. "1/a"; None for the award itself.
+            unit: The unit of a numeric value, e.g. "1/a" for a loan's rate or "EUR" for an award's amount; None for
+                a categorical one such as a payout kind.
 
         Returns:
             The record's ledger id.

@@ -28,6 +28,7 @@ from hisim.economics.calculators.financing_application import (
     LoanTermRecords,
     Year0NetInvestment,
     build_financing_flows,
+    resolve_loan_plan,
 )
 from hisim.economics.calculators.reserve import build_replacement_reserve_entries
 from hisim.economics.carriers import EnergyCarrier
@@ -39,7 +40,7 @@ from hisim.economics.facts import BillingDeterminants
 from hisim.economics.financing import FinancingPlan, LoanType
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Accounting, ActorScope, InstallationContext, Perspective, SubsidyMode
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
 from hisim.economics.results import LifecycleCo2Result, LifecycleCostResult
 from hisim.economics.sources import Authorship, SourceEntry, SourceRegistry
 from hisim.economics.staged import Stage, StagedEvaluator
@@ -146,6 +147,22 @@ class TestLoanTermRecords:
         award = LoanTermRecords.applying_award(plan, decisions)
         assert award is not None and award.loan_interest_rate == 0.01
 
+    def test_resolve_loan_plan_preserves_non_overridden_stated_origins(self):
+        """A soft-loan award keeps stated_origins on untouched terms in a fresh copy and drops overridden ones."""
+        share_origin = StatedProvenance(ParameterOrigin.REQUEST, source_text="user plan")
+        rate_origin = StatedProvenance(ParameterOrigin.REQUEST, source_text="user rate")
+        plan = FinancingPlan(
+            financed_share=0.7,
+            nominal_interest_rate=0.045,
+            subsidized_by_scheme_id=self.KFW_LOAN_ID,
+            stated_origins={"financed_share": share_origin, "nominal_interest_rate": rate_origin},
+        )
+        resolved = resolve_loan_plan(plan, _loan_decisions(self.KFW_LOAN_ID, loan_interest_rate=0.01))
+        assert resolved.nominal_interest_rate == 0.01
+        assert resolved.stated_origins == {"financed_share": share_origin}
+        assert resolved.stated_origins is not plan.stated_origins
+        assert "nominal_interest_rate" in plan.stated_origins
+
     def test_an_award_states_its_three_terms_a_zero_included(self):
         """A stated 0.0 % is a rate to record; the financed share and the shape are never the scheme's."""
         award = SubsidyAward(scheme_id=self.KFW_LOAN_ID, payout_kind=PayoutKind.LOAN_TERMS, loan_interest_rate=0.0, loan_term_in_years=20)
@@ -231,7 +248,7 @@ class TestLoanFlowsCiteTheirTerms:
         """A 60 % loan with a 25 % repayment grant on a 16,000 EUR investment citing records 0 and 1."""
         ledger = ProvenanceLedger()
         loan = LoanTermRecords.record(FinancingPlan(financed_share=0.6, repayment_grant_share=0.25), [], ledger, None)
-        investment = ledger.record(ParameterProvenance(parameter="test.investment", value=16000.0, origin=ParameterOrigin.IN_MEMORY_DEFINITION))
+        investment = ledger.record(ParameterProvenance(parameter="test.investment", value=16000.0, origin=ParameterOrigin.IN_MEMORY_DEFINITION, unit="EUR"))
         net = Year0NetInvestment(UncertainValue.exact(16000.0), (investment,))
         return loan, investment, build_financing_flows(loan, net, 30)
 

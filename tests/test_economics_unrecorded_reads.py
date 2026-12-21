@@ -21,7 +21,7 @@ from hisim.economics.actors import (
     get_ruleset,
     split_between_tenant_and_landlord,
 )
-from hisim.economics.calculators.context_resolution import RegisterStatement, _anyway_rule_record_ids, resolve_device
+from hisim.economics.calculators.context_resolution import CostingInput, RegisterStatement, _anyway_rule_record_ids, resolve_device
 from hisim.economics.calculators.energy import default_contract, year_one_co2_price_per_kwh
 from hisim.economics.calculators.subsidy_application import award_provenance_ids
 from hisim.economics.carriers import EnergyCarrier
@@ -132,14 +132,14 @@ class TestOverrideRecord:
 
     def test_the_stated_source_is_the_source_text_and_the_detail(self):
         """The record names the subject and field and states the facts' source text, with no source id or rating."""
-        record = ParameterProvenance.of_override("HeatPump", "lifetime_override_in_years", 18, "installer offer")
+        record = ParameterProvenance.of_override("HeatPump", "lifetime_override_in_years", 18, "installer offer", "a")
         assert (record.parameter, record.value, record.origin) == ("HeatPump.lifetime_override_in_years", 18, ParameterOrigin.CONFIG_OVERRIDE)
         assert (record.source_ids, record.source_text, record.detail) == ((), "installer offer", "installer offer")
         assert (record.evidence_class, record.author) == (None, None)
 
     def test_an_override_without_a_source_says_so(self):
         """An override without a source must still state something, and must not pretend to have a source."""
-        record = ParameterProvenance.of_override("HeatPump", "lifetime_override_in_years", 18.0, None)
+        record = ParameterProvenance.of_override("HeatPump", "lifetime_override_in_years", 18.0, None, "a")
         assert record.source_text == ParameterProvenance.OVERRIDE_WITHOUT_SOURCE and record.detail is None
 
 
@@ -176,7 +176,7 @@ class TestServiceLifeOfASubject:
         ledger = ProvenanceLedger()
         life = ServiceLifeLookup.of_subject(database, "HP", _heat_pump(lifetime_override_in_years=18, override_source="offer"), 2026, "DE", ledger)
         assert (life.years, life.origin) == (18, LifeOrigin.REQUEST)
-        assert [ledger.get(record_id) for record_id in life.provenance_ids] == [ParameterProvenance.of_override("HP", "lifetime_override_in_years", 18, "offer")]
+        assert [ledger.get(record_id) for record_id in life.provenance_ids] == [ParameterProvenance.of_override("HP", "lifetime_override_in_years", 18, "offer", "a")]
 
     def test_a_fallback_override_also_cites_the_engine_default(self, database):
         """A life the translator set to the engine's fallback is the engine's value, and says so."""
@@ -277,37 +277,37 @@ class TestDeviceRowReads:
     def test_a_new_investment_records_the_rows_vat_rate(self, database):
         """The VAT rate a net-cost scheme strips comes from the row."""
         costing, ledger = _resolve(database, _heat_pump())
-        assert [ledger.get(record_id).parameter for record_id in costing.vat_rate_provenance_ids] == ["devices_DE.HEAT_PUMP@2026.vat_rate"]
+        assert [ledger.get(record_id).parameter for record_id in costing.ids_of(CostingInput.VAT_RATE)] == ["devices_DE.HEAT_PUMP@2026.vat_rate"]
 
     def test_a_subject_without_a_row_records_the_engines_vat_rate(self, database):
         """Without a row the VAT rate of 0 is the engine's assumption."""
         facts = _heat_pump(investment_cost_override_in_euro=UncertainValue.exact(9000.0), lifetime_override_in_years=18.0, override_source="offer")
         costing, ledger = _resolve(database, facts, parameters=replace(PARAMETERS, country="NL"))
         assert costing.vat_rate == 0.0
-        assert ledger.get(costing.vat_rate_provenance_ids[0]) == EngineDefaults.default_record(EngineParameter.ROWLESS_VAT_RATE)
+        assert ledger.get(costing.ids_of(CostingInput.VAT_RATE)[0]) == EngineDefaults.default_record(EngineParameter.ROWLESS_VAT_RATE)
 
     def test_a_kept_asset_records_no_vat_rate(self, database):
         """No subsidy funds a kept asset, so its VAT rate is not read."""
         register = ExistingAssetRegister(assets=[_asset(asset_class=ComponentType.HEAT_PUMP)])
         costing, _ledger = _resolve(database, _heat_pump(), InstallationContext.STATUS_QUO, register)
-        assert costing.vat_rate_provenance_ids == ()
+        assert not costing.ids_of(CostingInput.VAT_RATE)
 
     def test_a_scaling_exponent_is_cited_by_the_purchase(self, database):
         """A price that grows with the size to a power depends on that power."""
         scaled = database.with_overlays({"devices_DE.HEAT_PUMP@2026.scaling_exponent": 0.8}, "exponent")
         costing, ledger = _resolve(scaled, _heat_pump())
-        assert "devices_DE.HEAT_PUMP@2026.scaling_exponent" in {ledger.get(record_id).parameter for record_id in costing.provenance_ids}
+        assert "devices_DE.HEAT_PUMP@2026.scaling_exponent" in {ledger.get(record_id).parameter for record_id in costing.ids_of(CostingInput.PRICE)}
 
     def test_a_linear_price_records_no_exponent(self, database):
         """A row without an exponent is priced linearly and states no exponent to cite."""
         costing, ledger = _resolve(database, _heat_pump())
-        assert not any(ledger.get(record_id).parameter.endswith("scaling_exponent") for record_id in costing.provenance_ids)
+        assert not any(ledger.get(record_id).parameter.endswith("scaling_exponent") for record_id in costing.ids_of(*CostingInput))
 
     def test_a_kept_asset_cites_its_age(self, database):
         """A kept asset's first replacement is dated by its age."""
         register = ExistingAssetRegister(assets=[_asset(asset_class=ComponentType.HEAT_PUMP, installation_year_origin=InstallationYearOrigin.REQUEST)])
         costing, ledger = _resolve(database, _heat_pump(), InstallationContext.STATUS_QUO, register)
-        assert "existing_assets.HEAT_PUMP.installation_year" in {ledger.get(record_id).parameter for record_id in costing.provenance_ids}
+        assert "existing_assets.HEAT_PUMP.installation_year" in {ledger.get(record_id).parameter for record_id in costing.ids_of(CostingInput.KEPT_ASSET_AGE)}
 
 
 class TestTheAnywayCreditCitesWhatDecidedIt:
@@ -337,8 +337,16 @@ class TestSubsidyEntriesCiteTheirBasis:
 
     @staticmethod
     def _costing():
-        """A costing with distinct ids for purchase (1, 2), removal (3) and VAT rate (4)."""
-        return replace(_resolve(CostDatabase(), _heat_pump())[0], provenance_ids=(1, 2), removal_provenance_ids=(3,), vat_rate_provenance_ids=(4,))
+        """A costing with distinct ids for price (1), installation (2), removal (3), VAT rate (4), maintenance rate (6) and life (8)."""
+        input_ids = {
+            CostingInput.PRICE: (1,),
+            CostingInput.INSTALLATION: (2,),
+            CostingInput.REMOVAL: (3,),
+            CostingInput.VAT_RATE: (4,),
+            CostingInput.MAINTENANCE_RATE: (6,),
+            CostingInput.SERVICE_LIFE: (8,),
+        }
+        return replace(_resolve(CostDatabase(), _heat_pump())[0], input_ids=input_ids)
 
     def test_a_lump_sum_cites_only_its_scheme(self):
         """An amount that is not computed on a cost depends on nothing but the scheme."""
@@ -543,4 +551,4 @@ class TestStagedPlanServiceLives:
         inputs = EvaluationInputs(simulation_year=2026, simulated_period_fraction=1.0, cost_facts=[boiler])
         result = StagedEvaluator(database).evaluate([Stage(inputs=inputs, from_year=0, label="reference")], PARAMETERS, Views.BROWNFIELD, None)
         assert result.ledger is not None
-        assert ParameterProvenance.of_override("Boiler", "lifetime_override_in_years", 17.0, "offer") in result.ledger.records
+        assert ParameterProvenance.of_override("Boiler", "lifetime_override_in_years", 17.0, "offer", "a") in result.ledger.records

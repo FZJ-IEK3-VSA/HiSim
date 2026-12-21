@@ -15,7 +15,7 @@ from __future__ import annotations
 import enum
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import ClassVar, List, Mapping, Optional, Tuple
+from typing import ClassVar, Dict, Mapping, Optional, Tuple
 
 from hisim import log
 from hisim.economics.calculators.escalation import EscalationRecords, escalate, investment_escalation_rate
@@ -113,7 +113,8 @@ class RegisterStatement:
         Example: a boiler the request dates to 2008 becomes ``existing_assets.GAS_HEATER.installation_year`` = 2008,
         origin REQUEST; one dated by the mid-life default is CONFIG_OVERRIDE with the default named in `detail`, since
         the translator set it. A subject an earlier stage of a staged plan bought is aged by its stated age, recorded
-        as ``existing_assets.<class>.stated_age_in_years`` in years. A calendar year has no unit.
+        as ``existing_assets.<class>.stated_age_in_years`` in years; an installation year has the unit
+        `ParameterProvenance.CALENDAR_YEAR_UNIT`.
 
         Args:
             asset: The register entry.
@@ -137,6 +138,7 @@ class RegisterStatement:
             value=float(asset.installation_year),
             origin=ParameterOrigin.REQUEST if origin is InstallationYearOrigin.REQUEST else ParameterOrigin.CONFIG_OVERRIDE,
             detail=RegisterStatement.YEAR_DETAILS[origin],
+            unit=ParameterProvenance.CALENDAR_YEAR_UNIT,
             source_text=RegisterStatement.SOURCE_TEXT,
         )
 
@@ -180,13 +182,49 @@ class RegisterStatement:
         return record_ids
 
 
+class CostingInput(str, enum.Enum):
+    """One input of a subject's costing whose ledger records a cash-flow entry may cite (cost provenance spec D19).
+
+    `resolve_device` records each input once and keeps its ids under its member (`DeviceCosting.input_ids`); a
+    calculator asks for the inputs its formula uses (`DeviceCosting.ids_of`), so an entry cites only those. Example:
+    a heat pump's INVESTMENT entry cites `PRICE` (the row's `specific_investment`, the size, the count and the scaling
+    exponent) and `INSTALLATION`; it does not cite `MAINTENANCE_RATE` or `SERVICE_LIFE`, which its amount does not use.
+    """
+
+    #: The device price: the row's specific investment with the size, the count and the scaling exponent it is priced
+    #: on, or the investment override with the count it is multiplied by.
+    PRICE = "price"
+    #: The fixed installation cost of the row, or its override.
+    INSTALLATION = "installation"
+    #: The planning cost of the row.
+    PLANNING = "planning"
+    #: The maintenance rate of the row, or its override.
+    MAINTENANCE_RATE = "maintenance_rate"
+    #: The fixed operation cost of the row, or its override, with the count it is multiplied by.
+    FIXED_OPERATION = "fixed_operation"
+    #: The service life the subject is renewed on (`ServiceLifeLookup.of_subject`).
+    SERVICE_LIFE = "service_life"
+    #: The stated price of the whole year-0 purchase (`purchase_cost_override_in_euro`).
+    PURCHASE_QUOTE = "purchase_quote"
+    #: The age of a kept existing asset, which dates its first replacement.
+    KEPT_ASSET_AGE = "kept_asset_age"
+    #: The removal cost of the asset the subject replaces: the register's statement or the replaced asset's row.
+    REMOVAL = "removal"
+    #: The embodied CO2 per installation: the row's `embodied_co2` with the size and count, or the override.
+    EMBODIED_CO2 = "embodied_co2"
+    #: The VAT rate: the row's, or the engine's for a subject without a row.
+    VAT_RATE = "vat_rate"
+    #: The energy-related cost share and the anyway threshold, which decide a replacement's anyway credit.
+    ANYWAY_RULE = "anyway_rule"
+
+
 @dataclass
 class DeviceCosting:
     """The resolved year-0 cost building blocks of one subject, per slot.
 
     Euro amounts are bands (`UncertainValue`, one value per uncertainty slot) at price-basis-year prices,
     cost-positive, already sized and multiplied by `facts.count`. It is what `investment.py`, `maintenance.py` and
-    `subsidy_application.py` compute from, and its `provenance_ids` let `explain` trace a euro back to its data file.
+    `subsidy_application.py` compute from, and its `input_ids` let `explain` trace a euro back to its data file.
 
     Units: `device_cost`, `installation_cost`, `planning_cost` and `removal_cost_of_replaced` are euro bands;
     `maintenance_rate` is a share of gross investment per year; `fixed_operation_cost` is euro per year;
@@ -194,9 +232,9 @@ class DeviceCosting:
     `energy_related_cost_share` is the coupled-cost share (1.0 = fully energy-related). `first_replacement_year` is
     years from year 0, already shortened by a kept asset's age.
 
-    `provenance_ids` are the records of the money of this subject's own purchase (device, installation, planning,
-    maintenance, fixed operation, service life and the overrides that replace them); every entry of the subject cites
-    them. The removal of a replaced asset and the embodied CO2 have their own records, cited only where they enter.
+    `input_ids` holds the ledger ids of each input (`CostingInput`) the subject was resolved with; an input the subject
+    does not have (no planning row, nothing replaced) has none. Every entry built from the costing cites the ids of
+    exactly the inputs its formula uses (`ids_of` and the formulas below), not the whole row.
     """
 
     subject: str
@@ -211,7 +249,7 @@ class DeviceCosting:
     service_life_years: float
     embodied_co2_kg: float
     vat_rate: float
-    provenance_ids: Tuple[int, ...]
+    input_ids: Mapping[CostingInput, Tuple[int, ...]]
     is_new_investment: bool  # charged at year 0 in this installation context
     first_replacement_year: int  # relative year of the first replacement
     # Coupled-cost share and anyway threshold, resolved from the device entry:
@@ -223,18 +261,61 @@ class DeviceCosting:
     #: device, installation, planning and removal *of this purchase only*: replacements, the
     #: residual of a replacement and the maintenance base stay `gross_investment`.
     purchase_override: Optional[UncertainValue] = None
-    #: The record of the embodied CO2 per installation: the device row's `embodied_co2` or the override's.
-    #: Empty only when neither exists, i.e. a subject priced wholly by overrides that books 0 kg.
-    embodied_co2_provenance_ids: Tuple[int, ...] = ()
-    #: The record of `removal_cost_of_replaced`, the register's statement or the replaced asset's row; empty when
-    #: nothing is replaced.
-    removal_provenance_ids: Tuple[int, ...] = ()
-    #: The record of `vat_rate`: the device row's, or the engine's for a subject without a row. Recorded for a new
-    #: investment, the only purchase a subsidy scheme funds; a scheme that funds the net cost strips it.
-    vat_rate_provenance_ids: Tuple[int, ...] = ()
-    #: The records of `energy_related_cost_share` and `anyway_threshold_years`, which decide whether and how a
-    #: replacement is credited; recorded when the subject replaces a registered asset.
-    anyway_rule_provenance_ids: Tuple[int, ...] = ()
+    #: The inputs of the year-0 investment, device plus installation.
+    INVESTMENT_INPUTS: ClassVar[Tuple[CostingInput, ...]] = (CostingInput.PRICE, CostingInput.INSTALLATION)
+    #: The inputs of `gross_investment`: device, installation and planning.
+    GROSS_INVESTMENT_INPUTS: ClassVar[Tuple[CostingInput, ...]] = (*INVESTMENT_INPUTS, CostingInput.PLANNING)
+    #: The inputs of a stated purchase price split in the proportions of the three year-0 blocks (`purchase_blocks`).
+    QUOTED_PURCHASE_INPUTS: ClassVar[Tuple[CostingInput, ...]] = (
+        CostingInput.PURCHASE_QUOTE, *GROSS_INVESTMENT_INPUTS, CostingInput.REMOVAL,
+    )
+    #: The inputs that date the replacements and the part of the last unit left at the horizon.
+    DATING_INPUTS: ClassVar[Tuple[CostingInput, ...]] = (CostingInput.SERVICE_LIFE, CostingInput.KEPT_ASSET_AGE)
+
+    def ids_of(self, *inputs: CostingInput) -> Tuple[int, ...]:
+        """Return the ledger ids of the given inputs, each once, ascending; an input the subject lacks adds none.
+
+        Example: ``costing.ids_of(CostingInput.MAINTENANCE_RATE, *DeviceCosting.GROSS_INVESTMENT_INPUTS)`` are the
+        records a maintenance entry cites: the rate and the gross investment it is a share of.
+
+        Args:
+            inputs: The inputs a formula uses.
+
+        Returns:
+            The ids of their records.
+        """
+        return ProvenanceLedger.union_of_ids(self.input_ids.get(costing_input, ()) for costing_input in inputs)
+
+    def purchase_ids_by_category(self) -> Dict[CostCategory, Tuple[int, ...]]:
+        """Return the ids each of the three year-0 blocks of `purchase_blocks` is computed from, by its category.
+
+        Without a stated purchase price the investment cites device and installation, planning its row field and
+        removal the replaced asset's record. A stated price is split in the proportions of all three blocks, so each
+        part cites the quote and every block.
+
+        Returns:
+            INVESTMENT, PLANNING and REMOVAL, each mapped to the ids its amount uses.
+        """
+        if self.purchase_override is not None:
+            quoted = self.ids_of(*self.QUOTED_PURCHASE_INPUTS)
+            return {CostCategory.INVESTMENT: quoted, CostCategory.PLANNING: quoted, CostCategory.REMOVAL: quoted}
+        return {
+            CostCategory.INVESTMENT: self.ids_of(*self.INVESTMENT_INPUTS),
+            CostCategory.PLANNING: self.ids_of(CostingInput.PLANNING),
+            CostCategory.REMOVAL: self.ids_of(CostingInput.REMOVAL),
+        }
+
+    @property
+    def gross_investment_ids(self) -> Tuple[int, ...]:
+        """The ids `gross_investment` is computed from: device, installation and planning."""
+        return self.ids_of(*self.GROSS_INVESTMENT_INPUTS)
+
+    @property
+    def purchased_gross_ids(self) -> Tuple[int, ...]:
+        """The ids `purchased_gross` is computed from: the gross investment's, or with a stated price the quote's split."""
+        if self.purchase_override is None:
+            return self.gross_investment_ids
+        return self.ids_of(*self.QUOTED_PURCHASE_INPUTS)
 
     def purchase_blocks(self) -> Tuple[UncertainValue, UncertainValue, UncertainValue]:
         """Return the year-0 purchase as `(investment, planning, removal)`, the three year-0 categories.
@@ -456,7 +537,7 @@ def resolve_device(
 
     Returns:
         A `DeviceCosting` with every block banded and sized, the installation verdict (`is_new_investment`,
-            `first_replacement_year`, `replaced_asset`) and the provenance ids used.
+            `first_replacement_year`, `replaced_asset`) and the ledger ids of each input (`DeviceCosting.input_ids`).
 
     Raises:
         CostDataError: If no device entry exists for the asset class, country and year and the component does not
@@ -465,7 +546,7 @@ def resolve_device(
     """
     year = price_basis_year
     entry: Optional[DeviceEntry] = None
-    provenance_ids: List[int] = []
+    input_ids: Dict[CostingInput, Tuple[int, ...]] = {}
     # The entry is resolved with the provenance of every field this subject is priced from. Fields
     # an override supersedes are not requested; the override's own record replaces them.
     priced_fields = [
@@ -494,63 +575,65 @@ def resolve_device(
         if facts.investment_cost_override_in_euro is None or facts.lifetime_override_in_years is None:
             raise
 
-    def override_record(field_name: str, value) -> int:
-        return ledger.record(facts.override_record(subject, field_name, value))
+    def override_record(field_name: str, value) -> Tuple[int]:
+        return (ledger.record(facts.override_record(subject, field_name, value)),)
 
     # The size and the count every amount per size or per device is multiplied with; their origin is the builder's.
     size_ids = tuple(ledger.record(record) for record in facts.size_records(subject))
+    count_id = size_ids[1]
     if facts.investment_cost_override_in_euro is not None:
         device_cost = facts.investment_cost_override_in_euro.scale(float(facts.count))
-        provenance_ids += [override_record("investment_cost_override_in_euro", device_cost), *size_ids]
+        input_ids[CostingInput.PRICE] = (*override_record("investment_cost_override_in_euro", device_cost), *size_ids)
     else:
         assert resolved is not None
         device_cost = resolved.entry.investment_for_size(facts.size).scale(float(facts.count))
-        provenance_ids += [resolved.provenance_id("specific_investment"), *size_ids]
+        input_ids[CostingInput.PRICE] = (resolved.provenance_id("specific_investment"), *size_ids)
         if resolved.entry.per_unit is not None and resolved.entry.scaling_exponent is not None:
             # The price grows with the size to this power instead of linearly.
-            provenance_ids.append(database.provenance_for_device(resolved.entry, ledger, "scaling_exponent"))
+            input_ids[CostingInput.PRICE] += (database.provenance_for_device(resolved.entry, ledger, "scaling_exponent"),)
     if facts.installation_cost_override_in_euro is not None:
         installation_cost = facts.installation_cost_override_in_euro
-        provenance_ids.append(override_record("installation_cost_override_in_euro", installation_cost))
+        input_ids[CostingInput.INSTALLATION] = override_record("installation_cost_override_in_euro", installation_cost)
     elif resolved is not None:
         installation_cost = resolved.entry.fixed_installation_cost_in_euro
-        provenance_ids.append(resolved.provenance_id("fixed_installation_cost_in_euro"))
+        input_ids[CostingInput.INSTALLATION] = (resolved.provenance_id("fixed_installation_cost_in_euro"),)
     else:
         installation_cost = UncertainValue.exact(0.0)
     planning_cost = UncertainValue.exact(0.0)
     if resolved is not None:
         planning_cost = resolved.entry.planning_cost_in_euro
-        provenance_ids.append(resolved.provenance_id("planning_cost_in_euro"))
+        input_ids[CostingInput.PLANNING] = (resolved.provenance_id("planning_cost_in_euro"),)
     if facts.maintenance_rate_override is not None:
         maintenance_rate = facts.maintenance_rate_override
-        provenance_ids.append(override_record("maintenance_rate_override", maintenance_rate))
+        input_ids[CostingInput.MAINTENANCE_RATE] = override_record("maintenance_rate_override", maintenance_rate)
     elif resolved is not None:
         maintenance_rate = resolved.entry.maintenance_rate_per_year
-        provenance_ids.append(resolved.provenance_id("maintenance_rate_per_year"))
+        input_ids[CostingInput.MAINTENANCE_RATE] = (resolved.provenance_id("maintenance_rate_per_year"),)
     else:
         maintenance_rate = UncertainValue.exact(0.0)
     if facts.fixed_operation_cost_override_in_euro_per_year is not None:
         fixed_operation = facts.fixed_operation_cost_override_in_euro_per_year.scale(float(facts.count))
-        provenance_ids.append(override_record("fixed_operation_cost_override_in_euro_per_year", fixed_operation))
+        input_ids[CostingInput.FIXED_OPERATION] = (
+            *override_record("fixed_operation_cost_override_in_euro_per_year", fixed_operation), count_id,
+        )
     elif resolved is not None:
         fixed_operation = resolved.entry.fixed_operation_cost_in_euro_per_year.scale(float(facts.count))
-        provenance_ids.append(resolved.provenance_id("fixed_operation_cost_in_euro_per_year"))
+        input_ids[CostingInput.FIXED_OPERATION] = (resolved.provenance_id("fixed_operation_cost_in_euro_per_year"), count_id)
     else:
         fixed_operation = UncertainValue.exact(0.0)
     # An override wins; a part of another subject's system is renewed on that class's life.
     life = ServiceLifeLookup.of_subject(database, subject, facts, year, parameters.country, ledger)
     service_life = life.years
-    provenance_ids.extend(life.provenance_ids)
+    input_ids[CostingInput.SERVICE_LIFE] = life.provenance_ids
     purchase_override = facts.purchase_cost_override_in_euro
     if purchase_override is not None:
-        provenance_ids.append(override_record("purchase_cost_override_in_euro", purchase_override))
-    embodied_co2_provenance_ids: Tuple[int, ...] = ()
+        input_ids[CostingInput.PURCHASE_QUOTE] = override_record("purchase_cost_override_in_euro", purchase_override)
     if facts.embodied_co2_override_in_kg is not None:
         embodied_co2 = facts.embodied_co2_override_in_kg
-        embodied_co2_provenance_ids = (override_record("embodied_co2_override_in_kg", embodied_co2),)
+        input_ids[CostingInput.EMBODIED_CO2] = override_record("embodied_co2_override_in_kg", embodied_co2)
     elif resolved is not None:
         embodied_co2 = resolved.entry.embodied_co2_for_size(facts.size) * facts.count
-        embodied_co2_provenance_ids = (resolved.provenance_id("embodied_co2_value"), *size_ids)
+        input_ids[CostingInput.EMBODIED_CO2] = (resolved.provenance_id("embodied_co2_value"), *size_ids)
     else:
         embodied_co2 = 0.0
 
@@ -567,7 +650,7 @@ def resolve_device(
         # never at the weather year.
         age = _age(verdict.kept_asset, ageing_reference_year)
         first_replacement_year = max(1, int(round(service_life - age)))
-        provenance_ids.extend(RegisterStatement.age_record_ids(verdict.kept_asset, database, parameters.country, year, ledger))
+        input_ids[CostingInput.KEPT_ASSET_AGE] = RegisterStatement.age_record_ids(verdict.kept_asset, database, parameters.country, year, ledger)
     if context == InstallationContext.STATUS_QUO and register is None:
         log.warning(
             f"STATUS_QUO without an existing-asset register: treating {subject} "
@@ -577,26 +660,23 @@ def resolve_device(
         first_replacement_year = int(round(service_life))
 
     removal_cost = UncertainValue.exact(0.0)
-    removal_provenance_ids: Tuple[int, ...] = ()
-    anyway_rule_provenance_ids: Tuple[int, ...] = ()
     energy_related_cost_share = UncertainValue.exact(EngineDefaults.ROWLESS_ENERGY_RELATED_COST_SHARE)
     anyway_threshold_years = parameters.anyway_threshold_years
     if is_new_investment and replaced_asset is not None:
         # Disposal of the replaced device type (§3.5 removal_cost), from the replaced asset's own row.
-        removal_cost, removal_provenance_ids = resolve_removal_cost(replaced_asset, database, parameters.country, year, ledger)
-        anyway_rule_provenance_ids = _anyway_rule_record_ids(entry, database, parameters, ledger)
+        removal_cost, input_ids[CostingInput.REMOVAL] = resolve_removal_cost(replaced_asset, database, parameters.country, year, ledger)
+        input_ids[CostingInput.ANYWAY_RULE] = _anyway_rule_record_ids(entry, database, parameters, ledger)
         if entry is not None:
             energy_related_cost_share = entry.energy_related_cost_share
             if entry.anyway_threshold_years_override is not None:
                 anyway_threshold_years = entry.anyway_threshold_years_override
     vat_rate = EngineDefaults.ROWLESS_VAT_RATE
-    vat_rate_provenance_ids: Tuple[int, ...] = ()
     if is_new_investment:
         if entry is not None:
             vat_rate = entry.vat_rate
-            vat_rate_provenance_ids = (database.provenance_for_device(entry, ledger, "vat_rate"),)
+            input_ids[CostingInput.VAT_RATE] = (database.provenance_for_device(entry, ledger, "vat_rate"),)
         else:
-            vat_rate_provenance_ids = (ledger.record(EngineDefaults.default_record(EngineParameter.ROWLESS_VAT_RATE)),)
+            input_ids[CostingInput.VAT_RATE] = (ledger.record(EngineDefaults.default_record(EngineParameter.ROWLESS_VAT_RATE)),)
 
     return DeviceCosting(
         subject=subject,
@@ -611,17 +691,13 @@ def resolve_device(
         service_life_years=service_life,
         embodied_co2_kg=embodied_co2,
         vat_rate=vat_rate,
-        provenance_ids=tuple(provenance_ids),
+        input_ids=MappingProxyType(input_ids),
         is_new_investment=is_new_investment,
         first_replacement_year=first_replacement_year,
         energy_related_cost_share=energy_related_cost_share,
         anyway_threshold_years=anyway_threshold_years,
         replaced_asset=replaced_asset,
         purchase_override=purchase_override,
-        embodied_co2_provenance_ids=embodied_co2_provenance_ids,
-        removal_provenance_ids=removal_provenance_ids,
-        vat_rate_provenance_ids=vat_rate_provenance_ids,
-        anyway_rule_provenance_ids=anyway_rule_provenance_ids,
     )
 
 
@@ -776,8 +852,9 @@ def resolve_replaced_asset(
         ageing_reference_year: Calendar year of the timeline's year 0, at which the replaced asset's age is measured.
         ledger: Provenance ledger the replaced asset's price, size, age and service life (or the register's price and
             the fallback life), the applied anyway share and the escalation rate of the credit are recorded in, all
-            cited by the credit entry with the records of the coupled-cost share and the anyway threshold; optional for
-            arithmetic-only tests.
+            cited by the credit entry with the records of the coupled-cost share and the anyway threshold and, on the
+            coupled-cost branch only, the records of the measure's own purchase (`DeviceCosting.purchased_gross_ids`);
+            optional for arithmetic-only tests.
 
     Returns:
         A `ReplacedAssetOutcome`. `sunk_cost` is always present (possibly zero); `credit_entry` is None unless a
@@ -838,7 +915,8 @@ def resolve_replaced_asset(
     credit = credit.scale(anyway_share)
     if credit.maximum <= 0:
         return ReplacedAssetOutcome(sunk_cost=sunk_cost)
-    provenance_ids = costing.provenance_ids
+    # The coupled-cost credit is a share of this measure's own purchase; the like-for-like credit reads none of it.
+    provenance_ids = costing.purchased_gross_ids if credit_basis_kind == AnywayBasisKinds.NON_ENERGY_SHARE else ()
     if ledger is not None:
         provenance_ids = provenance_ids + (
             ledger.record(
@@ -846,6 +924,7 @@ def resolve_replaced_asset(
                     parameter=f"{costing.subject}.anyway_share",
                     value=anyway_share,
                     origin=ParameterOrigin.CONFIG_OVERRIDE,
+                    unit="1",
                     source_text=f"{RegisterStatement.SOURCE_TEXT} (Sowieso-Kosten share, §4.1)",
                     detail=(
                         f"anyway credit = {anyway_share:.0%} x {credit_basis_description} "
@@ -859,7 +938,7 @@ def resolve_replaced_asset(
         ) + replaced_asset_ids  # the old asset's life dates the credit; its price is the like-for-like basis
         # Its age dates the credit too; the coupled-cost share chose the branch and the threshold made it due.
         provenance_ids += RegisterStatement.age_record_ids(replaced, database, parameters.country, price_basis_year, ledger)
-        provenance_ids += costing.anyway_rule_provenance_ids
+        provenance_ids += costing.ids_of(CostingInput.ANYWAY_RULE)
     return ReplacedAssetOutcome(
         sunk_cost=sunk_cost,
         credit_entry=CashFlowEntry(

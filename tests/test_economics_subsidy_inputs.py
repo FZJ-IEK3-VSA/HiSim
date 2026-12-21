@@ -140,6 +140,13 @@ class TestAnswerRecord:
         record = SubsidyInputRecords.answer_record(context, "building.construction_year", 1985.0)
         assert (record.origin, record.source_text) == (ParameterOrigin.CONFIG_OVERRIDE, "stated in the subsidy context (building.construction_year)")
 
+    def test_an_int_answer_carries_its_unit_and_enters_the_ledger(self):
+        """An int answer like household_size=4 gets its unit and does not fail the ledger's unit check."""
+        context = SubsidyContext(applicant=ApplicantProfile(household_size=4))
+        record = SubsidyInputRecords.answer_record(context, "applicant.household_size", 4)
+        assert record.unit == "1"
+        assert ProvenanceLedger().record(record) == 0
+
 
 class TestFactRecord:
     """`SubsidyInputRecords.fact_record`: a measure fact with the origin its facts state, else the setup's."""
@@ -154,6 +161,12 @@ class TestFactRecord:
         """The statement of ``technical_attributes`` covers every attribute."""
         facts = replace(_heat_pump(), stated_provenance={"technical_attributes": REQUEST})
         assert SubsidyInputRecords.fact_record("HeatPump", facts, "technical_attributes.scop", 4.2).origin is ParameterOrigin.REQUEST
+
+    def test_an_int_fact_carries_its_unit_and_enters_the_ledger(self):
+        """An int numeric fact gets its unit and enters the ledger cleanly."""
+        record = SubsidyInputRecords.fact_record("HeatPump", _heat_pump(), "technical_attributes.scop", 4)
+        assert record.unit == "1"
+        assert ProvenanceLedger().record(record) == 0
 
 
 class TestRecordAnswers:
@@ -240,14 +253,14 @@ class TestEngineDefaultRegistration:
     def test_a_registry_without_the_default_table_is_refused(self):
         """The message names the missing id and the record citing it."""
         ledger = ProvenanceLedger()
-        ledger.record(EngineDefaults.default_value_record("x.y", 1.0, None, "d"))
+        ledger.record(EngineDefaults.default_value_record("x.y", 1.0, "1", "d"))
         with pytest.raises(CostDataError, match=r"'src_expert_engine_defaults' \(cited by x\.y\)"):
             EngineDefaults.require_registered(ledger, {"src_other"}, "sources.json")
 
     def test_a_registry_holding_it_passes(self):
         """Only ENGINE_DEFAULT records are checked."""
         ledger = ProvenanceLedger()
-        ledger.record(EngineDefaults.default_value_record("x.y", 1.0, None, "d"))
+        ledger.record(EngineDefaults.default_value_record("x.y", 1.0, "1", "d"))
         EngineDefaults.require_registered(ledger, {EngineDefaults.SOURCE_ID}, "sources.json")
 
     def test_the_evaluator_checks_its_database(self):

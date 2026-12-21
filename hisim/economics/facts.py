@@ -13,7 +13,8 @@ import enum
 import json
 import math
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
+from types import MappingProxyType
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple, Union
 
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import CostDataError, DeviceEntry
@@ -201,6 +202,16 @@ class ComponentCostFacts:
         "embodied_co2_override_in_kg",
         "purchase_cost_override_in_euro",
     )
+    #: The unit of each override as the subject is priced with it, which its ledger record states.
+    OVERRIDE_UNITS: ClassVar[Mapping[str, str]] = MappingProxyType({
+        "investment_cost_override_in_euro": "EUR",
+        "installation_cost_override_in_euro": "EUR",
+        "lifetime_override_in_years": "a",
+        "maintenance_rate_override": "1/a",
+        "fixed_operation_cost_override_in_euro_per_year": "EUR/a",
+        "embodied_co2_override_in_kg": "kg",
+        "purchase_cost_override_in_euro": "EUR",
+    })
     #: The fields `stated_provenance` may state an origin for: the size (and with it the count), every override, and the
     #: technical attributes, which subsidy conditions read.
     STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = ("size", *OVERRIDE_FIELDS, "technical_attributes")
@@ -283,7 +294,9 @@ class ComponentCostFacts:
         Returns:
             The record, not yet interned.
         """
-        return ParameterProvenance.of_override(subject, field_name, value, self.override_source, self.stated_provenance.get(field_name))
+        return ParameterProvenance.of_override(
+            subject, field_name, value, self.override_source, self.OVERRIDE_UNITS[field_name], self.stated_provenance.get(field_name)
+        )
 
     def size_records(self, subject: str) -> Tuple[ParameterProvenance, ParameterProvenance]:
         """Return the records of the subject's size and count, with the origin the builder of the facts states for the size.

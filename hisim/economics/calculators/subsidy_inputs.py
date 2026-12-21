@@ -57,7 +57,8 @@ class SubsidyInputRecords:
     MEASURE_SIZE: ClassVar[str] = "measure.size"
     #: The benefit kinds whose amount is a price per unit of the measure's size.
     PER_SIZE_BENEFITS: ClassVar[Tuple[BenefitKind, ...]] = (BenefitKind.PER_UNIT, BenefitKind.TIERED_PER_UNIT)
-    #: The unit of each answer that has one; a categorical answer or a calendar year has none.
+    #: The unit of each numeric answer; a categorical answer (a text, a yes or no) has none. A numeric answer missing
+    #: here is refused by the ledger, which records no number without its unit.
     UNITS: ClassVar[Mapping[str, str]] = MappingProxyType({
         "applicant.taxable_household_income_in_euro": "EUR/a",
         "applicant.household_size": "1",
@@ -65,6 +66,18 @@ class SubsidyInputRecords:
         "building.heated_floor_area_in_m2": "m2",
         "building.residential_floor_area_in_m2": "m2",
         "building.commercial_floor_area_in_m2": "m2",
+        "building.construction_year": ParameterProvenance.CALENDAR_YEAR_UNIT,
+        "building.existing_heating.installation_year": ParameterProvenance.CALENDAR_YEAR_UNIT,
+        "building.existing_heating.stated_age_in_years": "a",
+        "building.existing_heating.anyway_share": "1",
+        "building.existing_heating.removal_cost_in_euro": "EUR",
+        "building.existing_heating.replacement_cost_override_in_euro": "EUR",
+    })
+    #: The unit of each numeric field of a measure's cost facts a condition reads, below the ``measure`` root.
+    FACT_UNITS: ClassVar[Mapping[str, str]] = MappingProxyType({
+        "technical_attributes.scop": "1",
+        "technical_attributes.u_value": "W/(m2*K)",
+        "technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin": "W/(m2*K)",
     })
     #: What the record of a subject's share of the energy sold says.
     SHARE_OF_ENERGY_SOLD_DETAIL: ClassVar[str] = (
@@ -138,7 +151,8 @@ class SubsidyInputRecords:
             The record, not yet interned.
         """
         parameter = f"{SubsidyInputRecords.CONTEXT_PREFIX}.{field_name}"
-        unit = SubsidyInputRecords.UNITS.get(field_name)
+        is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        unit = SubsidyInputRecords.UNITS.get(field_name) if is_number else None
         statement = context.stated_origin(field_name)
         if statement is not None:
             return statement.record(parameter, value, unit)
@@ -152,9 +166,9 @@ class SubsidyInputRecords:
     def fact_record(subject: str, facts: ComponentCostFacts, field_path: str, value: Union[float, str]) -> ParameterProvenance:
         """Return the record of one field of the measure's cost facts that a condition reads, other than its size.
 
-        Example: ``technical_attributes.scop`` = 4.2 of the subject "HeatPump" is ``HeatPump.technical_attributes.scop``,
-        with the origin the facts state for ``technical_attributes``, else a CONFIG_OVERRIDE with the source text
-        "stated in the subject's cost facts (technical_attributes.scop)".
+        Example: ``technical_attributes.scop`` = 4.2 of the subject "HeatPump" is ``HeatPump.technical_attributes.scop``
+        (unit "1", `FACT_UNITS`), with the origin the facts state for ``technical_attributes``, else a CONFIG_OVERRIDE
+        with the source text "stated in the subject's cost facts (technical_attributes.scop)".
 
         Args:
             subject: The cost subject.
@@ -168,7 +182,9 @@ class SubsidyInputRecords:
         statement = facts.stated_provenance.get(field_path.split(".", 1)[0])
         if statement is None:
             statement = StatedProvenance(ParameterOrigin.CONFIG_OVERRIDE, source_text=SubsidyInputRecords.FACTS_SOURCE_TEXT.format(field=field_path))
-        return statement.record(f"{subject}.{field_path}", value, None)
+        is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        unit = SubsidyInputRecords.FACT_UNITS.get(field_path) if is_number else None
+        return statement.record(f"{subject}.{field_path}", value, unit)
 
     @staticmethod
     def record_answers(

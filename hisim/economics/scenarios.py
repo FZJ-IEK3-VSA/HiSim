@@ -253,7 +253,9 @@ def apply_parameter_overrides(base: EconomicParameters, overrides: Dict[str, Any
 
     Deep-copies first, so cube cells never share state. Supports a dotted path setting one key of a dict field, a whole
     dict merged key by key into a dict field, and plain attribute assignment. The result is re-validated by re-running
-    `EconomicParameters.__post_init__`, so e.g. a negative interest rate is refused.
+    `EconomicParameters.__post_init__`, so e.g. a negative interest rate is refused. A field the scenario changes loses
+    the origin its builder stated (`EconomicParameters.stated_origins`): the value is the scenario's now, and the
+    ledger records it by comparison with the engine's default, as for any field nobody states.
 
     Args:
         base: The run's parameters; left untouched.
@@ -268,6 +270,7 @@ def apply_parameter_overrides(base: EconomicParameters, overrides: Dict[str, Any
     """
     params = copy.deepcopy(base)
     for fieldname, value in overrides.items():
+        params.stated_origins.pop(fieldname.split(".", 1)[0], None)
         if "." in fieldname:
             root, key = fieldname.split(".", 1)
             container = getattr(params, root)

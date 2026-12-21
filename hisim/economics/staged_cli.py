@@ -47,6 +47,7 @@ from hisim.economics.staged_document import (
     StagedDocument,
     SubsidyReconciliationError,
 )
+from hisim.economics.staged_parameter_origins import StagedParameterOrigins
 from hisim.economics.staged_parameters import (
     ParameterKeys,
     ParameterProblem,
@@ -643,7 +644,8 @@ class StagedCli:
 
         The stages' stored assumptions are the base, the file states what may change
         (`staged_parameters.ParameterKeys`), and `--perspective` is reconciled with the file's `perspective_id`. All
-        faults are collected and reported at once.
+        faults are collected and reported at once. Every assumption the file sets carries the file as its stated
+        origin (`StagedParameterOrigins`), so the ledger records it as a CONFIG_OVERRIDE even at the engine's default.
 
         Args:
             args: The parsed namespace, for `--parameters` and `--perspective`.
@@ -668,7 +670,8 @@ class StagedCli:
                 cls.PARAMETERS_REFUSED_MESSAGE.format(count=len(problems)),
                 [problem.to_json() for problem in problems],
             )
-        return parsed, perspective_id
+        # The command builds the plan's parameters from the block, so it states where each value it sets comes from.
+        return StagedParameterOrigins.applied(parsed, raw), perspective_id
 
     #: What the stderr line says when a quote does not fit the plan's stages.
     QUOTES_REFUSED_MESSAGE: ClassVar[str] = (

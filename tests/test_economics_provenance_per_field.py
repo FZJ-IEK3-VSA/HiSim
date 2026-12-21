@@ -356,6 +356,9 @@ class TestLedgerRecords:
         catalog = SubsidyCatalog.load("DE")
         ledger = ProvenanceLedger()
         scheme = catalog.schemes[0]
+        record = ledger.get(catalog.provenance_for_scheme(scheme, ledger, 0.3, unit="1"))
+        assert record.origin == ParameterOrigin.DATABASE_ENTRY
+        assert (record.evidence_class, record.author) == (EvidenceClass.JUDGEMENT, EvidenceAuthor.HUMAN)
         money_record = ledger.get(catalog.provenance_for_scheme(scheme, ledger, UncertainValue.exact(1000.0)))
         assert money_record.origin == ParameterOrigin.DATABASE_ENTRY
         assert money_record.unit == "EUR"

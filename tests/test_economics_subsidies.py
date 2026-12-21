@@ -785,7 +785,7 @@ class TestSubsidyProvenance:
 
         ledger = ProvenanceLedger()
         scheme = catalog.scheme_by_id("DE_BEG_EM_HP_BASE_2024")
-        record = ledger.get(catalog.provenance_for_scheme(scheme, ledger, UncertainValue.exact(1000.0)))
+        record = ledger.get(catalog.provenance_for_scheme(scheme, ledger, UncertainValue.exact(1000.0), unit="EUR"))
         assert record.origin == ParameterOrigin.DATABASE_ENTRY
         assert record.source_ids == ("src_beg_em_2023",)
         assert not any(source_id.startswith("inline:") for source_id in record.source_ids)
@@ -799,7 +799,7 @@ class TestSubsidyProvenance:
         catalog = make_catalog([make_scheme("TEST_IN_MEMORY", ALWAYS_ELIGIBLE)])
         scheme = catalog.scheme_by_id("TEST_IN_MEMORY")
         assert scheme is not None
-        record = ledger.get(catalog.provenance_for_scheme(scheme, ledger, UncertainValue.exact(5.0)))
+        record = ledger.get(catalog.provenance_for_scheme(scheme, ledger, UncertainValue.exact(5.0), unit="EUR"))
         assert record.origin == ParameterOrigin.IN_MEMORY_DEFINITION
         assert record.source_ids == ()
 

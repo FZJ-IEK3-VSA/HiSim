@@ -122,7 +122,9 @@ class ParameterProvenance:
     ``inline:<text>`` instead; `from_json` reads that as written.
 
     `unit` is the unit of `value`, e.g. "EUR/kW" for a heat pump's specific investment, "a" for a service life, "1"
-    for a dimensionless share and None for a categorical value. `evidence_class`, `author`, `band_basis` and
+    for a dimensionless share or a count, `CALENDAR_YEAR_UNIT` for a calendar year, and None for a categorical value
+    (a text such as a loan type or a yes/no answer); every numeric value has one (`ProvenanceLedger.record`).
+    `evidence_class`, `author`, `band_basis` and
     `derivation` copy the provenance block of a database value's field, or the engine's statement for an engine
     default; a DATABASE_ENTRY and an ENGINE_DEFAULT record always state the class and the author, other origins leave
     all four None, as does a ledger archived before they were recorded.
@@ -144,6 +146,17 @@ class ParameterProvenance:
     #: The prefix by which a ledger archived before step 3e spelled a stated source as a source id, "inline:<text>".
     #: `ProvenanceLedger.record` refuses it in a new record; `from_json` keeps it in an archived one.
     ARCHIVED_INLINE_PREFIX: ClassVar[str] = "inline:"
+    #: The unit of a calendar year, e.g. an installation year 2008 or a construction year 1985: a date on the calendar,
+    #: not a duration ("a").
+    CALENDAR_YEAR_UNIT: ClassVar[str] = "calendar year"
+
+    @property
+    def is_numeric(self) -> bool:
+        """Whether the value is a number or a band, which needs a unit, rather than a categorical text, which has none.
+
+        Example: a specific investment band or a service life of 18.0 is numeric; "ANNUITY" or "true" is not.
+        """
+        return isinstance(self.value, (UncertainValue, int, float)) and not isinstance(self.value, bool)
 
     def to_json(self) -> dict:
         """Serialize all twelve fields for `cost_provenance.json`; bands go through `UncertainValue.to_json`, enums as their values."""
@@ -175,12 +188,13 @@ class ParameterProvenance:
         field_name: str,
         value: Union[UncertainValue, float],
         override_source: Optional[str],
+        unit: str,
         stated: Optional[StatedProvenance] = None,
     ) -> "ParameterProvenance":
         """Return the record of a value a subject's cost facts state in place of its device row.
 
         Example: a heat pump whose facts state ``lifetime_override_in_years=18`` with the source "installer offer" is
-        recorded as ``HeatPump.lifetime_override_in_years`` = 18, CONFIG_OVERRIDE, with the source text "installer
+        recorded as ``HeatPump.lifetime_override_in_years`` = 18 a, CONFIG_OVERRIDE, with the source text "installer
         offer". Where the builder of the facts states where the value comes from (`ComponentCostFacts.stated_provenance`),
         that origin and source text are recorded instead: an envelope measure priced from a RenoVisor request's cost
         band is a REQUEST citing the band's `source`. The context resolution and the staged plan's service-life lookup
@@ -191,18 +205,20 @@ class ParameterProvenance:
             field_name: The override field of `ComponentCostFacts`, e.g. "lifetime_override_in_years".
             value: The value as the subject is priced with it: a euro band, a rate band, years or kilograms.
             override_source: The facts' `override_source`, or None; it is the record's detail unless `stated` has one.
+            unit: The unit of the value, e.g. "EUR" or "a" (`ComponentCostFacts.OVERRIDE_UNITS`).
             stated: The origin the facts state for this field, or None for a value the setup states itself.
 
         Returns:
             The record, not yet interned.
         """
         if stated is not None:
-            return stated.record(f"{subject}.{field_name}", value, None, default_detail=override_source)
+            return stated.record(f"{subject}.{field_name}", value, unit, default_detail=override_source)
         return cls(
             parameter=f"{subject}.{field_name}",
             value=value,
             origin=ParameterOrigin.CONFIG_OVERRIDE,
             detail=override_source,
+            unit=unit,
             source_text=override_source if override_source and override_source.strip() else cls.OVERRIDE_WITHOUT_SOURCE,
         )
 
@@ -358,8 +374,9 @@ class ProvenanceLedger:
         Raises:
             ValueError: If the record's origin requires sources and it carries neither source ids nor, for an origin
                 that may state one, a source text; if it carries a source text its origin may not state; if it cites a
-                source id spelled ``inline:<text>``, the archived form of a source text; or if its origin requires the
-                evidence class and the author and it lacks either.
+                source id spelled ``inline:<text>``, the archived form of a source text; if its origin requires the
+                evidence class and the author and it lacks either; or if a numeric value has no unit or a categorical
+                value has one.
         """
         stated = record.origin.takes_source_text and bool(record.source_text and record.source_text.strip())
         if record.origin.requires_sources and not record.source_ids and not stated:
@@ -382,6 +399,11 @@ class ProvenanceLedger:
             raise ValueError(
                 f"Provenance record for {record.parameter!r} with origin {record.origin.value} states no evidence class "
                 "or no author; a data-file value or an engine default enters a calculation only with its rating."
+            )
+        if record.is_numeric != bool(record.unit and record.unit.strip()):
+            raise ValueError(
+                f"Provenance record for {record.parameter!r} = {record.value!r} has the unit {record.unit!r}: every number "
+                "states its unit (a share or a count is '1'), and a categorical value states none."
             )
         existing = self._index.get(record)
         if existing is not None:

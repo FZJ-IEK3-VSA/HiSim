@@ -18,12 +18,11 @@ import pytest
 from hisim.economics.actors import DE2024Ruleset
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import CostDatabase
-from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, PriceScope
+from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck, PriceScope
 from hisim.economics.sources import (
     Authorship,
     EvidenceStatement,
     FieldEvidence,
-    HumanCheck,
     RowEvidence,
     SourceEntry,
     SourceRegistry,

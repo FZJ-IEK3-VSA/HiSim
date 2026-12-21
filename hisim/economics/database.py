@@ -265,8 +265,8 @@ class CostDatabase:
             context = f"{file_name}:{item.get('component_type')}@{item.get('valid_from_year')}"
             component_type = _component_type_from_name(item["component_type"], context)
             evidence = self._read_field_evidence(item, DeviceEntry.provenance_keys(), context)
-            # Checked for every row; no calculation reads the scope.
-            PriceScope.from_field(item, "price_scope", context)
+            # Checked for every row; no calculation reads the scope, the ledger records it beside the price.
+            price_scope = PriceScope.from_field(item, "price_scope", context)
             specific_investment_raw = item["specific_investment"]
             entry = DeviceEntry(
                 component_type=component_type,
@@ -297,6 +297,7 @@ class CostDatabase:
                 price_basis=item.get("price_basis", "NET"),
                 notes=item.get("notes"),
                 data_file=file_name,
+                price_scope=price_scope,
             )
             if entry.service_life_in_years <= 0:
                 raise CostDataError(f"{context}: service_life_in_years must be > 0.")
@@ -724,9 +725,10 @@ class CostDatabase:
         """Return the DATABASE_ENTRY record of one field of a device or price entry, with its provenance block.
 
         Example: the specific investment of `devices_DE.HEAT_PUMP@2024` becomes the record
-        ``devices_DE.HEAT_PUMP@2024.specific_investment`` = 1600 EUR/kW, citing that block's sources, class and author.
-        A field the file stores under another key is named by that key: `embodied_co2_value` is recorded as
-        ``devices_DE.HEAT_PUMP@2024.embodied_co2`` in kg/kW, as the row names it.
+        ``devices_DE.HEAT_PUMP@2024.specific_investment`` = 1600 EUR/kW, citing that block's sources, class and author,
+        and the row's `price_scope`, which only a device's specific investment carries. A field the file stores under
+        another key is named by that key: `embodied_co2_value` is recorded as ``devices_DE.HEAT_PUMP@2024.embodied_co2``
+        in kg/kW, as the row names it.
 
         Args:
             entry: The entry the value was read from.
@@ -751,8 +753,10 @@ class CostDatabase:
             unit=entry.unit_of(parameter_field),
             evidence_class=statement.evidence_class,
             author=statement.authorship.author,
+            checked=statement.authorship.checked,
             band_basis=statement.band_basis,
             derivation=statement.derivation,
+            price_scope=entry.price_scope if isinstance(entry, DeviceEntry) and parameter_field == "specific_investment" else None,
         )
 
     def conversion_detail(self, entry: EnergyPriceEntry, parameter_field: str) -> Optional[str]:
@@ -816,6 +820,7 @@ class CostDatabase:
             unit=Co2PricePath.UNIT,
             evidence_class=statement.evidence_class,
             author=statement.authorship.author,
+            checked=statement.authorship.checked,
             band_basis=statement.band_basis,
             derivation=statement.derivation,
         )

@@ -23,7 +23,9 @@ from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import CalorificBasis, ComponentType, Units
 
 if TYPE_CHECKING:
-    # `sources` imports this module for `CostDataError`, so the statement type is named for the type checker only.
+    # `sources` and `evidence_vocabulary` import this module for `CostDataError`, so their types are named for the type
+    # checker only.
+    from hisim.economics.evidence_vocabulary import PriceScope
     from hisim.economics.sources import EvidenceStatement
 
 
@@ -174,7 +176,7 @@ class DeviceEntry(ProvenancedEntry):
     VAT status of the price, belongs to the row as `price_scope` does and has none.
     """
 
-    ROW_FIELDS: ClassVar[FrozenSet[str]] = frozenset({"component_type", "valid_from_year", "price_basis", "notes", "data_file"})
+    ROW_FIELDS: ClassVar[FrozenSet[str]] = frozenset({"component_type", "valid_from_year", "price_basis", "price_scope", "notes", "data_file"})
     FILE_KEY_OF_FIELD: ClassVar[Mapping[str, str]] = MappingProxyType(
         {"per_unit": "specific_investment", "embodied_co2_value": "embodied_co2", "embodied_co2_per_unit": "embodied_co2"}
     )
@@ -240,6 +242,8 @@ class DeviceEntry(ProvenancedEntry):
     price_basis: str = "NET"
     notes: Optional[str] = None
     data_file: str = ""
+    # What `specific_investment` covers, as the row states it; None for an entry defined in code.
+    price_scope: Optional["PriceScope"] = None
 
     @staticmethod
     def check_maintenance_rate_per_year(rate: UncertainValue, context: str) -> None:

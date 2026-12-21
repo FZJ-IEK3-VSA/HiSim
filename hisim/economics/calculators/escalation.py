@@ -342,6 +342,7 @@ class EscalationRecords:
             unit=defaults.unit_of(table_field),
             evidence_class=statement.evidence_class,
             author=statement.authorship.author,
+            checked=statement.authorship.checked,
             band_basis=statement.band_basis,
             derivation=statement.derivation,
         )

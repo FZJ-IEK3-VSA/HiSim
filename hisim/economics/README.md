@@ -494,7 +494,8 @@ block, a band without `band_basis` and a `band_basis` without a band, a device r
 only its registered sources.
 
 Every `DATABASE_ENTRY` record of the provenance ledger (`cost_provenance.json`) carries the block of
-its field — `evidence_class`, `author`, `band_basis`, `derivation` — and the value's `unit`
+its field — `evidence_class`, `author`, `checked` (the person's check, exactly for `ai_checked_by_human`),
+`band_basis`, `derivation` — a device's specific investment also its row's `price_scope`, and the value's `unit`
 (`"EUR/kW"`, `"EUR/a"`, `"1/a"`, `"a"`, `"1"` for a dimensionless share or a count, `"calendar
 year"` for a year, null for a categorical value). Every numeric record states its unit, whatever its
 origin, and a categorical one states none: `ProvenanceLedger.record` refuses either mistake. A

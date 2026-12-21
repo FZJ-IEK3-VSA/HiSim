@@ -928,7 +928,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Seen only as a search result for the second estimate of the hygrothermal assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"If the cost of the goods used in carrying out the work does not exceed two-thirds of the total price, the rate which applies to the service then applies to the entire transaction.\" It does not support the point it was listed for, that a consultant's service carries 23 % VAT: the page does not state the rate of professional services. Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation. Excerpt: \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\""
+      "notes": "Seen only as a search result for the second estimate of the hygrothermal assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"If the cost of the goods used in carrying out the work does not exceed two-thirds of the total price, the rate which applies to the service then applies to the entire transaction.\" It does not support the point it was listed for, that a consultant's service carries 23 % VAT: the page does not state the rate of professional services. Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls. Excerpt: \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\""
     },
     {
       "id": "src_web_aivc_sites_default_files_vip_48_3_pdf",
@@ -1189,7 +1189,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_ventilation. Excerpt: \"Generally, the reduced rate of Value-Added Tax (VAT) applies to construction services.\""
+      "notes": "Page opened by the first estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls. Excerpt: \"Generally, the reduced rate of Value-Added Tax (VAT) applies to construction services.\""
     },
     {
       "id": "src_web_homebuilding_advice_house_rendering_costs",
@@ -1209,7 +1209,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation. Excerpt: \"The supply of construction services which includes construction work generally; renovation and demolition of buildings; maintenance and repair of buildings; the installation of plumbing, heating and electrical services\""
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls. Excerpt: \"The supply of construction services which includes construction work generally; renovation and demolition of buildings; maintenance and repair of buildings; the installation of plumbing, heating and electrical services\" Excerpt: \"Building materials, except for ready to pour concrete and concrete blocks, are liable to VAT at the standard rate of VAT.\""
     },
     {
       "id": "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates",
@@ -1219,7 +1219,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation. Excerpt: \"1 January 2026 23 13.5 9 4.8 4.5\" Excerpt: \"1 January 2026 23 13.5 9\""
+      "notes": "Page opened by both estimators for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls. Excerpt: \"1 January 2026 23 13.5 9 4.8 4.5\" Excerpt: \"1 January 2026 23 13.5 9\""
     },
     {
       "id": "src_web_bbntimes_financial_pound_to_euro_gbp_eur_rate",
@@ -1229,7 +1229,7 @@
       "retrieved": "2026-12-21",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation. Excerpt: \"\u00a31 buys about \u20ac1.20\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls. Excerpt: \"\u00a31 buys about \u20ac1.20\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_greencalculus_standards_ice_database_embodied_carbon",
@@ -1239,7 +1239,7 @@
       "retrieved": "2026-12-21",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation. Excerpt: \"Portland cement (CEM I) ~0.91\" Excerpt: \"Brick, common (fired clay) ~0.23\" Excerpt: \"Softwood timber (kiln-dried) ~0.31\" Excerpt: \"Aluminium, EU/world average ~6.67\" Excerpt: \"Concrete, generic 30 MPa (RC30) ~0.13\" Excerpt: \"Steel, virgin (primary, BF-BOF route) ~2.46\" Excerpt: \"XPS (extruded polystyrene) ~3.60\u20134.50\" Excerpt: \"Steel, EU/world average (recycled-content blend) ~1.55\""
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls. Excerpt: \"Portland cement (CEM I) ~0.91\" Excerpt: \"Brick, common (fired clay) ~0.23\" Excerpt: \"Softwood timber (kiln-dried) ~0.31\" Excerpt: \"Aluminium, EU/world average ~6.67\" Excerpt: \"Concrete, generic 30 MPa (RC30) ~0.13\" Excerpt: \"Steel, virgin (primary, BF-BOF route) ~2.46\" Excerpt: \"XPS (extruded polystyrene) ~3.60\u20134.50\" Excerpt: \"Steel, EU/world average (recycled-content blend) ~1.55\""
     },
     {
       "id": "src_web_checkatrade_blog_cost_guides_house_cladding_cost",
@@ -1611,7 +1611,7 @@
       "retrieved": "2026-12-21",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation. Excerpt: \"an average measure of 9kgCO2e per kg of product weight\""
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls. Excerpt: \"an average measure of 9kgCO2e per kg of product weight\""
     },
     {
       "id": "src_web_42watt_magazin_rollladenkasten_daemmen",
@@ -1814,6 +1814,107 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices (materials.yaml, measure_costs) and the July 2026 placeholder rows of this database; the second was told to read no other file on the machine, and its logged tool calls name neither. After the first estimate was made, an example that hinted at a VAT rate was taken out of the brief and a sentence on the price basis added; items and units did not change. The estimators named no page they had seen only as a search result.",
       "estimate_batch": "2026-12-21_ie_ventilation"
+    },
+    {
+      "id": "src_web_savemoneycutcarbon_product_radiator_insulation_radpack_8_she",
+      "citation": "savemoneycutcarbon.com: Radiator Reflector Foil Sheets | 8 Pack | SaveMoneyCutCarbon",
+      "url": "https://savemoneycutcarbon.com/product/radiator-insulation-radpack-8-sheet-pack",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_heating_controls. Excerpt: \"\u00a348.49\" Excerpt: \"\u00a346.07 Inc. VAT\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_energysavingtrust_advice_radiator_reflector_panels",
+      "citation": "energysavingtrust.org.uk: Radiator reflector panels explained - Energy Saving Trust",
+      "url": "https://energysavingtrust.org.uk/advice/radiator-reflector-panels/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_heating_controls. Excerpt: \"It costs around \u00a325 for a roll\""
+    },
+    {
+      "id": "src_web_diy_departments_easi_plumb_radiator_reflector_6m_795470_bq_p",
+      "citation": "diy.ie: Easi Plumb Radiator reflector 6m\u00b2",
+      "url": "https://www.diy.ie/departments/easi-plumb-radiator-reflector-6m-/795470_BQ.prd",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_heating_controls. Excerpt: \"\u20ac21.25 \u20ac4.25 per m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_seai_sites_default_files_publications_median_costs_of_indivi",
+      "citation": "seai.ie: Median-costs-of-individual-energy-upgrades.pdf",
+      "url": "https://seai.ie/sites/default/files/publications/Median-costs-of-individual-energy-upgrades.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_heating_controls. Excerpt: \"Semi-D / End Terrace \u20ac3,000 \u20ac700\" Excerpt: \"Mid Terrace \u20ac2,374 \u20ac700\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_selectra_energy_guides_energy_saving_compare_smart_thermosta",
+      "citation": "selectra.ie: Best Smart Thermostat & Heating Control in Ireland",
+      "url": "https://selectra.ie/energy/guides/energy-saving/compare-smart-thermostats",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_heating_controls. Excerpt: \"covers a full heating controls upgrade (zones, radiator valves, boiler interlock) by a registered contractor\" Excerpt: \"Smart heating controls cost about \u20ac100 to \u20ac300 in Ireland, depending on the brand, the kit and whether you add radiator valves for multi-zone control.\""
+    },
+    {
+      "id": "src_web_askaboutmoney_threads_cost_of_heating_controls_159327",
+      "citation": "Cost of heating controls | Askaboutmoney.com - the Irish consumer forum",
+      "url": "https://www.askaboutmoney.com/threads/cost-of-heating-controls.159327/",
+      "publication_year": 2011,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_heating_controls. Excerpt: \"Typical cost for 2-zone heating control installation for a 3 or 4 bed semi is \u20ac2,372.\""
+    },
+    {
+      "id": "src_web_irishtimes_business_technology_smarter_ways_to_heat_your_hom",
+      "citation": "irishtimes.com: Smarter ways to heat your home: Eight of the best modern systems \u2013 The Irish Times",
+      "url": "https://www.irishtimes.com/business/technology/smarter-ways-to-heat-your-home-eight-of-the-best-modern-systems-1.4416944",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_heating_controls. Excerpt: \"You can buy the Climote Hub directly from Climote itself for \u20ac400, including installation.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_cost_smart_thermostat",
+      "citation": "checkatrade.com: Smart Thermostat Cost UK: 2026 Prices & Fitting | Checkatrade",
+      "url": "https://www.checkatrade.com/blog/cost-guides/cost-smart-thermostat/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_heating_controls. Excerpt: \"Smart thermostat supply + fit \u00a3174\u2013\u00a3274\""
+    },
+    {
+      "id": "src_web_trade2base_blog_smart_thermostat_installation_costs_uk",
+      "citation": "trade2base.com: Smart Thermostat Installation Costs UK \u2014 What to Charge to Fit One in 2026",
+      "url": "https://www.trade2base.com/blog/smart-thermostat-installation-costs-uk",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_heating_controls. Excerpt: \"Multi-zone wiring centre setup (separate heating zones): \u00a3150\u2013\u00a3350 on top\" Excerpt: \"Wiring centre rework on S-plan / Y-plan: \u00a3200\u2013\u00a3400 extra\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_21_ie_heating_controls",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-21): prices of heating controls and radiator reflector panels in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices (materials.yaml, measure_costs) and the July 2026 placeholder rows of this database; the second was told to read no other file on the machine, and its logged tool calls name neither. After the first estimate was made, an example that hinted at a VAT rate was taken out of the brief and a sentence on the price basis added; items and units did not change. Pages seen only as search results, never opened: https://www.boards.ie/discussion/comment/123446304, https://www.boards.ie/discussion/comment/114970594/.",
+      "estimate_batch": "2026-12-21_ie_heating_controls"
     }
   ]
 }

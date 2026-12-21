@@ -723,7 +723,7 @@ class SimulationParameters:
         Every profile reads July (``roadmap/midyear_start_epic.md``): the weather looks the run's start
         up in its series (``hisim/window_offset.py``), and with it the PV system, the building's solar
         gains and the solar-thermal collector read July; the LoadProfileGenerator occupancy and its cars
-        read July from their profiles (``hisim/components/lpg_local_time.py``); the CHP controller's
+        read July from their profiles (``hisim/lpg/local_time.py``); the CHP controller's
         heating season counts the days of the year. The CSV loader reads July from a file with a time
         column and refuses a July run from a file without one (hisim-midyear-windows-9g2.14).
 

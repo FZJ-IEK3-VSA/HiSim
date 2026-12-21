@@ -2,7 +2,8 @@
 
 ``HeatDistributionSystemType`` and ``HeatingMode`` live in :mod:`hisim.loadtypes`; the remaining shared
 types live in :mod:`hisim.components.shared`. No old component module exposes the moved names, and the
-old standalone ``lpg_car_information`` and ``lpg_local_time`` modules are removed.
+old standalone ``lpg_car_information`` and ``lpg_local_time`` modules are removed. The LPG helpers that moved on to
+:mod:`hisim.lpg` left nothing behind either.
 """
 
 import importlib
@@ -36,10 +37,13 @@ def test_old_component_modules_no_longer_expose_moved_names(module: object, name
     [
         "hisim.components.lpg_car_information",
         "hisim.components.lpg_local_time",
+        "hisim.components.shared.lpg_local_time",
+        "hisim.components.pylpg_workspace",
+        "hisim.components.lpg_duplicate_seeding",
     ],
 )
 def test_old_shared_helper_modules_are_removed(module_name: str) -> None:
-    """The old standalone LPG helper modules no longer exist under ``hisim.components``."""
+    """The old LPG helper modules no longer exist under ``hisim.components``; they live in :mod:`hisim.lpg`."""
     with pytest.raises(ModuleNotFoundError):
         importlib.import_module(module_name)
 

@@ -139,6 +139,19 @@ class TestTheTable:
         assert option is not None and option.values is not None
         assert set(part.choice.by_value) == set(option.values)
 
+    def test_a_measure_is_acted_on_only_when_ireland_has_a_row_for_every_class_it_can_buy(self) -> None:
+        """A measure off the list with one class unpriced would leave some Irish plans without their totals."""
+        listed = {entry.item for entry in Whitelist.load().entries() if entry.kind is ItemKind.MEASURE and entry.when is None}
+        database = CostDatabase()
+        without_a_row = {
+            measure_id: [asset_class.name for part in cost.parts for asset_class in part.choice.classes() if not database.has_device_entry(asset_class, "IE")]
+            for measure_id, cost in EconomicsOnlyCosts.COSTS.items()
+            if measure_id not in listed
+        }
+
+        assert without_a_row
+        assert not {measure_id: classes for measure_id, classes in without_a_row.items() if classes}
+
     @pytest.mark.parametrize("measure_id", sorted(EconomicsOnlyCosts.COSTS))
     def test_every_area_basis_names_its_element_and_every_option_basis_its_option(self, measure_id: str) -> None:
         """An area basis without an element, or a stated size without an option, could not be read."""

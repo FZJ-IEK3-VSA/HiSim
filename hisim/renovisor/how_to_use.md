@@ -774,8 +774,9 @@ names the missing row. The `consumer_unit` row prices the whole job, the consume
 installation behind it, and its note says so. Ireland has rows for five assessments (hygrothermal, ventilation
 concept, airtightness test, overheating risk, grid capacity check) and the mould-growth add-on, AI estimates of batch
 `2026-12-21_ie_assessments` (two blind estimates per value, `hisim/cost_database/estimates/`), so these
-five measures are acted on; the other economics-only measures stay in `not_implemented_yet.yaml` until their rows
-exist, and a request from a country without device data fails its costs.
+five measures are acted on. A measure leaves `not_implemented_yet.yaml` only when Ireland has a row for every class its
+options can select, since a plan with an unpriced class loses its totals; until then its rows wait unused, as those of
+the facade finishes do. A request from a country without device data fails its costs.
 
 Every `by_subject[]` row also carries `fixed_operation_in_euro` (schema version 13,
 `hisim-cost-data-l07.1`) for the subject's `FIXED_OPERATION` NPV (such as metering fees and chimney

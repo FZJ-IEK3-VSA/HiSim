@@ -208,7 +208,7 @@ class TestLoanTermRecords:
         assert loan.plan == FinancingPlan(financed_share=0.6)
 
     def test_the_terms_an_award_states_cite_the_scheme(self, catalog):
-        """KfW 358's rate, term and grant share are the scheme's benefit values, with its sources and rating."""
+        """The KfW 358 scheme's rate, term and grant share are the benefit values, with its sources and rating."""
         ledger = ProvenanceLedger()
         plan = FinancingPlan(financed_share=0.6, subsidized_by_scheme_id=self.KFW_LOAN_ID)
         decisions = _loan_decisions(self.KFW_LOAN_ID, loan_interest_rate=0.02, loan_term_in_years=20, loan_repayment_grant_share=0.0)

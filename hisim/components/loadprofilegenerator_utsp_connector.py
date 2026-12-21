@@ -291,13 +291,15 @@ class UtspLpgConnectorConfig(ConfigBase):
         ]
 
     #: The household's two preparation steps (``roadmap/preparation_phase_spec.md`` §4.2): its LPG results, keyed by
-    #: calcspec and the reader's code (D16), and its run series, summed over the households and held in memory (D11).
+    #: calcspec and the reader's code (D16) and filed in the cache when computed, and its run series, summed over the
+    #: households and held in memory (D11).
     PREPARATION_STEPS: ClassVar[Tuple[PreparationStep, ...]] = (
         PreparationStep(
             kind=PreparedKind.LPG_HOUSEHOLD_RESULT,
             requests_of=lpg_requests_of,
             produce_missing=LpgProfileStore.produce_household_results,
             key_module=result_files,
+            filed_request_types=(LpgCalcSpec,),
         ),
         PreparationStep(
             kind=PreparedKind.HOUSEHOLD_RUN_SERIES,

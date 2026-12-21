@@ -1,4 +1,4 @@
-"""Tests for the ``hisim`` command line: the four verbs, their output and their exit codes.
+"""Tests for the ``hisim`` command line: the verbs, their output and their exit codes.
 
 Every test drives the real command the way a user does — a list of words handed to
 :func:`hisim.cli.main` — and reads what it wrote. Nothing is mocked and no subprocess is started:
@@ -12,10 +12,11 @@ file the executor refuses, with the same message. ``schema`` has to produce exac
 file. And ``run`` has to leave a result directory holding the three artifacts every run writes.
 """
 
+import json
 import os
 import re
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import pytest
 
@@ -24,6 +25,9 @@ from hisim.cli import ExitCodes, main
 from hisim.energy_system.audit import AuditWriter
 from hisim.energy_system.comments import AnnotatedEmitter
 from hisim.energy_system.schema_export import default_schema_path
+from hisim.lpg.store import LpgProfileStore
+from hisim.preparation.manifest import PreparationManifest
+from tests.functions_for_testing import LocalLpgStandIn
 
 
 class Fixtures:
@@ -73,6 +77,14 @@ class Fixtures:
 
     #: The heating curve, whose heating limit is a plain sourced default rather than a sizing law.
     HEATING_CURVE_CONFIG: ClassVar[str] = "hisim.components.heating_curve.HeatingCurveControllerConfig"
+
+    #: The household, the one class with preparation steps.
+    HOUSEHOLD_CONFIG: ClassVar[str] = "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig"
+
+    #: A recorded file whose one occupancy computes its household with the local LoadProfileGenerator.
+    COMPUTED_HOUSEHOLD: ClassVar[Path] = (
+        Path(__file__).resolve().parents[1] / "energy_systems" / "household_oil_building_sizer.energy_system.yaml"
+    )
 
 
 @pytest.mark.base
@@ -328,6 +340,62 @@ def test_run_simulates_a_file_and_leaves_the_three_artifacts_behind(tmp_path: Pa
     assert (results / AnnotatedEmitter.RECORD_FILENAME).is_file()
     assert (results / AuditWriter.AUDIT_FILENAME).is_file()
     assert (results / AuditWriter.CONNECTIONS_FILENAME).is_file()
+
+
+@pytest.mark.base
+def test_describe_lists_the_preparation_steps_and_what_each_files_in_the_cache(capsys) -> None:
+    """Catches a class's preparation work hidden from its description, or a class without any given some."""
+    assert main(["energy-system", "describe", Fixtures.HOUSEHOLD_CONFIG]) == ExitCodes.OK
+    steps = capsys.readouterr().out.split("preparation steps", 1)[1]
+    assert "LPG_HOUSEHOLD_RESULT" in steps and "cached: the results of LpgCalcSpec" in steps
+    assert "reads: LPG_HOUSEHOLD_RESULT" in steps and "cached: nothing; held in memory" in steps
+
+    assert main(["energy-system", "describe", Fixtures.BOILER_CONFIG]) == ExitCodes.OK
+    assert capsys.readouterr().out.split("preparation steps", 1)[1].split() == ["(none)"]
+
+
+@pytest.mark.base
+def test_prepare_warms_an_empty_cache_so_that_a_second_preparation_computes_nothing(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Catches the command computing nothing, computing twice, or a manifest that does not name the household's cache file.
+
+    Only the generator is replaced (``LocalLpgStandIn.install_generator``): the profile store files the profile in the
+    cache as for real, and the write guard of the calculation refuses a write outside the cache and the run directory.
+    """
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("HISIM_CACHE_DIRECTORIES", str(cache))
+    computed = LocalLpgStandIn.install_generator(monkeypatch, 4_658.0)
+    out = tmp_path / "out"
+
+    code = main(["energy-system", "prepare", str(Fixtures.COMPUTED_HOUSEHOLD), str(Fixtures.PARAMETERS), "--out", str(out)])
+
+    assert code == ExitCodes.OK, capsys.readouterr().err
+    assert "lpg_household_result: 1 cache entries" in capsys.readouterr().out
+    assert len(computed) == 1
+    [line] = json.loads((out / PreparationManifest.FILE_NAME).read_text(encoding="utf-8"))
+    assert line["kind"] == "lpg_household_result"
+    [entry] = line["entries"]
+    assert entry["key"] == LpgProfileStore.key_of(computed[0]).digest
+    assert Path(entry["cache_file"]).is_file() and Path(entry["cache_file"]).parent == cache
+    assert sorted(path.name for path in out.iterdir()) == [PreparationManifest.FILE_NAME]
+
+    assert main(["energy-system", "prepare", str(Fixtures.COMPUTED_HOUSEHOLD), str(Fixtures.PARAMETERS)]) == ExitCodes.OK
+    assert len(computed) == 1
+
+
+@pytest.mark.base
+def test_prepare_refuses_a_household_the_generator_cannot_compute(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Catches a failed preparation ending in the success code, or a refusal that does not say what failed."""
+    monkeypatch.setenv("HISIM_CACHE_DIRECTORIES", str(tmp_path / "cache"))
+
+    def generator_down(store: LpgProfileStore, calcspecs: Any, cache_directory: str) -> Any:
+        raise RuntimeError("the generator is down")
+
+    monkeypatch.setattr(LpgProfileStore, "computed_profiles_of", generator_down)
+
+    code = main(["energy-system", "prepare", str(Fixtures.COMPUTED_HOUSEHOLD), str(Fixtures.PARAMETERS)])
+
+    assert code == ExitCodes.FILE_REJECTED
+    assert "EF-4L" in capsys.readouterr().err
 
 
 @pytest.mark.base

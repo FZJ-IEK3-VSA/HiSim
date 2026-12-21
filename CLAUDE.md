@@ -54,7 +54,7 @@ hisim energy-system run energy_systems/gas_boiler_household.energy_system.yaml \
     simulation_parameters/one_day_15min_export.simulation.yaml
 ```
 See `energy_systems/README.md`. Related commands: `hisim energy-system describe <class>`,
-`hisim energy-system facts <file>`, `hisim energy-system schema`.
+`hisim energy-system facts <file>`, `hisim energy-system schema`, `hisim energy-system prepare <file> <parameters>`.
 
 ### Run a simulation (imperative Python mode)
 ```bash
@@ -145,7 +145,10 @@ files the results in the calculation's store (`store.py`, `PreparedSeriesStore`,
 Python setup that sizes from a prepared result, and in `Simulator.prepare_calculation` for the rest. A sizing
 contribution names the kinds it reads (`FactContribution.prepared`) and reads them from `ContributionContext.prepared_series`;
 a component looks its results up in `self.prepared_series` in `i_prepare_simulation`. The household is the first user:
-its LPG results and its run series.
+its LPG results and its run series. `hisim energy-system prepare <file> <parameters> [--out DIR]` runs only the phase
+(`hisim/energy_system/prepare.py`), filling the cache, and writes `DIR/prepared_series.json` (`manifest.py`): per
+configuration and kind the key and cache file of every result a step files (`PreparationStep.filed_request_types`; the
+household's minute profiles, not its run series).
 
 ### Connecting components
 Two ways to wire components together:

@@ -93,9 +93,14 @@ class PreparationStep:
     key_module: ModuleType
     #: The kinds whose results the step needs; the whole dependency declaration.
     reads: Tuple[PreparedKind, ...] = ()
+    #: The request types whose results the producer files in the cache, under :meth:`cache_key_of`; the result of any
+    #: other request is held in memory only. Example: the LPG step names ``LpgCalcSpec``, so a computed household is in
+    #: the manifest of ``hisim energy-system prepare`` and a shipped profile, read from its files, is not; the run-series
+    #: step names nothing (D11).
+    filed_request_types: Tuple[type, ...] = ()
 
-    def key_of(self, request: Any) -> str:
-        """Return the digest a request's result is filed under, in the store and in the cache.
+    def cache_key_of(self, request: Any) -> CacheKey:
+        """Return the cache key of a request's result.
 
         The key is the cache service's producer key: the kind, the code fingerprint of :attr:`key_module`, the
         third-party fingerprint and the request's canonical JSON. Example: the LPG step's key of a calcspec equals
@@ -105,9 +110,31 @@ class PreparationStep:
             request: one request of :attr:`requests_of`.
 
         Returns:
+            The key.
+        """
+        return CacheKey.for_producer(self.kind.value, self.key_module, request)
+
+    def key_of(self, request: Any) -> str:
+        """Return the digest a request's result is filed under, in the store and in the cache (:meth:`cache_key_of`).
+
+        Args:
+            request: one request of :attr:`requests_of`.
+
+        Returns:
             The key's digest.
         """
-        return CacheKey.for_producer(self.kind.value, self.key_module, request).digest
+        return self.cache_key_of(request).digest
+
+    def files(self, request: Any) -> bool:
+        """Return whether the producer files the request's result in the cache (:attr:`filed_request_types`).
+
+        Args:
+            request: one request of :attr:`requests_of`.
+
+        Returns:
+            True for a request of one of the filed types.
+        """
+        return isinstance(request, self.filed_request_types)
 
     @classmethod
     def steps_of(cls, config_class: type) -> Tuple["PreparationStep", ...]:

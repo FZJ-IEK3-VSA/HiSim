@@ -93,11 +93,12 @@ class DescriptionRenderer(Report):
     SETS_SEPARATOR: str = ","
 
     @classmethod
-    def render(cls, description: ConfigDescription, stream: TextIO) -> None:
+    def render(cls, description: ConfigDescription, steps: Sequence[Any], stream: TextIO) -> None:
         """Writes the whole description.
 
         Args:
             description: The description to render.
+            steps: The class's preparation steps (:meth:`hisim.preparation.step.PreparationStep.steps_of`).
             stream: Where to write it.
         """
         log.console(description.config_class_name, stream=stream)
@@ -106,6 +107,7 @@ class DescriptionRenderer(Report):
         cls._constructors(description, stream)
         cls._sizable(description, stream)
         cls._facts(description, stream)
+        cls._preparation(steps, stream)
 
     @classmethod
     def _fields(cls, description: ConfigDescription, stream: TextIO) -> None:
@@ -272,6 +274,18 @@ class DescriptionRenderer(Report):
         cls._heading("facts provided", stream)
         for fact in description.facts_provided or ("(none)",):
             cls._item(fact, stream)
+
+    @classmethod
+    def _preparation(cls, steps: Sequence[Any], stream: TextIO) -> None:
+        """Writes the preparation steps: each kind, the kinds it reads and whether its results are filed in the cache."""
+        cls._heading("preparation steps", stream)
+        if not steps:
+            cls._item("(none)", stream)
+        for step in steps:
+            cls._item(step.kind.name, stream)
+            cls._detail("reads", ", ".join(kind.name for kind in step.reads) or "(none)", stream)
+            filed = ", ".join(request_type.__name__ for request_type in step.filed_request_types)
+            cls._detail("cached", f"the results of {filed}" if filed else "nothing; held in memory", stream)
 
 
 class FactsRenderer(Report):

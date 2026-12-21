@@ -145,6 +145,58 @@ class EntryRefusal:
 
 
 @dataclass(frozen=True)
+class BuiltEntries:
+    """Every entry's configuration, built from its preset or constructor and its overrides, and the entries refused.
+
+    Example: a file whose boiler writes ``seasonal_efficiency: very high`` gives the other entries' configurations and
+    one refusal; :meth:`ConfigurationOutcome.attempt` records it for the binding rules, and ``hisim energy-system
+    prepare`` raises it.
+    """
+
+    #: The names of the entries built, in file order.
+    names: Tuple[str, ...]
+    #: Their configurations as the preset or constructor produced them.
+    origins: Tuple[Any, ...]
+    #: Their configurations with the file's overrides and paths applied.
+    configs: Tuple[Any, ...]
+    #: The entries that could not be built, in file order.
+    refusals: Tuple[EntryRefusal, ...]
+
+    @classmethod
+    def of(cls, model: EnergySystemFile, bindings: ClassBindings, resolver: PathResolver, recorded: FrozenSet[EnergySystemErrorId]) -> BuiltEntries:
+        """Builds every entry's configuration, recording the entries refused with an error of ``recorded``.
+
+        Args:
+            model: The energy system, after group expansion and validation.
+            bindings: The class bindings of its entries.
+            resolver: The registry expanding ``${var}`` path references.
+            recorded: The catalogue conditions recorded as a refusal instead of raised.
+
+        Returns:
+            The built configurations and the refusals.
+
+        Raises:
+            EnergySystemCatalogueError: For a condition of the catalogue not in ``recorded``.
+        """
+        names: List[str] = []
+        origins: List[Any] = []
+        configs: List[Any] = []
+        refusals: List[EntryRefusal] = []
+        for binding in bindings:
+            try:
+                origin, config = EntryConfigurator(binding, resolver, model.addresses.get(binding.name)).build()
+            except EnergySystemCatalogueError as error:
+                if error.error_id not in recorded:
+                    raise
+                refusals.append(EntryRefusal(binding.name, error))
+                continue
+            names.append(binding.name)
+            origins.append(origin)
+            configs.append(config)
+        return cls(names=tuple(names), origins=tuple(origins), configs=tuple(configs), refusals=tuple(refusals))
+
+
+@dataclass(frozen=True)
 class ConfigurationOutcome:
     """What configuring a file did: every entry's configuration, the entries that could not be built, and the sizing.
 
@@ -200,30 +252,17 @@ class ConfigurationOutcome:
             EnergySystemCatalogueError: For a condition of the catalogue other than ``EF-1A`` and ``EF-04``, among them
                 ``EF-4L`` when the preparation phase failed, before anything was sized.
         """
-        names: List[str] = []
-        origins: List[Any] = []
-        configs: List[Any] = []
-        refusals: List[EntryRefusal] = []
-        for binding in bindings:
-            try:
-                origin, config = EntryConfigurator(binding, resolver, model.addresses.get(binding.name)).build()
-            except EnergySystemCatalogueError as error:
-                if error.error_id not in cls.RECORDED:
-                    raise
-                refusals.append(EntryRefusal(binding.name, error))
-                continue
-            names.append(binding.name)
-            origins.append(origin)
-            configs.append(config)
-        if refusals:
-            return cls(bindings=bindings, names=tuple(names), origins=tuple(origins), refusals=tuple(refusals), sizing=None)
+        built = BuiltEntries.of(model, bindings, resolver, cls.RECORDED)
+        names, configs = list(built.names), list(built.configs)
+        if built.refusals:
+            return cls(bindings=bindings, names=built.names, origins=built.origins, refusals=built.refusals, sizing=None)
         year = None
         if simulation_parameters is not None:
             year = simulation_parameters.year
             prepared_series = prepared_series if prepared_series is not None else PreparedSeriesStore()
             cls.prepare(configs, names, simulation_parameters, prepared_series)
         sizing = resolve_sizing(configs, sizing_sources_bridge(model), names, year, prepared_series)
-        return cls(bindings=bindings, names=tuple(names), origins=tuple(origins), refusals=tuple(refusals), sizing=sizing)
+        return cls(bindings=bindings, names=built.names, origins=built.origins, refusals=built.refusals, sizing=sizing)
 
     @staticmethod
     def prepare(

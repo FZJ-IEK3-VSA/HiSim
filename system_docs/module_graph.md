@@ -23,7 +23,7 @@ a file that moves to another package changes group with it. `hisim.components.sh
 | contracts | `hisim.contracts` (the types that cross the seams; today the port energies) | leaves, config, parameters |
 | shared_code | `hisim.components.shared` (types and pure helpers several components use) | leaves, config |
 | lpg | `hisim.lpg` (the LoadProfileGenerator service layer: calcspecs, sources, the profile store, local runs' working directories, seeds, time conversion, result records; no component) | leaves, config, infrastructure |
-| preparation | `hisim.preparation` (the preparation phase: steps, plan, the calculation's store of prepared series, the unsized view; runs before sizing and before any component exists) | leaves, config, infrastructure |
+| preparation | `hisim.preparation` (the preparation phase: steps, plan, the calculation's store of prepared series, the unsized view, the manifest of `hisim energy-system prepare`; runs before sizing and before any component exists) | leaves, config, infrastructure |
 | subcomponents | `hisim.subcomponents` | leaves, config, shared_code |
 | component_model | component, dynamic_component, energy_port, part_load, explicit_state_controller, fluid_loops | the foundation, preparation |
 | components | `hisim.components` | the foundation, component_model, subcomponents, shared_code, lpg, preparation |
@@ -32,7 +32,7 @@ a file that moves to another package changes group with it. `hisim.components.sh
 | setup_rules | `hisim.setup_rules` | the foundation but infrastructure, component_model, postprocessing |
 | energy_system | `hisim.energy_system` | the foundation, component_model, simulator, setup_rules, preparation |
 | building_sizer_utils | building_sizer_utils, system_setup_configuration | leaves, config, parameters, components |
-| cli | cli, cli_*, hisim_main, hisim_with_profiler, project_code_overview_generator | the foundation, component_model, simulator, energy_system, setup_rules, postprocessing, economics |
+| cli | cli, cli_*, hisim_main, hisim_with_profiler, project_code_overview_generator | the foundation, component_model, simulator, energy_system, setup_rules, postprocessing, economics, preparation |
 | renovisor | `hisim.renovisor` | the foundation, component_model, components, energy_system, economics, postprocessing, preparation |
 
 "The foundation" is leaves, physics_constants, config, parameters, contracts and infrastructure; every group but

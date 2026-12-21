@@ -17,8 +17,8 @@ __status__ = "development"
 def test_a_configuration_reads_its_results_in_the_order_of_its_requests_and_shares_equal_ones() -> None:
     """Catches the results of a configuration reordered, or a shared result filed twice."""
     store = PreparedSeriesStore()
-    store.file("a", 1)
-    store.file("b", 2)
+    store.file("a", 1, "request a")
+    store.file("b", 2, "request b")
     store.assign("First", PreparedKind.LPG_HOUSEHOLD_RESULT, ("b", "a"))
     store.assign("Second", PreparedKind.LPG_HOUSEHOLD_RESULT, ("a",))
     assert store.results_for("First", PreparedKind.LPG_HOUSEHOLD_RESULT) == (2, 1)
@@ -41,8 +41,18 @@ def test_assign_refuses_an_unfiled_key_and_result_for_refuses_several_results() 
     store = PreparedSeriesStore()
     with pytest.raises(KeyError, match="hold no result"):
         store.assign("Occupancy", PreparedKind.LPG_HOUSEHOLD_RESULT, ("missing",))
-    store.file("a", 1)
-    store.file("b", 2)
+    store.file("a", 1, "request a")
+    store.file("b", 2, "request b")
     store.assign("Occupancy", PreparedKind.LPG_HOUSEHOLD_RESULT, ("a", "b"))
     with pytest.raises(ValueError, match="2 prepared LPG_HOUSEHOLD_RESULT results, not one"):
         store.result_for("Occupancy", PreparedKind.LPG_HOUSEHOLD_RESULT)
+
+
+@pytest.mark.base
+def test_the_store_keeps_the_request_each_result_answers() -> None:
+    """Catches the manifest losing which request a filed result answers, or a request handed out for an unfiled key."""
+    store = PreparedSeriesStore()
+    store.file("a", 1, "request a")
+    assert store.request_of("a") == "request a"
+    with pytest.raises(KeyError):
+        store.request_of("b")

@@ -107,10 +107,20 @@ hisim energy-system facts energy_systems/gas_boiler_household.energy_system.yaml
 
 `describe` prints one class in full: its fields, its named presets and what each of them leaves to
 be sized, its named constructors and their parameters, how each sizable field is computed and from
-which facts, and which facts it contributes to the rest of a system. `facts` prints, for a whole
+which facts, which facts it contributes to the rest of a system, and its preparation steps. `facts` prints, for a whole
 file and without running it, the file's knobs — a flag per group and a selected option per variant,
 which is everything a consumer of a checked-in system edits — and then every fact somebody
 provides, every fact somebody reads, and which provider each read resolved to.
+
+```bash
+hisim energy-system prepare energy_systems/household_oil_building_sizer.energy_system.yaml \
+    simulation_parameters/one_day_15min_plain.simulation.yaml --out prepared
+```
+
+`prepare` runs only the file's preparation phase (`roadmap/preparation_phase_spec.md` §4.8): it computes what the
+cache does not hold yet, such as a household's LoadProfileGenerator profile, so a following run computes nothing. It
+sizes nothing and claims no result directory. With `--out` it writes `prepared/prepared_series.json`, which names, per
+configuration and kind, the key and the cache file of every result filed in the cache.
 
 A constructor's arguments are written and decoded exactly like a `config` value: an enum by its
 member name or its value, a nested object as a mapping of its own fields, several of them as a

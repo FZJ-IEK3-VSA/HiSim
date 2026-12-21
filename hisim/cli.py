@@ -9,12 +9,13 @@ here rather than in a wiki page that goes stale.
 The verbs are grouped under the noun they act on. ``hisim energy-system describe`` prints one
 configuration class in full: its fields, its named presets and what each leaves to be sized, its
 named constructors and their parameters, how each sizable field is computed and from which facts,
-and which facts it contributes to the rest of a system. ``hisim energy-system facts`` takes a
+which facts it contributes to the rest of a system and its preparation steps. ``hisim energy-system facts`` takes a
 whole file and prints the resolution table — every fact somebody provides, every fact somebody
 reads, and which provider each read resolved to — without running a single timestep.
 ``hisim energy-system schema`` writes the JSON Schema an editor binds to. ``hisim energy-system
 record`` goes the other way and writes a Python setup out as such a file, which is how the setups
-this repository already has become declarative twins without anybody retyping them. And ``hisim
+this repository already has become declarative twins without anybody retyping them. ``hisim energy-system
+prepare`` runs only a file's preparation phase, which fills the cache, and lists the cache files it filed. And ``hisim
 energy-system run`` runs a file, which is the same thing ``hisim_main.py`` does when handed one, and ``hisim
 energy-system sankey`` redraws the matplotlib Sankey figure of a finished run from its result directory.
 A second noun reads what a run wrote: ``hisim kpis list`` prints the address, value and unit of
@@ -98,7 +99,7 @@ class ClassLookup:
 
 
 class EnergySystemCommands:
-    """The six verbs of the ``energy-system`` noun, one method each.
+    """The verbs of the ``energy-system`` noun, one method each.
 
     Each method takes the parsed arguments and the two streams, does one thing and returns an
     exit code. Keeping them free of argument parsing is what lets a test drive them the way a
@@ -117,6 +118,7 @@ class EnergySystemCommands:
         from hisim.config.introspection import describe_config  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
         from hisim.energy_system.assemblies.describe import AssemblyDescription  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
         from hisim.energy_system.assemblies.resolver import AssemblyResolver  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+        from hisim.preparation.step import PreparationStep  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
 
         if AssemblyDescription.is_assembly_path(arguments.class_path):
             resolved = AssemblyResolver.default().resolve(arguments.class_path, "describe")
@@ -127,7 +129,7 @@ class EnergySystemCommands:
         except ValueError as error:
             log.console(str(error), stream=error_stream)
             return ExitCodes.USAGE
-        DescriptionRenderer.render(describe_config(config_class), out)
+        DescriptionRenderer.render(describe_config(config_class), PreparationStep.steps_of(config_class), out)
         return ExitCodes.OK
 
     @classmethod
@@ -204,6 +206,23 @@ class EnergySystemCommands:
             log.console("Usage: hisim energy-system grouping {probe,import,overview} ...", stream=error_stream)
             return ExitCodes.USAGE
         return action(arguments, out, error_stream)
+
+    @classmethod
+    def prepare(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
+        """Runs only the preparation phase of one energy-system file and prints what it filed in the cache.
+
+        A failed request propagates as ``EF-4L`` and ends in the file-rejected exit code, its message listing every
+        failed request of the kind.
+        """
+        from hisim.energy_system.prepare import prepare_energy_system  # pylint: disable=import-outside-toplevel  # defer heavy CLI verb import
+
+        del error_stream  # every command shares one signature; failures propagate as exceptions
+        manifest = prepare_energy_system(arguments.energy_system, arguments.simulation_parameters, out_directory=arguments.out)
+        for line in manifest.lines:
+            log.console(f"{line.configuration} {line.kind.value}: {len(line.entries)} cache entries", stream=out)
+        written = f"; the manifest is {Path(arguments.out) / manifest.FILE_NAME}" if arguments.out else ""
+        log.console(f"Prepared {arguments.energy_system}{written}.", stream=out)
+        return ExitCodes.OK
 
     @classmethod
     def run(cls, arguments: argparse.Namespace, out: TextIO, error_stream: TextIO) -> int:
@@ -405,6 +424,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--out", default=None, help=f"where the page goes (default: the repository's {RepositoryLayout.GROUPING_OVERVIEW_OUTPUT})"
     )
 
+    prepare = verbs.add_parser("prepare", help="run only the preparation phase of a file, filling the cache")
+    prepare.add_argument("energy_system", metavar="ENERGY_SYSTEM", help="the *.energy_system.yaml file")
+    prepare.add_argument("simulation_parameters", metavar="SIMULATION", help="the *.simulation.yaml or *.simulation.json file")
+    prepare.add_argument("--out", default=None, help="the directory that receives the manifest prepared_series.json")
+
     run = verbs.add_parser("run", help="run a file over a simulation period")
     run.add_argument("energy_system", metavar="ENERGY_SYSTEM", help="the *.energy_system.yaml file")
     run.add_argument(
@@ -474,6 +498,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "grouping": EnergySystemCommands.grouping,
             "record": EnergySystemCommands.record,
             "schema": EnergySystemCommands.schema,
+            "prepare": EnergySystemCommands.prepare,
             "run": EnergySystemCommands.run,
             "sankey": SankeyCommand.sankey,
         },

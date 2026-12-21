@@ -29,20 +29,31 @@ class PreparedSeriesStore:
     def __init__(self) -> None:
         """Creates an empty store."""
         self._results: Dict[str, Any] = {}
+        self._requests: Dict[str, Any] = {}
         self._keys: Dict[Tuple[str, PreparedKind], Tuple[str, ...]] = {}
 
     def holds(self, key: str) -> bool:
         """Return whether a result is filed under the key."""
         return key in self._results
 
-    def file(self, key: str, result: Any) -> None:
-        """File a result under its key; a component later keeps a reference to it, not a copy.
+    def file(self, key: str, result: Any, request: Any) -> None:
+        """File a result and the request it answers under their key; a component later keeps a reference to the result.
 
         Args:
             key: the result's prepared key (:meth:`hisim.preparation.step.PreparationStep.key_of`).
             result: the result.
+            request: the request the producer answered with it, for the manifest of ``hisim energy-system prepare``.
         """
         self._results[key] = result
+        self._requests[key] = request
+
+    def request_of(self, key: str) -> Any:
+        """Return the request whose result is filed under the key.
+
+        Raises:
+            KeyError: if no result is filed under the key.
+        """
+        return self._requests[key]
 
     def assign(self, configuration_name: str, kind: PreparedKind, keys: Tuple[str, ...]) -> None:
         """Record which results a configuration's step of a kind got, in the order of its requests.

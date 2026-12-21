@@ -5,6 +5,7 @@ import pytest
 from hisim.components.advanced_battery_bslib import BatteryConfig
 from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnectorConfig
 from hisim.lpg import result_files
+from hisim.lpg.sources import ShippedProfileRequest, ShippedProfileSource
 from hisim.lpg.store import LpgProfileStore
 from hisim.preparation.step import PreparationReadsSizedFieldError, PreparationStep, PreparedKind, UnsizedConfigView
 from tests.lpg.test_calcspec import chr01_calcspec
@@ -25,6 +26,17 @@ def test_the_lpg_step_files_a_calcspec_under_the_key_of_the_lpg_store() -> None:
     calcspec = chr01_calcspec()
     assert step.key_of(calcspec) == LpgProfileStore.key_of(calcspec).digest
     assert step.key_of(calcspec) != step.key_of(chr01_calcspec(random_seed=1))
+    assert step.cache_key_of(calcspec) == LpgProfileStore.key_of(calcspec)
+
+
+@pytest.mark.base
+def test_the_household_step_files_a_calcspec_and_not_a_shipped_profile_and_the_run_series_files_nothing() -> None:
+    """Catches the manifest listing an in-memory result, or leaving out a computed household's cache entry."""
+    lpg_step, series_step = PreparationStep.steps_of(UtspLpgConnectorConfig)
+    shipped = ShippedProfileRequest(ShippedProfileSource.DEFAULT_PROFILE_NAME, ShippedProfileSource.result_files(ShippedProfileSource.DEFAULT_PROFILE_NAME, None))
+    assert lpg_step.files(chr01_calcspec())
+    assert not lpg_step.files(shipped)
+    assert not series_step.files(chr01_calcspec())
 
 
 @pytest.mark.base

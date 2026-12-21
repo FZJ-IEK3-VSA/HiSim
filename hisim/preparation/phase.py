@@ -161,5 +161,5 @@ class PreparationPhase:
             if isinstance(answer, FailedRequest):
                 failures.append((requests_by_key[key][0], answer.message))
             else:
-                store.file(key, answer)
+                store.file(key, answer, requests_by_key[key][1])
         return failures

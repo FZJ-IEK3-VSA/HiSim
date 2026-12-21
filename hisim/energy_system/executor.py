@@ -400,6 +400,45 @@ class EnergySystemExecutor:
         for _name, component in built.wired.components:
             built.simulator.add_component(component, connect_automatically=cls.CONNECT_AUTOMATICALLY)
 
+    @classmethod
+    def for_file(
+        cls,
+        path: Path,
+        simulation_parameters: SimulationParameters,
+        *,
+        path_resolver: Optional[PathResolver] = None,
+        rerun: bool = False,
+        simulation_parameters_path: Any = "",
+        assembly_resolver: Optional[AssemblyResolver] = None,
+    ) -> EnergySystemExecutor:
+        """Reads an energy-system file and returns the executor of one run of it (:func:`build_energy_system`).
+
+        Example: ``hisim energy-system prepare`` takes the executor of its file and only expands it; a run builds it.
+
+        Raises:
+            EnergySystemError: When the file cannot be read as an energy system.
+        """
+        document, origin = RawDocument.read(path)
+        model = EnergySystemReader.build(document, origin)
+        source_lines = (
+            LineIndex.from_text(path.read_text(encoding="utf-8"), path.name)
+            if model.schema_version == EnergySystemFile.ASSEMBLIES_SCHEMA_VERSION
+            else None
+        )
+        return cls(
+            model=model,
+            simulation_parameters=simulation_parameters,
+            path_resolver=path_resolver,
+            source_directory=str(path.parent.resolve()),
+            source_filename=path.stem,
+            source_energy_system=str(path),
+            source_simulation_parameters=str(simulation_parameters_path or ""),
+            rerun=rerun,
+            assembly_resolver=assembly_resolver,
+            source_lines=source_lines,
+            document=document,
+        )
+
     def construct(self) -> BuiltEnergySystem:
         """Runs every stage from the loaded file to a registered simulator, without the build rules of the built file.
 
@@ -650,28 +689,14 @@ def build_energy_system(
         EnergySystemError: For any condition of the error catalogue.
         SetupRuleViolation: Listing every fault of the setup rules of the ``LOAD`` or the ``BUILD`` stage.
     """
-    path = Path(energy_system_path)
-    document, origin = RawDocument.read(path)
-    model = EnergySystemReader.build(document, origin)
-    source_lines = (
-        LineIndex.from_text(path.read_text(encoding="utf-8"), path.name)
-        if model.schema_version == EnergySystemFile.ASSEMBLIES_SCHEMA_VERSION
-        else None
-    )
-    executor = EnergySystemExecutor(
-        model=model,
-        simulation_parameters=simulation_parameters,
+    return EnergySystemExecutor.for_file(
+        Path(energy_system_path),
+        simulation_parameters,
         path_resolver=path_resolver,
-        source_directory=str(path.parent.resolve()),
-        source_filename=path.stem,
-        source_energy_system=str(path),
-        source_simulation_parameters=str(simulation_parameters_path or ""),
         rerun=rerun,
+        simulation_parameters_path=simulation_parameters_path,
         assembly_resolver=assembly_resolver,
-        source_lines=source_lines,
-        document=document,
-    )
-    return executor.build()
+    ).build()
 
 
 #: File name of the parameter set a run was given, written beside its realized record. The pair

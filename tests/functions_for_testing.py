@@ -501,8 +501,49 @@ class LocalLpgStandIn:
             List[LpgCalcSpec]: filled as the phase asks for profiles.
         """
         seen: List[LpgCalcSpec] = []
+        profile = cls.profile_of(consumption_in_kwh_per_year)
+
+        def results_of(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgMinuteProfile]:
+            del store
+            seen.extend(calcspecs)
+            return [profile for _calcspec in calcspecs]
+
+        monkeypatch.setattr(LpgProfileStore, "results_of", results_of)
+        return seen
+
+    @classmethod
+    def install_generator(cls, monkeypatch: Any, consumption_in_kwh_per_year: float) -> List[LpgCalcSpec]:
+        """Replace only the generator behind the profile store, which then files the profiles in the cache as for real.
+
+        Example: ``computed = LocalLpgStandIn.install_generator(monkeypatch, 4_658.0)`` before two preparations of one
+        file on an empty cache leaves ``computed`` with the household's calcspec once: the second reads the cache.
+
+        Args:
+            monkeypatch: pytest's monkeypatch fixture.
+            consumption_in_kwh_per_year: the yearly electricity of every household, in kWh.
+
+        Returns:
+            List[LpgCalcSpec]: filled with every calcspec the generator is asked to compute.
+        """
+        computed: List[LpgCalcSpec] = []
+        profile = cls.profile_of(consumption_in_kwh_per_year)
+
+        def computed_profiles_of(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> List[LpgMinuteProfile]:
+            del store, cache_directory
+            computed.extend(calcspecs)
+            return [profile for _calcspec in calcspecs]
+
+        monkeypatch.setattr(LpgProfileStore, "computed_profiles_of", computed_profiles_of)
+        return computed
+
+    @classmethod
+    def profile_of(cls, consumption_in_kwh_per_year: float) -> LpgMinuteProfile:
+        """Return the stand-in's constant profile of a stated yearly electricity, in kWh.
+
+        Example: ``profile_of(525.6).electricity_per_minute_in_kwh[0]`` is 0.001.
+        """
         minutes = cls.MINUTES_OF_THE_PROFILE
-        profile = LpgMinuteProfile(
+        return LpgMinuteProfile(
             start_time="2021-01-01T00:00:00",
             persons_at_high_activity=[1.0] * minutes,
             persons_at_low_activity=[0.0] * minutes,
@@ -521,11 +562,3 @@ class LocalLpgStandIn:
             },
             driving_distances={"Values": [0.0] * minutes},
         )
-
-        def results_of(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgMinuteProfile]:
-            del store
-            seen.extend(calcspecs)
-            return [profile for _calcspec in calcspecs]
-
-        monkeypatch.setattr(LpgProfileStore, "results_of", results_of)
-        return seen

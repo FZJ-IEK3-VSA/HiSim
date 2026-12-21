@@ -7,7 +7,7 @@ import os
 import contextlib
 from dataclasses import astuple, dataclass
 from pathlib import Path
-from typing import Any, Callable, ClassVar, Dict, List, NamedTuple, Optional, Tuple, Union, Set, cast
+from typing import Any, Callable, ClassVar, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple, Union, Set, cast
 import copy
 import enum
 import functools
@@ -33,6 +33,7 @@ from utspclient.helpers.lpgpythonbindings import CalcOption, JsonReference
 from pylpg import lpg_execution
 
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
+from hisim.components import lpg_duplicate_seeding
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
 from hisim.components.pylpg_workspace import PylpgWorkspace
 # Owned
@@ -79,7 +80,9 @@ class UtspLpgConnectorConfig(ConfigBase):
     #: Where the profile comes from: the shipped predefined one, a local LoadProfileGenerator or
     #: the UTSP.
     data_acquisition_mode: LpgDataAcquisitionMode
-    #: The catalogue household to simulate, or one reference per apartment.
+    #: The catalogue household to simulate, or one reference per apartment. In ``USE_UTSP`` mode duplicates get
+    #: distinct request guids; in ``USE_LOCAL_LPG`` mode the first occurrence of each household type keeps the
+    #: generator default seed while later duplicates get distinct deterministic seeds derived from their guids.
     household: Union[JsonReference, List[JsonReference]]
     energy_intensity: EnergyIntensityType
     travel_route_set: Optional[JsonReference]
@@ -103,8 +106,10 @@ class UtspLpgConnectorConfig(ConfigBase):
         sizing engine, so that its cache key includes which occupancy produced its driving profile. The
         household name alone is not enough: the energy intensity, the travel-route and device sets, the
         appliance flag, the predefined profile (name and file) and the request guid all change the
-        profile. The local LPG's ``random_seed`` is deliberately not part of it, because it is wired
-        nowhere (both call sites pass ``None``); if it ever becomes configurable it must join this list.
+        profile. In ``USE_LOCAL_LPG`` mode, duplicated households derive deterministic per-occurrence
+        random seeds from their request guids (first occurrence of each type stays unseeded) for local
+        generation and minute-profile cache keys; ``identity()`` stays type-level because those seeds are
+        derived from the household list and request guid already captured here.
         ``calculation_index_for_local_lpg`` is deliberately not part of it either: it selects the
         scratch directory a profile is computed in, not the profile's content, and parallel drivers
         vary it per worker slot.
@@ -520,6 +525,22 @@ class UtspLpgConnector(cp.DataSourceComponent):
 
     #: The heat one resident gives off, in W: at a high activity level (awake) and at a low one (asleep).
     BODY_HEAT_PER_PERSON_IN_WATT: ClassVar[Tuple[float, float]] = (150, 100)
+    #: Number of leading SHA-256 bytes reduced to a local duplicate's random seed.
+    LOCAL_LPG_SEED_HASH_BYTES: ClassVar[int] = lpg_duplicate_seeding.LOCAL_LPG_SEED_HASH_BYTES
+    #: Mask keeping a local duplicate's random seed in pylpg's non-negative signed 32-bit seed range.
+    LOCAL_LPG_SEED_MASK: ClassVar[int] = lpg_duplicate_seeding.LOCAL_LPG_SEED_MASK
+
+    @staticmethod
+    def seed_of(guid: str) -> int:
+        """Return a stable non-negative 32-bit random seed derived from a request guid."""
+        return lpg_duplicate_seeding.seed_of(guid)
+
+    @staticmethod
+    def local_lpg_random_seeds_of_households(
+        households: Sequence[Any], guids: Sequence[str]
+    ) -> List[Optional[int]]:
+        """Return one stable local-LPG random seed per household, ``None`` for each type's first occurrence."""
+        return lpg_duplicate_seeding.local_lpg_random_seeds_of_households(households, guids)
 
     @classmethod
     def electricity_consumption_of(
@@ -901,32 +922,35 @@ class UtspLpgConnector(cp.DataSourceComponent):
             f"Type of lpg_households {type(lpg_households)} is invalid. It should be a JSONReference or a list of JSONReference."
         )
 
-    def get_profiles_from_local_lpg(self, lpg_households: Union[JsonReference, List[JsonReference]]) -> List[LpgResultFiles]:
+    def get_profiles_from_local_lpg(
+        self,
+        lpg_households: Union[JsonReference, List[JsonReference]],
+        random_seeds: Optional[Sequence[Optional[int]]] = None,
+    ) -> List[LpgResultFiles]:
         """Compute the households' profiles with the local LoadProfileGenerator and return the paths of their result files.
 
         The files lie in the generator's working directories, which :meth:`build` deletes once the profiles are
-        read, so the paths are valid only until then.
+        read, so the paths are valid only until then. ``USE_LOCAL_LPG`` and ``USE_UTSP`` produce different profiles
+        for duplicated households, and each mode is deterministic and reproducible in itself.
 
         Args:
             lpg_households: one household reference, or a list of them, computed one after another.
+            random_seeds: optional per-household random seeds; required when ``lpg_households`` is a list with
+                duplicated household types so duplicates are never silently given the same default seed.
 
         Returns:
             List[LpgResultFiles]: one entry per household, in the order requested, holding each file's path.
 
         Raises:
             TypeError: if ``lpg_households`` is neither a reference nor a list of them.
+            ValueError: if ``random_seeds`` does not match ``lpg_households`` or duplicates omit ``random_seeds``.
         """
+        seeds = lpg_duplicate_seeding.resolve_local_lpg_seeds(lpg_households, random_seeds)
         if isinstance(lpg_households, JsonReference):
             # The first element is the result folder, which nothing reads.
-            return [LpgResultFiles(*self.calculate_one_lpg_request(household=lpg_households)[1:])]
-
-        if isinstance(lpg_households, List):
-            files_per_kind = self.calculate_multiple_lpg_request(households=lpg_households)[1:]
-            return [LpgResultFiles(*files_of_one_household) for files_of_one_household in zip(*files_per_kind)]
-
-        raise TypeError(
-            f"Type of lpg_households {type(lpg_households)} is invalid. It should be a JSONReference or a list of JSONReference."
-        )
+            return [LpgResultFiles(*self.calculate_one_lpg_request(household=lpg_households, random_seed=seeds[0])[1:])]
+        files_per_kind = self.calculate_multiple_lpg_request(households=lpg_households, random_seeds=seeds)[1:]
+        return [LpgResultFiles(*files_of_one_household) for files_of_one_household in zip(*files_per_kind)]
 
     def get_profiles_from_predefined_profile(self) -> LpgResultFiles:
         """Return the paths of the shipped profile's files, from ``hisim/inputs/loadprofiles`` or an external directory.
@@ -1242,7 +1266,10 @@ class UtspLpgConnector(cp.DataSourceComponent):
                     utsp_api_key=utils.get_environment_variable("UTSP_API_KEY"),
                 )
             else:
-                result_files = self.get_profiles_from_local_lpg(lpg_households=household_config.household)
+                result_files = self.get_profiles_from_local_lpg(
+                    lpg_households=household_config.household,
+                    random_seeds=lpg_duplicate_seeding.local_lpg_seeds_for_config(household_config),
+                )
             # Read before the finally block deletes the local generator's working directories.
             return [self.read_minute_profile(files) for files in result_files]
 
@@ -1302,11 +1329,18 @@ class UtspLpgConnector(cp.DataSourceComponent):
             guid_list = (
                 self.vary_guids_for_lpg_utsp_requests_if_config_household_is_a_list_and_contains_duplicated_household_types()
             )
+            local_seeds = (
+                lpg_duplicate_seeding.local_lpg_random_seeds_of_households(self.utsp_config.household, guid_list)
+                if self.utsp_config.data_acquisition_mode == LpgDataAcquisitionMode.USE_LOCAL_LPG
+                else [None] * len(self.utsp_config.household)
+            )
             household_configs = []
-            for index, household in enumerate(self.utsp_config.household):
+            for household, guid, local_seed in zip(self.utsp_config.household, guid_list, local_seeds):
                 household_config = copy.deepcopy(self.utsp_config)
                 household_config.household = household
-                household_config.guid = guid_list[index]
+                household_config.guid = guid
+                if self.utsp_config.data_acquisition_mode == LpgDataAcquisitionMode.USE_LOCAL_LPG:
+                    setattr(household_config, "_local_lpg_random_seed", local_seed)
                 household_configs.append(household_config)
         else:
             household_configs = [self.utsp_config]
@@ -1348,14 +1382,20 @@ class UtspLpgConnector(cp.DataSourceComponent):
             household_config.cache_key_view().to_json()
             + f":{cls.MINUTE_PROFILE_CACHE_CONTENT}:version={cls.MINUTE_PROFILE_CACHE_VERSION}:lpg_request="
             + "..".join(cls.lpg_request_days(parameters))
+            + lpg_duplicate_seeding.local_lpg_seed_key_suffix(
+                household_config,
+                is_local_lpg=household_config.data_acquisition_mode == LpgDataAcquisitionMode.USE_LOCAL_LPG,
+            )
         )
 
     def vary_guids_for_lpg_utsp_requests_if_config_household_is_a_list_and_contains_duplicated_household_types(
         self,
     ) -> List[str]:
-        """In case the lpg_utsp_connector config is given a list of households, it will be checked if the list contains any duplicates.
+        """Return one varied guid per household in a list so duplicate household types stay distinct.
 
-        If so, for each duplicate the guid will be varied to make sure that each lpg request delivers a unique profile.
+        In ``USE_UTSP`` mode each varied guid requests a distinct profile from UTSP; in ``USE_LOCAL_LPG``
+        mode the varied guids also drive deterministic per-duplicate random seeds via :meth:`seed_of`
+        (while each household type's first occurrence stays unseeded).
         """
         # check if household is list and return guid list
         if isinstance(self.utsp_config.household, List):
@@ -1579,171 +1619,66 @@ class UtspLpgConnector(cp.DataSourceComponent):
         last_day = datetime.date(parameters.start_date.year + 1, 1, 1)
         return first_day.strftime(cls.LPG_DATE_FORMAT), last_day.strftime(cls.LPG_DATE_FORMAT)
 
-    def calculate_one_lpg_request(self, household: JsonReference) -> Tuple[str, str, str, str, str, str, str, str,
-    str, str]:
-        """Calculate one lpg request."""
+    @staticmethod
+    def _first_existing_path(result_folder: str, filenames: Iterable[str]) -> str:
+        """Return the first path under ``result_folder`` matching a name in ``filenames``, or ``""``."""
+        for filename in filenames:
+            path = os.path.join(result_folder, filename)
+            if os.path.exists(path):
+                return path
+        return ""
 
-        # define required results files
-        (
-            _,
-            electricity,
-            warm_water,
-            inner_device_heat_gains,
-            high_activity,
-            low_activity,
-            flexibility,
-            car_states,
-            car_locations,
-            driving_distances,
-        ) = self.define_required_result_files()
-
-        log.information("Requesting LPG profiles from local lpg for one household.")
-
-        calculation_index = PylpgWorkspace.calculation_index(self.calculation_index_for_local_lpg, 0)
-        result_folder = self.execute_local_lpg_single_household(calculation_index=calculation_index,
-                                                                household=household,
-                                                                random_seed=None)
-
-        # decode required result files
-        electricity_file = os.path.join(result_folder, electricity)
-        warm_water_file = os.path.join(result_folder, warm_water)
-        inner_device_heat_gains_file = os.path.join(result_folder, inner_device_heat_gains)
-        high_activity_file = os.path.join(result_folder, high_activity)
-        low_activity_file = os.path.join(result_folder, low_activity)
-        flexibility_file = os.path.join(result_folder, flexibility) if os.path.exists(
-            os.path.join(result_folder, flexibility)) else ""
-
-        car_states_file = ""
-        for car_state in car_states.keys():
-            car_state_path = os.path.join(result_folder, car_state)
-            if os.path.exists(car_state_path):
-                car_states_file = car_state_path
-                break
-
-        car_location_file = ""
-        for car_location in car_locations.keys():
-            car_location_path = os.path.join(result_folder, car_location)
-            if os.path.exists(car_location_path):
-                car_location_file = car_location_path
-                break
-
-        driving_distance_file = ""
-        for driving_distance in driving_distances.keys():
-            driving_distance_path = os.path.join(result_folder, driving_distance)
-            if os.path.exists(driving_distance_path):
-                driving_distance_file = driving_distance_path
-                break
-
+    def _result_files_in_folder(self, result_folder: str) -> Tuple[str, str, str, str, str, str, str, str, str, str]:
+        """Resolve the ten expected result-file paths inside one local LPG ``result_folder``."""
+        _, elec, ww, heat, hi_act, lo_act, flex, car_states, car_locs, drive_dist = self.define_required_result_files()
+        flex_path = os.path.join(result_folder, flex)
         return (
             result_folder,
-            electricity_file,
-            warm_water_file,
-            inner_device_heat_gains_file,
-            high_activity_file,
-            low_activity_file,
-            flexibility_file,
-            car_states_file,
-            car_location_file,
-            driving_distance_file,
+            os.path.join(result_folder, elec),
+            os.path.join(result_folder, ww),
+            os.path.join(result_folder, heat),
+            os.path.join(result_folder, hi_act),
+            os.path.join(result_folder, lo_act),
+            flex_path if os.path.exists(flex_path) else "",
+            self._first_existing_path(result_folder, car_states.keys()),
+            self._first_existing_path(result_folder, car_locs.keys()),
+            self._first_existing_path(result_folder, drive_dist.keys()),
         )
 
+    def calculate_one_lpg_request(
+        self, household: JsonReference, random_seed: Optional[int] = None
+    ) -> Tuple[str, str, str, str, str, str, str, str, str, str]:
+        """Calculate one local LPG request with an optional deterministic random seed."""
+        log.information("Requesting LPG profiles from local lpg for one household.")
+        calculation_index = PylpgWorkspace.calculation_index(self.calculation_index_for_local_lpg, 0)
+        result_folder = self.execute_local_lpg_single_household(
+            calculation_index=calculation_index, household=household, random_seed=random_seed
+        )
+        return self._result_files_in_folder(result_folder)
+
     def calculate_multiple_lpg_request(
-        self, households: List[JsonReference]
+        self,
+        households: List[JsonReference],
+        random_seeds: Optional[Sequence[Optional[int]]] = None,
     ) -> Tuple[List[str], List[str], List[str], List[str], List[str], List[str], List[str], List[str], List[str], List[str]]:
-        """Calculate one lpg request."""
-        # define required results files
-        (
-            _,
-            electricity,
-            warm_water,
-            inner_device_heat_gains,
-            high_activity,
-            low_activity,
-            flexibility,
-            car_states,
-            car_locations,
-            driving_distances,
-        ) = self.define_required_result_files()
-
+        """Calculate one local LPG request for several households, passing each household's seed in order."""
+        seeds = lpg_duplicate_seeding.resolve_local_lpg_seeds(households, random_seeds)
         log.information("Requesting LPG profiles from local lpg for multiple household.")
-        result_folder_list = []
-        # The households of one request are computed one after another but read together at the end,
-        # so each needs a directory of its own that outlives its calculation. They come out of this
-        # run's base index rather than restarting at 1, which is what used to make two concurrent
-        # multi-household requests compute in the same folders.
-        for household_ordinal, household in enumerate(households):
-            calculation_index = PylpgWorkspace.calculation_index(
-                self.calculation_index_for_local_lpg, household_ordinal
+        # Each household needs its own directory outliving its calculation until all are read together.
+        per_household = [
+            self._result_files_in_folder(
+                self.execute_local_lpg_single_household(
+                    calculation_index=PylpgWorkspace.calculation_index(self.calculation_index_for_local_lpg, ordinal),
+                    household=household,
+                    random_seed=seed,
+                )
             )
-            result_folder = self.execute_local_lpg_single_household(calculation_index=calculation_index,
-                                                                    household=household,
-                                                                    random_seed=None)
-            result_folder_list.append(result_folder)
-
-        # append all results in lists
-        electricity_file: List = []
-        warm_water_file: List = []
-        inner_device_heat_gains_file: List = []
-        high_activity_file: List = []
-        low_activity_file: List = []
-        flexibility_file: List = []
-        car_states_file: List = []
-        car_locations_file: List = []
-        driving_distances_file: List = []
-
-        for result_folder in result_folder_list:
-            electricity_file_one_result = os.path.join(result_folder, electricity)
-            warm_water_file_one_result = os.path.join(result_folder, warm_water)
-            inner_device_heat_gains_file_one_result = os.path.join(result_folder, inner_device_heat_gains)
-            high_activity_file_one_result = os.path.join(result_folder, high_activity)
-            low_activity_file_one_result = os.path.join(result_folder, low_activity)
-
-            flexibility_file_one_result = os.path.join(result_folder, flexibility) if os.path.exists(
-                os.path.join(result_folder, flexibility)) else ""
-
-            car_states_file_one_result = ""
-            for car_state in car_states.keys():
-                car_state_path = os.path.join(result_folder, car_state)
-                if os.path.exists(car_state_path):
-                    car_states_file_one_result = car_state_path
-                    break
-
-            car_locations_file_one_result = ""
-            for car_location in car_locations.keys():
-                car_location_path = os.path.join(result_folder, car_location)
-                if os.path.exists(car_location_path):
-                    car_locations_file_one_result = car_location_path
-                    break
-
-            driving_distances_file_one_result = ""
-            for driving_distance in driving_distances.keys():
-                driving_distance_path = os.path.join(result_folder, driving_distance)
-                if os.path.exists(driving_distance_path):
-                    driving_distances_file_one_result = driving_distance_path
-                    break
-
-            # append to lists
-            electricity_file.append(electricity_file_one_result)
-            warm_water_file.append(warm_water_file_one_result)
-            inner_device_heat_gains_file.append(inner_device_heat_gains_file_one_result)
-            high_activity_file.append(high_activity_file_one_result)
-            low_activity_file.append(low_activity_file_one_result)
-            flexibility_file.append(flexibility_file_one_result)
-            car_states_file.append(car_states_file_one_result)
-            car_locations_file.append(car_locations_file_one_result)
-            driving_distances_file.append(driving_distances_file_one_result)
-
-        return (
-            result_folder_list,
-            electricity_file,
-            warm_water_file,
-            inner_device_heat_gains_file,
-            high_activity_file,
-            low_activity_file,
-            flexibility_file,
-            car_states_file,
-            car_locations_file,
-            driving_distances_file,
+            for ordinal, (household, seed) in enumerate(zip(households, seeds))
+        ]
+        columns = [list(column) for column in zip(*per_household)] if per_household else [[] for _ in range(10)]
+        return cast(
+            Tuple[List[str], List[str], List[str], List[str], List[str], List[str], List[str], List[str], List[str], List[str]],
+            tuple(columns),
         )
 
     def calculate_one_utsp_request(

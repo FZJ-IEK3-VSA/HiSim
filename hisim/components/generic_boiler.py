@@ -1853,7 +1853,7 @@ class GenericBoiler(PhysicsComponent):
         Raises:
             ValueError: If ``available_fraction`` is not in (0, 1] or the requested ratio exceeds it.
         """
-        if not math.isfinite(available_fraction) or not 0.0 < available_fraction <= 1.0:
+        if not 0.0 < available_fraction <= 1.0:
             raise ValueError(
                 f"Expected the available fraction of the step to lie in (0, 1], not {available_fraction!r}"
             )

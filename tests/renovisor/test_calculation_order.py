@@ -44,6 +44,7 @@ from typing import Any, Dict, FrozenSet, List, Mapping, Tuple
 import pytest
 import yaml
 
+from hisim import log
 from hisim.caching import CacheSettings
 from hisim.components import configuration
 from hisim.energy_system.audit import AuditWriter
@@ -240,6 +241,10 @@ def shuffled_order() -> Tuple[str, ...]:
 @pytest.mark.system_setups
 def test_the_same_renovisor_calculations_are_identical_in_every_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A calculation's four outputs and its warn-once log lines do not depend on what ran before it."""
+    # Earlier tests on the same pytest-xdist worker may call ``log.information(...)`` outside a
+    # simulation, leaving lines in the process-wide ``log.logger.log_buffer`` that would flush
+    # only into ``cold_forward:A``'s log.
+    log.logger.reset()
     monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(tmp_path / "environment_cache"))
     enable_nl_legacy_factors(monkeypatch)
     cost_database = cost_database_with_nl(tmp_path)

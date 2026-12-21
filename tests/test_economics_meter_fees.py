@@ -273,7 +273,7 @@ class TestGasTwinLifecycleCosts:
         document = StagedDocument(staged, parameters, perspective).to_json()
         StagedDocument.validate(document)
 
-        assert document["schema_version"] == 13
+        assert document["schema_version"] == 14
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
         for subject in GasTwinMeterFees.FEES_BY_SUBJECT:
             row = rows[subject]

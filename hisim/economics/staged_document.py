@@ -29,6 +29,7 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Perspective
 from hisim.economics.results import LifecycleCostResult, VariantComparison
 from hisim.economics.staged import IncrementSubjects, InvestmentOverride, StagedEvaluator, StagedResult
+from hisim.economics.staged_inputs import PlanAttribution, StagedInputs
 from hisim.economics.staged_parameters import StagedParameters, StatedQuote
 from hisim.economics.subsidies import PayoutKind, SchemeMaximum, SchemeMaximumNotes, SubsidyDecision
 from hisim.economics.timeline import (
@@ -388,7 +389,7 @@ class StagedDocument:
     """
 
     #: Version of this document format, bumped whenever a consumer would have to change.
-    SCHEMA_VERSION: ClassVar[int] = 13
+    SCHEMA_VERSION: ClassVar[int] = 14
 
     #: The one currency the engine prices in.
     CURRENCY: ClassVar[str] = "EUR"
@@ -544,8 +545,9 @@ class StagedDocument:
 
         Returns:
             The document with `schema_version`, `engine`, `parameters`, `currency`, `groups`, `stages`,
-                `unpriced_investment`, `reference`, `plan`, `comparison` and `provenance`, in that order, so two runs of
-                one plan produce the same bytes.
+                `unpriced_investment`, `reference`, `plan`, `comparison`, `provenance` and the inputs of every figure,
+                `input_values`, `input_sources` and `value_inputs` (:class:`StagedInputs`), in that order, so two runs
+                of one plan produce the same bytes.
         """
         reference = self._evaluation(self._result.reference, staged=False)
         plan = self._evaluation(self._result.plan, staged=True)
@@ -559,7 +561,7 @@ class StagedDocument:
         unpriced = sorted(set(reference_unpriced) | set(plan_unpriced))
         if unpriced:
             comparison = UnpricedInvestment.withheld_comparison(comparison)
-        return {
+        document: Dict[str, Any] = {
             "schema_version": self.SCHEMA_VERSION,
             "engine": self._engine(),
             "parameters": self._parameters_block(),
@@ -578,6 +580,8 @@ class StagedDocument:
                 ),
             },
         }
+        document.update(StagedInputs(self._result, self._measure_ids).sections(document))
+        return document
 
     def write(self, path: Path) -> Dict[str, Any]:
         """Validate the document and write it, or write nothing.
@@ -1511,7 +1515,7 @@ class StagedDocument:
         rows: List[Dict[str, Any]] = []
         awarded = self._awarded_amounts(result, staged)
         claimed: Set[AwardKey] = set()
-        for stage, decision in self._decisions(result, staged):
+        for stage, decision in PlanAttribution.decisions(self._result, result, staged):
             measure_id = self._measure_ids.get(decision.measure_subject)
             rows.extend(
                 self._decision_rows(
@@ -1584,22 +1588,6 @@ class StagedDocument:
         """Return the notes joined with `; `, or None when there are none."""
         present = [note for note in notes if note]
         return "; ".join(present) or None
-
-    def _decisions(
-        self, result: LifecycleCostResult, staged: bool
-    ) -> List[Tuple[Optional[int], SubsidyDecision]]:
-        """Return every subsidy decision of an evaluation, with the stage that made it.
-
-        The plan's decisions are its stages' decisions in stage order, so they are read stage by stage. The reference's
-        decisions carry no stage.
-        """
-        if not staged:
-            return [(None, decision) for decision in result.subsidy_decisions]
-        return [
-            (index, decision)
-            for index, stage_result in enumerate(self._result.per_stage)
-            for decision in stage_result.subsidy_decisions
-        ]
 
     def _no_catalogue_rows(self, staged: bool) -> List[Dict[str, Any]]:
         """The undetermined rows a plan priced without a catalogue publishes."""
@@ -1807,7 +1795,7 @@ class StagedDocument:
                 previous = disbursed.get(entry.year, UncertainValue.exact(0.0))
                 disbursed[entry.year] = previous + entry.amount_in_euro
             elif entry.category in (CostCategory.LOAN_INTEREST, CostCategory.LOAN_PRINCIPAL):
-                borrowed = self._borrowing_year(position, entry.year, disbursement_years, staged)
+                borrowed = PlanAttribution.borrowing_year(self._result, position, entry.year, disbursement_years, staged)
                 by_year = service.setdefault(borrowed, {})
                 previous = by_year.get(entry.year, UncertainValue.exact(0.0))
                 by_year[entry.year] = previous + entry.amount_in_euro
@@ -1829,31 +1817,6 @@ class StagedDocument:
                 }
             )
         return {"loans": loans}
-
-    def _borrowing_year(
-        self, position: int, year: int, disbursement_years: List[int], staged: bool
-    ) -> int:
-        """Return the disbursement year of the loan a debt-service entry belongs to.
-
-        On the plan the splice (the assembly of the plan's timeline from its stages' timelines) records each entry's
-        stage, and a stage's loan disburses in that stage's year, so the answer is exact. On the reference, or without
-        that record, it is the last disbursement at or before the payment year.
-
-        Args:
-            position: The entry's index in the timeline.
-            year: The payment year.
-            disbursement_years: The years a loan was disbursed in, ascending.
-            staged: Whether the timeline is the staged plan's.
-
-        Returns:
-            The year the repaid loan was disbursed in.
-        """
-        if staged:
-            stage_index = self._result.stage_of_timeline_entry(position)
-            if stage_index is not None:
-                return self._result.stages[stage_index].from_year
-        earlier = [candidate for candidate in disbursement_years if candidate <= year]
-        return earlier[-1] if earlier else 0
 
     # ------------------------------------------------------------------ comparison
 

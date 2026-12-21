@@ -15,12 +15,15 @@
     "reference",
     "plan",
     "comparison",
-    "provenance"
+    "provenance",
+    "input_values",
+    "input_sources",
+    "value_inputs"
   ],
   "properties": {
     "schema_version": {
-      "const": 13,
-      "description": "13 since 2026-12-16 (hisim-cost-data-l07.1): every by_subject row carries the required fixed_operation_in_euro (the subject's FIXED_OPERATION NPV, e.g. metering fees and chimney sweeps), separate from maintenance_in_euro, so the row's category columns keep summing to npv_in_euro. 12 since 2026-11-25 (hisim-energy-bill-delta-band-e41f, renovisorissues #95): comparison carries the required energy_bill_year1_delta_in_euro, the year-1 energy bill of the plan minus the reference over every carrier, charges minus feed-in revenue, computed world by world and then sorted; it is stated also when the investment is unknown. 11 since 2026-11-25 (renovisorissues #87, hisim-npv-unpriced-unknown-a0aa): the top-level unpriced_investment replaces comparison.discounted_payback_year_null_reason (same object, the subjects of the plan and the reference), and an evaluation that buys a subject whose price is unknown states null in every figure its investment enters, not only in the payback year: the totals but the written-off sunk cost (investment, NPV, equivalent annual and monthly cost, year-1 monthly cost, levelized cost of heat), the NPV split by group, category and payer but the Energy and CO2 groups, the annual totals and group stacks but Energy and CO2, the cumulative series and the loans; the comparison states null in every difference but the CO2 difference. Before, these figures booked the unpriced subjects at zero. 10 since 2026-11-13 (renovisorissues #87 point 1, hisim-payback-unpriced-null-58d1): comparison carries the required discounted_payback_year_null_reason, and a plan that buys a subject whose price is unknown (a by_subject row of the plan with unpriced true and a measure_id) states null in every end of discounted_payback_year, with the reason naming the subjects; before, such a plan stated a payback year over an investment that booked the unpriced subjects at zero. 9 since 2026-11-13 (renovisorissues #102, hisim-payback-stays-repaid-3c9a): comparison.discounted_payback_year is the first year from which the cumulative discounted difference stays at or below zero until the horizon, null when it ends above zero, and year 0 is a valid value; in 8 it was the first year after 0 the difference reached zero, whatever it did later, so the payback years of 8 and 9 are not comparable. 8 since 2026-10-03 (roadmap/kpi_address_spec.md, hisim-declarative-systems-b3b.1): every by_subject row carries the required source, the KPI source of the HiSim component its subject is (the same object every KPI entry of that component carries in all_kpis.json: import, instance, path, member, assembly, name, display_name, label; path lists every address step outermost first, import and instance are its first step, the path is empty and import and instance are null for a flat energy-system file, name is the subject), or null for a subject that is no HiSim component (an envelope element or measure, a carrier, a synthetic subject such as financing, a measure-only row); the increment a later stage bought for a kept component carries that component's source. 7 since 2026-09-27 (renovisorissues #59, hisim-ryw1): every by_subject row carries the required replaces_subjects, the reference subjects the row's subject replaces (empty for a row no measure created), and the do-nothing reference renews the building fabric: every existing envelope element no measure replaces is a subject envelope_<element> of its own (roof, facade, floor, window, door), kept and renewed like-for-like at the end of its service life (the cost database's life for the class, else the engine's fallback, service_life_origin engine_fallback), dated from its installation_year (mid-life when the request states none), on the reference and on every stage that keeps it; its renewals are unpriced (HiSim prices no envelope work, and no cost band reaches a kept element), so the row states the years and no money. Also in 7: the plan books no anyway-cost credit for what it replaces (full-cost method: the reference pays every end-of-life renewal), so plan totals and comparison deltas of version 6 are not comparable. Also in 7 (renovisorissues #65): every subsidies[] row carries the required max_amount_for_measure_in_euro, the scheme's maximum over all of the row's measure's subjects in its stage; a soft loan with no repayment grant states max_amount_in_euro null, not a zero band; a by_subject row of a subject no stage paid for (kept equipment, a kept envelope element) states stage null on the plan too. 6 since 2026-09-26 (renovisorissues #53, #54): parameters carries the required investment_overrides, the reader's quotes the plan was priced with (each replaces the year-0 investment of the measure's main subject in its stage; the measure's other subjects there are bought at zero), every by_subject row carries the required investment_origin and investment_source, and every subsidies[] row carries the required max_amount_in_euro, the most the scheme can pay for the row's subject whatever the row's status. 5 since 2026-09-26 (renovisorissues #57), a breaking change: parameters.simulation_year is renamed parameters.weather_year (the year of the weather the stages were simulated with; it dates nothing), parameters carries the required plan_start_year (the calendar year of the plan's year 0, or null), and every annual[].calendar_year is plan_start_year + year, null when plan_start_year is null, no longer simulation_year + year. Also in 5: every by_subject row carries the required service_life_origin, installation_year, installation_year_origin and note, service_life_years states the lifetime the engine used whether the cost database or the request gave it, and every measure a stage carries out has a by_subject row, a zero one of its own for a measure the engine prices no subject for (renovisorissues #58). 4 since 2026-09-26: parameters.escalation.energy states the per-carrier rate actually used for every carrier a stage bills and every carrier the plan named, no longer only the stated ones, and parameters carries the required energy_prices (the year-1 prices used, the working price all-in with carbon) and origins (where each came from) (renovisorissues #52). 3 since 2026-09-26: every by_subject row carries the required investment_by_stage, the subject's investment split by the stage that bought it (renovisorissues #48, hisim-fig7). 2 since 2026-09-24: a subsidies[] row the plan awarded states amount_by_year_in_euro and an amount (hisim-economics-engine-cyc.5), and totals and comparison carry the headline monthly_equivalent_cost_in_euro / monthly_equivalent_cost_delta_in_euro (hisim-economics-engine-cyc.6)."
+      "const": 14,
+      "description": "14 since 2026-12-21 (cost provenance step 4, renovisorissues #145, hisim-cost-inputs-payload-6pp4): the document carries the required input_values, input_sources and value_inputs, the inputs behind every figure: value_inputs maps the JSON Pointer of a figure, or of a row or series, to the ids of its inputs; input_values lists every cited input of the cost ledger with its English label, value, unit, origin, evidence and, for a value read from a calculation request, the pointer into that request and the stage whose request it is; input_sources lists every source the inputs cite. No other key changes. 13 since 2026-12-16 (hisim-cost-data-l07.1): every by_subject row carries the required fixed_operation_in_euro (the subject's FIXED_OPERATION NPV, e.g. metering fees and chimney sweeps), separate from maintenance_in_euro, so the row's category columns keep summing to npv_in_euro. 12 since 2026-11-25 (hisim-energy-bill-delta-band-e41f, renovisorissues #95): comparison carries the required energy_bill_year1_delta_in_euro, the year-1 energy bill of the plan minus the reference over every carrier, charges minus feed-in revenue, computed world by world and then sorted; it is stated also when the investment is unknown. 11 since 2026-11-25 (renovisorissues #87, hisim-npv-unpriced-unknown-a0aa): the top-level unpriced_investment replaces comparison.discounted_payback_year_null_reason (same object, the subjects of the plan and the reference), and an evaluation that buys a subject whose price is unknown states null in every figure its investment enters, not only in the payback year: the totals but the written-off sunk cost (investment, NPV, equivalent annual and monthly cost, year-1 monthly cost, levelized cost of heat), the NPV split by group, category and payer but the Energy and CO2 groups, the annual totals and group stacks but Energy and CO2, the cumulative series and the loans; the comparison states null in every difference but the CO2 difference. Before, these figures booked the unpriced subjects at zero. 10 since 2026-11-13 (renovisorissues #87 point 1, hisim-payback-unpriced-null-58d1): comparison carries the required discounted_payback_year_null_reason, and a plan that buys a subject whose price is unknown (a by_subject row of the plan with unpriced true and a measure_id) states null in every end of discounted_payback_year, with the reason naming the subjects; before, such a plan stated a payback year over an investment that booked the unpriced subjects at zero. 9 since 2026-11-13 (renovisorissues #102, hisim-payback-stays-repaid-3c9a): comparison.discounted_payback_year is the first year from which the cumulative discounted difference stays at or below zero until the horizon, null when it ends above zero, and year 0 is a valid value; in 8 it was the first year after 0 the difference reached zero, whatever it did later, so the payback years of 8 and 9 are not comparable. 8 since 2026-10-03 (roadmap/kpi_address_spec.md, hisim-declarative-systems-b3b.1): every by_subject row carries the required source, the KPI source of the HiSim component its subject is (the same object every KPI entry of that component carries in all_kpis.json: import, instance, path, member, assembly, name, display_name, label; path lists every address step outermost first, import and instance are its first step, the path is empty and import and instance are null for a flat energy-system file, name is the subject), or null for a subject that is no HiSim component (an envelope element or measure, a carrier, a synthetic subject such as financing, a measure-only row); the increment a later stage bought for a kept component carries that component's source. 7 since 2026-09-27 (renovisorissues #59, hisim-ryw1): every by_subject row carries the required replaces_subjects, the reference subjects the row's subject replaces (empty for a row no measure created), and the do-nothing reference renews the building fabric: every existing envelope element no measure replaces is a subject envelope_<element> of its own (roof, facade, floor, window, door), kept and renewed like-for-like at the end of its service life (the cost database's life for the class, else the engine's fallback, service_life_origin engine_fallback), dated from its installation_year (mid-life when the request states none), on the reference and on every stage that keeps it; its renewals are unpriced (HiSim prices no envelope work, and no cost band reaches a kept element), so the row states the years and no money. Also in 7: the plan books no anyway-cost credit for what it replaces (full-cost method: the reference pays every end-of-life renewal), so plan totals and comparison deltas of version 6 are not comparable. Also in 7 (renovisorissues #65): every subsidies[] row carries the required max_amount_for_measure_in_euro, the scheme's maximum over all of the row's measure's subjects in its stage; a soft loan with no repayment grant states max_amount_in_euro null, not a zero band; a by_subject row of a subject no stage paid for (kept equipment, a kept envelope element) states stage null on the plan too. 6 since 2026-09-26 (renovisorissues #53, #54): parameters carries the required investment_overrides, the reader's quotes the plan was priced with (each replaces the year-0 investment of the measure's main subject in its stage; the measure's other subjects there are bought at zero), every by_subject row carries the required investment_origin and investment_source, and every subsidies[] row carries the required max_amount_in_euro, the most the scheme can pay for the row's subject whatever the row's status. 5 since 2026-09-26 (renovisorissues #57), a breaking change: parameters.simulation_year is renamed parameters.weather_year (the year of the weather the stages were simulated with; it dates nothing), parameters carries the required plan_start_year (the calendar year of the plan's year 0, or null), and every annual[].calendar_year is plan_start_year + year, null when plan_start_year is null, no longer simulation_year + year. Also in 5: every by_subject row carries the required service_life_origin, installation_year, installation_year_origin and note, service_life_years states the lifetime the engine used whether the cost database or the request gave it, and every measure a stage carries out has a by_subject row, a zero one of its own for a measure the engine prices no subject for (renovisorissues #58). 4 since 2026-09-26: parameters.escalation.energy states the per-carrier rate actually used for every carrier a stage bills and every carrier the plan named, no longer only the stated ones, and parameters carries the required energy_prices (the year-1 prices used, the working price all-in with carbon) and origins (where each came from) (renovisorissues #52). 3 since 2026-09-26: every by_subject row carries the required investment_by_stage, the subject's investment split by the stage that bought it (renovisorissues #48, hisim-fig7). 2 since 2026-09-24: a subsidies[] row the plan awarded states amount_by_year_in_euro and an amount (hisim-economics-engine-cyc.5), and totals and comparison carry the headline monthly_equivalent_cost_in_euro / monthly_equivalent_cost_delta_in_euro (hisim-economics-engine-cyc.6)."
     },
     "engine": {
       "type": "object",
@@ -283,6 +286,36 @@
       "properties": {
         "cost_provenance": {"type": "string"},
         "explain_command": {"type": "string"}
+      }
+    },
+    "input_values": {
+      "type": "array",
+      "description": "Every input that at least one list of `value_inputs` cites, in ascending id order.",
+      "items": {
+        "$ref": "#/$defs/inputValue"
+      }
+    },
+    "input_sources": {
+      "type": "array",
+      "description": "Every source that at least one input of `input_values` cites in `source_ids`, in id order.",
+      "items": {
+        "$ref": "#/$defs/inputSource"
+      }
+    },
+    "value_inputs": {
+      "type": "object",
+      "description": "Maps a JSON Pointer (RFC 6901) into this document to the ids of the inputs behind what it addresses. A pointer addresses one figure, or a row or series and then covers every figure beneath it that has no longer pointer of its own. An empty list means nothing was booked under the figure, which is then zero. Every band of reference, plan and comparison is covered; a pointer whose figure is null is left out; the bands of parameters echo inputs and have none.",
+      "propertyNames": {
+        "pattern": "^(/([^/~]|~[01])*)+$"
+      },
+      "additionalProperties": {
+        "type": "array",
+        "description": "Input ids, ascending, each once; each is the `id` of an entry of `input_values`.",
+        "items": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "uniqueItems": true
       }
     }
   },
@@ -725,6 +758,667 @@
             },
             {"type": "null"}
           ]
+        }
+      }
+    },
+    "inputValue": {
+      "type": "object",
+      "description": "One record of the cost engine's provenance ledger that a figure of this document was computed from: one resolved number or categorical choice. Its id is the record's index in the cost_provenance.json written beside the document.",
+      "required": [
+        "id",
+        "parameter",
+        "label",
+        "value",
+        "unit",
+        "origin",
+        "evidence_class",
+        "author",
+        "band_basis",
+        "price_scope",
+        "source_ids",
+        "source_text",
+        "detail",
+        "derivation",
+        "checked",
+        "request_pointer",
+        "request_stage"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The id `value_inputs` cites: the record's index in the cost_provenance.json written beside the document."
+        },
+        "parameter": {
+          "type": "string",
+          "minLength": 1,
+          "description": "HiSim's dotted name of the input, e.g. `devices_IE.PV@2026.specific_investment` (file, row, the year the row is valid from, field) or `PVSystem.size` (cost item, field). A stable identifier, not a display label."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A readable English name of the input, e.g. `Photovoltaics, price per kW`. Built by HiSim from committed name tables (a text per field, a display name on every cost row and subsidy scheme, the contract's own name of a material), never written per document and never an identifier; two inputs may share a label (the electricity bought in the reference and in the plan) and are told apart by `id` and `value`."
+        },
+        "value": {
+          "description": "The value as the engine used it: a number, a categorical string (`MARKET_LINKED`, `DETACHED`) or a band.",
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/ledgerBand"
+            }
+          ]
+        },
+        "unit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The unit of `value`, present for every number: `EUR/kW`, `EUR`, `a` (a duration in years), `calendar year`, `1/a` (per year), `1` (a dimensionless share or count), `kWh/a`, `kg/kWh`. The set is open. Null exactly when `value` is a categorical string."
+        },
+        "origin": {
+          "enum": [
+            "DATABASE_ENTRY",
+            "ENGINE_DEFAULT",
+            "REQUEST",
+            "CONFIG_OVERRIDE",
+            "SCENARIO_OVERLAY",
+            "SIMULATION_OUTPUT",
+            "IN_MEMORY_DEFINITION"
+          ],
+          "description": "Where the value came from. DATABASE_ENTRY: HiSim's cost database or subsidy catalogue. ENGINE_DEFAULT: a default of the cost engine. REQUEST: the calculation request. CONFIG_OVERRIDE: a value stated by whoever set the calculation up, in place of a database value or an engine default (the horizon and interest rate of the pricing parameters, a reader's quote, an assumption of the translator). SCENARIO_OVERLAY: a what-if value of a scenario. SIMULATION_OUTPUT: a quantity the simulation computed. IN_MEMORY_DEFINITION: a contract term defined in code."
+        },
+        "evidence_class": {
+          "enum": [
+            "field_data",
+            "published",
+            "derived",
+            "judgement",
+            null
+          ],
+          "description": "What stands behind the best estimate. Stated for a value HiSim sourced (DATABASE_ENTRY, ENGINE_DEFAULT). For a REQUEST value it is what the request states for it, and null while the request states none; null for every other origin."
+        },
+        "author": {
+          "enum": [
+            "human",
+            "ai",
+            "ai_checked_by_human",
+            null
+          ],
+          "description": "Who set the value and its citation. Stated and null as `evidence_class`. A REQUEST input states `human` or `ai` only: `ai_checked_by_human` is reserved for values that carry HiSim's signed `checked` statement."
+        },
+        "band_basis": {
+          "enum": [
+            "source_statistic",
+            "source_range",
+            "judgement",
+            null
+          ],
+          "description": "What the two ends of a band rest on; null for a value that is no band and for a value HiSim did not source."
+        },
+        "price_scope": {
+          "enum": [
+            "installed",
+            "device_only",
+            null
+          ],
+          "description": "What a device price of the cost database covers; stated on the `specific_investment` of a device row, null on every other input."
+        },
+        "source_ids": {
+          "type": "array",
+          "description": "Ids of entries of `input_sources`; an id may name one excerpt of its source as `<source id>#<excerpt id>`.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "source_text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The source of a value HiSim did not source, in the words of whoever stated the value: the `source` of a request's cost block, `reader's quote for ... : plumber`, `existing-asset register`."
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A sentence the record carries beside the value: which request field it was read from, which simulation output it is, a note of the data row."
+        },
+        "derivation": {
+          "description": "The arithmetic that reproduces a `derived` value from cited operands, as the data file states it; null otherwise.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/derivation"
+            }
+          ]
+        },
+        "checked": {
+          "description": "Who checked a value an AI set; present exactly when `author` is `ai_checked_by_human`.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/humanCheck"
+            }
+          ]
+        },
+        "request_pointer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(/([^/~]|~[01])*)+$",
+          "description": "The JSON Pointer (RFC 6901) of the calculation-request field a REQUEST value was read from, e.g. `/package/measures/0/options/cost_per_m2`; null for every other origin and for a REQUEST value no single field states."
+        },
+        "request_stage": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "The index of the stage (`stages[].index`) whose calculation request `request_pointer` points into, since each stage of a plan is translated from a request of its own; null exactly when `request_pointer` is null."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "origin": {
+                "enum": [
+                  "DATABASE_ENTRY",
+                  "ENGINE_DEFAULT"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "evidence_class": {
+                "type": "string"
+              },
+              "author": {
+                "type": "string"
+              },
+              "source_ids": {
+                "minItems": 1
+              },
+              "source_text": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "origin": {
+                "enum": [
+                  "CONFIG_OVERRIDE",
+                  "SCENARIO_OVERLAY"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "evidence_class": {
+                "type": "null"
+              },
+              "author": {
+                "type": "null"
+              },
+              "band_basis": {
+                "type": "null"
+              },
+              "price_scope": {
+                "type": "null"
+              },
+              "source_ids": {
+                "maxItems": 0
+              },
+              "source_text": {
+                "type": "string",
+                "minLength": 1
+              },
+              "derivation": {
+                "type": "null"
+              },
+              "checked": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "origin": {
+                "enum": [
+                  "SIMULATION_OUTPUT",
+                  "IN_MEMORY_DEFINITION"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "evidence_class": {
+                "type": "null"
+              },
+              "author": {
+                "type": "null"
+              },
+              "band_basis": {
+                "type": "null"
+              },
+              "price_scope": {
+                "type": "null"
+              },
+              "source_ids": {
+                "maxItems": 0
+              },
+              "source_text": {
+                "type": "null"
+              },
+              "detail": {
+                "type": "string",
+                "minLength": 1
+              },
+              "derivation": {
+                "type": "null"
+              },
+              "checked": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "author": {
+                "const": "ai_checked_by_human"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "checked": {
+                "type": "object"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "checked": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "unit": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "unit": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "origin": {
+                "const": "REQUEST"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "band_basis": {
+                "type": "null"
+              },
+              "price_scope": {
+                "type": "null"
+              },
+              "source_ids": {
+                "maxItems": 0
+              },
+              "source_text": {
+                "type": "string",
+                "minLength": 1
+              },
+              "derivation": {
+                "type": "null"
+              },
+              "checked": {
+                "type": "null"
+              }
+            },
+            "oneOf": [
+              {
+                "properties": {
+                  "evidence_class": {
+                    "type": "null"
+                  },
+                  "author": {
+                    "type": "null"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "evidence_class": {
+                    "type": "string"
+                  },
+                  "author": {
+                    "enum": [
+                      "human",
+                      "ai"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "origin": {
+                "const": "REQUEST"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "request_pointer": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "request_pointer": {
+                "type": "string"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "request_stage": {
+                "type": "integer"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "request_stage": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ledgerBand": {
+      "type": "object",
+      "description": "A value with its uncertainty band, in the spelling of the provenance ledger. The band is the spread between a cheap and an expensive case, not a confidence interval.",
+      "required": [
+        "min",
+        "best_estimate",
+        "max"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "min": {
+          "type": "number"
+        },
+        "best_estimate": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        }
+      }
+    },
+    "derivation": {
+      "type": "object",
+      "description": "An arithmetic expression over named operands. Carried from the data file unread; its grammar is fixed by HiSim's citation checks (not built yet), so only the two keys every derivation has are required here.",
+      "required": [
+        "expression",
+        "operands"
+      ],
+      "properties": {
+        "expression": {
+          "type": "string",
+          "minLength": 1
+        },
+        "operands": {
+          "type": "object"
+        }
+      }
+    },
+    "humanCheck": {
+      "type": "object",
+      "description": "The signed statement of the person who checked a value an AI set.",
+      "required": [
+        "by",
+        "on",
+        "what"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "by": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The person's name."
+        },
+        "on": {
+          "type": "string",
+          "format": "date"
+        },
+        "what": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What was checked, e.g. `the excerpt against the archived PDF`."
+        }
+      }
+    },
+    "inputSource": {
+      "type": "object",
+      "description": "One entry of HiSim's source registries: a document, a statute, a data set or an estimate record.",
+      "required": [
+        "id",
+        "kind",
+        "citation",
+        "url",
+        "publication_year",
+        "retrieved",
+        "author",
+        "notes",
+        "excerpts",
+        "field_data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "MARKET_SURVEY",
+            "STANDARD",
+            "STATUTE",
+            "MANUFACTURER",
+            "LITERATURE",
+            "PROJECT_DATA",
+            "EXPERT_ESTIMATE",
+            "FIELD_DATA"
+          ],
+          "description": "The kind of document. EXPERT_ESTIMATE is an estimate record, of a person or of an AI. FIELD_DATA is an aggregate over the costs of completed projects, shown without the name of whoever delivered it."
+        },
+        "citation": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The full citation, ready to display."
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where the source can be read; null for a printed standard, internal data or an estimate."
+        },
+        "publication_year": {
+          "type": "integer"
+        },
+        "retrieved": {
+          "type": "string",
+          "description": "The date the source was read, YYYY-MM-DD."
+        },
+        "author": {
+          "enum": [
+            "human",
+            "ai",
+            "ai_checked_by_human"
+          ],
+          "description": "Who entered the source and its citation into the registry. Not the author of the document."
+        },
+        "notes": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A note of the registry entry, e.g. what the source says in its own words."
+        },
+        "excerpts": {
+          "type": "array",
+          "description": "The verbatim passages of the source that contain the numbers taken from it. Empty until HiSim's citation checks are built.",
+          "items": {
+            "$ref": "#/$defs/sourceExcerpt"
+          }
+        },
+        "field_data": {
+          "description": "The statistics of a FIELD_DATA source; null for every other kind.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/fieldData"
+            }
+          ]
+        }
+      }
+    },
+    "sourceExcerpt": {
+      "type": "object",
+      "required": [
+        "id",
+        "locator",
+        "text",
+        "value",
+        "unit"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The part after `#` in a `source_ids` entry."
+        },
+        "locator": {
+          "type": "string",
+          "description": "The place in the source: page, section or table."
+        },
+        "text": {
+          "type": "string",
+          "description": "The verbatim passage."
+        },
+        "value": {
+          "type": "number",
+          "description": "The number the passage states."
+        },
+        "unit": {
+          "type": "string"
+        }
+      }
+    },
+    "fieldData": {
+      "type": "object",
+      "required": [
+        "number_of_projects",
+        "period_start_year",
+        "period_end_year",
+        "region",
+        "statistics"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "number_of_projects": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "period_start_year": {
+          "type": "integer"
+        },
+        "period_end_year": {
+          "type": "integer"
+        },
+        "region": {
+          "type": "string"
+        },
+        "statistics": {
+          "type": "object",
+          "description": "Which statistic of the projects each slot of the band is, e.g. best_estimate the median, min and max the 10th and 90th percentile.",
+          "required": [
+            "min",
+            "best_estimate",
+            "max"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "min": {
+              "type": "string"
+            },
+            "best_estimate": {
+              "type": "string"
+            },
+            "max": {
+              "type": "string"
+            }
+          }
         }
       }
     }

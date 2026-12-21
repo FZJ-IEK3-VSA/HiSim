@@ -703,6 +703,16 @@ Every `by_subject[]` row also carries `fixed_operation_in_euro` (schema version 
 sweeps), separate from `maintenance_in_euro`, so a subject's category columns keep summing to
 `npv_in_euro`.
 
+Schema version 14 (renovisorissues #145) adds, last, the inputs of every figure:
+`value_inputs` maps the JSON Pointer of a figure, or of a row of a series, to the ids of its inputs
+(a figure without a pointer of its own takes the list of its longest prefix, e.g.
+`/plan/annual/3` for every figure of that row; an empty list beside a zero says nothing was
+booked); `input_values` lists every cited record of `cost_provenance.json` under its id, with an
+English label, the value, unit, origin and evidence and, for a value read from a calculation
+request, `request_pointer` into the request of stage `request_stage`; `input_sources` lists the
+sources they cite. No other key changes. `hisim/economics/staged_inputs.py` builds them and refuses
+to write a document with a band that has no list.
+
 `plan_start_year` (a calendar year, 1900–2100) is the year the plan starts in, the reader's own
 "now". Every `annual[].calendar_year` of the result is `plan_start_year + year`, and `null` when
 the block states none: the document never dates a plan from its weather. `weather_year` is the year

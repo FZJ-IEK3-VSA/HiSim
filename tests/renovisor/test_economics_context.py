@@ -1610,7 +1610,7 @@ class TestTheControllerIsPartOfTheBattery:
         assert controller.installation_year == battery.installation_year
         if stated is not None:
             assert controller.installation_year == stated
-        assert controller.replacement_cost_override_in_euro == UncertainValue.exact(0.0)
+        assert controller.replacement_cost_override_in_euro == UncertainValue.exact(0.0) and controller.removal_cost_in_euro == UncertainValue.exact(0.0)
         assert controller.replaced_by_asset_classes == []
 
     def test_a_replaced_battery_takes_its_controller_with_it(self) -> None:

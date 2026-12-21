@@ -766,6 +766,7 @@ class ExistingAsset:
     size_unit: Units
     installation_year: int                  # → age, remaining life, replacement schedule
     replacement_cost_override_in_euro: Optional[UncertainValue] = None   # scalar accepted = exact (§3.9)
+    removal_cost_in_euro: Optional[UncertainValue] = None   # wins over the row's; required without a row
     is_functional: bool = True              # feeds subsidy conditions (e.g. "functioning oil boiler")
 ```
 
@@ -774,7 +775,8 @@ Brownfield rules:
   maintenance, energy, and a replacement at `service_life − current_age` (like-for-like, at
   then-escalated prices).
 - Components that *replace* an existing asset contribute full investment plus the old asset's
-  `removal_cost`. The written-off residual book value of the replaced asset is reported separately
+  `removal_cost`: the register entry's `removal_cost_in_euro` if stated, else the old class's device row;
+  with neither the evaluation fails rather than book 0 (cost provenance spec D6). The written-off residual book value of the replaced asset is reported separately
   (`sunk_cost_written_off_in_euro`) but excluded from decision KPIs — sunk costs must not distort the
   comparison, yet researchers want to see them.
 - **Anyway-cost (Sowieso-Kosten) credit**: if the replaced asset had ≤ `anyway_threshold_years`

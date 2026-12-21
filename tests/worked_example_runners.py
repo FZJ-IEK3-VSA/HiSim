@@ -1054,7 +1054,8 @@ def _staged_plan(inputs: Dict[str, Any]) -> List[Any]:
                     # then assumes for the old unit is
                     # `ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS`, because an
                     # override states a price and not a lifetime.
-                    replacement_cost_override_in_euro=baseline.investment_cost_override_in_euro,
+                    # The workbooks state no removal cost; without a device row it must be stated, and 0 is it.
+                    replacement_cost_override_in_euro=baseline.investment_cost_override_in_euro, removal_cost_in_euro=UncertainValue.exact(0.0),
                 )
             ]
         )

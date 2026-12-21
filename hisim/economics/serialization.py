@@ -193,9 +193,9 @@ def asset_to_json(asset: ExistingAsset) -> dict:
     """Serialize one existing asset, i.e. a piece of the building as it was before the measure.
 
     The fields are what the brownfield arithmetic needs: installation year (remaining life, first replacement,
-    anyway credit), functionality, carrier, an optional like-for-like replacement price, `anyway_share` (the share of
-    the avoided like-for-like replacement credited, "Sowieso" share) and `replaced_by_asset_classes`, which marks it as
-    replaced by the measure. Used for register entries and for the subsidy context's `existing_heating`.
+    anyway credit), functionality, carrier, an optional like-for-like replacement price and removal cost,
+    `anyway_share` (the share of the avoided like-for-like replacement credited, "Sowieso" share) and
+    `replaced_by_asset_classes`, which marks it as replaced by the measure. Used for register entries and for the subsidy context's `existing_heating`.
     """
     return {
         "asset_class": asset.asset_class.name,
@@ -203,6 +203,7 @@ def asset_to_json(asset: ExistingAsset) -> dict:
         "size_unit": asset.size_unit.name,
         "installation_year": asset.installation_year,
         "replacement_cost_override_in_euro": UncertainValue.optional_to_json(asset.replacement_cost_override_in_euro),
+        "removal_cost_in_euro": UncertainValue.optional_to_json(asset.removal_cost_in_euro),
         "is_functional": asset.is_functional,
         "energy_carrier": asset.energy_carrier.value if asset.energy_carrier else None,
         "replaced_by_asset_classes": [asset_class.name for asset_class in asset.replaced_by_asset_classes],
@@ -227,6 +228,8 @@ def asset_from_json(item: dict) -> ExistingAsset:
         replacement_cost_override_in_euro=UncertainValue.optional_from_json(
             item.get("replacement_cost_override_in_euro")
         ),
+        # Optional key; older files lack it, and the device row then states the removal cost.
+        removal_cost_in_euro=UncertainValue.optional_from_json(item.get("removal_cost_in_euro")),
         is_functional=item.get("is_functional", True),
         energy_carrier=EnergyCarrier(item["energy_carrier"]) if item.get("energy_carrier") else None,
         replaced_by_asset_classes=[ComponentType[name] for name in item.get("replaced_by_asset_classes", [])],

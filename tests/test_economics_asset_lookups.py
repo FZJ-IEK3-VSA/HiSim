@@ -12,6 +12,7 @@ import pytest
 
 from hisim.economics.calculators.context_resolution import (
     ContextResolutionConstants,
+    RegisterCostField,
     _replaced_asset_price_and_life,
     resolve_removal_cost,
 )
@@ -23,7 +24,7 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.economics.results import LifecycleCo2Result, LifecycleCostResult
-from hisim.economics.serialization import result_from_json
+from hisim.economics.serialization import asset_from_json, asset_to_json, result_from_json
 from hisim.economics.staged import Stage, StagedEvaluator
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
@@ -56,8 +57,10 @@ def _cited(result: LifecycleCostResult, subject: str, category: CostCategory) ->
     return {result.ledger.get(record_id).parameter for entry in entries for record_id in entry.provenance_ids}
 
 
-def _gas_heater(installation_year: int = 2009, override=None, asset_class: ComponentType = ComponentType.GAS_HEATER) -> ExistingAsset:
-    """A registered 18 kW gas heater replaced by a heat pump, optionally priced by the register."""
+def _gas_heater(
+    installation_year: int = 2009, override=None, asset_class: ComponentType = ComponentType.GAS_HEATER, removal=None
+) -> ExistingAsset:
+    """A registered 18 kW gas heater replaced by a heat pump, optionally priced and its removal costed by the register."""
     return ExistingAsset(
         asset_class=asset_class,
         size=18.0,
@@ -65,6 +68,7 @@ def _gas_heater(installation_year: int = 2009, override=None, asset_class: Compo
         installation_year=installation_year,
         replaced_by_asset_classes=[ComponentType.HEAT_PUMP],
         replacement_cost_override_in_euro=override,
+        removal_cost_in_euro=removal,
     )
 
 
@@ -178,13 +182,44 @@ class TestRemovalCost:
         assert record.unit == "EUR"
         assert record.evidence_class is not None
 
-    def test_a_class_without_a_row_still_books_zero_without_a_record(self, database):
-        """Unchanged until the decision on registers that price an asset the database has no row for (spec D6)."""
+    def test_a_class_without_a_row_and_no_stated_removal_fails(self, database):
+        """A removal cost of 0 would be invented (D6); the message names class, country and year and the two remedies."""
+        with pytest.raises(CostDataError) as raised:
+            resolve_removal_cost(_gas_heater(asset_class=ComponentType.WINDTURBINE), database, "DE", 2026, ProvenanceLedger())
+        message = str(raised.value)
+        assert "WINDTURBINE" in message and "in DE" in message and "2026" in message
+        assert "Add a device row" in message and "removal_cost_in_euro on the register entry" in message
+
+    def test_a_row_valid_only_later_fails_too(self, database):
+        """The German envelope rows start in 2026, so at 2024 the window has no row to read the removal cost from."""
+        asset = _gas_heater(asset_class=ComponentType.WINDOWS_TRIPLE_GLAZED)
+        with pytest.raises(CostDataError, match="valid at price basis year 2024"):
+            resolve_removal_cost(asset, database, "DE", 2024, ProvenanceLedger())
+
+    def test_a_stated_removal_wins_and_is_recorded_as_the_registers(self, database):
+        """The register's 300 EUR replaces the row's 0 EUR and cites the register."""
         ledger = ProvenanceLedger()
-        removal, ids = resolve_removal_cost(_gas_heater(asset_class=ComponentType.WINDTURBINE), database, "DE", 2026, ledger)
+        removal, (record_id,) = resolve_removal_cost(_gas_heater(removal=300.0), database, "DE", 2026, ledger)
+        assert removal == UncertainValue.exact(300.0)
+        assert ledger.get(record_id) == RegisterCostField.REMOVAL_COST.record(_gas_heater(removal=300.0), UncertainValue.exact(300.0))
+        assert len(ledger) == 1  # the row was not read
+
+    def test_a_stated_zero_without_a_row_is_accepted(self, database):
+        """A stated 0 is a value (D8): the asset without a row is removed for 0 EUR, citing the register."""
+        ledger = ProvenanceLedger()
+        removal, (record_id,) = resolve_removal_cost(
+            _gas_heater(asset_class=ComponentType.WINDTURBINE, removal=0.0), database, "DE", 2026, ledger
+        )
         assert removal == UncertainValue.exact(0.0)
-        assert not ids
-        assert len(ledger) == 0
+        assert ledger.get(record_id).parameter == "existing_assets.WINDTURBINE.removal_cost_in_euro"
+
+    def test_a_stated_removal_without_a_row_and_without_a_price_still_fails_at_the_sunk_cost(self, database):
+        """The removal cost alone does not price the old asset: its sunk cost needs the like-for-like price."""
+        inputs = make_inputs()
+        assert inputs.existing_assets is not None
+        inputs.existing_assets.assets[0] = _gas_heater(asset_class=ComponentType.WINDTURBINE, removal=0.0)
+        with pytest.raises(CostDataError, match="replacement_cost_override_in_euro"):
+            EconomicEvaluator(database, PARAMETERS).evaluate(inputs, BROWNFIELD)
 
     def test_a_stated_removal_cost_is_booked_and_cites_only_its_record(self, database):
         """With 500 EUR stated for the gas heater, the REMOVAL entry carries it and names the gas heater's row."""
@@ -203,6 +238,36 @@ class TestRemovalCost:
         assert not [entry for entry in result.timeline.entries if entry.category is CostCategory.REMOVAL]
         cited = _cited(result, "HeatPump", CostCategory.INVESTMENT)
         assert "devices_DE.GAS_HEATER@2026.removal_cost_in_euro" in cited
+
+    @pytest.mark.parametrize("bad_removal", [-1.0, UncertainValue(0.0, -10.0, 50.0)])
+    def test_negative_removal_cost_on_existing_asset_is_rejected(self, bad_removal):
+        """A negative removal cost would skip REMOVAL while subtracting from modernization cost."""
+        with pytest.raises(ValueError, match="removal_cost_in_euro must be >= 0"):
+            _gas_heater(removal=bad_removal)
+
+
+class TestRegisterCostField:
+    """An amount the register states is recorded as the register's statement."""
+
+    @pytest.mark.parametrize("field", list(RegisterCostField))
+    def test_the_record_names_the_asset_and_field_and_cites_the_register(self, field):
+        """One record per stated amount, keyed by the asset's class and the field, in euro."""
+        record = field.record(_gas_heater(), UncertainValue.exact(120.0))
+        assert record.parameter == f"existing_assets.GAS_HEATER.{field.value}"
+        assert record.origin is ParameterOrigin.CONFIG_OVERRIDE
+        assert record.source_ids == (f"inline:existing-asset register ({field.value})",)
+        assert record.value == UncertainValue.exact(120.0) and record.unit == "EUR"
+
+    def test_the_field_names_are_fields_of_the_register_entry(self):
+        """The record is keyed by the field the register entry carries, so a rename cannot leave it stale."""
+        assert {field.value for field in RegisterCostField} <= set(ExistingAsset.__dataclass_fields__)
+
+    def test_a_stated_removal_survives_the_json_round_trip(self):
+        """`economic_inputs.json` carries the stated removal cost; a file written before it loads without one."""
+        raw = asset_to_json(_gas_heater(removal=UncertainValue(250.0, 200.0, 400.0)))
+        assert asset_from_json(raw).removal_cost_in_euro == UncertainValue(250.0, 200.0, 400.0)
+        del raw["removal_cost_in_euro"]
+        assert asset_from_json(raw).removal_cost_in_euro is None
 
 
 class TestReplacedAssetPriceAndLife:
@@ -228,7 +293,7 @@ class TestReplacedAssetPriceAndLife:
         register, life_record = (ledger.get(record_id) for record_id in ids)
         assert register.parameter == "existing_assets.GAS_HEATER.replacement_cost_override_in_euro"
         assert register.origin is ParameterOrigin.CONFIG_OVERRIDE
-        assert register.source_ids == (ContextResolutionConstants.REGISTER_PRICE_SOURCE_ID,)
+        assert register.source_ids == (RegisterCostField.REPLACEMENT_PRICE.source_id,)
         assert register.unit == "EUR"
         assert life_record.parameter == "devices_DE.GAS_HEATER@2026.service_life_in_years"
 

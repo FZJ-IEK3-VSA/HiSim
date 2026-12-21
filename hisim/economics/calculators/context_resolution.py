@@ -12,6 +12,7 @@ year (the economic "today"), or a staged plan's own year 0; never the weather ye
 
 from __future__ import annotations
 
+import enum
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
@@ -30,18 +31,54 @@ from hisim.loadtypes import ComponentType
 
 
 class ContextResolutionConstants:
-    """The fallback service life for a replaced asset the database does not price, and the register's inline source.
+    """The fallback service life for a replaced asset the database does not price.
 
-    The fallback is used only when the register supplies the price through
-    `ExistingAsset.replacement_cost_override_in_euro`; without that override `resolve_replaced_asset` raises instead of
-    inventing a sunk cost.
+    Used only when the register supplies the price through `ExistingAsset.replacement_cost_override_in_euro`; without
+    that override `resolve_replaced_asset` raises instead of inventing a sunk cost.
     """
 
     #: Service life assumed for a replaced asset that is priced by an override but has no
     #: database entry to read a service life from; an engine default, recorded as such.
     FALLBACK_SERVICE_LIFE_IN_YEARS = EngineDefaults.FALLBACK_SERVICE_LIFE_IN_YEARS
-    #: The inline source of the like-for-like price the existing-asset register states for a replaced asset.
-    REGISTER_PRICE_SOURCE_ID = "inline:existing-asset register (replacement_cost_override_in_euro)"
+
+
+class RegisterCostField(str, enum.Enum):
+    """A euro amount the existing-asset register may state for a replaced asset; the value is the `ExistingAsset` field.
+
+    A stated amount wins over the class's device row and is recorded as the register's statement (`record`).
+    """
+
+    #: The like-for-like price, the basis of the sunk cost and the anyway credit.
+    REPLACEMENT_PRICE = "replacement_cost_override_in_euro"
+    #: What removing the asset costs when it is replaced.
+    REMOVAL_COST = "removal_cost_in_euro"
+
+    @property
+    def source_id(self) -> str:
+        """Return the inline source a stated amount cites, e.g. "inline:existing-asset register (removal_cost_in_euro)"."""
+        return f"inline:existing-asset register ({self.value})"
+
+    def record(self, asset: ExistingAsset, value: UncertainValue) -> ParameterProvenance:
+        """Return the CONFIG_OVERRIDE record of an amount the register states for one asset, in euro.
+
+        Example: a gas heater entry stating a removal cost of 0 EUR becomes the record
+        ``existing_assets.GAS_HEATER.removal_cost_in_euro`` = 0 EUR, citing ``inline:existing-asset register
+        (removal_cost_in_euro)``. The register carries no source of its own, so its statement is the source.
+
+        Args:
+            asset: The register entry.
+            value: The amount it states.
+
+        Returns:
+            The record, not yet interned.
+        """
+        return ParameterProvenance(
+            parameter=f"existing_assets.{asset.asset_class.name}.{self.value}",
+            value=value,
+            origin=ParameterOrigin.CONFIG_OVERRIDE,
+            source_ids=(self.source_id,),
+            unit="EUR",
+        )
 
 
 @dataclass
@@ -90,8 +127,8 @@ class DeviceCosting:
     #: The record of the embodied CO2 per installation: the device row's `embodied_co2` or the override's.
     #: Empty only when neither exists, i.e. a subject priced wholly by overrides that books 0 kg.
     embodied_co2_provenance_ids: Tuple[int, ...] = ()
-    #: The record of `removal_cost_of_replaced`, the replaced asset's row; empty when nothing is replaced or the
-    #: replaced class has no row (`resolve_removal_cost`).
+    #: The record of `removal_cost_of_replaced`, the register's statement or the replaced asset's row; empty when
+    #: nothing is replaced.
     removal_provenance_ids: Tuple[int, ...] = ()
 
     def purchase_blocks(self) -> Tuple[UncertainValue, UncertainValue, UncertainValue]:
@@ -318,7 +355,8 @@ def resolve_device(
 
     Raises:
         CostDataError: If no device entry exists for the asset class, country and year and the component does not
-            override both the investment cost and the lifetime.
+            override both the investment cost and the lifetime, or if the subject replaces a registered asset whose
+            removal cost neither the register nor a device row states (`resolve_removal_cost`).
     """
     year = price_basis_year
     entry: Optional[DeviceEntry] = None
@@ -485,36 +523,47 @@ def resolve_device(
 def resolve_removal_cost(
     replaced_asset: ExistingAsset, database: CostDatabase, country: str, price_basis_year: int, ledger: ProvenanceLedger
 ) -> Tuple[UncertainValue, Tuple[int, ...]]:
-    """Return the removal cost of a replaced asset from its class's device row, and the ledger id of that value.
+    """Return the removal cost of a replaced asset and the ledger id of its record.
 
-    The removal cost is what disposing of the old device type costs when it is replaced (`removal_cost_in_euro`). It is
-    read from the replaced asset's row, not from the new subject's, and recorded like any database value; a stated 0 is
-    a value and is booked and recorded as such.
-
-    A class without a row still books 0 EUR with no record, as before. Making it fail (spec D6) would also refuse every
-    register entry priced by `replacement_cost_override_in_euro` for a class without a row, the escape hatch
-    `resolve_replaced_asset` offers; that needs a decision of its own. Every other replacement of a class without a
-    row fails in `resolve_replaced_asset` already, which looks up the same row.
+    The removal cost is what disposing of the old asset costs when it is replaced. The register's
+    `ExistingAsset.removal_cost_in_euro` wins when stated; otherwise it is `removal_cost_in_euro` of the replaced
+    asset's own device row, not the new subject's. A stated 0, in the register or the row, is a value and is recorded
+    as such. A class without a row whose register entry states none fails, since a removal cost of 0 would be
+    invented (spec D6).
 
     Example: a heat pump replacing a registered gas boiler in DE at 2026 reads ``devices_DE.GAS_HEATER@2026`` and
-    returns 0 EUR with the id of the record ``devices_DE.GAS_HEATER@2026.removal_cost_in_euro``.
+    returns 0 EUR with the id of the record ``devices_DE.GAS_HEATER@2026.removal_cost_in_euro``; a register entry
+    stating 300 EUR returns 300 EUR with the id of ``existing_assets.GAS_HEATER.removal_cost_in_euro``.
 
     Args:
         replaced_asset: The register entry the subject replaces.
         database: Loaded cost database.
         country: Country code of the device file.
         price_basis_year: The year the row must be valid at.
-        ledger: The evaluation's provenance ledger; one record is added when the row exists.
+        ledger: The evaluation's provenance ledger; one record is added.
 
     Returns:
-        The removal cost band in euro and the ids of its record: one id, or none when the class has no row.
+        The removal cost band in euro and the one-element tuple of its record's id.
+
+    Raises:
+        CostDataError: If the register states no removal cost and the country has no row for the asset's class valid
+            at the price basis year; the message names the class, the country and the year.
     """
+    stated = replaced_asset.removal_cost_in_euro
+    if stated is not None:
+        return stated, (ledger.record(RegisterCostField.REMOVAL_COST.record(replaced_asset, stated)),)
     try:
         resolved = database.resolve_device_entry(
             replaced_asset.asset_class, price_basis_year, country, ledger, ["removal_cost_in_euro"]
         )
-    except CostDataError:
-        return UncertainValue.exact(0.0), ()
+    except CostDataError as err:
+        raise CostDataError(
+            f"The removal cost of the replaced {replaced_asset.asset_class.value!r} ({replaced_asset.asset_class.name}) "
+            f"cannot be established: the cost database has no row for it in {country} valid at price basis year "
+            f"{price_basis_year}, and its register entry states no removal_cost_in_euro. Add a device row for it or "
+            "state removal_cost_in_euro on the register entry (an entry without a row also needs "
+            f"replacement_cost_override_in_euro for its sunk cost). Underlying lookup: {err}"
+        ) from err
     return resolved.entry.removal_cost_in_euro, (resolved.provenance_id("removal_cost_in_euro"),)
 
 
@@ -560,14 +609,7 @@ def _replaced_asset_price_and_life(
         old_life = ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS
         record_ids = () if ledger is None else (EngineDefaults.record(ledger, parameters, EngineParameter.FALLBACK_SERVICE_LIFE),)
     if override is not None and ledger is not None:
-        register_record = ParameterProvenance(
-            parameter=f"existing_assets.{replaced.asset_class.name}.replacement_cost_override_in_euro",
-            value=override,
-            origin=ParameterOrigin.CONFIG_OVERRIDE,
-            source_ids=(ContextResolutionConstants.REGISTER_PRICE_SOURCE_ID,),
-            unit="EUR",
-        )
-        record_ids = (ledger.record(register_record),) + record_ids
+        record_ids = (ledger.record(RegisterCostField.REPLACEMENT_PRICE.record(replaced, override)),) + record_ids
     return like_for_like, old_life, record_ids
 
 

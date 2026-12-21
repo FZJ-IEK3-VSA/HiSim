@@ -420,6 +420,8 @@ def inventory_register() -> ExistingAssetRegister:
                 replacement_cost_override_in_euro=UncertainValue.exact(
                     SyntheticPlan.BOILER_INVESTMENT_IN_EURO
                 ),
+                # Stated for the same reason: without a row the removal cost must be stated, and 0 is it.
+                removal_cost_in_euro=UncertainValue.exact(0.0),
             )
         ]
     )

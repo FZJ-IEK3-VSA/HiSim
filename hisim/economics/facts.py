@@ -408,6 +408,10 @@ class ExistingAsset:
     `service_life - age`; a replaced one adds its removal cost, reports its written-off book value as sunk cost
     (decision-neutral), and may earn the anyway credit (the avoided cost of a replacement that was due anyway).
 
+    `replacement_cost_override_in_euro` and `removal_cost_in_euro` state the asset's like-for-like price and its
+    removal cost where the cost database has no row for its class (or where the register knows better); each wins
+    over the row and is recorded as the register's statement.
+
     `is_functional` and `energy_carrier` feed subsidy conditions such as BEG's bonus for replacing a working fossil
     heating system. `replaced_by_asset_classes` declares which measure replaces the asset; without it a same-class
     entry means "kept". `anyway_share` says how much of the new measure the counterfactual would really have bought.
@@ -418,6 +422,10 @@ class ExistingAsset:
     size_unit: Units
     installation_year: int  # -> age, remaining life, replacement schedule
     replacement_cost_override_in_euro: Optional[UncertainValue] = None  # scalar accepted = exact
+    #: What removing this asset costs when a measure replaces it, in euro, as the register states it; None reads
+    #: `removal_cost_in_euro` of the class's device row. A replaced asset whose class has no row must state it
+    #: (a stated 0 is a value), else the evaluation fails rather than book an invented 0.
+    removal_cost_in_euro: Optional[UncertainValue] = None  # scalar accepted = exact
     is_functional: bool = True  # feeds subsidy conditions (e.g. "functioning oil boiler")
     # Carrier the asset burns, for subsidy speed-bonus conditions ("existing fossil heating"):
     energy_carrier: Optional[EnergyCarrier] = None
@@ -447,7 +455,7 @@ class ExistingAsset:
     subject: Optional[str] = None
 
     def __post_init__(self) -> None:
-        """Normalize the replacement-cost override and reject impossible inputs.
+        """Normalize the stated replacement and removal costs to bands and reject impossible inputs.
 
         Raises:
             ValueError: If the size is not finite and positive, `anyway_share` is outside (0, 1] (a share of zero means
@@ -455,6 +463,12 @@ class ExistingAsset:
                 `InstallationYearOrigin`.
         """
         self.replacement_cost_override_in_euro = _coerce_uncertain(self.replacement_cost_override_in_euro)
+        self.removal_cost_in_euro = _coerce_uncertain(self.removal_cost_in_euro)
+        if self.removal_cost_in_euro is not None and self.removal_cost_in_euro.minimum < 0:
+            raise ValueError(
+                f"ExistingAsset.removal_cost_in_euro must be >= 0, got {self.removal_cost_in_euro!r} for "
+                f"{self.asset_class.value}."
+            )
         if self.size <= 0 or not math.isfinite(self.size):
             raise ValueError("ExistingAsset.size must be finite and > 0.")
         if not math.isfinite(self.anyway_share) or not 0.0 < self.anyway_share <= 1.0:

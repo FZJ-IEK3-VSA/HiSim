@@ -10,7 +10,7 @@ built as an energy-system file) -- which import the module and invoke
 The setup wires together the following components:
 
 - occupancy profiles (residents' electricity and hot-water demands) via the
-  load-profile-generator UTSP connector,
+  LoadProfileGenerator connector,
 - weather data,
 - a photovoltaic (PV) system,
 - a building thermal model,
@@ -30,7 +30,7 @@ default oil-household configuration is used instead.
 from typing import Optional, Any, Union, List
 import re
 import os
-from utspclient.helpers.lpgpythonbindings import JsonReference
+from pylpg.lpgpythonbindings import JsonReference
 from hisim.simulator import SimulationParameters
 from hisim.config import ContributionContext, SizingContext, concrete
 from hisim.components import heating_curve

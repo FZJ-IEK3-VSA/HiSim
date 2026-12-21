@@ -117,7 +117,7 @@ def test_writing_a_cache_entry_directly_exposes_a_partial_file(tmp_path: pathlib
     This is the control arm. Writing straight to the final cache path -- what all six cache writers
     (``weather/weather.py``, ``building/building.py``, ``generic_pv_system/pv_system.py``,
     ``solar_thermal_system.py``,
-    ``generic_car.py`` and the UTSP connector) used to do -- lets a concurrent reader open the entry
+    ``generic_car.py`` and the LoadProfileGenerator connector) used to do -- lets a concurrent reader open the entry
     while it is still being written and come away with a truncated prefix of it. In HiSim that prefix
     is a weather year cut in half, which either fails to parse or, worse, parses cleanly and silently
     shortens the simulation.

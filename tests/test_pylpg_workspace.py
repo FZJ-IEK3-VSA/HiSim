@@ -10,7 +10,7 @@ whether it succeeded or failed -- and the pool a parallel driver hands those bas
 
 None of them start a calculation or download anything; they exercise arithmetic, filesystem checks
 and -- with the download replaced by a fake -- where the binaries are installed, which is why they
-are ``base`` rather than ``utsp``.
+are ``base`` rather than ``local_lpg``.
 """
 
 import ast

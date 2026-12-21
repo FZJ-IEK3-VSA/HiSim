@@ -25,7 +25,7 @@ def test_building() -> None:
     """Verify the building thermal model cools at a bounded rate without heating.
 
     Sets up a default German single-family-home `Building` wired to a `Weather`
-    instance (Aachen), a UTSP LPG occupancy connector, and a fake thermal
+    instance (Aachen), an LPG occupancy connector, and a fake thermal
     delivery output. Runs a single time step at t=0 for several resolutions
     (60 s, 15 min, 1 h) and asserts that the simulated thermal-mass
     temperature does not fall more than ~0.1 °C per minute below the

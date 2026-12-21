@@ -85,7 +85,7 @@ and what a test must prove.
 - `buildingtest` — systematic sweep of the building component. Slow. Avoid.
 - `system_setups` — runs full system setups end to end. Slow. Avoid.
 - `mpc` — model-predictive-control system tests. Slow. Avoid.
-- `utsp` — exercises the LPG/UTSP connector. **Networked + requires credentials.** Avoid.
+- `local_lpg` — runs the local LoadProfileGenerator through the occupancy connector, minutes per test. Slow. Avoid.
 - `renovisor_probes` — the RenoVisor tests that read the capability document or the translation map
   (session fixtures in `tests/renovisor/conftest.py`). The first test builds the whole probe set, about
   100 s; run it when you change the translator, the catalogue or the capability document. Run without
@@ -96,16 +96,16 @@ and what a test must prove.
 
 Deselect the slow/networked ones explicitly when running a broader-than-base subset, e.g.:
 ```bash
-pytest -m "not extendedbase and not extendedbase2 and not buildingtest and not system_setups and not mpc and not utsp" -n 32 -q
+pytest -m "not extendedbase and not extendedbase2 and not buildingtest and not system_setups and not mpc and not local_lpg" -n 32 -q
 ```
 
 ## Do NOT touch
 
 - **Large reference result files** — anything under `system_setups/results/` and any committed reference CSVs used for regression comparison. Don't regenerate, reformat, or "clean up" these; tests compare against them.
 - **Bulk input data** under `hisim/inputs/` (weather `NSRDB_15min`/`dwd_*`, `photovoltaic/data_processed`, housing tabula CSVs, load profiles). These are reference datasets, not editable source.
-- **The UTSP / LPG connector config** (`hisim/components/loadprofilegenerator_utsp_connector.py` and its config) — it talks to an external service.
+- **The LPG connector config** (`hisim/components/loadprofilegenerator_utsp_connector.py` and its config) — it drives the LoadProfileGenerator, and its fields key the cached profiles.
 - **`obsolete/`** — frozen text. Never edit it and never import from it, not even to fix a call to a symbol that has been deleted.
-- **Anything requiring external credentials** — `UTSP_URL` / `UTSP_API_KEY` (set via a `.env` file or env vars). Don't hardcode, commit, or invent these, and don't write code/tests that depend on a live UTSP service running.
+- **Anything requiring external credentials** (set via a `.env` file or env vars). Don't hardcode, commit, or invent these, and don't write code/tests that depend on a live external service running.
 
 ## Run a single simulation quickly (for reproduction)
 

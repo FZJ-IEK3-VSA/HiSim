@@ -22,7 +22,6 @@ bslib==0.7
 psutil
 pydot
 graphviz
-utspclient==0.2.1
 html2image
 control
 plotly

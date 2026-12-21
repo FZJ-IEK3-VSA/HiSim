@@ -166,9 +166,9 @@ class GenericCarInformation:
                 "The car data from occupancy contains only empty dictionaries in its value lists. "
                 "This is likely caused by one of the following reasons: "
                 "(1) You are using the predefined occupancy profile, no car data is currently available. "
-                "(2) The UTSP request failed (e.g., due to missing or incorrect UTSP configuration). "
+                "(2) The household's transportation device set holds no car, or mobility is not configured. "
                 "(3) USE_LOCAL_LPG is currently not supported on macOS (darwin). "
-                "Please switch to USE_UTSP with a reachable UTSP endpoint with correct UTSP configuration."
+                "Please use USE_LOCAL_LPG with a household whose transportation device set holds a car."
             )
 
         (
@@ -356,9 +356,8 @@ class CarProfileHandover:
             raise CarProfileNotPublishedError(
                 f"No LoadProfileGenerator driving profile is available for {wanted.describe()}: "
                 "no occupancy component has published any. Either the system has no occupancy "
-                "reading car data (a predefined profile carries none — use USE_UTSP or "
-                "USE_LOCAL_LPG), or the car was registered before its occupancy and is therefore "
-                "prepared first. The occupancy must come before every car in the component order."
+                "reading car data (a predefined profile carries none — use USE_LOCAL_LPG), or the "
+                "car was registered before its occupancy and is therefore prepared first. The occupancy must come before every car in the component order."
             )
         published: Dict[CarProfileKey, Dict[str, Any]] = repository.get_entry(cls.REPOSITORY_KEY)
         if wanted not in published:

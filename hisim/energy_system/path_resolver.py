@@ -33,8 +33,8 @@ class PathVariable(str, enum.Enum):
     """The well-known variable names an energy-system file may reference.
 
     These are the roots a default :class:`PathResolver` registers, so that a file written
-    on one machine resolves on another without editing: the HiSim inputs tree, the UTSP result
-    directory, the input cache directory and the process working directory. The enum exists so
+    on one machine resolves on another without editing: the HiSim inputs tree, the LoadProfileGenerator
+    result directory, the input cache directory and the process working directory. The enum exists so
     the names are spelled once and referenced symbolically from the component save and load hooks
     instead of being repeated as bare strings.
 

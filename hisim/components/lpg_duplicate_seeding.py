@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any, List, Optional, Sequence
 
-from utspclient.helpers.lpgpythonbindings import JsonReference
+from pylpg.lpgpythonbindings import JsonReference
 
 #: Number of leading SHA-256 bytes reduced to a local duplicate's random seed.
 LOCAL_LPG_SEED_HASH_BYTES: int = 4

@@ -58,7 +58,7 @@ class JobMarkers:
             "nightly",
             "renovisor_probes",
             "postprocessingoptions",
-            "utsp",
+            "local_lpg",
             "mpc",
             "hpcharness",
             "upstream_history",

@@ -99,8 +99,8 @@ from dataclasses import asdict, dataclass, field, fields
 from typing import ClassVar, Dict, List, Optional, Tuple, Union, cast
 
 from dataclasses_json import dataclass_json
-from utspclient.helpers.lpgdata import Households
-from utspclient.helpers.lpgpythonbindings import JsonReference
+from pylpg.lpgdata import Households
+from pylpg.lpgpythonbindings import JsonReference
 
 from hisim import log
 from hisim.components.building.information import BuildingInformation
@@ -237,7 +237,7 @@ class ArcheTypeConfig:
 
     #: Module path of the registry that defines every legal ``lpg_households`` entry, quoted in the
     #: refusal below so a caller who mistyped a name is told where the valid ones live.
-    LPG_HOUSEHOLD_REGISTRY: ClassVar[str] = "utspclient.helpers.lpgdata.Households"
+    LPG_HOUSEHOLD_REGISTRY: ClassVar[str] = "pylpg.lpgdata.Households"
 
     #: The German reference house and its Aachen site, pinned from this class's former defaults
     #: so a German run resolves to exactly the values it used before. They are named constants,

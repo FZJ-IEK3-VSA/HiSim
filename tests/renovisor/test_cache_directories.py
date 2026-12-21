@@ -136,7 +136,7 @@ def test_a_bare_directory_keeps_its_meaning(tmp_path: pathlib.Path) -> None:
 def test_get_cache_entry_reads_a_later_directory_and_writes_the_first(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The ``get_cache_entry`` (UTSP/LPG occupancy) path: a hit in the volume is read, a miss lands in the seed."""
+    """The ``get_cache_entry`` (LPG occupancy) path: a hit in the volume is read, a miss lands in the seed."""
     from hisim.utils import get_cache_entry
 
     seed, volume = tmp_path / "seed", tmp_path / "volume"

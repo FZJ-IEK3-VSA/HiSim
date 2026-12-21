@@ -121,7 +121,7 @@ def test_the_car_twin_wires_the_off_signal_through_the_declared_default() -> Non
     """Catches a declarative car house leaving the L1 controller without the energy manager's off signal."""
     from hisim.components import controller_l1_generic_ev_charge  # pylint: disable=import-outside-toplevel
     from hisim.simulationparameters import SimulationParameters  # pylint: disable=import-outside-toplevel
-    from utspclient.helpers.lpgdata import ChargingStationSets  # pylint: disable=import-outside-toplevel
+    from pylpg.lpgdata import ChargingStationSets  # pylint: disable=import-outside-toplevel
 
     twin = parse_energy_system(
         OffWeek.ROOT / "energy_systems" / "household_heatpump_car_building_sizer.energy_system.yaml"

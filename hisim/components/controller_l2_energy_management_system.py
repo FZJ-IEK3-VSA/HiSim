@@ -634,7 +634,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
     def get_default_connections_from_utsp_occupancy(
         self,
     ):
-        """Get utsp occupancy default connections."""
+        """Get the default connections from the LoadProfileGenerator occupancy."""
 
         from hisim.components.loadprofilegenerator_utsp_connector import (  # pylint: disable=import-outside-toplevel
             UtspLpgConnector,

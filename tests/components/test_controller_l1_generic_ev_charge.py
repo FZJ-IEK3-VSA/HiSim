@@ -10,7 +10,7 @@ evaluation orders, with the car parked at its station and the battery starting j
 from typing import ClassVar, List, Tuple
 
 import pytest
-from utspclient.helpers.lpgdata import ChargingStationSets
+from pylpg.lpgdata import ChargingStationSets
 
 from hisim import component as cp
 from hisim import loadtypes as lt

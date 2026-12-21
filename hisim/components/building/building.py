@@ -870,7 +870,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
     def get_default_connections_from_utsp_occupancy(
         self,
     ):
-        """Get UTSP default connections."""
+        """Get the default connections from the LoadProfileGenerator occupancy."""
 
         connections = []
         utsp_classname = UtspLpgConnector.get_classname()

@@ -183,7 +183,7 @@ keep the job waiting through retries for most of an hour. The job exits 0 either
 `.github/dependabot.yml` points Dependabot at three things: the requirements, the third-party
 actions the workflows call, and the `python` base image of `Dockerfile` and `Dockerfile.test`.
 On the Python side it can only raise a version that is written down, so it reaches the pinned
-lines of `requirements.txt` — pandas, hplib, bslib, utspclient, pyhumps, the `timezonefinder`
+lines of `requirements.txt` — pandas, hplib, bslib, pyloadprofilegenerator, pyhumps, the `timezonefinder`
 ceiling — and says nothing about the unpinned majority, which already resolve to the newest
 release. The image is held at 3.12 by an `ignore` rule for major and minor updates, so the bot
 proposes patch tags and leaves the Python floor to the owner; the two local composite actions

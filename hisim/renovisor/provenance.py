@@ -29,9 +29,11 @@ placeholder, so an absent field is absent and says why.
 
 import datetime
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, Mapping, Optional, Union
+from typing import Any, ClassVar, Dict, Mapping, Optional, Sequence, Tuple, Union
 
-from hisim.renovisor.vocabulary import Provenance
+from hisim.economics.evidence_vocabulary import EvidenceAuthor
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance
+from hisim.renovisor.vocabulary import PartialReason, Provenance
 
 
 @dataclass(frozen=True)
@@ -254,12 +256,61 @@ class ProvenancedValue:
         period: The simulated period behind the value, for figures that are period-bound; ``None``
             for a rate, a constant or an investment, none of which a period would say anything
             about.
+        partial_reasons: Why the value is ``PARTIAL``, in the order of :class:`PartialReason`; empty exactly when it
+            is not.
     """
 
     value: Union[float, int, str, None, Range, Dict[str, Any]]
     provenance: Provenance
     source: str
     period: Optional[Period] = None
+    partial_reasons: Tuple[PartialReason, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Refuse reasons beside another provenance, a ``PARTIAL`` value without one, and reasons out of order.
+
+        Raises:
+            ValueError: If the reasons and the provenance disagree, or the reasons repeat or are out of order.
+        """
+        if (self.provenance is Provenance.PARTIAL) != bool(self.partial_reasons):
+            raise ValueError(f"A {self.provenance.value} value states the partial reasons {list(self.partial_reasons)}; exactly a PARTIAL one states any.")
+        if list(self.partial_reasons) != [reason for reason in PartialReason if reason in self.partial_reasons]:
+            raise ValueError(f"The partial reasons {list(self.partial_reasons)} repeat or are not in the order of PartialReason.")
+
+    @classmethod
+    def computed(
+        cls, value: Any, source: str, period: Optional[Period] = None, short_run: bool = False, inputs: Sequence[ParameterProvenance] = ()
+    ) -> "ProvenancedValue":
+        """Return a value HiSim computed: ``SIMULATED``, or ``PARTIAL`` with its reasons.
+
+        Example: an annual figure of a one-day run is ``PARTIAL`` for ``short_run``; the operational CO2 of a full year
+        whose emission factor is an AI estimate is ``PARTIAL`` for ``unreviewed_input``.
+
+        Args:
+            value: The figure.
+            source: Where it came from.
+            period: The simulated period behind it, or ``None``.
+            short_run: Whether the figure was extrapolated from a period shorter than a year.
+            inputs: The records of the figure's inputs, for the unreviewed-input rule (:meth:`is_unreviewed`).
+
+        Returns:
+            The value with its provenance and reasons.
+        """
+        reasons = tuple(
+            reason
+            for reason, applies in ((PartialReason.SHORT_RUN, short_run), (PartialReason.UNREVIEWED_INPUT, any(cls.is_unreviewed(record) for record in inputs)))
+            if applies
+        )
+        return cls(value=value, provenance=Provenance.PARTIAL if reasons else Provenance.SIMULATED, source=source, period=period, partial_reasons=reasons)
+
+    @staticmethod
+    def is_unreviewed(record: ParameterProvenance) -> bool:
+        """Return whether an input is unreviewed: a value of HiSim's cost database whose author is ``ai`` (D18).
+
+        An input of author ``human`` or ``ai_checked_by_human`` counts as reviewed, and a value the request, the
+        simulation or the translator states is no cost database value, so it is never unreviewed here.
+        """
+        return record.origin is ParameterOrigin.DATABASE_ENTRY and record.author is EvidenceAuthor.AI
 
     def to_json(self) -> Dict[str, Any]:
         """Return the value as the JSON object ``result.json`` carries.
@@ -269,14 +320,15 @@ class ProvenancedValue:
         three sibling fields.
 
         Returns:
-            ``{"value": …, "provenance": …, "source": …}``, with ``"period"`` added when this
-            value carries one.
+            ``{"value": …, "provenance": …, "source": …, "partial_reasons": [...]}``, with ``"period"`` added when
+            this value carries one.
         """
         value = self.value.to_json() if isinstance(self.value, Range) else self.value
         document: Dict[str, Any] = {
             "value": value,
             "provenance": self.provenance.value,
             "source": self.source,
+            "partial_reasons": [reason.value for reason in self.partial_reasons],
         }
         if self.period is not None:
             document["period"] = self.period.to_json()

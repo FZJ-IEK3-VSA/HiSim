@@ -41,7 +41,7 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 from hisim.components.building.building import Building
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
-from hisim.economics.provenance import ProvenanceLedger
+from hisim.economics.provenance import ParameterProvenance, ProvenanceLedger
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME, KpiFinder
 from hisim.renovisor.constants import ComfortGrades, GradeScale
 from hisim.renovisor.emitters import DesignDaySupply
@@ -459,16 +459,15 @@ class KpiBlock:
             the one nested field (``comfort``).
         missing: One entry per contract field this run could not produce, already prefixed with
             ``kpis.``.
-        input_ledger: The records of the inputs of a published field that are not cost database values: the
-            embodied carbon's request footprints and element areas (cost provenance spec D21). Not written to
-            ``result.json`` yet; the payload's input list reads it.
-        input_ids: Field name -> the ids of its inputs in `input_ledger`; a field without recorded inputs is absent.
+        inputs: Field name -> the records of its inputs, in the order of their ids in the ledger they come from: the
+            operational CO2's emission factors and energy bought from the cost engine's ledger, the embodied carbon's
+            request footprints and element areas from a ledger of the block's own (cost provenance spec D21). A field
+            without recorded inputs is absent; `result_inputs.ResultInputs` lists them in ``result.json``.
     """
 
     values: Dict[str, Any]
     missing: Tuple[MissingField, ...]
-    input_ledger: ProvenanceLedger = dataclass_field(default_factory=ProvenanceLedger)
-    input_ids: Dict[str, Tuple[int, ...]] = dataclass_field(default_factory=dict)
+    inputs: Dict[str, Tuple[ParameterProvenance, ...]] = dataclass_field(default_factory=dict)
 
 
 class LifecycleCo2:
@@ -483,6 +482,8 @@ class LifecycleCo2:
 
     Args:
         block: The ``lifecycle_co2`` object of the perspective the payload reads.
+        ledger: The cost engine's provenance ledger of the same perspective, out of ``cost_provenance.json``, whose
+            records `OPERATIONAL_IDS` cites.
     """
 
     #: The engine's primary export, in the run's result directory.
@@ -499,14 +500,19 @@ class LifecycleCo2:
     OPERATIONAL_BY_YEAR: ClassVar[str] = "operational_co2_by_year_in_kg"
     OPERATIONAL_BY_CARRIER: ClassVar[str] = "operational_co2_by_carrier_in_kg"
     FACTORS: ClassVar[str] = "emission_factor_by_carrier_in_kg_per_kwh"
+    OPERATIONAL_IDS: ClassVar[str] = "operational_provenance_ids_by_carrier"
+
+    #: The engine's provenance ledgers, one per perspective, beside `FILE_NAME`.
+    PROVENANCE_FILE_NAME: ClassVar[str] = "cost_provenance.json"
 
     #: The index of the first simulated year in the by-year array; index 0 is the investment
     #: year and is always zero.
     FIRST_YEAR: ClassVar[int] = 1
 
-    def __init__(self, block: Mapping[str, Any]) -> None:
-        """Store the parsed ``lifecycle_co2`` object."""
+    def __init__(self, block: Mapping[str, Any], ledger: ProvenanceLedger) -> None:
+        """Store the parsed ``lifecycle_co2`` object and the ledger its ids resolve in."""
         self._block = dict(block)
+        self._ledger = ledger
 
     @classmethod
     def load(cls, results_directory: Path) -> Optional["LifecycleCo2"]:
@@ -519,6 +525,10 @@ class LifecycleCo2:
             The accounting, or ``None`` when the run wrote no lifecycle result -- which is what
             a run without ``COMPUTE_LIFECYCLE_COSTS`` leaves behind, and makes the operational
             CO2 absent with the reason rather than fall back to the German factors.
+
+        Raises:
+            ValueError: If the run wrote a lifecycle result but no provenance ledger of its perspective, so the
+                figure's inputs could not be listed.
         """
         path = results_directory / cls.FILE_NAME
         if not path.is_file():
@@ -531,7 +541,14 @@ class LifecycleCo2:
         if perspective is None:
             return None
         block = perspective.get(cls.BLOCK)
-        return cls(block) if isinstance(block, Mapping) else None
+        if not isinstance(block, Mapping):
+            return None
+        perspective_id = next(key for key, value in document.items() if value is perspective)
+        ledgers_path = results_directory / cls.PROVENANCE_FILE_NAME
+        ledgers = json.loads(ledgers_path.read_text(encoding="utf-8")) if ledgers_path.is_file() else {}
+        if perspective_id not in ledgers:
+            raise ValueError(f"{ledgers_path} holds no ledger of the perspective {perspective_id!r} the operational CO2 is read from.")
+        return cls(block, ProvenanceLedger.from_json(ledgers[perspective_id]))
 
     @classmethod
     def _perspective(cls, document: Mapping[str, Any]) -> Optional[Mapping[str, Any]]:
@@ -573,6 +590,17 @@ class LifecycleCo2:
             return None
         value = series[self.FIRST_YEAR]
         return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+    def operational_inputs(self) -> Tuple[ParameterProvenance, ...]:
+        """Return the records of the operational CO2's inputs: per carrier its emission factor and the energy bought.
+
+        Raises:
+            ValueError: If the accounting cites no inputs, as one written before the engine recorded them.
+        """
+        raw = self._block.get(self.OPERATIONAL_IDS)
+        if not isinstance(raw, Mapping):
+            raise ValueError(f"{self.FILE_NAME} names no {self.OPERATIONAL_IDS}, so the operational CO2 cannot list its inputs.")
+        return tuple(self._ledger.get(record_id) for record_id in ProvenanceLedger.union_of_ids(raw.values()))
 
     def carriers(self) -> Dict[str, float]:
         """Return the operational CO2 over the whole horizon, per energy carrier."""
@@ -671,8 +699,7 @@ class KpiBuilder:
         self._lifecycle_co2 = lifecycle_co2
         self._country = country
         self._missing: List[MissingField] = []
-        self._input_ledger = ProvenanceLedger()
-        self._input_ids: Dict[str, Tuple[int, ...]] = {}
+        self._inputs: Dict[str, Tuple[ParameterProvenance, ...]] = {}
 
     def build(self) -> KpiBlock:
         """Return the ``kpis`` block and the fields that could not be filled.
@@ -683,8 +710,7 @@ class KpiBuilder:
             bytes (requirement R10).
         """
         self._missing = []
-        self._input_ledger = ProvenanceLedger()
-        self._input_ids = {}
+        self._inputs = {}
         values: Dict[str, Any] = {}
         for field, name in KpiSources.annual_names().items():
             self._put(values, field, self._annual(field, name))
@@ -709,7 +735,7 @@ class KpiBuilder:
         self._put(values, KpiField.COMFORT, self._comfort())
         self._put(values, KpiField.UNDERHEATING, self._kpi_leaves(KpiField.UNDERHEATING, HeatingAdequacySources.UNDERHEATING))
         self._put(values, KpiField.GENERATOR_REACH, self._generator_reach())
-        return KpiBlock(values=values, missing=tuple(self._missing), input_ledger=self._input_ledger, input_ids=dict(self._input_ids))
+        return KpiBlock(values=values, missing=tuple(self._missing), inputs=dict(self._inputs))
 
     def _put(self, values: Dict[str, Any], field: KpiField, value: Optional[Dict[str, Any]]) -> None:
         """Write one field into the block, or leave it out when the builder produced nothing.
@@ -752,7 +778,6 @@ class KpiBuilder:
         if fraction <= 0.0:
             self._absent(field, "the simulated period is empty, so no annual figure can be derived from it")
             return None
-        reviewed = True
         source = f"{KpiDocument.FILE_NAME}: '{name}'"
         if field is KpiField.ENERGY_DEMAND:
             source += (
@@ -761,13 +786,7 @@ class KpiBuilder:
             )
         if not self._period.is_full_year():
             source += f"; scaled to a year by 1 / {fraction:.6g}"
-            reviewed = False
-        return ProvenancedValue(
-            value=value / fraction,
-            provenance=Provenance.SIMULATED if reviewed else Provenance.PARTIAL,
-            source=source,
-            period=self._period,
-        ).to_json()
+        return ProvenancedValue.computed(value / fraction, source, self._period, short_run=not self._period.is_full_year()).to_json()
 
     def _rate(self, name: str) -> Optional[Dict[str, Any]]:
         """Return one rate, published as the run computed it.
@@ -800,7 +819,9 @@ class KpiBuilder:
         while the legacy KPI path reads a table with rows for Germany and Austria only. The
         engine has already extrapolated a part-year run to a year, which is exactly what makes
         such a run ``PARTIAL``: the number is a year of the weather and the occupancy those few
-        days happened to contain.
+        days happened to contain. An emission factor an AI estimated and nobody checked makes it
+        ``PARTIAL`` too (D18), whatever the period; the figure's inputs are the factors and the
+        energy bought the engine cites.
 
         Returns:
             The provenance object, or ``None`` when the run wrote no lifecycle result.
@@ -832,12 +853,9 @@ class KpiBuilder:
                 f"; the engine extrapolated it from the simulated period "
                 f"({self._period.fraction_of_year:.6g} of a year)"
             )
-        return ProvenancedValue(
-            value=value,
-            provenance=Provenance.SIMULATED if self._period.is_full_year() else Provenance.PARTIAL,
-            source=source,
-            period=self._period,
-        ).to_json()
+        inputs = self._lifecycle_co2.operational_inputs()
+        self._inputs[KpiField.EMISSIONS.value] = inputs
+        return ProvenancedValue.computed(value, source, self._period, short_run=not self._period.is_full_year(), inputs=inputs).to_json()
 
     def _embodied_co2(self) -> Optional[Dict[str, Any]]:
         """Return the embodied carbon of the package's insulation layers.
@@ -876,15 +894,11 @@ class KpiBuilder:
         if total is None:
             self._absent(KpiField.EMBODIED_CO2, "the package's embodied carbon is incomplete")
             return None
-        self._input_ids[KpiField.EMBODIED_CO2.value] = self._layers.record_embodied_co2_inputs(self._input_ledger)
-        return ProvenancedValue(
-            value=total,
-            provenance=Provenance.SIMULATED,
-            source=(
-                "the request's own material properties, co2_footprint_a1_a3_c3_c4_kg_m2 x element "
-                "area (Q22): " + self._layers.describe_terms()
-            ),
-        ).to_json()
+        ledger = ProvenanceLedger()
+        inputs = tuple(ledger.get(record_id) for record_id in self._layers.record_embodied_co2_inputs(ledger))
+        self._inputs[KpiField.EMBODIED_CO2.value] = inputs
+        source = "the request's own material properties, co2_footprint_a1_a3_c3_c4_kg_m2 x element area (Q22): " + self._layers.describe_terms()
+        return ProvenancedValue.computed(total, source, inputs=inputs).to_json()
 
     def _mocked(self, field_name: str) -> Dict[str, Any]:
         """Return one mocked field, valued with HiSim's placeholder.
@@ -1165,6 +1179,10 @@ class KpiSchema:
         "PARTIAL when the period is shorter than a year, and the annual figure is scaled from it"
     )
 
+    #: When a figure computed from cost-database values is PARTIAL whatever the period (D18): the Irish
+    #: emission factors, for one, are AI estimates nobody has checked yet.
+    UNREVIEWED_CONDITION: ClassVar[str] = "PARTIAL when an input is a cost-database value an AI estimated and nobody checked"
+
     #: When the embodied-carbon figure is absent instead of published. A partial sum over some of
     #: a building's insulation would read as the whole building's carbon, so it is all or nothing.
     EMBODIED_CO2_WHEN: ClassVar[str] = (
@@ -1210,7 +1228,7 @@ class KpiSchema:
                 f"{LifecycleCo2.FILE_NAME} {LifecycleCo2.PERSPECTIVE_ID}.{LifecycleCo2.BLOCK} "
                 "(operational CO2 per year, the cost engine's own country factors, Q22)",
                 Provenance.SIMULATED,
-                conditions=(cls.SCALED_CONDITION,),
+                conditions=(cls.SCALED_CONDITION, cls.UNREVIEWED_CONDITION),
             ),
             PayloadFieldRow(
                 cls.BLOCK,

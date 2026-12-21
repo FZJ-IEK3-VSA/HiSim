@@ -4,7 +4,8 @@ Two sources, each handing over the paths of the files a household's minute profi
 (:class:`hisim.lpg.result_files.LpgResultFiles`):
 
 - :class:`ShippedProfileSource` finds the files of a profile shipped in ``hisim/inputs/loadprofiles``, or of one in
-  an external directory. The shipped profile has no calcspec; it is read whatever the profile store's source is.
+  an external directory. The shipped profile has no calcspec; it is read whatever the profile store's source is, and
+  the preparation phase requests it as a :class:`ShippedProfileRequest`.
 - :class:`LocalPylpgSource` computes the households of a batch of calcspecs with the local LoadProfileGenerator, one
   after another, and hands over the files in its working directories, which it deletes once they are read.
 
@@ -15,6 +16,7 @@ not hold, reads the files and caches the profiles.
 import contextlib
 import datetime
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, Iterator, List, Optional, Sequence, Tuple
 
@@ -26,6 +28,22 @@ from hisim import log, utils
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.result_files import LpgResultFileNames, LpgResultFiles
 from hisim.lpg.workspace import PylpgWorkspace
+
+
+@dataclass(frozen=True)
+class ShippedProfileRequest:
+    """The request of a shipped profile in the preparation phase: its name and the files it is read from.
+
+    A shipped profile has no calcspec; this record stands in for one, so the phase can key and deduplicate it beside the
+    computed households. Its key holds the files' paths, which differ between machines; it is a key in memory only,
+    because a shipped profile is read from its files and never filed in the cache. Example: two occupancies on the
+    shipped CHR01 give one request and read the files once.
+    """
+
+    #: The profile's name, e.g. ``"CHR01 Couple both at Work"``.
+    profile_name: str
+    #: The files it is read from (:meth:`ShippedProfileSource.result_files`).
+    result_files: LpgResultFiles
 
 
 class ShippedProfileSource:

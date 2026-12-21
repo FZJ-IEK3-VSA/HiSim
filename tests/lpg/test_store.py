@@ -13,13 +13,14 @@ from typing import Iterator, List, Sequence
 
 import pytest
 
-from hisim.caching import CacheEntryMetadata, ImportClosure
+from hisim.caching import CacheEntryMetadata, CacheLocations, ImportClosure
 from hisim.lpg import result_files
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgMinuteProfile
 from hisim.lpg.result_files import LpgResultFiles, LpgResultReader
-from hisim.lpg.sources import LocalPylpgSource
+from hisim.lpg.sources import LocalPylpgSource, ShippedProfileRequest
 from hisim.lpg.store import LpgProfileStore
+from hisim.simulationparameters import SimulationParameters
 from tests.lpg.test_calcspec import chr01_calcspec
 
 __authors__ = "Noah Pflugradt"
@@ -123,8 +124,8 @@ def test_misses_are_computed_in_one_batch_and_hits_are_read_without_the_source(t
 
 
 @pytest.mark.base
-def test_each_newly_computed_calcspec_is_counted_once_with_its_source_and_test(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Catches a hit counted as computed, a duplicate counted twice, or a line without the source or the test's id."""
+def test_each_newly_computed_calcspec_is_counted_once_with_its_source(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a hit counted as computed, a duplicate counted twice, or a line without the source or with more than it."""
     RecordingSource.install(monkeypatch)
     store = LpgProfileStore(str(tmp_path), RecordingSource())
 
@@ -136,7 +137,7 @@ def test_each_newly_computed_calcspec_is_counted_once_with_its_source_and_test(t
     assert [line["calcspec"]["random_seed"] for line in lines] == [5, 6]
     assert lines[0]["calcspec"] == json.loads(chr01_calcspec(5).canonical_json())
     assert {line["source"] for line in lines} == {"LOCAL_PYLPG"}
-    assert all("test_each_newly_computed_calcspec_is_counted_once" in line["test"] for line in lines)
+    assert all(set(line) == {"calcspec", "source"} for line in lines)
 
 
 @pytest.mark.base
@@ -213,3 +214,53 @@ def test_an_entry_of_another_layout_is_refused(tmp_path: pathlib.Path) -> None:
         LpgProfileStore.read_entry(str(old_layout))
     with pytest.raises(TypeError):
         LpgProfileStore.read_entry(str(other_fields))
+
+
+@pytest.mark.base
+def test_the_producer_answers_calcspecs_in_one_batch_and_shipped_profiles_from_their_files_in_request_order(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Catches the phase's producer asking the store once per household, reading a shipped profile through the store, or reordering.
+
+    The calcspecs of seeds 5 and 9 go to the store on the run's cache directories in one batch; the shipped profile
+    between them is read from its files (here naming seed 7), and the answers keep the order of the requests.
+    """
+    RecordingSource.install(monkeypatch)
+    batches: List[List[int]] = []
+    cache_directories: List[Sequence[str]] = []
+
+    def results_of(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgMinuteProfile]:
+        batches.append([calcspec.random_seed for calcspec in calcspecs])
+        assert isinstance(store.cache_locations, CacheLocations)
+        cache_directories.append(store.cache_locations.directories)
+        return [profile_of_seed(calcspec.random_seed) for calcspec in calcspecs]
+
+    monkeypatch.setattr(LpgProfileStore, "results_of", results_of)
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
+    parameters.cache_directories = [str(tmp_path)]
+    shipped = ShippedProfileRequest(profile_name="shipped", result_files=LpgResultFiles("7", "", "", "", "", ""))
+
+    profiles = LpgProfileStore.produce_household_results([chr01_calcspec(5), shipped, chr01_calcspec(9)], parameters)
+
+    assert [profile.electricity_per_minute_in_kwh[0] for profile in profiles] == [5.0, 7.0, 9.0]
+    assert batches == [[5, 9]]
+    assert cache_directories == [(str(tmp_path),)]
+    assert [profile.electricity_per_minute_in_kwh[0] for profile in LpgProfileStore.produce_household_results([shipped], parameters)] == [7.0]
+    assert batches == [[5, 9]], "no calcspec, no store"
+
+
+@pytest.mark.base
+def test_the_producer_raises_the_sources_failure_unchanged(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches the producer swallowing a failure of the generator or replacing it by another exception (pylpg_flakiness F1)."""
+    failure = RuntimeError("the generator is not installed")
+
+    def fail(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgMinuteProfile]:
+        del store, calcspecs
+        raise failure
+
+    monkeypatch.setattr(LpgProfileStore, "results_of", fail)
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
+    parameters.cache_directories = [str(tmp_path)]
+    with pytest.raises(RuntimeError) as raised:
+        LpgProfileStore.produce_household_results([chr01_calcspec(5)], parameters)
+    assert raised.value is failure

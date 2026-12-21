@@ -98,6 +98,7 @@ def test_building() -> None:
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
     my_occupancy.set_sim_repo(repo)
+    fft.prepare_components(my_occupancy)
     my_occupancy.i_prepare_simulation()
     # Fake power delivered
     thermal_power_delivered_output = component.ComponentOutput(

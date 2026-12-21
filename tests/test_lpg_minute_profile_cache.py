@@ -1,7 +1,7 @@
 """Tests for the occupancy's cache of the LoadProfileGenerator's minute profile, through the profile store.
 
 The occupancy describes each household the LoadProfileGenerator computes by a calcspec
-(:meth:`UtspLpgConnector.calcspecs_of_the_households`) and asks the profile store (:class:`hisim.lpg.store.LpgProfileStore`)
+(:meth:`UtspLpgConnectorConfig.calcspecs_of_the_households`) and asks the profile store (:class:`hisim.lpg.store.LpgProfileStore`)
 for their minute profiles: the whole requested year, one value per wall-clock minute. Every run cuts its window and
 timestep from the profile when it reads it, so the generator runs once per calcspec, not once per window and
 resolution. These tests pin that the generator runs once, that a profile served from the cache gives the same series
@@ -39,7 +39,9 @@ from hisim.lpg.household_result import LpgMinuteProfile
 from hisim.lpg.sources import LocalPylpgSource
 from hisim.lpg.store import LpgProfileStore
 from hisim.lpg.workspace import PylpgWorkspace
+from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
+from tests import functions_for_testing as fft
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -311,7 +313,7 @@ class Runs:
 
     @classmethod
     def occupancy(cls, parameters: SimulationParameters, config: Optional[UtspLpgConnectorConfig] = None) -> UtspLpgConnector:
-        """Build an occupancy and read its series outside a run (:meth:`UtspLpgConnector.build`).
+        """Build an occupancy and prepare it in a store of its own, outside a run.
 
         Args:
             parameters: the run's parameters.
@@ -323,7 +325,7 @@ class Runs:
         occupancy: UtspLpgConnector = UtspLpgConnector(
             my_simulation_parameters=parameters, config=cls.config() if config is None else config
         )
-        occupancy.build(None)
+        fft.prepare_components(occupancy)
         return occupancy
 
     @staticmethod
@@ -337,7 +339,7 @@ class Runs:
             List[CacheEntry]: the entries.
         """
         store = LpgProfileStore(occupancy.my_simulation_parameters.cache_locations(), LocalPylpgSource(base_calculation_index=1))
-        return [store.entry_of(calcspec) for calcspec in occupancy.calcspecs]
+        return [store.entry_of(calcspec) for calcspec in Runs.calcspecs(occupancy.my_simulation_parameters, occupancy.utsp_config)]
 
     @staticmethod
     def calcspecs(parameters: SimulationParameters, config: UtspLpgConnectorConfig) -> List[LpgCalcSpec]:
@@ -350,25 +352,25 @@ class Runs:
         Returns:
             List[LpgCalcSpec]: one calcspec per household.
         """
-        occupancy: UtspLpgConnector = UtspLpgConnector(my_simulation_parameters=parameters, config=config)
-        return occupancy.calcspecs_of_the_households()
+        return list(UtspLpgConnectorConfig.calcspecs_of_the_households(config, parameters))
 
     @staticmethod
     def series(occupancy: UtspLpgConnector) -> List[list]:
-        """Return the five series an occupancy publishes.
+        """Return the five series an occupancy publishes, from its prepared run series, as lists of Python numbers.
 
         Args:
-            occupancy: the occupancy.
+            occupancy: the occupancy, prepared.
 
         Returns:
             List[list]: electricity, device heat, warm water, body heat and residents, one value per timestep.
         """
+        series = occupancy.prepared_series.result_for(occupancy.component_name, PreparedKind.HOUSEHOLD_RUN_SERIES)
         return [
-            occupancy.electricity_consumption,
-            occupancy.heating_by_devices,
-            occupancy.water_consumption,
-            occupancy.heating_by_residents,
-            occupancy.number_of_residents,
+            series.electricity_consumption_in_watt.tolist(),
+            series.heating_by_devices_in_watt.tolist(),
+            series.water_consumption_in_liter.tolist(),
+            series.heating_by_residents_in_watt.tolist(),
+            series.number_of_residents.tolist(),
         ]
 
 
@@ -405,8 +407,8 @@ def test_one_generator_run_serves_a_week_a_year_and_a_900_s_year(tmp_path: pathl
     year_at_900_s = Runs.occupancy(Runs.parameters(tmp_path, days=365, seconds_per_timestep=900))
     assert generator.runs == 1
 
-    assert len(year_at_60_s.electricity_consumption) == 365 * 1440
-    assert len(year_at_900_s.electricity_consumption) == 365 * 96
+    assert len(Runs.series(year_at_60_s)[0]) == 365 * 1440
+    assert len(Runs.series(year_at_900_s)[0]) == 365 * 96
     shipped_year_at_900_s = Runs.occupancy(
         Runs.parameters(tmp_path / "shipped", days=365, seconds_per_timestep=900),
         Runs.config(LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE),
@@ -573,7 +575,7 @@ def test_a_duplicate_list_keeps_the_first_default_seed_and_seeds_later_duplicate
     occupancy = Runs.occupancy(parameters, Runs.config(household=[household, household]))
 
     assert generator.seeds == [0, PINNED_SEED_OF_GUID_1]
-    assert [calcspec.random_seed for calcspec in occupancy.calcspecs] == [0, PINNED_SEED_OF_GUID_1]
+    assert [calcspec.random_seed for calcspec in Runs.calcspecs(parameters, occupancy.utsp_config)] == [0, PINNED_SEED_OF_GUID_1]
 
 
 @pytest.mark.base
@@ -664,7 +666,7 @@ def test_each_entry_records_the_calcspec_that_produced_it(tmp_path: pathlib.Path
     entries = Runs.entries(pair)
 
     assert generator.runs == 2
-    for entry, calcspec in zip(entries, pair.calcspecs):
+    for entry, calcspec in zip(entries, Runs.calcspecs(parameters, config)):
         assert entry.exists
         assert CacheEntryMetadata.describes(entry.path)
         recorded = pathlib.Path(CacheEntryMetadata.metadata_filepath(entry.path)).read_text(encoding="utf-8")
@@ -699,7 +701,7 @@ def test_a_household_missing_from_the_cache_after_hits_is_counted_once(tmp_path:
 
     cold = Runs.occupancy(parameters, config)
     assert generator.requested_guids == ["3", "2", "1"]
-    assert cold.number_of_residents == [6] * 2 * 1440
+    assert Runs.series(cold)[4] == [6] * 2 * 1440
     os.remove(Runs.entries(cold)[-1].path)
     # Without a hit before the miss the test would pass with the defect present.
     assert [entry.exists for entry in Runs.entries(cold)] == [True, True, False]

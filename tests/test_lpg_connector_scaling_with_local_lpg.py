@@ -47,7 +47,9 @@ from hisim.caching import CacheEntry
 from hisim.config import ComponentID
 from hisim.lpg.sources import LocalPylpgSource
 from hisim.lpg.store import LpgProfileStore
+from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
+from tests import functions_for_testing as fft
 
 #: The five series an occupancy publishes, used for bit-for-bit comparisons and hashes.
 OCCUPANCY_SERIES = (
@@ -81,7 +83,7 @@ def series_of(occupancy: UtspLpgConnector) -> List[list]:
     Returns:
         List[list]: the five series, one value per timestep.
     """
-    return [getattr(occupancy, name) for name in OCCUPANCY_SERIES]
+    return [getattr(occupancy, name).tolist() for name in OCCUPANCY_SERIES]
 
 
 def cache_entries_of(occupancy: UtspLpgConnector) -> List[CacheEntry]:
@@ -94,7 +96,8 @@ def cache_entries_of(occupancy: UtspLpgConnector) -> List[CacheEntry]:
         List[CacheEntry]: one entry per calcspec.
     """
     store = LpgProfileStore(occupancy.my_simulation_parameters.cache_locations(), LocalPylpgSource(base_calculation_index=1))
-    return [store.entry_of(calcspec) for calcspec in occupancy.calcspecs]
+    calcspecs = UtspLpgConnectorConfig.calcspecs_of_the_households(occupancy.utsp_config, occupancy.my_simulation_parameters)
+    return [store.entry_of(calcspec) for calcspec in calcspecs]
 
 
 def series_hash(occupancy: UtspLpgConnector) -> str:
@@ -125,7 +128,7 @@ def test_occupancy_scaling_with_local_lpg(tmp_path: pathlib.Path) -> None:
     household = Households.CHR02_Couple_30_64_age_with_work
     one, single_mode = build_lpg_utsp_connector(household, tmp_path)
     assert single_mode == LpgDataAcquisitionMode.USE_LOCAL_LPG
-    single_sums = {name: sum(getattr(one, name)) for name in OCCUPANCY_SERIES}
+    single_sums = {name: sum(getattr(one, name).tolist()) for name in OCCUPANCY_SERIES}
     assert all(value > 0 for value in single_sums.values()), f"baseline series must be non-zero: {single_sums}"
     single_peak = max(one.electricity_consumption)
     assert single_peak > 0, "baseline electricity peak must be non-zero"
@@ -133,7 +136,7 @@ def test_occupancy_scaling_with_local_lpg(tmp_path: pathlib.Path) -> None:
     household_list = [household, household]
     two, pair_mode = build_lpg_utsp_connector(household_list, tmp_path)
     assert pair_mode == LpgDataAcquisitionMode.USE_LOCAL_LPG
-    pair_sums = {name: sum(getattr(two, name)) for name in OCCUPANCY_SERIES}
+    pair_sums = {name: sum(getattr(two, name).tolist()) for name in OCCUPANCY_SERIES}
     assert all(value > 0 for value in pair_sums.values()), f"pair series must be non-zero: {pair_sums}"
 
     log.information(f"number of residents in 1 household {single_sums['number_of_residents']}")
@@ -299,7 +302,9 @@ def build_lpg_utsp_connector(
     my_occupancy = UtspLpgConnector(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
-    my_occupancy.build(None)
+    my_occupancy.set_sim_repo(SimRepository())
+    fft.prepare_components(my_occupancy)
+    my_occupancy.i_prepare_simulation()
     my_occupancy_data_acquisition_mode_after_initialization = my_occupancy.utsp_config.data_acquisition_mode
 
     return my_occupancy, my_occupancy_data_acquisition_mode_after_initialization

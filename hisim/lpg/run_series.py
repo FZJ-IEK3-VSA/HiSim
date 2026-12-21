@@ -6,13 +6,20 @@ three steps: the occupancy's quantities per minute (:meth:`HouseholdRunSeries.mi
 standard-time window cut out (:meth:`hisim.lpg.local_time.LpgLocalTime.window_in_standard_time`), and the minutes
 averaged to the run's timestep. The functions are pure: they read only their arguments, so the Rust engine can
 repeat them (``roadmap/preparation_phase_spec.md``, D11).
+
+:meth:`HouseholdRunSeries.produce_missing` is the producer of the preparation phase's ``HOUSEHOLD_RUN_SERIES``: one
+:class:`HouseholdRunSeriesRequest` per occupancy, answered with its households' series summed in list order
+(:class:`SummedOccupancySeries`).
 """
 
 import datetime
-from typing import ClassVar, List, NamedTuple, Tuple
+from dataclasses import dataclass, field
+from typing import Any, ClassVar, Dict, List, NamedTuple, Sequence, Tuple
 
+import numpy as np
 import pandas as pd
 
+from hisim.caching.keys import KeyMaterial
 from hisim.lpg.household_result import LpgMinuteProfile
 from hisim.lpg.local_time import LpgLocalTime
 
@@ -30,6 +37,108 @@ class OccupancySeries(NamedTuple):
     heating_by_residents_in_watt: List[float]
     #: The number of residents at home.
     number_of_residents: List[float]
+
+
+@dataclass(frozen=True)
+class SummedOccupancySeries:
+    """The five series an occupancy publishes, summed over its households, as read-only arrays of one value per timestep.
+
+    A component keeps a reference to these arrays, not a copy; they are marked read-only so that no reader can change
+    them for another (``roadmap/preparation_phase_spec.md`` §4.6).
+    """
+
+    #: The electrical power the households draw, in W.
+    electricity_consumption_in_watt: np.ndarray
+    #: The heat the devices release into the building, in W.
+    heating_by_devices_in_watt: np.ndarray
+    #: The warm water drawn in each timestep, in l.
+    water_consumption_in_liter: np.ndarray
+    #: The residents' body heat, in W.
+    heating_by_residents_in_watt: np.ndarray
+    #: The number of residents at home.
+    number_of_residents: np.ndarray
+
+    @classmethod
+    def sum_of(cls, series_of_the_households: Sequence[OccupancySeries]) -> "SummedOccupancySeries":
+        """Sum the households' series value by value, as Python's built-in ``sum()`` over the households does.
+
+        The occupancy always took ``sum()`` over the households' values of a timestep, so this sum gives the same
+        values bit for bit and of the same type (:meth:`builtin_sum_of`). Example: two households drawing 100 W and
+        50 W in a timestep give 150 W there; residents counted in whole numbers stay whole numbers.
+
+        Args:
+            series_of_the_households: one series per household, all of one length.
+
+        Returns:
+            SummedOccupancySeries: the sums, as read-only arrays.
+
+        Raises:
+            ValueError: if no household is given.
+        """
+        if not series_of_the_households:
+            raise ValueError("An occupancy's run series sums at least one household.")
+        sums: Dict[str, np.ndarray] = {}
+        for name in OccupancySeries._fields:
+            total = cls.builtin_sum_of([np.asarray(getattr(series, name)) for series in series_of_the_households])
+            total.setflags(write=False)
+            sums[name] = total
+        return cls(**sums)
+
+    @staticmethod
+    def builtin_sum_of(columns: Sequence[np.ndarray]) -> np.ndarray:
+        """Return, value by value, what Python's built-in ``sum()`` gives over the columns' values, in the same type.
+
+        Whole numbers are added exactly. Floats are added as CPython (3.12 on) adds them: from ``0 + first`` on, with
+        Neumaier's compensation, whose sum is added at the end when it is not zero and finite. So three households of
+        1e16, 1 and -1e16 W give 1 W, as ``sum()`` does, where adding them one after the other gives 0 W, and a single
+        household's -0.0 becomes 0.0, as ``0 + -0.0`` does.
+
+        Args:
+            columns: one array of values per household, all of one length.
+
+        Returns:
+            np.ndarray: the sums, of integers when every column holds integers, else of floats.
+        """
+        if all(column.dtype.kind in "iub" for column in columns):
+            exact = np.zeros(len(columns[0]), dtype=np.int64)
+            for column in columns:
+                exact = exact + column
+            return exact
+        result = 0.0 + columns[0].astype(float)
+        compensation = np.zeros(len(result))
+        with np.errstate(invalid="ignore", over="ignore"):
+            for column in columns[1:]:
+                values = column.astype(float)
+                total = result + values
+                compensation = compensation + np.where(np.abs(result) >= np.abs(values), (result - total) + values, (values - total) + result)
+                result = total
+            compensated: np.ndarray = np.where((compensation != 0) & np.isfinite(compensation), result + compensation, result)
+        return compensated
+
+
+@dataclass(frozen=True)
+class HouseholdRunSeriesRequest:
+    """The request of one occupancy's run series: its households' results by key, the run's window and timestep.
+
+    The households' minute profiles travel with the request as a payload that is not hashed; their keys stand for
+    them in the key. Example: an occupancy of CHR01 run as a week at 900 s asks for the one key of CHR01's result, the
+    year 2021, the week's start and end, 900 and the profile with the flexible appliances.
+    """
+
+    #: The keys of the households' ``LPG_HOUSEHOLD_RESULT``, in list order.
+    lpg_result_keys: Tuple[str, ...]
+    #: The run's year, onto which the profiles are laid.
+    year: int
+    #: The run's first instant, in standard time, ISO 8601.
+    window_start: str
+    #: The run's end, in standard time, ISO 8601.
+    window_end: str
+    #: The run's timestep, in s.
+    seconds_per_timestep: int
+    #: Whether the electricity includes the washing machine and the dishwasher.
+    with_flexible_appliances: bool
+    #: The households' minute profiles, in the order of :attr:`lpg_result_keys`; not key material.
+    minute_profiles: Tuple[LpgMinuteProfile, ...] = field(default=(), metadata=KeyMaterial.PAYLOAD)
 
 
 class HouseholdRunSeries:
@@ -199,3 +308,37 @@ class HouseholdRunSeries:
             heating_by_residents_in_watt=heating_by_residents,
             number_of_residents=number_of_residents,
         )
+
+    @classmethod
+    def produce_missing(cls, requests: Sequence[HouseholdRunSeriesRequest], simulation_parameters: Any) -> List[SummedOccupancySeries]:
+        """Return the run series of every request: the preparation phase's producer of ``HOUSEHOLD_RUN_SERIES``.
+
+        Each household's series is cut to the request's window, which the profile must cover
+        (:meth:`of_household`), and the households are summed in list order (:meth:`SummedOccupancySeries.sum_of`).
+
+        Args:
+            requests: one request per occupancy.
+            simulation_parameters: unused; the request carries what the series depend on.
+
+        Returns:
+            List[SummedOccupancySeries]: one summed series per request, in their order.
+        """
+        del simulation_parameters
+        return [
+            SummedOccupancySeries.sum_of(
+                [
+                    cls.of_household(
+                        minute_profile,
+                        year=request.year,
+                        window_start=datetime.datetime.fromisoformat(request.window_start),
+                        window_end=datetime.datetime.fromisoformat(request.window_end),
+                        seconds_per_timestep=request.seconds_per_timestep,
+                        clipped_to_the_profile=False,
+                        with_flexible_appliances=request.with_flexible_appliances,
+                        source=f"The LoadProfileGenerator profile {key}",
+                    )
+                    for key, minute_profile in zip(request.lpg_result_keys, request.minute_profiles, strict=True)
+                ]
+            )
+            for request in requests
+        ]

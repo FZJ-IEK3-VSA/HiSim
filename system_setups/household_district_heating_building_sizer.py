@@ -462,7 +462,8 @@ def setup_function(
             config=my_electricity_controller_config,
         )
 
-        # Build Battery
+        # Build Battery, sized from the household's yearly electricity, which reads the occupancy's prepared series
+        my_sim.prepare_series([my_occupancy_config])
         my_advanced_battery_config = advanced_battery_bslib.BatteryConfig.preset_sized_to_pv("Battery").resolve(
             SizingContext(
                 household_electricity_consumption_in_kwh_per_year=(
@@ -470,7 +471,7 @@ def setup_function(
                         my_occupancy_config,
                         ContributionContext(
                             simulation_year=my_simulation_parameters.year,
-                            simulation_repository=my_sim.simulation_repository,
+                            prepared_series=my_sim.prepared_series,
                         ),
                     )["household_electricity_consumption_in_kwh_per_year"]
                 ),

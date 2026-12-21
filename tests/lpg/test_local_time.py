@@ -18,8 +18,10 @@ import pytest
 from hisim import utils
 from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnector, UtspLpgConnectorConfig
 from hisim.lpg.local_time import LpgLocalTime
+from hisim.preparation.phase import PreparationError
 from hisim.simulationparameters import SimulationParameters
 from hisim.window_offset import WindowOffsetError
+from tests import functions_for_testing as fft
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -216,7 +218,8 @@ class PredefinedOccupancy:
         )
         config = UtspLpgConnectorConfig.preset_couple_both_at_work("Occupancy")
         occupancy: UtspLpgConnector = UtspLpgConnector(my_simulation_parameters=parameters, config=config)
-        occupancy.build(None)
+        fft.prepare_components(occupancy)
+        occupancy.i_prepare_simulation()
         return occupancy
 
     @classmethod
@@ -238,7 +241,7 @@ def test_the_occupancy_reads_the_profiles_first_minute_at_the_runs_first_timeste
     raw = PredefinedOccupancy.raw_electricity_in_watt()
 
     assert len(occupancy.electricity_consumption) == 2 * 1440
-    assert occupancy.electricity_consumption == pytest.approx(list(raw[: 2 * 1440]), rel=1e-12)
+    assert occupancy.electricity_consumption.tolist() == pytest.approx(list(raw[: 2 * 1440]), rel=1e-12)
 
 
 @pytest.mark.base
@@ -247,7 +250,7 @@ def test_the_occupancy_refuses_a_timestep_of_no_whole_minutes(
     tmp_path: pathlib.Path, seconds_per_timestep: int
 ) -> None:
     """Catches a 90 s run reading one profile minute per timestep: 16 hours of the household per day, silently."""
-    with pytest.raises(ValueError, match="whole multiple of a minute"):
+    with pytest.raises(PreparationError, match="whole multiple of a minute"):
         PredefinedOccupancy.build(datetime.datetime(2021, 1, 1), 1, tmp_path, seconds_per_timestep)
 
 
@@ -260,7 +263,7 @@ def test_a_july_occupancy_reads_the_profiles_july(tmp_path: pathlib.Path) -> Non
     occupancy = PredefinedOccupancy.build(datetime.datetime(2021, 7, 1), 2, tmp_path)
     raw = PredefinedOccupancy.raw_electricity_in_watt()
 
-    assert occupancy.electricity_consumption == pytest.approx(list(raw[260_700: 260_700 + 2 * 1440]), rel=1e-12)
+    assert occupancy.electricity_consumption.tolist() == pytest.approx(list(raw[260_700: 260_700 + 2 * 1440]), rel=1e-12)
 
 
 @pytest.mark.base
@@ -273,8 +276,8 @@ def test_a_july_occupancy_is_the_july_of_the_full_year(tmp_path: pathlib.Path) -
     july = PredefinedOccupancy.build(datetime.datetime(2021, 7, 1), 2, tmp_path / "july")
 
     window = slice(260_640, 260_640 + 2 * 1440)
-    assert july.electricity_consumption == year.electricity_consumption[window]
-    assert july.number_of_residents == year.number_of_residents[window]
-    assert july.heating_by_residents == year.heating_by_residents[window]
-    assert july.water_consumption == year.water_consumption[window]
-    assert july.heating_by_devices == year.heating_by_devices[window]
+    assert july.electricity_consumption.tolist() == year.electricity_consumption[window].tolist()
+    assert july.number_of_residents.tolist() == year.number_of_residents[window].tolist()
+    assert july.heating_by_residents.tolist() == year.heating_by_residents[window].tolist()
+    assert july.water_consumption.tolist() == year.water_consumption[window].tolist()
+    assert july.heating_by_devices.tolist() == year.heating_by_devices[window].tolist()

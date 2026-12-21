@@ -5,7 +5,10 @@ connector rewrite its own ``data_acquisition_mode`` and continue with the shippe
 profile -- a different household. The run then finished, exited zero and produced a full set of
 plausible indicators that no downstream check could distinguish from the requested household's.
 These tests pin the replacement behaviour from both ends: the exception has to reach the caller,
-and the configuration object has to come back holding exactly what its author put in it.
+and the configuration object has to come back holding exactly what its author put in it. Since the
+preparation phase (``roadmap/preparation_phase_spec.md``) the profile is loaded there, which raises
+one ``PreparationError`` naming every household it could not prepare, chained to the original
+exception, so the original still reaches the caller as the error's ``__cause__``.
 
 They are deliberately cheap and marked ``base``. Neither needs a network or a
 working pylpg installation, because both make the profile source fail on purpose; what they check
@@ -18,8 +21,11 @@ from typing import Any
 import pytest
 
 from hisim.components import loadprofilegenerator_utsp_connector as lpg_connector
+from hisim.lpg.store import LpgProfileStore
 from hisim.lpg.workspace import PylpgWorkspace
+from hisim.preparation.phase import PreparationError
 from hisim.simulationparameters import SimulationParameters
+from tests import functions_for_testing as fft
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -65,7 +71,7 @@ def build_connector_config(
 def test_local_lpg_failure_propagates_instead_of_swapping_the_household(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A local-LPG failure raises the original exception and leaves the configured mode alone.
+    """A local-LPG failure raises the original exception, as the cause of the phase's error, and leaves the configured mode alone.
 
     The LPG executor is replaced with one that always raises, which is what an absent or broken
     pylpg installation looks like from the connector's side. The old code caught that, logged a
@@ -90,8 +96,10 @@ def test_local_lpg_failure_propagates_instead_of_swapping_the_household(
     simulation_parameters.cache_directories = [str(tmp_path)]
 
     occupancy = lpg_connector.UtspLpgConnector(config=config, my_simulation_parameters=simulation_parameters)
-    with pytest.raises(UnreachableProfileSourceError):
-        occupancy.build(None)
+    with pytest.raises(PreparationError, match="UTSPConnector: UnreachableProfileSourceError") as failure:
+        fft.prepare_components(occupancy)
+
+    assert isinstance(failure.value.__cause__, UnreachableProfileSourceError), "the original exception is the cause"
 
     assert config.data_acquisition_mode is lpg_connector.LpgDataAcquisitionMode.USE_LOCAL_LPG
 
@@ -105,11 +113,7 @@ def test_the_guidance_names_the_configured_mode_and_the_way_out() -> None:
     that the predefined profile is a *different* household is the clause most easily lost in a
     later edit, and the one whose absence caused the original defect to go unnoticed for so long.
     """
-    config = build_connector_config(lpg_connector.LpgDataAcquisitionMode.USE_LOCAL_LPG, os.devnull)
-    connector = lpg_connector.UtspLpgConnector.__new__(lpg_connector.UtspLpgConnector)
-    connector.utsp_config = config
-
-    guidance = connector.describe_unreachable_profile_source()
+    guidance = LpgProfileStore.UNREACHABLE_SOURCE_GUIDANCE
 
     assert "USE_LOCAL_LPG" in guidance
     assert "USE_PREDEFINED_PROFILE" in guidance

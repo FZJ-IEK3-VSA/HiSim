@@ -2,17 +2,19 @@
 
 The connector cuts its series with these functions on every read, and the Rust engine repeats them
 (``roadmap/preparation_phase_spec.md``, D11), so they are tested here on their own: the quantities per minute, the
-window, the averaging to the run's timestep, the refusal of a timestep that is not whole minutes, and the clip the
-sizing uses.
+window, the averaging to the run's timestep, the refusal of a timestep that is not whole minutes, the clip the
+sizing uses, the sum over an occupancy's households and the preparation phase's producer of the run series.
 """
 
+import dataclasses
 import datetime
 from typing import List
 
+import numpy as np
 import pytest
 
 from hisim.lpg.household_result import LpgMinuteProfile
-from hisim.lpg.run_series import HouseholdRunSeries, OccupancySeries
+from hisim.lpg.run_series import HouseholdRunSeries, HouseholdRunSeriesRequest, OccupancySeries, SummedOccupancySeries
 from hisim.window_offset import WindowOffsetError
 
 pytestmark = pytest.mark.base
@@ -174,3 +176,61 @@ def test_the_clip_ends_a_leap_years_window_where_a_365_day_profile_ends() -> Non
 
     assert len(run_series(Profiles.constant(days=365), seconds_per_timestep=3600, days=366, clipped=True, year=2024).number_of_residents) == 365 * 24
     assert len(run_series(Profiles.constant(days=367), seconds_per_timestep=3600, days=366, clipped=True, year=2024).number_of_residents) == 366 * 24
+
+
+def test_the_households_are_summed_value_by_value_into_read_only_arrays() -> None:
+    """Catches a sum that drops a household, copies the first household's list, or arrays a reader could change for another."""
+    first = run_series(Profiles.constant(days=1), seconds_per_timestep=3600)
+    second = run_series(Profiles.of(*([[2.0] * 1440] + [[0.0] * 1440] + [[0.002] * 1440] * 2 + [[0.0] * 1440])), seconds_per_timestep=3600)
+
+    summed = SummedOccupancySeries.sum_of([first, second])
+
+    assert summed.electricity_consumption_in_watt.tolist() == pytest.approx([60.0 + 120.0] * 24)
+    assert summed.number_of_residents.tolist() == [3] * 24
+    assert isinstance(summed.number_of_residents.tolist()[0], int), "whole residents stay whole, as the sum of the lists was"
+    assert summed.water_consumption_in_liter.tolist() == pytest.approx([60.0 + 0.12] * 24)
+    assert not summed.electricity_consumption_in_watt.flags.writeable
+    with pytest.raises(ValueError, match="at least one household"):
+        SummedOccupancySeries.sum_of([])
+
+
+def test_the_producer_answers_each_request_with_its_households_summed_over_its_window() -> None:
+    """Catches the producer reading the window or timestep of another request, clipping a window, or pairing keys and profiles loosely."""
+    request = HouseholdRunSeriesRequest(
+        lpg_result_keys=("first", "second"),
+        year=2021,
+        window_start="2021-01-01T00:00:00",
+        window_end="2021-01-02T00:00:00",
+        seconds_per_timestep=3600,
+        with_flexible_appliances=False,
+        minute_profiles=(Profiles.constant(days=1), Profiles.constant(days=1)),
+    )
+    longer = HouseholdRunSeriesRequest(
+        lpg_result_keys=("first",), year=2021, window_start="2021-01-01T00:00:00", window_end="2021-01-03T00:00:00",
+        seconds_per_timestep=900, with_flexible_appliances=True, minute_profiles=(Profiles.constant(days=2),),
+    )
+
+    one_day, two_days = HouseholdRunSeries.produce_missing([request, longer], None)
+
+    assert one_day.electricity_consumption_in_watt.tolist() == pytest.approx([2 * 30.0] * 24), "half the electricity without the flexible appliances"
+    assert two_days.electricity_consumption_in_watt.tolist() == pytest.approx([60.0] * 2 * 96)
+    with pytest.raises(WindowOffsetError):
+        HouseholdRunSeries.produce_missing([dataclasses.replace(longer, window_end="2021-01-04T00:00:00")], None)
+    with pytest.raises(ValueError):
+        HouseholdRunSeries.produce_missing([dataclasses.replace(request, minute_profiles=request.minute_profiles[:1])], None)
+
+
+def test_the_sum_over_the_households_is_the_builtin_sum_bit_for_bit() -> None:
+    """Catches a sum that adds the households one after the other: Python's ``sum()``, which the occupancy took, compensates.
+
+    Three households of 1e16, 1 and -1e16 give 1 with ``sum()`` and 0 added in order; a single household's -0.0 is
+    0.0, as ``0 + -0.0``; whole numbers stay whole.
+    """
+    columns = [np.array([1e16, -0.0, 2.5]), np.array([1.0, 0.0, 0.5]), np.array([-1e16, 0.0, 1.0])]
+
+    summed = SummedOccupancySeries.builtin_sum_of(columns).tolist()
+
+    assert summed == [sum(values) for values in zip(*(column.tolist() for column in columns))] == [1.0, 0.0, 4.0]
+    assert str(SummedOccupancySeries.builtin_sum_of([np.array([-0.0])]).tolist()[0]) == "0.0"
+    whole = SummedOccupancySeries.builtin_sum_of([np.array([1, 2]), np.array([3, 4])]).tolist()
+    assert whole == [4, 6] and all(isinstance(value, int) for value in whole)

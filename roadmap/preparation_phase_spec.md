@@ -380,8 +380,9 @@ configuration's step got.
   `v11.0.0`, `LPG11.0.0_linux_simengine.zip`). The backend's service runs pylpg commit `4538014e` with LPG 11.0.0,
   version `pylpg-20261221-1` of `GET /api/v1/pylpg/versions`. The calcspec carries the release, so a service
   parity test means something only once HiSim runs pylpg 0.2.0: the pylpg PR comes before the service PR (§9).
-- **Counting (D6, D18, D21).** The store appends one line per newly computed calcspec, with its source and the
-  running test's id, to `<cache>/lpg/newly_computed/<process id>.jsonl`: from the service when it answers the
+- **Counting (D6, D18, D21).** The store appends one line per newly computed calcspec, with its source, to
+  `<cache>/lpg/newly_computed/<process id>.jsonl` (production code reads no test id; CI attributes the counts by
+  job, or a test session passes a label explicitly): from the service when it answers the
   submission with `202` (a new job) instead of `200` with `cached: true` (computed before; #146's client guide,
   §2 and §5), and for every run of the local LPG. The shared CI cache never keeps these files (since PR 4,
   `.github/actions/hisim-cache`), so a count belongs to the run that wrote it. Every CI job that runs tests uploads

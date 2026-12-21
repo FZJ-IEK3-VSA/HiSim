@@ -9,11 +9,15 @@ An entry's key is the producer key of the cache service spec (``roadmap/cache_se
 canonical JSON plus the code fingerprint of the reader, :mod:`hisim.lpg.result_files` and
 :mod:`hisim.lpg.household_result` (``roadmap/preparation_phase_spec.md``, D16). An edit to the reader therefore makes
 every entry miss once; an edit to the sources or the workspace does not.
+
+:meth:`LpgProfileStore.produce_household_results` is the producer of the preparation phase's
+``LPG_HOUSEHOLD_RESULT`` (``roadmap/preparation_phase_spec.md`` §4.7): it answers the computed households through the
+store and reads the shipped profiles from their files.
 """
 
 import json
 import os
-from typing import ClassVar, Dict, List, Sequence, Tuple, Union
+from typing import Any, ClassVar, Dict, Iterator, List, Sequence, Tuple, Union
 
 from hisim import log
 from hisim.caching.client import CacheClient, CacheEntry
@@ -23,7 +27,8 @@ from hisim.lpg import result_files
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgMinuteProfile
 from hisim.lpg.result_files import LpgResultReader
-from hisim.lpg.sources import LocalPylpgSource
+from hisim.lpg.sources import LocalPylpgSource, ShippedProfileRequest
+from hisim.lpg.workspace import PylpgWorkspace
 
 
 class LpgProfileStore:
@@ -41,9 +46,17 @@ class LpgProfileStore:
     #: Where below a cache directory the count of newly computed profiles is kept.
     NEWLY_COMPUTED_DIRECTORY: ClassVar[Tuple[str, ...]] = ("lpg", "newly_computed")
 
-    #: The environment variable pytest sets to the id of the running test; recorded with every newly computed
-    #: profile, so CI can name the test that computed it.
-    RUNNING_TEST_VARIABLE: ClassVar[str] = "PYTEST_CURRENT_TEST"
+    #: Logged beside a failure of the local LoadProfileGenerator, never in place of its traceback. The predefined
+    #: profile is not a degraded version of the requested household but a different one, so whoever switches to it
+    #: has to know that the numbers stop being comparable (roadmap/pylpg_flakiness.md F1).
+    UNREACHABLE_SOURCE_GUIDANCE: ClassVar[str] = (
+        "Occupancy profile could not be obtained in USE_LOCAL_LPG mode; the underlying error follows this message.\n"
+        "\n"
+        "USE_LOCAL_LPG generates the profile locally with pylpg. If it cannot run here, set\n"
+        "data_acquisition_mode on UtspLpgConnectorConfig to\n"
+        "  USE_PREDEFINED_PROFILE - use a shipped profile; NOTE this is a DIFFERENT household\n"
+        "                           and results are not comparable with computed ones."
+    )
 
     def __init__(self, cache_locations: Union[CacheLocations, str, Sequence[str]], source: LocalPylpgSource) -> None:
         """Bind the store to the cache it reads and writes and to the source that computes its misses.
@@ -111,6 +124,43 @@ class LpgProfileStore:
             self.count_newly_computed(cache_directory, misses)
         return [profiles[calcspec] for calcspec in calcspecs]
 
+    @classmethod
+    def produce_household_results(
+        cls, requests: Sequence[Union[LpgCalcSpec, ShippedProfileRequest]], simulation_parameters: Any
+    ) -> List[LpgMinuteProfile]:
+        """Return the minute profile of every request, in their order: the preparation phase's producer of household results.
+
+        The calcspecs are answered together by a store on the run's cache directories (:meth:`results_of`), whose
+        misses the local LoadProfileGenerator computes in working directories numbered from
+        :meth:`hisim.lpg.workspace.PylpgWorkspace.default_base_index`. A shipped profile is read from its files. A
+        failure of the source is raised unchanged, after :attr:`UNREACHABLE_SOURCE_GUIDANCE` was logged.
+
+        Example: ``produce_household_results([calcspec_of_chr01, ShippedProfileRequest(...)], parameters)`` gives the
+        computed CHR01 and the shipped profile, in that order.
+
+        Args:
+            requests: the households, calcspecs and shipped profiles in any order.
+            simulation_parameters: the run's ``SimulationParameters``, for its cache directories.
+
+        Returns:
+            List[LpgMinuteProfile]: one profile per request, in the order given.
+        """
+        calcspecs = [request for request in requests if isinstance(request, LpgCalcSpec)]
+        computed: Iterator[LpgMinuteProfile] = iter(())
+        if calcspecs:
+            store = cls(simulation_parameters.cache_locations(), LocalPylpgSource(PylpgWorkspace.default_base_index()))
+            try:
+                computed = iter(store.results_of(calcspecs))
+            except Exception:
+                # Unwrapped on purpose: the original exception and its traceback reach the caller untouched, with the
+                # guidance printed beside it rather than instead of it.
+                log.error(cls.UNREACHABLE_SOURCE_GUIDANCE)
+                raise
+        return [
+            next(computed) if isinstance(request, LpgCalcSpec) else LpgResultReader.minute_profile(request.result_files)
+            for request in requests
+        ]
+
     def computed_profiles_of(self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> List[LpgMinuteProfile]:
         """Have the source compute the calcspecs and read their minute profiles before its working directories go.
 
@@ -127,11 +177,9 @@ class LpgProfileStore:
     def count_newly_computed(self, cache_directory: str, calcspecs: Sequence[LpgCalcSpec]) -> str:
         """Append one line per newly computed calcspec to this process's count below the cache directory.
 
-        Each line is a JSON object with the calcspec, the source's name and the running test's id (``null`` outside
-        a test). CI collects the files and caps the profiles a workflow run computes
-        (``roadmap/preparation_phase_spec.md``, D6 and D18). Example of a line:
-        ``{"calcspec": {"household": {"name": "CHR01 Couple both at Work", ...}, ...}, "source": "LOCAL_PYLPG",
-        "test": "tests/lpg/test_store.py::test_x (call)"}``.
+        Each line is a JSON object with the calcspec and the source's name. CI collects the files per job and caps
+        the profiles a workflow run computes (``roadmap/preparation_phase_spec.md``, D6 and D18). Example of a line:
+        ``{"calcspec": {"household": {"name": "CHR01 Couple both at Work", ...}, ...}, "source": "LOCAL_PYLPG"}``.
 
         Args:
             cache_directory: the cache directory the profiles were computed for.
@@ -143,10 +191,9 @@ class LpgProfileStore:
         directory = os.path.join(cache_directory, *self.NEWLY_COMPUTED_DIRECTORY)
         os.makedirs(directory, exist_ok=True)
         path = os.path.join(directory, f"{os.getpid()}.jsonl")
-        test = os.environ.get(self.RUNNING_TEST_VARIABLE)
         with open(path, "a", encoding="utf-8") as count:
             for calcspec in calcspecs:
-                line = {"calcspec": json.loads(calcspec.canonical_json()), "source": self.source.NAME, "test": test}
+                line = {"calcspec": json.loads(calcspec.canonical_json()), "source": self.source.NAME}
                 count.write(json.dumps(line) + "\n")
         return path
 

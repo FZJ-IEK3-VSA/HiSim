@@ -237,23 +237,25 @@ class BatteryCapacityLaw:
             The annual sum of the shipped profile divided by 365, computed once per process.
         """
         if cls._daily_kilowatt_hours is None:
-            from hisim.components.loadprofilegenerator_utsp_connector import (
-                LpgDataAcquisitionMode,
-                UtspLpgConnector,
-                UtspLpgConnectorConfig,
-            )
+            from hisim.components.loadprofilegenerator_utsp_connector import LpgDataAcquisitionMode, UtspLpgConnectorConfig
+            from hisim.preparation.phase import PreparationPhase
+            from hisim.preparation.step import PreparedKind
+            from hisim.preparation.store import PreparedSeriesStore
             from hisim.simulationparameters import SimulationParameters
             from pylpg.lpgdata import Households
 
-            parameters = SimulationParameters.full_year(
-                year=cls.YEAR, seconds_per_timestep=cls.SECONDS_PER_TIMESTEP
-            )
+            parameters = SimulationParameters.full_year(year=cls.YEAR, seconds_per_timestep=cls.SECONDS_PER_TIMESTEP)
             config = UtspLpgConnectorConfig.for_household(
                 ConstructorSwaps.OCCUPANCY.component_key,
                 household=Households.CHR01_Couple_both_at_Work,
                 data_acquisition_mode=LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE,
             )
-            watts = UtspLpgConnector.electricity_consumption_of(config, parameters)
+            # The household's own preparation steps give its run series of the year, without a component.
+            store = PreparedSeriesStore()
+            PreparationPhase.run([config], parameters, store)
+            series = store.result_for(config.component_id.key, PreparedKind.HOUSEHOLD_RUN_SERIES)
+            # Python floats, summed by the built-in sum as before: a sum over numpy scalars adds them in another way.
+            watts = series.electricity_consumption_in_watt.tolist()
             energy = sum(watts) * cls.SECONDS_PER_TIMESTEP / cls.WATT_SECONDS_PER_KILOWATT_HOUR
             cls._daily_kilowatt_hours = energy / cls.DAYS_PER_YEAR
         return cls._daily_kilowatt_hours

@@ -480,7 +480,7 @@ def test_the_battery_is_sized_to_the_sum_of_the_arrays() -> None:
             if name in document["components"]:
                 document["components"][name]["config"]["power_in_watt"] = power
         configured = configure_energy_system(
-            load_energy_system(yaml.safe_dump(document, sort_keys=False)), year=2021
+            load_energy_system(yaml.safe_dump(document, sort_keys=False)), simulation_parameters=SimulationParameters.one_day_only(year=2021)
         )
         return configured.config_of(TwoArrays.BATTERY)
 

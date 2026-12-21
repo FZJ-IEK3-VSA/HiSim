@@ -23,23 +23,24 @@ a file that moves to another package changes group with it. `hisim.components.sh
 | contracts | `hisim.contracts` (the types that cross the seams; today the port energies) | leaves, config, parameters |
 | shared_code | `hisim.components.shared` (types and pure helpers several components use) | leaves, config |
 | lpg | `hisim.lpg` (the LoadProfileGenerator service layer: calcspecs, sources, the profile store, local runs' working directories, seeds, time conversion, result records; no component) | leaves, config, infrastructure |
+| preparation | `hisim.preparation` (the preparation phase: steps, plan, the calculation's store of prepared series, the unsized view; runs before sizing and before any component exists) | leaves, config, infrastructure |
 | subcomponents | `hisim.subcomponents` | leaves, config, shared_code |
-| component_model | component, dynamic_component, energy_port, part_load, explicit_state_controller, fluid_loops | the foundation |
-| components | `hisim.components` | the foundation, component_model, subcomponents, shared_code, lpg |
+| component_model | component, dynamic_component, energy_port, part_load, explicit_state_controller, fluid_loops | the foundation, preparation |
+| components | `hisim.components` | the foundation, component_model, subcomponents, shared_code, lpg, preparation |
 | postprocessing, economics | their packages | leaves, parameters, contracts, infrastructure |
-| simulator | simulator, component_wrapper, evaluation_order, component_trace (the call recorder) | the foundation, component_model, postprocessing, economics |
+| simulator | simulator, component_wrapper, evaluation_order, component_trace (the call recorder) | the foundation, component_model, postprocessing, economics, preparation |
 | setup_rules | `hisim.setup_rules` | the foundation but infrastructure, component_model, postprocessing |
-| energy_system | `hisim.energy_system` | the foundation, component_model, simulator, setup_rules |
+| energy_system | `hisim.energy_system` | the foundation, component_model, simulator, setup_rules, preparation |
 | building_sizer_utils | building_sizer_utils, system_setup_configuration | leaves, config, parameters, components |
 | cli | cli, cli_*, hisim_main, hisim_with_profiler, project_code_overview_generator | the foundation, component_model, simulator, energy_system, setup_rules, postprocessing, economics |
-| renovisor | `hisim.renovisor` | the foundation, component_model, components, energy_system, economics, postprocessing |
+| renovisor | `hisim.renovisor` | the foundation, component_model, components, energy_system, economics, postprocessing, preparation |
 
 "The foundation" is leaves, physics_constants, config, parameters, contracts and infrastructure; every group but
 leaves may import physics_constants. The YAML is the authority; the table is a reading aid. The allowed edges must be
 acyclic.
 
-`sim_repository` is a leaf (owner, 2026-12-11): a keyed store that imports only `loadtypes`, which the run's sizing in
-`config` and the run's components share, so the sizing can keep what it loads for the run.
+`sim_repository` is a leaf (owner, 2026-12-11): a keyed store that imports only `loadtypes`, which the run's
+components share. The sizing no longer reads it: it reads the calculation's prepared series (`hisim.preparation`).
 `calculation_state` is a leaf (bead hisim-renovisor-translator-epc.23): the survey and reset registry for
 per-calculation in-memory state, importing only `log`, so every owner group can register its reset at import time.
 

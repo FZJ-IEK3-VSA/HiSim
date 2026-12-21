@@ -51,6 +51,10 @@ groups:
     description: the LoadProfileGenerator service layer (calcspecs, sources, the profile store, local runs' working directories, seeds, time conversion, result records); not a component, so the preparation phase can run it before any component exists
     modules: [hisim.lpg]
     may_import: [leaves, physics_constants, config, infrastructure]
+  preparation:
+    description: the preparation phase (steps, plan, the calculation's store of prepared series, the unsized view); runs before sizing and before any component exists
+    modules: [hisim.preparation]
+    may_import: [leaves, config, infrastructure]
   subcomponents:
     description: plain device parts with behaviour that components embed; no component class
     modules: [hisim.subcomponents]
@@ -58,11 +62,11 @@ groups:
   component_model:
     description: the component base classes, ports and fluid-loop walk
     modules: [hisim.component, hisim.dynamic_component, hisim.energy_port, hisim.part_load, hisim.explicit_state_controller, hisim.fluid_loops]
-    may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure]
+    may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, preparation]
   components:
     description: the components, one folder or module each
     modules: [hisim.components]
-    may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, subcomponents, shared_code, lpg]
+    may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, subcomponents, shared_code, lpg, preparation]
   postprocessing:
     description: KPIs, charts, energy balance; reads the run record, nothing live
     modules: [hisim.postprocessing]
@@ -74,7 +78,7 @@ groups:
   simulator:
     description: runs the components and hands the run record to post-processing and economics; records chosen components' calls when the parameters ask for it (component_trace)
     modules: [hisim.simulator, hisim.component_wrapper, hisim.evaluation_order, hisim.component_trace]
-    may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, postprocessing, economics]
+    may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, postprocessing, economics, preparation]
   setup_rules:
     description: the rules engine and the system-level rules
     modules: [hisim.setup_rules]
@@ -82,7 +86,7 @@ groups:
   energy_system:
     description: reads the YAML, binds classes, configures, wires and hands the system to the simulator
     modules: [hisim.energy_system]
-    may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, simulator, setup_rules]
+    may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, simulator, setup_rules, preparation]
   building_sizer_utils:
     description: the interface configurations of the building sizer
     modules: [hisim.building_sizer_utils, hisim.system_setup_configuration]
@@ -94,7 +98,7 @@ groups:
   renovisor:
     description: the RenoVisor translation layer; nothing else imports it
     modules: [hisim.renovisor]
-    may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, components, energy_system, economics, postprocessing]
+    may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, components, energy_system, economics, postprocessing, preparation]
 
 # Modules that load modules by a name known only at run time. Their unreadable dynamic imports are allowed, and their
 # imports by string of the `may_load` groups too.

@@ -18,6 +18,14 @@ own directory, so a recording made two levels down would differ from the committ
 first line and the byte-for-byte proof would fail for a reason that has nothing to do with the
 system. One level under the repository root is where ``energy_systems/`` sits, so that is where the
 probes are recorded and afterwards removed.
+
+Probes are independent child interpreters, so a few of them are recorded at once. A machine-wide
+slot pool bounds how many complete-system children run across all recording processes together:
+probe children and the fleet driver's twin children hold one slot each for the duration of their
+interpreter, while a grouped recording's parent only orchestrates its probe children and holds none
+itself, so nesting cannot multiply their several-hundred-megabyte working sets beyond the bound.
+The results are collected in probe order, so the matrix, the workbook and any refusal read the same
+as when the probes ran one after the other.
 """
 
 from __future__ import annotations
@@ -25,6 +33,7 @@ from __future__ import annotations
 import difflib
 import shutil
 import tempfile
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar, Dict, Iterator, List, Optional, Tuple
@@ -55,11 +64,29 @@ class ProbeRunner:
     into — is stated once. The child itself comes from
     :class:`~hisim.energy_system.recording.child_recorder.ChildRecorder`, shared with the
     fleet-wide recording driver. What is left to the runner is the reading of the result: probes
-    are recorded sequentially, and the child's output is kept for the message when one fails.
+    are recorded a few at a time in separate child interpreters, collected in probe order, and the
+    child's output is kept for the message when one fails.
     """
 
     #: Prefix of the throwaway directory the probes are recorded into.
     WORK_PREFIX: ClassVar[str] = ".probes-"
+
+    #: Optional fixed override for how many probe children may run at once; ``None`` uses the
+    #: resource-aware bound of :meth:`ChildRecorder.available_slot_limit`.
+    PARALLEL_PROBES: ClassVar[Optional[int]] = None
+
+    #: Directory below the system temporary directory whose lock files are the machine-wide slots.
+    SLOT_DIRECTORY_PREFIX: ClassVar[str] = ChildRecorder.SLOT_DIRECTORY_PREFIX
+
+    @classmethod
+    def parallel_probes(cls) -> int:
+        """Return the active concurrency bound for probe children.
+
+        Returns:
+            :attr:`PARALLEL_PROBES` when explicitly pinned, otherwise
+            :meth:`ChildRecorder.available_slot_limit`.
+        """
+        return ChildRecorder.available_slot_limit() if cls.PARALLEL_PROBES is None else cls.PARALLEL_PROBES
 
     @classmethod
     @contextmanager
@@ -93,7 +120,12 @@ class ProbeRunner:
         work_dir: Path,
         python: Optional[str] = None,
     ) -> Dict[str, ProbeRecording]:
-        """Records every probe of one list.
+        """Records every probe of one list, a few child interpreters at a time.
+
+        The module configurations are materialised in probe order before any child starts, so an
+        authored overlay that names no field still fails before recording begins. Each child is
+        then run by its own worker under a machine-wide slot and the results are collected in probe
+        order, so the returned mapping and the first reported refusal do not depend on scheduling.
 
         Args:
             probe_list: The configurations to record under.
@@ -109,10 +141,32 @@ class ProbeRunner:
             EnergySystemRecordingError: ``EF-R5`` naming the column whose recording failed and
                 what the child said.
         """
-        recordings: Dict[str, ProbeRecording] = {}
-        for probe in probe_list.probes:
-            recordings[probe.column] = cls.one(probe_list, probe, setup, parameters, work_dir, python)
-        return recordings
+        materialised = [
+            (probe, ModuleConfigMaterialiser.write(probe_list, probe, work_dir))
+            for probe in probe_list.probes
+        ]
+        workers = min(cls.parallel_probes(), len(materialised))
+        if workers <= 1:
+            return {
+                probe.column: cls._record(probe_list, probe, module_config, setup, parameters, work_dir, python)
+                for probe, module_config in materialised
+            }
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures: List[Future[ProbeRecording]] = [
+                pool.submit(
+                    cls._record, probe_list, probe, module_config, setup, parameters, work_dir, python
+                )
+                for probe, module_config in materialised
+            ]
+            try:
+                return {
+                    probe.column: future.result()
+                    for (probe, _module_config), future in zip(materialised, futures)
+                }
+            except BaseException:
+                for future in futures:
+                    future.cancel()
+                raise
 
     @classmethod
     def one(
@@ -141,17 +195,71 @@ class ProbeRunner:
             EnergySystemRecordingError: ``EF-R5`` when the child failed or wrote nothing.
         """
         module_config = ModuleConfigMaterialiser.write(probe_list, probe, work_dir)
+        return cls._record(probe_list, probe, module_config, setup, parameters, work_dir, python)
+
+    @classmethod
+    def _record(
+        cls,
+        probe_list: ProbeList,
+        probe: ProbeConfiguration,
+        module_config: Optional[Path],
+        setup: Path,
+        parameters: Path,
+        work_dir: Path,
+        python: Optional[str] = None,
+    ) -> ProbeRecording:
+        """Runs one already-materialised probe child under a slot pool permit and reads its file.
+
+        Args:
+            probe_list: The list the probe belongs to.
+            probe: The probe to record.
+            module_config: The materialised module-configuration path, or ``None`` for the baseline.
+            setup: The setup module.
+            parameters: The simulation-parameters file.
+            work_dir: Where the recording goes.
+            python: The interpreter to record with; this one when omitted.
+
+        Returns:
+            The recording.
+
+        Raises:
+            EnergySystemRecordingError: ``EF-R5`` when the child failed or wrote nothing.
+        """
         arguments: List[str] = [str(setup), str(parameters), "--out", str(work_dir)]
         if module_config is not None:
             arguments += ["--module-config", str(module_config), "--probe", probe.column]
             arguments += ["--probes", probe_list.origin]
-        completed = ChildRecorder.run(arguments, python=python)
+        with cls._probe_slot():
+            completed = ChildRecorder.run(arguments, python=python)
         label = "" if probe.is_baseline else f".{probe.column}"
         path = work_dir / f"{Path(setup).stem}{label}{RecordedFileWriter.SUFFIX}"
         if completed.returncode != 0 or not path.exists():
             raise cls._failed(probe, completed.returncode, completed.stdout + completed.stderr)
         text = path.read_text(encoding="utf-8")
         return ProbeRecording(text=text, model=parse_energy_system(path))
+
+    @classmethod
+    @contextmanager
+    def _probe_slot(cls) -> Iterator[None]:
+        """Holds one machine-wide probe slot, waiting until one is free.
+
+        The lock itself lives in :meth:`ChildRecorder.recording_slot`, shared with the fleet
+        driver's twin children so both draw from the same machine-wide pool.
+
+        Yields:
+            ``None`` while the slot is held.
+        """
+        with ChildRecorder.recording_slot(cls.parallel_probes(), cls._slot_directory()):
+            yield
+
+    @classmethod
+    def _slot_directory(cls) -> Path:
+        """Returns the validated per-user directory holding the machine-wide probe slot files.
+
+        Returns:
+            The directory, created if needed.
+        """
+        return ChildRecorder.slot_directory(cls.SLOT_DIRECTORY_PREFIX)
 
     @classmethod
     def _failed(cls, probe: ProbeConfiguration, code: int, output: str) -> EnergySystemRecordingError:

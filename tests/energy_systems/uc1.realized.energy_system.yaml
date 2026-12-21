@@ -92,8 +92,8 @@ components:
       heat_distribution_system_type: FLOORHEATING # sized from hds_controller.heat_distribution_system_type=FLOORHEATING
       heating_reference_temperature_in_celsius: -7.0 # sized from weather.heating_reference_temperature_in_celsius=-7.0
       set_heating_temperature_for_building_in_celsius: 20.0 # sized from room_thermostat.set_heating_temperature_in_celsius=20.0
-      building_heating_load_in_watt: 7780.752200000001 # sized from building.heating_load_in_watt=7780.752200000001
-      emitter_design_load_in_watt: 8558.825 # sized from hds_controller.emitter_design_load_in_watt=8558.825
+      building_heating_load_in_watt: 7727.012300000001 # sized from building.heating_load_in_watt=7727.012300000001
+      emitter_design_load_in_watt: 8499.711000000001 # sized from hds_controller.emitter_design_load_in_watt=8499.711000000001
       emitter_design_supply_temperature_in_celsius: 35.0 # sized from hds_controller.emitter_design_supply_temperature_in_celsius=35.0
       emitter_design_return_temperature_in_celsius: 28.0 # sized from hds_controller.emitter_design_return_temperature_in_celsius=28.0
     inputs:
@@ -112,9 +112,9 @@ components:
     config: # built from preset: building_derived
       heating_system: FLOORHEATING
       emitter_design_supply_class: CONVENTIONAL # sized from boiler.generator_design_supply_class=CONVENTIONAL
-      heating_load_of_building_in_watt: 7780.75 # sized from building.heating_load_in_watt=7780.752200000001
+      heating_load_of_building_in_watt: 7727.01 # sized from building.heating_load_in_watt=7727.012300000001
       set_heating_temperature_for_building_in_celsius: 20.0 # sized from room_thermostat.set_heating_temperature_in_celsius=20.0
-      emitter_design_load_in_watt: 8558.825 # sized from self.heating_load_of_building_in_watt=7780.75, self.set_heating_temperature_for_building_in_celsius=20.0, self.heating_system=FLOORHEATING, self.emitter_design_supply_class=CONVENTIONAL
+      emitter_design_load_in_watt: 8499.711000000001 # sized from self.heating_load_of_building_in_watt=7727.01, self.set_heating_temperature_for_building_in_celsius=20.0, self.heating_system=FLOORHEATING, self.emitter_design_supply_class=CONVENTIONAL
       cooling_enabled: false
     inputs:
       - building
@@ -127,9 +127,9 @@ components:
     class: hisim.components.heat_distribution_system.HeatDistribution
     config: # built from preset: building_derived
       heating_system: FLOORHEATING # sized from hds_controller.heat_distribution_system_type=FLOORHEATING
-      water_mass_flow_rate_in_kg_per_second: 0.29 # sized from hds_controller.water_mass_flow_rate_in_kg_per_second=0.29250939849624064
+      water_mass_flow_rate_in_kg_per_second: 0.29 # sized from hds_controller.water_mass_flow_rate_in_kg_per_second=0.29048909774436094
       absolute_conditioned_floor_area_in_m2: 121.2 # sized from building.conditioned_floor_area_in_m2=121.2
-      emitter_design_load_in_watt: 8558.825 # sized from hds_controller.emitter_design_load_in_watt=8558.825
+      emitter_design_load_in_watt: 8499.711000000001 # sized from hds_controller.emitter_design_load_in_watt=8499.711000000001
       emitter_design_supply_temperature_in_celsius: 35.0 # sized from hds_controller.emitter_design_supply_temperature_in_celsius=35.0
       emitter_design_return_temperature_in_celsius: 28.0 # sized from hds_controller.emitter_design_return_temperature_in_celsius=28.0
       cooling_enabled: false # sized from hds_controller.heat_distribution_cooling_enabled=False
@@ -161,7 +161,7 @@ components:
       energy_carrier: GAS
       boiler_type: CONDENSING
       minimal_thermal_power_in_watt: 0.0 # author default (constant law)
-      maximal_thermal_power_in_watt: 8558.827420000001 # sized from building.heating_load_in_watt=7780.752200000001, building.number_of_apartments=1
+      maximal_thermal_power_in_watt: 8499.713530000003 # sized from building.heating_load_in_watt=7727.012300000001, building.number_of_apartments=1
       seasonal_efficiency: null
       installation_year: null
       temperature_delta_in_celsius: 20.0
@@ -188,7 +188,7 @@ components:
     config: # built from preset: modulating
       is_modulating: true
       minimal_thermal_power_in_watt: 0.0 # sized from boiler.minimal_thermal_power_in_watt=0.0
-      maximal_thermal_power_in_watt: 8558.827420000001 # sized from boiler.maximal_thermal_power_in_watt=8558.827420000001
+      maximal_thermal_power_in_watt: 8499.713530000003 # sized from boiler.maximal_thermal_power_in_watt=8499.713530000003
       set_temperature_difference_for_full_power: 5.0
       minimum_runtime_in_seconds: 1800.0
       minimum_resting_time_in_seconds: 1800.0

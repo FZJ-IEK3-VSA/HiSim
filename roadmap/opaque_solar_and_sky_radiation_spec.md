@@ -151,10 +151,11 @@ both terms** (owner, 2026-12-02). Eq. 42 sums Φ_sol,k over the elements of the 
 neither sun nor sky, and the sun that warms the space behind it is the second sum, which 11.4.1 NOTE allows to be
 ignored (except sunspaces). The floor never counts (ground or cellar). In the German rows the rule removes the second
 wall sub-area of 24 rows (b 0.5 or 0) and no roof sub-area; in the whole catalogue 13 roof sub-areas have b = 0 (nine
-Austrian, four Irish rows) and are excluded too. Consequence: the transmission keeps its own rule, the row's largest b
-for the whole element (`BuildingInformation.EnvelopeElement`), so a wall sub-area can count in the transmission and not
-here; the two uses of the row differ there on purpose. A configured wall or roof area, or a configured U-value, carries
-b = 1, as the transmission treats it; the roof's share stays D12's.
+Austrian, four Irish rows) and are excluded too. Consequence: the transmission keeps its own rule, the
+U-value-times-area-weighted mean of the row's `b_Transmission_*` over its positive-area sub-elements for the whole
+element (`BuildingInformation.EnvelopeElement`), so a wall sub-area with b < 1 can count in the transmission and not
+here; the two uses of the row differ there on purpose. The transmission uses the fixed 0.5 for a configured floor
+U-value and 1 for a configured wall or roof U-value; the roof's share stays D12's.
 
 **D9 — U_c is the element's U-value without the thermal-bridging surcharge and without a correction for a ventilated
 layer** (owner, 2026-12-02). Eq. 46 and 47 take the transmittance of the opaque part in accordance with ISO 6946;

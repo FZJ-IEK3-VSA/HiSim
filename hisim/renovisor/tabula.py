@@ -384,9 +384,12 @@ class ElementDefault:
 
     Args:
         u_value_in_watt_per_m2_per_kelvin: The U-value the simulation uses.
-        adjustment_factor: The transmission adjustment factor it is paired with.
-        adjustment_factor_from_row: Whether that factor is the row's own ``b_Transmission``
-            (floor, facade, roof) rather than HiSim's fixed one (window, door).
+        adjustment_factor: The transmission adjustment factor it is paired with: the
+            Building's U-value-times-area-weighted row factor for floor, facade and roof,
+            or HiSim's fixed one for window and door.
+        adjustment_factor_from_row: Whether that factor is derived from the row's own
+            ``b_Transmission`` columns (floor, facade, roof) rather than HiSim's fixed one
+            (window, door).
         origin: Where the U-value comes from, in a phrase the report can quote.
         fixed_adjustment_factor: The factor the ``Building`` uses once the element's U-value is
             written -- stated or insulated --, which is HiSim's fixed one (floor 0.5, others 1)
@@ -408,9 +411,10 @@ class ArchetypeEnvelope:
     area and the request's door area and leaves every U-value unset, and read off its
     :py:meth:`~hisim.components.building.BuildingInformation.element_values`, so each value here is
     the one the simulation will use for an element the request does not describe: the area-weighted
-    average of the row's sub-element U-values with the adjustment factor the ``Building`` pairs it
-    with. A row with a door area of its own whose refurbished door U-value is ``0`` gets the row's own
-    unrefurbished ``U_Door_1`` when that is positive, otherwise the ``Building``'s estimated door U-value.
+    average of the row's sub-element U-values with the U-value-times-area-weighted adjustment factor
+    the ``Building`` pairs it with (or HiSim's fixed factor for window and door). A row with a door
+    area of its own whose refurbished door U-value is ``0`` gets the row's own unrefurbished
+    ``U_Door_1`` when that is positive, otherwise the ``Building``'s estimated door U-value.
 
     Args:
         code: The TABULA code.

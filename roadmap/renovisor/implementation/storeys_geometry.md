@@ -156,8 +156,13 @@ Cost: a core change and a new Building source hash (solar-gains cache rebuild).
 Run `storeys_geometry/eval_areas.py` and `storeys_geometry/eval_runs.py` (both write only to the
 output directory given). The estimate uses each row's own codes, so these numbers are the step a user
 takes by confirming geometry that matches the row; all 223 national SFH/TH rows (variant 001, 17
-countries) at 150 m², H_tr as HiSim computes it (area-weighted U × the element's largest b, plus
-thermal bridging).
+countries) at 150 m², H_tr as HiSim computes it (area-weighted U × the element's
+U-value-times-area-weighted b over its positive-area sub-elements, or the fixed 0.5 for a configured
+floor U-value, plus thermal bridging).
+
+*The evaluation numbers below predate hisim-6id7: they were measured while HiSim and `eval_areas.py`
+used the row's largest b. Re-run `storeys_geometry/eval_areas.py` to refresh them under the weighted
+rule.*
 
 | Estimate vs row scaling | p5 | p25 | median | p75 | p95 | beyond ±20 % |
 |---|---|---|---|---|---|---|

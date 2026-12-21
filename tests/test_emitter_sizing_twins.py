@@ -49,7 +49,7 @@ class EmitterTwin:
 
     #: The twin's building heating load, in W: the standard single-family house at its design day; :meth:`run` checks
     #: it against the building.
-    HEATING_LOAD_IN_WATT: ClassVar[float] = 7780.7522
+    HEATING_LOAD_IN_WATT: ClassVar[float] = 7727.0123
 
     #: The twin's room set temperature for heating, in °C; :meth:`run` checks it against the building.
     SET_HEATING_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 20.0

@@ -1219,7 +1219,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls. Excerpt: \"1 January 2026 23 13.5 9 4.8 4.5\" Excerpt: \"1 January 2026 23 13.5 9\""
+      "notes": "Page opened by both estimators for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_white_appliances. Excerpt: \"1 January 2026 23 13.5 9 4.8 4.5\" Excerpt: \"1 January 2026 23 13.5 9\""
     },
     {
       "id": "src_web_bbntimes_financial_pound_to_euro_gbp_eur_rate",
@@ -1581,7 +1581,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-21_ie_window_shading. Excerpt: \"The supply and installation of a fixture is work on immovable goods and is taxable at the reduced rate of VAT, subject to the two-thirds rule.\" Excerpt: \"For example, roller shutters, such as a blackout unit and sunshield.\" Excerpt: \"The supply and installation of a fitting and is taxable at the standard rate of VAT.\" Excerpt: \"Blinds are not normally regarded as fixtures.\" Excerpt: \"Curtains\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_white_appliances. Excerpt: \"The supply and installation of a fixture is work on immovable goods and is taxable at the reduced rate of VAT, subject to the two-thirds rule.\" Excerpt: \"For example, roller shutters, such as a blackout unit and sunshield.\" Excerpt: \"The supply and installation of a fitting and is taxable at the standard rate of VAT.\" Excerpt: \"Blinds are not normally regarded as fixtures.\" Excerpt: \"Curtains\" Excerpt: \"Dishwashers \u2013 including plumbed in machines\" Excerpt: \"Refrigeration units, including deep freezes\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_clean_invoice_wissen_allgemein_rolllaeden_nachruesten_kosten",
@@ -1915,6 +1915,97 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices (materials.yaml, measure_costs) and the July 2026 placeholder rows of this database; the second was told to read no other file on the machine, and its logged tool calls name neither. After the first estimate was made, an example that hinted at a VAT rate was taken out of the brief and a sentence on the price basis added; items and units did not change. Pages seen only as search results, never opened: https://www.boards.ie/discussion/comment/123446304, https://www.boards.ie/discussion/comment/114970594/.",
       "estimate_batch": "2026-12-21_ie_heating_controls"
+    },
+    {
+      "id": "src_web_euronics_collections_a_rated_appliances",
+      "citation": "euronics.ie: A Rated Appliances and Eco Appliances",
+      "url": "https://euronics.ie/collections/a-rated-appliances",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_white_appliances. Excerpt: \"8kg 1400rpm Washing Machine with SpinSave White \u20ac459.00\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_euronics_collections_dishwashers",
+      "citation": "euronics.ie: Dishwashers",
+      "url": "https://euronics.ie/collections/dishwashers",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_white_appliances. Excerpt: \"\u20ac469.00\" Excerpt: \"\u20ac699.00\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_euronics_collections_fridge_freezers",
+      "citation": "Buy Fridge Freezers Ireland | Euronics.ie",
+      "url": "https://euronics.ie/collections/fridge-freezers",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_white_appliances. Excerpt: \"\u20ac499.00\" Excerpt: \"\u20ac899.00\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_expert_a_rated_appliances",
+      "citation": "A Rated Appliances - expert.ie",
+      "url": "https://www.expert.ie/a-rated-appliances/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_white_appliances. Excerpt: \"Samsung Series 6 AI Energy 9KG Condenser Tumble Dryer - Black | DV90DG6845LBU1\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_samsung_ie_offer_carbon_offset",
+      "citation": "samsung.com: Go Eco | Samsung Ireland",
+      "url": "https://www.samsung.com/ie/offer/carbon-offset/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_white_appliances. Excerpt: \"-11 years / 284 cycles/year for a Washing Machine\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_euronics_collections_washing_machines",
+      "citation": "euronics.ie: Washing Machines \u2013 Energy Efficient Deals | Euronics Ireland",
+      "url": "https://euronics.ie/collections/washing-machines",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_white_appliances. Excerpt: \"\u20ac479.00\" Excerpt: \"\u20ac699.00\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_keanscm_products_haier_x_series_5_8kg_heat_pump_tumble_dryer",
+      "citation": "keanscm.ie: Haier X Series 5 8kg Heat Pump Tumble Dryer White | HD80-D357U1-UK",
+      "url": "https://www.keanscm.ie/products/haier-x-series-5-8kg-heat-pump-tumble-dryer-white-hd80-d357u1-uk",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_white_appliances. Excerpt: \"\u20ac429.00\" Excerpt: \"Large Shipping \u20ac39.99\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_arnotts_electrical_laundry_tumble_dryers_hotpoint_9kg_heat_p",
+      "citation": "arnotts.ie: 9Kg Heat Pump Tumble Dryer",
+      "url": "https://www.arnotts.ie/electrical/laundry/tumble-dryers/hotpoint/9kg-heat-pump-tumble-dryer/2000332799.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_white_appliances. Excerpt: \"\u20ac849.95\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_21_ie_white_appliances",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-21): price of a household's large appliances in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices (materials.yaml, measure_costs) and the July 2026 placeholder rows of this database; the second was told to read no other file on the machine, and its logged tool calls name neither. After the first estimate was made, an example that hinted at a VAT rate was taken out of the brief and a sentence on the price basis added; items and units did not change. The estimators named no page they had seen only as a search result.",
+      "estimate_batch": "2026-12-21_ie_white_appliances"
     }
   ]
 }

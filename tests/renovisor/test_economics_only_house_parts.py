@@ -175,10 +175,20 @@ class TestTheKeptPart:
         assert facts["existing_window_shading"].size == pytest.approx(35.29, abs=0.01)
         assert lines["home_inventory.already_performed_measures.window_shading.area_in_m2"] == pytest.approx(35.29, abs=0.01)
 
+    def test_the_house_s_appliances_are_renewed_at_their_irish_price(self) -> None:
+        """With the committed list, the comparison pays for appliances that wear out, although the inventory says nothing of them."""
+        result = EconomicsOnlyPlan.context(EconomicsOnlyPlan.request({}), Whitelist.load())
+        facts = {item.subject: item.facts for item in result.context.extra_cost_facts}["existing_white_appliances"]
+        register = result.context.existing_assets
+        assert register is not None
+
+        assert (facts.asset_class, facts.size, facts.price_is_unknown) == (ComponentType.WHITE_APPLIANCES, 1.0, False)
+        assert [asset.asset_class for asset in register.assets if asset.subject == "existing_white_appliances"] == [ComponentType.WHITE_APPLIANCES]
+
     def test_a_listed_measure_keeps_no_part(self) -> None:
         """While the list names every measure, the comparison pays what it paid before: no subject, no entry, no line."""
         request = request_with(stage_zero={"roof_covering": {"type_of_system": "slate", "installation_year": 1990}})
-        whitelist = Whitelist.load()
+        whitelist = acting_on()
         result = EconomicContextResult(context=EconomicsOnlyPlan.context(request, whitelist).context)
         costs = EconomicsOnlyCosts(request, apply(request, request.measures, whitelist), House.envelope(), House.FLOOR_AREA_IN_M2, whitelist=whitelist)
 

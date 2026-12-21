@@ -6,9 +6,9 @@ name: tests
 
 on:
   pull_request:
-    branches: [ main, 'bot/**' ]
+    branches: [ '**' ]
     types: [ opened, synchronize, reopened, ready_for_review, labeled ]
-  # Runs on pull requests targeting main, and on stacked bot/** pull requests once labeled 'run-ci'
+  # Runs on pull requests targeting main, and on stacked pull requests once labeled 'run-ci'
   # (not on push to main: main is already gated by the PR run and verified nightly by nightly-main.yml
   # and Monday mornings by weekly-cold-cache.yml). Runnable by hand as well via workflow_dispatch.
   workflow_dispatch:

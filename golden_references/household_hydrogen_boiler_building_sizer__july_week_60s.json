@@ -66,7 +66,7 @@
     },
     "tag": "Building",
     "unit": "W",
-    "value": 7780.752200000001
+    "value": 7727.012300000001
   },
   "BUI1.Building.Conditioned floor area (Building)": {
     "building": "BUI1",
@@ -96,7 +96,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 49.299817812831165
+    "value": 49.59550283981244
   },
   "BUI1.Building.Degree-hours of building indoor air temperature more than 0.5 K below its heating set temperature in the heating season (Building)": {
     "building": "BUI1",
@@ -171,7 +171,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 30.406685658898045
+    "value": 30.433471330708016
   },
   "BUI1.Building.Minimum building indoor air temperature in the heating season (Building)": {
     "building": "BUI1",
@@ -201,7 +201,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 20.82084676098028
+    "value": 20.83106311363694
   },
   "BUI1.Building.Rooftop area (Building)": {
     "building": "BUI1",
@@ -246,7 +246,7 @@
     },
     "tag": "Building",
     "unit": "W/m2",
-    "value": 64.19762541254126
+    "value": 63.754226897689776
   },
   "BUI1.Building.Tabula reference energy need for heating (Building)": {
     "building": "BUI1",
@@ -276,7 +276,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 80.20326882504682
+    "value": 80.4988827160766
   },
   "BUI1.Building.Temperature deviation of building indoor air temperature being below set temperature 20.0 Celsius (Building)": {
     "building": "BUI1",
@@ -306,7 +306,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": -407.3104098122713
+    "value": -412.2325514365535
   },
   "BUI1.Building.Theoretical heating demand (Building)": {
     "building": "BUI1",
@@ -337,7 +337,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 20.21313900202603
+    "value": 20.21603325450609
   },
   "BUI1.Costs.Costs of other heating fuels for simulated period": {
     "building": "BUI1",
@@ -353,7 +353,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": -42.70002499797397
+    "value": -42.69713074549391
   },
   "BUI1.Costs.Investment costs for equipment only heatpump per simulated period": {
     "building": "BUI1",
@@ -377,7 +377,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 31.82
+    "value": 31.78
   },
   "BUI1.Costs.Investment costs for equipment per simulated period minus subsidies": {
     "building": "BUI1",
@@ -385,7 +385,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 28.34
+    "value": 28.31
   },
   "BUI1.Costs.Investment costs for equipment without heatpump per simulated period": {
     "building": "BUI1",
@@ -393,7 +393,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 31.82
+    "value": 31.78
   },
   "BUI1.Costs.Investment costs for equipment without heatpump per simulated period minus subsidies": {
     "building": "BUI1",
@@ -401,7 +401,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 28.34
+    "value": 28.31
   },
   "BUI1.Costs.Investment costs upfront for equipment period minus subsidies": {
     "building": "BUI1",
@@ -409,7 +409,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 37354.29
+    "value": 37315.77
   },
   "BUI1.Costs.Maintenance costs for simulated period": {
     "building": "BUI1",
@@ -417,7 +417,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 9.35
+    "value": 9.31
   },
   "BUI1.Costs.Maintenance costs only heatpump for simulated period": {
     "building": "BUI1",
@@ -433,7 +433,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 9.35
+    "value": 9.31
   },
   "BUI1.Costs.Total costs for simulated period": {
     "building": "BUI1",
@@ -441,7 +441,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": -5.010024997973979
+    "value": -5.0771307454939105
   },
   "BUI1.Costs.Total costs only heatpump for simulated period": {
     "building": "BUI1",
@@ -457,7 +457,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": -5.010024997973979
+    "value": -5.0771307454939105
   },
   "BUI1.Electricity Meter.CO2 footprint of electricity consumption from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -754,7 +754,7 @@
     },
     "tag": "Gas Meter",
     "unit": "Euro",
-    "value": 20.21313900202603
+    "value": 20.21603325450609
   },
   "BUI1.Gas Meter.Total gas consumption (GasMeter)": {
     "building": "BUI1",
@@ -980,7 +980,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 34.99748209086813
+    "value": 34.997476229651625
   },
   "BUI1.Heat Distribution System.Max inlet temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -995,7 +995,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 34.99748209086813
+    "value": 34.997476229651625
   },
   "BUI1.Heat Distribution System.Max return temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1010,7 +1010,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 34.99748209086813
+    "value": 34.997476229651625
   },
   "BUI1.Heat Distribution System.Max temperature difference between inlet and return of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1055,7 +1055,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 26.281793822186856
+    "value": 26.278056961318796
   },
   "BUI1.Heat Distribution System.Mean inlet temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1070,7 +1070,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 26.281793822186856
+    "value": 26.278056961318796
   },
   "BUI1.Heat Distribution System.Mean return temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1085,7 +1085,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 26.281793822186856
+    "value": 26.278056961318796
   },
   "BUI1.Heat Distribution System.Mean temperature difference between inlet and return of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1130,7 +1130,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 23.357395000824514
+    "value": 23.3544575044518
   },
   "BUI1.Heat Distribution System.Min inlet temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1145,7 +1145,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 23.357395000824514
+    "value": 23.3544575044518
   },
   "BUI1.Heat Distribution System.Min return temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1160,7 +1160,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 23.357395000824514
+    "value": 23.3544575044518
   },
   "BUI1.Heat Distribution System.Min temperature difference between inlet and return of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1220,7 +1220,7 @@
     },
     "tag": "Hydrogen Boiler",
     "unit": "kg",
-    "value": 423.41
+    "value": 420.48
   },
   "BUI1.Hydrogen Boiler.CAPEX - Investment cost (CondensingHydrogenBoiler)": {
     "building": "BUI1",
@@ -1235,7 +1235,7 @@
     },
     "tag": "Hydrogen Boiler",
     "unit": "EUR",
-    "value": 4929.88
+    "value": 4895.83
   },
   "BUI1.Hydrogen Boiler.Energy Green Hydrogen consumption for doemstic hot water (CondensingHydrogenBoiler)": {
     "building": "BUI1",
@@ -1295,7 +1295,7 @@
     },
     "tag": "Hydrogen Boiler",
     "unit": "EUR",
-    "value": 20.21313900202606
+    "value": 20.21603325450609
   },
   "BUI1.Hydrogen Boiler.OPEX - Maintenance costs (CondensingHydrogenBoiler)": {
     "building": "BUI1",
@@ -1310,7 +1310,7 @@
     },
     "tag": "Hydrogen Boiler",
     "unit": "EUR",
-    "value": 3.03
+    "value": 3.0
   },
   "BUI1.Hydrogen Boiler.Thermal energy delivered for domestic hot water (CondensingHydrogenBoiler)": {
     "building": "BUI1",
@@ -1325,7 +1325,7 @@
     },
     "tag": "Hydrogen Boiler",
     "unit": "kWh",
-    "value": 72.4
+    "value": 72.5
   },
   "BUI1.Hydrogen Boiler.Thermal energy delivered for space heating (CondensingHydrogenBoiler)": {
     "building": "BUI1",
@@ -1370,7 +1370,7 @@
     },
     "tag": "Hydrogen Boiler",
     "unit": "EUR",
-    "value": 28.493139002026062
+    "value": 28.43603325450609
   },
   "BUI1.Hydrogen Boiler.Total Green Hydrogen consumption (energy) (CondensingHydrogenBoiler)": {
     "building": "BUI1",
@@ -1415,7 +1415,7 @@
     },
     "tag": "Hydrogen Boiler",
     "unit": "l",
-    "value": 22837.9
+    "value": 22841.2
   },
   "BUI1.Hydrogen Boiler.Total thermal energy delivered (CondensingHydrogenBoiler)": {
     "building": "BUI1",
@@ -1430,7 +1430,7 @@
     },
     "tag": "Hydrogen Boiler",
     "unit": "kWh",
-    "value": 72.4
+    "value": 72.5
   },
   "BUI1.Residents.Residents' total electricity consumption (UTSPConnector)": {
     "building": "BUI1",

@@ -12,16 +12,19 @@ blessed golden.
 The functions apply a rename map to the three things a run names after a member: a component reference (``Name`` or
 ``Name.Output``), a derived port, column or KPI name, which carries the member's port-name part
 (:meth:`~hisim.config.names.NameSyntax.port_name_part`, ``heating_HeatPump``), and a KPI address. A KPI address is
-renamed field by field (:func:`rename_address`), never by splitting its key.
+renamed field by field (:func:`rename_address`), never by splitting its key. :func:`metered_directly_shape` derives the
+twins' ``metered_directly`` option from a composed file without a second committed file; the twin gates and the
+translator's switch both use it.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import ClassVar, Mapping
+from typing import AbstractSet, ClassVar, Mapping, TypeVar
 
 from hisim.config.names import NameSyntax
+from hisim.energy_system.model import ComponentEntry, EnergySystemFile, ImportEntry
 from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
 
@@ -189,6 +192,112 @@ COMPOSED_TWINS: Mapping[str, ComposedTwin] = MappingProxyType(
         )
     }
 )
+
+
+#: The imports a composed file drops to make the twins' ``metered_directly`` shape, by key and expected assembly.
+METERED_DIRECTLY_DROPPED_ASSEMBLIES: Mapping[str, str] = MappingProxyType(
+    {"battery": "storage/battery", "control": "control/ems_self_consumption"}
+)
+
+#: The keys of the imports a composed file drops to make the twins' ``metered_directly`` shape.
+METERED_DIRECTLY_DROPPED_IMPORTS: frozenset[str] = frozenset(METERED_DIRECTLY_DROPPED_ASSEMBLIES)
+
+
+EntryT = TypeVar("EntryT", ComponentEntry, ImportEntry)
+
+
+def _without_dropped_optional_bindings(entry: EntryT, dropped: AbstractSet[str]) -> EntryT:
+    """Return one entry with its optional bindings to the dropped imports removed, other verbs kept."""
+    verbs = entry.verbs
+    kept = {
+        port: partner
+        for port, partner in verbs.optional_bind.items()
+        if partner.split(".", 1)[0] not in dropped
+    }
+    if len(kept) == len(verbs.optional_bind):
+        return entry
+    return entry.model_copy(update={"verbs": verbs.model_copy(update={"optional_bind": kept})})
+
+
+def metered_directly_shape(model: EnergySystemFile) -> EnergySystemFile:
+    """Return a composed file with the battery and control imports and their optional bindings removed.
+
+    Drops the imports ``battery`` and ``control`` and every ``optional-bind`` entry whose partner names one of
+    them, in top-level, group and variant-option components alike, keeping every other binding verb and entry
+    unchanged. The result is the twins' ``metered_directly`` option, the derivation the translator applies at its
+    switch and the build-only gates compare.
+
+    Raises:
+        ValueError: If the composed file does not declare both dropped imports under their expected assemblies,
+            or if another import names either assembly, so a wrong file cannot pass as the metered shape.
+    """
+    missing = sorted(name for name in METERED_DIRECTLY_DROPPED_IMPORTS if name not in model.imports)
+    if missing:
+        raise ValueError(
+            f"the composed file '{model.name}' has no {', '.join(missing)} import; the metered_directly shape "
+            f"derives from a file declaring {', '.join(sorted(METERED_DIRECTLY_DROPPED_IMPORTS))}."
+        )
+    for name, expected_assembly in METERED_DIRECTLY_DROPPED_ASSEMBLIES.items():
+        actual_assembly = model.imports[name].assembly
+        if actual_assembly != expected_assembly:
+            raise ValueError(
+                f"the composed file '{model.name}' declares import '{name}' as assembly '{actual_assembly}', not "
+                f"'{expected_assembly}'; the metered_directly shape derives only from the battery and EMS imports."
+            )
+    dropped_assemblies = frozenset(METERED_DIRECTLY_DROPPED_ASSEMBLIES.values())
+    extra = sorted(
+        name
+        for name, entry in model.imports.items()
+        if name not in METERED_DIRECTLY_DROPPED_IMPORTS and entry.assembly in dropped_assemblies
+    )
+    if extra:
+        raise ValueError(
+            f"the composed file '{model.name}' has extra battery or EMS import(s) {', '.join(extra)}; the "
+            "metered_directly shape drops exactly 'battery' and 'control'."
+        )
+    dropped = METERED_DIRECTLY_DROPPED_IMPORTS
+    return model.model_copy(
+        update={
+            "imports": {
+                name: _without_dropped_optional_bindings(entry, dropped)
+                for name, entry in model.imports.items()
+                if name not in dropped
+            },
+            "components": {
+                name: _without_dropped_optional_bindings(entry, dropped)
+                for name, entry in model.components.items()
+            },
+            "groups": {
+                name: group.model_copy(
+                    update={
+                        "components": {
+                            component_name: _without_dropped_optional_bindings(entry, dropped)
+                            for component_name, entry in group.components.items()
+                        }
+                    }
+                )
+                for name, group in model.groups.items()
+            },
+            "variants": {
+                name: variant.model_copy(
+                    update={
+                        "options": {
+                            option_name: option.model_copy(
+                                update={
+                                    "components": {
+                                        component_name: _without_dropped_optional_bindings(entry, dropped)
+                                        for component_name, entry in option.components.items()
+                                    }
+                                }
+                            )
+                            for option_name, option in variant.options.items()
+                        }
+                    }
+                )
+                for name, variant in model.variants.items()
+            },
+        }
+    )
 
 
 def rename_reference(text: str, mapping: Mapping[str, str]) -> str:

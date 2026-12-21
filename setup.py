@@ -64,6 +64,8 @@ setup(
             # JSON Schema of economics_result.json, which the staged evaluator validates every
             # document it writes against and which the frontend binds to:
             "economics/economics_result.schema.json",
+            # and the English name tables every input listed in that document and in result.json is labelled from:
+            "economics/input_names.json",
             # Vendored RenoVisor API contract, the one list of what the translator accepts
             # without acting on it, and the page of usage the image ships beside them:
             "renovisor/contract/*.yaml",

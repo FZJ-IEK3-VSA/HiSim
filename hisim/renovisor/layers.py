@@ -455,8 +455,8 @@ class EnvelopeLayers:
 
         The figure is the sum over the layers of footprint x area, so its inputs are each layer's footprint record and
         its element's area record; two layers on one element share the area record. The records are request values and
-        simulation outputs, not cost database values, so they go into a ledger of the KPI block's own
-        (`KpiBlock.input_ledger`), which the payload's input list reads.
+        simulation outputs, not cost database values, so they go into a ledger of the KPI block's own, whose records
+        `KpiBlock.inputs` carries into the payload's input list.
 
         Example: one EPS layer on a facade of 173 m2, recorded into an empty ledger, gives two records, the footprint
         (REQUEST, 11.42 kg/m2) and the area (REQUEST, 173 m2), and returns ``(0, 1)``.

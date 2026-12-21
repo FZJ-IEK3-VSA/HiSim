@@ -57,6 +57,9 @@ class NameTable(str, enum.Enum):
     TARIFF_TERMS = "tariff_terms"
     SUBJECT_FIELDS = "subject_fields"
     MEASURES = "measures"
+    MATERIAL_FIELDS = "material_fields"
+    ENVELOPE_ELEMENTS = "envelope_elements"
+    ENVELOPE_FIELDS = "envelope_fields"
 
 
 class LabelTemplate(str, enum.Enum):
@@ -74,6 +77,8 @@ class LabelTemplate(str, enum.Enum):
     EXISTING_ASSET = "existing_asset"
     TARIFF_TERM = "tariff_term"
     SUBJECT_FIELD = "subject_field"
+    MATERIAL_FIELD = "material_field"
+    ENVELOPE_FIELD = "envelope_field"
 
 
 @dataclass(frozen=True)
@@ -204,6 +209,8 @@ class InputLabels:
         names: The name tables.
         subjects: What the evaluation's cost subjects are priced as.
         scheme_names: Subsidy scheme id -> the scheme's display name in its catalogue.
+        material_names: Insulation material id (`asp_id`) -> the contract's own name of the material (`name` in
+            ``materials.yaml``), for the inputs of result.json's embodied carbon; empty where no material is named.
     """
 
     #: A device or energy price row's field, e.g. ``devices_IE.PV@2026.specific_investment``; a scenario overlay
@@ -224,6 +231,11 @@ class InputLabels:
     EXISTING_ASSET: ClassVar[Pattern[str]] = re.compile(r"^existing_assets\.(?P<row>[A-Z0-9_]+)\.(?P<field>\w+)$")
     #: A quantity the simulation computed, of one carrier or of the whole house, e.g. ``simulation.ELECTRICITY.energy_bought``.
     SIMULATED: ClassVar[Pattern[str]] = re.compile(r"^simulation\.(?:(?P<carrier>[A-Z_]+)\.)?(?P<quantity>\w+)$")
+    #: A property of an insulation material as the calculation request states it, e.g.
+    #: ``materials.eps_rigid_board.co2_footprint_a1_a3_c3_c4_kg_m2``.
+    MATERIAL: ClassVar[Pattern[str]] = re.compile(r"^materials\.(?P<material>[^.]+)\.(?P<field>\w+)$")
+    #: A quantity of one envelope element, e.g. ``envelope.facade.area_in_m2``.
+    ENVELOPE: ClassVar[Pattern[str]] = re.compile(r"^envelope\.(?P<element>[a-z_]+)\.(?P<field>\w+)$")
     #: A term of an explicit tariff contract, e.g. ``tariffs.DE_DYNAMIC_SYNTHETIC_2024.standing_charge_in_euro_per_year``.
     TARIFF: ClassVar[Pattern[str]] = re.compile(r"^tariffs\.(?P<contract>[^.]+)\.(?P<term>.+)$")
     #: A tariff term priced per time band, whose band name is the contract's own.
@@ -235,11 +247,12 @@ class InputLabels:
     #: The unit of a subsidy amount; a categorical subsidy value is the scheme's kind of benefit.
     SUBSIDY_AMOUNT_UNIT: ClassVar[str] = "EUR"
 
-    def __init__(self, names: InputNames, subjects: SubjectNaming, scheme_names: Mapping[str, str]) -> None:
-        """Keep the tables, the subjects and the scheme names, and the rule of each kind of parameter by its prefix."""
+    def __init__(self, names: InputNames, subjects: SubjectNaming, scheme_names: Mapping[str, str], material_names: Optional[Mapping[str, str]] = None) -> None:
+        """Keep the tables, the subjects, the scheme and material names, and the rule of each kind of parameter by its prefix."""
         self._names = names
         self._subjects = subjects
         self._scheme_names = dict(scheme_names)
+        self._material_names = dict(material_names or {})
         self._rules: Tuple[Tuple[str, Callable[[ParameterProvenance, str], str]], ...] = (
             ("devices_", self._database_row),
             ("energy_prices_", self._database_row),
@@ -254,6 +267,8 @@ class InputLabels:
             ("existing_assets.", self._existing_asset),
             ("simulation.", self._simulated),
             ("tariffs.", self._tariff),
+            ("materials.", self._material),
+            ("envelope.", self._envelope),
         )
 
     def label(self, record: ParameterProvenance) -> str:
@@ -417,6 +432,30 @@ class InputLabels:
         else:
             term_text = self._names.text(NameTable.TARIFF_TERMS, term)
         return self._names.compose(LabelTemplate.TARIFF_TERM, tariff_term=term_text)
+
+    def _material(self, _record: ParameterProvenance, parameter: str) -> str:
+        """Name a property of an insulation material, e.g. "EPS Rigid board, CO2 footprint per m2".
+
+        Raises:
+            InputLabelError: If the material has no name.
+        """
+        match = self.matched(self.MATERIAL, parameter)
+        if match["material"] not in self._material_names:
+            raise InputLabelError(f"The material {match['material']!r} has no name in the contract's materials.yaml.")
+        return self._names.compose(
+            LabelTemplate.MATERIAL_FIELD,
+            material=self._material_names[match["material"]],
+            material_field=self._names.text(NameTable.MATERIAL_FIELDS, match["field"]),
+        )
+
+    def _envelope(self, _record: ParameterProvenance, parameter: str) -> str:
+        """Name a quantity of an envelope element, e.g. "facade, area"."""
+        match = self.matched(self.ENVELOPE, parameter)
+        return self._names.compose(
+            LabelTemplate.ENVELOPE_FIELD,
+            envelope_element=self._names.text(NameTable.ENVELOPE_ELEMENTS, match["element"]),
+            envelope_field=self._names.text(NameTable.ENVELOPE_FIELDS, match["field"]),
+        )
 
     def _subject_field(self, parameter: str) -> str:
         """Name a field of a cost subject, ``<subject>.<field>``: the subject's name and the field's text.

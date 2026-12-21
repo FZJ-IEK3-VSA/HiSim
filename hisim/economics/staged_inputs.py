@@ -422,18 +422,22 @@ class StagedInputs:
         return InputLabels(InputNames.load(), SubjectNaming(asset_classes, measures), self._result.subsidy_scheme_names)
 
     @staticmethod
-    def input_entry(record_id: int, record: ParameterProvenance, label: str) -> Dict[str, Any]:
+    def input_entry(record_id: int, record: ParameterProvenance, label: str, staged: bool = True) -> Dict[str, Any]:
         """Return one `input_values` entry: the record as `cost_provenance.json` writes it, with its id and label.
 
-        `data_file` is left out (`parameter` names the row), and `request_stage` is required beside a `request_pointer`,
-        since each stage of a plan has its own calculation request.
+        `data_file` is left out (`parameter` names the row). In a staged plan `request_stage` is required beside a
+        `request_pointer`, since each stage has its own calculation request; a document of one calculation
+        (``result.json``, `staged` False) answers one request, and none of its inputs names a stage.
 
         Raises:
-            ValueError: If the record points into a request but names no stage.
+            ValueError: If a staged plan's record points into a request but names no stage, or a record of one
+                calculation names a stage.
         """
         written = record.to_json()
-        if written["request_pointer"] is not None and written["request_stage"] is None:
+        if staged and written["request_pointer"] is not None and written["request_stage"] is None:
             raise ValueError(f"Input {record_id} ({record.parameter}) points into a calculation request but names no stage of the plan.")
+        if not staged and written["request_stage"] is not None:
+            raise ValueError(f"Input {record_id} ({record.parameter}) names a stage, but its document answers one calculation request.")
         return {"id": record_id, "parameter": record.parameter, "label": label, **{key: written[key] for key in StagedInputs.RECORD_KEYS}}
 
     def _sources(self, inputs: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:

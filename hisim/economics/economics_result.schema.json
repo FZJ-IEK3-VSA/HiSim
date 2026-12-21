@@ -290,9 +290,15 @@
     },
     "input_values": {
       "type": "array",
-      "description": "Every input that at least one list of `value_inputs` cites, in ascending id order.",
+      "description": "Every input that at least one list of `value_inputs` cites, in ascending id order. An input that points into a request names the stage whose request it is.",
       "items": {
-        "$ref": "#/$defs/inputValue"
+        "allOf": [
+          {"$ref": "#/$defs/inputValue"},
+          {
+            "if": {"properties": {"request_pointer": {"type": "string"}}},
+            "then": {"properties": {"request_stage": {"type": "integer"}}}
+          }
+        ]
       }
     },
     "input_sources": {
@@ -928,7 +934,7 @@
             "null"
           ],
           "minimum": 0,
-          "description": "The index of the stage (`stages[].index`) whose calculation request `request_pointer` points into, since each stage of a plan is translated from a request of its own; null exactly when `request_pointer` is null."
+          "description": "In economics_result.json, the index of the stage (`stages[].index`) whose calculation request `request_pointer` points into, since each stage of a plan is translated from a request of its own; stated exactly when `request_pointer` is. Null in result.json, which answers one request, and beside a null `request_pointer`."
         }
       },
       "allOf": [
@@ -1169,18 +1175,11 @@
           "if": {
             "properties": {
               "request_pointer": {
-                "type": "string"
+                "type": "null"
               }
             }
           },
           "then": {
-            "properties": {
-              "request_stage": {
-                "type": "integer"
-              }
-            }
-          },
-          "else": {
             "properties": {
               "request_stage": {
                 "type": "null"

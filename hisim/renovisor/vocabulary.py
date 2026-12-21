@@ -338,6 +338,19 @@ class Provenance(str, Enum):
     PARTIAL = "PARTIAL"
 
 
+class PartialReason(str, Enum):
+    """Why a value of ``result.json`` is ``PARTIAL`` (cost provenance D25, renovisorissues #145).
+
+    ``SHORT_RUN`` -- the simulated period is shorter than a year and the figure was extrapolated to one.
+    ``UNREVIEWED_INPUT`` -- at least one input is a value of HiSim's cost database whose author is ``ai``: an
+    estimate nobody has checked (D18). A leaf lists its reasons in this order, and lists none unless it is
+    ``PARTIAL``.
+    """
+
+    SHORT_RUN = "short_run"
+    UNREVIEWED_INPUT = "unreviewed_input"
+
+
 class ReportStatus(str, Enum):
     """What the translation did with one request leaf, one measure or one option.
 

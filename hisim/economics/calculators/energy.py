@@ -11,8 +11,10 @@ tariff contract, and each bill component is escalated with its own rate:
   year 1 (`resolve_feed_in_escalation_rate`).
 - ENERGY_CO2_PRICE: not escalated; read off the CO2 price path per year.
 
-Every entry cites the ledger record of each rate it escalates with, and a CO2 price entry the record of the path
-point it was priced at. It also returns the operational CO2 mass per carrier, which `calculators/co2.py` folds into
+Every entry cites the ledger record of each rate it escalates with. A CO2 price entry cites the path point it was
+priced at and the price row's emission factor and CO2 price exposure; a working price a plan stated all-in cites the
+same three for the year-1 carbon price taken off it; a macroeconomic working price cites the tax and levy share it
+is stripped of. It also returns the operational CO2 mass per carrier, which `calculators/co2.py` folds into
 the CO2 result, and handles plan-stated energy prices.
 """
 
@@ -539,6 +541,10 @@ def build_energy_flows(
                 carrier, ledger, database, params, year, stated_feed_in, annualized.energy_sold_in_kwh, fraction
             )
 
+        # Each rate is recorded where an entry escalates with it, and that entry cites the record.
+        rates = EscalationRecords(ledger, params, database)
+        carrier_rate = rates.carrier(carrier)
+        working_provenance_ids = provenance_ids + (carrier_rate.provenance_id,)
         if macro:
             # Strip taxes/levies and VAT from the working price (§4.5). Migrated AS_LEGACY
             # entries carry tax_and_levy_share=0, so this is approximate for them.
@@ -546,15 +552,20 @@ def build_energy_flows(
             working_component: Optional[UncertainValue] = bill.by_category.get(CostCategory.ENERGY_WORKING)
             if working_component is not None:
                 bill.by_category[CostCategory.ENERGY_WORKING] = working_component.scale(strip)
-
-        # Each rate is recorded where an entry escalates with it, and that entry cites the record.
-        rates = EscalationRecords(ledger, params, database)
-        carrier_rate = rates.carrier(carrier)
-        working_provenance_ids = provenance_ids + (carrier_rate.provenance_id,)
+                working_provenance_ids += (database.provenance_for_price(price_entry, ledger, "tax_and_levy_share"),)
         co2_path = database.get_co2_price_path(params.country, params.co2_price_scenario)
         emission_factor = price_entry.emission_factor_in_kg_per_kwh
         annual_emissions = annualized.energy_bought_in_kwh * emission_factor
         emission_provenance_ids = (database.provenance_for_price(price_entry, ledger, "emission_factor_in_kg_per_kwh"), energy_provenance)
+        # The carbon price per kWh is the exposure times the emission factor times a path point.
+        co2_operand_ids: Tuple[int, ...] = ()
+        books_co2_price = not macro or (stated_working is not None and co2_per_kwh)
+        if books_co2_price and co2_path is not None and price_entry.co2_price_exposure > 0:
+            co2_operand_ids = (emission_provenance_ids[0], database.provenance_for_price(price_entry, ledger, "co2_price_exposure"))
+        if stated_working is not None and co2_per_kwh:
+            # The year-1 carbon price was taken off the stated all-in price, at the path point of the price basis year.
+            assert co2_path is not None
+            working_provenance_ids += co2_operand_ids + (database.provenance_for_co2_price(co2_path, year, ledger),)
 
         working_band = bill.by_category.get(CostCategory.ENERGY_WORKING, UncertainValue.exact(0.0))
         # The clamp keeps the §8.5 decomposition well-formed: a negative flexibility value would
@@ -646,6 +657,7 @@ def build_energy_flows(
                             subject=carrier.value,
                             subject_kind=SubjectKind.CARRIER,
                             provenance_ids=provenance_ids
+                            + co2_operand_ids
                             + (database.provenance_for_co2_price(co2_path, year + projection_year - 1, ledger),),
                         )
                     )

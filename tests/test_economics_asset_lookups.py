@@ -274,7 +274,7 @@ class TestReplacedAssetPriceAndLife:
     """The like-for-like price and the service life of a replaced asset are recorded where they are read."""
 
     def test_a_row_supplies_price_and_life(self, database):
-        """Without a register price both come from the row and both are recorded."""
+        """Without a register price both come from the row and both are recorded, with the register's size the price is for."""
         ledger = ProvenanceLedger()
         price, life, ids = _replaced_asset_price_and_life(_gas_heater(), database, PARAMETERS, 2026, ledger)
         entry = database.get_device_entry(ComponentType.GAS_HEATER, 2026, "DE")
@@ -283,6 +283,7 @@ class TestReplacedAssetPriceAndLife:
         assert [ledger.get(record_id).parameter for record_id in ids] == [
             "devices_DE.GAS_HEATER@2026.specific_investment",
             "devices_DE.GAS_HEATER@2026.service_life_in_years",
+            "existing_assets.GAS_HEATER.size",
         ]
 
     def test_a_register_price_is_a_configuration_and_the_life_still_the_rows(self, database):

@@ -1,8 +1,10 @@
 """The cost engine's default assumptions and the ledger records that state where each value came from.
 
 An engine default is a value the engine uses when the caller states none: the 20-year horizon, the 3 % interest
-rate, the 2 % general and investment escalation rates, the 250 EUR/t CO2 damage cost, the 2-year anyway threshold and
-the 20-year service life of a replaced asset the database does not price. `EngineDefaults.record_evaluation_defaults`
+rate, the 2 % general and investment escalation rates, the 250 EUR/t CO2 damage cost, the 2-year anyway threshold,
+the 20-year service life of a replaced asset the database does not price, the VAT rate (0) and the energy-related
+cost share (1) of a subject without a device row, and the tenant's CO2-price share (1) and apportionable maintenance
+share (0) where no allocation file states them. `EngineDefaults.record_evaluation_defaults`
 records each of them once per evaluation: as ENGINE_DEFAULT, citing the registry entry of the engine's default table
 and rated judgement by a human, when the run uses the engine's value; as CONFIG_OVERRIDE when the caller set another.
 The interest rate and the horizon are the discounting parameters a `ProvenanceReport` lists beside its entries.
@@ -22,9 +24,12 @@ from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, Pro
 class EngineParameter(str, enum.Enum):
     """An assumption of the cost engine that has an engine default; the value is the name of its field.
 
-    All but `FALLBACK_SERVICE_LIFE` are fields of `EconomicParameters`, which the caller may set. The fallback service
-    life is a constant of the engine: the service life assumed for a replaced asset that the register prices by an
-    override and the database has no row for.
+    The first seven are fields of `EconomicParameters`, which the caller may set. The others are constants of the
+    engine, used where no data file states the value: the service life of a replaced asset that the register prices by
+    an override and the database has no row for; the VAT rate and the energy-related cost share of a subject priced
+    wholly by overrides, which has no device row; the tenant's share of the CO2 price when no CO2KostAufG tier applies
+    (the building's emission intensity is unknown, or the country's allocation has no tier table); and the tenant's
+    share of maintenance in a rented building outside Germany, which has no allocation file.
     """
 
     OBSERVATION_PERIOD = "observation_period_in_years"
@@ -35,6 +40,10 @@ class EngineParameter(str, enum.Enum):
     CO2_DAMAGE_COST = "co2_damage_cost_in_euro_per_ton"
     ANYWAY_THRESHOLD = "anyway_threshold_years"
     FALLBACK_SERVICE_LIFE = "fallback_service_life_in_years"
+    ROWLESS_VAT_RATE = "vat_rate_without_device_row"
+    ROWLESS_ENERGY_RELATED_COST_SHARE = "energy_related_cost_share_without_device_row"
+    TENANT_CO2_SHARE_WITHOUT_TIER = "tenant_co2_share_without_tier"
+    FALLBACK_MAINTENANCE_APPORTIONABLE_SHARE = "maintenance_apportionable_share_without_allocation_file"
 
     @property
     def parameter_path(self) -> str:
@@ -67,6 +76,17 @@ class EngineDefaults:
     PARAMETER_PREFIX: ClassVar[str] = "parameters"
     #: Service life assumed for a replaced asset priced by an override that has no database row, in years.
     FALLBACK_SERVICE_LIFE_IN_YEARS: ClassVar[float] = 20.0
+    #: VAT rate of a subject without a device row, a fraction: its price is taken as stating no VAT, so a scheme
+    #: that funds the net cost strips nothing from it.
+    ROWLESS_VAT_RATE: ClassVar[float] = 0.0
+    #: Energy-related cost share of a subject without a device row, dimensionless: the whole purchase is energy-related,
+    #: so a replacement it makes is credited like for like rather than by a non-energy share.
+    ROWLESS_ENERGY_RELATED_COST_SHARE: ClassVar[float] = 1.0
+    #: Tenant's share of the CO2 price when no CO2KostAufG tier applies, dimensionless: the tenant pays it all, as
+    #: before the CO2KostAufG.
+    TENANT_CO2_SHARE_WITHOUT_TIER: ClassVar[float] = 1.0
+    #: Tenant's share of maintenance in a rented building outside Germany, dimensionless: the landlord pays it all.
+    FALLBACK_MAINTENANCE_APPORTIONABLE_SHARE: ClassVar[float] = 0.0
     #: Unit of each assumption as the ledger records it: "a" years, "1/a" a rate per year, "EUR/t" euro per ton CO2.
     UNITS: ClassVar[Mapping[EngineParameter, str]] = MappingProxyType({
         EngineParameter.OBSERVATION_PERIOD: "a",
@@ -77,6 +97,10 @@ class EngineDefaults:
         EngineParameter.CO2_DAMAGE_COST: "EUR/t",
         EngineParameter.ANYWAY_THRESHOLD: "a",
         EngineParameter.FALLBACK_SERVICE_LIFE: "a",
+        EngineParameter.ROWLESS_VAT_RATE: "1",
+        EngineParameter.ROWLESS_ENERGY_RELATED_COST_SHARE: "1",
+        EngineParameter.TENANT_CO2_SHARE_WITHOUT_TIER: "1",
+        EngineParameter.FALLBACK_MAINTENANCE_APPORTIONABLE_SHARE: "1",
     })
     #: The assumptions every evaluation records once, whether or not an entry cites them. The feed-in rate is
     #: recorded when a feed-in revenue escalates with it.
@@ -117,6 +141,10 @@ class EngineDefaults:
             EngineParameter.CO2_DAMAGE_COST: parameters.co2_damage_cost_in_euro_per_ton,
             EngineParameter.ANYWAY_THRESHOLD: parameters.anyway_threshold_years,
             EngineParameter.FALLBACK_SERVICE_LIFE: EngineDefaults.FALLBACK_SERVICE_LIFE_IN_YEARS,
+            EngineParameter.ROWLESS_VAT_RATE: EngineDefaults.ROWLESS_VAT_RATE,
+            EngineParameter.ROWLESS_ENERGY_RELATED_COST_SHARE: EngineDefaults.ROWLESS_ENERGY_RELATED_COST_SHARE,
+            EngineParameter.TENANT_CO2_SHARE_WITHOUT_TIER: EngineDefaults.TENANT_CO2_SHARE_WITHOUT_TIER,
+            EngineParameter.FALLBACK_MAINTENANCE_APPORTIONABLE_SHARE: EngineDefaults.FALLBACK_MAINTENANCE_APPORTIONABLE_SHARE,
         }
         return values[parameter]
 
@@ -141,17 +169,35 @@ class EngineDefaults:
         value = EngineDefaults.value_of(parameters, parameter)
         default = EngineDefaults.value_of(EconomicParameters(), parameter)
         if value == default:
-            return ParameterProvenance(
-                parameter=parameter.parameter_path,
-                value=value,
-                origin=ParameterOrigin.ENGINE_DEFAULT,
-                source_ids=(EngineDefaults.SOURCE_ID,),
-                unit=EngineDefaults.UNITS[parameter],
-                evidence_class=EngineDefaults.EVIDENCE_CLASS,
-                author=EngineDefaults.AUTHOR,
-            )
+            return EngineDefaults.default_record(parameter)
         return EngineDefaults.configured_record(
             parameter.parameter_path, value, EngineDefaults.UNITS[parameter], f"replaces the engine default {default:g}"
+        )
+
+    @staticmethod
+    def default_record(parameter: EngineParameter) -> ParameterProvenance:
+        """Return the ENGINE_DEFAULT record of one assumption at the engine's own value.
+
+        The record cites `SOURCE_ID` and is rated judgement by a human. It is the record of every constant of the
+        engine, which no caller can set, and of a field of `EconomicParameters` the run leaves at its default.
+
+        Example: for `TENANT_CO2_SHARE_WITHOUT_TIER` the record is ``parameters.tenant_co2_share_without_tier`` = 1.0
+        (unit "1"), ENGINE_DEFAULT, citing ``src_expert_engine_defaults``.
+
+        Args:
+            parameter: The assumption to record.
+
+        Returns:
+            The record, not yet interned.
+        """
+        return ParameterProvenance(
+            parameter=parameter.parameter_path,
+            value=EngineDefaults.value_of(EconomicParameters(), parameter),
+            origin=ParameterOrigin.ENGINE_DEFAULT,
+            source_ids=(EngineDefaults.SOURCE_ID,),
+            unit=EngineDefaults.UNITS[parameter],
+            evidence_class=EngineDefaults.EVIDENCE_CLASS,
+            author=EngineDefaults.AUTHOR,
         )
 
     @staticmethod

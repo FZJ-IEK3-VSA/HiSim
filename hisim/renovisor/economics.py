@@ -54,6 +54,7 @@ from hisim.economics.facts import (
     InstallationYearOrigin,
 )
 from hisim.economics.parameters import EconomicParameters
+from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 from hisim.economics.staged_record import (
     EconomicsStageRecord,
     MainSubjectRule,
@@ -597,6 +598,10 @@ class UnknownAge:
             year: The price basis year the entry must be valid at.
             country: The calculation's country.
 
+        The lookup is the engine's own (:meth:`~hisim.economics.service_life.ServiceLifeLookup.of_asset_class`),
+        which an evaluation repeats, with a ledger, to record the life an asset dated at mid-life
+        cites.
+
         Returns:
             ``(years, is_fallback)``: the entry's ``service_life_in_years`` and ``False``, or the
             engine's fallback and ``True`` when the country's data has no entry for the class, or
@@ -606,10 +611,8 @@ class UnknownAge:
             CostDataError: When the country prices the class but not at ``year``: a fault of the
                 data, not an unknown class.
         """
-        database = cls.database()
-        if not database.has_device_entry(asset_class, country):
-            return ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS, True
-        return float(database.get_device_entry(asset_class, year, country).service_life_in_years), False
+        life = ServiceLifeLookup.of_asset_class(cls.database(), asset_class, year, country)
+        return float(life.years), life.origin is LifeOrigin.ENGINE_FALLBACK
 
     @classmethod
     def installation_year(cls, asset_class: ComponentType, country: str, construction_year: int) -> Tuple[int, str]:

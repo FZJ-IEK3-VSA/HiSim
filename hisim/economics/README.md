@@ -527,6 +527,24 @@ purchase. The source ids of a ledger are looked up in the cost database's and th
 `sources.json` together (`SourceRegistry.resolve_together`); an id in both with different content
 fails the evaluation and `python -m hisim.economics validate`.
 
+The rules and shares an amount is computed with are records too. A new subject records its row's
+`vat_rate`, which a subsidy on a net eligible cost cites, and a stated `scaling_exponent`, which its
+purchase cites; a share of an eligible cost cites the records of that cost. An `ANYWAY_COST_CREDIT`
+entry cites the row's `energy_related_cost_share` and its `anyway_threshold_years_override` (or the run's
+threshold), and the replaced asset's installation year (or stated age) and size
+(`existing_assets.<CLASS>.installation_year`, `.size`, citing `inline:existing-asset register`; a
+year the request stated is `REQUEST`, an assumed one `CONFIG_OVERRIDE` naming the assumption, and a
+mid-life year also cites the life it halves). A subject without a row takes the engine's VAT rate (0)
+and energy-related share (1) as `ENGINE_DEFAULT` records. The service lives the staged plan writes down
+residual values over and the translator dates assets by come from one lookup
+(`service_life.ServiceLifeLookup`) that records them. A CO2 price entry cites the row's emission
+factor and `co2_price_exposure`; a stated all-in working price cites both and the year-1 path point
+taken off it; the macroeconomic working price cites the `tax_and_levy_share` it is stripped of. Under
+a tenancy, the CO2 price and the maintenance split cite the CO2 tier (or the engine's 100 % tenant
+share without a tier) with the building's emission intensity, and the apportionable maintenance share;
+the levy cites the living area and cold rent that cap it. The three building facts are
+`economic_context.<field>` records of origin `CONFIG_OVERRIDE`.
+
 Today every value is `judgement`: no source in the registries stores the passage that states the
 number, so none can be checked. The author is `ai` where the statement cites an AI-made source
 (`src_ai_estimates`, the AI-transcribed `src_seai_*` statutes), `human` elsewhere; every band

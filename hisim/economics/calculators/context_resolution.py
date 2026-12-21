@@ -14,17 +14,19 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from types import MappingProxyType
+from typing import ClassVar, List, Mapping, Optional, Tuple
 
 from hisim import log
 from hisim.economics.calculators.escalation import EscalationRecords, escalate, investment_escalation_rate
 from hisim.economics.database import CostDatabase, CostDataError, DeviceEntry, ResolvedDeviceEntry
 from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
-from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister
+from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister, InstallationYearOrigin
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
 from hisim.economics.results import AnywayBasisKinds
+from hisim.economics.service_life import ServiceLifeLookup
 from hisim.economics.timeline import CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
@@ -81,6 +83,103 @@ class RegisterCostField(str, enum.Enum):
         )
 
 
+class RegisterStatement:
+    """The ledger records of what the existing-asset register states about an asset's age and size.
+
+    The age dates a kept asset's first replacement and a replaced asset's remaining life, so its sunk cost and its
+    anyway credit; the size prices a replaced asset like for like from its class's row. The register carries no
+    source of its own, so each record cites the register; where the installation year is an assumption of the
+    translator, the record's detail says which, and the mid-life default also cites the service life it halves.
+    """
+
+    #: The inline source of every register statement recorded here.
+    SOURCE_ID: ClassVar[str] = "inline:existing-asset register"
+    #: What a record says about an installation year, by where the year came from (`ExistingAsset.installation_year_origin`).
+    YEAR_DETAILS: ClassVar[Mapping[Optional[InstallationYearOrigin], str]] = MappingProxyType({
+        None: "the installation year the register states",
+        InstallationYearOrigin.REQUEST: "the installation year the request states",
+        InstallationYearOrigin.MID_LIFE_DEFAULT: (
+            "assumed at mid-life: the price basis year less half the asset class's service life, never before the "
+            "building's construction year, as the request states no year"
+        ),
+        InstallationYearOrigin.CONSTRUCTION_YEAR_DEFAULT: "assumed to be the building's construction year, as no year is stated",
+        InstallationYearOrigin.STAGE: "the year the stage that bought it starts",
+    })
+
+    @staticmethod
+    def age_record(asset: ExistingAsset) -> ParameterProvenance:
+        """Return the record of the age a register asset is priced at: its stated age, else its installation year.
+
+        Example: a boiler the request dates to 2008 becomes ``existing_assets.GAS_HEATER.installation_year`` = 2008,
+        origin REQUEST; one dated by the mid-life default is CONFIG_OVERRIDE with the default named in `detail`, since
+        the translator set it. A subject an earlier stage of a staged plan bought is aged by its stated age, recorded
+        as ``existing_assets.<class>.stated_age_in_years`` in years. A calendar year has no unit.
+
+        Args:
+            asset: The register entry.
+
+        Returns:
+            The record, not yet interned.
+        """
+        prefix = f"existing_assets.{asset.asset_class.name}"
+        if asset.stated_age_in_years is not None:
+            return ParameterProvenance(
+                parameter=f"{prefix}.stated_age_in_years",
+                value=float(asset.stated_age_in_years),
+                origin=ParameterOrigin.CONFIG_OVERRIDE,
+                source_ids=(RegisterStatement.SOURCE_ID,),
+                detail="the age at the plan's year 0 of a subject an earlier stage of the plan bought",
+                unit="a",
+            )
+        origin = asset.installation_year_origin
+        return ParameterProvenance(
+            parameter=f"{prefix}.installation_year",
+            value=float(asset.installation_year),
+            origin=ParameterOrigin.REQUEST if origin is InstallationYearOrigin.REQUEST else ParameterOrigin.CONFIG_OVERRIDE,
+            source_ids=(RegisterStatement.SOURCE_ID,),
+            detail=RegisterStatement.YEAR_DETAILS[origin],
+        )
+
+    @staticmethod
+    def size_record(asset: ExistingAsset) -> ParameterProvenance:
+        """Return the record of a register asset's size, e.g. ``existing_assets.GAS_HEATER.size`` = 24 kW."""
+        return ParameterProvenance(
+            parameter=f"existing_assets.{asset.asset_class.name}.size",
+            value=float(asset.size),
+            origin=ParameterOrigin.CONFIG_OVERRIDE,
+            source_ids=(RegisterStatement.SOURCE_ID,),
+            unit=asset.size_unit.value,
+        )
+
+    @staticmethod
+    def age_record_ids(
+        asset: ExistingAsset, database: CostDatabase, country: str, price_basis_year: int, ledger: ProvenanceLedger
+    ) -> Tuple[int, ...]:
+        """Record a register asset's age (`age_record`) and, for a mid-life year, the service life it halves.
+
+        The translator dates an undated asset with `ServiceLifeLookup.of_asset_class` at the price basis year; the same
+        lookup here records the class's row, or the engine's fallback life, so the year cites what it was derived
+        from.
+
+        Args:
+            asset: The register entry, kept or replaced.
+            database: The cost database the run is priced with.
+            country: The country of the device file.
+            price_basis_year: The year the class's row must be valid at.
+            ledger: The evaluation's ledger.
+
+        Returns:
+            The id of the age record, followed by the service life's ids for a mid-life year.
+
+        Raises:
+            CostDataError: If a mid-life year's class has rows in the country but none valid at the price basis year.
+        """
+        record_ids: Tuple[int, ...] = (ledger.record(RegisterStatement.age_record(asset)),)
+        if asset.stated_age_in_years is None and asset.installation_year_origin is InstallationYearOrigin.MID_LIFE_DEFAULT:
+            record_ids += ServiceLifeLookup.of_asset_class(database, asset.asset_class, price_basis_year, country, ledger).provenance_ids
+        return record_ids
+
+
 @dataclass
 class DeviceCosting:
     """The resolved year-0 cost building blocks of one subject, per slot.
@@ -130,6 +229,12 @@ class DeviceCosting:
     #: The record of `removal_cost_of_replaced`, the register's statement or the replaced asset's row; empty when
     #: nothing is replaced.
     removal_provenance_ids: Tuple[int, ...] = ()
+    #: The record of `vat_rate`: the device row's, or the engine's for a subject without a row. Recorded for a new
+    #: investment, the only purchase a subsidy scheme funds; a scheme that funds the net cost strips it.
+    vat_rate_provenance_ids: Tuple[int, ...] = ()
+    #: The records of `energy_related_cost_share` and `anyway_threshold_years`, which decide whether and how a
+    #: replacement is credited; recorded when the subject replaces a registered asset.
+    anyway_rule_provenance_ids: Tuple[int, ...] = ()
 
     def purchase_blocks(self) -> Tuple[UncertainValue, UncertainValue, UncertainValue]:
         """Return the year-0 purchase as `(investment, planning, removal)`, the three year-0 categories.
@@ -390,15 +495,7 @@ def resolve_device(
             raise
 
     def override_record(field_name: str, value) -> int:
-        return ledger.record(
-            ParameterProvenance(
-                parameter=f"{subject}.{field_name}",
-                value=value,
-                origin=ParameterOrigin.CONFIG_OVERRIDE,
-                source_ids=(f"inline:{facts.override_source or 'override without source (migration mode)'}",),
-                detail=facts.override_source,
-            )
-        )
+        return ledger.record(ParameterProvenance.of_override(subject, field_name, value, facts.override_source))
 
     if facts.investment_cost_override_in_euro is not None:
         device_cost = facts.investment_cost_override_in_euro.scale(float(facts.count))
@@ -407,6 +504,9 @@ def resolve_device(
         assert resolved is not None
         device_cost = resolved.entry.investment_for_size(facts.size).scale(float(facts.count))
         provenance_ids.append(resolved.provenance_id("specific_investment"))
+        if resolved.entry.per_unit is not None and resolved.entry.scaling_exponent is not None:
+            # The price grows with the size to this power instead of linearly.
+            provenance_ids.append(database.provenance_for_device(resolved.entry, ledger, "scaling_exponent"))
     if facts.installation_cost_override_in_euro is not None:
         installation_cost = facts.installation_cost_override_in_euro
         provenance_ids.append(override_record("installation_cost_override_in_euro", installation_cost))
@@ -435,20 +535,10 @@ def resolve_device(
         provenance_ids.append(resolved.provenance_id("fixed_operation_cost_in_euro_per_year"))
     else:
         fixed_operation = UncertainValue.exact(0.0)
-    if facts.lifetime_override_in_years is not None:
-        service_life = facts.lifetime_override_in_years
-        provenance_ids.append(override_record("lifetime_override_in_years", service_life))
-    elif facts.lifetime_of_asset_class is not None:
-        # Part of another subject's system: renewed on that class's life.
-        companion = database.resolve_device_entry(
-            facts.lifetime_of_asset_class, year, parameters.country, ledger, ["service_life_in_years"]
-        )
-        service_life = companion.entry.service_life_in_years
-        provenance_ids.append(companion.provenance_id("service_life_in_years"))
-    else:
-        assert resolved is not None
-        service_life = resolved.entry.service_life_in_years
-        provenance_ids.append(resolved.provenance_id("service_life_in_years"))
+    # An override wins; a part of another subject's system is renewed on that class's life.
+    life = ServiceLifeLookup.of_subject(database, subject, facts, year, parameters.country, ledger)
+    service_life = life.years
+    provenance_ids.extend(life.provenance_ids)
     purchase_override = facts.purchase_cost_override_in_euro
     if purchase_override is not None:
         provenance_ids.append(override_record("purchase_cost_override_in_euro", purchase_override))
@@ -475,6 +565,7 @@ def resolve_device(
         # never at the weather year.
         age = _age(verdict.kept_asset, ageing_reference_year)
         first_replacement_year = max(1, int(round(service_life - age)))
+        provenance_ids.extend(RegisterStatement.age_record_ids(verdict.kept_asset, database, parameters.country, year, ledger))
     if context == InstallationContext.STATUS_QUO and register is None:
         log.warning(
             f"STATUS_QUO without an existing-asset register: treating {subject} "
@@ -485,9 +576,18 @@ def resolve_device(
 
     removal_cost = UncertainValue.exact(0.0)
     removal_provenance_ids: Tuple[int, ...] = ()
+    anyway_rule_provenance_ids: Tuple[int, ...] = ()
     if is_new_investment and replaced_asset is not None:
         # Disposal of the replaced device type (§3.5 removal_cost), from the replaced asset's own row.
         removal_cost, removal_provenance_ids = resolve_removal_cost(replaced_asset, database, parameters.country, year, ledger)
+        anyway_rule_provenance_ids = _anyway_rule_record_ids(entry, database, parameters, ledger)
+    vat_rate_provenance_ids: Tuple[int, ...] = ()
+    if is_new_investment:
+        vat_rate_provenance_ids = (
+            (database.provenance_for_device(entry, ledger, "vat_rate"),)
+            if entry is not None
+            else (ledger.record(EngineDefaults.default_record(EngineParameter.ROWLESS_VAT_RATE)),)
+        )
 
     return DeviceCosting(
         subject=subject,
@@ -501,12 +601,14 @@ def resolve_device(
         fixed_operation_cost=fixed_operation,
         service_life_years=service_life,
         embodied_co2_kg=embodied_co2,
-        vat_rate=entry.vat_rate if entry is not None else 0.0,
+        vat_rate=entry.vat_rate if entry is not None else EngineDefaults.ROWLESS_VAT_RATE,
         provenance_ids=tuple(provenance_ids),
         is_new_investment=is_new_investment,
         first_replacement_year=first_replacement_year,
         energy_related_cost_share=(
-            entry.energy_related_cost_share if entry is not None else UncertainValue.exact(1.0)
+            entry.energy_related_cost_share
+            if entry is not None
+            else UncertainValue.exact(EngineDefaults.ROWLESS_ENERGY_RELATED_COST_SHARE)
         ),
         anyway_threshold_years=(
             entry.anyway_threshold_years_override
@@ -517,7 +619,30 @@ def resolve_device(
         purchase_override=purchase_override,
         embodied_co2_provenance_ids=embodied_co2_provenance_ids,
         removal_provenance_ids=removal_provenance_ids,
+        vat_rate_provenance_ids=vat_rate_provenance_ids,
+        anyway_rule_provenance_ids=anyway_rule_provenance_ids,
     )
+
+
+def _anyway_rule_record_ids(
+    entry: Optional[DeviceEntry], database: CostDatabase, parameters: EconomicParameters, ledger: ProvenanceLedger
+) -> Tuple[int, int]:
+    """Record the energy-related cost share and the anyway threshold a replacement's credit is decided by.
+
+    Both come from the subject's device row: the share always, the threshold when the row overrides it; otherwise
+    the threshold is the run's `anyway_threshold_years` (an engine default or the caller's value). A subject without
+    a row is fully energy-related, an engine default.
+
+    Returns:
+        The ids of the share's and the threshold's records.
+    """
+    if entry is None:
+        share_id = ledger.record(EngineDefaults.default_record(EngineParameter.ROWLESS_ENERGY_RELATED_COST_SHARE))
+    else:
+        share_id = database.provenance_for_device(entry, ledger, "energy_related_cost_share")
+    if entry is not None and entry.anyway_threshold_years_override is not None:
+        return share_id, database.provenance_for_device(entry, ledger, "anyway_threshold_years_override")
+    return share_id, EngineDefaults.record(ledger, parameters, EngineParameter.ANYWAY_THRESHOLD)
 
 
 def resolve_removal_cost(
@@ -577,9 +702,10 @@ def _replaced_asset_price_and_life(
     """Return the replaced asset's like-for-like price, its service life and the ledger ids of both.
 
     The price is the register's `replacement_cost_override_in_euro` when it states one (recorded as CONFIG_OVERRIDE
-    citing the register), else the class's row priced at the asset's size; the life is the row's. Without a row the
-    register's price is used with the engine's fallback service life, which cites its ENGINE_DEFAULT record. Without a
-    ledger (arithmetic-only tests) nothing is recorded and the ids are empty.
+    citing the register), else the class's row priced at the asset's size, which then cites the register's size too;
+    the life is the row's. Without a row the register's price is used with the engine's fallback service life, which
+    cites its ENGINE_DEFAULT record. Without a ledger (arithmetic-only tests) nothing is recorded and the ids are
+    empty.
 
     Raises:
         CostDataError: When the class has no row and the register states no price.
@@ -593,6 +719,10 @@ def _replaced_asset_price_and_life(
         else:
             resolved = database.resolve_device_entry(replaced.asset_class, price_basis_year, parameters.country, ledger, fields)
             old_entry, record_ids = resolved.entry, resolved.provenance_ids
+            if override is None:
+                record_ids += (ledger.record(RegisterStatement.size_record(replaced)),)
+                if old_entry.per_unit is not None and old_entry.scaling_exponent is not None:
+                    record_ids += (database.provenance_for_device(old_entry, ledger, "scaling_exponent"),)
         like_for_like = override if override is not None else old_entry.investment_for_size(replaced.size)
         old_life = old_entry.service_life_in_years
     except CostDataError as err:
@@ -643,9 +773,10 @@ def resolve_replaced_asset(
         parameters: Economic parameters: the country and the escalation-rate fallbacks.
         price_basis_year: The economic "today" the replaced asset's price is looked up for.
         ageing_reference_year: Calendar year of the timeline's year 0, at which the replaced asset's age is measured.
-        ledger: Provenance ledger the replaced asset's price and service life (or the register's price and the
-            fallback life), the applied anyway share and the escalation rate of the credit are recorded in, all cited
-            by the credit entry; optional for arithmetic-only tests.
+        ledger: Provenance ledger the replaced asset's price, size, age and service life (or the register's price and
+            the fallback life), the applied anyway share and the escalation rate of the credit are recorded in, all
+            cited by the credit entry with the records of the coupled-cost share and the anyway threshold; optional for
+            arithmetic-only tests.
 
     Returns:
         A `ReplacedAssetOutcome`. `sunk_cost` is always present (possibly zero); `credit_entry` is None unless a
@@ -725,6 +856,9 @@ def resolve_replaced_asset(
             # The credit was escalated to its year with this class's investment rate.
             EscalationRecords(ledger, parameters, database).investment(rate_class).provenance_id,
         ) + replaced_asset_ids  # the old asset's life dates the credit; its price is the like-for-like basis
+        # Its age dates the credit too; the coupled-cost share chose the branch and the threshold made it due.
+        provenance_ids += RegisterStatement.age_record_ids(replaced, database, parameters.country, price_basis_year, ledger)
+        provenance_ids += costing.anyway_rule_provenance_ids
     return ReplacedAssetOutcome(
         sunk_cost=sunk_cost,
         credit_entry=CashFlowEntry(

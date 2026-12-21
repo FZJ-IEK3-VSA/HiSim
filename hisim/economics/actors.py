@@ -9,16 +9,18 @@ CO2 cost split (CO2KostAufG) and the modernization levy (§559/§559e BGB); its 
 
 from __future__ import annotations
 
+import enum
 import json
 import os
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
 from typing import ClassVar, FrozenSet, Iterable, List, Mapping, Optional, Protocol, Sequence, Tuple, Union
 
 from hisim.economics.catalog_entries import CostDataError
+from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
 from hisim.economics.results import LevyBindingMechanism
-from hisim.economics.sources import EvidenceStatement, FieldEvidence
+from hisim.economics.sources import FieldEvidence
 from hisim.economics.timeline import (
     Actor,
     AllocationTarget,
@@ -86,6 +88,45 @@ class ModernizationLevySubjectBasis:
         )
 
 
+class TenancyFact(str, enum.Enum):
+    """A building or tenancy fact the allocation rules read; the value is its field of `AllocationContext`.
+
+    The caller states each one in the evaluation inputs (`bridge.EconomicContext`; the RenoVisor translator fills the
+    living area from the request's floor area), so a record cites the economic context. The emission intensity selects
+    the CO2KostAufG tier, the living area turns the levy caps per m2 into euro, and the cold rent selects the cap.
+    """
+
+    BUILDING_EMISSIONS = "building_specific_emissions_in_kg_per_m2_a"
+    LIVING_AREA = "living_area_in_m2"
+    COLD_RENT = "current_cold_rent_in_euro_per_m2_month"
+
+    @property
+    def unit(self) -> str:
+        """Return the unit the ledger records the fact in, e.g. "m2" for the living area."""
+        return {
+            TenancyFact.BUILDING_EMISSIONS: "kg/(m2*a)",
+            TenancyFact.LIVING_AREA: "m2",
+            TenancyFact.COLD_RENT: "EUR/(m2*month)",
+        }[self]
+
+    def record(self, value: float) -> ParameterProvenance:
+        """Return the CONFIG_OVERRIDE record of the fact's value, e.g. ``economic_context.living_area_in_m2`` = 70 m2.
+
+        Args:
+            value: The value the evaluation inputs state, in the fact's unit.
+
+        Returns:
+            The record, citing the economic context as an inline source; not yet interned.
+        """
+        return ParameterProvenance(
+            parameter=f"economic_context.{self.value}",
+            value=float(value),
+            origin=ParameterOrigin.CONFIG_OVERRIDE,
+            source_ids=(f"inline:stated in the economic context ({self.value})",),
+            unit=self.unit,
+        )
+
+
 @dataclass
 class AllocationContext:
     """Building and tenancy facts the allocation rules need.
@@ -112,8 +153,14 @@ class AllocationContext:
     avoided_maintenance_in_euro: UncertainValue = field(default_factory=lambda: UncertainValue.exact(0.0))
     #: Per-measure breakdown of the three figures above, for the §559/§559e split.
     levy_subjects: List[ModernizationLevySubjectBasis] = field(default_factory=list)
-    #: The records the levy entries cite: those of the levy basis and of the ruleset's levy rule.
+    #: The records the levy entries cite: those of the levy basis, of the ruleset's levy rule and of the living area
+    #: and cold rent that set its caps.
     levy_provenance_ids: Tuple[int, ...] = ()
+    #: The records the split carbon-price entries cite: the tier and the emission intensity that chose it, or the
+    #: engine's share where no tier applies. Filled by `AllocationRuleset.with_recorded_inputs`.
+    co2_split_provenance_ids: Tuple[int, ...] = ()
+    #: The record the split maintenance entries cite: the apportionable maintenance share.
+    maintenance_split_provenance_ids: Tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         """Check that the per-measure levy breakdown adds up to the aggregate levy basis.
@@ -169,6 +216,15 @@ class AllocationRuleset(Protocol):
         """Return one ledger record per parameter of the levy rule the levy is computed with; empty without a levy."""
         ...  # pylint: disable=unnecessary-ellipsis
 
+    def with_recorded_inputs(self, ctx: AllocationContext, ledger: ProvenanceLedger) -> AllocationContext:
+        """Record every value the allocation reads besides the timeline, and return the context citing them.
+
+        The levy rule, the facts that cap the levy and the shares that split entries are recorded in the ledger, and
+        their ids are added to the context's `levy_provenance_ids`, `co2_split_provenance_ids` and
+        `maintenance_split_provenance_ids`, which the levy and the split entries cite.
+        """
+        ...  # pylint: disable=unnecessary-ellipsis
+
 
 class OwnerOccupierRuleset:
     """The trivial allocation: the owner-occupier pays everything.
@@ -193,6 +249,10 @@ class OwnerOccupierRuleset:
     def levy_rule_records(self) -> List[ParameterProvenance]:
         """No records: an owner-occupier has no levy rule."""
         return []
+
+    def with_recorded_inputs(self, ctx: AllocationContext, ledger: ProvenanceLedger) -> AllocationContext:  # pylint: disable=unused-argument
+        """Return the context unchanged: an owner-occupier's allocation reads nothing but the timeline."""
+        return ctx
 
 
 @dataclass
@@ -341,23 +401,52 @@ class Co2CostSplitTier:
     tenant_share: float  # fraction of the CO2-price component the tenant pays, in [0, 1]
 
 
+def split_between_tenant_and_landlord(entry: CashFlowEntry, tenant_share: float, share_provenance_ids: Tuple[int, ...]) -> List[CashFlowEntry]:
+    """Return an entry split into the tenant's share and the landlord's rest, each citing the share's records too.
+
+    Example: a 100 EUR carbon-price entry citing (3,) with a tenant share of 0.7 citing (8, 9) becomes a 70 EUR
+    TENANT entry and a 30 EUR LANDLORD entry, both citing (3, 8, 9). A share of 1 or 0 leaves one entry, since the
+    other part would be zero.
+
+    Args:
+        entry: The unallocated entry.
+        tenant_share: The tenant's share in [0, 1], dimensionless.
+        share_provenance_ids: The records of the share, appended to the entry's own ids where not already cited.
+
+    Returns:
+        The tenant's part first, then the landlord's.
+    """
+    provenance_ids = entry.provenance_ids + tuple(record_id for record_id in share_provenance_ids if record_id not in entry.provenance_ids)
+    split: List[CashFlowEntry] = []
+    if tenant_share > 0:
+        split.append(replace(entry.scaled(tenant_share).with_payer(Actor.TENANT), provenance_ids=provenance_ids))
+    if tenant_share < 1:
+        split.append(replace(entry.scaled(1.0 - tenant_share).with_payer(Actor.LANDLORD), provenance_ids=provenance_ids))
+    return split
+
+
 def allocation_entries_for_target(
     entry: CashFlowEntry,
     target: str,
     tenant_co2_share: float,
     maintenance_apportionable_share: float,
+    co2_split_provenance_ids: Tuple[int, ...] = (),
+    maintenance_split_provenance_ids: Tuple[int, ...] = (),
 ) -> List[CashFlowEntry]:
     """Return the allocated copies of one timeline entry for its declared `AllocationTarget`.
 
     This is the only switch over the allocation target vocabulary: every declared target has an explicit branch, and
     an unknown target raises instead of silently charging the landlord. Split targets scale the entry into
-    complementary tenant and landlord shares; a target of ``SYSTEM`` keeps the entry on the system payer.
+    complementary tenant and landlord shares (`split_between_tenant_and_landlord`), which also cite the records of
+    their share; a target of ``SYSTEM`` keeps the entry on the system payer.
 
     Args:
         entry: The unallocated timeline entry to assign.
         target: Its `AllocationTarget` value from `timeline.CategorySpecs.BY_CATEGORY`.
         tenant_co2_share: Tenant share of the CO2 price in [0, 1].
         maintenance_apportionable_share: Tenant share of maintenance in [0, 1].
+        co2_split_provenance_ids: The records of the tenant's CO2 share, cited by the split carbon-price entries.
+        maintenance_split_provenance_ids: The records of the maintenance share, cited by the split maintenance entries.
 
     Returns:
         The entry re-tagged or split in input order.
@@ -370,19 +459,9 @@ def allocation_entries_for_target(
     if target == AllocationTarget.TENANT:
         return [entry.with_payer(Actor.TENANT)]
     if target == AllocationTarget.CO2_SPLIT:
-        split: List[CashFlowEntry] = []
-        if tenant_co2_share > 0:
-            split.append(entry.scaled(tenant_co2_share).with_payer(Actor.TENANT))
-        if tenant_co2_share < 1:
-            split.append(entry.scaled(1.0 - tenant_co2_share).with_payer(Actor.LANDLORD))
-        return split
+        return split_between_tenant_and_landlord(entry, tenant_co2_share, co2_split_provenance_ids)
     if target == AllocationTarget.MAINTENANCE_SPLIT:
-        split = []
-        if maintenance_apportionable_share > 0:
-            split.append(entry.scaled(maintenance_apportionable_share).with_payer(Actor.TENANT))
-        if maintenance_apportionable_share < 1:
-            split.append(entry.scaled(1.0 - maintenance_apportionable_share).with_payer(Actor.LANDLORD))
-        return split
+        return split_between_tenant_and_landlord(entry, maintenance_apportionable_share, maintenance_split_provenance_ids)
     if target == AllocationTarget.SYSTEM:
         return [entry]
     if target == AllocationTarget.TRANSFER_PAIR:
@@ -428,8 +507,12 @@ class DE2024Ruleset:
         if spec.allocation_target == AllocationTarget.TENANT
     )
 
+    #: The key of the tenant-share table of the CO2KostAufG in the allocation file, and of its provenance block.
+    CO2_TIERS_KEY: ClassVar[str] = "co2_cost_split_tiers"
+    #: The key of the tenant's share of maintenance in the allocation file, and of its provenance block.
+    MAINTENANCE_SHARE_KEY: ClassVar[str] = "maintenance_apportionable_share"
     #: The fields of ``allocation_DE_2024.json`` a ruleset is built from; each needs its own provenance block.
-    PROVENANCE_KEYS: Tuple[str, ...] = ("maintenance_apportionable_share", "modernization_levy", "co2_cost_split_tiers")
+    PROVENANCE_KEYS: Tuple[str, ...] = (MAINTENANCE_SHARE_KEY, LEVY_KEY, CO2_TIERS_KEY)
 
     def __init__(
         self,
@@ -437,20 +520,23 @@ class DE2024Ruleset:
         co2_tiers: Optional[List[Co2CostSplitTier]] = None,
         maintenance_apportionable_share: float = 0.5,
         apply_modernization_levy: bool = True,
-        levy_evidence: Optional[EvidenceStatement] = None,
+        evidence: Optional[FieldEvidence] = None,
+        is_engine_fallback: bool = False,
     ) -> None:
-        """Create a ruleset from explicit parameters; production code uses :meth:`load` instead.
+        """Create a ruleset from explicit parameters; production code uses :meth:`load` or :func:`get_ruleset` instead.
 
         Direct construction is how the non-German fallback and tests get a ruleset without a levy or tier table. An
         empty ``co2_tiers`` list is allowed: :meth:`tenant_co2_share` then charges the whole carbon price to the
-        tenant. `levy_evidence` is the statement of the file's levy rule; a ruleset built in Python has none, and its
-        levy rule is recorded as an in-memory definition.
+        tenant. `evidence` holds the provenance blocks of the file the ruleset was loaded from. A ruleset without them
+        records its values as the engine's defaults if it is the engine's fallback for a country without an allocation
+        file (`is_engine_fallback`), else as an in-memory definition (a ruleset built in Python, as tests do).
         """
         self.levy = levy or ModernizationLevyParameters()
         self.co2_tiers = co2_tiers or []
         self.maintenance_apportionable_share = maintenance_apportionable_share
         self.apply_modernization_levy = apply_modernization_levy
-        self.levy_evidence = levy_evidence
+        self.evidence = evidence
+        self.is_engine_fallback = is_engine_fallback
 
     @classmethod
     def load(cls, base_path: Optional[str] = None) -> "DE2024Ruleset":
@@ -503,7 +589,7 @@ class DE2024Ruleset:
             levy=levy,
             co2_tiers=tiers,
             maintenance_apportionable_share=raw.get("maintenance_apportionable_share", 0.5),
-            levy_evidence=evidence.statement_for(DE2024Ruleset.LEVY_KEY),
+            evidence=evidence,
         )
 
     def tenant_co2_share(self, emissions_in_kg_per_m2_a: Optional[float]) -> float:
@@ -518,14 +604,135 @@ class DE2024Ruleset:
                 or None if the run did not produce them.
 
         Returns:
-            The tenant's share in [0, 1]; 1.0 when no intensity is known or no tier table is configured.
+            The tenant's share in [0, 1]; the engine's `TENANT_CO2_SHARE_WITHOUT_TIER` (1.0, the pre-2023 rule) when
+            no intensity is known or no tier table is configured.
+        """
+        tier = self.co2_tier_for(emissions_in_kg_per_m2_a)
+        return EngineDefaults.TENANT_CO2_SHARE_WITHOUT_TIER if tier is None else tier.tenant_share
+
+    def co2_tier_for(self, emissions_in_kg_per_m2_a: Optional[float]) -> Optional[Co2CostSplitTier]:
+        """Return the CO2KostAufG tier a building's emission intensity falls into, or None if no tier applies.
+
+        Example: in the shipped table 34 kg CO2/(m2*a) falls into the tier below 37, which puts 50 % on the tenant.
+        The first tier whose bound lies above the intensity wins; an intensity above every bound falls into the last.
+
+        Args:
+            emissions_in_kg_per_m2_a: The building's specific emissions in kg CO2 per m2 and year, or None if unknown.
+
+        Returns:
+            The tier, or None when the intensity is unknown or the ruleset has no tier table.
         """
         if emissions_in_kg_per_m2_a is None or not self.co2_tiers:
-            return 1.0  # without intensity data the tenant pays (conservative pre-2023 default)
+            return None
         for tier in self.co2_tiers:
             if tier.max_emissions_in_kg_per_m2_a is None or emissions_in_kg_per_m2_a < tier.max_emissions_in_kg_per_m2_a:
-                return tier.tenant_share
-        return self.co2_tiers[-1].tenant_share
+                return tier
+        return self.co2_tiers[-1]
+
+    def rule_record(self, key: str, name: Optional[str], value: Union[float, str], unit: Optional[str], detail: Optional[str]) -> ParameterProvenance:
+        """Return the record of one value of the allocation rule, under the file's key and the field's name.
+
+        A ruleset loaded from ``allocation_DE_2024.json`` records a DATABASE_ENTRY citing the sources, class and author
+        of the key's provenance block, e.g. ``allocation_DE_2024.maintenance_apportionable_share`` = 0.5. A ruleset built
+        in Python records an IN_MEMORY_DEFINITION under the same path, whose detail says so.
+
+        Args:
+            key: The key of the value's block in the file, e.g. "co2_cost_split_tiers".
+            name: The field under the key, e.g. "tenant_share", or None when the key holds the value itself.
+            value: The value as recorded.
+            unit: Its unit, or None for a categorical value.
+            detail: What the record says beside the value, or None.
+
+        Returns:
+            The record, not yet interned.
+        """
+        path = f"{os.path.splitext(DE2024Ruleset.FILE_NAME)[0]}.{key}" + (f".{name}" if name is not None else "")
+        if self.evidence is None:
+            return ParameterProvenance(
+                parameter=path,
+                value=value,
+                origin=ParameterOrigin.IN_MEMORY_DEFINITION,
+                detail=detail or f"{key} of a ruleset built in Python",
+                unit=unit,
+            )
+        statement = self.evidence.statement_for(key)
+        return ParameterProvenance(
+            parameter=path,
+            value=value,
+            origin=ParameterOrigin.DATABASE_ENTRY,
+            data_file=f"{DE2024Ruleset.FILE_NAME}#{key}",
+            source_ids=statement.source_ids,
+            detail=detail,
+            unit=unit,
+            evidence_class=statement.evidence_class,
+            author=statement.authorship.author,
+            band_basis=statement.band_basis,
+            derivation=statement.derivation,
+        )
+
+    def co2_split_records(self, emissions_in_kg_per_m2_a: Optional[float]) -> List[ParameterProvenance]:
+        """Return the records of the tenant's share of the CO2 price: the tier and the intensity that chose it.
+
+        Example: at 34 kg CO2/(m2*a) the shipped table gives the tier record
+        ``allocation_DE_2024.co2_cost_split_tiers.tenant_share`` = 0.5, whose detail names the tier's bound, and the
+        intensity's record ``economic_context.building_specific_emissions_in_kg_per_m2_a`` = 34. Where no tier applies
+        (intensity unknown or no tier table configured) the share is the ENGINE_DEFAULT `TENANT_CO2_SHARE_WITHOUT_TIER`
+        alone, since no tier lookup consumed the intensity.
+
+        Args:
+            emissions_in_kg_per_m2_a: The building's specific emissions in kg CO2 per m2 and year, or None if unknown.
+
+        Returns:
+            The records, not yet interned: the share's first.
+        """
+        tier = self.co2_tier_for(emissions_in_kg_per_m2_a)
+        if tier is None:
+            return [EngineDefaults.default_record(EngineParameter.TENANT_CO2_SHARE_WITHOUT_TIER)]
+        bound = tier.max_emissions_in_kg_per_m2_a
+        assert emissions_in_kg_per_m2_a is not None
+        return [
+            self.rule_record(
+                DE2024Ruleset.CO2_TIERS_KEY,
+                "tenant_share",
+                tier.tenant_share,
+                "1",
+                "the tier of buildings " + ("above every bound" if bound is None else f"below {bound:g} kg/(m2*a)"),
+            ),
+            TenancyFact.BUILDING_EMISSIONS.record(emissions_in_kg_per_m2_a),
+        ]
+
+    def maintenance_share_record(self) -> ParameterProvenance:
+        """Return the record of the tenant's share of maintenance: the file's, the engine's fallback or in memory."""
+        if self.is_engine_fallback:
+            return EngineDefaults.default_record(EngineParameter.FALLBACK_MAINTENANCE_APPORTIONABLE_SHARE)
+        return self.rule_record(DE2024Ruleset.MAINTENANCE_SHARE_KEY, None, self.maintenance_apportionable_share, "1", None)
+
+    def with_recorded_inputs(self, ctx: AllocationContext, ledger: ProvenanceLedger) -> AllocationContext:
+        """Record the levy rule, the facts that cap the levy and the two split shares, and return the context citing them.
+
+        The living area turns the levy caps into euro and the cold rent selects the general cap, so both are recorded
+        only when the levy applies and a living area is stated: without one the levy is uncapped and neither is read.
+
+        Args:
+            ctx: The allocation context, with the levy basis's records in `levy_provenance_ids`.
+            ledger: The evaluation's ledger.
+
+        Returns:
+            A copy of the context whose levy and split ids cite the new records too.
+        """
+        levy_ids = [ledger.record(record) for record in self.levy_rule_records()]
+        if self.apply_modernization_levy and ctx.living_area_in_m2 is not None:
+            levy_ids.append(ledger.record(TenancyFact.LIVING_AREA.record(ctx.living_area_in_m2)))
+            if ctx.current_cold_rent_in_euro_per_m2_month is not None:
+                levy_ids.append(ledger.record(TenancyFact.COLD_RENT.record(ctx.current_cold_rent_in_euro_per_m2_month)))
+        return replace(
+            ctx,
+            levy_provenance_ids=ProvenanceLedger.union_of_ids([ctx.levy_provenance_ids, levy_ids]),
+            co2_split_provenance_ids=tuple(
+                ledger.record(record) for record in self.co2_split_records(ctx.building_specific_emissions_in_kg_per_m2_a)
+            ),
+            maintenance_split_provenance_ids=(ledger.record(self.maintenance_share_record()),),
+        )
 
     def allocate(self, timeline: CashFlowTimeline, ctx: AllocationContext) -> CashFlowTimeline:
         """Stamp payers, split CO2 costs and maintenance, and add the modernization levy.
@@ -549,7 +756,12 @@ class DE2024Ruleset:
             target = CategorySpecs.BY_CATEGORY[entry.category].allocation_target
             allocated.extend(
                 allocation_entries_for_target(
-                    entry, target, tenant_co2, self.maintenance_apportionable_share
+                    entry,
+                    target,
+                    tenant_co2,
+                    self.maintenance_apportionable_share,
+                    ctx.co2_split_provenance_ids,
+                    ctx.maintenance_split_provenance_ids,
                 )
             )
         if self.apply_modernization_levy:
@@ -778,36 +990,10 @@ class DE2024Ruleset:
         """
         if not self.apply_modernization_levy:
             return []
-        prefix = f"{os.path.splitext(DE2024Ruleset.FILE_NAME)[0]}.{DE2024Ruleset.LEVY_KEY}"
-        statement = self.levy_evidence
-        records: List[ParameterProvenance] = []
-        for name, value, unit in self.levy.recorded_values():
-            if statement is None:
-                records.append(
-                    ParameterProvenance(
-                        parameter=f"{prefix}.{name}",
-                        value=value,
-                        origin=ParameterOrigin.IN_MEMORY_DEFINITION,
-                        detail="levy rule of a ruleset built in Python",
-                        unit=unit,
-                    )
-                )
-                continue
-            records.append(
-                ParameterProvenance(
-                    parameter=f"{prefix}.{name}",
-                    value=value,
-                    origin=ParameterOrigin.DATABASE_ENTRY,
-                    data_file=f"{DE2024Ruleset.FILE_NAME}#{DE2024Ruleset.LEVY_KEY}",
-                    source_ids=statement.source_ids,
-                    unit=unit,
-                    evidence_class=statement.evidence_class,
-                    author=statement.authorship.author,
-                    band_basis=statement.band_basis,
-                    derivation=statement.derivation,
-                )
-            )
-        return records
+        return [
+            self.rule_record(DE2024Ruleset.LEVY_KEY, name, value, unit, "levy rule of a ruleset built in Python" if self.evidence is None else None)
+            for name, value, unit in self.levy.recorded_values()
+        ]
 
     def modernization_levy_entries(self, ctx: AllocationContext) -> List[CashFlowEntry]:
         """Return the §559/§559e levy as transfer pairs: the tenant pays a rent increase, the landlord receives it.
@@ -878,9 +1064,10 @@ def get_ruleset(actor_scope_is_rented: bool, country: str, base_path: Optional[s
     # energy; no levy, no CO2 split table.
     return DE2024Ruleset(
         levy=ModernizationLevyParameters(levy_rate_per_year=0.0, heating_levy_rate_per_year=0.0),
-        co2_tiers=[Co2CostSplitTier(max_emissions_in_kg_per_m2_a=None, tenant_share=1.0)],
-        maintenance_apportionable_share=0.0,
+        co2_tiers=[],
+        maintenance_apportionable_share=EngineDefaults.FALLBACK_MAINTENANCE_APPORTIONABLE_SHARE,
         apply_modernization_levy=False,
+        is_engine_fallback=True,
     )
 
 

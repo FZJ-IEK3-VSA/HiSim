@@ -455,8 +455,8 @@ class EconomicsStageRecords:
 
     * ``measures``: the measures whose line the translation acted on (``used`` or
       ``approximated``), in catalogue order, an id the catalogue does not know after them;
-    * ``subjects``, ``unpriced_subjects``, ``costless_subjects``, ``subject_notes`` and
-      ``replaces_subjects``: copied from the report;
+    * ``subjects``, ``unpriced_subjects``, ``costless_subjects``, ``subject_notes``,
+      ``replaces_subjects`` and ``energy_effect_not_simulated``: copied from the report;
     * ``catalogue``: :meth:`CatalogueTable.ids`, :attr:`MeasureSubjects.COSTLESS` and
       :meth:`MainSubjects.rules`.
 
@@ -477,9 +477,9 @@ class EconomicsStageRecords:
         Returns:
             The record.
         """
-        statuses = {status.value for status in MappingReport.ACTED_ON_STATUSES}
+        # A status is a str enum, so the line's spelling compares equal to its member.
         acted_on = [
-            str(entry["id"]) for entry in document[MappingReport.MEASURES_FIELD] if entry.get("status") in statuses
+            str(entry["id"]) for entry in document[MappingReport.MEASURES_FIELD] if entry["status"] in MappingReport.ACTED_ON_STATUSES
         ]
         order = {measure_id: position for position, measure_id in enumerate(CatalogueTable.ids())}
         return EconomicsStageRecord(
@@ -491,6 +491,7 @@ class EconomicsStageRecords:
             replaces_subjects={
                 subject: list(names) for subject, names in document[MappingReport.REPLACES_SUBJECTS_FIELD].items()
             },
+            energy_effect_not_simulated=tuple(document[MappingReport.ENERGY_EFFECT_NOT_SIMULATED_FIELD]),
             catalogue=StageCatalogue(
                 measure_ids=tuple(CatalogueTable.ids()),
                 costless_measure_ids=tuple(MeasureSubjects.COSTLESS),

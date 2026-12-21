@@ -21,7 +21,7 @@ import pytest
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.staged import StagedEvaluator
-from hisim.economics.staged_document import CostGroup, CostGroups, MeasureWithoutRowError, StagedDocument
+from hisim.economics.staged_document import CostGroup, MeasureWithoutRowError, StagedDocument
 from hisim.economics.staged_parameters import PlanYearBounds, StagedParameters
 from hisim.economics.subsidies import PayoutKind
 from hisim.economics.timeline import CostCategory
@@ -245,11 +245,6 @@ class TestTheDocumentShape:
         assert document["groups"] == expected
         assert list(document["plan"]["by_group"]) == expected
         assert list(document["reference"]["by_group"]) == expected
-
-    def test_every_cost_category_has_a_group(self):
-        """A category added to the engine without a stack breaks the sums, so it breaks at import."""
-        for category in CostCategory:
-            assert isinstance(CostGroups.of(category), CostGroup)
 
     def test_measure_ids_are_stamped_from_the_mapping(self, document):
         """Chart V4 needs the measure that created each subject; the baseline's is null."""

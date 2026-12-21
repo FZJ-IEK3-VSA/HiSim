@@ -343,12 +343,15 @@ class PartialReason(str, Enum):
 
     ``SHORT_RUN`` -- the simulated period is shorter than a year and the figure was extrapolated to one.
     ``UNREVIEWED_INPUT`` -- at least one input is a value of HiSim's cost database whose author is ``ai``: an
-    estimate nobody has checked. A leaf lists its reasons in this order, and lists none unless it is
+    estimate nobody has checked. ``ENERGY_EFFECT_NOT_SIMULATED`` -- the package carries out a measure that
+    changes energy use but has no physics in HiSim (:attr:`EnergyEffect.NOT_SIMULATED`), so the figure leaves out
+    its savings (owner, 2026-12-21). A leaf lists its reasons in this order, and lists none unless it is
     ``PARTIAL``.
     """
 
     SHORT_RUN = "short_run"
     UNREVIEWED_INPUT = "unreviewed_input"
+    ENERGY_EFFECT_NOT_SIMULATED = "energy_effect_not_simulated"
 
 
 class EnergyEffect(str, Enum):

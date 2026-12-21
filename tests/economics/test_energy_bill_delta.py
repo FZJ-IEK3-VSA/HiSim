@@ -12,7 +12,8 @@ import pytest
 
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.staged import StagedEvaluator, StagedResult
-from hisim.economics.staged_document import StagedDocument, UnpricedInvestment
+from hisim.economics.staged_document import StagedDocument
+from hisim.economics.staged_figures import UnpricedInvestment
 from hisim.economics.timeline import CashFlowEntry, CostCategory, SubjectKind
 from hisim.economics.uncertainty import UncertainValue
 

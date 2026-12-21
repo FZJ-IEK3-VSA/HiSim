@@ -8,16 +8,19 @@ translator states, inside that report under the key `economics_stage`, one plain
 * which measure created which cost subject (`subjects`), which subjects have no price (`unpriced_subjects`), which
   cost nothing (`costless_subjects`), the note each subject's row carries (`subject_notes`) and which reference
   subjects each measure subject replaces (`replaces_subjects`);
+* which of the measures change energy use without HiSim simulating it (`energy_effect_not_simulated`), so their savings
+  are missing from every figure the energy enters (schema version 2, owner decision of 2026-12-21);
 * the translator's tables a reader's price quote is checked against (`catalogue`): every catalogue measure id, the
   measures that cost nothing, and per measure the rule that names the subject a quote prices.
 
 Example::
 
-    {"schema_version": 1,
-     "measures": ["heating_system"],
-     "subjects": {"HeatPump": "heating_system", "GenericBoiler": null},
-     "unpriced_subjects": [], "costless_subjects": [], "subject_notes": {},
+    {"schema_version": 2,
+     "measures": ["heating_system", "hydraulic_balancing"],
+     "subjects": {"HeatPump": "heating_system", "GenericBoiler": null, "hydraulic_balancing": "hydraulic_balancing"},
+     "unpriced_subjects": ["hydraulic_balancing"], "costless_subjects": [], "subject_notes": {},
      "replaces_subjects": {"HeatPump": ["GenericBoiler"]},
+     "energy_effect_not_simulated": ["hydraulic_balancing"],
      "catalogue": {"measure_ids": ["heating_system", "..."],
                    "costless_measure_ids": ["temperature_setpoints"],
                    "main_subjects": {"heating_system": {"rule": "asset_class", "asset_classes": ["HeatPump"]}}}}
@@ -325,6 +328,8 @@ class EconomicsStageRecord:
         costless_subjects: The subjects of a measure that costs nothing to carry out.
         subject_notes: Subject -> the sentence its `by_subject` row carries as `note`.
         replaces_subjects: Measure subject -> the reference subjects it replaces.
+        energy_effect_not_simulated: The measures of `measures` that change energy use without HiSim simulating it:
+            their cost is counted and their savings are not.
         catalogue: The translator's measure tables.
     """
 
@@ -334,13 +339,15 @@ class EconomicsStageRecord:
     costless_subjects: Tuple[str, ...]
     subject_notes: Mapping[str, str]
     replaces_subjects: Mapping[str, List[str]]
+    energy_effect_not_simulated: Tuple[str, ...]
     catalogue: StageCatalogue
 
     #: The key of the record inside the mapping report.
     KEY: ClassVar[str] = "economics_stage"
 
-    #: The one version of the record this engine reads and the translator writes.
-    SCHEMA_VERSION: ClassVar[int] = 1
+    #: The one version of the record this engine reads and the translator writes. Version 2 added
+    #: `energy_effect_not_simulated`, which a version-1 record cannot state.
+    SCHEMA_VERSION: ClassVar[int] = 2
 
     #: The JSON keys of the record.
     SCHEMA_VERSION_KEY: ClassVar[str] = "schema_version"
@@ -350,6 +357,7 @@ class EconomicsStageRecord:
     COSTLESS_SUBJECTS_KEY: ClassVar[str] = "costless_subjects"
     SUBJECT_NOTES_KEY: ClassVar[str] = "subject_notes"
     REPLACES_SUBJECTS_KEY: ClassVar[str] = "replaces_subjects"
+    ENERGY_EFFECT_NOT_SIMULATED_KEY: ClassVar[str] = "energy_effect_not_simulated"
     CATALOGUE_KEY: ClassVar[str] = "catalogue"
 
     #: What a mapping report without a record is refused with.
@@ -365,6 +373,19 @@ class EconomicsStageRecord:
         "Translate the stage again with this image."
     )
 
+    def __post_init__(self) -> None:
+        """Refuse a measure whose savings are said to be missing that the stage does not carry out.
+
+        Raises:
+            StageRecordError: Naming the first such measure.
+        """
+        for measure_id in self.energy_effect_not_simulated:
+            if measure_id not in self.measures:
+                raise StageRecordError(
+                    f"{self._path(self.ENERGY_EFFECT_NOT_SIMULATED_KEY)} names {measure_id!r}, which is not one of "
+                    f"the stage's {self._path(self.MEASURES_KEY)}."
+                )
+
     def to_json(self) -> Dict[str, Any]:
         """Return the record as plain JSON, maps sorted by key, ready to be written into the mapping report."""
         return {
@@ -377,6 +398,7 @@ class EconomicsStageRecord:
             self.REPLACES_SUBJECTS_KEY: {
                 subject: list(self.replaces_subjects[subject]) for subject in sorted(self.replaces_subjects)
             },
+            self.ENERGY_EFFECT_NOT_SIMULATED_KEY: list(self.energy_effect_not_simulated),
             self.CATALOGUE_KEY: self.catalogue.to_json(),
         }
 
@@ -416,6 +438,9 @@ class EconomicsStageRecord:
             ),
             replaces_subjects=StageRecordFields.string_lists(
                 raw.get(cls.REPLACES_SUBJECTS_KEY), cls._path(cls.REPLACES_SUBJECTS_KEY)
+            ),
+            energy_effect_not_simulated=StageRecordFields.strings(
+                raw.get(cls.ENERGY_EFFECT_NOT_SIMULATED_KEY), cls._path(cls.ENERGY_EFFECT_NOT_SIMULATED_KEY)
             ),
             catalogue=StageCatalogue.from_json(raw.get(cls.CATALOGUE_KEY), cls._path(cls.CATALOGUE_KEY)),
         )

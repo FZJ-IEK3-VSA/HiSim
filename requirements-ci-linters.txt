@@ -10,7 +10,7 @@ flake8-polyfill==1.0.2
 isort==9.0.2
 mccabe==0.7.0
 pep8-naming==0.10.0
-platformdirs==4.15.1
+platformdirs==4.16.0
 prospector==1.21.0
 pycodestyle==2.15.0
 pydocstyle==6.3.0

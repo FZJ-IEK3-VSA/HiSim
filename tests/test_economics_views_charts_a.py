@@ -52,7 +52,7 @@ from hisim.economics.results import (
     discounted_payback_year,
 )
 from hisim.economics.timeline import Actor, CashFlowEntry, CostCategory, SubjectKind
-from hisim.economics.uncertainty import Slot, UncertainValue
+from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 
 pytestmark = pytest.mark.base
 
@@ -412,15 +412,15 @@ class TestLiquidityFanSeries:
 
     def test_zero_crossing_helper_agrees_with_discounted_payback_year(self):
         """`band_zero_crossings` is `discounted_payback_year` applied per slot, not a copy of it."""
-        curves = {
-            "low": [-100.0, -50.0, 10.0, 40.0],
-            "best_estimate": [-100.0, -80.0, -20.0, 5.0],
-            "high": [-100.0, -90.0, -70.0, -60.0],
-        }
-        assert views.band_zero_crossings(curves) == {"low": 2, "best_estimate": 3, "high": None}
+        curves = PerSlot(
+            low=[-100.0, -50.0, 10.0, 40.0],
+            best_estimate=[-100.0, -80.0, -20.0, 5.0],
+            high=[-100.0, -90.0, -70.0, -60.0],
+        )
+        assert views.band_zero_crossings(curves) == PerSlot(low=2, best_estimate=3, high=None)
         # The payback rule itself (the first year from which the curve stays at or above zero) is
         # pinned once, on the function both the fan and the printed payback year read.
-        assert discounted_payback_year(curves["low"]) == 2
+        assert discounted_payback_year(curves.low) == 2
 
     def test_a_cost_curve_has_no_payback_year(self):
         """A cost-shaped curve gives no payback year, though it turns favourable in year 4.
@@ -446,7 +446,9 @@ class TestLiquidityFanSeries:
         )
         curve = views.cumulative_nominal_cost_series(result)
         assert curve[Slot.BEST_ESTIMATE] == [10000.0, 7000.0, 4000.0, 1000.0, -2000.0, -5000.0]
-        assert views.band_zero_crossings(curve) == {slot: None for slot in Slot}
+        assert views.band_zero_crossings(curve) == PerSlot(
+            low=None, best_estimate=None, high=None
+        )
         # What a reader would mean by "when does it turn favourable" on this curve:
         favourable = [
             year for year, value in enumerate(curve[Slot.BEST_ESTIMATE]) if value < 0

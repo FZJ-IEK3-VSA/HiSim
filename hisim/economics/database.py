@@ -27,7 +27,7 @@ from hisim.economics.catalog_entries import (
     FeedInKind,
     ResolvedDeviceEntry,
     ResolvedPriceEntry,
-    _band,
+    _uncertainty_band,
     _require_sources,
 )
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
@@ -269,11 +269,11 @@ class CostDatabase:
                 ),
                 per_unit=specific_investment_raw.get("per_unit"),
                 scaling_exponent=item.get("scaling_exponent"),
-                fixed_installation_cost_in_euro=_band(item, "fixed_installation_cost_in_euro", context, default=0.0),
-                planning_cost_in_euro=_band(item, "planning_cost_in_euro", context, default=0.0),
-                removal_cost_in_euro=_band(item, "removal_cost_in_euro", context, default=0.0),
-                maintenance_rate_per_year=_band(item, "maintenance_rate_per_year", context, default=0.0),
-                fixed_operation_cost_in_euro_per_year=_band(
+                fixed_installation_cost_in_euro=_uncertainty_band(item, "fixed_installation_cost_in_euro", context, default=0.0),
+                planning_cost_in_euro=_uncertainty_band(item, "planning_cost_in_euro", context, default=0.0),
+                removal_cost_in_euro=_uncertainty_band(item, "removal_cost_in_euro", context, default=0.0),
+                maintenance_rate_per_year=_uncertainty_band(item, "maintenance_rate_per_year", context, default=0.0),
+                fixed_operation_cost_in_euro_per_year=_uncertainty_band(
                     item, "fixed_operation_cost_in_euro_per_year", context, default=0.0
                 ),
                 service_life_in_years=float(item["service_life_in_years"]),
@@ -282,7 +282,7 @@ class CostDatabase:
                 vat_rate=float(item.get("vat_rate", 0.0)),
                 source_ids=source_ids,
                 field_sources=field_sources,
-                energy_related_cost_share=_band(item, "energy_related_cost_share", context, default=1.0),
+                energy_related_cost_share=_uncertainty_band(item, "energy_related_cost_share", context, default=1.0),
                 anyway_threshold_years_override=(
                     float(item["anyway_threshold_years_override"])
                     if item.get("anyway_threshold_years_override") is not None
@@ -337,9 +337,9 @@ class CostDatabase:
                 EnergyPriceEntry(
                     carrier=carrier,
                     year=int(item["year"]),
-                    working_price_in_euro_per_kwh=_band(item, "working_price_in_euro_per_kwh", context),
-                    standing_charge_in_euro_per_year=_band(item, "standing_charge_in_euro_per_year", context, 0.0),
-                    grid_exit_fee_in_euro=_band(item, "grid_exit_fee_in_euro", context, 0.0),
+                    working_price_in_euro_per_kwh=_uncertainty_band(item, "working_price_in_euro_per_kwh", context),
+                    standing_charge_in_euro_per_year=_uncertainty_band(item, "standing_charge_in_euro_per_year", context, 0.0),
+                    grid_exit_fee_in_euro=_uncertainty_band(item, "grid_exit_fee_in_euro", context, 0.0),
                     emission_factor_in_kg_per_kwh=float(item.get("emission_factor_in_kg_per_kwh", 0.0)),
                     co2_price_exposure=float(item.get("co2_price_exposure", 0.0)),
                     tax_and_levy_share=float(item.get("tax_and_levy_share", 0.0)),

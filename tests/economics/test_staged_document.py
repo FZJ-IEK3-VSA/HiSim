@@ -25,7 +25,7 @@ from hisim.economics.staged_document import CostGroup, CostGroups, MeasureWithou
 from hisim.economics.staged_parameters import PlanYearBounds, StagedParameters
 from hisim.economics.subsidies import PayoutKind
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.economics.views import carrier_year_one_bills
 from hisim.loadtypes import ComponentType
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiAddressStep
@@ -956,11 +956,11 @@ class TestBandOrder:
             [baseline_stage(), heat_pump_stage(3)], parameters, perspective
         )
         horizon = parameters.observation_period_in_years
-        result.comparison.cumulative_discounted_savings_in_euro = {
-            "low": [-100.0] * (horizon + 1),
-            "best_estimate": [250.0] * (horizon + 1),
-            "high": [700.0] * (horizon + 1),
-        }
+        result.comparison.cumulative_discounted_savings_in_euro = PerSlot(
+            low=[-100.0] * (horizon + 1),
+            best_estimate=[250.0] * (horizon + 1),
+            high=[700.0] * (horizon + 1),
+        )
         written = StagedDocument(result, parameters, perspective).write(tmp_path / "wide.json")
         for row in written["comparison"]["cumulative_delta"]:
             assert row["discounted_in_euro"] == {"min": -700.0, "best": -250.0, "max": 100.0}

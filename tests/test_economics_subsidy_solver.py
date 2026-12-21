@@ -255,7 +255,10 @@ class TestSubsidyEngine:
         decision = solve_cumulation(catalog, make_measure(cost=40000.0), full_context(), 2024, DISCOUNT)
         upfront = sum(award.upfront_amount.best_estimate for award in decision.applied)
         assert upfront == pytest.approx(0.70 * 30000.0)
-        assert any(award.caps_binding_per_slot.get("best_estimate") for award in decision.applied)
+        assert any(
+            award.caps_binding_per_slot is not None and award.caps_binding_per_slot.best_estimate
+            for award in decision.applied
+        )
 
     def test_35c_excluded_by_beg(self, catalog):
         """§35c EStG never stacks with BEG grants."""

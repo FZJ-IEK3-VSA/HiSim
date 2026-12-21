@@ -641,9 +641,10 @@ def _comparison_section_html(comparison: VariantComparison, context: _ChapterCon
     )
     warm_rent = ""
     if comparison.warm_rent_change_per_month_in_euro is not None:
+        neutral = comparison.require_warm_rent_neutral_per_slot()
         warm_rent = (
             f"<p>Warm rent change: <b>{_esc(_band_str(comparison.warm_rent_change_per_month_in_euro, 'EUR/month'))}</b>"
-            f" — neutral per slot: {_esc(str(comparison.warm_rent_neutral_per_slot))}</p>"
+            f" — neutral per slot: {_esc(str(neutral.to_stored()))}</p>"
         )
     delta_rows = [
         [_esc(subject), _esc(_band_str(delta))]

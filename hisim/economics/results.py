@@ -32,7 +32,7 @@ from hisim.economics.timeline import (
     SubjectKind,
     discount_factor,
 )
-from hisim.economics.uncertainty import Slot, UncertainValue
+from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.loadtypes import ComponentType
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
 
@@ -206,29 +206,6 @@ class AnnualEnergyQuantities:
         return {"bought_in_kwh": self.bought_in_kwh, "sold_in_kwh": self.sold_in_kwh}
 
 
-def _slot_from_json(name: str, context: str) -> Slot:
-    """Parse one `Slot` value from a stored map key.
-
-    Args:
-        name: The key as the file spells it (`low`, `best_estimate` or `high`).
-        context: Dotted path of the field being parsed, used in the error message.
-
-    Returns:
-        The slot the key names.
-
-    Raises:
-        ValueError: If the key is not a known slot.
-    """
-    try:
-        return Slot(name)
-    except ValueError:
-        raise ValueError(
-            f"{context} is keyed by evaluation slot, and {name!r} is not one of "
-            f"{', '.join(slot.value for slot in Slot)}. A value filed under an unknown slot is a "
-            "value nothing will ever read."
-        ) from None
-
-
 class LevyBindingMechanism:
     """The wording of the per-slot verdicts on what decided a German modernization levy.
 
@@ -237,7 +214,7 @@ class LevyBindingMechanism:
     not raise the rent. `actors.DE2024Ruleset` writes one verdict per band slot and `ModernizationLevySummary` reads it
     back, so both use these constants. Two caps can cut the same slot (the §559e ceiling on the heating part and the
     §559 Abs. 3a ceiling on both together); each cap that bound is named, joined by `BOTH_CAPS_JOINER`, so `startswith`
-    on either cap constant tests whether that cap bound. `SLOT_NAMES` maps band field names to `Slot` names.
+    on either cap constant tests whether that cap bound.
     """
 
     GENERAL_CAP = "§559 general cap"
@@ -247,11 +224,6 @@ class LevyBindingMechanism:
     BOTH_CAPS_JOINER = " and "
     #: Euro per year below which a cap counts as not having removed anything.
     TOLERANCE_IN_EURO = 1e-6
-    SLOT_NAMES = {
-        "minimum": Slot.LOW,
-        "best_estimate": Slot.BEST_ESTIMATE,
-        "maximum": Slot.HIGH,
-    }
 
     @staticmethod
     def names_a_cap(verdict: str) -> bool:
@@ -286,10 +258,12 @@ class ModernizationLevySummary:
     #: Which mechanism actually set the levy **in each world**, keyed by `Slot`. The caps are
     #: applied per slot, so the ceiling can decide the expensive world while the cheap one is
     #: still set by the percentage of the modernization cost — two economically different answers
-    #: that a single best-estimate flag would hide. Empty for a result serialized before the field
-    #: existed and for a run with no living area, in which case no cap could be evaluated at all
-    #: and the report states the levy without a verdict.
-    binding_mechanism_by_slot: Dict[Slot, str] = field(default_factory=dict)
+    #: that a single best-estimate flag would hide. None for every slot for a result serialized
+    #: before the field existed and for a run with no living area, in which case no cap could be
+    #: evaluated at all and the report states the levy without a verdict.
+    binding_mechanism_by_slot: PerSlot[Optional[str]] = field(
+        default_factory=lambda: PerSlot(None, None, None)
+    )
 
     @property
     def cap_binding_in_best_estimate(self) -> bool:
@@ -299,7 +273,7 @@ class ModernizationLevySummary:
             True when the best-estimate verdict names a cap; False when it names the rate or when there is no verdict
                 (no living area, no cap evaluated).
         """
-        verdict = self.binding_mechanism_by_slot.get(Slot.BEST_ESTIMATE)
+        verdict = self.binding_mechanism_by_slot.best_estimate
         return verdict is not None and LevyBindingMechanism.names_a_cap(verdict)
 
     def to_json(self) -> dict:
@@ -309,9 +283,7 @@ class ModernizationLevySummary:
             "general_leg_in_euro": self.general_leg_in_euro.to_json(),
             "heating_leg_in_euro": self.heating_leg_in_euro.to_json(),
             "cap_in_euro_per_m2_per_month": self.cap_in_euro_per_m2_per_month,
-            "binding_mechanism_by_slot": {
-                slot.value: verdict for slot, verdict in self.binding_mechanism_by_slot.items()
-            },
+            "binding_mechanism_by_slot": self.binding_mechanism_by_slot.to_stored(omit_none=True),
         }
 
     @staticmethod
@@ -328,10 +300,11 @@ class ModernizationLevySummary:
             general_leg_in_euro=UncertainValue.from_json(raw["general_leg_in_euro"]),
             heating_leg_in_euro=UncertainValue.from_json(raw["heating_leg_in_euro"]),
             cap_in_euro_per_m2_per_month=raw.get("cap_in_euro_per_m2_per_month"),
-            binding_mechanism_by_slot={
-                _slot_from_json(name, "ModernizationLevySummary.binding_mechanism_by_slot"): verdict
-                for name, verdict in raw.get("binding_mechanism_by_slot", {}).items()
-            },
+            binding_mechanism_by_slot=PerSlot.from_stored(
+                raw.get("binding_mechanism_by_slot", {}),
+                context="ModernizationLevySummary.binding_mechanism_by_slot",
+                default=None,
+            ),
         )
 
 
@@ -949,9 +922,8 @@ class VariantComparison:
 
     Produced by `compare()` and read by the report's comparison section (delta waterfall, payback curve, warm-rent
     change). Deltas are variant minus reference, per slot, so a negative NPV delta means the variant is cheaper.
-    Payback and warm-rent neutrality are given per slot (`"low"`, `"best_estimate"`, `"high"`), since a retrofit can
-    pay back in one world and not another. A payback range is read by value from :attr:`discounted_payback_envelope`,
-    not from the slots in order.
+    Payback and warm-rent neutrality are given per slot, since a retrofit can pay back in one world and not another. A
+    payback range is read by value from :attr:`discounted_payback_envelope`, not from the slots in order.
     """
 
     reference_id: str
@@ -962,18 +934,40 @@ class VariantComparison:
     #: The equivalent annual cost delta over `TimelineAggregation.MONTHS_PER_YEAR`.
     monthly_equivalent_cost_delta_in_euro: UncertainValue
     npv_delta_by_subject: Dict[str, UncertainValue]
-    # Discounted payback per slot; each independently None-able ("never stays repaid within the horizon"):
-    discounted_payback_years: Dict[str, Optional[int]] = field(default_factory=dict)
+    #: Discounted payback per slot; each independently None-able ("never stays repaid within the horizon").
+    #: None until computed; an all-None PerSlot is a computed result that pays back in no world.
+    discounted_payback_years: Optional[PerSlot[Optional[int]]] = None
     warm_rent_change_per_month_in_euro: Optional[UncertainValue] = None
-    warm_rent_neutral_per_slot: Dict[str, bool] = field(default_factory=dict)
+    #: Whether the warm rent does not rise, per world; None when the perspective has no tenancy.
+    warm_rent_neutral_per_slot: Optional[PerSlot[bool]] = None
     #: The payback *curve* per slot: cumulative discounted savings (reference - variant) for
     #: years 0..T, index = year. `discounted_payback_years` is the first year from which it stays
     #: at or above zero (:func:`discounted_payback_year`), so the curve a report draws and the
-    #: number it prints cannot disagree.
-    cumulative_discounted_savings_in_euro: Dict[str, List[float]] = field(default_factory=dict)
+    #: number it prints cannot disagree. Empty until computed; an empty slot is missing data,
+    #: not a flat curve.
+    cumulative_discounted_savings_in_euro: PerSlot[List[float]] = field(
+        default_factory=lambda: PerSlot([], [], [])
+    )
+
+    def require_warm_rent_neutral_per_slot(self) -> PerSlot[bool]:
+        """Return the warm-rent neutrality verdict per world, refusing a change without one."""
+        neutral = self.warm_rent_neutral_per_slot
+        if neutral is None:
+            raise ValueError(
+                f"The comparison of perspective {self.perspective_id!r} carries a warm-rent change "
+                "without its per-slot neutrality verdict."
+            )
+        return neutral
 
     def to_json(self) -> dict:
         """Serialize the comparison."""
+        if self.discounted_payback_years is None:
+            raise ValueError(
+                f"The comparison of perspective {self.perspective_id!r} has no discounted payback "
+                "years to serialize."
+            )
+        if self.warm_rent_change_per_month_in_euro is not None:
+            self.require_warm_rent_neutral_per_slot()
         return {
             "reference": self.reference_id,
             "variant": self.variant_id,
@@ -982,17 +976,26 @@ class VariantComparison:
             "equivalent_annual_cost_delta_in_euro": self.equivalent_annual_cost_delta_in_euro.to_json(),
             "monthly_equivalent_cost_delta_in_euro": self.monthly_equivalent_cost_delta_in_euro.to_json(),
             "npv_delta_by_subject": {subject: value.to_json() for subject, value in self.npv_delta_by_subject.items()},
-            "discounted_payback_years": self.discounted_payback_years,
+            "discounted_payback_years": self.discounted_payback_years.to_stored(),
             "warm_rent_change_per_month_in_euro": self.warm_rent_change_per_month_in_euro.to_json()
             if self.warm_rent_change_per_month_in_euro
             else None,
-            "warm_rent_neutral_per_slot": self.warm_rent_neutral_per_slot,
-            "cumulative_discounted_savings_in_euro": self.cumulative_discounted_savings_in_euro,
+            "warm_rent_neutral_per_slot": (
+                self.warm_rent_neutral_per_slot.to_stored()
+                if self.warm_rent_neutral_per_slot is not None
+                else {}
+            ),
+            "cumulative_discounted_savings_in_euro": self.cumulative_discounted_savings_in_euro.to_stored(),
         }
 
     @property
     def discounted_payback_envelope(self) -> "PaybackEnvelope":
         """Return the payback years of the three worlds as one range ordered by value."""
+        if self.discounted_payback_years is None:
+            raise ValueError(
+                f"The comparison of perspective {self.perspective_id!r} has no discounted payback "
+                "years; compute them with compare() before reading the payback envelope."
+            )
         return PaybackEnvelope.of(self.discounted_payback_years)
 
 
@@ -1007,22 +1010,30 @@ def _subject_alignment_key(result: LifecycleCostResult, subject: str) -> str:
     return f"{asset_class}|{subject}"
 
 
-class _SlotAccessors:
-    """The three evaluation worlds as (slot name, band accessor), in the order comparisons report them.
+def _cumulative_savings_curve(
+    reference_series: List[UncertainValue],
+    variant_series: List[UncertainValue],
+    slot: Slot,
+    interest: float,
+    horizon: int,
+) -> List[float]:
+    """Return one world's cumulative discounted savings curve, index = year 0..T.
 
-    The names match `VariantComparison.discounted_payback_years`.
+    Years missing on either side count as zero flow, as in the comparison's own series.
     """
-
-    BY_SLOT = (
-        ("low", lambda band: band.minimum),
-        ("best_estimate", lambda band: band.best_estimate),
-        ("high", lambda band: band.maximum),
-    )
+    cumulative = 0.0
+    curve: List[float] = []
+    for year in range(0, horizon + 1):
+        reference_amount = reference_series[year].slot(slot) if year < len(reference_series) else 0.0
+        variant_amount = variant_series[year].slot(slot) if year < len(variant_series) else 0.0
+        cumulative += (reference_amount - variant_amount) * discount_factor(interest, year)
+        curve.append(cumulative)
+    return curve
 
 
 def cumulative_discounted_savings(
     reference: LifecycleCostResult, variant: LifecycleCostResult
-) -> Dict[str, List[float]]:
+) -> PerSlot[List[float]]:
     """Return the payback curve per slot: cumulative discounted (reference - variant) per year.
 
     Index is year 0..T; the last value is the slot's NPV saving. Discounting uses `timeline.discount_factor`. Years
@@ -1033,17 +1044,11 @@ def cumulative_discounted_savings(
     horizon = variant.parameters.observation_period_in_years
     reference_series = reference.annual_cost_series_nominal_in_euro
     variant_series = variant.annual_cost_series_nominal_in_euro
-    curves: Dict[str, List[float]] = {}
-    for slot_name, getter in _SlotAccessors.BY_SLOT:
-        cumulative = 0.0
-        curve: List[float] = []
-        for year in range(0, horizon + 1):
-            reference_amount = getter(reference_series[year]) if year < len(reference_series) else 0.0
-            variant_amount = getter(variant_series[year]) if year < len(variant_series) else 0.0
-            cumulative += (reference_amount - variant_amount) * discount_factor(interest, year)
-            curve.append(cumulative)
-        curves[slot_name] = curve
-    return curves
+    return PerSlot(Slot.LOW, Slot.BEST_ESTIMATE, Slot.HIGH).map(
+        lambda slot: _cumulative_savings_curve(
+            reference_series, variant_series, slot, interest, horizon
+        )
+    )
 
 
 def discounted_payback_year(cumulative_savings: List[float]) -> Optional[int]:
@@ -1091,30 +1096,28 @@ class PaybackEnvelope:
     latest: Optional[int]
 
     @classmethod
-    def of(cls, payback_by_slot: Mapping[str, Optional[int]]) -> "PaybackEnvelope":
-        """Build the envelope from per-slot payback years keyed ``low``, ``best_estimate`` and ``high``.
+    def of(cls, payback_by_slot: PerSlot[Optional[int]]) -> "PaybackEnvelope":
+        """Build the envelope from per-slot payback years.
 
         Args:
-            payback_by_slot: One payback year per world, None meaning never within the horizon; all three must be
-                present.
+            payback_by_slot: One payback year per world as a `PerSlot`; None means never within the horizon.
 
         Returns:
             The range by value.
 
         Raises:
-            ValueError: If a world is missing; a missing world is not read as "never".
+            TypeError: If `payback_by_slot` is not a `PerSlot`.
         """
-        missing = [slot for slot, _getter in _SlotAccessors.BY_SLOT if slot not in payback_by_slot]
-        if missing:
-            raise ValueError(
-                f"The payback range needs the payback year of every world, but {', '.join(missing)} "
-                f"is missing from the per-slot years {dict(payback_by_slot)!r}."
+        if not isinstance(payback_by_slot, PerSlot):
+            raise TypeError(
+                "PaybackEnvelope.of needs a PerSlot of payback years, not "
+                f"{type(payback_by_slot).__name__}."
             )
-        years = [payback_by_slot[slot] for slot, _getter in _SlotAccessors.BY_SLOT]
+        years = [payback_by_slot.low, payback_by_slot.best_estimate, payback_by_slot.high]
         reached = [year for year in years if year is not None]
         return cls(
             earliest=min(reached) if reached else None,
-            central=payback_by_slot["best_estimate"],
+            central=payback_by_slot.best_estimate,
             latest=max(reached) if len(reached) == len(years) else None,
         )
 
@@ -1172,7 +1175,7 @@ def compare(
         npv_delta_by_subject[subject] = variant_value - reference_value
 
     savings = cumulative_discounted_savings(reference, variant)
-    payback = {slot: discounted_payback_year(series) for slot, series in savings.items()}
+    payback = savings.map(discounted_payback_year)
 
     comparison = VariantComparison(
         reference_id=reference_id,
@@ -1195,9 +1198,7 @@ def compare(
         annuity_factor = variant.parameters.annuity_factor()
         delta_per_month = (tenant_variant - tenant_reference).scale(annuity_factor / months_per_year)
         comparison.warm_rent_change_per_month_in_euro = delta_per_month
-        comparison.warm_rent_neutral_per_slot = {
-            "low": delta_per_month.minimum <= 0,
-            "best_estimate": delta_per_month.best_estimate <= 0,
-            "high": delta_per_month.maximum <= 0,
-        }
+        comparison.warm_rent_neutral_per_slot = delta_per_month.per_slot().map(
+            lambda value: value <= 0
+        )
     return comparison

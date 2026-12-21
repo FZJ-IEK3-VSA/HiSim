@@ -43,7 +43,7 @@ def _require_sources(entry: dict, context: str) -> Tuple[str, ...]:
     return source_ids
 
 
-def _band(entry: dict, key: str, context: str, default: Optional[float] = None) -> UncertainValue:
+def _uncertainty_band(entry: dict, key: str, context: str, default: Optional[float] = None) -> UncertainValue:
     """Read an uncertainty band field of a data row; a bare number means an exact value.
 
     Every monetary field of every row is read through this. Passing `default` makes the field optional (a missing

@@ -644,10 +644,10 @@ def _levy_summary(outcome: Optional[ModernizationLevyOutcome]) -> Optional[Moder
         general_leg_in_euro=outcome.general_levy_in_euro,
         heating_leg_in_euro=outcome.heating_levy_in_euro,
         cap_in_euro_per_m2_per_month=outcome.cap_in_euro_per_m2_per_month,
-        # Which mechanism set the levy in each of the three worlds. Copied through as one shape:
-        # both sides key by `Slot`, so this is a copy rather than a translation, and "did a
-        # ceiling decide the headline figure" is derived from it on the summary.
-        binding_mechanism_by_slot=dict(outcome.binding_mechanism_by_slot),
+        # Which mechanism set the levy in each of the three worlds; the record is immutable, so
+        # the per-slot value passes through unchanged and "did a ceiling decide the headline
+        # figure" is derived from it on the summary.
+        binding_mechanism_by_slot=outcome.binding_mechanism_by_slot,
     )
 
 

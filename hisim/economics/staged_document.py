@@ -38,7 +38,7 @@ from hisim.economics.timeline import (
     CostCategory,
     CostGroup,
 )
-from hisim.economics.uncertainty import UncertainValue
+from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.hisim_commit import HiSimCommit
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource
 
@@ -918,12 +918,12 @@ class StagedDocument:
             "totals": self._totals(result),
             "by_group": self._by_group(result),
             "by_category": {
-                category.value: self._band(band) for category, band in sorted(
+                category.value: (band).per_slot().to_band() for category, band in sorted(
                     result.npv_by_category.items(), key=lambda item: item[0].value
                 )
             },
             "by_payer": {
-                payer.name: self._band(band)
+                payer.name: (band).per_slot().to_band()
                 for payer, band in sorted(result.npv_by_payer.items(), key=lambda item: item[0].name)
             },
             "by_subject": self._by_subject(result, staged),
@@ -949,14 +949,14 @@ class StagedDocument:
         levelized = result.levelized_cost_of_heat_in_euro_per_kwh
         monthly = result.monthly_cost_year1_in_euro
         return {
-            "npv_in_euro": self._band(result.total_npv_in_euro),
-            "equivalent_annual_cost_in_euro": self._band(result.equivalent_annual_cost_in_euro),
-            "monthly_equivalent_cost_in_euro": self._band(result.monthly_equivalent_cost_in_euro),
-            "monthly_cost_year1_in_euro": self._band(monthly) if monthly is not None else None,
-            "investment_year0_in_euro": self._band(investment),
-            "sunk_cost_written_off_in_euro": self._band(result.sunk_cost_written_off_in_euro),
+            "npv_in_euro": (result.total_npv_in_euro).per_slot().to_band(),
+            "equivalent_annual_cost_in_euro": (result.equivalent_annual_cost_in_euro).per_slot().to_band(),
+            "monthly_equivalent_cost_in_euro": (result.monthly_equivalent_cost_in_euro).per_slot().to_band(),
+            "monthly_cost_year1_in_euro": (monthly).per_slot().to_band() if monthly is not None else None,
+            "investment_year0_in_euro": (investment).per_slot().to_band(),
+            "sunk_cost_written_off_in_euro": (result.sunk_cost_written_off_in_euro).per_slot().to_band(),
             "levelized_cost_of_heat_in_euro_per_kwh": (
-                self._band(levelized) if levelized is not None else None
+                (levelized).per_slot().to_band() if levelized is not None else None
             ),
         }
 
@@ -969,7 +969,7 @@ class StagedDocument:
         for category, band in result.npv_by_category.items():
             group = CostGroups.of(category)
             totals[group] = totals[group] + band
-        return {group.value: self._band(totals[group]) for group in CostGroup}
+        return {group.value: (totals[group]).per_slot().to_band() for group in CostGroup}
 
     def _by_subject(self, result: LifecycleCostResult, staged: bool) -> List[Dict[str, Any]]:
         """Return one `by_subject` row per cost subject, with the measure and stage that produced it.
@@ -1278,18 +1278,18 @@ class StagedDocument:
             "measure_id": measure_id,
             "stage": stage,
             "unpriced": unpriced,
-            "npv_in_euro": self._band(npv),
-            "investment_in_euro": self._band(investment),
+            "npv_in_euro": (npv).per_slot().to_band(),
+            "investment_in_euro": (investment).per_slot().to_band(),
             "investment_origin": investment_origin,
             "investment_source": investment_source,
             "investment_by_stage": [
-                {"stage": index, "investment_in_euro": self._band(amount)} for index, amount in investment_by_stage
+                {"stage": index, "investment_in_euro": (amount).per_slot().to_band()} for index, amount in investment_by_stage
             ],
-            "subsidy_in_euro": self._band(categories.get(CostCategory.SUBSIDY, zero)),
-            "replacements_in_euro": self._band(categories.get(CostCategory.REPLACEMENT, zero)),
-            "maintenance_in_euro": self._band(categories.get(CostCategory.MAINTENANCE, zero)),
-            "fixed_operation_in_euro": self._band(categories.get(CostCategory.FIXED_OPERATION, zero)),
-            "residual_value_in_euro": self._band(categories.get(CostCategory.RESIDUAL_VALUE, zero)),
+            "subsidy_in_euro": (categories.get(CostCategory.SUBSIDY, zero)).per_slot().to_band(),
+            "replacements_in_euro": (categories.get(CostCategory.REPLACEMENT, zero)).per_slot().to_band(),
+            "maintenance_in_euro": (categories.get(CostCategory.MAINTENANCE, zero)).per_slot().to_band(),
+            "fixed_operation_in_euro": (categories.get(CostCategory.FIXED_OPERATION, zero)).per_slot().to_band(),
+            "residual_value_in_euro": (categories.get(CostCategory.RESIDUAL_VALUE, zero)).per_slot().to_band(),
             **life,
             "replacement_years": replacement_years,
             "note": note,
@@ -1357,12 +1357,12 @@ class StagedDocument:
                     "year": year,
                     "calendar_year": (start + year) if start is not None else None,
                     "stage": self._result.stage_of_year(year) if staged else 0,
-                    "total_nominal_in_euro": self._band(nominal),
-                    "total_discounted_in_euro": self._band(
+                    "total_nominal_in_euro": (nominal).per_slot().to_band(),
+                    "total_discounted_in_euro": (
                         nominal.scale(self._parameters.discount_factor(year))
-                    ),
+                    ).per_slot().to_band(),
                     "by_group": {
-                        group.value: self._band(by_year_group[year][group]) for group in CostGroup
+                        group.value: (by_year_group[year][group]).per_slot().to_band() for group in CostGroup
                     },
                     "events": self._events(scoped.entries, year, staged),
                 }
@@ -1406,8 +1406,8 @@ class StagedDocument:
             rows.append(
                 {
                     "year": year,
-                    "nominal_in_euro": self._band(nominal),
-                    "discounted_in_euro": self._band(discounted),
+                    "nominal_in_euro": (nominal).per_slot().to_band(),
+                    "discounted_in_euro": (discounted).per_slot().to_band(),
                 }
             )
         return rows
@@ -1472,10 +1472,10 @@ class StagedDocument:
                     "carrier": carrier,
                     "bought_in_kwh": quantities.bought_in_kwh,
                     "sold_in_kwh": quantities.sold_in_kwh,
-                    "cost_in_euro": self._band(cost),
-                    "revenue_in_euro": self._band(revenue),
+                    "cost_in_euro": (cost).per_slot().to_band(),
+                    "revenue_in_euro": (revenue).per_slot().to_band(),
                     "effective_price_in_euro_per_kwh": (
-                        self._band(cost.scale(1.0 / quantities.bought_in_kwh))
+                        (cost.scale(1.0 / quantities.bought_in_kwh)).per_slot().to_band()
                         if quantities.bought_in_kwh > 0
                         else None
                     ),
@@ -1493,10 +1493,10 @@ class StagedDocument:
         by_year = list(masses.operational_co2_by_year_in_kg)
         operational_year1 = by_year[1] if len(by_year) > 1 else 0.0
         return {
-            "embodied_in_kg": self._scalar_band(masses.embodied_co2_in_kg),
-            "operational_year1_in_kg": self._scalar_band(operational_year1),
-            "lifecycle_in_kg": self._scalar_band(masses.total_co2_in_kg),
-            "by_year_in_kg": [self._scalar_band(mass) for mass in by_year],
+            "embodied_in_kg": UncertainValue.exact(masses.embodied_co2_in_kg).per_slot().to_band(),
+            "operational_year1_in_kg": UncertainValue.exact(operational_year1).per_slot().to_band(),
+            "lifecycle_in_kg": UncertainValue.exact(masses.total_co2_in_kg).per_slot().to_band(),
+            "by_year_in_kg": [UncertainValue.exact(mass).per_slot().to_band() for mass in by_year],
         }
 
     def _subsidies(self, result: LifecycleCostResult, staged: bool) -> List[Dict[str, Any]]:
@@ -1576,7 +1576,7 @@ class StagedDocument:
         if maximum.amount_in_euro is None:
             return None, maximum.note
         # `+ 0.0` turns the -0.0 a mirrored zero (a loan with no repayment grant) would carry into 0.0.
-        band = cls._band(maximum.amount_in_euro.scale(scale).as_revenue())
+        band = (maximum.amount_in_euro.scale(scale).as_revenue()).per_slot().to_band()
         return {key: value + 0.0 for key, value in band.items()}, None
 
     @staticmethod
@@ -1690,7 +1690,11 @@ class StagedDocument:
                     notes.append(cls.REPAYMENT_GRANT_NOTE if grant else cls.NON_CASH_NOTES[award.payout_kind])
             elif award.payout_kind in cls.NON_CASH_NOTES and not by_year:
                 notes.append(cls.NON_CASH_NOTES[award.payout_kind])
-            binding = sorted(slot for slot, bound in award.caps_binding_per_slot.items() if bound)
+            binding = (
+                sorted(slot.value for slot, bound in award.caps_binding_per_slot.items() if bound)
+                if award.caps_binding_per_slot is not None
+                else []
+            )
             maximum, maximum_note = cls._maximum(decision, award.scheme_id, scale)
             rows.append(
                 {
@@ -1698,9 +1702,9 @@ class StagedDocument:
                     "measure_id": measure_id,
                     "stage": stage,
                     "status": SubsidyStatus.AWARDED.value,
-                    "amount_in_euro": cls._band(UncertainValue.sum(by_year.values())),
+                    "amount_in_euro": (UncertainValue.sum(by_year.values())).per_slot().to_band(),
                     "amount_by_year_in_euro": [
-                        {"year": year, "amount_in_euro": cls._band(by_year[year])} for year in sorted(by_year)
+                        {"year": year, "amount_in_euro": (by_year[year]).per_slot().to_band()} for year in sorted(by_year)
                     ],
                     "max_amount_in_euro": maximum,
                     "binding_cap": ", ".join(binding) if binding else None,
@@ -1815,11 +1819,11 @@ class StagedDocument:
             loans.append(
                 {
                     "stage": self._result.stage_of_year(year) if staged else 0,
-                    "principal_in_euro": self._negated_band(disbursed[year]),
+                    "principal_in_euro": (disbursed[year]).per_slot().negated().envelope().per_slot().to_band(),
                     "rate": plan.nominal_interest_rate,
                     "term_years": plan.term_in_years,
                     "debt_service_by_year_in_euro": [
-                        self._band(by_year.get(index, UncertainValue.exact(0.0)))
+                        (by_year.get(index, UncertainValue.exact(0.0))).per_slot().to_band()
                         for index in range(horizon + 1)
                     ],
                 }
@@ -1870,10 +1874,15 @@ class StagedDocument:
         plan = self._result.plan
         monthly_delta = None
         if plan.monthly_cost_year1_in_euro is not None and reference.monthly_cost_year1_in_euro is not None:
-            monthly_delta = self._band(
+            monthly_delta = (
                 plan.monthly_cost_year1_in_euro - reference.monthly_cost_year1_in_euro
-            )
+            ).per_slot().to_band()
         savings = comparison.cumulative_discounted_savings_in_euro
+        if savings is None or any(not curve for curve in savings.values()):
+            raise ValueError(
+                f"The comparison of perspective {comparison.perspective_id!r} carries no "
+                "complete cumulative savings curves to write."
+            )
         cumulative = []
         reference_series = reference.annual_cost_series_nominal_in_euro
         plan_series = plan.annual_cost_series_nominal_in_euro
@@ -1887,34 +1896,34 @@ class StagedDocument:
             cumulative.append(
                 {
                     "year": year,
-                    "nominal_in_euro": self._band(nominal),
+                    "nominal_in_euro": (nominal).per_slot().to_band(),
                     # `savings` is reference - plan; the document reports plan - reference.
-                    "discounted_in_euro": self._negated_slots(
-                        savings["low"][year], savings["best_estimate"][year], savings["high"][year]
-                    ),
+                    "discounted_in_euro": PerSlot(
+                        savings.low[year], savings.best_estimate[year], savings.high[year]
+                    ).negated().envelope().per_slot().to_band(),
                 }
             )
         return {
-            "npv_delta_in_euro": self._band(comparison.npv_delta_in_euro),
-            "equivalent_annual_cost_delta_in_euro": self._band(
+            "npv_delta_in_euro": (comparison.npv_delta_in_euro).per_slot().to_band(),
+            "equivalent_annual_cost_delta_in_euro": (
                 comparison.equivalent_annual_cost_delta_in_euro
-            ),
-            "monthly_equivalent_cost_delta_in_euro": self._band(
+            ).per_slot().to_band(),
+            "monthly_equivalent_cost_delta_in_euro": (
                 comparison.monthly_equivalent_cost_delta_in_euro
-            ),
+            ).per_slot().to_band(),
             "monthly_cost_year1_delta_in_euro": monthly_delta,
             # Slot by slot, then sorted (`UncertainValue.__sub__`): each end pairs the same price world of both.
-            "energy_bill_year1_delta_in_euro": self._band(
+            "energy_bill_year1_delta_in_euro": (
                 self.energy_bill_year1(plan) - self.energy_bill_year1(reference)
-            ),
+            ).per_slot().to_band(),
             # The range by value, not by slot: which world pays back first depends on which
             # uncertainty dominates the savings.
             "discounted_payback_year": comparison.discounted_payback_envelope.to_band(),
             "cumulative_delta": cumulative,
-            "lifecycle_co2_delta_in_kg": self._scalar_band(
+            "lifecycle_co2_delta_in_kg": UncertainValue.exact(
                 plan.lifecycle_co2_result.total_co2_in_kg
                 - reference.lifecycle_co2_result.total_co2_in_kg
-            ),
+            ).per_slot().to_band(),
             "warm_rent_change_in_euro_per_m2_month": self._warm_rent(comparison),
         }
 
@@ -1928,47 +1937,4 @@ class StagedDocument:
         area = self._result.plan.reference_areas.living_area_in_m2
         if change is None or not area:
             return None
-        return self._band(change.scale(1.0 / area))
-
-    # ------------------------------------------------------------------ bands
-
-    @staticmethod
-    def _band(value: UncertainValue) -> Dict[str, float]:
-        """Return one band as the document writes it: `{"min", "best", "max"}`.
-
-        Unlike `UncertainValue.to_json`, a degenerate band is not collapsed to a float, so every amount has the same
-        three keys.
-        """
-        return {"min": value.minimum, "best": value.best_estimate, "max": value.maximum}
-
-    @staticmethod
-    def _negated_band(value: UncertainValue) -> Dict[str, float]:
-        """Return a band with its sign flipped and its ends swapped, so it stays ordered.
-
-        Used for a loan principal: on the timeline a disbursement is negative (money arriving), while
-        `financing.loans[].principal_in_euro` states the amount borrowed as positive.
-        """
-        return {"min": -value.maximum, "best": -value.best_estimate, "max": -value.minimum}
-
-    @staticmethod
-    def _negated_slots(low: float, best: float, high: float) -> Dict[str, float]:
-        """Negate three per-slot values into one ordered band.
-
-        The cumulative difference is the negated cumulative savings, stored per slot and not an envelope: the low-world
-        saving can exceed the high-world one. The ends are therefore chosen by value, not by position.
-
-        Args:
-            low: The value in the LOW world.
-            best: The best estimate.
-            high: The value in the HIGH world.
-
-        Returns:
-            The negated band with `min <= best <= max`.
-        """
-        negated = (-low, -best, -high)
-        return {"min": min(negated), "best": -best, "max": max(negated)}
-
-    @staticmethod
-    def _scalar_band(value: float) -> Dict[str, float]:
-        """Return a quantity with no band of its own as three equal slots."""
-        return {"min": value, "best": value, "max": value}
+        return (change.scale(1.0 / area)).per_slot().to_band()

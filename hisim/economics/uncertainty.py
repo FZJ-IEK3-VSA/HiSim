@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, ClassVar, Iterable, Optional, Union
+from typing import Any, Callable, ClassVar, Dict, Generic, Iterable, Iterator, Mapping, Optional, Tuple, TypeVar, Union, cast, overload
 
 
 class Slot(str, Enum):
@@ -25,6 +25,219 @@ class Slot(str, Enum):
     LOW = "low"
     BEST_ESTIMATE = "best_estimate"
     HIGH = "high"
+
+
+T = TypeVar("T")
+U = TypeVar("U")
+V = TypeVar("V")
+_MISSING = object()
+
+
+@dataclass(frozen=True)
+class PerSlot(Generic[T]):
+    """Three per-slot values, in the LOW, BEST_ESTIMATE and HIGH worlds.
+
+    A per-slot value is anything the three coherent evaluation worlds carry that is not itself an `UncertainValue`:
+    a payback year, a boolean verdict, a cumulative curve, a cap-binding flag. Keeping the three values in one typed
+    record replaces string-keyed ``low``/``best_estimate``/``high`` dictionaries and the hand-written band helpers
+    beside `Slot`. The field order matches `Slot` and the stored JSON key order; `to_stored` and `from_stored` are
+    the one place the JSON spelling of the slot keys lives.
+    """
+
+    low: T
+    best_estimate: T
+    high: T
+
+    def map(self, function: Callable[[T], U]) -> "PerSlot[U]":
+        """Apply `function` to each slot independently, keeping the slot order."""
+        return PerSlot(
+            low=function(self.low),
+            best_estimate=function(self.best_estimate),
+            high=function(self.high),
+        )
+
+    @overload
+    def zip(self, other: "PerSlot[U]") -> "PerSlot[Tuple[T, U]]":
+        ...
+
+    @overload
+    def zip(self, other: "PerSlot[U]", function: Callable[[T, U], V]) -> "PerSlot[V]":
+        ...
+
+    def zip(
+        self,
+        other: "PerSlot[U]",
+        function: Optional[Callable[[T, U], Any]] = None,
+    ) -> "PerSlot[Any]":
+        """Combine two per-slot records slot by slot with `function`.
+
+        Without a function each slot becomes the pair ``(left, right)``.
+        """
+        if function is None:
+            return PerSlot(
+                low=(self.low, other.low),
+                best_estimate=(self.best_estimate, other.best_estimate),
+                high=(self.high, other.high),
+            )
+        return PerSlot(
+            low=function(self.low, other.low),
+            best_estimate=function(self.best_estimate, other.best_estimate),
+            high=function(self.high, other.high),
+        )
+
+    def envelope(self) -> "UncertainValue":
+        """Return the three values as an `UncertainValue`, ordering the outer slots around the best estimate.
+
+        The LOW and HIGH slots are coherent worlds, not an ordered interval: a difference can make the LOW-world value
+        exceed the HIGH-world value. As with `UncertainValue.__sub__`, the best estimate stays central and the outer
+        values are sorted by value, so the returned band satisfies ``minimum <= best_estimate <= maximum``.
+        """
+        best_estimate = cast(float, self.best_estimate)
+        low = cast(float, self.low)
+        high = cast(float, self.high)
+        return UncertainValue(
+            best_estimate=best_estimate,
+            minimum=min(low, high, best_estimate),
+            maximum=max(low, high, best_estimate),
+        )
+
+    def negated(self) -> "PerSlot[T]":
+        """Return each slot with its sign flipped; the slot order is unchanged."""
+        return PerSlot(
+            low=-self.low,  # type: ignore[operator]
+            best_estimate=-self.best_estimate,  # type: ignore[operator]
+            high=-self.high,  # type: ignore[operator]
+        )
+
+    def to_band(self) -> Dict[str, T]:
+        """Return the document's band shape ``{"min", "best", "max"}``; `UncertainValue.to_json` is different.
+
+        The staged economics document writes every band with the same three keys, even a degenerate one. Use this only
+        for an ordered record (or an `UncertainValue`'s slots); `envelope` orders an unordered one first.
+        """
+        return {"min": self.low, "best": self.best_estimate, "max": self.high}
+
+    @classmethod
+    def from_uncertain(cls, value: "UncertainValue") -> "PerSlot[float]":
+        """Return an `UncertainValue`'s three slots in LOW, BEST_ESTIMATE, HIGH order."""
+        return PerSlot(low=value.minimum, best_estimate=value.best_estimate, high=value.maximum)
+
+    def to_stored(
+        self,
+        *,
+        omit_none: bool = False,
+        exclude: Iterable[Slot] = (),
+    ) -> Dict[str, T]:
+        """Return the stored JSON-keyed mapping, in `Slot` order.
+
+        Args:
+            omit_none: Drop slots whose value is None (for a stored field that omits an unanswered slot).
+            exclude: Slots the stored field does not spell at all (for a two-slot legacy field).
+        """
+        excluded = set(exclude)
+        return {
+            slot.value: value
+            for slot, value in (
+                (Slot.LOW, self.low),
+                (Slot.BEST_ESTIMATE, self.best_estimate),
+                (Slot.HIGH, self.high),
+            )
+            if slot not in excluded and not (omit_none and value is None)
+        }
+
+    @classmethod
+    def from_stored(
+        cls,
+        stored: Mapping[Any, T],
+        *,
+        context: str = "",
+        default: Any = _MISSING,
+    ) -> "PerSlot[T]":
+        """Parse a stored mapping keyed by the slot spelling, accepting `Slot` members too.
+
+        Args:
+            stored: Mapping keyed by ``low``, ``best_estimate`` and ``high`` (or the matching `Slot` members).
+            context: Dotted path of the field, used in error messages.
+            default: Value used for a missing slot; omitted, a missing slot is refused.
+
+        Raises:
+            ValueError: If a key is not a known slot, a slot is duplicated, or a slot is missing without a default.
+        """
+        by_slot: Dict[Slot, T] = {}
+        for key, value in stored.items():
+            if isinstance(key, Slot):
+                slot = key
+            elif isinstance(key, str):
+                try:
+                    slot = Slot(key)
+                except ValueError:
+                    raise ValueError(
+                        f"{context} is keyed by evaluation slot, and {key!r} is not one of "
+                        f"{', '.join(slot.value for slot in Slot)}. A value filed under an unknown slot is a "
+                        "value nothing will ever read."
+                    ) from None
+            else:
+                raise ValueError(f"{context} is keyed by evaluation slot, not {key!r}.")
+            if slot in by_slot:
+                raise ValueError(f"{context} names evaluation slot {slot.value!r} more than once.")
+            by_slot[slot] = value
+        missing = [slot for slot in Slot if slot not in by_slot]
+        if missing and default is _MISSING:
+            raise ValueError(
+                f"{context} is keyed by evaluation slot, and {', '.join(slot.value for slot in missing)} is missing "
+                f"from {dict(stored)!r}; every slot is required."
+            )
+        resolved = {
+            slot: by_slot[slot] if slot in by_slot else default for slot in Slot
+        }
+        return cls(
+            low=resolved[Slot.LOW],
+            best_estimate=resolved[Slot.BEST_ESTIMATE],
+            high=resolved[Slot.HIGH],
+        )
+
+    def __len__(self) -> int:
+        """A per-slot record always holds all three worlds."""
+        return len(Slot)
+
+    def __iter__(self) -> Iterator[Slot]:
+        """Iterate the three slots in LOW, BEST_ESTIMATE, HIGH order."""
+        return iter(Slot)
+
+    def __getitem__(self, slot: Union[Slot, str]) -> T:
+        """Return the value of one slot; a stored key spelling is accepted through `Slot`."""
+        try:
+            resolved = slot if isinstance(slot, Slot) else Slot(slot)
+        except ValueError:
+            raise KeyError(slot) from None
+        if resolved == Slot.LOW:
+            return self.low
+        if resolved == Slot.BEST_ESTIMATE:
+            return self.best_estimate
+        return self.high
+
+    def get(self, slot: Union[Slot, str], default: Any = None) -> Any:
+        """Return the value of one slot, or `default` for an unknown slot key."""
+        try:
+            return self[slot]
+        except KeyError:
+            return default
+
+    def items(self) -> Iterator[Tuple[Slot, T]]:
+        """Yield ``(Slot, value)`` pairs in slot order."""
+        yield Slot.LOW, self.low
+        yield Slot.BEST_ESTIMATE, self.best_estimate
+        yield Slot.HIGH, self.high
+
+    def keys(self) -> Iterator[Slot]:
+        """Yield the three `Slot` members in slot order."""
+        return iter(Slot)
+
+    def values(self) -> Iterator[T]:
+        """Yield the three slot values in slot order."""
+        yield self.low
+        yield self.best_estimate
+        yield self.high
 
 
 @dataclass(frozen=True)
@@ -151,6 +364,10 @@ class UncertainValue:
         if slot == Slot.HIGH:
             return self.maximum
         return self.best_estimate
+
+    def per_slot(self) -> "PerSlot[float]":
+        """Return the three band values as a `PerSlot`, in LOW, BEST_ESTIMATE, HIGH order."""
+        return PerSlot.from_uncertain(self)
 
     def as_revenue(self) -> "UncertainValue":
         """Mirror the band for a revenue-type parameter: negate it and swap the ends.

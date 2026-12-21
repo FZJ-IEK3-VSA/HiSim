@@ -276,3 +276,83 @@ def test_cmd_status_outputs_valid_json(capsys: pytest.CaptureFixture[str]) -> No
     assert data["event"] == "STATUS"
     assert [row["pr"] for row in data["stack"]] == [1492, 1493]
     assert [row["phase"] for row in data["stack"]] == ["GREEN", "IDLE"]
+
+
+def test_classify_pr_ignores_unexpanded_matrix_ghost_cancelled_check() -> None:
+    """Stale unexpanded ``${{ ... }}`` cancelled matrix placeholders do not block GREEN."""
+    pr = _make_pr(
+        1497,
+        "bot/a",
+        "main",
+        labels=("run-ci",),
+        checks=[
+            _check("golden week-1", workflow="golden-check", conclusion="SUCCESS", run_id=2002),
+            _check("golden ${{ matrix.horizon }}", workflow="golden-check", conclusion="CANCELLED", run_id=1001),
+        ],
+    )
+    ev = roller.classify_pr(pr)
+    assert ev.phase == "GREEN"
+    assert not ev.cancelled_checks
+
+
+def test_classify_pr_ignores_superseded_cancelled_run_in_same_workflow() -> None:
+    """A cancelled check from an older run_id is ignored once a newer run in the same workflow succeeds."""
+    pr = _make_pr(
+        1497,
+        "bot/a",
+        "main",
+        labels=("run-ci",),
+        checks=[
+            _check("pytest (base)", workflow="tests", conclusion="SUCCESS", run_id=2005),
+            _check("pytest (old-shard)", workflow="tests", conclusion="CANCELLED", run_id=1999),
+        ],
+    )
+    assert roller.classify_pr(pr).phase == "GREEN"
+
+
+def test_classify_pr_ghost_cancelled_without_passes_is_idle_not_green() -> None:
+    """A PR with only ghost-cancelled or skipped checks and zero passes stays IDLE."""
+    pr = _make_pr(
+        1498,
+        "bot/b",
+        "bot/a",
+        checks=[
+            _check("golden ${{ matrix.horizon }}", workflow="golden-check", conclusion="CANCELLED", run_id=1001),
+            _check("detect changed paths", workflow="tests", conclusion="SKIPPED", run_id=1002),
+        ],
+    )
+    assert roller.classify_pr(pr).phase == "IDLE"
+
+
+def test_roll_once_never_retriggers_same_sha_twice_on_webhook_lag_or_repeat_cancel() -> None:
+    """Loop-breaker reserves slot on IDLE lag and escalates instead of looping on repeat CANCELLED."""
+    pr_idle = _make_pr(1497, "bot/a", "main", head_sha="sha1")
+    client = FakeGitHubClient({1497: pr_idle})
+    config = roller.RollerConfig(pr_numbers=(1497,), max_slots=2)
+    triggered: Dict[int, str] = {}
+
+    # Tick 1: IDLE -> triggers CI once and records sha1.
+    code1, _payload1, _ = roller.roll_once(client, config, {}, {}, triggered)
+    assert code1 is None
+    assert client.added_labels == [(1497, "run-ci")]
+    assert triggered == {1497: "sha1"}
+
+    # Tick 2: still IDLE (GitHub webhook lag) -> stays RUNNING, does NOT re-trigger.
+    code2, payload2, _ = roller.roll_once(client, config, {}, {}, triggered)
+    assert code2 is None
+    assert payload2["stack"][0]["phase"] == "RUNNING"
+    assert client.added_labels == [(1497, "run-ci")]
+
+    # Tick 3: ends up genuinely CANCELLED on the same sha1 -> escalates instead of looping.
+    client.prs[1497] = _make_pr(
+        1497,
+        "bot/a",
+        "main",
+        head_sha="sha1",
+        labels=("run-ci",),
+        checks=[_check("pytest (base)", workflow="tests", conclusion="CANCELLED", run_id=3001)],
+    )
+    code3, payload3, _ = roller.roll_once(client, config, {}, {}, triggered)
+    assert code3 == roller.EXIT_REAL_FAILURE
+    assert payload3["kind"] == "pr-ci-cancelled"
+    assert client.added_labels == [(1497, "run-ci")]

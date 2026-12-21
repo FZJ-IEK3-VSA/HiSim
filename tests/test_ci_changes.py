@@ -29,7 +29,7 @@ class TestGateSelection:
             ), path
 
     def test_all_pr_workflows_support_stacked_run_ci_trigger(self) -> None:
-        """Every PR workflow accepts stacked ``bot/**`` PRs gated by ``run-ci`` without cancelling live runs."""
+        """Every PR workflow accepts stacked PRs on any base branch gated by ``run-ci`` without cancelling live runs."""
         workflows_dir = Path(__file__).resolve().parents[1] / ".github" / "workflows"
         pr_workflows = (
             "tests.yml",
@@ -42,7 +42,7 @@ class TestGateSelection:
         )
         for filename in pr_workflows:
             text = (workflows_dir / filename).read_text(encoding="utf-8")
-            assert "'bot/**'" in text, f"{filename} missing bot/** stacked branch trigger"
+            assert "'**'" in text, f"{filename} missing '**' stacked branch trigger"
             assert "labeled" in text, f"{filename} missing pull_request labeled trigger"
             assert "run-ci" in text, f"{filename} missing run-ci label gate"
             assert "-noop" in text, f"{filename} missing -noop concurrency isolation for skipped events"

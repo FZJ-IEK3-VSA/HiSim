@@ -45,7 +45,7 @@ name: energy-system-freshness
 
 on:
   pull_request:
-    branches: [ main, 'bot/**' ]
+    branches: [ '**' ]
     types: [ opened, synchronize, reopened, ready_for_review, labeled ]
   workflow_dispatch:
 

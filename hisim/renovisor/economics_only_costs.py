@@ -63,8 +63,8 @@ class SizeBasis(str, Enum):
     element is the ceiling under an unheated attic. ``FLOOR_AREA`` -- the conditioned floor area, in m2.
     ``PERIMETER_AREA`` -- the exposed edge of the ground floor times the height of the insulated strip, in m2. ``CAPACITY`` --
     a rated power the occurrence states, in kW. ``ONE_UNIT`` -- one unit, priced per unit: a consumer unit, a
-    chimney. ``CARS_CHARGED_AT_HOME`` -- one unit per electric car the occurrence charges at home. ``FLAT`` -- one job,
-    priced as a whole: an assessment.
+    chimney. ``CARS_CHARGED_AT_HOME`` -- one unit per electric car the occurrence charges at home beyond those the household
+    already charges there. ``FLAT`` -- one job, priced as a whole: an assessment.
     """
 
     ELEMENT_AREA = "element_area"
@@ -403,10 +403,14 @@ class EconomicsOnlyCosts:
             CostPart(ClassChoice(None, {}, ComponentType.GROUND_EXTERNAL_INSULATION), SizeBasis.PERIMETER_AREA, Renewal.REGISTER_WHEN_PRESENT,
                      element=ThermalElement.FLOOR),
         )),
-        # The home charger of each electric car charged at home or mixed, never the car: a household buys its car with or without a renovation.
+        # The home charger of each electric car charged at home or mixed beyond those the household already charges there,
+        # whose chargers it has; never the car: a household buys its car with or without a renovation.
         "vehicles": MeasureCost(
             (CostPart(ClassChoice(None, {}, ComponentType.HOME_CHARGER), SizeBasis.CARS_CHARGED_AT_HOME, Renewal.NEW, option="cars"),),
-            nothing_bought="no electric car of the occurrence is charged at home, so no home charger is bought; HiSim does not price the car",
+            nothing_bought=(
+                "the plan charges no more electric cars at home than the household already does, so no home charger is bought; "
+                "HiSim does not price the car"
+            ),
         ),
     }
 
@@ -511,7 +515,7 @@ class EconomicsOnlyCosts:
         assets: List[ExistingAsset] = []
         for measure in self._occurrences:
             cost = self.COSTS[measure.id]
-            parts = [part for part in cost.parts if self.applies(measure, part)]
+            parts = [part for part in cost.parts if self.applies(measure, part, self._stated_in_house(measure.id))]
             if not parts:
                 self._declare_without_parts(measure.id, cost, result)
                 continue
@@ -667,7 +671,7 @@ class EconomicsOnlyCosts:
         if stated is None:
             return Measure(id=measure_id, options={}, stage_zero=True) if part.renewal is Renewal.REGISTER else None
         occurrence = Measure.of_occurrence(measure_id, stated, stage_zero=True)
-        return occurrence if self.applies(occurrence, part) else None
+        return occurrence if self.applies(occurrence, part, None) else None
 
     def _stated_in_house(self, measure_id: str) -> Optional[Mapping[str, Any]]:
         """Return the stage-0 occurrence of a measure: what the house has of it, or None when it has none or nobody said.
@@ -715,9 +719,10 @@ class EconomicsOnlyCosts:
         if basis in self.STATEMENTS_OF_ONE:
             return SizedPart(1.0, Units.ANY, 1, RequestCostOrigins.translator_computation(self.STATEMENTS_OF_ONE[basis]))
         if basis is SizeBasis.CARS_CHARGED_AT_HOME:
-            cars = self.cars_charged_at_home(occurrence.options.get(str(part.option)))
-            return SizedPart(1.0, Units.ANY, cars, RequestCostOrigins.translator_computation(
-                "the number of the occurrence's electric cars charged at home or mixed, one home charger each"
+            chargers = self.home_chargers_bought(occurrence.options, self._stated_in_house(occurrence.id), str(part.option))
+            return SizedPart(1.0, Units.ANY, chargers, RequestCostOrigins.translator_computation(
+                "the number of the occurrence's electric cars charged at home or mixed beyond those the household already charges there, "
+                "one home charger each"
             ))
         if basis is SizeBasis.FLOOR_AREA:
             if self._floor_area_in_m2 is None:
@@ -887,27 +892,47 @@ class EconomicsOnlyCosts:
         return None if watts is None else watts / cls.WATT_PER_KILOWATT
 
     @classmethod
-    def applies(cls, measure: Measure, part: CostPart) -> bool:
+    def applies(cls, measure: Measure, part: CostPart, existing: Optional[Mapping[str, Any]]) -> bool:
         """Return whether an occurrence has one part: a planned one buys it, and the house has it by a stage-0 one.
 
         A part with a ``when`` option is there when that option is true or a positive number (a rated power); a home
-        charger only when the occurrence charges an electric car at home. Every other part is always there. Example:
-        ``roof_covering`` with ``reflective_paint: false`` buys its covering and not the paint, and a house whose
-        ``other_electricity_generation`` states a wind power has a wind turbine and no hydro turbine.
+        charger only when the occurrence charges more electric cars at home than the household already does. Every other
+        part is always there. Example: ``roof_covering`` with ``reflective_paint: false`` buys its covering and not the
+        paint, and a house whose ``other_electricity_generation`` states a wind power has a wind turbine and no hydro turbine.
 
         Args:
             measure: The occurrence.
             part: One part of its measure's cost entry.
+            existing: What the house already has of the measure, or None when it has none or nobody said.
 
         Returns:
             Whether the occurrence has the part.
         """
-        if part.size is SizeBasis.CARS_CHARGED_AT_HOME and cls.cars_charged_at_home(measure.options.get(str(part.option))) == 0:
+        if part.size is SizeBasis.CARS_CHARGED_AT_HOME and cls.home_chargers_bought(measure.options, existing, str(part.option)) == 0:
             return False
         if part.when is None:
             return True
         value = measure.options.get(part.when)
         return value is True or positive_number(value) is not None
+
+    @classmethod
+    def home_chargers_bought(cls, planned: Mapping[str, Any], existing: Optional[Mapping[str, Any]], option: str) -> int:
+        """Return the number of home chargers a plan buys: its cars charged at home beyond those the household has.
+
+        A plan lists every car the household has after the measure, so a car charged at home before is in both lists,
+        and its charger is there already. Example: two electric cars charged at home after the measure and one before
+        buy one charger; one before and one after buy none.
+
+        Args:
+            planned: The options of the planned occurrence.
+            existing: What the house already has of the measure, or None when it has none or nobody said.
+            option: The option that lists the cars.
+
+        Returns:
+            The number of chargers, 0 when the plan charges fewer cars at home than the household does.
+        """
+        before = cls.cars_charged_at_home(existing.get(option)) if existing is not None else 0
+        return max(0, cls.cars_charged_at_home(planned.get(option)) - before)
 
     @classmethod
     def cars_charged_at_home(cls, cars: Any) -> int:

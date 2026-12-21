@@ -907,7 +907,7 @@
             "SIMULATION_OUTPUT",
             "IN_MEMORY_DEFINITION"
           ],
-          "description": "Where the value came from. DATABASE_ENTRY: HiSim's cost database or subsidy catalogue. ENGINE_DEFAULT: a default of the cost engine. REQUEST: the calculation request. CONFIG_OVERRIDE: a value stated by whoever set the calculation up, in place of a database value or an engine default (the horizon and interest rate of the pricing parameters, a reader's quote, an assumption of the translator). SCENARIO_OVERLAY: a what-if value of a scenario. SIMULATION_OUTPUT: a quantity the simulation computed. IN_MEMORY_DEFINITION: a contract term defined in code."
+          "description": "Where the value came from. DATABASE_ENTRY: HiSim's cost database, envelope cost overlay or subsidy catalogue. ENGINE_DEFAULT: a default of the cost engine. REQUEST: the calculation request. CONFIG_OVERRIDE: a value stated by whoever set the calculation up, in place of a database value or an engine default (the horizon and interest rate of the pricing parameters, a reader's quote, an assumption of the translator). SCENARIO_OVERLAY: a what-if value of a scenario. SIMULATION_OUTPUT: a quantity the simulation computed. IN_MEMORY_DEFINITION: a contract term defined in code."
         },
         "evidence_class": {
           "enum": [

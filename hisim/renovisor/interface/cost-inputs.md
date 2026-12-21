@@ -262,7 +262,7 @@ The seven origins:
 
 | `origin` | What it is | Rated? | Example from the measured run |
 |---|---|---|---|
-| `DATABASE_ENTRY` | a value of HiSim's cost database or subsidy catalogue | class, author, sources | the price of photovoltaics; the electricity emission factor; the amount of a grant scheme |
+| `DATABASE_ENTRY` | a value of HiSim's cost database, envelope cost overlay or subsidy catalogue | class, author, sources | the price of photovoltaics; the electricity emission factor; the amount of a grant scheme |
 | `ENGINE_DEFAULT` | a default of the cost engine, used because nobody stated another value | class, author, sources | the general price escalation of 2 % per year |
 | `REQUEST` | a value the calculation request carries | origin, source text, pointer | the price band of the external wall insulation; the construction year |
 | `CONFIG_OVERRIDE` | a value stated by whoever set the calculation up, in place of a database value or an engine default, or computed by the translator from the request | origin and source text | the horizon and the interest rate of the pricing parameters; a reader's quote of 450 EUR; an energy price the pricing parameters state; the translator's statement that a kept floor costs nothing; a U-value the translator computed; an installation year assumed at mid-life |

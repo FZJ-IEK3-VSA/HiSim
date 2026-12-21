@@ -74,9 +74,10 @@ from hisim.renovisor.constants import AnywayShareByPlacement
 from hisim.renovisor.cost_origins import InstallationYearStatement, RequestCostBand, RequestCostOrigins
 from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
+from hisim.renovisor.envelope_cost_overlay import EnvelopeCostOverlay, EnvelopePrice
 from hisim.renovisor.layers import SimulatedEnvelope, positive_number
 from hisim.renovisor.report import MappingReport
-from hisim.renovisor.request import CatalogueTable, House, Measure, Request
+from hisim.renovisor.request import CatalogueTable, House, Request
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, TabulaBuildingType, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
@@ -694,12 +695,11 @@ class EconomicContextBuilder:
     COST_SOURCE_KEY: ClassVar[str] = RequestCostBand.SOURCE_KEY
 
     #: The measures whose envelope cost subject that block prices: the insulation measures, which
-    #: add a layer, and the two unit replacements. A block on any other measure is accepted and
-    #: not read -- HiSim prices those measures from its cost database -- and the translator
-    #: reports it under :attr:`UNREAD_COST_ITEM` of ``not_implemented_yet.yaml``.
-    PRICED_FROM_REQUEST: ClassVar[FrozenSet[str]] = frozenset(
-        (*MeasureRegistry.INSULATION, *EnvelopeAssets.UNIT_REPLACEMENTS)
-    )
+    #: add a layer, and the two unit replacements; HiSim's envelope cost overlay prices the same set
+    #: where the block is missing. A block on any other measure is accepted and not read -- HiSim
+    #: prices those measures from its cost database -- and the translator reports it under
+    #: :attr:`UNREAD_COST_ITEM` of ``not_implemented_yet.yaml``.
+    PRICED_FROM_REQUEST: ClassVar[FrozenSet[str]] = EnvelopeCostOverlay.MEASURES
 
     #: The ``not_implemented_yet.yaml`` item for a cost block on a measure outside that set. It is
     #: one entry for every measure of the package, which the ``[]`` stands for.
@@ -859,9 +859,11 @@ class EconomicContextBuilder:
         baseline_twin: Optional[RealizedTwin] = None,
         plan_twin: Optional[RealizedTwin] = None,
         whitelist: Optional[Whitelist] = None,
+        overlay: Optional[EnvelopeCostOverlay] = None,
     ) -> None:
-        """Store the inputs; nothing is read until :meth:`build`."""
+        """Store the inputs; nothing is read until :meth:`build`. `overlay` is the shipped envelope cost overlay when None."""
         self._whitelist = whitelist if whitelist is not None else Whitelist.load()
+        self._overlay = overlay if overlay is not None else EnvelopeCostOverlay.shipped()
         self._baseline_twin = baseline_twin
         self._plan_twin = plan_twin if plan_twin is not None else baseline_twin
         self._request = request
@@ -1516,6 +1518,7 @@ class EconomicContextBuilder:
                     element=layer.element,
                     asset_class=EnvelopeAssets.of_placement(layer.placement),
                     result=result,
+                    material_id=layer.material.asp_id,
                 )
             )
         for measure_id, element in EnvelopeAssets.UNIT_REPLACEMENTS.items():
@@ -1656,12 +1659,15 @@ class EconomicContextBuilder:
         element: ThermalElement,
         asset_class: ComponentType,
         result: EconomicContextResult,
+        material_id: Optional[str] = None,
     ) -> SubjectCostFacts:
         """One envelope measure as a cost subject, with its price or with the absence of one.
 
         Every subject is sized with the area the Building simulates (:meth:`_element_area`), and a
-        priced one's ``override_source`` says whether the request stated that area or the TABULA
-        row supplied it. A measure without a price stays unpriced whatever its area.
+        priced one's ``override_source`` says where the price stands and whether the request
+        stated that area or the TABULA row supplied it. The price is the request's cost block, else
+        the row of HiSim's envelope cost overlay for the measure's material (:meth:`_measure_price`).
+        A measure without a price stays unpriced whatever its area.
 
         **A measure on an element the house does not have is refused**, priced or not (owner
         decision of 2026-10-18, hisim-nrg3). Example: a ``windows`` measure on a TABULA row
@@ -1685,6 +1691,7 @@ class EconomicContextBuilder:
             asset_class: The cost class the subject is priced and dated under.
             result: The result being assembled, for the subject map, the unpriced flags and their
                 notes.
+            material_id: The material of the measure's layer; None for a unit replacement.
 
         Returns:
             The measure's cost subject.
@@ -1696,20 +1703,18 @@ class EconomicContextBuilder:
         area = self._element_area(element)
         if area is None:
             raise TranslatorError(self.ELEMENT_AREA_MESSAGE.format(measure_id=measure_id, element=element.value))
-        price = self._measure_price(measure_id)
+        price = self._measure_price(measure_id, material_id)
         result.subjects[measure_id] = measure_id
-        # The area's origin, and for a priced measure the request's band with the source it names.
+        # The area's origin, and for a priced measure the origin of its price.
         stated: Dict[str, StatedProvenance] = {"size": self._area_statement(element)}
+        unpriced = price is None
         if price is None:
             result.unpriced_subjects.append(measure_id)
             result.subject_notes[measure_id] = self.UNPRICED_NOTE
-            unpriced = True
             investment = UncertainValue.exact(0.0)
         else:
-            unpriced = False
-            stated["investment_cost_override_in_euro"] = price.investment_provenance(InventoryPaths.package_measure_of(self._request.document, measure_id))
-            minimum, maximum = price.minimum_in_euro_per_m2, price.maximum_in_euro_per_m2
-            investment = UncertainValue(best_estimate=(minimum + maximum) / 2.0 * area, minimum=minimum * area, maximum=maximum * area)
+            stated["investment_cost_override_in_euro"] = price.statement
+            investment = price.investment_in_euro(area)
         return SubjectCostFacts(
             subject=measure_id,
             facts=ComponentCostFacts(
@@ -1718,11 +1723,7 @@ class EconomicContextBuilder:
                 size_unit=Units.SQUARE_METER,
                 investment_cost_override_in_euro=investment,
                 installation_cost_override_in_euro=UncertainValue.exact(0.0),
-                override_source=(
-                    self.UNPRICED_NOTE
-                    if unpriced
-                    else f"the request's measures[{measure_id}].cost block, over {self._area_origin(element)}"
-                ),
+                override_source=self.UNPRICED_NOTE if price is None else price.override_source(self._area_origin(element)),
                 # Unknown, like the money: never the cost database's estimate (hisim-hq4z).
                 embodied_co2_override_in_kg=0.0 if unpriced else None,
                 # The zero is a placeholder: a fixed-amount grant is not capped at it (#77).
@@ -1731,35 +1732,31 @@ class EconomicContextBuilder:
             ),
         )
 
-    def _measure_price(self, measure_id: str) -> Optional[RequestCostBand]:
-        """The request's price band for one measure, in euro per square metre, with its source, or ``None``.
+    def _measure_price(self, measure_id: str, material_id: Optional[str]) -> Optional[EnvelopePrice]:
+        """The price of one envelope measure per square metre, with its origin, or ``None``.
 
         The frontend copies the two numbers and their source out of the contract's material table
-        into the request's ``measures[i].cost`` block (E-spec §7); the translator reads no
-        catalogue of its own and estimates nothing, so a measure without the block has no price
-        here. The source is what the ledger records the priced investment with.
+        into the request's ``measures[i].cost`` block (E-spec §7), and that block wins. Without it
+        the row of HiSim's envelope cost overlay for the request's country, the measure and its
+        material prices the measure (cost provenance spec D9); without either it has no price.
 
         Args:
             measure_id: The catalogue measure.
+            material_id: The material of the measure's layer, or None.
 
         Returns:
-            The band (:meth:`RequestCostBand.of_block`), or ``None`` when the request carries no
-            usable block for the measure.
-        """
-        for measure in self._request.measures:
-            if measure.id == measure_id:
-                return RequestCostBand.of_block(self._measure_cost_block(measure))
-        return None
-
-    def _measure_cost_block(self, measure: Measure) -> Any:
-        """The raw ``cost`` block of one measure as the request carried it, or ``None``.
-
-        :class:`~hisim.renovisor.request.Measure` carries a measure's id and options only, so the
-        block is looked for on the raw document, which is what "read when present" means here.
+            The price (:meth:`EnvelopePrice.chosen`), or ``None``. The block is read on the raw
+            document, since :class:`~hisim.renovisor.request.Measure` carries only a measure's id
+            and options, which is what "read when present" means here.
         """
         for raw in self._request.document[InventoryPaths.PACKAGE]["measures"]:
-            if isinstance(raw, Mapping) and raw.get("id") == measure.id:
-                return raw.get(self.COST_KEY)
+            if isinstance(raw, Mapping) and raw.get("id") == measure_id:
+                return EnvelopePrice.chosen(
+                    RequestCostBand.of_block(raw.get(self.COST_KEY)),
+                    measure_id,
+                    InventoryPaths.package_measure_of(self._request.document, measure_id),
+                    self._overlay.row_for(self._request.country, measure_id, material_id),
+                )
         return None
 
     # ------------------------------------------------------------------ the rest of the context

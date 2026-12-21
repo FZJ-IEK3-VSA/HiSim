@@ -131,7 +131,7 @@ def build_investment_schedule(
     replacement comes at `service_life - age`. The residual value writes the last installed unit down straight-line and
     credits the remainder at year T as revenue, but only if this schedule charged an installation (a year-0 purchase or
     an in-horizon replacement); a kept asset that outlasts the horizon gets no residual. The replacement and residual
-entries cite the record of the asset rate beside the subject's provenance ids; the year-0 entries are not escalated.
+    entries cite the record of the asset rate beside the subject's provenance ids; the year-0 entries are not escalated.
 
     Args:
         costing: The subject's resolved costing: cost blocks, service life, installation context and

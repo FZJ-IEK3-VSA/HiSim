@@ -161,6 +161,8 @@ class TestExitZero:
             "subject_notes",
             # The reference subjects each measure subject replaces (hisim-ryw1).
             "replaces_subjects",
+            # The acted-on measures whose savings HiSim does not simulate (owner, 2026-12-21).
+            "energy_effect_not_simulated",
             # The same economics keys, the stage's measures and the measure tables, as the plain
             # record ``python -m hisim.economics staged`` reads (``EconomicsStageRecord``).
             "economics_stage",

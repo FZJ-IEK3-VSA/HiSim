@@ -36,7 +36,7 @@ from dataclasses import dataclass, field as dataclass_field
 from enum import Enum
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.components.building.building import Building
 from hisim.components.heat_distribution_system import HeatDistribution
@@ -657,6 +657,9 @@ class KpiBuilder:
         unread_record_reason: Why the run's realized record was not read
             (:class:`~hisim.renovisor.result.RecordReading`), which is then the reason flag (a) is absent for;
             ``None`` when it was read.
+        energy_effect_not_simulated: The measures of the package that change energy use without HiSim simulating it
+            (the mapping report's list of that name); every field of :attr:`MISSING_SAVINGS_FIELDS` is ``PARTIAL``
+            for them and its source names them.
     """
 
     #: The prefix every missing KPI field carries in ``result.json["missing"]``.
@@ -680,6 +683,10 @@ class KpiBuilder:
         KpiField.THERMAL_INSULATION_EFFECT,
     )
 
+    #: The fields the savings of a measure HiSim does not simulate would change: the energy bought and the CO2 it
+    #: emits (owner, 2026-12-21). Their money is in ``economics_result.json``, which flags it there.
+    MISSING_SAVINGS_FIELDS: ClassVar[Tuple[KpiField, ...]] = (KpiField.ENERGY_DEMAND, KpiField.EMISSIONS)
+
     def __init__(
         self,
         document: Optional[KpiDocument],
@@ -689,8 +696,10 @@ class KpiBuilder:
         country: str,
         design_day_supply: Optional[DesignDaySupply] = None,
         unread_record_reason: Optional[str] = None,
+        energy_effect_not_simulated: Sequence[str] = (),
     ) -> None:
         """Store the inputs; nothing is read until :meth:`build`."""
+        self._not_simulated = tuple(energy_effect_not_simulated)
         self._design_day_supply = design_day_supply
         self._unread_record_reason = unread_record_reason
         self._document = document
@@ -786,7 +795,26 @@ class KpiBuilder:
             )
         if not self._period.is_full_year():
             source += f"; scaled to a year by 1 / {fraction:.6g}"
-        return ProvenancedValue.computed(value / fraction, source, self._period, short_run=not self._period.is_full_year()).to_json()
+        return ProvenancedValue.computed(
+            value / fraction,
+            source + self._missing_savings_clause(field),
+            self._period,
+            short_run=not self._period.is_full_year(),
+            energy_effect_not_simulated=self._misses_savings(field),
+        ).to_json()
+
+    def _misses_savings(self, field: KpiField) -> bool:
+        """Return whether a field leaves out the savings of a measure of the package HiSim does not simulate."""
+        return bool(self._not_simulated) and field in self.MISSING_SAVINGS_FIELDS
+
+    def _missing_savings_clause(self, field: KpiField) -> str:
+        """Return what a field's source appends for the measures whose savings it leaves out, or ``""``.
+
+        Example: ``"; leaves out the savings of hydraulic_balancing, which HiSim does not simulate"``.
+        """
+        if not self._misses_savings(field):
+            return ""
+        return f"; leaves out the savings of {', '.join(self._not_simulated)}, which HiSim does not simulate"
 
     def _rate(self, name: str) -> Optional[Dict[str, Any]]:
         """Return one rate, published as the run computed it.
@@ -855,7 +883,14 @@ class KpiBuilder:
             )
         inputs = self._lifecycle_co2.operational_inputs()
         self._inputs[KpiField.EMISSIONS.value] = inputs
-        return ProvenancedValue.computed(value, source, self._period, short_run=not self._period.is_full_year(), inputs=inputs).to_json()
+        return ProvenancedValue.computed(
+            value,
+            source + self._missing_savings_clause(KpiField.EMISSIONS),
+            self._period,
+            short_run=not self._period.is_full_year(),
+            inputs=inputs,
+            energy_effect_not_simulated=self._misses_savings(KpiField.EMISSIONS),
+        ).to_json()
 
     def _embodied_co2(self) -> Optional[Dict[str, Any]]:
         """Return the embodied carbon of the package's insulation layers.

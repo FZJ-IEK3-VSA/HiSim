@@ -1,7 +1,8 @@
 """Tests for the economics-only handler (``hisim/renovisor/economics_only.py``, bead hisim-economics-only-handler-v3k8).
 
 A measure priced in the lifecycle economics only writes no HiSim target, reports the economics as its target, and
-states whether its energy effect is missing from the figures. While ``not_implemented_yet.yaml`` lists such a measure
+states whether its energy effect is missing from the figures; the report and the economics stage record list the
+measures whose savings are missing. While ``not_implemented_yet.yaml`` lists such a measure
 at measure level, the list wins and the report stays as it was; the tests below take the entry out to see the handler.
 """
 
@@ -11,8 +12,11 @@ from typing import Any, Dict, List, Mapping, Tuple
 import pytest
 
 from hisim.renovisor.apply import AppliedPackage, MeasureContext, MeasureRegistry, apply
+from hisim.renovisor.apply_types import MeasureLine
 from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.economics import EconomicsStageRecords
 from hisim.renovisor.economics_only import EconomicsOnly, EconomicsOnlySpec
+from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import CatalogueTable, Measure, Request
 from hisim.renovisor.vocabulary import EnergyEffect, ReportStatus
 from hisim.renovisor.whitelist import ItemKind, Whitelist, WhitelistEntry
@@ -213,3 +217,51 @@ class TestTheBinding:
         ]
 
         assert unbound == []
+
+
+@pytest.mark.base
+class TestTheMissingSavingsList:
+    """A measure whose energy effect is not simulated flags its line; the report and the stage record list it."""
+
+    @staticmethod
+    def report_of(applied: AppliedPackage) -> MappingReport:
+        """Return an empty report holding *applied*'s measure lines."""
+        report = MappingReport()
+        report.set_measures(applied.measures)
+        return report
+
+    def test_an_unsimulated_measure_is_listed_in_the_report_and_the_record(self) -> None:
+        """``chimney_removal``: its line states the flag, the report lists it, and so does the stage record."""
+        applied = applied_alone({"id": "chimney_removal", "options": {"extent": "complete"}}, without_measure_entries("chimney_removal"))
+
+        report = self.report_of(applied)
+
+        assert applied.measures[0].energy_effect_not_simulated is True
+        assert report.energy_effect_not_simulated() == ("chimney_removal",)
+        assert report.to_json()[MappingReport.ENERGY_EFFECT_NOT_SIMULATED_FIELD] == ["chimney_removal"]
+        assert "energy_effect_not_simulated" not in report.to_json()[MappingReport.MEASURES_FIELD][0]
+        record = EconomicsStageRecords.of_report(report.to_json())
+        assert (record.measures, record.energy_effect_not_simulated) == (("chimney_removal",), ("chimney_removal",))
+
+    def test_a_zero_energy_measure_is_not_listed(self) -> None:
+        """``consumer_unit`` changes no energy use: the line states no flag and the list is empty."""
+        applied = applied_alone({"id": "consumer_unit", "options": {}}, without_measure_entries("consumer_unit"))
+
+        assert applied.measures[0].energy_effect_not_simulated is False
+        assert self.report_of(applied).energy_effect_not_simulated() == ()
+
+    def test_a_measure_the_list_carries_is_not_listed(self) -> None:
+        """With the committed list the measure is acted on by nothing, so no figure misses its savings."""
+        applied = applied_alone({"id": "chimney_removal", "options": {"extent": "complete"}}, Whitelist.load())
+
+        assert self.report_of(applied).energy_effect_not_simulated() == ()
+
+    def test_a_flagged_line_the_translation_does_not_act_on_is_not_listed(self) -> None:
+        """The report reads the status, not the flag alone: a ``not_implemented_yet`` line is left out."""
+        flagged = MeasureLine(id="hydraulic_balancing", status=ReportStatus.APPROXIMATED, energy_effect_not_simulated=True)
+        listed = MeasureLine(id="dehumidifier", status=ReportStatus.NOT_IMPLEMENTED_YET, energy_effect_not_simulated=True)
+        report = MappingReport()
+
+        report.set_measures([flagged, listed])
+
+        assert report.energy_effect_not_simulated() == ("hydraulic_balancing",)

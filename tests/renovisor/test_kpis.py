@@ -450,6 +450,48 @@ def test_emissions_are_partial_over_a_part_year_or_on_an_unreviewed_factor(autho
     assert value["provenance"] == (Provenance.PARTIAL.value if reasons else Provenance.SIMULATED.value)
 
 
+def test_missing_savings_make_the_energy_demand_and_the_emissions_partial_and_name_the_measures() -> None:
+    """A package with a measure HiSim does not simulate: both figures leave out its savings (owner, 2026-12-21)."""
+    block = KpiBuilder(
+        document=document_of({KpiSources.ENERGY_DEMAND_NAME: 3000.0, KpiSources.SELF_SUFFICIENCY_NAME: 40.0}),
+        period=a_full_year(),
+        layers=layers_of(),
+        lifecycle_co2=emission_inputs(EvidenceAuthor.HUMAN),
+        country="IE",
+        energy_effect_not_simulated=("hydraulic_balancing", "low_energy_lighting"),
+    ).build()
+
+    for field in KpiBuilder.MISSING_SAVINGS_FIELDS:
+        value = block.values[field.value]
+        assert (value["provenance"], value["partial_reasons"]) == (Provenance.PARTIAL.value, ["energy_effect_not_simulated"])
+        assert value["source"].endswith("; leaves out the savings of hydraulic_balancing, low_energy_lighting, which HiSim does not simulate")
+    self_sufficiency = block.values[KpiField.SELF_SUFFICIENCY.value]
+    assert self_sufficiency["provenance"] == Provenance.SIMULATED.value
+
+
+def test_missing_savings_come_after_the_other_reasons() -> None:
+    """A one-day run with an unreviewed factor and a measure HiSim does not simulate states all three, in order."""
+    block = KpiBuilder(
+        document=document_of({}),
+        period=one_day(),
+        layers=layers_of(),
+        lifecycle_co2=emission_inputs(EvidenceAuthor.AI),
+        country="IE",
+        energy_effect_not_simulated=("hydraulic_balancing",),
+    ).build()
+
+    assert block.values[KpiField.EMISSIONS.value]["partial_reasons"] == ["short_run", "unreviewed_input", "energy_effect_not_simulated"]
+
+
+def test_without_such_a_measure_no_figure_names_missing_savings() -> None:
+    """The default package: the energy demand of a full year stays SIMULATED, its source unchanged."""
+    block = build(document_of({KpiSources.ENERGY_DEMAND_NAME: 3000.0}), a_full_year(), layers_of(), emission_inputs(EvidenceAuthor.HUMAN))
+
+    value = block.values[KpiField.ENERGY_DEMAND.value]
+    assert (value["provenance"], value["partial_reasons"]) == (Provenance.SIMULATED.value, [])
+    assert "savings" not in value["source"]
+
+
 def test_emissions_are_absent_without_the_engine() -> None:
     """No engine export means no figure."""
     absent = build(document_of({}), a_full_year(), layers_of(), None)

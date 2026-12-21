@@ -98,6 +98,18 @@ class TestThePartialReasons:
         assert value.partial_reasons == expected
         assert value.provenance is (Provenance.PARTIAL if expected else Provenance.SIMULATED)
 
+    @pytest.mark.parametrize(
+        "short_run, author, expected",
+        [
+            (False, EvidenceAuthor.HUMAN, (PartialReason.ENERGY_EFFECT_NOT_SIMULATED,)),
+            (True, EvidenceAuthor.AI, (PartialReason.SHORT_RUN, PartialReason.UNREVIEWED_INPUT, PartialReason.ENERGY_EFFECT_NOT_SIMULATED)),
+        ],
+    )
+    def test_missing_savings_are_the_last_reason(self, short_run, author, expected) -> None:
+        """`computed` with a measure HiSim does not simulate: PARTIAL, that reason after the others."""
+        value = ProvenancedValue.computed(1.0, "x", short_run=short_run, inputs=[self.factor(author)], energy_effect_not_simulated=True)
+        assert (value.provenance, value.partial_reasons) == (Provenance.PARTIAL, expected)
+
     def test_only_a_cost_database_value_by_an_ai_is_unreviewed(self) -> None:
         """The rule reads the origin and the author, not the evidence class (D18)."""
         assert ProvenancedValue.is_unreviewed(self.factor(EvidenceAuthor.AI))

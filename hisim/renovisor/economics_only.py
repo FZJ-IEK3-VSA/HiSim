@@ -136,7 +136,8 @@ class EconomicsOnly:
         """Handle one occurrence of an economics-only measure.
 
         The occurrence names :attr:`TARGET` and declares that it writes no HiSim target. Its line gets the status
-        and the note of its energy effect (:meth:`EconomicsOnlySpec.effect_of`). Every option of
+        and the note of its energy effect (:meth:`EconomicsOnlySpec.effect_of`), and states whether that effect is
+        not simulated, which the report collects into its list of measures whose savings are missing. Every option of
         :attr:`EconomicsOnlySpec.priced_by` the occurrence states gets a ``used`` line, unless a line for it exists
         already. Example: ``chimney_removal`` with ``extent: complete`` becomes an ``approximated`` line with the
         ``NOT_SIMULATED`` note and a ``used`` line for ``extent``.
@@ -150,6 +151,7 @@ class EconomicsOnly:
         context.target(cls.TARGET)
         context.line.status = ReportStatus.worst_of(context.line.status, cls.STATUS[effect])
         context.line.note = cls.NOTES[effect]
+        context.line.energy_effect_not_simulated = effect is EnergyEffect.NOT_SIMULATED
         recorded = {option.name for option in context.line.options}
         for name in spec.priced_by:
             if name in context.measure.options and name not in recorded:

@@ -476,7 +476,7 @@ class Translator:
         text = dump_energy_system(model)
         file_name = f"{name}{BaseFiles.SUFFIX}"
         report.energy_system_file = file_name
-        report.set_measures([line.to_json() for line in applied.measures])
+        report.set_measures(applied.measures)
         # The economic context is built from the *edited* model, because its envelope subjects are
         # sized in square metres of the building the run will actually simulate; the equipment the
         # house already has is sized from the twin of the house before the package.

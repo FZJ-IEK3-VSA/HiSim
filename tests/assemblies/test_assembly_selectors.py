@@ -27,7 +27,6 @@ import yaml
 from hisim import loadtypes as lt
 from hisim.cli import main
 from hisim.cli_exit import ExitCodes
-from hisim.components.advanced_battery_bslib import Battery
 from hisim.components.controller_l1_battery import BatteryController
 from hisim.components.controller_l2_energy_management_system import L2GenericEnergyManagementSystem
 from hisim.components.electricity_meter import ElectricityMeter
@@ -205,7 +204,7 @@ class FakeComponent:
 def declared_feed(source_class: str, output: str, tags: List[Any], weight: int) -> DynamicComponentConnection:
     """One dynamic default connection of an observer from a source class's output."""
     return DynamicComponentConnection(
-        source_component_class=Battery,
+        source_component_class=source_class,
         source_class_name=source_class,
         source_component_field_name=output,
         source_load_type=lt.LoadTypes.ELECTRICITY,

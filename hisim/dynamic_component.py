@@ -55,7 +55,9 @@ class DynamicComponentConnection:
 
     """Used in the dynamic component class for defining a dynamic connection."""
 
-    source_component_class: type[Component]
+    #: The class name of the source component, carried beside :attr:`source_class_name` as a plain string;
+    #: default connections name their partner by class name, and this value is never matched at runtime.
+    source_component_class: str
     source_class_name: str
     source_component_field_name: str
     source_load_type: lt.LoadTypes

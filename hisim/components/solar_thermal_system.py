@@ -34,8 +34,6 @@ from hisim.part_load import PartLoadCommand, PartLoadControl
 from hisim.subcomponents.base import Subcomponent
 from hisim.subcomponents.pumps import FixedLiftPump, PumpOperatingPoint
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
-from hisim.components.simple_water_storage import SimpleDHWStorage
-from hisim.components.weather import Weather
 from hisim.simulationparameters import SimulationParameters
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
@@ -925,26 +923,26 @@ class SolarThermalSystem(PhysicsComponent):
         """
 
         connections: List[ComponentConnection] = []
-        storage_classname = SimpleDHWStorage.get_classname()
+        storage_classname = "SimpleDHWStorage"
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.TemperatureCollectorInletDegC,
                 storage_classname,
-                SimpleDHWStorage.StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius,
+                "StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.TemperatureCollectorInletAtStartOfStepInCelsius,
                 storage_classname,
-                SimpleDHWStorage.WaterTemperatureAtStartOfStepInCelsius,
+                "WaterTemperatureAtStartOfStepInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.WaterMassFlowInput,
                 storage_classname,
-                SimpleDHWStorage.WaterMassFlowRateToSecondaryHeatGenerator,
+                "WaterMassFlowRateToSecondaryHeatGenerator",
             )
         )
         return connections
@@ -953,34 +951,34 @@ class SolarThermalSystem(PhysicsComponent):
         """Get default connections from weather."""
 
         connections: List[ComponentConnection] = []
-        weather_classname = Weather.get_classname()
+        weather_classname = "Weather"
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.TemperatureOutsideDegC,
                 weather_classname,
-                Weather.TemperatureOutside,
+                "TemperatureOutside",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.GlobalHorizontalIrradianceWM2,
                 weather_classname,
-                Weather.GlobalHorizontalIrradiance,
+                "GlobalHorizontalIrradiance",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.DiffuseHorizontalIrradianceWM2,
                 weather_classname,
-                Weather.DiffuseHorizontalIrradiance,
+                "DiffuseHorizontalIrradiance",
             )
         )
-        connections.append(ComponentConnection(SolarThermalSystem.Azimuth, weather_classname, Weather.Azimuth))
+        connections.append(ComponentConnection(SolarThermalSystem.Azimuth, weather_classname, "Azimuth"))
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.ApparentZenith,
                 weather_classname,
-                Weather.ApparentZenith,
+                "ApparentZenith",
             )
         )
         return connections
@@ -989,21 +987,20 @@ class SolarThermalSystem(PhysicsComponent):
         self,
     ) -> List[ComponentConnection]:
         """Get Controller default connections."""
-        component_class = SolarThermalSystemController
         connections: List[ComponentConnection] = []
-        l1_controller_classname = component_class.get_classname()
+        l1_controller_classname = "SolarThermalSystemController"
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.ControlSignal,
                 l1_controller_classname,
-                component_class.ControlSignalToSolarThermalSystem,
+                "ControlSignalToSolarThermalSystem",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.RequestedPartLoadRatio,
                 l1_controller_classname,
-                component_class.RequestedPartLoadRatio,
+                "RequestedPartLoadRatio",
             )
         )
         return connections
@@ -1526,19 +1523,19 @@ class SolarThermalSystemController(L1ControllerComponent):
         """Get simple_water_storage default connections."""
 
         connections: List[ComponentConnection] = []
-        storage_classname = SimpleDHWStorage.get_classname()
+        storage_classname = "SimpleDHWStorage"
         connections.append(
             ComponentConnection(
                 SolarThermalSystemController.StorageTemperatureAtStartOfStepInCelsius,
                 storage_classname,
-                SimpleDHWStorage.WaterTemperatureAtStartOfStepInCelsius,
+                "WaterTemperatureAtStartOfStepInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystemController.StorageTemperatureAtEndOfStepInCelsius,
                 storage_classname,
-                SimpleDHWStorage.WaterTemperatureAtEndOfStepInCelsius,
+                "WaterTemperatureAtEndOfStepInCelsius",
             )
         )
         return connections
@@ -1553,19 +1550,19 @@ class SolarThermalSystemController(L1ControllerComponent):
         """
 
         connections: List[ComponentConnection] = []
-        collector_classname = SolarThermalSystem.get_classname()
+        collector_classname = "SolarThermalSystem"
         connections.append(
             ComponentConnection(
                 SolarThermalSystemController.CollectorSensorTemperatureAtStartOfStepInCelsius,
                 collector_classname,
-                SolarThermalSystem.CollectorSensorTemperatureAtStartOfStepInCelsius,
+                "CollectorSensorTemperatureAtStartOfStepInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystemController.ActualPartLoadRatio,
                 collector_classname,
-                SolarThermalSystem.ActualPartLoadRatio,
+                "ActualPartLoadRatio",
             )
         )
         return connections

@@ -370,17 +370,13 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
     ) -> List[dynamic_component.DynamicComponentConnection]:
         """Get gas heater default connections."""
 
-        from hisim.components.generic_boiler import (  # pylint: disable=import-outside-toplevel
-            GenericBoiler,
-        )
-
         dynamic_connections = []
-        gas_heater_class_name = GenericBoiler.get_classname()
+        gas_heater_class_name = "GenericBoiler"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=GenericBoiler,
+                source_component_class=gas_heater_class_name,
                 source_class_name=gas_heater_class_name,
-                source_component_field_name=GenericBoiler.EnergyDemandSh,
+                source_component_field_name="EnergyDemandSh",
                 source_load_type=self.gas_loadtype,
                 source_unit=lt.Units.WATT_HOUR,
                 source_tags=[lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED],
@@ -389,9 +385,9 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         )
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=GenericBoiler,
+                source_component_class=gas_heater_class_name,
                 source_class_name=gas_heater_class_name,
-                source_component_field_name=GenericBoiler.EnergyDemandDhw,
+                source_component_field_name="EnergyDemandDhw",
                 source_load_type=self.gas_loadtype,
                 source_unit=lt.Units.WATT_HOUR,
                 source_tags=[lt.InandOutputType.GAS_CONSUMPTION_UNCONTROLLED],

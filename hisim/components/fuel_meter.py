@@ -300,15 +300,13 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
     ) -> List[DynamicComponentConnection]:
         """Get generic district heating default connections."""
 
-        from hisim.components.generic_district_heating import DistrictHeating  # pylint: disable=import-outside-toplevel
-
         dynamic_connections = []
-        heat_source_class_name = DistrictHeating.get_classname()
+        heat_source_class_name = "DistrictHeating"
         dynamic_connections.append(
             DynamicComponentConnection(
-                source_component_class=DistrictHeating,
+                source_component_class=heat_source_class_name,
                 source_class_name=heat_source_class_name,
-                source_component_field_name=DistrictHeating.ThermalOutputShEnergy,
+                source_component_field_name="ThermalOutputShEnergy",
                 source_load_type=lt.LoadTypes.HEATING,
                 source_unit=lt.Units.WATT_HOUR,
                 source_tags=[
@@ -319,9 +317,9 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
         )
         dynamic_connections.append(
             DynamicComponentConnection(
-                source_component_class=DistrictHeating,
+                source_component_class=heat_source_class_name,
                 source_class_name=heat_source_class_name,
-                source_component_field_name=DistrictHeating.ThermalOutputDhwEnergy,
+                source_component_field_name="ThermalOutputDhwEnergy",
                 # DHW heat carries the WARM_WATER energy domain (LoadTypes rule 3),
                 # matching the DistrictHeating output declaration; the SH twin above
                 # correctly uses HEATING.
@@ -340,15 +338,13 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
     ) -> List[DynamicComponentConnection]:
         """Get generic district boiler default connections."""
 
-        from hisim.components.generic_boiler import GenericBoiler  # pylint: disable=import-outside-toplevel
-
         dynamic_connections = []
-        heat_source_class_name = GenericBoiler.get_classname()
+        heat_source_class_name = "GenericBoiler"
         dynamic_connections.append(
             DynamicComponentConnection(
-                source_component_class=GenericBoiler,
+                source_component_class=heat_source_class_name,
                 source_class_name=heat_source_class_name,
-                source_component_field_name=GenericBoiler.EnergyDemandSh,
+                source_component_field_name="EnergyDemandSh",
                 # The boiler types its energy-demand outputs by fuel carrier (oil,
                 # pellets, wood chips, ...); the fuel meter accepts any of them.
                 source_load_type=lt.LoadTypes.ANY,
@@ -361,9 +357,9 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
         )
         dynamic_connections.append(
             DynamicComponentConnection(
-                source_component_class=GenericBoiler,
+                source_component_class=heat_source_class_name,
                 source_class_name=heat_source_class_name,
-                source_component_field_name=GenericBoiler.EnergyDemandDhw,
+                source_component_field_name="EnergyDemandDhw",
                 source_load_type=lt.LoadTypes.ANY,
                 source_unit=lt.Units.WATT_HOUR,
                 source_tags=[

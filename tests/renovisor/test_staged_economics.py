@@ -18,16 +18,19 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from hisim.economics.__main__ import main as economics_main
 from hisim.economics.staged_document import StagedDocument
 from hisim.economics.subsidies import SchemeMaximumNotes, SubsidyCatalog
 from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.interface import InterfaceFiles
 from hisim.renovisor.request import CatalogueTable
 from hisim.renovisor.result_inputs import ResultInputs
 from hisim.renovisor.run import Calculation, ExitCode
 from hisim.renovisor.simulation import Period, SimulationSetup
 
+from tests.renovisor.cost_inputs_example import CostInputsExample
 from tests.renovisor.test_request_pointers import resolve
 
 pytestmark = pytest.mark.system_setups
@@ -614,6 +617,8 @@ class TestTheResultInputs:
             assert list(document)[0] == "schema_version" and document["schema_version"] == ResultInputs.SCHEMA_VERSION
             assert list(document)[-3:] == ["input_values", "input_sources", "value_inputs"]
             ResultInputs.validate({key: document[key] for key in ("input_values", "input_sources", "value_inputs")})
+            bundle = InterfaceFiles.cost_inputs_schema()
+            Draft202012Validator(bundle).evolve(schema=bundle["$defs"]["resultJsonAdditions"]).validate(document)
 
     def test_the_package_lists_its_emissions_and_its_embodied_carbon(self, runs) -> None:
         """Electricity's factor and energy, then the insulation's footprint and area, numbered by first citation."""
@@ -633,6 +638,18 @@ class TestTheResultInputs:
             kpis = json.loads((job / "result.json").read_text(encoding="utf-8"))["kpis"]
             assert kpis["emissions_in_kg_co2_per_year"]["partial_reasons"] == ["short_run", "unreviewed_input"]
             assert kpis["energy_demand_in_kilowatt_hour_per_year"]["partial_reasons"] == ["short_run"]
+
+
+class TestTheCostInputsExample:
+    """The interface bundle's ``cost-inputs.example.json`` is an excerpt of what this run writes (cost-inputs.md §4)."""
+
+    def test_the_example_is_what_the_run_writes(self, runs, priced_document, tmp_path) -> None:
+        """The priced plan's chosen figures with their inputs, and the package's result.json; a stale example names the fresh one."""
+        _directory, _baseline, package = runs
+        written = CostInputsExample.excerpt(priced_document, json.loads((package / "result.json").read_text(encoding="utf-8")))
+        fresh = tmp_path / InterfaceFiles.COST_INPUTS_EXAMPLE_FILENAME
+        fresh.write_text(json.dumps(written, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        assert CostInputsExample.close(InterfaceFiles.cost_inputs_example(), written), f"the example is stale: copy {fresh} over it"
 
 
 class TestTheEquipmentTheHouseAlreadyHas:

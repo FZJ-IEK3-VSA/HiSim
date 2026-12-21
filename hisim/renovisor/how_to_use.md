@@ -392,7 +392,8 @@ line names.
   (`hisim/renovisor/result_inputs.py`): the operational CO2 lists per carrier its emission factor and the energy
   bought, the embodied carbon per layer the material's footprint and the element's area. Its ids are the
   document's own, 0, 1, 2, ... in order of first citation, because the records come from two ledgers; no input
-  names a stage.
+  names a stage. The spec, schema, name tables and example are `cost-inputs.*` of the interface bundle
+  (`hisim/renovisor/interface/`), and the sections are validated against `cost-inputs.schema.json`.
 - **A Dutch heat pump builds at -10 °C**: the sourced capacity law rates the pooled air/water
   machine at NL's -10 °C design temperature like any other, so the former "COP too low!" refusal
   is gone (bead hisim-component-physics-4g9.136). Every NL run still stops at exit 5 today for

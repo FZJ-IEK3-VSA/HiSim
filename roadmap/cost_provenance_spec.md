@@ -491,11 +491,14 @@ maximum of every subsidy scheme, awarded or not, the billed peak of a capacity c
 levelized cost of heat divides by (`divisor_parameters`). They carry their ids beside the figure
 (`operational_provenance_ids_by_carrier`, `sunk_cost_provenance_ids_by_subject`, `delivered_heat_provenance_ids`).
 The embodied-CO2 KPI of `result.json` rests on request values only (D21); its records live in the RenoVisor KPI
-block's own ledger (`KpiBlock.input_ledger`, `KpiBlock.input_ids`), since `hisim/economics` may not import
+block's own ledger (`KpiBlock.inputs`), since `hisim/economics` may not import
 `hisim.renovisor`.
 
-Proposed shape, to be agreed with the frontend team in one renovisorissues spec before any code (D4, D16; bead
-hisim-cost-inputs-contract-spec-crpz). The same three sections are added to `economics_result.json` and to
+Built on 2026-12-21 as agreed with the frontend team on renovisorissues #145, under the key names `input_values`,
+`input_sources` and `value_inputs` (D27); the binding text, its schema, the name tables and a worked example are
+`cost-inputs.*` of the interface bundle, and `cost-inputs.md` §9.2 lists where the build differs from the sketch below
+and from #145. The sketch as proposed, to be agreed with the frontend team in one renovisorissues spec before any code (D4,
+D16; bead hisim-cost-inputs-contract-spec-crpz). The same three sections are added to `economics_result.json` and to
 `result.json`; no existing key changes:
 
 ```jsonc

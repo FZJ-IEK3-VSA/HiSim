@@ -139,6 +139,8 @@ dmypy.json
 
 # cache folders
 /.hisim-cache/
+# leftover caches of HiSim versions that still wrote under the inputs; never commit them
+hisim/inputs/cache
 system_setups/mypath
 system_setups/results
 energy_systems/results

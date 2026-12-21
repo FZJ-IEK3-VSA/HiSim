@@ -136,7 +136,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     SurveyEntry("hisim.postprocessing.charts:mpl.rcParams['agg.path.chunksize']", "the path chunk size", "the import-time assignment", StateKind.PURE),
     SurveyEntry("hisim.project_code_overview_generator:BUILT_IN_ATTRIBUTES", "the attribute names of the code overview", "nothing", StateKind.PURE),
     SurveyEntry("hisim.units:UnitType._types_registered", "the unit types registered at import", "the unit symbol", StateKind.PURE),
-    SurveyEntry("hisim.utils:HISIMPATH", "the paths of the shipped input files", "nothing, read-only after import", StateKind.PURE),
+    SurveyEntry("hisim.utils:_SHIPPED_PATHS", "the shipped paths behind HISIMPATH; cache paths resolve per access", "nothing, read-only after import", StateKind.PURE),
     SurveyEntry("hisim.utils:_load_smart_appliances_file", "the parsed smart-appliances JSON", "nothing, a bundled file", StateKind.PURE),
     # -- infrastructure: result paths, write guard, caches ----------------------------------------
     SurveyEntry("hisim.caching:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),

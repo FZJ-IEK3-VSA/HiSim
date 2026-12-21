@@ -8,7 +8,7 @@ from dataclasses_json import dataclass_json
 
 import pandas as pd
 
-from utspclient.helpers.lpgpythonbindings import JsonReference
+from pylpg.lpgpythonbindings import JsonReference
 
 from hisim.simulationparameters import SimulationParameters
 from hisim import component as cp
@@ -90,7 +90,7 @@ class ChargingStationConfig(ConfigBase):
             )  # 11000.0
 
         Args:
-            charging_station_set: One member of ``utspclient.helpers.lpgdata
+            charging_station_set: One member of ``pylpg.lpgdata
                 .ChargingStationSets``.
 
         Returns:
@@ -137,7 +137,7 @@ class ChargingStationConfig(ConfigBase):
 
         Args:
             name: Instance name of the charge controller; its ``ComponentID`` is built from it.
-            charging_station_set: One member of ``utspclient.helpers.lpgdata
+            charging_station_set: One member of ``pylpg.lpgdata
                 .ChargingStationSets``, the same catalogue the car's driving profile is
                 generated against.
 

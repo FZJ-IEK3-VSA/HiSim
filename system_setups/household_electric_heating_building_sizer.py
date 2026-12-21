@@ -10,7 +10,7 @@ Configuration is loaded from modular household config files or defaults are used
 from typing import Optional, Any, Union, List
 import re
 import os
-from utspclient.helpers.lpgpythonbindings import JsonReference
+from pylpg.lpgpythonbindings import JsonReference
 from hisim.simulator import SimulationParameters
 from hisim.components import loadprofilegenerator_utsp_connector
 from hisim.components import weather

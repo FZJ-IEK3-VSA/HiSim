@@ -3,7 +3,7 @@
 from typing import Optional, Union, List
 import os
 import re
-from utspclient.helpers.lpgpythonbindings import JsonReference
+from pylpg.lpgpythonbindings import JsonReference
 from hisim.building_sizer_utils.interface_configs.modular_household_config import (
     ModularHouseholdConfig,
     read_in_configs,

@@ -47,8 +47,6 @@ HISIMPATH: Dict[str, Any] = {
     "cache_indices": os.path.join(hisim_abs_path, "inputs", "cache", "cache_indices.json"),
     "cfg": os.path.join(hisim_abs_path, "inputs", "cfg.json"),
     "utsp_results": hisim_results,
-    "utsp_example_results": os.path.join(hisim_inputs, "LPGResults_for_tests", "Results"),
-    "utsp_example_reports": os.path.join(hisim_inputs, "LPGResults_for_tests", "Reports"),
     "housing": os.path.join(hisim_inputs, "housing", "data_processed", "episcope-tabula.csv"),
     "housing_reference_temperatures": os.path.join(
         hisim_inputs,
@@ -489,27 +487,3 @@ def set_attributes_of_dataclass_from_dict(dataclass_, dict_, nested=None):
                     f"""Attribute `{attribute}` from JSON cannot be found
                     in `{dataclass_.__class__.__name__}`."""
                 )
-
-
-def get_environment_variable(key: str, default: Optional[str] = None) -> str:
-    """Get environment variable. Raise error if variable not found.
-
-    Args:
-        key: environment variable name.
-        default: optional fallback.
-
-    Returns:
-        str: the value.
-
-    Raises:
-        ValueError: if the variable is unset (or set to an empty string) and
-            no truthy default is provided.
-    """
-    value = os.getenv(key, default)
-    if not value:
-        raise ValueError(
-            f"""Could not determine value of environment variable: {key}.
-                         Make sure to set it in an `.env` file inside the HiSim root folder
-                         or somewhere within your system environment."""
-        )
-    return value

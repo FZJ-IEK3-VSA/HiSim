@@ -387,12 +387,12 @@ class TestArtifactJoining:
         """Return two sibling matrix jobs of one run, as the API describes them."""
         return [
             {"run_id": self.RUN_ID, "job_id": 1, "job_name": "pytest (base)", "runner_name": "runner-a"},
-            {"run_id": self.RUN_ID, "job_id": 2, "job_name": "pytest (utsp)", "runner_name": "runner-b"},
+            {"run_id": self.RUN_ID, "job_id": 2, "job_name": "pytest (local-lpg)", "runner_name": "runner-b"},
         ]
 
     def test_the_runner_identifies_the_job(self) -> None:
         """Catches a join that ignores the one identifier both sides actually share."""
-        metrics = {"runner_name": "runner-b", "job": "pytest", "scope": "utsp"}
+        metrics = {"runner_name": "runner-b", "job": "pytest", "scope": "local-lpg"}
         matched = collector.ResourceArtifactJoiner.match(metrics, self._records())
         assert matched is not None and matched["job_id"] == 2
 
@@ -682,7 +682,7 @@ class TestReportRendering:
         now = collector.Timestamps.now()
         record = {
             "run_id": 4, "job_id": 40, "created_at": collector.Timestamps.format(now - timedelta(hours=30)),
-            "workflow": "tests", "job_name": "pytest (utsp)", "conclusion": "success",
+            "workflow": "tests", "job_name": "pytest (local-lpg)", "conclusion": "success",
             "wall_seconds": 900.0, "branch": "main",
         }
         index = self._index([record])
@@ -712,7 +712,7 @@ class TestReportRendering:
              "branch": "main", "runner_name": "runner-b"},
             {"run_id": 3, "job_id": 30,
              "created_at": collector.Timestamps.format(now - timedelta(hours=25)),
-             "workflow": "tests", "job_name": "pytest (utsp)", "conclusion": "success",
+             "workflow": "tests", "job_name": "pytest (local-lpg)", "conclusion": "success",
              "wall_seconds": 800.0, "branch": "main", "runner_name": "runner-c"},
         ])
         api = _FakeArtifactApi(
@@ -766,7 +766,7 @@ class TestReportRendering:
         index = self._index([
             record(1, 10, 200, "tests / pytest (base)", "success"),
             record(2, 20, 30, "tests / pytest (base)", "success"),
-            record(2, 21, 30, "tests / pytest (utsp)", "failure"),
+            record(2, 21, 30, "tests / pytest (local-lpg)", "failure"),
             record(2, 22, 30, "golden-year / golden-year python x", "failure"),
             record(3, 30, 1, "pytest (base)", "failure", workflow_path=".github/workflows/tests.yml"),
         ])
@@ -776,7 +776,7 @@ class TestReportRendering:
 
         assert "## Last weekly cold-cache run" in rendered
         assert "Run 2 of " in rendered and "**failure**, 2 of 3 jobs failed" in rendered
-        assert "`golden-year / golden-year python x`, `tests / pytest (utsp)`." in rendered
+        assert "`golden-year / golden-year python x`, `tests / pytest (local-lpg)`." in rendered
         quiet = collector.UsageReport(self._index([]), now - timedelta(days=30), now - timedelta(days=3),
                                       {"requests_made": 1}).render()
         assert "No run of the weekly cold-cache workflow finished in the window." in quiet
@@ -805,8 +805,8 @@ class TestReportRendering:
                                              now - timedelta(days=3), {"requests_made": 1}).render())
 
         rerun = [
-            record(70, 1, "tests / pytest (utsp)", "failure"),
-            record(80, 2, "tests / pytest (utsp)", "success"),
+            record(70, 1, "tests / pytest (local-lpg)", "failure"),
+            record(80, 2, "tests / pytest (local-lpg)", "success"),
             record(71, 1, "tests / pytest (base)", "success"),
             record(72, 1, "tests / merge the inputs cache", "skipped"),
         ]

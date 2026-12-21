@@ -20,7 +20,7 @@ import re
 from typing import Any
 
 import pytest
-from utspclient.helpers.lpgdata import EnergyIntensityType
+from pylpg.lpgdata import EnergyIntensityType
 
 from hisim.components.generic_pv_system import PVSystemConfig
 from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnectorConfig

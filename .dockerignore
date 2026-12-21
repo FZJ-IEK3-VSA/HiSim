@@ -1,6 +1,3 @@
-# Warning: this .dockerignore is apparently not applied when sending a build context to the UTSP
-# and building the image there.
-
 # unnecessary and potentially large directory
 system_setups/results/
 # the finished.flag can prevent the calculation

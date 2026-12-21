@@ -1,7 +1,7 @@
-"""Test that the lpg utsp connector scales its profiles with the number of households.
+"""Test that the LoadProfileGenerator connector scales its profiles with the number of households.
 
-The profiles come from the **local pylpg install**, not from the remote UTSP. This test used
-to run against the live service, which meant a gateway timeout at the far end failed the build
+The profiles come from the **local pylpg install**. This test used
+to run against a remote service, which meant a gateway timeout at the far end failed the build
 for reasons that had nothing to do with HiSim -- and, before the fallback chain was deleted
 (roadmap/pylpg_flakiness.md F1), meant something worse: an unreachable service quietly
 substituted a shipped profile for a *different* household, so the ratios below were computed
@@ -14,8 +14,7 @@ derived from its request guid. Sums therefore scale with the household count wit
 band, and the summed peak lies strictly below N times the single-household peak (a coincidence
 factor below N) instead of lining up exactly.
 
-The connector class is still UtspLpgConnector and the utsp marker still selects it: both name
-the component, not the remote service.
+The local_lpg marker selects it, because it needs the local LoadProfileGenerator.
 """
 
 import datetime
@@ -28,14 +27,14 @@ import sys
 from typing import List, Tuple
 
 import pytest
-from utspclient.helpers.lpgdata import (
+from pylpg.lpgdata import (
     ChargingStationSets,
     EnergyIntensityType,
     Households,
     TransportationDeviceSets,
     TravelRouteSets,
 )
-from utspclient.helpers.lpgpythonbindings import JsonReference
+from pylpg.lpgpythonbindings import JsonReference
 
 from hisim import log
 from hisim.components import loadprofilegenerator_utsp_connector
@@ -95,7 +94,7 @@ def series_hash(occupancy: UtspLpgConnector) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-@pytest.mark.utsp
+@pytest.mark.local_lpg
 def test_occupancy_scaling_with_local_lpg(tmp_path: pathlib.Path) -> None:
     """Catches duplicate profiles lining up identically so the summed peak equals N times one household's.
 
@@ -145,7 +144,7 @@ def test_occupancy_scaling_with_local_lpg(tmp_path: pathlib.Path) -> None:
     )
 
 
-@pytest.mark.utsp
+@pytest.mark.local_lpg
 def test_a_single_household_profile_is_bit_identical_to_main(tmp_path: pathlib.Path) -> None:
     """Catches the local seed or a changed key finding path leaking into a single-household run.
 
@@ -161,7 +160,7 @@ def test_a_single_household_profile_is_bit_identical_to_main(tmp_path: pathlib.P
     assert series_of(warm) == series_of(occupancy)
 
 
-@pytest.mark.utsp
+@pytest.mark.local_lpg
 def test_duplicate_household_profiles_differ_and_reproduce_across_processes(tmp_path: pathlib.Path) -> None:
     """Catches two CHR01 duplicates sharing one profile, or a rerun differing across cache state or processes.
 
@@ -202,7 +201,7 @@ def test_duplicate_household_profiles_differ_and_reproduce_across_processes(tmp_
     code = (
         "import sys\n"
         "from pathlib import Path\n"
-        "from utspclient.helpers.lpgdata import Households\n"
+        "from pylpg.lpgdata import Households\n"
         "from tests.test_lpg_connector_scaling_with_local_lpg import build_lpg_utsp_connector, series_hash\n"
         "occupancy, _ = build_lpg_utsp_connector("
         "[Households.CHR01_Couple_both_at_Work, Households.CHR01_Couple_both_at_Work], Path(sys.argv[1]))\n"

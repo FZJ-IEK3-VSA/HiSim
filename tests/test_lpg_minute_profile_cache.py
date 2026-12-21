@@ -24,8 +24,8 @@ import sys
 from typing import ClassVar, List, Optional
 
 import pytest
-from utspclient.helpers.lpgdata import Households
-from utspclient.helpers.lpgpythonbindings import JsonReference
+from pylpg.lpgdata import Households
+from pylpg.lpgpythonbindings import JsonReference
 
 from hisim import utils
 from hisim.caching import CacheEntryMetadata
@@ -427,7 +427,7 @@ def test_the_key_names_the_household_the_mode_the_guid_and_the_year(tmp_path: pa
     assert UtspLpgConnector.minute_profile_key_material(config, next_year) != material
     for other_config in (
         Runs.config(household=Households.CHR02_Couple_30_64_age_with_work),
-        Runs.config(LpgDataAcquisitionMode.USE_UTSP),
+        Runs.config(LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE),
         dataclasses.replace(config, guid="2"),
         dataclasses.replace(config, profile_with_washing_machine_and_dishwasher=False),
     ):
@@ -836,19 +836,3 @@ def test_a_households_files_have_one_start() -> None:
     assert occupancy.common_start_time([{"StartTime": "2021-01-01T00:00:00"}] * 2) == "2021-01-01T00:00:00"
     with pytest.raises(ValueError, match="state different starts"):
         occupancy.common_start_time([{"StartTime": "2021-01-01T00:00:00"}, {"StartTime": "2021-01-02T00:00:00"}])
-
-
-@pytest.mark.base
-def test_the_request_asks_for_the_generators_one_minute_files_at_any_timestep() -> None:
-    """Catches a request that follows the run's timestep and has the generator write files nobody reads.
-
-    The occupancy reads only the one-minute files and averages them itself, so the request of a 900 s run is the
-    one of a 60 s run: an external resolution of one minute.
-    """
-    occupancy = UtspLpgConnector.__new__(UtspLpgConnector)
-    occupancy.utsp_config = Runs.config(LpgDataAcquisitionMode.USE_UTSP)
-
-    request = occupancy.prepare_lpg_simulation_config_for_utsp_request("2021-01-01", "2022-01-01", Households.CHR01_Couple_both_at_Work)
-
-    assert request.CalcSpec is not None
-    assert request.CalcSpec.ExternalTimeResolution == "0:01:00" == UtspLpgConnector.LPG_EXTERNAL_TIME_RESOLUTION

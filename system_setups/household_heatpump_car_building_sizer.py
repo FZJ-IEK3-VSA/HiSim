@@ -3,8 +3,8 @@
 from typing import Optional, Any, Union, List
 import re
 
-from utspclient.helpers.lpgpythonbindings import JsonReference
-from utspclient.helpers.lpgdata import (
+from pylpg.lpgpythonbindings import JsonReference
+from pylpg.lpgdata import (
     ChargingStationSets,
 )
 from hisim.simulator import SimulationParameters

@@ -3,7 +3,7 @@
 from typing import Optional, Any, Union, List
 import re
 import os
-from utspclient.helpers.lpgpythonbindings import JsonReference
+from pylpg.lpgpythonbindings import JsonReference
 from hisim.simulator import SimulationParameters
 from hisim.config import ContributionContext, SizingContext, concrete
 from hisim.components import heating_curve

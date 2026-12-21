@@ -758,8 +758,8 @@ value, else a default the mapping report calls `approximated`), a size basis and
   occurrence states, else the element's (window shading), the roof's covering area, the conditioned floor
   area (air sealing), a perimeter strip (foundation insulation), a rated power in kW (an air conditioner by
   its largest rated cooling capacity, a wind or hydro generator), one unit (a consumer unit, a chimney, a
-  ventilation system), one home charger per electric car charged at home or mixed (`vehicles`, never the
-  car), or one flat job (an assessment);
+  ventilation system), one home charger per electric car charged at home or mixed beyond those the
+  household already charges there (`vehicles`, never the car), or one flat job (an assessment);
 - **renewal**: a part every house has (facade finish, roof covering, consumer unit) enters the
   existing-asset register, dated by the inventory's `installation_year` or at mid-life, so it is renewed
   like for like with the anyway-cost credit; a part the house may lack (ventilation, shading, cooling,

@@ -270,6 +270,33 @@ class TestTheSizeBases:
 
         assert (facts.asset_class, facts.count) == (ComponentType.HOME_CHARGER, 2)
 
+    @pytest.mark.parametrize(
+        "before, after, chargers",
+        [
+            pytest.param([], ["home"], 1, id="no car before"),
+            pytest.param(["home"], ["home"], 0, id="the same car before"),
+            pytest.param(["home"], ["home", "mixed"], 1, id="one more car than before"),
+            pytest.param(["work"], ["home"], 1, id="the car before is not charged at home"),
+            pytest.param(["home", "home"], ["home"], 0, id="fewer cars than before"),
+        ],
+    )
+    def test_a_charger_is_bought_only_beyond_the_cars_already_charged_at_home(self, before: List[str], after: List[str], chargers: int) -> None:
+        """A plan lists every car after the measure; a car charged at home before has its charger already. ``none`` is no car."""
+        cars_before, cars_after = ([{"drivetrain": "electric", "charging_location": place} for place in places] for places in (before, after))
+        request = request_with({"id": "vehicles", "options": {"cars": cars_after}}, stage_zero={"vehicles": {"cars": cars_before} if before else "none"})
+        facts, _assets, result = built(request)
+
+        assert [item.count for item in facts.values()] == ([chargers] if chargers else [])
+        assert result.costless_subjects == ([] if chargers else ["vehicles"])
+        assert EconomicsOnlyCosts.home_chargers_bought({"cars": cars_after}, {"cars": cars_before}, "cars") == chargers
+
+    def test_a_household_that_states_no_cars_buys_a_charger_for_every_planned_one(self) -> None:
+        """An inventory without the measure, or with one that lists no cars, counts as none before."""
+        cars = {"cars": [{"drivetrain": "electric", "charging_location": "home"}]}
+
+        assert EconomicsOnlyCosts.home_chargers_bought(cars, None, "cars") == 1
+        assert EconomicsOnlyCosts.home_chargers_bought(cars, {}, "cars") == 1
+
     def test_no_electric_car_charged_at_home_buys_nothing(self) -> None:
         """The measure is then costless, with the note that HiSim does not price the car."""
         facts, _assets, result = built(request_with({"id": "vehicles", "options": {"cars": [{"drivetrain": "diesel", "charging_location": "home"}]}}))
@@ -494,13 +521,13 @@ class TestTheStaticParts:
         """The covering always, the paint only with ``reflective_paint: true``."""
         measure = Measure.of_occurrence("roof_covering", options, stage_zero=False)
 
-        assert [EconomicsOnlyCosts.applies(measure, part) for part in EconomicsOnlyCosts.COSTS["roof_covering"].parts] == expected
+        assert [EconomicsOnlyCosts.applies(measure, part, None) for part in EconomicsOnlyCosts.COSTS["roof_covering"].parts] == expected
 
     def test_a_power_switches_its_generator_on(self) -> None:
         """A stated wind power buys the turbine; an unstated hydro power buys no hydro turbine."""
         measure = Measure.of_occurrence("other_electricity_generation", {"rated_power_wind_in_watt": 2500}, stage_zero=False)
 
-        assert [EconomicsOnlyCosts.applies(measure, part) for part in EconomicsOnlyCosts.COSTS["other_electricity_generation"].parts] == [True, False]
+        assert [EconomicsOnlyCosts.applies(measure, part, None) for part in EconomicsOnlyCosts.COSTS["other_electricity_generation"].parts] == [True, False]
 
     @pytest.mark.parametrize(
         "cars, expected",

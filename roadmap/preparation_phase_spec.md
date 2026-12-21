@@ -404,7 +404,12 @@ configuration's step got.
   another one in a file changes both profiles. Within one calculation no two calcspecs are equal any more, so the
   store's removal of duplicates (D3) only ever finds profiles that are already cached.
   `lpg_duplicate_seeding.py` and its tests are deleted with this rule, and so are the connector's variation of
-  request guids for duplicates and its `guid` field, if the PR finds no other reader.
+  request guids for duplicates and its `guid` field, if the PR finds no other reader. (PR 7: the only other
+  reader was `identity()`, whose last part, always `-`, goes with it; the two recorded `occupancy_identity` values
+  lose it too.) The phase numbers the requests of every step of the kind, also those of a configuration prepared
+  by an earlier call with the same store, and refuses one whose numbers its position now changes: a Python setup
+  that prepares a household alone (`Simulator.prepare_series`) must prepare every household configuration in that
+  call, in the order of the calculation.
 - **Several households and the multi-zone building (D10).** A household list gives one calcspec per entry, and
   `HOUSEHOLD_RUN_SERIES` sums them in list order, the order of today's sum. Nothing assumes one household
   component per system: the store is keyed by calcspec, the phase keeps results per configuration, and the seeds

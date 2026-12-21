@@ -505,7 +505,8 @@ def test_two_occupancies_share_one_source_and_two_households_keep_two(monkeypatc
     """Catches the key naming the component, so one source is loaded per occupancy, or two households colliding.
 
     Two occupancies of the shipped profile share its one result whatever they are called. A generated profile is keyed
-    by its calcspec, so the same occupancy in two buildings shares one, and two households of the generator keep two.
+    by its calcspec, so the same occupancy in another building's calculation, where it is also the first computed
+    household and gets seed 1 (D17), shares one, and two households of the generator keep two.
     """
     loads = _ProfileLoads(monkeypatch)
     first = UtspLpgConnectorConfig.for_household("OccupancyA", household=Households.CHR01_Couple_both_at_Work)
@@ -514,13 +515,17 @@ def test_two_occupancies_share_one_source_and_two_households_keep_two(monkeypatc
     in_another_building = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache", monkeypatch)
     in_another_building.component_id = ComponentID(name="Occupancy", building="SecondHouse")
     other_household = _generated("OtherOccupancy", Households.CHR02_Couple_30_64_age_with_work, tmp_path / "cache", monkeypatch)
-    configs = [first, second, in_one_building, in_another_building, other_household]
+    configs = [first, second, in_one_building, other_household]
     store = _prepared_store(configs, 2021)
+    another_store = _prepared_store([in_another_building], 2021)
     assert loads.shipped_files_parsed == 1
     assert loads.generator_runs == ["CHR01 Couple both at Work", "CHR02 Couple, 30 - 64 age, with work"]
     assert _prepared(second, store).electricity_consumption.tolist() == _prepared(first, store).electricity_consumption.tolist()
     keys = {result.key for config in configs for result in store.prepared_results_for(config.component_id.key, PreparedKind.LPG_HOUSEHOLD_RESULT)}
     assert len(keys) == 3
+    [in_another] = another_store.prepared_results_for(in_another_building.component_id.key, PreparedKind.LPG_HOUSEHOLD_RESULT)
+    [in_one] = store.prepared_results_for(in_one_building.component_id.key, PreparedKind.LPG_HOUSEHOLD_RESULT)
+    assert in_another.key == in_one.key
 
 
 @pytest.mark.base

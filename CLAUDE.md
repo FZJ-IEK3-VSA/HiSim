@@ -146,7 +146,8 @@ files the results in the calculation's store (`store.py`, `PreparedSeriesStore`,
 Python setup that sizes from a prepared result, and in `Simulator.prepare_calculation` for the rest. A sizing
 contribution names the kinds it reads (`FactContribution.prepared`) and reads them from `ContributionContext.prepared_series`;
 a component looks its results up in `self.prepared_series` in `i_prepare_simulation`. The household is the first user:
-its LPG results and its run series.
+its LPG results and its run series. A step may number its requests over the whole calculation
+(`PreparationStep.number_requests`): the LPG calcspecs get the seeds 1, 2, 3, ... in plan order (`LpgCalcSpec.numbered`).
 
 ### Connecting components
 Two ways to wire components together:

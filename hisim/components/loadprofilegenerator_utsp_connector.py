@@ -3,8 +3,7 @@
 import datetime
 import os
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Union
-import copy
+from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
 import enum
 import numpy as np
 import pandas as pd
@@ -33,7 +32,7 @@ from hisim.config import ConfigBase, ComponentID, DisplayConfig, FactContributio
 from hisim.components.shared.lpg_car_information import CarProfileHandover, GenericCarInformation
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
-from hisim.lpg import duplicate_seeding, result_files, run_series
+from hisim.lpg import result_files, run_series
 from hisim.lpg.calcspec import LpgCalcSpec, LpgCatalogueReference
 from hisim.lpg.local_time import LpgLocalTime
 from hisim.lpg.household_result import LpgMinuteProfile
@@ -71,9 +70,9 @@ class UtspLpgConnectorConfig(ConfigBase):
     component_id: ComponentID
     #: Where the profile comes from: the shipped predefined one or a local LoadProfileGenerator.
     data_acquisition_mode: LpgDataAcquisitionMode
-    #: The catalogue household to simulate, or one reference per apartment. In ``USE_LOCAL_LPG`` mode the first
-    #: occurrence of each household type keeps the generator default seed while later duplicates get distinct
-    #: deterministic seeds derived from their guids.
+    #: The catalogue household to simulate, or one reference per apartment. In ``USE_LOCAL_LPG`` mode each household
+    #: is one calcspec, and the preparation phase seeds the calcspecs of a calculation 1, 2, 3, ... (D17), so two equal
+    #: households get different profiles.
     household: Union[JsonReference, List[JsonReference]]
     energy_intensity: EnergyIntensityType
     travel_route_set: Optional[JsonReference]
@@ -86,7 +85,6 @@ class UtspLpgConnectorConfig(ConfigBase):
     result_dir_path: str
     name_of_predefined_loadprofile: Optional[str] = "CHR01 Couple both at Work"
     predefined_loadprofile_filepaths: Optional[str] = None
-    guid: str = ""
     calculation_index_for_local_lpg: Optional[int] = None
     cars: Optional[List[str]] = None
 
@@ -96,11 +94,9 @@ class UtspLpgConnectorConfig(ConfigBase):
         The car component stores this string in its configuration, sized from the occupancy through the
         sizing engine, so that its cache key includes which occupancy produced its driving profile. The
         household name alone is not enough: the energy intensity, the travel-route and device sets, the
-        appliance flag, the predefined profile (name and file) and the request guid all change the
-        profile. In ``USE_LOCAL_LPG`` mode, duplicated households derive deterministic per-occurrence
-        random seeds from their request guids (first occurrence of each type stays unseeded) for local
-        generation and minute-profile cache keys; ``identity()`` stays type-level because those seeds are
-        derived from the household list and request guid already captured here.
+        appliance flag and the predefined profile (name and file) all change the profile. The random seeds
+        are not part of it: the preparation phase numbers them by the household's position in the calculation
+        (D17), which one configuration does not know.
         ``calculation_index_for_local_lpg`` is deliberately not part of it either: it selects the
         scratch directory a profile is computed in, not the profile's content, and parallel drivers
         vary it per worker slot.
@@ -110,7 +106,7 @@ class UtspLpgConnectorConfig(ConfigBase):
 
         Returns:
             str: the acquisition mode, household names, energy intensity, the three sets, the appliance flag,
-            the predefined profile name, the predefined profile file and the request guid, separated by ``/``.
+            the predefined profile name and the predefined profile file, separated by ``/``.
         """
         households = self.household if isinstance(self.household, list) else [self.household]
         parts = [
@@ -123,7 +119,6 @@ class UtspLpgConnectorConfig(ConfigBase):
             "with-appliances" if self.profile_with_washing_machine_and_dishwasher else "no-appliances",
             str(self.name_of_predefined_loadprofile) if self.name_of_predefined_loadprofile else "-",
             os.path.basename(str(self.predefined_loadprofile_filepaths)) if self.predefined_loadprofile_filepaths else "-",
-            self.guid or "-",
         ]
         return "/".join(parts)
 
@@ -290,14 +285,15 @@ class UtspLpgConnectorConfig(ConfigBase):
             )
         ]
 
-    #: The household's two preparation steps: its LPG results, keyed by
-    #: calcspec and the reader's code, and its run series, summed over the households and held in memory.
+    #: The household's two preparation steps: its LPG results, keyed by calcspec and the reader's code and seeded
+    #: 1, 2, 3, ... over the calculation, and its run series, summed over the households and held in memory.
     PREPARATION_STEPS: ClassVar[Tuple[PreparationStep, ...]] = (
         PreparationStep(
             kind=PreparedKind.LPG_HOUSEHOLD_RESULT,
             requests_of=lpg_requests_of,
             produce_missing=LpgProfileStore.produce_household_results,
             key_module=result_files,
+            number_requests=LpgCalcSpec.numbered,
         ),
         PreparationStep(
             kind=PreparedKind.HOUSEHOLD_RUN_SERIES,
@@ -326,16 +322,13 @@ class UtspLpgConnectorConfig(ConfigBase):
     def calcspecs_of_the_households(config: Any, simulation_parameters: SimulationParameters) -> Tuple[LpgCalcSpec, ...]:
         """Return the calcspec of every household the LoadProfileGenerator computes for an occupancy, in list order.
 
-        Each household of a list is a calcspec of its own. The calcspecs keep the seeds the occupancy has always
-        used: the first occurrence of each household type carries pylpg's default seed
-        (:attr:`LpgCalcSpec.UNSEEDED_RANDOM_SEED`), and every later duplicate the seed of its request guid
-        (:func:`hisim.lpg.duplicate_seeding.local_lpg_random_seeds_of_households`). The guids are varied per
-        duplicate when the configuration states none (:meth:`varied_guids_of`), and are the configuration's guid
-        otherwise. The days are the run's calendar year (:meth:`lpg_request_days`); the run's window and timestep are
-        not part of a calcspec, because they are applied when the run series are cut from the profile.
+        Each household of a list is a calcspec of its own, equal households too. The calcspecs carry pylpg's default
+        seed (:attr:`LpgCalcSpec.UNSEEDED_RANDOM_SEED`) until the preparation phase numbers them
+        (:meth:`LpgCalcSpec.numbered`, D17). The days are the run's calendar year (:meth:`lpg_request_days`); the
+        run's window and timestep are not part of a calcspec, because they are applied when the run series are cut
+        from the profile.
 
-        Example: ``[CHR01, CHR01]`` without a guid gives two calcspecs of CHR01, with the seeds 0 and
-        ``seed_of("1")``.
+        Example: ``[CHR01, CHR01]`` gives two equal calcspecs of CHR01, which the phase seeds 1 and 2.
 
         Args:
             config: the occupancy configuration, or its unsized view.
@@ -344,13 +337,7 @@ class UtspLpgConnectorConfig(ConfigBase):
         Returns:
             Tuple[LpgCalcSpec, ...]: one calcspec per household.
         """
-        if isinstance(config.household, list):
-            households = config.household
-            guids = UtspLpgConnectorConfig.varied_guids_of(households) if config.guid == "" else [config.guid] * len(households)
-            seeds = duplicate_seeding.local_lpg_random_seeds_of_households(households, guids)
-        else:
-            households = [config.household]
-            seeds = [None]
+        households = config.household if isinstance(config.household, list) else [config.household]
         first_day, last_day = UtspLpgConnectorConfig.lpg_request_days(simulation_parameters)
         lpg_release = PylpgWorkspace.lpg_release()
         mobility_sets = [
@@ -366,38 +353,11 @@ class UtspLpgConnectorConfig(ConfigBase):
                 charging_station_set=mobility_sets[2],
                 first_day=first_day,
                 last_day=last_day,
-                random_seed=LpgCalcSpec.UNSEEDED_RANDOM_SEED if seed is None else seed,
+                random_seed=LpgCalcSpec.UNSEEDED_RANDOM_SEED,
                 lpg_release=lpg_release,
             )
-            for household, seed in zip(households, seeds)
+            for household in households
         )
-
-    @staticmethod
-    def varied_guids_of(households: Sequence[Any]) -> List[str]:
-        """Return one guid per household of a list, so that duplicate household types get distinct seeds.
-
-        A household that occurs once gets ``"1"``; the occurrences of a duplicate get the number of occurrences still
-        ahead of them, counting down. The guids drive deterministic per-duplicate random seeds through
-        :func:`hisim.lpg.duplicate_seeding.seed_of`, while each household type's first occurrence stays unseeded.
-
-        Example: ``[CHR01, CHR02, CHR01]`` gives ``["2", "1", "1"]``.
-
-        Args:
-            households: the household list of a configuration.
-
-        Returns:
-            List[str]: one guid per household.
-        """
-        copied_households = copy.deepcopy(list(households))
-        guid_list = []
-        for household in households:
-            number_of_duplicated_households = copied_households.count(household)
-            if number_of_duplicated_households == 1:
-                guid_list.append(str(1))
-            elif number_of_duplicated_households > 1:
-                guid_list.append(str(number_of_duplicated_households))
-                copied_households.remove(household)
-        return guid_list
 
     @classmethod
     def lpg_request_days(cls, parameters: SimulationParameters) -> Tuple[str, str]:
@@ -636,23 +596,6 @@ class UtspLpgConnector(cp.DataSourceComponent):
     ApplianceElectricityNotReleasedIndoorsInWatt: str = "ApplianceElectricityNotReleasedIndoorsInWatt"
 
     Electricity_Demand_Forecast_24h: str = "Electricity_Demand_Forecast_24h"
-
-    #: Number of leading SHA-256 bytes reduced to a local duplicate's random seed.
-    LOCAL_LPG_SEED_HASH_BYTES: ClassVar[int] = duplicate_seeding.LOCAL_LPG_SEED_HASH_BYTES
-    #: Mask keeping a local duplicate's random seed in pylpg's non-negative signed 32-bit seed range.
-    LOCAL_LPG_SEED_MASK: ClassVar[int] = duplicate_seeding.LOCAL_LPG_SEED_MASK
-
-    @staticmethod
-    def seed_of(guid: str) -> int:
-        """Return a stable non-negative 32-bit random seed derived from a request guid."""
-        return duplicate_seeding.seed_of(guid)
-
-    @staticmethod
-    def local_lpg_random_seeds_of_households(
-        households: Sequence[Any], guids: Sequence[str]
-    ) -> List[Optional[int]]:
-        """Return one stable local-LPG random seed per household, ``None`` for each type's first occurrence."""
-        return duplicate_seeding.local_lpg_random_seeds_of_households(households, guids)
 
     # Similar components to connect to:
     # None

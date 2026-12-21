@@ -67,6 +67,7 @@ class FakeGitHubClient(roller.GitHubClient):
         latest_runs: Mapping[str, Dict[str, Any]] = (),  # type: ignore[assignment]
         bless_prs: Mapping[int, Dict[str, Any]] = (),  # type: ignore[assignment]
         run_failed_jobs_map: Mapping[int, List[Dict[str, Any]]] = (),  # type: ignore[assignment]
+        pr_comments: Mapping[int, List[str]] = (),  # type: ignore[assignment]
     ) -> None:
         """Initialize the in-memory stub with fixture snapshots and logs."""
         super().__init__(runner=lambda _cmd: subprocess.CompletedProcess([], 0, "", ""))
@@ -75,6 +76,7 @@ class FakeGitHubClient(roller.GitHubClient):
         self.latest_runs: Dict[str, Dict[str, Any]] = dict(latest_runs)
         self.bless_prs: Dict[int, Dict[str, Any]] = dict(bless_prs)
         self.run_failed_jobs_map: Dict[int, List[Dict[str, Any]]] = dict(run_failed_jobs_map)
+        self.pr_comments: Dict[int, List[str]] = dict(pr_comments)
         self.added_labels: List[Tuple[int, str]] = []
         self.removed_labels: List[Tuple[int, str]] = []
         self.marked_ready: List[int] = []
@@ -84,6 +86,10 @@ class FakeGitHubClient(roller.GitHubClient):
     def fetch_pr(self, pr_number: int) -> roller.PullRequestSnapshot:
         """Return the canned pull-request snapshot."""
         return self.prs[pr_number]
+
+    def pr_comment_bodies(self, pr_number: int) -> List[str]:
+        """Return canned issue comment bodies for ``pr_number``."""
+        return list(self.pr_comments.get(pr_number, ()))
 
     def add_label(self, pr_number: int, label: str = roller.RUN_CI_LABEL) -> None:
         """Record a label addition."""
@@ -356,3 +362,52 @@ def test_roll_once_never_retriggers_same_sha_twice_on_webhook_lag_or_repeat_canc
     assert code3 == roller.EXIT_REAL_FAILURE
     assert payload3["kind"] == "pr-ci-cancelled"
     assert client.added_labels == [(1497, "run-ci")]
+
+
+def test_roll_once_require_localreview_enforces_label_and_matching_head_sha() -> None:
+    """With ``require_localreview=True``, only PRs with ``localreview-ready`` and matching SHA trigger CI."""
+    pr_unreviewed = _make_pr(1601, "bot/a", "main", head_sha="sha_a1")
+    pr_stale_sha = _make_pr(
+        1602,
+        "bot/b",
+        "bot/a",
+        head_sha="sha_b2",
+        labels=(roller.LOCALREVIEW_READY_LABEL,),
+    )
+    pr_finalfail = _make_pr(
+        1603,
+        "bot/c",
+        "bot/b",
+        head_sha="sha_c1",
+        labels=(roller.LOCALREVIEW_READY_LABEL, roller.LOCALREVIEW_FINALFAIL_LABEL),
+    )
+    pr_ready = _make_pr(
+        1604,
+        "bot/d",
+        "bot/c",
+        head_sha="sha_d1",
+        labels=(roller.LOCALREVIEW_READY_LABEL,),
+    )
+    client = FakeGitHubClient(
+        {1601: pr_unreviewed, 1602: pr_stale_sha, 1603: pr_finalfail, 1604: pr_ready},
+        pr_comments={
+            1602: ["<!-- localreview: sha=sha_b1 verdict=ready tier=2 -->\nOld review."],
+            1603: ["<!-- localreview: sha=sha_c1 verdict=ready tier=2 -->\nConflicting label."],
+            1604: ["<!-- localreview: sha=sha_d1 verdict=ready tier=2 -->\nPassed."],
+        },
+    )
+    config = roller.RollerConfig(
+        pr_numbers=(1601, 1602, 1603, 1604),
+        max_slots=4,
+        require_localreview=True,
+    )
+    code, payload, _ = roller.roll_once(client, config, {}, {})
+    assert code is None
+    assert client.added_labels == [(1604, "run-ci")]
+    phases = {row["pr"]: row["phase"] for row in payload["stack"]}
+    assert phases == {
+        1601: "AWAITING_LOCALREVIEW",
+        1602: "AWAITING_LOCALREVIEW",
+        1603: "AWAITING_LOCALREVIEW",
+        1604: "RUNNING",
+    }

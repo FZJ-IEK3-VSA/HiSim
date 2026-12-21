@@ -399,9 +399,10 @@ class MainSubjects:
     :meth:`~hisim.economics.staged_record.MainSubjectRule.resolve`.
     """
 
-    #: Measures whose main subject is the subject named by the measure id.
+    #: Measures whose main subject is the subject named by the measure id; an economics-only measure's is its
+    #: cost subject, an add-on beside it being one of its other subjects.
     NAMED_BY_MEASURE: ClassVar[FrozenSet[str]] = frozenset(
-        list(MeasureRegistry.INSULATION) + list(EnvelopeAssets.UNIT_REPLACEMENTS) + list(MeasureSubjects.UNPRICED)
+        list(MeasureRegistry.INSULATION) + list(EnvelopeAssets.UNIT_REPLACEMENTS) + list(MeasureSubjects.UNPRICED) + list(EconomicsOnlyCosts.COSTS)
     )
 
     #: Measure -> the asset classes its main subject is priced as.

@@ -415,8 +415,9 @@ class TestTheEngine:
 
     def test_an_unpriced_subject_without_a_row_resolves_at_zero(self) -> None:
         """The overrides a rowless class needs are all there, so the engine books it rather than failing."""
-        facts, _assets, _result = built(request_with({"id": "hygrothermal_assessment", "options": {"includes_mould_growth": True}}))
+        facts, _assets, _result = built(request_with({"id": "wooden_beam_end_survey"}))
 
+        assert facts
         for subject, item in facts.items():
             assert self.resolve(subject, item).device_cost.maximum == 0.0
 

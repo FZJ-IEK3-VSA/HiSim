@@ -5,7 +5,7 @@
     "source": null,
     "tag": "Battery",
     "unit": "kWh",
-    "value": 3590.3904611198373
+    "value": 3584.2390586058123
   },
   "BUI1.Battery.Battery discharging energy": {
     "building": "BUI1",
@@ -13,7 +13,7 @@
     "source": null,
     "tag": "Battery",
     "unit": "kWh",
-    "value": 3199.387544310404
+    "value": 3193.633021412075
   },
   "BUI1.Battery.Battery losses": {
     "building": "BUI1",
@@ -21,7 +21,7 @@
     "source": null,
     "tag": "Battery",
     "unit": "kWh",
-    "value": 403.75291680937335
+    "value": 403.3560371936494
   },
   "BUI1.Battery.Battery standby energy (Battery)": {
     "building": "BUI1",
@@ -66,7 +66,7 @@
     },
     "tag": "Building",
     "unit": "W",
-    "value": 7780.752200000001
+    "value": 7727.012300000001
   },
   "BUI1.Building.Conditioned floor area (Building)": {
     "building": "BUI1",
@@ -96,7 +96,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 259.74660042760087
+    "value": 260.4517564005924
   },
   "BUI1.Building.Degree-hours of building indoor air temperature more than 0.5 K below its heating set temperature in the heating season (Building)": {
     "building": "BUI1",
@@ -111,7 +111,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 9.204345990689951
+    "value": 8.973245701221828
   },
   "BUI1.Building.Degree-hours of building indoor air temperature more than 1.0 K below its heating set temperature (Building)": {
     "building": "BUI1",
@@ -126,7 +126,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 271.8709152447533
+    "value": 264.5484586892194
   },
   "BUI1.Building.Hours of building indoor air temperature more than 0.5 K below its heating set temperature in the heating season (Building)": {
     "building": "BUI1",
@@ -171,7 +171,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 31.914504713954653
+    "value": 31.95201938549723
   },
   "BUI1.Building.Minimum building indoor air temperature in the heating season (Building)": {
     "building": "BUI1",
@@ -186,7 +186,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 16.20502596789408
+    "value": 16.225060023885217
   },
   "BUI1.Building.Minimum building indoor air temperature reached (Building)": {
     "building": "BUI1",
@@ -201,7 +201,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 13.999600675733708
+    "value": 14.038278978371164
   },
   "BUI1.Building.Rooftop area (Building)": {
     "building": "BUI1",
@@ -246,7 +246,7 @@
     },
     "tag": "Building",
     "unit": "W/m2",
-    "value": 64.19762541254126
+    "value": 63.754226897689776
   },
   "BUI1.Building.Tabula reference energy need for heating (Building)": {
     "building": "BUI1",
@@ -276,7 +276,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 425.2189101038945
+    "value": 426.53857422133314
   },
   "BUI1.Building.Temperature deviation of building indoor air temperature being below set temperature 20.0 Celsius (Building)": {
     "building": "BUI1",
@@ -291,7 +291,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 585.9687678710706
+    "value": 566.2572055914015
   },
   "BUI1.Building.Theoretical cooling demand (Building)": {
     "building": "BUI1",
@@ -306,7 +306,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": -2155.359586681537
+    "value": -2189.2252979128275
   },
   "BUI1.Building.Theoretical heating demand (Building)": {
     "building": "BUI1",
@@ -321,7 +321,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": 11250.72254182282
+    "value": 11130.920715224258
   },
   "BUI1.Costs.Costs of grid electricity for simulated period": {
     "building": "BUI1",
@@ -329,7 +329,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": -960.8853350000002
+    "value": -966.5610150000001
   },
   "BUI1.Costs.Costs of grid gas for simulated period": {
     "building": "BUI1",
@@ -353,7 +353,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": -960.8853350000002
+    "value": -966.5610150000001
   },
   "BUI1.Costs.Investment costs for equipment only heatpump per simulated period": {
     "building": "BUI1",
@@ -361,7 +361,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 691.62
+    "value": 686.85
   },
   "BUI1.Costs.Investment costs for equipment only heatpump per simulated period minus subsidies": {
     "building": "BUI1",
@@ -369,7 +369,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 484.13
+    "value": 480.79
   },
   "BUI1.Costs.Investment costs for equipment per simulated period": {
     "building": "BUI1",
@@ -377,7 +377,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 2384.57
+    "value": 2377.85
   },
   "BUI1.Costs.Investment costs for equipment per simulated period minus subsidies": {
     "building": "BUI1",
@@ -385,7 +385,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 2006.19
+    "value": 2001.19
   },
   "BUI1.Costs.Investment costs for equipment without heatpump per simulated period": {
     "building": "BUI1",
@@ -393,7 +393,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 1692.95
+    "value": 1691.0
   },
   "BUI1.Costs.Investment costs for equipment without heatpump per simulated period minus subsidies": {
     "building": "BUI1",
@@ -401,7 +401,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 1522.06
+    "value": 1520.4
   },
   "BUI1.Costs.Investment costs upfront for equipment period minus subsidies": {
     "building": "BUI1",
@@ -409,7 +409,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 47336.38
+    "value": 47243.02
   },
   "BUI1.Costs.Maintenance costs for simulated period": {
     "building": "BUI1",
@@ -417,7 +417,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 579.62
+    "value": 577.94
   },
   "BUI1.Costs.Maintenance costs only heatpump for simulated period": {
     "building": "BUI1",
@@ -425,7 +425,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 186.74
+    "value": 185.45
   },
   "BUI1.Costs.Maintenance costs without heatpump for simulated period": {
     "building": "BUI1",
@@ -433,7 +433,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 392.88
+    "value": 392.49
   },
   "BUI1.Costs.Total costs for simulated period": {
     "building": "BUI1",
@@ -441,7 +441,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 1624.9246649999998
+    "value": 1612.5689849999999
   },
   "BUI1.Costs.Total costs only heatpump for simulated period": {
     "building": "BUI1",
@@ -449,7 +449,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 670.87
+    "value": 666.24
   },
   "BUI1.Costs.Total costs without heatpump for simulated period": {
     "building": "BUI1",
@@ -457,7 +457,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 954.0546649999999
+    "value": 946.328985
   },
   "BUI1.Electricity Meter.CO2 footprint of electricity consumption from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -472,7 +472,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kg",
-    "value": 646.6315
+    "value": 640.2026999999999
   },
   "BUI1.Electricity Meter.Max power from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -487,7 +487,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 13.14929794254566
+    "value": 13.138829982003282
   },
   "BUI1.Electricity Meter.Max power to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -502,7 +502,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 20.15451396281734
+    "value": 20.14650187118882
   },
   "BUI1.Electricity Meter.Mean power from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -517,7 +517,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 0.18004022843382528
+    "value": 0.17825039240281093
   },
   "BUI1.Electricity Meter.Mean power to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -532,7 +532,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 2.175193874279932
+    "value": 2.17665552701941
   },
   "BUI1.Electricity Meter.Min power from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -577,7 +577,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "Euro",
-    "value": -960.8853350000002
+    "value": -966.5610150000001
   },
   "BUI1.Electricity Meter.Total energy from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -592,7 +592,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kWh",
-    "value": 1577.1524010803091
+    "value": 1561.4734374486236
   },
   "BUI1.Electricity Meter.Total energy to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -607,7 +607,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kWh",
-    "value": 19054.698338692207
+    "value": 19067.502416690037
   },
   "BUI1.Emissions.CO2 footprint for equipment only heatpump per simulated period": {
     "building": "BUI1",
@@ -615,7 +615,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 71.69
+    "value": 71.19
   },
   "BUI1.Emissions.CO2 footprint for equipment per simulated period": {
     "building": "BUI1",
@@ -623,7 +623,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 403.75
+    "value": 403.17
   },
   "BUI1.Emissions.CO2 footprint for equipment without heatpump per simulated period": {
     "building": "BUI1",
@@ -631,7 +631,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 332.06
+    "value": 331.98
   },
   "BUI1.Emissions.CO2 footprint of grid electricity for simulated period": {
     "building": "BUI1",
@@ -639,7 +639,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 646.6315
+    "value": 640.2026999999999
   },
   "BUI1.Emissions.CO2 footprint of grid gas for simulated period": {
     "building": "BUI1",
@@ -663,7 +663,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 1050.3815
+    "value": 1043.3727
   },
   "BUI1.Emissions.Total CO2 emissions only heatpump for simulated period": {
     "building": "BUI1",
@@ -671,7 +671,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 71.69
+    "value": 71.19
   },
   "BUI1.Emissions.Total CO2 emissions without heatpump for simulated period": {
     "building": "BUI1",
@@ -679,7 +679,7 @@
     "source": null,
     "tag": "Emissions",
     "unit": "kg",
-    "value": 978.6914999999999
+    "value": 972.1827
   },
   "BUI1.Energy Management System.Domestic hot water heat pump electricity from grid (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -694,7 +694,7 @@
     },
     "tag": "Energy Management System",
     "unit": "kWh",
-    "value": 462.4708541064102
+    "value": 461.06221746487194
   },
   "BUI1.Energy Management System.Domestic hot water solar thermal system electricity from grid (SolarThermalSystem)": {
     "building": "BUI1",
@@ -814,7 +814,7 @@
     },
     "tag": "Energy Management System",
     "unit": "kWh",
-    "value": 1865.3877262218493
+    "value": 1845.3730639957141
   },
   "BUI1.General.Grid injection of electricity": {
     "building": "BUI1",
@@ -822,7 +822,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 19054.698338692204
+    "value": 19067.502416690033
   },
   "BUI1.General.PV production": {
     "building": "BUI1",
@@ -838,7 +838,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 1577.1524010803091
+    "value": 1561.4734374486236
   },
   "BUI1.General.Ratio between Building production and total consumption": {
     "building": "BUI1",
@@ -854,7 +854,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 302.75302181105405
+    "value": 303.7579325425916
   },
   "BUI1.General.Ratio between Windturbine production and total consumption": {
     "building": "BUI1",
@@ -870,7 +870,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 302.75302181105405
+    "value": 303.7579325425916
   },
   "BUI1.General.Relative electricity demand from grid": {
     "building": "BUI1",
@@ -878,7 +878,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 18.30994090946029
+    "value": 18.187853798308755
   },
   "BUI1.General.Self-consumption of electricity": {
     "building": "BUI1",
@@ -886,7 +886,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 6632.958762407112
+    "value": 6620.551564043858
   },
   "BUI1.General.Self-consumption rate according to solar htw berlin": {
     "building": "BUI1",
@@ -894,7 +894,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 26.93386426972124
+    "value": 26.88476643126369
   },
   "BUI1.General.Self-consumption rate of electricity": {
     "building": "BUI1",
@@ -902,7 +902,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 25.434391907599352
+    "value": 25.386815922741
   },
   "BUI1.General.Self-sufficiency rate according to solar htw berlin": {
     "building": "BUI1",
@@ -910,7 +910,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 81.6900590905397
+    "value": 81.81214620169125
   },
   "BUI1.General.Self-sufficiency rate of electricity": {
     "building": "BUI1",
@@ -918,7 +918,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 77.00339007952324
+    "value": 77.11446718531153
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
@@ -926,7 +926,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 8613.852916809374
+    "value": 8585.35603719365
   },
   "BUI1.General.Total electricity production": {
     "building": "BUI1",
@@ -942,7 +942,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 81.69
+    "value": 81.81
   },
   "BUI1.General.Windturbine production": {
     "building": "BUI1",
@@ -965,7 +965,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "kWh",
-    "value": 50.45506079746512
+    "value": 49.617790678807815
   },
   "BUI1.Heat Distribution System.Hours of emitter heat below the building's ideal heating demand (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -980,7 +980,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "h",
-    "value": 91.0
+    "value": 90.0
   },
   "BUI1.Heat Distribution System.Hours of heat distribution supply more than 2.0 K below the heating curve in the heating season (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -995,7 +995,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "h",
-    "value": 85.0
+    "value": 84.75
   },
   "BUI1.Heat Distribution System.Max flow temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1055,7 +1055,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "K",
-    "value": 5.064876984105506
+    "value": 5.032732985939489
   },
   "BUI1.Heat Distribution System.Max temperature difference of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1070,7 +1070,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 5.064876984105506
+    "value": 5.032732985939489
   },
   "BUI1.Heat Distribution System.Mean flow temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1085,7 +1085,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 26.553703381807804
+    "value": 26.560285614945286
   },
   "BUI1.Heat Distribution System.Mean inlet temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1100,7 +1100,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 26.553703381807804
+    "value": 26.560285614945286
   },
   "BUI1.Heat Distribution System.Mean return temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1115,7 +1115,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 25.498952229227026
+    "value": 25.51673758793981
   },
   "BUI1.Heat Distribution System.Mean temperature difference between inlet and return of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1130,7 +1130,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "K",
-    "value": 1.0547511525807713
+    "value": 1.0435480270054733
   },
   "BUI1.Heat Distribution System.Mean temperature difference of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1145,7 +1145,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 1.0547511525807713
+    "value": 1.0435480270054733
   },
   "BUI1.Heat Distribution System.Min flow temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1160,7 +1160,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 17.810399288340427
+    "value": 17.813143256927976
   },
   "BUI1.Heat Distribution System.Min inlet temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1175,7 +1175,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 17.810399288340427
+    "value": 17.813143256927976
   },
   "BUI1.Heat Distribution System.Min return temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1190,7 +1190,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 16.746142271211955
+    "value": 16.776656358785036
   },
   "BUI1.Heat Distribution System.Min temperature difference between inlet and return of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1235,7 +1235,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "kWh",
-    "value": 11200.267481107681
+    "value": 11081.302924623666
   },
   "BUI1.Heat Pump For Domestic Hot Water.DHW heat pump total electricity consumption (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1250,7 +1250,7 @@
     },
     "tag": "Heat Pump For Domestic Hot Water",
     "unit": "kWh",
-    "value": 695.0367582746634
+    "value": 694.7699324667797
   },
   "BUI1.Heat Pump For Domestic Hot Water.Heating output energy of DHW heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1265,7 +1265,7 @@
     },
     "tag": "Heat Pump For Domestic Hot Water",
     "unit": "kWh",
-    "value": 2085.031681412613
+    "value": 2084.6449459746214
   },
   "BUI1.Heat Pump For SH and DHW.Defrost heat drawn from the water circuit (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1280,7 +1280,7 @@
     },
     "tag": "Heat Pump For SH and DHW",
     "unit": "kWh",
-    "value": 422.75404089311206
+    "value": 419.1513441592216
   },
   "BUI1.Heat Pump For SH and DHW.Defrost operating time (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1295,7 +1295,7 @@
     },
     "tag": "Heat Pump For SH and DHW",
     "unit": "h",
-    "value": 90.82254490944986
+    "value": 90.67457878179852
   },
   "BUI1.Heat Pump For SH and DHW.Electrical input energy of the backup heating rod (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1325,7 +1325,7 @@
     },
     "tag": "Heat Pump For SH and DHW",
     "unit": "%",
-    "value": 3.051304694432079
+    "value": 3.052156418903398
   },
   "BUI1.Heat Pump For SH and DHW.Share of the heat pump's heat from the backup heating rod (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1355,7 +1355,7 @@
     },
     "tag": "Heat Pump For SH and DHW",
     "unit": "kWh",
-    "value": 12.412931706041375
+    "value": 12.328280282872068
   },
   "BUI1.Heat Pump For Space Heating.Cooling hours of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1415,7 +1415,7 @@
     },
     "tag": "Heat Pump For Space Heating",
     "unit": "kWh",
-    "value": 2826.3072121461146
+    "value": 2798.495416140805
   },
   "BUI1.Heat Pump For Space Heating.Heating hours of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1430,7 +1430,7 @@
     },
     "tag": "Heat Pump For Space Heating",
     "unit": "h",
-    "value": 4560.7902070857845
+    "value": 4550.376259607567
   },
   "BUI1.Heat Pump For Space Heating.Heating output energy of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1445,7 +1445,7 @@
     },
     "tag": "Heat Pump For Space Heating",
     "unit": "kWh",
-    "value": 11769.829868944511
+    "value": 11648.312564434282
   },
   "BUI1.Heat Pump For Space Heating.Max flow temperature of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1460,7 +1460,7 @@
     },
     "tag": "Heat Pump For Space Heating",
     "unit": "\u00b0C",
-    "value": 35.94854888027131
+    "value": 35.948864319943425
   },
   "BUI1.Heat Pump For Space Heating.Max return temperature of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1490,7 +1490,7 @@
     },
     "tag": "Heat Pump For Space Heating",
     "unit": "\u00b0C",
-    "value": 7.088020677594049
+    "value": 7.087977012675665
   },
   "BUI1.Heat Pump For Space Heating.Mean flow temperature of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1505,7 +1505,7 @@
     },
     "tag": "Heat Pump For Space Heating",
     "unit": "\u00b0C",
-    "value": 27.473448663911537
+    "value": 27.476967630396604
   },
   "BUI1.Heat Pump For Space Heating.Mean return temperature of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1520,7 +1520,7 @@
     },
     "tag": "Heat Pump For Space Heating",
     "unit": "\u00b0C",
-    "value": 26.553703381807804
+    "value": 26.560285614945286
   },
   "BUI1.Heat Pump For Space Heating.Mean temperature difference of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1535,7 +1535,7 @@
     },
     "tag": "Heat Pump For Space Heating",
     "unit": "\u00b0C",
-    "value": 0.9197452821037368
+    "value": 0.916682015451318
   },
   "BUI1.Heat Pump For Space Heating.Min flow temperature of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1550,7 +1550,7 @@
     },
     "tag": "Heat Pump For Space Heating",
     "unit": "\u00b0C",
-    "value": 17.823770058129657
+    "value": 17.82650621117993
   },
   "BUI1.Heat Pump For Space Heating.Min return temperature of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1565,7 +1565,7 @@
     },
     "tag": "Heat Pump For Space Heating",
     "unit": "\u00b0C",
-    "value": 17.810399288340427
+    "value": 17.813143256927976
   },
   "BUI1.Heat Pump For Space Heating.Min temperature difference of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1610,7 +1610,7 @@
     },
     "tag": "Heat Pump For Space Heating",
     "unit": "-",
-    "value": 225.0
+    "value": 224.0
   },
   "BUI1.Heat Pump For Space Heating.Seasonal energy efficiency ratio of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1640,7 +1640,7 @@
     },
     "tag": "Heat Pump For Space Heating",
     "unit": "-",
-    "value": 4.1643844725596075
+    "value": 4.162348273736891
   },
   "BUI1.Heat Pump For Space Heating.Total electrical input energy of SH heat pump (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -1655,7 +1655,7 @@
     },
     "tag": "Heat Pump For Space Heating",
     "unit": "kWh",
-    "value": 2826.3072121461146
+    "value": 2798.495416140805
   },
   "BUI1.Residents.Residents' total electricity consumption (UTSPConnector)": {
     "building": "BUI1",
@@ -1805,7 +1805,7 @@
     },
     "tag": "Solar Thermal",
     "unit": "kWh",
-    "value": 1235.4
+    "value": 1235.5
   },
   "BUI1.Solar Thermal.Total CO2 Footprint (CAPEX for simulated period + OPEX) (SolarThermalSystem)": {
     "building": "BUI1",
@@ -1865,7 +1865,7 @@
     },
     "tag": "Solar Thermal",
     "unit": "kWh",
-    "value": 1235.4
+    "value": 1235.5
   },
   "BUI1.Storage For Domestic Hot Water.Standby heat loss of DHW storage (DHWStorage)": {
     "building": "BUI1",
@@ -1880,7 +1880,7 @@
     },
     "tag": "Storage For Domestic Hot Water",
     "unit": "kWh",
-    "value": 289.4
+    "value": 289.5
   },
   "BUI1.Storage For Domestic Hot Water.Unmet DHW heat demand (DHWStorage)": {
     "building": "BUI1",
@@ -1895,7 +1895,7 @@
     },
     "tag": "Storage For Domestic Hot Water",
     "unit": "kWh",
-    "value": 15.5
+    "value": 15.8
   },
   "BUI1.Storage For Space Heating Hot Water.Standby heat loss of Hot water storage (SimpleHotWaterStorage)": {
     "building": "BUI1",
@@ -1910,6 +1910,6 @@
     },
     "tag": "Storage For Space Heating Hot Water",
     "unit": "kWh",
-    "value": 582.3
+    "value": 579.7
   }
 }

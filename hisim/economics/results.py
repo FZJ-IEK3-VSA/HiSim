@@ -175,12 +175,18 @@ class LifecycleCo2Result:
     #: record, keyed like `embodied_by_subject_in_kg`. A subject whose mass no record states (priced wholly by
     #: overrides, 0 kg) is absent, as is every subject of a result serialized before the ids were written.
     embodied_provenance_ids_by_subject: Dict[str, List[int]] = field(default_factory=dict)
+    #: The ledger ids of each carrier's operational mass: its emission factor and the annualized energy bought, keyed
+    #: like `operational_co2_by_carrier_in_kg`. The by-year series and the lifecycle total are sums of these masses, so
+    #: their inputs are the union over the carriers (and, for the total, the embodied ids). Empty for a result
+    #: serialized before the ids were written.
+    operational_provenance_ids_by_carrier: Dict[str, List[int]] = field(default_factory=dict)
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json.
 
         The operational by-year array is kg per year indexed 0..T (year 0 is zero); the by-carrier map is kg over the
-        whole horizon. The embodied ids point into the perspective's ledger in ``cost_provenance.json``.
+        whole horizon. The embodied and the operational ids point into the perspective's ledger in
+        ``cost_provenance.json``.
         """
         return {
             "embodied_co2_in_kg": self.embodied_co2_in_kg,
@@ -194,6 +200,9 @@ class LifecycleCo2Result:
             },
             "embodied_provenance_ids_by_subject": {
                 subject: list(ids) for subject, ids in self.embodied_provenance_ids_by_subject.items()
+            },
+            "operational_provenance_ids_by_carrier": {
+                carrier: list(ids) for carrier, ids in self.operational_provenance_ids_by_carrier.items()
             },
         }
 
@@ -685,6 +694,14 @@ class LifecycleCostResult:
     # Written-off residual book value of replaced assets, reported but excluded from
     # decision KPIs (§4.1):
     sunk_cost_written_off_in_euro: UncertainValue = field(default_factory=lambda: UncertainValue.exact(0.0))
+    #: The ledger ids the sunk cost is computed from, per subject whose replaced asset it writes off: the replaced
+    #: asset's like-for-like price (or the register's), its size, its service life and its age. Empty for a result
+    #: without replaced assets and for one serialized before the ids were written.
+    sunk_cost_provenance_ids_by_subject: Dict[str, List[int]] = field(default_factory=dict)
+    #: The ledger ids of the heat the levelized cost of heat divides by (`DeliveredHeatRecords`): the useful heat the
+    #: simulation delivered, annualized, or the heat demand the setup declared; for a staged plan those of every stage
+    #: active in a horizon year. Empty when the figure is not computed.
+    delivered_heat_provenance_ids: List[int] = field(default_factory=list)
     ledger: Optional[ProvenanceLedger] = None
     source_resolver: Optional[Dict[str, ResolvedSource]] = None
     # The payer this perspective reports on (§6). `timeline` always holds the FULL allocated
@@ -754,10 +771,12 @@ class LifecycleCostResult:
         """Explain where a result value comes from: its timeline entries and their parameters.
 
         Accepted paths: ``total_npv_in_euro``, ``equivalent_annual_cost_in_euro``, ``npv_by_category[CATEGORY]``,
-        ``npv_by_component[subject]``, ``npv_by_payer[actor]`` (and ``monthly_cost_year1_in_euro``, which has the NPV's
-        entries). The report goes from the value to the contributing entries, to the `ParameterProvenance` records they
-        were built from, to the resolved sources with citation, URL and retrieval date. The records of the interest
-        rate and the horizon, which discount every entry, are listed as its `discounting_parameters`. It backs `python -m
+        ``npv_by_component[subject]``, ``npv_by_payer[actor]`` (and ``monthly_cost_year1_in_euro`` and
+        ``levelized_cost_of_heat_in_euro_per_kwh``, which have the NPV's entries). The report goes from the value to the
+        contributing entries, to the `ParameterProvenance` records they were built from, to the resolved sources with
+        citation, URL and retrieval date. The records of the interest rate and the horizon, which discount every entry,
+        are listed as its `discounting_parameters`; the levelized cost of heat also lists the heat it divides by as its
+        `divisor_parameters` (`delivered_heat_provenance_ids`). It backs `python -m
         hisim.economics explain` and works on archived results, since ledger and result are stored together. A value
         HiSim did not source (an override, a request value, a scenario overlay) states its source on its record
         (`source_text`), not among the sources; a ledger archived before that spells it as the source id
@@ -781,6 +800,9 @@ class LifecycleCostResult:
             discounting_parameters=EngineDefaults.discounting_records(self.ledger) if self.ledger is not None else [],
         )
         source_ids: List[str] = []
+        if value_path == "levelized_cost_of_heat_in_euro_per_kwh" and self.ledger is not None:
+            report.divisor_parameters = [self.ledger.get(record_id) for record_id in self.delivered_heat_provenance_ids]
+            source_ids.extend(source_id for record in report.divisor_parameters for source_id in record.source_ids)
         for entry in entries:
             parameters = [self.ledger.get(record_id) for record_id in entry.provenance_ids] if self.ledger else []
             report.entries.append(
@@ -837,7 +859,7 @@ class LifecycleCostResult:
                 actor = Actor(key)
                 return [entry for entry in self.timeline.entries if entry.payer == actor]
             raise KeyError(f"Unknown result container {container!r} in {value_path!r}.")
-        if value_path in ("total_npv_in_euro", "equivalent_annual_cost_in_euro", "monthly_cost_year1_in_euro"):
+        if value_path in ("total_npv_in_euro", "equivalent_annual_cost_in_euro", "monthly_cost_year1_in_euro", "levelized_cost_of_heat_in_euro_per_kwh"):
             return list(scoped.entries)
         raise KeyError(f"Unknown result value path {value_path!r}.")
 
@@ -885,6 +907,11 @@ class LifecycleCostResult:
             if self.levelized_cost_of_heat_in_euro_per_kwh
             else None,
             "sunk_cost_written_off_in_euro": self.sunk_cost_written_off_in_euro.to_json(),
+            # The ledger ids behind the two figures above that no cash-flow entry carries.
+            "sunk_cost_provenance_ids_by_subject": {
+                subject: list(ids) for subject, ids in self.sunk_cost_provenance_ids_by_subject.items()
+            },
+            "delivered_heat_provenance_ids": list(self.delivered_heat_provenance_ids),
             "lifecycle_co2": self.lifecycle_co2_result.to_json(),
             "subsidy_decisions": [decision.to_json() for decision in self.subsidy_decisions],
             "component_breakdowns": {

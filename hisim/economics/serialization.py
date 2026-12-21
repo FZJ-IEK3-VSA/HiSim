@@ -960,9 +960,19 @@ def result_from_json(
                 subject: [int(record_id) for record_id in ids]
                 for subject, ids in co2.get("embodied_provenance_ids_by_subject", {}).items()
             },
+            operational_provenance_ids_by_carrier={
+                carrier: [int(record_id) for record_id in ids]
+                for carrier, ids in co2.get("operational_provenance_ids_by_carrier", {}).items()
+            },
         ),
         subsidy_decisions=[_decision_from_json(item) for item in raw.get("subsidy_decisions", [])],
         sunk_cost_written_off_in_euro=UncertainValue.from_json(raw["sunk_cost_written_off_in_euro"]),
+        # Optional keys, like the embodied ids: a file written before them loads without the ids.
+        sunk_cost_provenance_ids_by_subject={
+            subject: [int(record_id) for record_id in ids]
+            for subject, ids in raw.get("sunk_cost_provenance_ids_by_subject", {}).items()
+        },
+        delivered_heat_provenance_ids=[int(record_id) for record_id in raw.get("delivered_heat_provenance_ids", [])],
         ledger=ledger,
         scope_payer=Actor(raw.get("scope_payer", Actor.SYSTEM.value)),
         annual_energy_quantities_by_carrier={

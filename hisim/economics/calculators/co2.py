@@ -74,7 +74,8 @@ def accumulate_operational_emissions(
         energy_result: The energy calculator's output; only its `emissions` list is read.
         co2_result: The accumulator; mutated in place. `operational_co2_by_year_in_kg` is a per-year array in kg
             indexed 0..T (year 0 stays zero); `operational_co2_by_carrier_in_kg` holds each carrier's total over the
-            whole horizon. Records of the same carrier add up in both.
+            whole horizon. Records of the same carrier add up in both, and the ledger ids of their emission factor and
+            energy bought are joined in `operational_provenance_ids_by_carrier`.
         horizon: Observation period T in years.
 
     Raises:
@@ -113,6 +114,11 @@ def accumulate_operational_emissions(
         co2_result.operational_co2_by_carrier_in_kg[carrier_emissions.carrier_value] = (
             co2_result.operational_co2_by_carrier_in_kg.get(carrier_emissions.carrier_value, 0.0)
             + annual * horizon
+        )
+        co2_result.operational_provenance_ids_by_carrier[carrier_emissions.carrier_value] = list(
+            ProvenanceLedger.union_of_ids(
+                [co2_result.operational_provenance_ids_by_carrier.get(carrier_emissions.carrier_value, ()), carrier_emissions.provenance_ids]
+            )
         )
 
 

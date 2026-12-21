@@ -349,6 +349,75 @@ class ParameterProvenance:
 
 
 @dataclass(frozen=True)
+class StatedDataEntry:
+    """A rated row of a HiSim data file the engine does not load itself, from which a caller priced a value.
+
+    Example: the RenoVisor translator prices an external wall insulation without a cost block in the request from a row
+    of `hisim/renovisor/envelope_cost_overlay.yaml` and states it as ``StatedDataEntry(data_file=
+    "envelope_cost_overlay.yaml#IE.external_insulation[eps_rigid_board]", source_ids=("src_ai_estimates",),
+    evidence_class=EvidenceClass.JUDGEMENT, author=EvidenceAuthor.AI, band_basis=BandBasis.JUDGEMENT)``. The value is
+    recorded as a DATABASE_ENTRY with the row's location and rating, as a row of the cost database is, because HiSim
+    sourced it (cost provenance spec D9, §4.8); the caller resolved the source ids against the registry when it loaded
+    the row.
+
+    `data_file` locates the row, as `ParameterProvenance.data_file` does for a database row. `checked` is present
+    exactly when the author is AI_CHECKED_BY_HUMAN; `band_basis` is stated exactly when the row's value is a band.
+    """
+
+    data_file: str
+    source_ids: Tuple[str, ...]
+    evidence_class: EvidenceClass
+    author: EvidenceAuthor
+    band_basis: Optional[BandBasis] = None
+    checked: Optional[HumanCheck] = None
+
+    def __post_init__(self) -> None:
+        """Refuse a row without its location or sources, and a check that does not match the author.
+
+        Raises:
+            ValueError: If `data_file` is empty, `source_ids` is empty or holds an empty id, or `checked` is given
+                exactly when the author is not AI_CHECKED_BY_HUMAN.
+        """
+        object.__setattr__(self, "source_ids", tuple(self.source_ids))
+        object.__setattr__(self, "evidence_class", EvidenceClass(self.evidence_class))
+        object.__setattr__(self, "author", EvidenceAuthor(self.author))
+        if not self.data_file.strip():
+            raise ValueError("A stated data entry names the row it comes from (data_file).")
+        if not self.source_ids or not all(source_id.strip() for source_id in self.source_ids):
+            raise ValueError(f"The stated data entry {self.data_file!r} cites no source; a row HiSim sourced cites the registry.")
+        if (self.checked is not None) != (self.author is EvidenceAuthor.AI_CHECKED_BY_HUMAN):
+            raise ValueError(f"The stated data entry {self.data_file!r} carries the person's check exactly when its author is ai_checked_by_human.")
+
+    def to_json(self) -> Dict[str, Any]:
+        """Return the entry as `economic_inputs.json` stores it: its location, sources, class, author, band basis and check."""
+        return {
+            "data_file": self.data_file,
+            "source_ids": list(self.source_ids),
+            "evidence_class": self.evidence_class.value,
+            "author": self.author.value,
+            "band_basis": self.band_basis.value if self.band_basis is not None else None,
+            "checked": self.checked.to_json() if self.checked is not None else None,
+        }
+
+    @classmethod
+    def from_json(cls, raw: Mapping[str, Any]) -> "StatedDataEntry":
+        """Rebuild an entry written by :meth:`to_json`.
+
+        Raises:
+            KeyError: If `data_file`, `source_ids`, `evidence_class` or `author` is missing.
+            ValueError: As :meth:`__post_init__`, or for a value outside its vocabulary.
+        """
+        return cls(
+            data_file=raw["data_file"],
+            source_ids=tuple(raw["source_ids"]),
+            evidence_class=EvidenceClass(raw["evidence_class"]),
+            author=EvidenceAuthor(raw["author"]),
+            band_basis=BandBasis(raw["band_basis"]) if raw.get("band_basis") is not None else None,
+            checked=HumanCheck.from_json(raw["checked"], raw["data_file"]) if raw.get("checked") is not None else None,
+        )
+
+
+@dataclass(frozen=True)
 class StatedProvenance:
     """Where a value its caller hands to the engine comes from: the origin and, for a stated value, its source in words.
 
@@ -359,9 +428,11 @@ class StatedProvenance:
     source_text="materials.yaml measure_costs, IE")`` for its investment.
 
     `origin` is one of the origins that state a source in words (`ParameterOrigin.takes_source_text`), which need
-    `source_text`, or SIMULATION_OUTPUT, which states none and says in `detail` which output it is. `detail` is what a
-    record says beside the value, e.g. which request field a value was read from. `request_pointer` is the JSON Pointer
-    of that field in the calculation request, for a REQUEST value one field states (`ParameterProvenance`).
+    `source_text`; SIMULATION_OUTPUT, which states none and says in `detail` which output it is; or DATABASE_ENTRY for
+    a value priced from a rated row of a HiSim data file the engine does not load itself, which `data_entry` describes
+    and which states no source in words. `detail` is what a record says beside the value, e.g. which request field a
+    value was read from. `request_pointer` is the JSON Pointer of that field in the calculation request, for a REQUEST
+    value one field states (`ParameterProvenance`).
 
     A statement may cover more values than the one its pointer names: the count of a subject shares its size's
     statement, and a subsidy answer the statement of the field above it. Such a value is recorded without the pointer
@@ -372,22 +443,28 @@ class StatedProvenance:
     source_text: Optional[str] = None
     detail: Optional[str] = None
     request_pointer: Optional[str] = None
+    data_entry: Optional[StatedDataEntry] = None
 
     def __post_init__(self) -> None:
         """Refuse an origin the caller cannot state, a stated origin without its source, and a simulation output with one.
 
         Raises:
-            ValueError: If the origin is a data-file value, an engine default, an in-memory definition or the legacy
-                shim; if an origin of `takes_source_text` has no source text; if a SIMULATION_OUTPUT has a source
-                text or no detail; or if the request pointer is no JSON Pointer or stands beside another origin than
-                REQUEST.
+            ValueError: If the origin is an engine default, an in-memory definition or the legacy shim; if a
+                DATABASE_ENTRY has no data entry or states a source in words, or another origin has a data entry; if
+                an origin of `takes_source_text` has no source text; if a SIMULATION_OUTPUT has a source text or no
+                detail; or if the request pointer is no JSON Pointer or stands beside another origin than REQUEST.
         """
         origin = ParameterOrigin(self.origin)
         object.__setattr__(self, "origin", origin)
         pointer_problem = ParameterProvenance.request_pointer_problem(self.request_pointer, origin)
         if pointer_problem is not None:
             raise ValueError(f"A stated value: {pointer_problem}.")
-        if origin.takes_source_text:
+        if (self.data_entry is not None) != (origin is ParameterOrigin.DATABASE_ENTRY):
+            raise ValueError("A stated value names the data row it was priced from (data_entry) exactly when its origin is DATABASE_ENTRY.")
+        if origin is ParameterOrigin.DATABASE_ENTRY:
+            if self.source_text is not None:
+                raise ValueError("A stated DATABASE_ENTRY cites the registry through its data entry, not a source in words.")
+        elif origin.takes_source_text:
             if not (self.source_text and self.source_text.strip()):
                 raise ValueError(f"A stated {origin.value} value needs the source its caller states in words (source_text).")
         elif origin is ParameterOrigin.SIMULATION_OUTPUT:
@@ -395,8 +472,8 @@ class StatedProvenance:
                 raise ValueError("A SIMULATION_OUTPUT states no source text; its detail says which output it is.")
         else:
             raise ValueError(
-                f"A caller cannot state the origin {origin.value}: only {[o.value for o in ParameterOrigin if o.takes_source_text]} "
-                "and SIMULATION_OUTPUT describe a value the caller hands to the engine."
+                f"A caller cannot state the origin {origin.value}: only {[o.value for o in ParameterOrigin if o.takes_source_text]}, "
+                "SIMULATION_OUTPUT and DATABASE_ENTRY with its data entry describe a value the caller hands to the engine."
             )
 
     def record(
@@ -411,8 +488,25 @@ class StatedProvenance:
             default_detail: The record's detail where this statement has none, e.g. the facts' `override_source`.
 
         Returns:
-            The record, not yet interned; no evidence class or author, since HiSim did not source the value.
+            The record, not yet interned: for a DATABASE_ENTRY with the data entry's location, sources, class, author,
+            band basis and check; for every other origin with no evidence class or author, since HiSim did not source
+            the value.
         """
+        entry = self.data_entry
+        if entry is not None:
+            return ParameterProvenance(
+                parameter=parameter,
+                value=value,
+                origin=self.origin,
+                data_file=entry.data_file,
+                source_ids=entry.source_ids,
+                detail=self.detail if self.detail is not None else default_detail,
+                unit=unit,
+                evidence_class=entry.evidence_class,
+                author=entry.author,
+                band_basis=entry.band_basis,
+                checked=entry.checked,
+            )
         return ParameterProvenance(
             parameter=parameter,
             value=value,
@@ -433,9 +527,16 @@ class StatedProvenance:
         """
         return self if self.request_pointer is None else replace(self, request_pointer=None)
 
-    def to_json(self) -> Dict[str, Optional[str]]:
-        """Return the statement as stored in `economic_inputs.json`: ``{"origin", "source_text", "detail", "request_pointer"}``."""
-        return {"origin": self.origin.value, "source_text": self.source_text, "detail": self.detail, "request_pointer": self.request_pointer}
+    def to_json(self) -> Dict[str, Any]:
+        """Return the statement as stored in `economic_inputs.json`: ``{"origin", "source_text", "detail", "request_pointer"}``.
+
+        A DATABASE_ENTRY adds its `data_entry` (:meth:`StatedDataEntry.to_json`); the other origins write the four keys
+        only, so every file written before data entries could be stated reads and writes back unchanged.
+        """
+        raw: Dict[str, Any] = {"origin": self.origin.value, "source_text": self.source_text, "detail": self.detail, "request_pointer": self.request_pointer}
+        if self.data_entry is not None:
+            raw["data_entry"] = self.data_entry.to_json()
+        return raw
 
     @classmethod
     def from_json(cls, raw: Mapping[str, Any]) -> "StatedProvenance":
@@ -450,6 +551,7 @@ class StatedProvenance:
             source_text=raw.get("source_text"),
             detail=raw.get("detail"),
             request_pointer=raw.get("request_pointer"),
+            data_entry=StatedDataEntry.from_json(raw["data_entry"]) if raw.get("data_entry") is not None else None,
         )
 
 

@@ -28,7 +28,7 @@ files:
 - {file: "hisim/postprocessing/postprocessing_main.py", count: 1105, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/apply.py", count: 958, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/capabilities.py", count: 1628, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/renovisor/economics.py", count: 1022, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/renovisor/economics.py", count: 1019, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/request.py", count: 2034, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/renovisor/translate.py", count: 1685, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/setup_rules/inventory.py", count: 1326, bead: "hisim-repo-cleanup-o6a"}

@@ -13,6 +13,7 @@ from hisim.economics.calculators.context_resolution import RegisterStatement
 from hisim.economics.facts import InstallationYearOrigin
 from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.subsidies import SubsidyContext
+from hisim.economics.uncertainty import UncertainValue
 from hisim.renovisor.cost_origins import RequestCostBand, RequestCostOrigins
 from hisim.renovisor.economics import EconomicContextBuilder
 from hisim.renovisor.inventory import InventoryPaths
@@ -193,8 +194,11 @@ class TestTheBuiltContext:
         """The frontend copies the price and its source out of the contract; the translator reads no catalogue."""
         builder = _builder(_mockup(), with_cost_block=True)
         # pylint: disable=protected-access
-        assert builder._measure_price("external_insulation") == RequestCostBand(100.0, 200.0, "materials.yaml measure_costs IE, a test / a band")
-        assert builder._measure_price("windows") is None
+        price = builder._measure_price("external_insulation", "eps_rigid_board")
+        assert price is not None
+        assert price.band_in_euro_per_m2 == UncertainValue(best_estimate=150.0, minimum=100.0, maximum=200.0)
+        assert price.statement.source_text == "materials.yaml measure_costs IE, a test / a band"
+        assert builder._measure_price("windows", None) is None
 
     def test_a_priced_measure_cites_the_bands_source_and_its_area(self):
         """The investment is the request's band with its source; the size is the area with its origin."""

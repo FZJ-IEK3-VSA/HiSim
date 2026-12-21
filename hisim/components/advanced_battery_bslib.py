@@ -1,7 +1,6 @@
 """ Battery implementation built upon the bslib library. It contains a Battery Class together with its Configuration and State. """
 
 # Import packages from standard library or the environment e.g. pandas, numpy etc.
-import dataclasses
 import math
 from typing import ClassVar, List, Tuple, Optional
 from dataclasses import dataclass

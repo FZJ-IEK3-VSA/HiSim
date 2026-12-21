@@ -828,10 +828,6 @@ class EconomicContextBuilder:
     #: one entry for every measure of the package, which the ``[]`` stands for.
     UNREAD_COST_ITEM: ClassVar[str] = "package.measures[].cost"
 
-    #: The request field holding one envelope element's area. The translator writes a stated one
-    #: onto the ``Building`` config, which is where :meth:`_element_area` reads it.
-    ELEMENT_AREA_KEY: ClassVar[str] = "area_in_m2"
-
     #: The ``Building`` config field holding the conditioned floor area, the fallback for it.
     FLOOR_AREA_KEY: ClassVar[str] = SimulatedEnvelope.FLOOR_AREA_KEY
 
@@ -901,14 +897,6 @@ class EconomicContextBuilder:
         "the price band of the envelope subject this measure creates, in euro per square metre of "
         "its element, times the area the Building simulates: the request's own area when it states "
         "one, the TABULA row's area scaled to the conditioned floor area when it does not"
-    )
-
-    #: The two origins of an envelope subject's size, which its ``override_source`` names beside
-    #: the cost block (renovisorissues #61). ``{path}`` is the request's area leaf.
-    AREA_STATED_ORIGIN: ClassVar[str] = "the element's area as the request states it ({path})"
-    AREA_TABULA_ORIGIN: ClassVar[str] = (
-        "the element's area as the Building simulates it: absent from the request ({path}), so the "
-        "TABULA row's area scaled to the conditioned floor area"
     )
 
     #: What the build refuses with when an envelope measure's element has no area at all, priced
@@ -2038,6 +2026,10 @@ class EconomicContextBuilder:
                 residential_floor_area_in_m2=self._floor_area(),
                 existing_heating=existing_heating,
             ),
+            stated_origins=RequestCostOrigins.subsidy_context(
+                (key for key in (self.APPLICANT_ROLE_KEY, *self.APPLICANT_FIELDS) if key in raw),
+                existing_heating_year_origin=existing_heating.installation_year_origin if existing_heating is not None else None,
+            ),
         )
 
     def _record_device_subjects(self, result: EconomicContextResult) -> None:
@@ -2275,15 +2267,12 @@ class EconomicContextBuilder:
         return self._envelope.area_of(element)
 
     def _area_origin(self, element: ThermalElement) -> str:
-        """Where one element's area came from, in the words an ``override_source`` carries."""
-        path = InventoryPaths.element_field(element, self.ELEMENT_AREA_KEY)
-        stated = self._envelope.stated_area(element) is not None
-        return (self.AREA_STATED_ORIGIN if stated else self.AREA_TABULA_ORIGIN).format(path=path)
+        """Where one element's area came from, in the words an ``override_source`` carries (`RequestCostOrigins`)."""
+        return RequestCostOrigins.area_origin(element, self._envelope.stated_area(element) is not None)
 
     def _area_statement(self, element: ThermalElement) -> StatedProvenance:
         """Where one element's area came from, as the ledger records the envelope subject's size with it."""
-        path = InventoryPaths.element_field(element, self.ELEMENT_AREA_KEY)
-        return RequestCostOrigins.element_area(self._envelope.stated_area(element) is not None, path, self._area_origin(element))
+        return RequestCostOrigins.element_area(element, self._envelope.stated_area(element) is not None)
 
     def _living_area(self, result: Optional[EconomicContextResult] = None) -> Optional[float]:
         """The dwelling's living area: the conditioned floor area, which stands in for it.

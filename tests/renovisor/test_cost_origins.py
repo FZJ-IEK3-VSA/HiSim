@@ -8,9 +8,11 @@ the Building's simulated TABULA area otherwise; the floor area that stands in fo
 import pytest
 
 from hisim.economics.provenance import ParameterOrigin, StatedProvenance
+from hisim.economics.subsidies import SubsidyContext
 from hisim.renovisor.cost_origins import RequestCostBand, RequestCostOrigins
 from hisim.renovisor.economics import EconomicContextBuilder
 from hisim.renovisor.inventory import InventoryPaths
+from hisim.renovisor.vocabulary import ThermalElement
 
 from tests.renovisor.test_economics_context import _builder, _mockup
 
@@ -63,23 +65,44 @@ class TestRequestCostOrigins:
 
     def test_a_stated_area_is_the_requests(self):
         """The source text names the request field; the detail is what the override source says."""
-        statement = RequestCostOrigins.element_area(True, "a.b.area_in_m2", "the element's area as the request states it")
+        statement = RequestCostOrigins.element_area(ThermalElement.FACADE, True)
+        path = InventoryPaths.element_field(ThermalElement.FACADE, RequestCostOrigins.ELEMENT_AREA_KEY)
         assert (statement.origin, statement.source_text, statement.detail) == (
-            ParameterOrigin.REQUEST, "the calculation request (a.b.area_in_m2)", "the element's area as the request states it",
+            ParameterOrigin.REQUEST, f"the calculation request ({path})", f"the element's area as the request states it ({path})",
         )
 
     def test_an_area_the_request_leaves_out_is_the_buildings(self):
         """The Building scales its TABULA row, which is a simulation output, not a request value."""
-        statement = RequestCostOrigins.element_area(False, "a.b.area_in_m2", "the TABULA area")
-        assert (statement.origin, statement.source_text, statement.detail) == (ParameterOrigin.SIMULATION_OUTPUT, None, "the TABULA area")
+        statement = RequestCostOrigins.element_area(ThermalElement.FACADE, False)
+        assert (statement.origin, statement.source_text) == (ParameterOrigin.SIMULATION_OUTPUT, None)
+        assert statement.detail == RequestCostOrigins.area_origin(ThermalElement.FACADE, False)
+
+    def test_the_area_origin_names_the_requests_area_field_either_way(self):
+        """A stated and a TABULA area both name the leaf, in the words of their own template."""
+        path = InventoryPaths.element_field(ThermalElement.ROOF, RequestCostOrigins.ELEMENT_AREA_KEY)
+        assert RequestCostOrigins.area_origin(ThermalElement.ROOF, True) == RequestCostOrigins.AREA_STATED_ORIGIN.format(path=path)
+        assert RequestCostOrigins.area_origin(ThermalElement.ROOF, False) == RequestCostOrigins.AREA_TABULA_ORIGIN.format(path=path)
 
     def test_the_floor_areas_are_the_requests_and_a_purchased_size_only_when_declared(self):
         """Both areas name the conditioned floor area field; the living area says it stands in."""
         origins = RequestCostOrigins.context(False)
-        assert set(origins) == {"heated_floor_area_in_m2", "living_area_in_m2"}
+        assert set(origins) == {"heated_floor_area_in_m2", "living_area_in_m2", "technical_attributes_by_subject"}
         assert origins["living_area_in_m2"].source_text == f"the calculation request ({InventoryPaths.CONDITIONED_FLOOR_AREA})"
         assert origins["living_area_in_m2"].detail == RequestCostOrigins.LIVING_AREA_DETAIL
         assert RequestCostOrigins.context(True)["purchased_sizes_by_subject"].origin is ParameterOrigin.REQUEST
+
+    def test_the_applicants_stated_keys_and_the_building_facts_are_request_answers(self):
+        """The role answers ``applicant.actor``; every statement names its request field; the context accepts them all."""
+        origins = RequestCostOrigins.subsidy_context(["role", "main_residence"])
+        assert set(origins) == {"applicant.actor", "applicant.main_residence", *RequestCostOrigins.BUILDING_ANSWERS}
+        assert {statement.origin for statement in origins.values()} == {ParameterOrigin.REQUEST}
+        assert origins["applicant.actor"].source_text == "the calculation request (applicant.role)"
+        assert origins["building.construction_year"].source_text == f"the calculation request ({InventoryPaths.CONSTRUCTION_YEAR})"
+        assert SubsidyContext(stated_origins=origins).stated_origin("building.existing_heating.asset_class") is origins["building.existing_heating"]
+
+    def test_an_applicant_key_the_request_omits_has_no_statement(self):
+        """An omitted key stays unanswered, or for the role the context's default, which the engine records itself."""
+        assert not any(name.startswith("applicant.") for name in RequestCostOrigins.subsidy_context([]))
 
 
 class TestTheBuiltContext:
@@ -118,3 +141,19 @@ class TestTheBuiltContext:
         assert context.living_area_in_m2 is not None
         assert context.stated_origins["living_area_in_m2"].origin is ParameterOrigin.REQUEST
         assert context.stated_origins["heated_floor_area_in_m2"].origin is ParameterOrigin.REQUEST
+
+    def test_the_subsidy_context_states_the_answers_the_request_gives(self):
+        """The applicant block's keys and the building facts carry REQUEST statements; an omitted key carries none."""
+        context = _builder(_mockup()).build().context
+        assert context.subsidy_context is not None
+        stated = context.subsidy_context.stated_origins
+        assert stated["applicant.main_residence"].origin is ParameterOrigin.REQUEST
+        assert set(RequestCostOrigins.BUILDING_ANSWERS) <= set(stated)
+        raw = _mockup()["applicant"]
+        assert ("applicant.actor" in stated) == ("role" in raw)
+
+    def test_the_technical_attributes_are_stated_as_the_translators_reading_of_the_request(self):
+        """The context publishes attributes and states them as REQUEST values naming what they are read from."""
+        built = _builder(_mockup()).build()
+        assert built.context.technical_attributes_by_subject
+        assert built.context.stated_origins["technical_attributes_by_subject"].source_text == RequestCostOrigins.TECHNICAL_ATTRIBUTES

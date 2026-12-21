@@ -10,10 +10,12 @@ over a quarter year becomes 480 kWh/a. The energy bills of `calculators/energy.p
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import ClassVar, Optional
 
 from hisim import log
+from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.facts import BillingDeterminants
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance
 
 
 class AnnualizationConstants:
@@ -24,6 +26,39 @@ class AnnualizationConstants:
 
     #: Lower bound the subsidy call site clamps the fraction to before dividing (see module docstring).
     ZERO_GUARD = 1e-9
+
+
+class SimulatedEnergyRecords:
+    """The ledger records of the energy a carrier bought and sold in the simulation, annualized.
+
+    A bill, a feed-in revenue and a per-kWh (OPERATIONAL) subsidy are computed from the annualized energy, so each cites
+    its record; built in one place, the records of the same energy intern to one id. Example: 2500 kWh sold over a
+    whole year is ``simulation.ELECTRICITY.energy_sold`` = 2500.0, SIMULATION_OUTPUT, "annualized from simulated
+    fraction 1.0000".
+    """
+
+    #: What every record says beside its value: the fraction it was annualized with.
+    DETAIL: ClassVar[str] = "annualized from simulated fraction {fraction:.4f}"
+
+    @staticmethod
+    def bought(carrier: EnergyCarrier, annual_energy_in_kwh: float, fraction: float) -> ParameterProvenance:
+        """Return the record of the energy a carrier bought a year, ``simulation.<carrier>.energy_bought`` in kWh/a."""
+        return SimulatedEnergyRecords._record(carrier, "energy_bought", annual_energy_in_kwh, fraction)
+
+    @staticmethod
+    def sold(carrier: EnergyCarrier, annual_energy_in_kwh: float, fraction: float) -> ParameterProvenance:
+        """Return the record of the energy a carrier sold a year, ``simulation.<carrier>.energy_sold`` in kWh/a."""
+        return SimulatedEnergyRecords._record(carrier, "energy_sold", annual_energy_in_kwh, fraction)
+
+    @staticmethod
+    def _record(carrier: EnergyCarrier, quantity: str, annual_energy_in_kwh: float, fraction: float) -> ParameterProvenance:
+        """Return the SIMULATION_OUTPUT record of one annualized energy quantity of a carrier."""
+        return ParameterProvenance(
+            parameter=f"simulation.{carrier.value}.{quantity}",
+            value=annual_energy_in_kwh,
+            origin=ParameterOrigin.SIMULATION_OUTPUT,
+            detail=SimulatedEnergyRecords.DETAIL.format(fraction=fraction),
+        )
 
 
 def annualization_divisor(fraction: float, guard_zero: bool = False) -> float:

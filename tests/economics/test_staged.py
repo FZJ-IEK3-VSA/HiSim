@@ -993,7 +993,7 @@ class TestStatedEnergyPrices:
             assert (record.source_ids, record.source_text) == ((), StatedPrices.DETAIL)
         assert not any(
             record.parameter.endswith("ELECTRICITY@2024.working_price_in_euro_per_kwh") for record in ledger.records
-        ), "the database's working price billed nothing and is not cited"
+        ), "the database's working price billed nothing and is not recorded"
 
     def test_the_echo_states_the_prices_and_rates_used_with_their_origins(self, result):
         """Stated terms say ``stated``; the feed-in rate nobody stated is the database's."""

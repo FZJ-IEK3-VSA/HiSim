@@ -22,6 +22,7 @@ from hisim.economics.actors import (
     split_between_tenant_and_landlord,
 )
 from hisim.economics.calculators.context_resolution import RegisterStatement, _anyway_rule_record_ids, resolve_device
+from hisim.economics.calculators.energy import default_contract, year_one_co2_price_per_kwh
 from hisim.economics.calculators.subsidy_application import award_provenance_ids
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError
@@ -345,6 +346,14 @@ class TestSubsidyEntriesCiteTheirBasis:
         award = SubsidyAward(scheme_id="LUMP", payout_kind=PayoutKind.UPFRONT_GRANT)
         assert award_provenance_ids(9, award, scheme, self._costing()) == (9,)
 
+    def test_the_inputs_join_the_scheme_and_the_cost(self):
+        """The answers a condition read are cited by a lump sum and by a share alike."""
+        lump = make_scheme("LUMP", Condition(kind="all"), BenefitKind.LUMP_SUM, LumpSumBenefit(amount=500.0))
+        assert award_provenance_ids(9, SubsidyAward(scheme_id="LUMP", payout_kind=PayoutKind.UPFRONT_GRANT), lump, self._costing(), (7, 5)) == (5, 7, 9)
+        share = make_scheme("SHARE", Condition(kind="all"))
+        award = SubsidyAward(scheme_id="SHARE", payout_kind=PayoutKind.UPFRONT_GRANT, eligible_basis_in_euro=UncertainValue.exact(1000.0))
+        assert award_provenance_ids(9, award, share, self._costing(), (5,)) == (1, 2, 3, 5, 9)
+
     def test_a_gross_share_cites_the_purchase_and_the_removal(self):
         """The default categories count the removal."""
         scheme = make_scheme("SHARE", Condition(kind="all"))
@@ -395,6 +404,38 @@ class TestEnergyBillReads:
         cited = _cited(result, CostCategory.ENERGY_WORKING, "NATURAL_GAS")
         assert {"energy_prices_DE.NATURAL_GAS@2026.co2_price_exposure", "energy_prices_DE.NATURAL_GAS@2026.emission_factor_in_kg_per_kwh"} <= cited
         assert any(parameter.startswith("co2_price_paths.") and parameter.endswith("@2026") for parameter in cited)
+
+
+class TestPriceRowReads:
+    """`default_contract` and `year_one_co2_price_per_kwh` record each row value they read when given a ledger."""
+
+    def test_the_default_contract_records_the_row_and_its_feed_in_row(self, database):
+        """The German electricity contract copies the working price, the standing charge, and the feed-in rate and kind."""
+        ledger = ProvenanceLedger()
+        default_contract(EnergyCarrier.ELECTRICITY, 2026, database, "DE", ledger)
+        parameters = {record.parameter.split("@", 1)[0] + "." + record.parameter.rsplit(".", 1)[1] for record in ledger.records}
+        assert parameters == {
+            "energy_prices_DE.ELECTRICITY.working_price_in_euro_per_kwh",
+            "energy_prices_DE.ELECTRICITY.standing_charge_in_euro_per_year",
+            "energy_prices_DE.ELECTRICITY_FEED_IN.working_price_in_euro_per_kwh",
+            "energy_prices_DE.ELECTRICITY_FEED_IN.feed_in_kind",
+        }
+
+    def test_the_year_one_carbon_price_records_what_it_multiplies(self, database):
+        """Gas: exposure, emission factor and the price basis year's path point."""
+        ledger = ProvenanceLedger()
+        entry = database.get_energy_price(EnergyCarrier.NATURAL_GAS, 2026, "DE")
+        assert year_one_co2_price_per_kwh(entry, PARAMETERS, database, 2026, ledger) > 0
+        parameters = {record.parameter for record in ledger.records}
+        assert {"energy_prices_DE.NATURAL_GAS@2026.co2_price_exposure", "energy_prices_DE.NATURAL_GAS@2026.emission_factor_in_kg_per_kwh"} <= parameters
+        assert any(parameter.startswith("co2_price_paths.") and parameter.endswith("@2026") for parameter in parameters)
+
+    def test_without_carbon_pricing_nothing_is_read_or_recorded(self, database):
+        """Scenario "none" prices no carbon, so the exposure is not asked."""
+        ledger = ProvenanceLedger()
+        entry = database.get_energy_price(EnergyCarrier.NATURAL_GAS, 2026, "DE")
+        assert year_one_co2_price_per_kwh(entry, replace(PARAMETERS, co2_price_scenario="none"), database, 2026, ledger) == 0.0
+        assert not ledger.records
 
 
 class TestAllocationReads:

@@ -14,8 +14,9 @@ from __future__ import annotations
 
 import enum
 from types import MappingProxyType
-from typing import ClassVar, Dict, List, Mapping, Optional, Tuple
+from typing import ClassVar, Collection, Dict, List, Mapping, Optional, Tuple, Union
 
+from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
@@ -201,6 +202,35 @@ class EngineDefaults:
         )
 
     @staticmethod
+    def default_value_record(parameter_path: str, value: Union[float, str], unit: Optional[str], detail: str) -> ParameterProvenance:
+        """Return the ENGINE_DEFAULT record of an input that holds the value the engine assumes when the caller states none.
+
+        Unlike the assumptions of `EngineParameter`, such an input lives in an object the caller fills, such as the
+        subsidy context, and its default is the object's own default value. The record cites `SOURCE_ID` and is rated
+        judgement by a human. Example: ``subsidy_context.building.dwelling_units`` = 1.0 (unit "1"), ENGINE_DEFAULT,
+        detail "the subsidy context's value when the caller states none".
+
+        Args:
+            parameter_path: The dotted path of the input.
+            value: The default value, a number or a categorical text.
+            unit: Its unit, or None.
+            detail: Where the default comes from.
+
+        Returns:
+            The record, not yet interned.
+        """
+        return ParameterProvenance(
+            parameter=parameter_path,
+            value=value,
+            origin=ParameterOrigin.ENGINE_DEFAULT,
+            source_ids=(EngineDefaults.SOURCE_ID,),
+            detail=detail,
+            unit=unit,
+            evidence_class=EngineDefaults.EVIDENCE_CLASS,
+            author=EngineDefaults.AUTHOR,
+        )
+
+    @staticmethod
     def configured_record(parameter_path: str, value: float, unit: str, detail: Optional[str]) -> ParameterProvenance:
         """Return the CONFIG_OVERRIDE record of a value the caller set in `EconomicParameters`.
 
@@ -246,6 +276,37 @@ class EngineDefaults:
             The ledger id of each recorded assumption.
         """
         return {parameter: EngineDefaults.record(ledger, parameters, parameter) for parameter in EngineDefaults.EVALUATION_PARAMETERS}
+
+    @staticmethod
+    def require_registered(ledger: ProvenanceLedger, registered_source_ids: Collection[str], registry_name: str) -> None:
+        """Refuse an evaluation whose engine defaults cite a source the cost database's registry does not hold.
+
+        Every ENGINE_DEFAULT record cites `SOURCE_ID`, the registry entry of the engine's default table, and a cost
+        database kept outside the repository, or a test fixture, may lack it. The ledger would then cite an id that
+        no input list can resolve, so the evaluation fails instead. Example: a ledger holding
+        ``parameters.interest_rate`` as ENGINE_DEFAULT and a registry without ``src_expert_engine_defaults`` raise.
+
+        Args:
+            ledger: The evaluation's ledger, after the evaluation recorded everything it read.
+            registered_source_ids: The ids of the cost database's source registry.
+            registry_name: The registry's file, named in the error.
+
+        Raises:
+            CostDataError: If an ENGINE_DEFAULT record cites an id the registry does not hold; the message names the
+                ids and the records citing them.
+        """
+        missing: Dict[str, List[str]] = {}
+        for record in ledger.records:
+            if record.origin is ParameterOrigin.ENGINE_DEFAULT:
+                for source_id in record.source_ids:
+                    if source_id not in registered_source_ids:
+                        missing.setdefault(source_id, []).append(record.parameter)
+        if missing:
+            listed = "; ".join(f"{source_id!r} (cited by {', '.join(parameters)})" for source_id, parameters in sorted(missing.items()))
+            raise CostDataError(
+                f"The evaluation records engine defaults whose source is not in the cost database's {registry_name}: {listed}. "
+                f"Add the engine's default table ({EngineDefaults.SOURCE_ID!r}) to that registry."
+            )
 
     @staticmethod
     def discounting_records(ledger: ProvenanceLedger) -> List[ParameterProvenance]:

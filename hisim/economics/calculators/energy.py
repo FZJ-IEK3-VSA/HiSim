@@ -24,6 +24,7 @@ from dataclasses import dataclass, field, replace
 from typing import ClassVar, Dict, List, Optional, Tuple
 
 from hisim.economics.calculators.annualization import (
+    SimulatedEnergyRecords,
     annualize_billing_determinants,
     check_simulated_period_fraction,
 )
@@ -96,10 +97,16 @@ class StatedPriceError(ValueError):
 
 
 class StatedPrices:
-    """Names for a plan-stated price: its contract id, provenance record and fixed feed-in duration.
+    """Names for a plan-stated price and the default-contract row fields it replaces.
 
-    The staged evaluator, the document echo and the tests read these same strings.
+    Covers the contract id, provenance record, fixed feed-in duration, and the default contract fields replaced by a
+    stated price. The staged evaluator, the document echo and the tests read these same strings.
     """
+
+    #: The fields of a carrier's price row its default contract copies (`default_contract`).
+    CONTRACT_FIELDS: ClassVar[Tuple[str, ...]] = (StatedEnergyPrice.WORKING_PRICE_KEY, StatedEnergyPrice.STANDING_CHARGE_KEY)
+    #: The fields of the country's ELECTRICITY_FEED_IN row the default electricity contract pays its feed-in by.
+    FEED_IN_FIELDS: ClassVar[Tuple[str, ...]] = (StatedEnergyPrice.WORKING_PRICE_KEY, "feed_in_kind")
 
     #: Infix of the id of a contract whose terms a plan stated; distinct from
     #: `TariffContract.DEFAULT_ID_INFIX`, so a stated contract is never taken for a generated one.
@@ -173,13 +180,28 @@ class StatedPrices:
         return own, feed_in
 
 
-def contract_from_price_entry(entry: EnergyPriceEntry, country: str) -> TariffContract:
+def contract_from_price_entry(
+    entry: EnergyPriceEntry,
+    country: str,
+    *,
+    skip_working: bool = False,
+    skip_standing: bool = False,
+) -> TariffContract:
     """Build the default flat contract from an energy price entry.
 
     A carrier without an explicit contract is billed flat at the database price, or at the plan's stated terms when
-    `with_stated_terms` puts them in place on the contract built here. This lives in the engine rather than
+    `with_stated_terms` puts them in place on the contract built here. Fields marked `skip_working` / `skip_standing`
+    are replaced immediately by stated terms and are left unread on `entry`. This lives in the engine rather than
     in `tariffs.py`, which holds only contract data, parsing and billing.
     """
+    source_fields = tuple(
+        field_name
+        for field_name, skip in (
+            ("working_price_in_euro_per_kwh", skip_working),
+            ("standing_charge_in_euro_per_year", skip_standing),
+        )
+        if not skip
+    )
     return TariffContract(
         id=TariffContract.default_contract_id(country, entry.carrier, entry.year),
         carrier=entry.carrier,
@@ -188,66 +210,118 @@ def contract_from_price_entry(entry: EnergyPriceEntry, country: str) -> TariffCo
         valid_from_year=entry.year,
         supply=TariffSupply(
             kind=SupplyKind.FLAT,
-            working_price_in_euro_per_kwh=entry.working_price_in_euro_per_kwh,
+            working_price_in_euro_per_kwh=(
+                UncertainValue.exact(0.0) if skip_working else entry.working_price_in_euro_per_kwh
+            ),
         ),
-        standing_charge_in_euro_per_year=entry.standing_charge_in_euro_per_year,
-        source_ids=entry.cited_source_ids(("working_price_in_euro_per_kwh", "standing_charge_in_euro_per_year")),
+        standing_charge_in_euro_per_year=(
+            UncertainValue.exact(0.0) if skip_standing else entry.standing_charge_in_euro_per_year
+        ),
+        source_ids=entry.cited_source_ids(source_fields) if source_fields else (),
         is_default_contract=True,
     )
 
 
 def default_contract(
-    carrier: EnergyCarrier, year: int, database: CostDatabase, country: str
+    carrier: EnergyCarrier,
+    year: int,
+    database: CostDatabase,
+    country: str,
+    ledger: Optional[ProvenanceLedger] = None,
+    *,
+    skip_working: bool = False,
+    skip_standing: bool = False,
+    skip_feed_in_rate: bool = False,
 ) -> TariffContract:
     """Build the default flat contract of a carrier from the price entries, feed-in included.
 
     The electricity contract carries the country's `ELECTRICITY_FEED_IN` row as its feed-in terms: the row's rate, paid
     the way the row's `feed_in_kind` says (an EEG FIXED_TARIFF held for `StatedPrices.FEED_IN_DURATION_IN_YEARS`, or
-    Ireland's MARKET_LINKED Clean Export Guarantee), and the row's sources join the contract's. Records nothing in the
-    ledger: `build_energy_flows` records the working price and the feed-in rate against the same entries.
+    Ireland's MARKET_LINKED Clean Export Guarantee), and the row's sources join the contract's. With a ledger, every
+    field actually copied from a row is recorded in it; fields skipped because a stated price replaces them are neither
+    read from the row nor recorded in the ledger (cost provenance spec §4.5).
+
+    Args:
+        carrier: The carrier to bill.
+        year: The price basis year the rows are read for.
+        database: The cost database.
+        country: The country of the rows.
+        ledger: The provenance ledger the fields read are recorded in, or None for a caller outside an evaluation.
+        skip_working: Skip reading/recording `working_price_in_euro_per_kwh` (overridden by a stated term).
+        skip_standing: Skip reading/recording `standing_charge_in_euro_per_year` (overridden by a stated term).
+        skip_feed_in_rate: Skip reading/recording the feed-in row's `working_price_in_euro_per_kwh` (overridden).
+
+    Returns:
+        The contract.
     """
     entry = database.get_energy_price(carrier, year, country)
-    contract = contract_from_price_entry(entry, country)
+    contract = contract_from_price_entry(entry, country, skip_working=skip_working, skip_standing=skip_standing)
+    if ledger is not None:
+        if not skip_working:
+            database.provenance_for_price(entry, ledger, StatedEnergyPrice.WORKING_PRICE_KEY)
+        if not skip_standing:
+            database.provenance_for_price(entry, ledger, StatedEnergyPrice.STANDING_CHARGE_KEY)
     if carrier == EnergyCarrier.ELECTRICITY and database.has_energy_price(
         EnergyCarrier.ELECTRICITY_FEED_IN, country
     ):
         feed_in_entry = database.get_energy_price(EnergyCarrier.ELECTRICITY_FEED_IN, year, country)
+        if ledger is not None:
+            if not skip_feed_in_rate:
+                database.provenance_for_price(feed_in_entry, ledger, StatedEnergyPrice.WORKING_PRICE_KEY)
+            database.provenance_for_price(feed_in_entry, ledger, "feed_in_kind")
+        feed_in_source_fields: Tuple[str, ...] = (
+            ("feed_in_kind",) if skip_feed_in_rate else ("working_price_in_euro_per_kwh", "feed_in_kind")
+        )
         contract.feed_in = FeedIn(
             kind=feed_in_entry.feed_in_kind,
-            rate_in_euro_per_kwh=feed_in_entry.working_price_in_euro_per_kwh,
+            rate_in_euro_per_kwh=(
+                UncertainValue.exact(0.0) if skip_feed_in_rate else feed_in_entry.working_price_in_euro_per_kwh
+            ),
             duration_in_years=StatedPrices.FEED_IN_DURATION_IN_YEARS,
         )
         contract.source_ids = tuple(contract.source_ids) + tuple(
             source_id
-            for source_id in feed_in_entry.cited_source_ids(("working_price_in_euro_per_kwh", "feed_in_kind"))
+            for source_id in feed_in_entry.cited_source_ids(feed_in_source_fields)
             if source_id not in contract.source_ids
         )
     return contract
 
 
 def year_one_co2_price_per_kwh(
-    entry: EnergyPriceEntry, parameters: EconomicParameters, database: CostDatabase, price_basis_year: int
+    entry: EnergyPriceEntry,
+    parameters: EconomicParameters,
+    database: CostDatabase,
+    price_basis_year: int,
+    ledger: Optional[ProvenanceLedger] = None,
 ) -> float:
     """Return the carbon price booked on top of one kWh's working price in year 1, in EUR/kWh.
 
     Exposure times emission factor times the CO2 price of the price basis year. Zero when the entry declares no
     exposure or the run prices no carbon (`co2_price_scenario: "none"`). A stated all-in working price is this plus the
-    contract's working price.
+    contract's working price. With a ledger, each value read is recorded in it: the exposure, and where it is
+    positive the emission factor and the path point of the price basis year.
 
     Args:
         entry: The carrier's price entry at the price basis year.
         parameters: The run's parameters, for the country and the CO2 price scenario.
         database: The cost database, for the CO2 price path.
         price_basis_year: The economic "today".
+        ledger: The provenance ledger the values read are recorded in, or None for a caller that records them itself.
 
     Returns:
         The year-1 carbon price per kWh bought.
     """
-    if entry.co2_price_exposure <= 0:
-        return 0.0
     path = database.get_co2_price_path(parameters.country, parameters.co2_price_scenario)
     if path is None:
         return 0.0
+    if ledger is not None:
+        database.provenance_for_price(entry, ledger, "co2_price_exposure")
+    if entry.co2_price_exposure <= 0:
+        return 0.0
+    if ledger is not None:
+        database.provenance_for_price(entry, ledger, "emission_factor_in_kg_per_kwh")
+        if path.point_at(price_basis_year) is not None:
+            database.provenance_for_co2_price(path, price_basis_year, ledger)
     return entry.co2_price_exposure * entry.emission_factor_in_kg_per_kwh * path.price(price_basis_year) / 1000.0
 
 
@@ -314,7 +388,7 @@ def with_stated_terms(
 
 
 def priced_contract(
-    carrier: EnergyCarrier, year: int, database: CostDatabase, parameters: EconomicParameters
+    carrier: EnergyCarrier, year: int, database: CostDatabase, parameters: EconomicParameters, ledger: Optional[ProvenanceLedger] = None
 ) -> TariffContract:
     """Return the contract for a carrier without an explicit one: the default, with stated terms in place.
 
@@ -323,6 +397,7 @@ def priced_contract(
         year: The price basis year.
         database: The cost database.
         parameters: The run's parameters, holding the country and any stated terms.
+        ledger: The provenance ledger the database values read are recorded in, or None to record nothing.
 
     Returns:
         `with_stated_terms` applied to `default_contract`.
@@ -330,11 +405,23 @@ def priced_contract(
     Raises:
         StatedPriceError: See `with_stated_terms`.
     """
+    own, feed_in = StatedPrices.stated_for(carrier, parameters)
+    skip_working = own is not None and own.working_price_in_euro_per_kwh is not None
+    skip_standing = own is not None and own.standing_charge_in_euro_per_year is not None
+    skip_feed_in_rate = feed_in is not None and feed_in.working_price_in_euro_per_kwh is not None
     entry = database.get_energy_price(carrier, year, parameters.country)
-    contract = default_contract(carrier, year, database, parameters.country)
-    return with_stated_terms(
-        contract, entry, parameters, year_one_co2_price_per_kwh(entry, parameters, database, year)
+    contract = default_contract(
+        carrier,
+        year,
+        database,
+        parameters.country,
+        ledger,
+        skip_working=skip_working,
+        skip_standing=skip_standing,
+        skip_feed_in_rate=skip_feed_in_rate,
     )
+    co2_per_kwh = year_one_co2_price_per_kwh(entry, parameters, database, year, ledger) if skip_working else 0.0
+    return with_stated_terms(contract, entry, parameters, co2_per_kwh)
 
 
 def _stated_record(
@@ -412,14 +499,7 @@ def _feed_in_provenance_ids(
             ledger,
             ("working_price_in_euro_per_kwh", "feed_in_kind"),
         ).provenance_ids
-    sold_id = ledger.record(
-        ParameterProvenance(
-            parameter=f"simulation.{carrier.value}.energy_sold",
-            value=annual_energy_sold_in_kwh,
-            origin=ParameterOrigin.SIMULATION_OUTPUT,
-            detail=f"annualized from simulated fraction {simulated_period_fraction:.4f}",
-        )
-    )
+    sold_id = ledger.record(SimulatedEnergyRecords.sold(carrier, annual_energy_sold_in_kwh, simulated_period_fraction))
     return rate_ids + (sold_id,)
 
 
@@ -492,9 +572,22 @@ def build_energy_flows(
             ("working_price_in_euro_per_kwh",) if stated_working is None and explicit is None else (),
         )
         price_entry = resolved_price.entry
-        co2_per_kwh = year_one_co2_price_per_kwh(price_entry, params, database, year)
+        # The year-1 carbon price matters only to a stated all-in working price, which it is taken off.
+        co2_per_kwh = year_one_co2_price_per_kwh(price_entry, params, database, year, ledger) if stated_working is not None else 0.0
         contract = explicit or with_stated_terms(
-            default_contract(carrier, year, database, params.country), price_entry, params, co2_per_kwh
+            default_contract(
+                carrier,
+                year,
+                database,
+                params.country,
+                ledger,
+                skip_working=stated_working is not None,
+                skip_standing=stated_standing is not None,
+                skip_feed_in_rate=stated_feed_in is not None,
+            ),
+            price_entry,
+            params,
+            co2_per_kwh,
         )
         # An explicit contract's bill cites the contract's terms, each category its own.
         contract_term_ids = ContractTermRecords.record_all(explicit, ledger) if explicit is not None else {}
@@ -511,14 +604,7 @@ def build_energy_flows(
                     f"{contract.supply.working_price_in_euro_per_kwh.best_estimate:.6g} EUR/kWh"
                 )
             price_provenance_ids = (_stated_record(ledger, carrier, StatedEnergyPrice.WORKING_PRICE_KEY, stated_working, detail),)
-        energy_provenance = ledger.record(
-            ParameterProvenance(
-                parameter=f"simulation.{carrier.value}.energy_bought",
-                value=annualized.energy_bought_in_kwh,
-                origin=ParameterOrigin.SIMULATION_OUTPUT,
-                detail=f"annualized from simulated fraction {fraction:.4f}",
-            )
-        )
+        energy_provenance = ledger.record(SimulatedEnergyRecords.bought(carrier, annualized.energy_bought_in_kwh, fraction))
         provenance_ids: Tuple[int, ...] = price_provenance_ids + (energy_provenance,)
         standing_provenance_ids = provenance_ids
         if explicit is not None:
@@ -533,8 +619,10 @@ def build_energy_flows(
                     StatedPrices.DETAIL + "; replaces the fixed annual charge",
                 ),
             )
-        elif stated_working is not None:
-            standing_provenance_ids = (
+        else:
+            # The row's standing charge bills it; a bill without a stated working price keeps citing the working
+            # price and the energy bought it cited before.
+            standing_provenance_ids = (() if stated_working is not None else provenance_ids) + (
                 database.provenance_for_price(price_entry, ledger, StatedEnergyPrice.STANDING_CHARGE_KEY),
             )
         bill = apply_tariff(annualized, contract)
@@ -578,8 +666,12 @@ def build_energy_flows(
         # The carbon price per kWh is the exposure times the emission factor times a path point.
         co2_operand_ids: Tuple[int, ...] = ()
         books_co2_price = not macro or (stated_working is not None and co2_per_kwh)
-        if books_co2_price and co2_path is not None and price_entry.co2_price_exposure > 0:
-            co2_operand_ids = (emission_provenance_ids[0], database.provenance_for_price(price_entry, ledger, "co2_price_exposure"))
+        # The exposure decides whether the carrier pays a carbon price at all, so it is recorded wherever that is asked:
+        # where a carbon price is booked, and where a stated all-in price has the year-1 carbon price taken off.
+        asks_exposure = co2_path is not None and (books_co2_price or stated_working is not None)
+        exposure_id = database.provenance_for_price(price_entry, ledger, "co2_price_exposure") if asks_exposure else None
+        if exposure_id is not None and price_entry.co2_price_exposure > 0:
+            co2_operand_ids = (emission_provenance_ids[0], exposure_id)
         if stated_working is not None and co2_per_kwh:
             # The year-1 carbon price was taken off the stated all-in price, at the path point of the price basis year.
             assert co2_path is not None

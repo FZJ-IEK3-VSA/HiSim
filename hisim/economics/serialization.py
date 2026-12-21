@@ -272,7 +272,9 @@ def subsidy_context_to_json(context: SubsidyContext) -> dict:
     """Serialize the subsidy context: the applicant and building answers the eligibility conditions read.
 
     Every field is written even when None, because an unanswered field is undetermined in the condition language, not
-    false. `building.existing_heating` matters for the DE catalog's BEG speed bonus.
+    false. `building.existing_heating` matters for the DE catalog's BEG speed bonus. `stated_origins` is written as
+    an object of condition field -> statement, so a staged plan re-priced from the stored file records each answer
+    with the origin its caller stated.
     """
     building = context.building
     return {
@@ -298,13 +300,15 @@ def subsidy_context_to_json(context: SubsidyContext) -> dict:
             "existing_heating": asset_to_json(building.existing_heating) if building.existing_heating else None,
             "has_renovation_roadmap": building.has_renovation_roadmap,
         },
+        "stated_origins": {name: statement.to_json() for name, statement in context.stated_origins.items()},
     }
 
 
 def subsidy_context_from_json(raw: dict) -> SubsidyContext:
     """Deserialize the subsidy context; an empty dict yields an owner-occupier context with nothing answered.
 
-    Only `heritage_status` gets a concrete default (NONE), as in `SubsidyBuildingContext`.
+    Only `heritage_status` gets a concrete default (NONE), as in `SubsidyBuildingContext`. A file without
+    `stated_origins` states none.
     """
     applicant_raw = raw.get("applicant", {})
     building_raw = raw.get("building", {})
@@ -337,6 +341,7 @@ def subsidy_context_from_json(raw: dict) -> SubsidyContext:
             existing_heating=asset_from_json(existing_heating_raw) if existing_heating_raw else None,
             has_renovation_roadmap=building_raw.get("has_renovation_roadmap"),
         ),
+        stated_origins={name: StatedProvenance.from_json(item) for name, item in raw.get("stated_origins", {}).items()},
     )
 
 

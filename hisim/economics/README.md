@@ -402,6 +402,7 @@ simulation in shadow mode).
 | `results.py` | `LifecycleCostResult`, `ComponentCostBreakdown`, `LifecycleCo2Result`, `EvaluationMatrix`, `VariantComparison` + `compare()` (slot-wise deltas, per-slot payback years and their range by value, `PaybackEnvelope`, warm-rent neutrality) (§3.7). |
 | `scenarios.py` | Scenario sets (FACTORIAL / ONE_AT_A_TIME), parameter axes and data overlays, the evaluation cube, tornado / break-even / robustness helpers, cube exports (§4.6). |
 | `staged.py` | `Stage`, `StagedResult`, `StagedEvaluator`: one renovation plan spread over several years, priced as a **splice** of per-stage evaluations, with each earlier stage's equipment ageing into the next stage's register. Adds no money of its own -- a plan of one stage equals `EconomicEvaluator` entry for entry. |
+| `staged_operational.py` | `OperationalRebasing`: how a staged plan books the per-kWh subsidy payments of a subject a later stage splits into pieces, each on its size share of the active stage's energy sold, citing both. |
 | `staged_document.py` | `economics_result.json`: one staged plan in the shape a frontend draws from -- eight cost groups in a fixed order, per-subject build-up with the measure and the stage that bought it (and, per row, the investment each stage booked), annual series with markers, subsidies, financing and the comparison against doing nothing. Every document is validated against `economics_result.schema.json`, which ships beside it. |
 | `serialization.py` | `economic_inputs.json` round-trip — post-hoc re-pricing without re-simulation (§4.6). |
 | `adapter.py` | Compatibility adapter for components that have not yet adopted `get_cost_facts()`: maps known classes/configs to facts and meter specs. Shrinks as adoption grows; never calls legacy cost methods (§10.0 rule 4). |
@@ -555,7 +556,14 @@ id `inline:<text>`; it loads as written. A priced subject's investment and embod
 `<subject>.size` and `<subject>.count` records, whose origin the builder states per field
 (`ComponentCostFacts.stated_provenance`): `SIMULATION_OUTPUT` for the size of a simulated component,
 `REQUEST` for a size or price band the RenoVisor request states (citing the band's `source`),
-`CONFIG_OVERRIDE` where a setup states it. Under an explicit `TariffContract`, the bill entries cite the
+`CONFIG_OVERRIDE` where a setup states it. A subsidy entry cites, beside its scheme, what its eligibility and
+caps read (`calculators/subsidy_inputs.SubsidyInputRecords`): each answer as `subsidy_context.<field>`, of the
+origin the caller states (`SubsidyContext.stated_origins`; the RenoVisor translator states the applicant's
+keys and the building facts as `REQUEST`), else `ENGINE_DEFAULT` at the context's default value, else
+`CONFIG_OVERRIDE`; a measure fact a condition reads as `<subject>.<field>` (its origin from
+`stated_provenance["technical_attributes"]`); the size a per-unit amount is priced on; and for a per-kWh
+payment the energy sold (`simulation.<carrier>.energy_sold`) and the subject's
+`<subject>.share_of_energy_sold`, `SIMULATION_OUTPUT`. Under an explicit `TariffContract`, the bill entries cite the
 contract's terms (`tariffs.<id>.<term>`, `calculators/contract_terms.py`): `DATABASE_ENTRY` with the
 file's evidence statement for a catalog contract, `IN_MEMORY_DEFINITION` naming the citation otherwise.
 
@@ -903,7 +911,9 @@ run uses the engine's value, and as `CONFIG_OVERRIDE` when the caller set anothe
 caller set a value is told by comparing it with the default, so a value set to exactly the default
 is recorded as the default; a value a RenoVisor request or a scenario axis sets is recorded as
 `CONFIG_OVERRIDE` too. The interest rate and the horizon are the `discounting_parameters` of every
-`explain` report.
+`explain` report. An evaluation whose cost database's `sources.json` lacks a source an `ENGINE_DEFAULT`
+record cites fails with `CostDataError` (`EngineDefaults.require_registered`), so a database kept outside
+the repository must register `src_expert_engine_defaults`.
 
 ---
 

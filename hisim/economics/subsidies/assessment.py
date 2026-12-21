@@ -19,7 +19,8 @@ from typing import (
 )
 
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.facts import ComponentCostFacts
+from hisim.economics.facts import ComponentCostFacts, InstallationYearOrigin
+from hisim.economics.provenance import StatedProvenance
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 
@@ -49,6 +50,12 @@ class SubsidyContext:
     ``economic_inputs.json`` so a stored result can be re-priced without re-simulating. The ``measure.*`` root is not
     stored here: it is the cost facts of the measure being assessed, passed per call. Any field may stay unanswered;
     conditions touching it are then UNDETERMINED rather than false.
+
+    `stated_origins` says where an answer comes from, by condition field, when the caller did not state it itself: the
+    RenoVisor translator states ``applicant.main_residence`` as a REQUEST value naming its request field. The
+    statement of a field also covers the fields below it (``building.existing_heating`` covers its
+    ``.energy_carrier``). The ledger records each answer a subsidy entry rests on with it
+    (`calculators.subsidy_inputs.SubsidyInputRecords`).
     """
 
     applicant: ApplicantProfile = field(default_factory=ApplicantProfile)
@@ -56,6 +63,58 @@ class SubsidyContext:
     #: What the evaluation installs beside the measure under assessment. Filled by the evaluator
     #: per evaluation and never stored: ``economic_inputs.json`` carries the answers, not this.
     package: SubsidyPackageContext = field(default_factory=SubsidyPackageContext)
+    #: Where an answer comes from, by condition field, e.g. ``"building.construction_year"``; a field without one is
+    #: the setup's own statement or, at the context's default value, the engine's default.
+    stated_origins: Dict[str, StatedProvenance] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Refuse a statement for a field no condition can address, or one that is not a `StatedProvenance`.
+
+        Raises:
+            ValueError: If `stated_origins` names a field outside `SubsidyContextFields.KNOWN_CONTEXT_FIELDS`, a field
+                of the ``package`` root, which the evaluator computes, or a derived field such as
+                ``building.residential_share``, whose answers are the fields behind it; or maps a field to something
+                else.
+        """
+        unknown = sorted(
+            name
+            for name in self.stated_origins
+            if name not in SubsidyContextFields.KNOWN_CONTEXT_FIELDS
+            or SubsidyContextFields.is_computed(name)
+            or name in SubsidyContextFields.DERIVED_CONTEXT_FIELDS
+        )
+        if unknown:
+            raise ValueError(f"SubsidyContext.stated_origins names {unknown}, which are no answers a caller states.")
+        if not all(isinstance(statement, StatedProvenance) for statement in self.stated_origins.values()):
+            raise ValueError("SubsidyContext.stated_origins must map each field to a StatedProvenance.")
+
+    def stated_origin(self, dotted: str) -> Optional[StatedProvenance]:
+        """Return the statement that covers a condition field: its own, else the nearest one above it, else None.
+
+        Example: with ``{"building.existing_heating": REQUEST}`` the field ``building.existing_heating.energy_carrier``
+        is covered by that statement; ``building.construction_year`` is not.
+
+        Args:
+            dotted: The condition field, e.g. ``"applicant.actor"``.
+
+        Returns:
+            The statement, or None when the caller stated none for the field or a field above it.
+        """
+        explicit = self.stated_origins.get(dotted)
+        if explicit is not None:
+            return explicit
+        if (
+            dotted == "building.existing_heating.installation_year"
+            and self.building.existing_heating is not None
+            and self.building.existing_heating.installation_year_origin not in (None, InstallationYearOrigin.REQUEST)
+        ):
+            return None
+        parts = dotted.split(".")
+        for length in range(len(parts) - 1, 1, -1):
+            statement = self.stated_origins.get(".".join(parts[:length]))
+            if statement is not None:
+                return statement
+        return None
 
     def resolve_field(self, dotted: str, measure: Optional[ComponentCostFacts]) -> Tuple[bool, Any]:
         """Resolve a dotted condition field to ``(known, value)``.

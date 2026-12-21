@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import DeviceEntry, EnergyPriceEntry
 from hisim.economics.database import CostDatabase
+from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import (
     BillingDeterminants,
@@ -166,7 +167,8 @@ def write_database(directory: str, with_heat_pump_entry: bool = False) -> CostDa
                 "kind": "EXPERT_ESTIMATE",
                 "author": "human",
                 "notes": "Invented for tests/economics/test_staged.py; never a research input.",
-            }
+            },
+            engine_default_source(),
         ]
     }
     prices = {
@@ -232,6 +234,22 @@ def write_database(directory: str, with_heat_pump_entry: bool = False) -> CostDa
         with open(f"{directory}/devices_{SyntheticPlan.COUNTRY}.json", "w", encoding="utf-8") as handle:
             json.dump(devices, handle)
     return CostDatabase(directory)
+
+
+def engine_default_source() -> Dict[str, Any]:
+    """Return the shipped registry entry of the engine's default table, for a synthetic `sources.json`.
+
+    Every evaluation records its engine defaults citing ``src_expert_engine_defaults`` and fails when the cost
+    database's registry does not hold it (`EngineDefaults.require_registered`), so a synthetic database registers the
+    entry as the shipped one states it. Example: ``{"sources": [own_entry, engine_default_source()]}``.
+
+    Returns:
+        The entry as `hisim/cost_database/sources.json` writes it.
+    """
+    with open(os.path.join(CostDatabase.DEFAULT_PATH, "sources.json"), encoding="utf-8") as handle:
+        entries = json.load(handle)["sources"]
+    entry: Dict[str, Any] = next(item for item in entries if item["id"] == EngineDefaults.SOURCE_ID)
+    return entry
 
 
 def human_judgement_provenance(row: Dict[str, Any], field_names: Sequence[str], source_id: str) -> Dict[str, Any]:

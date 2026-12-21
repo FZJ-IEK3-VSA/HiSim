@@ -29,6 +29,7 @@ from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, InandOutputType, L
 from hisim.components.weather import Weather
 from hisim.components.building import Building
 from hisim.components.room_thermostat import RoomThermostat
+from hisim.components.heating_curve import HeatingCurveController
 from hisim import utils
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
@@ -764,7 +765,6 @@ class AirConditioner(cp.PhysicsComponent):
         postprocessing_results: pd.DataFrame,
     ) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""
-        list_of_kpi_entries: List[KpiEntry] = []
         opex_dataclass = self.get_cost_opex(
             all_outputs=all_outputs,
             postprocessing_results=postprocessing_results,
@@ -774,126 +774,46 @@ class AirConditioner(cp.PhysicsComponent):
             self.config, self.my_simulation_parameters
         )
 
-        # Energy related KPIs
-        electricity_consumption_kwh = KpiEntry(
-            name="Electrical energy consumption",
-            unit="kWh",
-            value=opex_dataclass.total_consumption_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(electricity_consumption_kwh)
-
-        thermal_energy_delivered_cooling_in_kwh: float
+        thermal_energy_delivered_cooling_in_kwh = 0.0
+        thermal_energy_delivered_heating_in_kwh = 0.0
         for index, output in enumerate(all_outputs):
-            if output.component_name == self.component_name:
-                if (
-                    output.field_name == self.ThermalEnergyDelivered
-                    and output.unit == Units.WATT_HOUR
-                ):
-                    thermal_energy_delivered_cooling_in_kwh = round(
-                        postprocessing_results.iloc[:, index][
-                            postprocessing_results.iloc[:, index] < 0
-                        ].sum()
-                        * 1e-3,
-                        1,
-                    )
-                    thermal_energy_delivered_heating_in_kwh = round(
-                        postprocessing_results.iloc[:, index][
-                            postprocessing_results.iloc[:, index] > 0
-                        ].sum()
-                        * 1e-3,
-                        1,
-                    )
-                    break
+            if (
+                output.component_name == self.component_name
+                and output.field_name == self.ThermalEnergyDelivered
+                and output.unit == Units.WATT_HOUR
+            ):
+                series = postprocessing_results.iloc[:, index]
+                thermal_energy_delivered_cooling_in_kwh = round(series[series < 0].sum() * 1e-3, 1)
+                thermal_energy_delivered_heating_in_kwh = round(series[series > 0].sum() * 1e-3, 1)
+                break
 
-        thermal_energy_delivered_cooling_entry = KpiEntry(
-            name="Thermal energy delivered - cooling",
-            unit="kWh",
-            value=thermal_energy_delivered_cooling_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-
-        list_of_kpi_entries.append(thermal_energy_delivered_cooling_entry)
-
-        thermal_energy_delivered_heating_entry = KpiEntry(
-            name="Thermal energy delivered - heating",
-            unit="kWh",
-            value=thermal_energy_delivered_heating_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-
-        list_of_kpi_entries.append(thermal_energy_delivered_heating_entry)
-
-        # Economic and environmental KPIs
-        capex = KpiEntry(
-            name="CAPEX - Investment cost",
-            unit="EUR",
-            value=capex_dataclass.capex_investment_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(capex)
-
-        co2_footprint_capex = KpiEntry(
-            name="CAPEX - CO2 Footprint",
-            unit="kg",
-            value=capex_dataclass.device_co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint_capex)
-
-        opex = KpiEntry(
-            name="OPEX - Electricity costs",
-            unit="EUR",
-            value=opex_dataclass.opex_energy_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(opex)
-
-        maintenance_costs = KpiEntry(
-            name="OPEX - Maintenance costs",
-            unit="EUR",
-            value=opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(maintenance_costs)
-
-        co2_footprint = KpiEntry(
-            name="OPEX - CO2 Footprint",
-            unit="kg",
-            value=opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint)
-
-        total_costs = KpiEntry(
-            name="Total Costs (CAPEX for simulated period + OPEX energy and maintenance)",
-            unit="EUR",
-            value=capex_dataclass.capex_investment_cost_for_simulated_period_in_euro
-            + opex_dataclass.opex_energy_cost_in_euro
-            + opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(total_costs)
-
-        total_co2_footprint = KpiEntry(
-            name="Total CO2 Footprint (CAPEX for simulated period + OPEX)",
-            unit="kg",
-            value=capex_dataclass.device_co2_footprint_for_simulated_period_in_kg
-            + opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(total_co2_footprint)
-        return list_of_kpi_entries
+        kpi_specs = [
+            ("Electrical energy consumption", "kWh", opex_dataclass.total_consumption_in_kwh),
+            ("Thermal energy delivered - cooling", "kWh", thermal_energy_delivered_cooling_in_kwh),
+            ("Thermal energy delivered - heating", "kWh", thermal_energy_delivered_heating_in_kwh),
+            ("CAPEX - Investment cost", "EUR", capex_dataclass.capex_investment_cost_in_euro),
+            ("CAPEX - CO2 Footprint", "kg", capex_dataclass.device_co2_footprint_in_kg),
+            ("OPEX - Electricity costs", "EUR", opex_dataclass.opex_energy_cost_in_euro),
+            ("OPEX - Maintenance costs", "EUR", opex_dataclass.opex_maintenance_cost_in_euro),
+            ("OPEX - CO2 Footprint", "kg", opex_dataclass.co2_footprint_in_kg),
+            (
+                "Total Costs (CAPEX for simulated period + OPEX energy and maintenance)",
+                "EUR",
+                capex_dataclass.capex_investment_cost_for_simulated_period_in_euro
+                + opex_dataclass.opex_energy_cost_in_euro
+                + opex_dataclass.opex_maintenance_cost_in_euro,
+            ),
+            (
+                "Total CO2 Footprint (CAPEX for simulated period + OPEX)",
+                "kg",
+                capex_dataclass.device_co2_footprint_for_simulated_period_in_kg
+                + opex_dataclass.co2_footprint_in_kg,
+            ),
+        ]
+        return [
+            KpiEntry(name=name, unit=unit, value=value, tag=opex_dataclass.kpi_tag, description=self.component_name)
+            for name, unit, value in kpi_specs
+        ]
 
 
 @dataclass_json
@@ -904,8 +824,9 @@ class AirConditionerControllerConfig(ConfigBase):
     The controller holds the indoor air at the room thermostat's effective heating set point
     while it heats and at its effective cooling set point while it cools; the two set points
     belong to the thermostat (:class:`hisim.components.room_thermostat.RoomThermostat`), which
-    the controller reads every step. The unit switches on when the air leaves the comfort band
-    between the two set points, and switches off only once the air is
+    the controller reads every step. An idle unit switches on when the air leaves the comfort
+    band between the two set points: heating below the heating set point only inside the heating
+    season, cooling above the cooling set point only outside it. It switches off only once the air is
     :attr:`hysteresis_in_kelvin` back inside it: with a 20/24 °C band, heating stops above
     20 + 1 = 21 °C, cooling below 24 - 1 = 23 °C. While it runs, the controller ramps the
     unit's power by the distance from the set point it holds, so the air settles on that set point instead of drooping
@@ -1041,9 +962,11 @@ class AirConditionerController(cp.L1ControllerComponent):
     It decides in two parts:
 
     * **Mode, with hysteresis and minimum times.** The set points are the room thermostat's
-      effective band, read every step. An idle unit starts heating below the
-      heating set point (20 °C) or cooling above the cooling set point (24 °C), once it has
-      been off for the minimum idle time. A heating unit stops once the air is above the
+      effective band, read every step. Heating and cooling are separated by the heating curve's
+      ``HeatingSeason``, never by set-point ordering: an idle unit starts heating below the
+      heating set point (20 °C) only inside the heating season, and starts cooling above the
+      cooling set point (24 °C) only outside it, once it has been off for the minimum idle
+      time. A heating unit stops once the air is above the
       heating set point plus the hysteresis (21 °C), a cooling unit once it is below the
       cooling set point minus the hysteresis (23 °C), and neither stops before the minimum
       runtime. It also stops only from its lowest power, :attr:`MINIMUM_POWER_FRACTION`:
@@ -1095,6 +1018,8 @@ class AirConditionerController(cp.L1ControllerComponent):
     TemperatureIndoorAir: ClassVar[str] = "TemperatureIndoorAir"
     EffectiveSetHeatingTemperatureInCelsius: ClassVar[str] = "EffectiveSetHeatingTemperatureInCelsius"
     EffectiveSetCoolingTemperatureInCelsius: ClassVar[str] = "EffectiveSetCoolingTemperatureInCelsius"
+    #: 1 on a day of the heating season, 0 otherwise, as the heating curve publishes it.
+    HeatingSeason: ClassVar[str] = "HeatingSeason"
     ElectricityInput: ClassVar[str] = "ElectricityInput"
     OperatingState: ClassVar[str] = "OperatingState"
     ModulatingPowerSignal: ClassVar[str] = "ModulatingPowerSignal"
@@ -1212,6 +1137,13 @@ class AirConditionerController(cp.L1ControllerComponent):
             Units.CELSIUS,
             True,
         )
+        self.heating_season_channel = self.add_input(
+            self.component_name,
+            self.HeatingSeason,
+            LoadTypes.ANY,
+            Units.BINARY,
+            True,
+        )
 
         self.operation_modulating_signal_channel = self.add_output(
             self.component_name,
@@ -1225,6 +1157,7 @@ class AirConditionerController(cp.L1ControllerComponent):
             self.get_default_connections_from_building()
         )
         self.add_default_connections(self.get_default_connections_from_room_thermostat())
+        self.add_default_connections(self.get_default_connections_from_heating_curve())
 
     def get_default_connections_from_building(self) -> List[cp.ComponentConnection]:
         """Connects the component's input to the building temperature."""
@@ -1256,6 +1189,21 @@ class AirConditionerController(cp.L1ControllerComponent):
                 AirConditionerController.EffectiveSetCoolingTemperatureInCelsius,
                 RoomThermostat.get_classname(),
                 RoomThermostat.EffectiveSetCoolingTemperatureInCelsius,
+            ),
+        ]
+
+    @staticmethod
+    def get_default_connections_from_heating_curve() -> List[cp.ComponentConnection]:
+        """Return the connection of the heating season from the heating curve.
+
+        Returns:
+            The one connection of ``HeatingSeason``.
+        """
+        return [
+            cp.ComponentConnection(
+                AirConditionerController.HeatingSeason,
+                HeatingCurveController.get_classname(),
+                HeatingCurveController.HeatingSeason,
             ),
         ]
 
@@ -1331,6 +1279,7 @@ class AirConditionerController(cp.L1ControllerComponent):
             timestep,
             heating_set_temperature_in_celsius=stsv.get_input_value(self.effective_set_heating_temperature_channel),
             cooling_set_temperature_in_celsius=stsv.get_input_value(self.effective_set_cooling_temperature_channel),
+            is_heating_season=stsv.get_input_value(self.heating_season_channel) > 0.5,
         )
         decided_state.indoor_air_temperature_deg_c = stsv.get_input_value(
             self.indoor_air_temperature_channel
@@ -1364,6 +1313,7 @@ class AirConditionerController(cp.L1ControllerComponent):
         *,
         heating_set_temperature_in_celsius: float,
         cooling_set_temperature_in_celsius: float,
+        is_heating_season: bool,
     ) -> AirConditionerControllerState:
         """Decides mode and power for this step from the state committed at the end of the previous one.
 
@@ -1383,6 +1333,9 @@ class AirConditionerController(cp.L1ControllerComponent):
                 of this step, in °C.
             cooling_set_temperature_in_celsius: The room thermostat's effective cooling set point
                 of this step, in °C.
+            is_heating_season: Whether this step belongs to the heating season, the heating
+                curve's ``HeatingSeason``; an idle unit may start heating only inside it and
+                cooling only outside it.
 
         Returns:
             The state for this step; its sampled temperature is still the committed one, for
@@ -1398,9 +1351,9 @@ class AirConditionerController(cp.L1ControllerComponent):
         if committed_state.mode == AirConditionerControllerMode.OFF:
             if timestep - committed_state.deactivation_time_step < self.minimum_resting_time_in_timesteps:
                 return decided_state
-            if indoor_air_temperature_deg_c < heating_set_temperature_in_celsius:
+            if is_heating_season and indoor_air_temperature_deg_c < heating_set_temperature_in_celsius:
                 decided_state.mode = AirConditionerControllerMode.HEATING
-            elif indoor_air_temperature_deg_c > cooling_set_temperature_in_celsius:
+            elif not is_heating_season and indoor_air_temperature_deg_c > cooling_set_temperature_in_celsius:
                 decided_state.mode = AirConditionerControllerMode.COOLING
             else:
                 return decided_state

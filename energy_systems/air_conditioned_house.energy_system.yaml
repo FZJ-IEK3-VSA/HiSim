@@ -115,6 +115,7 @@ components:
     preset: standard
     inputs:
       - RoomThermostat
+      - HeatingCurveController
       - Building
   ElectricityMeter:
     class: hisim.components.electricity_meter.ElectricityMeter

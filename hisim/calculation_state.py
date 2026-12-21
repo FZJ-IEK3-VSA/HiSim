@@ -258,9 +258,33 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     SurveyEntry("hisim.energy_system.names:NameRules._ADMITTED_EXPANDED_NAMES", "the admitted expanded component names", "the name", StateKind.PURE),
     # -- RenoVisor translator ---------------------------------------------------------------------
     SurveyEntry("hisim.renovisor.apply:MeasureRegistry.BY_ID", "the measure-application functions by measure id", "the measure id", StateKind.PURE),
+    SurveyEntry(
+        "hisim.renovisor.base_models:_BASE_MODELS",
+        "the loaded base energy-system files, one entry per path",
+        "path, mtime_ns and size",
+        StateKind.PURE,
+    ),
     SurveyEntry("hisim.renovisor.capabilities:ProbeSet._BUILT", "the built probe set and field plan", "the built artifact's key", StateKind.PURE),
+    SurveyEntry(
+        "hisim.renovisor.contract:ContractFiles._CACHED",
+        "the parsed vendored contract files, one entry per file name",
+        "filename, path, mtime_ns and size",
+        StateKind.PURE,
+    ),
     SurveyEntry("hisim.renovisor.contract:ContractFiles._PINNED", "the parsed PINNED.yaml", "path, mtime_ns and size", StateKind.PURE),
     SurveyEntry("hisim.renovisor.economics:UnknownAge._database", "the shipped immutable cost database", "nothing, a bundled database", StateKind.PURE),
+    SurveyEntry(
+        "hisim.renovisor.layers:SimulatedEnvelope._INFORMATION",
+        "the computed building information per building configuration, bounded to 256 entries",
+        "the type-tagged frozen configuration mapping and design temperature",
+        StateKind.PURE,
+    ),
+    SurveyEntry(
+        "hisim.renovisor.layers:SimulatedEnvelope._INFORMATION_LOCK",
+        "the lock guarding SimulatedEnvelope._INFORMATION reads, writes, and FIFO eviction",
+        "nothing",
+        StateKind.PURE,
+    ),
     SurveyEntry(
         "hisim.renovisor.request:InventorySchema.validator",
         "the JSON-schema validator of the home inventory",
@@ -286,6 +310,12 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     ),
     SurveyEntry("hisim.renovisor.translate:_REPLACING_MEASURES", "the house paths a replacing measure writes", "the measure id", StateKind.PURE),
     SurveyEntry("hisim.renovisor.variants:TabulaMeasures.entries", "the refurbishment-variant mapping", "the TABULA code", StateKind.PURE),
+    SurveyEntry(
+        "hisim.renovisor.whitelist:Whitelist._LOADED",
+        "the parsed not_implemented_yet.yaml entries, one entry per path",
+        "path, mtime_ns and size",
+        StateKind.PURE,
+    ),
 )
 
 _resets: Dict[str, Callable[[], None]] = {}

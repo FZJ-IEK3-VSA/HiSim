@@ -20,7 +20,12 @@ the reason named, because half a building's insulation is not a smaller answer t
 carbon did this cost", it is a wrong one.
 """
 
+import copy
+import dataclasses
 from dataclasses import dataclass
+from enum import Enum
+import math
+import threading
 from typing import Any, ClassVar, Dict, Mapping, Optional, Sequence, Tuple
 
 from hisim.renovisor.apply import AddedLayer
@@ -63,6 +68,19 @@ class SimulatedEnvelope:
     #: The name the rebuilt ``BuildingConfig`` carries. It never reaches a file.
     BUILDING_COMPONENT: ClassVar[str] = "Building"
 
+    #: The computed ``BuildingInformation`` by the frozen configuration mapping and design temperature.
+    #: A shared-cache hit gives the calling envelope its own deep copy, matching a fresh computation;
+    #: within one envelope :meth:`information` also memoizes the result in ``_information``. The cache
+    #: is bounded: inserting past :attr:`INFORMATION_CACHE_CAPACITY` evicts its oldest entry (FIFO).
+    _INFORMATION: ClassVar[Dict[Tuple[Any, Any], Any]] = {}
+
+    #: Guards reads, writes, and FIFO eviction on :attr:`_INFORMATION`.
+    _INFORMATION_LOCK: ClassVar[threading.Lock] = threading.Lock()
+
+    #: The most entries :attr:`_INFORMATION` keeps; zero disables the shared cache. A negative or
+    #: non-integer value raises on the next :meth:`information` call.
+    INFORMATION_CACHE_CAPACITY: ClassVar[int] = 256
+
     def __init__(
         self, building_config: Mapping[str, Any], heating_reference_temperature_in_celsius: Optional[float] = None
     ) -> None:
@@ -81,17 +99,101 @@ class SimulatedEnvelope:
         code = self._config.get(self.BUILDING_CODE_KEY)
         return code if isinstance(code, str) and code else None
 
+    @classmethod
+    def _freeze(cls, value: Any) -> Any:
+        """Return a type-tagged hashable representation of one configuration value.
+
+        The tags keep values Python compares equal but the building treats apart: ``True``, ``1``
+        and ``1.0``; a list and a tuple; a set and a frozenset; and mapping keys such as ``1`` and
+        ``"1"``. A mapping becomes a frozenset of frozen key/value pairs so key order does not
+        matter. A value of an unsupported type raises ``TypeError`` rather than falling back to
+        its ``repr``, which could collide with another value.
+        """
+        if value is None:
+            frozen: Any = ("none",)
+        elif isinstance(value, Enum):
+            frozen = ("enum", type(value).__module__, type(value).__qualname__, cls._freeze(value.value))
+        elif isinstance(value, float):
+            frozen = ("float_nan",) if math.isnan(value) else (type(value).__name__, value)
+        elif isinstance(value, (bool, int, str, bytes)):
+            frozen = (type(value).__name__, value)
+        elif dataclasses.is_dataclass(value) and not isinstance(value, type):
+            frozen = (
+                "dataclass",
+                type(value).__module__,
+                type(value).__qualname__,
+                tuple(
+                    (field.name, cls._freeze(getattr(value, field.name)))
+                    for field in dataclasses.fields(value)
+                ),
+            )
+        elif isinstance(value, Mapping):
+            frozen = (
+                "mapping",
+                frozenset((cls._freeze(key), cls._freeze(child)) for key, child in value.items()),
+            )
+        elif isinstance(value, list):
+            frozen = ("list", tuple(cls._freeze(child) for child in value))
+        elif isinstance(value, tuple):
+            frozen = ("tuple", tuple(cls._freeze(child) for child in value))
+        elif isinstance(value, (set, frozenset)):
+            frozen = (
+                "frozenset" if isinstance(value, frozenset) else "set",
+                frozenset(cls._freeze(child) for child in value),
+            )
+        else:
+            raise TypeError(
+                f"SimulatedEnvelope cannot freeze a configuration value of type {type(value).__name__}"
+            )
+        return frozen
+
+    @classmethod
+    def _information_cache_capacity(cls) -> int:
+        """Return the validated shared-cache capacity; zero disables the cache."""
+        capacity = cls.INFORMATION_CACHE_CAPACITY
+        if isinstance(capacity, bool) or not isinstance(capacity, int):
+            raise TypeError(
+                "SimulatedEnvelope.INFORMATION_CACHE_CAPACITY must be an int, "
+                f"got {type(capacity).__name__}"
+            )
+        if capacity < 0:
+            raise ValueError(
+                f"SimulatedEnvelope.INFORMATION_CACHE_CAPACITY must be zero or positive, got {capacity}"
+            )
+        return capacity
+
     def information(self) -> Any:
         """Return the ``BuildingInformation`` the run's ``Building`` computes, built once.
 
         The configuration is rebuilt the way the run builds it: ``for_tabula_code`` with the
         archetype, the apartment count and the floor area, then every other field of the mapping
-        on top, then the design temperature when one was given.
+        on top, then the design temperature when one was given. The result is memoized by that
+        rebuilt configuration in the process-wide cache and by this envelope; a cache hit gives
+        this envelope an independent copy, since the computation is pure.
 
         Raises:
-            ValueError: If the mapping names no archetype; a caller checks :meth:`building_code`.
+            ValueError: If the mapping names no archetype; a caller checks :meth:`building_code`,
+                or if ``INFORMATION_CACHE_CAPACITY`` is negative.
+            TypeError: If ``INFORMATION_CACHE_CAPACITY`` is not an integer.
         """
+        capacity = type(self)._information_cache_capacity()
+        cache = type(self)._INFORMATION
+        lock = type(self)._INFORMATION_LOCK
+        with lock:
+            while len(cache) > capacity:
+                del cache[next(iter(cache))]
         if self._information is not None:
+            return self._information
+        temperature_key: Any = (
+            None
+            if self._temperature is None
+            else (("float_nan",) if math.isnan(self._temperature) else float(self._temperature))
+        )
+        key = (self._freeze(self._config), temperature_key)
+        with lock:
+            cached = cache.get(key)
+        if cached is not None:
+            self._information = copy.deepcopy(cached)
             return self._information
         code = self.building_code()
         if code is None:
@@ -115,6 +217,13 @@ class SimulatedEnvelope:
         if self._temperature is not None:
             config.heating_reference_temperature_in_celsius = float(self._temperature)
         self._information = BuildingInformation(config)
+        if capacity > 0:
+            copied = copy.deepcopy(self._information)
+            with lock:
+                if key not in cache:
+                    while len(cache) >= capacity:
+                        del cache[next(iter(cache))]
+                cache[key] = copied
         return self._information
 
     def stated_area(self, element: ThermalElement) -> Optional[float]:

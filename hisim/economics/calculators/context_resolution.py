@@ -380,6 +380,9 @@ class ReplacedAssetOutcome:
     """
 
     sunk_cost: UncertainValue
+    #: The ledger ids the sunk cost is computed from: the replaced asset's price and size (or the register's price),
+    #: its service life (or the fallback life) and its age. Empty without a ledger.
+    sunk_cost_provenance_ids: Tuple[int, ...] = ()
     credit_entry: Optional[CashFlowEntry] = None
     credit_amount: UncertainValue = UncertainValue.exact(0.0)
     #: The anyway (Sowieso) share the credit was computed at, for the audit trail and captions.
@@ -854,11 +857,12 @@ def resolve_replaced_asset(
             the fallback life), the applied anyway share and the escalation rate of the credit are recorded in, all
             cited by the credit entry with the records of the coupled-cost share and the anyway threshold and, on the
             coupled-cost branch only, the records of the measure's own purchase (`DeviceCosting.purchased_gross_ids`);
-            optional for arithmetic-only tests.
+            the sunk cost cites the price, size, life and age records. Optional for arithmetic-only tests.
 
     Returns:
-        A `ReplacedAssetOutcome`. `sunk_cost` is always present (possibly zero); `credit_entry` is None unless a
-            positive credit is due, in which case it is a negative ANYWAY_COST_CREDIT entry at `credit_year`.
+        A `ReplacedAssetOutcome`. `sunk_cost` is always present (possibly zero) with the ids it is computed from;
+            `credit_entry` is None unless a positive credit is due, in which case it is a negative ANYWAY_COST_CREDIT
+            entry at `credit_year`.
 
     Raises:
         CostDataError: When the replaced asset's class has no database entry and the register declares no
@@ -872,8 +876,11 @@ def resolve_replaced_asset(
     age = _age(replaced, ageing_reference_year)
     remaining = max(0.0, old_life - age)
     sunk_cost = like_for_like.scale(remaining / old_life if old_life else 0.0)
+    # The age dates the sunk cost and the credit alike; the price, size and life are both one's basis and the other's.
+    age_ids = () if ledger is None else RegisterStatement.age_record_ids(replaced, database, parameters.country, price_basis_year, ledger)
+    sunk_cost_ids = replaced_asset_ids + age_ids
     if remaining > costing.anyway_threshold_years:
-        return ReplacedAssetOutcome(sunk_cost=sunk_cost)
+        return ReplacedAssetOutcome(sunk_cost=sunk_cost, sunk_cost_provenance_ids=sunk_cost_ids)
 
     credit_year = int(round(remaining))
     anyway_share = replaced.anyway_share
@@ -896,7 +903,7 @@ def resolve_replaced_asset(
         credit = escalate(like_for_like, old_rate, credit_year)
     else:
         # Nothing to credit: the replaced asset's like-for-like price is zero.
-        return ReplacedAssetOutcome(sunk_cost=sunk_cost)
+        return ReplacedAssetOutcome(sunk_cost=sunk_cost, sunk_cost_provenance_ids=sunk_cost_ids)
     # The anyway share is applied last, to whichever branch produced the credit, so the report can
     # show the escalated basis and the share as separate factors. The basis is captured before scaling.
     credit_basis = credit.best_estimate
@@ -914,7 +921,7 @@ def resolve_replaced_asset(
     )
     credit = credit.scale(anyway_share)
     if credit.maximum <= 0:
-        return ReplacedAssetOutcome(sunk_cost=sunk_cost)
+        return ReplacedAssetOutcome(sunk_cost=sunk_cost, sunk_cost_provenance_ids=sunk_cost_ids)
     # The coupled-cost credit is a share of this measure's own purchase; the like-for-like credit reads none of it.
     provenance_ids = costing.purchased_gross_ids if credit_basis_kind == AnywayBasisKinds.NON_ENERGY_SHARE else ()
     if ledger is not None:
@@ -937,10 +944,11 @@ def resolve_replaced_asset(
             EscalationRecords(ledger, parameters, database).investment(rate_class).provenance_id,
         ) + replaced_asset_ids  # the old asset's life dates the credit; its price is the like-for-like basis
         # Its age dates the credit too; the coupled-cost share chose the branch and the threshold made it due.
-        provenance_ids += RegisterStatement.age_record_ids(replaced, database, parameters.country, price_basis_year, ledger)
+        provenance_ids += age_ids
         provenance_ids += costing.ids_of(CostingInput.ANYWAY_RULE)
     return ReplacedAssetOutcome(
         sunk_cost=sunk_cost,
+        sunk_cost_provenance_ids=sunk_cost_ids,
         credit_entry=CashFlowEntry(
             year=credit_year,
             amount_in_euro=credit.as_revenue(),

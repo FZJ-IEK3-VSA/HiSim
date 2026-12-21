@@ -501,8 +501,10 @@ class ProvenanceReport:
 
     Levels: the addressed value (`perspective/field`, the names the exports use), the timeline entries that make it up,
     each entry's parameter records, and the full citations at the leaves. `discounting_parameters` holds the rates and
-    horizon that turn the nominal entries into the present value. Built by `LifecycleCostResult.explain` and `python -m
-    hisim.economics explain`; `render_text` and `to_json` render the same content.
+    horizon that turn the nominal entries into the present value; `divisor_parameters` holds what a per-unit figure
+    divides that value by, e.g. the delivered heat of the levelized cost of heat, and is empty for every other value.
+    Built by `LifecycleCostResult.explain` and `python -m hisim.economics explain`; `render_text` and `to_json` render
+    the same content.
     """
 
     value_path: str
@@ -510,6 +512,7 @@ class ProvenanceReport:
     entries: List[ProvenanceReportEntry] = field(default_factory=list)
     discounting_parameters: List[ParameterProvenance] = field(default_factory=list)
     sources: List[ResolvedSource] = field(default_factory=list)
+    divisor_parameters: List[ParameterProvenance] = field(default_factory=list)
 
     def render_text(self) -> str:
         """Render the report as indented text for the `explain` CLI.
@@ -533,6 +536,10 @@ class ProvenanceReport:
             lines.append("  discounting/aggregation parameters:")
             for parameter in self.discounting_parameters:
                 lines.append(f"      {parameter.parameter} = {parameter.to_json()['value']}")
+        if self.divisor_parameters:
+            lines.append("  divided by:")
+            for parameter in self.divisor_parameters:
+                lines.append(f"      {parameter.parameter} = {parameter.to_json()['value']} {parameter.unit or ''}".rstrip())
         if self.sources:
             lines.append("  sources:")
             for source in self.sources:
@@ -559,6 +566,7 @@ class ProvenanceReport:
                 for entry in self.entries
             ],
             "discounting_parameters": [parameter.to_json() for parameter in self.discounting_parameters],
+            "divisor_parameters": [parameter.to_json() for parameter in self.divisor_parameters],
             "sources": [
                 {
                     "id": source.source_id,

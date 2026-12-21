@@ -29,12 +29,12 @@ class AnnualizationConstants:
 
 
 class SimulatedEnergyRecords:
-    """The ledger records of the energy a carrier bought and sold in the simulation, annualized.
+    """The ledger records of the energy a carrier bought and sold in the simulation, annualized, and of its billed peak.
 
     A bill, a feed-in revenue and a per-kWh (OPERATIONAL) subsidy are computed from the annualized energy, so each cites
     its record; built in one place, the records of the same energy intern to one id. Example: 2500 kWh sold over a
     whole year is ``simulation.ELECTRICITY.energy_sold`` = 2500.0 kWh/a, SIMULATION_OUTPUT, "annualized from simulated
-    fraction 1.0000".
+    fraction 1.0000". A capacity charge is priced on a peak power, which is not annualized (`billed_peak`).
     """
 
     #: What every record says beside its value: the fraction it was annualized with.
@@ -51,6 +51,35 @@ class SimulatedEnergyRecords:
     def sold(carrier: EnergyCarrier, annual_energy_in_kwh: float, fraction: float) -> ParameterProvenance:
         """Return the record of the energy a carrier sold a year, ``simulation.<carrier>.energy_sold`` in kWh/a."""
         return SimulatedEnergyRecords._record(carrier, "energy_sold", annual_energy_in_kwh, fraction)
+
+    #: The unit of the billed peak, a power.
+    PEAK_UNIT: ClassVar[str] = "kW"
+    #: What the record of a billed peak says beside its value.
+    PEAK_DETAIL: ClassVar[str] = "the peak power the capacity charge ({kind}) bills, means over {interval} min, not annualized"
+
+    @staticmethod
+    def billed_peak(carrier: EnergyCarrier, peak_in_kw: float, capacity_kind: str, billing_interval_in_minutes: int) -> ParameterProvenance:
+        """Return the record of the peak a carrier's capacity charge is priced on, ``simulation.<carrier>.billed_peak``.
+
+        Example: an annual peak of 9.5 kW under 15-minute billing is ``simulation.ELECTRICITY.billed_peak`` = 9.5 kW,
+        SIMULATION_OUTPUT, "the peak power the capacity charge (ANNUAL_PEAK) bills, means over 15 min, not annualized".
+
+        Args:
+            carrier: The billed carrier.
+            peak_in_kw: The billed peak (`CapacityCharge.billed_peak_in_kw`), in kW.
+            capacity_kind: The charge's kind (`CapacityChargeKind.value`), which says which peaks were summed.
+            billing_interval_in_minutes: The interval the peaks are means over.
+
+        Returns:
+            The record, not yet interned.
+        """
+        return ParameterProvenance(
+            parameter=f"simulation.{carrier.value}.billed_peak",
+            value=float(peak_in_kw),
+            origin=ParameterOrigin.SIMULATION_OUTPUT,
+            detail=SimulatedEnergyRecords.PEAK_DETAIL.format(kind=capacity_kind, interval=billing_interval_in_minutes),
+            unit=SimulatedEnergyRecords.PEAK_UNIT,
+        )
 
     @staticmethod
     def _record(carrier: EnergyCarrier, quantity: str, annual_energy_in_kwh: float, fraction: float) -> ParameterProvenance:

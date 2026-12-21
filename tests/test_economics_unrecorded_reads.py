@@ -290,7 +290,7 @@ class TestDeviceRowReads:
         """No subsidy funds a kept asset, so its VAT rate is not read."""
         register = ExistingAssetRegister(assets=[_asset(asset_class=ComponentType.HEAT_PUMP)])
         costing, _ledger = _resolve(database, _heat_pump(), InstallationContext.STATUS_QUO, register)
-        assert costing.ids_of(CostingInput.VAT_RATE) == ()
+        assert not costing.ids_of(CostingInput.VAT_RATE)
 
     def test_a_scaling_exponent_is_cited_by_the_purchase(self, database):
         """A price that grows with the size to a power depends on that power."""

@@ -1,5 +1,7 @@
-"""The ledger completeness check of the cost provenance spec (§4.5, §5, §6): every entry cites, every record is rated or
-states its origin, and every value a calculator reads from the cost database has a record.
+"""The ledger completeness check of the cost provenance spec (§4.5, §5, §6).
+
+Every entry cites, every record is rated or states its origin, and every value a calculator reads from the cost
+database has a record.
 
 `LedgerCompleteness.problems` checks one finished evaluation: (a) every `CashFlowEntry` of its timeline carries at
 least one provenance id, (b) every record has an evidence class or is of an origin that goes without one (cost

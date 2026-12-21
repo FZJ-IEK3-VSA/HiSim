@@ -1,5 +1,7 @@
-"""The completeness test of the cost provenance spec, step 3: every entry cites, every record is rated or states its
-origin, and no calculator reads a cost database value without a record (§4.5).
+"""The completeness test of the cost provenance spec, step 3 (§4.5).
+
+Every entry cites, every record is rated or states its origin, and no calculator reads a cost database value without a
+record.
 
 The reference setups here are the in-memory ones: the report fixture under three parameter sets, with and without a
 gas bill, in every perspective of the report goldens and in the operating-only, financed, landlord, macroeconomic

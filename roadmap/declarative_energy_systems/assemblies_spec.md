@@ -1173,8 +1173,11 @@ Not in v1 as staged (D26): v1 is built as one branch from `main` (§13.1), and t
    8. the site Building's four heat ports become one tag selector (D39) — hisim-building-device-heat-selector-b168;
    9. a house without photovoltaics is a file without a `pv` import: the battery's PV fact optional (D36) —
       hisim-renovisor-translator-epc.2;
-   10. the writer refactor, byte-identical outputs: every write site names a role, one table maps roles to twin
-       targets, names come from one object — hisim-translator-role-writer-a142;
+   10. the writer refactor, split into three PRs (2026-12-20): (10a) byte-identical role-based writer and single
+       names object — hisim-translator-role-writer-a142; (10b) standalone comparison script
+       `scripts/renovisor_switch_compare.py` — hisim-switch-compare-script-c81f; (10c) per-field write provenance
+       and `mapping_report.fields[].value` correction (renovisorissues #130 wish 1) —
+       hisim-translator-write-provenance-p130;
    11. **the switch** (D33, D34, D36, D40; D15 and D17) — hisim-translator-assembly-switch-b7b2;
    12. the grouped twins retired, the flat twins kept (D37) — hisim-retire-grouped-twins-d5e1;
    13. one `pv` instance per array record (D38) — hisim-pv-system-per-array-3e71;
@@ -1565,7 +1568,9 @@ and cannot name the per-array subjects D38 needs.
 | 7 | hisim-metered-directly-gates-b480 | build-only gates for the `metered_directly` shape of every family (D34) | — |
 | 8 | hisim-building-device-heat-selector-b168 | the site Building's four heat ports become one selector (D39, D19) | — |
 | 9 | hisim-renovisor-translator-epc.2 | the battery's PV fact optional; a file without a `pv` import builds (D36) | — |
-| 10 | hisim-translator-role-writer-a142 | the writer refactor, byte-identical outputs, the comparison script | — |
+| 10a | hisim-translator-role-writer-a142 | the pure role-based writer refactor and single names object, byte-identical outputs | — |
+| 10b | hisim-switch-compare-script-c81f | standalone `scripts/renovisor_switch_compare.py` comparison harness | — |
+| 10c | hisim-translator-write-provenance-p130 | per-field write provenance (`origin`, `sources`, `rule`) and `mapping_report.fields[].value` fix (renovisorissues #130 wish 1) | — |
 | 11 | hisim-translator-assembly-switch-b7b2 | the switch (D33, D34, D36, D40; D15, D17) | — |
 | 12 | hisim-retire-grouped-twins-d5e1 | the grouped twins retired, every reader moved to the flat twins or the composed files (D37) | — |
 | 13 | hisim-pv-system-per-array-3e71 | one `pv` instance per array record, priced per kWp (D38) | — |

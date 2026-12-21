@@ -22,6 +22,7 @@ from hisim.renovisor.apply import GeneratorRatings, InventoryHouse, MeasureRegis
 from hisim.renovisor.capabilities import ProbeSet
 from hisim.renovisor.constants import BatteryLaw, LayerDefaults, OpeningUValues
 from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.request import CatalogueTable, House, Measure, Request
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
@@ -85,6 +86,9 @@ def difference(before: Mapping[str, Any], after: Mapping[str, Any]) -> Set[str]:
 #: measure id -> the house paths it is allowed to touch. Paths under ``added_insulation`` are
 #: collapsed to the block, because a layer's own fields are the layer's business.
 TOUCHED: Dict[str, Set[str]] = {
+    # An economics-only measure writes nothing, the household's cars among them, unless a line below names the
+    # house state it records.
+    **{measure_id: set() for measure_id in EconomicsOnly.SPECS},
     "external_insulation": {"building.facade"},
     "internal_dry_lining_insulation": {"building.facade"},
     "internal_thermal_plaster_insulation": {"building.facade"},
@@ -118,7 +122,6 @@ TOUCHED: Dict[str, Set[str]] = {
     "hot_water_tank_and_pipe_insulation": {"hot_water.tank_and_pipe_insulated"},
     "heating_system": {"heating.type_of_system", "heating.installation_year"},
     "heat_distribution_system": {"heat_distribution.type_of_system"},
-    "air_conditioners": set(),
     "hot_water_system": {"hot_water.supply"},
     "temperature_control_system": {"temperature_control.type_of_system"},
     "white_appliances": {"appliances.white_appliances"},
@@ -142,8 +145,6 @@ TOUCHED: Dict[str, Set[str]] = {
     },
     "temperature_setpoints": {"building.set_heating_temperature_in_celsius"},
     "optimize_behaviour_for_self_consumption_of_pv": {"occupancy.pv_self_consumption_optimised"},
-    # The measures HiSim has no model for, the household's cars among them, write nothing (MeasureRegistry.not_modelled).
-    **{measure_id: set() for measure_id in MeasureRegistry.NOT_MODELLED},
 }
 
 
@@ -1003,7 +1004,7 @@ class TestTheWhitelistIsAskedOfTheRenovatedHouse:
         empty = Whitelist([])
 
         with pytest.raises(TranslatorError):
-            apply(anchor(), measures_of(ProbeSet.package("window_shading")), empty)
+            apply(anchor(), measures_of({"id": "battery_system", "options": {"capacity_in_kwh": 8, "installation_year": 2020}}), empty)
 
 
 @pytest.mark.base

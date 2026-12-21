@@ -675,7 +675,7 @@
   note: No cooling in the recorded base files; the cooling setpoint is recorded only.
   tracked: hisim-route-e-physics-options-2f38
 
-# --- The measures of contract 12da9bb HiSim has no model for (MeasureRegistry.not_modelled)
+# --- The measures of contract 12da9bb HiSim has no model for: economics-only (EconomicsOnly.SPECS), listed until priced
 
 # The foundation edge is no layer in series: EN ISO 13370 gives edge insulation as a perimeter correction
 # (a linear thermal transmittance) that needs inputs neither the request nor the Building has.

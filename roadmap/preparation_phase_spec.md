@@ -1,7 +1,7 @@
 # Spec: every HiSim run prepares its fixed input series in one phase before sizing
 
 Status: draft. D1 to D21 are decided (owner, 2026-12-21); what §4 says beyond them is proposed and becomes a decision
-when the owner agrees; nothing is built. Owner: Noah Pflugradt. Epic: to be created under `hisim-caching-hi1` (§9).
+when the owner agrees; nothing is built. Owner: Noah Pflugradt. Epic: `hisim-preparation-phase-de29` under `hisim-caching-hi1` (§9).
 Builds on: `roadmap/cache_service_spec.md` (producer keys, §3 and §12), the UTSP removal (#1552), renovisorissues #146
 (the backend's pylpg service).
 
@@ -570,31 +570,31 @@ changes.
 - The earlier draft's PR for refusing the NoFlex flag is gone: the flag leaves the files in PR 11 (D12). There is
   no wind PR (D13).
 
-Proposed beads; ids are assigned at creation. Epic: `hisim-preparation-phase-<hash>`, "Every run prepares its
+Beads (created 2026-12-21). Epic: `hisim-preparation-phase-de29`, "Every run prepares its
 fixed input series in one phase before sizing", parent `hisim-caching-hi1`, area `components`, P2.
 
 | Bead | Content | PR |
 |---|---|---|
-| child 1 (chore, P2) | The LPG helper modules and records live in `hisim/lpg/` under an import rule | 1 |
-| child 2 (chore, P2) | The LPG result reader is a module of `hisim/lpg/` with direct tests and reads both electricity files | 2 |
-| child 3 (chore, P2) | The conversion from minute profile to run series is a module of pure functions | 3 |
-| child 4 (task, P2) | The LPG store answers a batch of calcspecs and the cache is keyed by calcspec plus code fingerprint | 4 |
-| child 5 (feature, P2) | The preparation phase runs before sizing and prepares the household's series | 5 |
-| child 6 (feature, P2) | `hisim energy-system prepare` runs only the phase and writes a manifest of the minute-profile entries | 6 |
-| child 7 (task, P2) | LPG seeds count upwards within a calculation; the duplicate seeding is deleted; goldens updated | 7 |
+| `hisim-lpg-package-move-eopi` (chore, P2) | The LPG helper modules and records live in `hisim/lpg/` under an import rule | 1 |
+| `hisim-lpg-result-reader-dmq6` (chore, P2) | The LPG result reader is a module of `hisim/lpg/` with direct tests and reads both electricity files | 2 |
+| `hisim-lpg-run-series-7ngj` (chore, P2) | The conversion from minute profile to run series is a module of pure functions | 3 |
+| `hisim-lpg-store-calcspec-61bz` (task, P2) | The LPG store answers a batch of calcspecs and the cache is keyed by calcspec plus code fingerprint | 4 |
+| `hisim-preparation-phase-household-6rle` (feature, P2) | The preparation phase runs before sizing and prepares the household's series | 5 |
+| `hisim-prepare-command-l1l0` (feature, P2) | `hisim energy-system prepare` runs only the phase and writes a manifest of the minute-profile entries | 6 |
+| `hisim-lpg-seeds-count-upwards-7j7o` (task, P2) | LPG seeds count upwards within a calculation; the duplicate seeding is deleted; goldens updated | 7 |
 | `hisim-pylpg-0-2-pegf` (existing; now before the service) | pylpg 0.2.0 | 8 |
 | `hisim-lpg-service-mode-r6b2` (existing, reparented; its seed rule replaced by D17, its mode by `lpg_source`) | The service source, the address and the source field | 9 |
 | `hisim-lpg-ci-new-profile-cap-w9k4` (existing, reparented; D18, D21) | CI on the service, one local smoke test, the cap per workflow run | 10 |
-| child 8 (chore, P3) | The connector's dead inputs, fields, flexibility leftovers and the washing-machine flag are removed | 11 |
-| child 9 (task, P2) | The weather series is a preparation step | 12 |
-| child 10 (task, P2) | The PV power ratios are a preparation step | 13 |
-| child 11 (task, P2) | The building's solar gains are a preparation step | 14 |
-| child 12 (chore, P2) | `weather_identity` and the SimRepository's whole-series entries are gone | 15 |
-| child 13 (chore, P2) | The LPG result holds the cars and the flexibility events as typed records | 16 |
-| child 14 (feature, P2) | `CarDriving` is a data source per car and the car reads its distance from a port | 17 |
-| child 15 (chore, P3) | The household class and module no longer say "UTSP" | 18 |
-| child 16 (chore, P3) | The household instance is named `Household` in every file and golden, values proven equal | 19 |
-| new bead under `hisim-component-physics-4g9`, not a child of this epic (feature, P3, area `components`) | A controllable-device component (washing machine, dishwasher) that the energy manager incentivises and that runs the LPG's flexibility events. It contributes the fact `appliances_booked_by_controllable_devices`; the household then publishes the profile without those appliances (D12, §4.10). Needs its own spec, which starts with the check of D19 | – |
+| `hisim-connector-dead-code-oact` (chore, P3) | The connector's dead inputs, fields, flexibility leftovers and the washing-machine flag are removed | 11 |
+| `hisim-weather-preparation-step-keou` (task, P2) | The weather series is a preparation step | 12 |
+| `hisim-pv-preparation-step-jsjg` (task, P2) | The PV power ratios are a preparation step | 13 |
+| `hisim-solar-gains-preparation-step-f52q` (task, P2) | The building's solar gains are a preparation step | 14 |
+| `hisim-weather-identity-removal-xrsl` (chore, P2) | `weather_identity` and the SimRepository's whole-series entries are gone | 15 |
+| `hisim-lpg-typed-car-and-flexibility-records-ty08` (chore, P2) | The LPG result holds the cars and the flexibility events as typed records | 16 |
+| `hisim-car-driving-data-source-4ll1` (feature, P2) | `CarDriving` is a data source per car and the car reads its distance from a port | 17 |
+| `hisim-household-class-rename-y99g` (chore, P3) | The household class and module no longer say "UTSP" | 18 |
+| `hisim-household-instance-rename-de0r` (chore, P3) | The household instance is named `Household` in every file and golden, values proven equal | 19 |
+| `hisim-controllable-lpg-devices-e8e9` under `hisim-component-physics-4g9`, not a child of this epic (feature, P3, area `components`) | A controllable-device component (washing machine, dishwasher) that the energy manager incentivises and that runs the LPG's flexibility events. It contributes the fact `appliances_booked_by_controllable_devices`; the household then publishes the profile without those appliances (D12, §4.10). Needs its own spec, which starts with the check of D19 | – |
 
 Existing beads this epic touches: `hisim-renovisor-lpg-service-address-t3h8` (after PR 9),
 `hisim-renovisor-rust-engine-4fhq.34` (after PR 6; it reads minute profiles and ports `run_series.py`, D11),

@@ -660,7 +660,7 @@ def test_the_airing_open_share_brackets_the_closing_temperature() -> None:
     assert 22.0 <= 25.0 - 6.0 * half_share <= 22.0 + 1e-4
     assert Building.solve_airing_open_share(lambda share: 25.0 - 1.0 * share, 22.0) == 1.0
     assert Building.solve_airing_open_share(lambda share: 21.0 - 1.0 * share, 22.0) == 0.0
-    with pytest.raises(ValueError, match="not finite"):
+    with pytest.raises(ValueError, match="did not reach the closing temperature"):
         Building.solve_airing_open_share(lambda share: math.nan, 22.0)
     with pytest.raises(ValueError, match="did not reach the closing temperature"):
         Building.solve_airing_open_share(lambda share: 30.0 if share < 0.5 else 20.0, 25.0)

@@ -1416,28 +1416,18 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             The open share in [0, 1], whose solved air is at or above the closing temperature when a root exists.
 
         Raises:
-            ValueError: If a temperature evaluation or the closing temperature is non-finite, the tolerance or
-                iteration limit is invalid, or the search does not converge within the iteration limit.
+            ValueError: If the tolerance or iteration limit is invalid, or the search does not end within the tolerance
+                above the closing temperature within the iteration limit. A non-finite evaluation fails here too: no
+                share brings NaN into the band, and the hot path carries no finiteness check (AR-01). The closing
+                temperature is checked finite once, by :class:`BuildingConfig`.
         """
-        if not math.isfinite(closing_temperature_in_celsius):
-            raise ValueError(
-                f"The closing temperature {closing_temperature_in_celsius!r} is not finite; the airing share cannot be solved."
-            )
-        if not math.isfinite(tolerance_in_kelvin) or tolerance_in_kelvin <= 0.0:
-            raise ValueError(
-                f"The airing root tolerance {tolerance_in_kelvin!r} K must be finite and positive."
-            )
+        if tolerance_in_kelvin <= 0.0:
+            raise ValueError(f"The airing root tolerance {tolerance_in_kelvin!r} K must be positive.")
         if maximum_iterations < 1:
             raise ValueError(f"The airing root search needs at least one iteration, got {maximum_iterations!r}.")
 
         def evaluate(share: float) -> float:
-            temperature_in_celsius = air_temperature_for_share(share)
-            if not math.isfinite(temperature_in_celsius):
-                raise ValueError(
-                    f"The air temperature {temperature_in_celsius!r} at window-open share {share!r} is not finite; "
-                    "the airing share cannot be solved."
-                )
-            return float(temperature_in_celsius)
+            return float(air_temperature_for_share(share))
 
         temperature_at_shut_in_celsius = evaluate(0.0)
         if temperature_at_shut_in_celsius <= closing_temperature_in_celsius + 0.5 * tolerance_in_kelvin:

@@ -57,7 +57,7 @@ conversion to run series); the household connector stays a data source; each car
 beside it.
 
 **D5 — The LPG service address is a `SimulationParameters` field** (owner, 2026-12-21). Its default is the
-backend's fixed HTTPS URL; a `unix://` address is accepted. Only the key comes from the environment, as
+backend's fixed HTTPS URL, `https://its11205.its.kfa-juelich.de/renoapi` (#146); a `unix://` address is accepted. Only the key comes from the environment, as
 `RENOVISOR_LPG_KEY`. Reason: it is one fixed server, and a switch belongs at the call site, not in a side channel.
 
 **D6 — CI caps the LPG profiles it newly computes per run** (owner, 2026-12-21). The store counts them in the
@@ -257,11 +257,11 @@ configuration's step got.
   `RENOVISOR_LPG_KEY`, and a run that has a miss to submit fails when it is unset. `unix://`: no key. All misses
   are submitted, then polled until a deadline; each zip is checked against the manifest's sha256 and unpacked
   below the cache directory. A 504 is a failed job and is not retried (bead `hisim-lpg-service-mode-r6b2`).
-- **Counting (D6).** A profile is newly computed when the local source ran the LPG, or when the service reports
-  that it computed the job instead of answering from its cache. The store appends one line per such calcspec to
+- **Counting (D6).** A profile is newly computed when the local source ran the LPG, or when the service answers
+  the submission with `202` (a new job) instead of `200` with `cached: true` (computed before; #146's client guide,
+  §2 and §5). The store appends one line per such calcspec to
   `<cache>/lpg/newly_computed/<process id>.jsonl`. A CI step after pytest sums the files of the job and fails
-  above the cap, printing the calcspecs. Whether #146's job status states "computed" against "from cache" was not
-  verified (§11).
+  above the cap, printing the calcspecs.
 - **Determinism (D7).** The calcspec always states an integer seed. Which seed the first household of a type gets
   is Q10, because it decides whether numbers change.
 - **Several households.** A household list gives one calcspec per entry. `HOUSEHOLD_RUN_SERIES` sums them in list
@@ -494,9 +494,6 @@ Existing beads this epic touches: `hisim-renovisor-lpg-service-address-t3h8` (af
 
 - Why CI recomputed LPG profiles on 2026-12-20. The claim that a calcspec key prevents it rests on the key no
   longer containing HiSim's configuration JSON.
-- Whether the service's job status says that a result was computed and not taken from its cache (needed for D6
-  in service mode), and the default HTTPS URL of D5; both are in #146 and its attachment, which were read only as
-  summarised in beads `r6b2`, `w9k4` and `t3h8`.
 - The seed value an unseeded local request carries (Q10).
 - Whether the backend wants a progress line for the preparation phase of a RenoVisor run.
 - No run time or memory was measured for this spec.

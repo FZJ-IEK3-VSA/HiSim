@@ -9,6 +9,7 @@ from 1 January to 1 August.
 
 import datetime
 import pathlib
+from typing import List
 
 import pytest
 from pylpg.lpgdata import Households
@@ -18,6 +19,7 @@ from hisim.components.loadprofilegenerator_utsp_connector import (
     UtspLpgConnector,
     UtspLpgConnectorConfig,
 )
+from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.simulationparameters import SimulationParameters
 
 __authors__ = "Noah Pflugradt"
@@ -75,8 +77,8 @@ def test_a_request_names_the_whole_year_in_iso_8601(
 
 
 @pytest.mark.base
-def test_every_window_of_one_year_names_the_same_request_in_the_cache_key(tmp_path: pathlib.Path) -> None:
-    """Catches a cache key that names a window's own request, so equal profiles would sit under other requests.
+def test_every_window_of_one_year_names_the_same_request_in_the_calcspec(tmp_path: pathlib.Path) -> None:
+    """Catches a calcspec that names a window's own request, so equal profiles would sit under other requests.
 
     A week, a July week and the whole of 2021 name the same request in the mode the LoadProfileGenerator
     computes; 2022 names another.
@@ -89,13 +91,17 @@ def test_every_window_of_one_year_names_the_same_request_in_the_cache_key(tmp_pa
     config = UtspLpgConnectorConfig.for_household(
         "Occupancy", Households.CHR01_Couple_both_at_Work, data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG
     )
-    material = UtspLpgConnector.minute_profile_key_material(config, week)
-    assert material.endswith(":lpg_request=2021-01-01..2022-01-01")
-    assert UtspLpgConnector.minute_profile_key_material(config, july_week) == material
-    assert UtspLpgConnector.minute_profile_key_material(config, year) == material
-    assert UtspLpgConnector.minute_profile_key_material(config, next_year).endswith(
-        ":lpg_request=2022-01-01..2023-01-01"
-    )
+
+    def calcspecs_of(parameters: SimulationParameters) -> List[LpgCalcSpec]:
+        """Return the occupancy's calcspecs for a run with ``parameters``."""
+        occupancy: UtspLpgConnector = UtspLpgConnector(my_simulation_parameters=parameters, config=config)
+        return occupancy.calcspecs_of_the_households()
+
+    [calcspec] = calcspecs_of(week)
+    assert (calcspec.first_day, calcspec.last_day) == ("2021-01-01", "2022-01-01")
+    assert calcspecs_of(july_week) == [calcspec]
+    assert calcspecs_of(year) == [calcspec]
+    assert [(other.first_day, other.last_day) for other in calcspecs_of(next_year)] == [("2022-01-01", "2023-01-01")]
 
 
 class LocalOccupancy:

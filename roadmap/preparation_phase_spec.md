@@ -341,10 +341,10 @@ configuration's step got.
 | Module | Content |
 |---|---|
 | `calcspec.py` | `LpgCalcSpec`, frozen: household name and guid, energy intensity, the three sets, first and last day, `random_seed`, `lpg_release`. Canonical JSON. `LpgCalcSpec.numbered(calcspecs)`, the seed rule of D17. |
-| `sources.py` | `ShippedProfileSource`, `LocalPylpgSource`, `PylpgServiceSource`, each with `result_folders_of(calcspecs)`: start all, wait for all, return a folder or a failure per calcspec. |
+| `sources.py` | `ShippedProfileSource`, `LocalPylpgSource`, `PylpgServiceSource`. The shipped profile has no calcspec: `ShippedProfileSource.result_files(name, external directory)` finds its files. The two computing sources take a batch, `result_files_of(calcspecs, cache_directory)`: start all, wait for all, hand over each calcspec's result files (`LpgResultFiles`, the paths, as PR 2 defined the hand-over). `LocalPylpgSource` (PR 4) computes one calcspec after another under the installation's lock and raises the first failure unchanged; the failure per calcspec comes with the service source (PR 9). |
 | `workspace.py` | pylpg working directories and binaries (`pylpg_workspace.py`, moved). |
 | `result_files.py` | The result file names HiSim reads, the car-file search, the reader from a folder to `LpgHouseholdResult`. |
-| `household_result.py` | `LpgHouseholdResult`: the minute series with units in their names, the electricity twice (`electricity_per_minute_in_kwh`, `electricity_without_flexible_appliances_per_minute_in_kwh`); `LpgCarRecord` per car (name, location code per minute, `driven_distance_per_minute_in_meter`); `LpgFlexibilityEvent` per event. |
+| `household_result.py` | `LpgHouseholdResult` (PR 4 keeps the name `LpgMinuteProfile` and adds the second electricity series; the rename and the typed car and flexibility records come with the PRs that read them): the minute series with units in their names, the electricity twice (`electricity_per_minute_in_kwh`, `electricity_without_flexible_appliances_per_minute_in_kwh`); `LpgCarRecord` per car (name, location code per minute, `driven_distance_per_minute_in_meter`); `LpgFlexibilityEvent` per event. |
 | `store.py` | `LpgProfileStore.results_of(calcspecs)`: deduplicate, read cache hits, hand the misses to the source, parse, write, count. It is the `produce_missing` of `LPG_HOUSEHOLD_RESULT`. |
 | `run_series.py` | Minute profile to run series: standard time, window, averaging. Pure functions; the producer of `HOUSEHOLD_RUN_SERIES`. The Rust engine repeats these functions (D11). |
 
@@ -383,7 +383,9 @@ configuration's step got.
 - **Counting (D6, D18, D21).** The store appends one line per newly computed calcspec, with its source and the
   running test's id, to `<cache>/lpg/newly_computed/<process id>.jsonl`: from the service when it answers the
   submission with `202` (a new job) instead of `200` with `cached: true` (computed before; #146's client guide,
-  §2 and §5), and for every run of the local LPG. Every CI job that runs tests uploads these files as an artifact.
+  §2 and §5), and for every run of the local LPG. The shared CI cache never keeps these files (since PR 4,
+  `.github/actions/hisim-cache`), so a count belongs to the run that wrote it. Every CI job that runs tests uploads
+  these files as an artifact.
   One closing job of the workflow, `lpg-profile-cap`, needs all of them, runs under `if: always()` and downloads
   the artifacts. It fails when the distinct calcspecs the service newly computed in the whole workflow run exceed
   the cap (5; 10 in the nightly workflow), or when the workflow run holds a local computation other than the one
@@ -665,7 +667,9 @@ service).
 - The seed of an unseeded request was read from the source, not from a request file: pylpg 0.1.1's
   `make_default_lpg_settings` builds `JsonCalcSpecification()` and sets no seed, the field's default is
   `RandomSeed: int = 0` (the same in 0.2.0), and HiSim sets the field only for duplicates. So the request carries 0,
-  a fixed seed, although the field's docstring speaks of -1. PR 4 confirms it on one written request.
+  a fixed seed, although the field's docstring speaks of -1. PR 4 confirmed it on a written request: the JSON of
+  pylpg 0.1.1's unseeded default settings holds `"RandomSeed": 0` (`tests/lpg/test_calcspec.py`), and CHR01 computed
+  afresh with the seed 0 stated gives the series of the unseeded request bit for bit.
 - Whether LPG 11.0.0 from pylpg 0.2.0's wheel and from the backend's pylpg commit `4538014e` are the same build.
 - Whether the connector's `guid` field has a reader besides the duplicate seeding.
 - Whether the backend wants a progress line for the preparation phase of a RenoVisor run.

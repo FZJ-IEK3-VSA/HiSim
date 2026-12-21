@@ -164,9 +164,9 @@ class SyntheticResultFolder:
 
 
 @pytest.mark.base
-def test_the_reader_takes_every_series_as_the_files_state_it_with_the_flexible_appliances(tmp_path: pathlib.Path) -> None:
+def test_the_reader_takes_every_series_as_the_files_state_it(tmp_path: pathlib.Path) -> None:
     """Catches a value altered or a column swapped on the way from the files into the minute profile."""
-    profile = LpgResultReader.minute_profile(SyntheticResultFolder.write(tmp_path), with_flexible_appliances=True)
+    profile = LpgResultReader.minute_profile(SyntheticResultFolder.write(tmp_path))
 
     assert profile.start_time == SyntheticResultFolder.START_TIME
     assert profile.persons_at_high_activity == [2.0, 1.0]
@@ -181,9 +181,10 @@ def test_the_reader_takes_every_series_as_the_files_state_it_with_the_flexible_a
 @pytest.mark.base
 def test_the_reader_takes_the_electricity_without_the_flexible_appliances_from_the_noflex_file(tmp_path: pathlib.Path) -> None:
     """Catches the two electricity files swapped, which would count the washing machine and the dishwasher wrongly."""
-    profile = LpgResultReader.minute_profile(SyntheticResultFolder.write(tmp_path), with_flexible_appliances=False)
+    profile = LpgResultReader.minute_profile(SyntheticResultFolder.write(tmp_path))
 
-    assert profile.electricity_per_minute_in_kwh == [0.5, 0.0625]
+    assert profile.electricity_without_flexible_appliances_per_minute_in_kwh == [0.5, 0.0625]
+    assert profile.electricity_per_minute_in_kwh == [0.25, 0.125]
 
 
 @pytest.mark.base

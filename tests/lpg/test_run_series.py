@@ -31,7 +31,7 @@ class Profiles:
         Args:
             high: the persons at a high activity level per minute.
             low: the persons at a low activity level per minute.
-            electricity_in_kwh: the electricity per minute, in kWh.
+            electricity_in_kwh: the electricity per minute, in kWh; without the flexible appliances it is half of it.
             water_in_liter: the warm water per minute, in l.
             heat_in_kwh: the devices' heat gains per minute, in kWh.
 
@@ -43,6 +43,7 @@ class Profiles:
             persons_at_high_activity=high,
             persons_at_low_activity=low,
             electricity_per_minute_in_kwh=electricity_in_kwh,
+            electricity_without_flexible_appliances_per_minute_in_kwh=[value / 2 for value in electricity_in_kwh],
             warm_water_per_minute_in_liter=water_in_liter,
             inner_device_heat_gains_per_minute_in_kwh=heat_in_kwh,
             flexibility={},
@@ -65,7 +66,14 @@ class Profiles:
         return cls.of([1.0] * minutes, [0.0] * minutes, [0.001] * minutes, [1.0] * minutes, [0.0005] * minutes)
 
 
-def run_series(minute_profile: LpgMinuteProfile, seconds_per_timestep: int, days: int = 1, clipped: bool = False, year: int = 2021) -> OccupancySeries:
+def run_series(
+    minute_profile: LpgMinuteProfile,
+    seconds_per_timestep: int,
+    days: int = 1,
+    clipped: bool = False,
+    year: int = 2021,
+    with_flexible_appliances: bool = True,
+) -> OccupancySeries:
     """Return the series of a run of ``days`` whole days from 1 January of ``year``.
 
     Args:
@@ -74,6 +82,7 @@ def run_series(minute_profile: LpgMinuteProfile, seconds_per_timestep: int, days
         days: the run's length in days.
         clipped: whether the window ends where the profile does.
         year: the run's year.
+        with_flexible_appliances: whether the electricity includes the washing machine and the dishwasher.
 
     Returns:
         OccupancySeries: the run's series.
@@ -86,6 +95,7 @@ def run_series(minute_profile: LpgMinuteProfile, seconds_per_timestep: int, days
         window_end=start + datetime.timedelta(days=days),
         seconds_per_timestep=seconds_per_timestep,
         clipped_to_the_profile=clipped,
+        with_flexible_appliances=with_flexible_appliances,
         source="The test profile",
     )
 
@@ -98,13 +108,26 @@ def test_the_minute_values_are_residents_body_heat_and_powers_in_watt() -> None:
     """
     profile = Profiles.of([2.0, 0.0, 1.0], [1.0, 2.0, 0.0], [0.001, 0.0, 0.002], [0.5, 0.0], [0.0005, 0.0, 0.0])
 
-    minute_values = HouseholdRunSeries.minute_values_of(profile)
+    minute_values = HouseholdRunSeries.minute_values_of(profile, with_flexible_appliances=True)
 
     assert minute_values["number_of_residents"].tolist() == [3.0, 2.0]
     assert minute_values["heating_by_residents_in_watt"].tolist() == [400.0, 200.0]
     assert minute_values["electricity_consumption_in_watt"].tolist() == pytest.approx([60.0, 0.0])
     assert minute_values["water_consumption_in_liter"].tolist() == [0.5, 0.0]
     assert minute_values["inner_device_heat_gains_in_watt"].tolist() == pytest.approx([30.0, 0.0])
+
+
+def test_the_run_reads_the_electricity_with_or_without_the_flexible_appliances_as_asked() -> None:
+    """Catches the two electricity series swapped, or the choice applied to another series than the electricity."""
+    profile = Profiles.constant(days=1)
+
+    with_appliances = run_series(profile, 60)
+    without_appliances = run_series(profile, 60, with_flexible_appliances=False)
+
+    assert with_appliances.electricity_consumption_in_watt == pytest.approx([60.0] * 1440)
+    assert without_appliances.electricity_consumption_in_watt == pytest.approx([30.0] * 1440)
+    assert without_appliances.heating_by_devices_in_watt == with_appliances.heating_by_devices_in_watt
+    assert without_appliances.number_of_residents == with_appliances.number_of_residents
 
 
 def test_a_minutely_run_reads_every_minute_of_its_window() -> None:

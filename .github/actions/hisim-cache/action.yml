@@ -27,7 +27,8 @@ description: >
   HISIM_LPG_BINARY_ROOT (Dockerfile.test); where that holds pylpg/<release>'s release, the copy in
   the cache is dropped from the additions and from the merged entry. So a cache saved before the
   image shipped them keeps them, and the first merge in an image that ships them drops them.
-  pylpg_work/ (calculation directories) and unfinished installs are never kept.
+  pylpg_work/ (calculation directories), unfinished installs and lpg/newly_computed/ (each process's
+  count of the LPG profiles it computed, which belongs to the run that wrote it) are never kept.
 
   A pull request from a fork only restores: it uploads and saves nothing.
 
@@ -154,15 +155,16 @@ runs:
       run: |
         # Every file below the cache that the restore did not bring (all of them when nothing was
         # restored), less what is never kept: calculation directories (pylpg_work/), unfinished
-        # binary installs (pylpg/.<release>.*.partial) and the binaries of a release this image
-        # ships below HISIM_LPG_BINARY_ROOT.
+        # binary installs (pylpg/.<release>.*.partial), the counts of newly computed LPG profiles
+        # (lpg/newly_computed/) and the binaries of a release this image ships below
+        # HISIM_LPG_BINARY_ROOT.
         mkdir -p "$WORK"
         rm -f "$WORK/additions.tar" "$WORK/additions.txt"
         [ -f "$WORK/restored.txt" ] || : > "$WORK/restored.txt"
         if [ -d hisim/inputs/cache ]; then
           (cd hisim/inputs/cache && find . -type f | LC_ALL=C sort) \
             | LC_ALL=C comm -13 "$WORK/restored.txt" - \
-            | grep -v -e '^\./pylpg_work/' -e '^\./pylpg/\.' > "$WORK/additions.txt" || true
+            | grep -v -e '^\./pylpg_work/' -e '^\./pylpg/\.' -e '^\./lpg/newly_computed/' > "$WORK/additions.txt" || true
           if [ -n "${HISIM_LPG_BINARY_ROOT:-}" ]; then
             for release_directory in hisim/inputs/cache/pylpg/*/; do
               [ -d "$release_directory" ] || continue
@@ -251,7 +253,7 @@ runs:
         done < <(find "$WORK" -name '*.tar' -type f -print0 | LC_ALL=C sort -z)
         echo "Merged ${archives} archives of additions into the most recent shared cache (${MATCHED:-none})."
         # What is never kept, also when an older entry still holds it: see the description.
-        rm -rf hisim/inputs/cache/pylpg_work hisim/inputs/cache/pylpg/.[!.]*
+        rm -rf hisim/inputs/cache/pylpg_work hisim/inputs/cache/pylpg/.[!.]* hisim/inputs/cache/lpg/newly_computed
         if [ -n "${HISIM_LPG_BINARY_ROOT:-}" ]; then
           for release_directory in hisim/inputs/cache/pylpg/*/; do
             [ -d "$release_directory" ] || continue

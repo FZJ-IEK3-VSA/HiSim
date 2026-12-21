@@ -40,6 +40,7 @@ from hisim.energy_system.model import EnergySystemFile
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, MeasureRegistry, OptionLine, SelectsNothing, apply
 from hisim.renovisor.apply_types import RatingLine
+from hisim.renovisor.base_models import load_base_model
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
 from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, HouseDesignCondition
 from hisim.renovisor.constants import BatteryLaw, BuildingDefaults, DesignTemperatures, OccupancyMode, PredefinedHousehold, RoofDefaults, StorageDefaults
@@ -56,7 +57,6 @@ from hisim.renovisor.vocabulary import (
     ThermalElement,
 )
 from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist
-from hisim.loadtypes import HeatDistributionSystemType
 from hisim.renovisor.translate_editor import (
     ConstructorSwap,
     ConstructorSwaps,
@@ -553,7 +553,7 @@ class Translator:
             generator
         )
         base_file_name = BaseFiles.select(generator, with_solar_thermal)
-        base = load_energy_system(self._directory / base_file_name)
+        base = load_base_model(self._directory / base_file_name)
         editor = SystemEditor(base)
         report = MappingReport(request.schema_version, request.country.value)
         report.base_file = base_file_name
@@ -1476,7 +1476,7 @@ def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> No
         state.report.used(path, target, value=member.name)
 
 
-def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSystemType, generator: HeatGenerator) -> None:
+def _emitter_rating(state: _TranslationState, emitter_type: lt.HeatDistributionSystemType, generator: HeatGenerator) -> None:
     """Rate the emitters of the package, state their design point and remember them on the design day (emitter spec D2, D3, D12).
 
     A package without the emitter measure keeps the emitters of the house before any measure: the

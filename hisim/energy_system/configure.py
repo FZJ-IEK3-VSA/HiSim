@@ -198,7 +198,7 @@ class ConfigurationOutcome:
 
         Raises:
             EnergySystemCatalogueError: For a condition of the catalogue other than ``EF-1A`` and ``EF-04``, among them
-                ``EF-4K`` when the preparation phase failed, before anything was sized.
+                ``EF-4L`` when the preparation phase failed, before anything was sized.
         """
         names: List[str] = []
         origins: List[Any] = []
@@ -229,7 +229,7 @@ class ConfigurationOutcome:
     def prepare(
         configs: List[Any], names: List[str], simulation_parameters: "SimulationParameters", prepared_series: PreparedSeriesStore
     ) -> None:
-        """Runs the preparation phase over the built configurations, refusing a failure as ``EF-4K``.
+        """Runs the preparation phase over the built configurations, refusing a failure as ``EF-4L``.
 
         Example: a file whose occupancy computes two households the LoadProfileGenerator cannot run is refused at
         ``components.<occupancy>`` with both households' failures in one message, before anything is sized.
@@ -241,7 +241,7 @@ class ConfigurationOutcome:
             prepared_series: The calculation's prepared series, which receives the results.
 
         Raises:
-            EnergySystemPreparationError: ``EF-4K``, at the entry of the first failed configuration, or at
+            EnergySystemPreparationError: ``EF-4L``, at the entry of the first failed configuration, or at
                 ``components`` when the steps could not be planned; raised from the phase's error.
         """
         try:
@@ -679,7 +679,7 @@ def configure_energy_system(
     Raises:
         EnergySystemClassBindingError: Listing every entry whose configuration cannot be built: a
             value that does not fit its field (``EF-1A``), a path variable nobody registered (``EF-04``).
-        EnergySystemPreparationError: ``EF-4K`` when the preparation phase failed, before the sizing.
+        EnergySystemPreparationError: ``EF-4L`` when the preparation phase failed, before the sizing.
         EnergySystemSizingError: ``EF-4A`` … ``EF-4H`` for the kernel's eight failure modes,
             ``EF-4J`` for a group of fields sized together stated only in part and ``EF-4X`` for a
             failure that matches none, keeping the kernel's own message and naming the file

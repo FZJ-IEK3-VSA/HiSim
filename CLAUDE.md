@@ -141,7 +141,7 @@ kinds it reads); the phase (`phase.py`) plans the kinds in order (`plan.py`), as
 that refuses its sized fields (`UnsizedConfigView`; `tests/test_preparation_declarations.py` checks every declaring
 class), hands each producer its misses in one call, raises every failure of a kind together (`PreparationError`), and
 files the results in the calculation's store (`store.py`, `PreparedSeriesStore`, keyed by component name). It runs in
-`ConfigurationOutcome.attempt` for an energy-system file (a failure is `EF-4K`), in `Simulator.prepare_series` for a
+`ConfigurationOutcome.attempt` for an energy-system file (a failure is `EF-4L`), in `Simulator.prepare_series` for a
 Python setup that sizes from a prepared result, and in `Simulator.prepare_calculation` for the rest. A sizing
 contribution names the kinds it reads (`FactContribution.prepared`) and reads them from `ContributionContext.prepared_series`;
 a component looks its results up in `self.prepared_series` in `i_prepare_simulation`. The household is the first user:

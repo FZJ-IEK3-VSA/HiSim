@@ -1701,7 +1701,10 @@ class TestEveryMeasureHasASubject:
 
     @pytest.mark.extendedbase  # one translation per catalogue measure, ~12 s: not unit-scale
     def test_every_measure_the_translator_acts_on_yields_a_row(self) -> None:
-        """A priced subject, or a declared costless or unpriced one -- and the declarations are exact."""
+        """A priced subject, or a declared costless or unpriced one -- and the declarations are exact.
+
+        The probe's package states no cars, so its `vehicles` measure buys no charger and costs nothing.
+        """
         from hisim.renovisor.request import CatalogueTable  # pylint: disable=import-outside-toplevel
 
         acted_on = [status.value for status in MeasureSubjects.ACTED_ON]
@@ -1721,7 +1724,7 @@ class TestEveryMeasureHasASubject:
             if not any(subject in priced for subject in subjects):
                 declared_only.add(measure_id)
                 assert all(subject in report["subject_notes"] for subject in subjects), measure_id
-        assert declared_only == set(MeasureSubjects.COSTLESS) | set(MeasureSubjects.UNPRICED)
+        assert declared_only == set(MeasureSubjects.COSTLESS) | set(MeasureSubjects.UNPRICED) | {"vehicles"}
 
     @pytest.mark.base
     def test_the_setting_is_costless_and_the_lagging_unpriced(self) -> None:

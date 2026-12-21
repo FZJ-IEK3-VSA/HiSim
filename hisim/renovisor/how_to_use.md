@@ -775,7 +775,7 @@ installation behind it, and its note says so. Ireland has rows for five assessme
 concept, airtightness test, overheating risk, grid capacity check) and the mould-growth add-on, AI estimates of batch
 `2026-12-21_ie_assessments` (two blind estimates per value, `hisim/cost_database/estimates/`), so these
 five measures are acted on, and so are, with rows of later batches, `radiator_reflector_panels`,
-`temperature_control_system` and `white_appliances`. A measure leaves `not_implemented_yet.yaml` only when Ireland has a row for every class its
+`temperature_control_system`, `white_appliances` and `vehicles`. A measure leaves `not_implemented_yet.yaml` only when Ireland has a row for every class its
 options can select, since a plan with an unpriced class loses its totals; until then its rows wait unused, as those of
 the facade finishes do. A request from a country without device data fails its costs.
 

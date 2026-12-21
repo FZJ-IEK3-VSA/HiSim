@@ -879,18 +879,19 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
             setattr(inputs, name, declared)
 
 
-#: Modules the cost path needs before it writes anything, because it draws the audit heatmap on
-#: every run: the renderer and, through it, matplotlib. `__main__.AuditLayerProbe` makes the same
-#: check for the CLI.
+#: Modules a cost run that draws figures (the opt-in audit heatmap or the report) needs before it
+#: writes anything: the renderer and, through it, matplotlib. `__main__.AuditLayerProbe` makes the
+#: same check for the CLI.
 _PLOT_LAYER_MODULES = ("matplotlib", "hisim.economics.report_plots")
 
 
 def _require_plot_layer() -> None:
     """Raise unless the plotting layer (matplotlib) is importable, before the first export is written.
 
-    The ledger heatmap is drawn beside `cost_audit.csv` on every cost run, after other exports exist; checking first
-    means a missing dependency writes nothing instead of half a set. Uses `importlib.util.find_spec`, so nothing is
-    imported.
+    Called only by a run that draws figures: the ledger heatmap beside `cost_audit.csv` (option
+    LIFECYCLE_COST_AUDIT_HEATMAP) or the report's PNGs (LIFECYCLE_COST_REPORT). Both are drawn after other exports
+    exist; checking first means a missing dependency writes nothing instead of half a set. Uses
+    `importlib.util.find_spec`, so nothing is imported.
 
     Raises:
         CostDataError: If either module is absent.
@@ -900,9 +901,8 @@ def _require_plot_layer() -> None:
     missing = [name for name in _PLOT_LAYER_MODULES if importlib.util.find_spec(name) is None]
     if missing:
         raise CostDataError(
-            f"Lifecycle cost engine: {', '.join(missing)} is not importable, so the audit's "
-            "ledger heatmap — which every cost run writes beside cost_audit.csv — cannot be "
-            "drawn. matplotlib is a dependency of the cost path, not only of the report path. "
+            f"Lifecycle cost engine: {', '.join(missing)} is not importable, so the figures this "
+            "run asked for (the audit's ledger heatmap or the report's charts) cannot be drawn. "
             "Nothing was written."
         )
 
@@ -962,6 +962,7 @@ def compute_lifecycle_costs(
     *,
     port_energies: PortEnergies,
     generate_report: bool = False,
+    audit_heatmap: bool = False,
 ) -> None:
     """Run the lifecycle cost engine from postprocessing (option COMPUTE_LIFECYCLE_COSTS).
 
@@ -972,11 +973,12 @@ def compute_lifecycle_costs(
     separate pass (`write_parity_from_stored_inputs`).
 
     Files: `economic_inputs.json` (before any pricing), `lifecycle_costs.json`, `component_costs.json`/`.csv`,
-    `cash_flow_timeline.csv`, `cost_provenance.json`, `lifecycle_kpis.json`, `cost_audit.csv`, `cost_audit.json` and
-    `cost_audit_timeline_heatmap.png`; with a scenario set also `scenario_cube.csv`/`.json`; with `generate_report`
-    also `cost_summary.md`, `lifecycle_report.html`, the PNG set (`lifecycle_<chart>_<perspective_id>.png` and
-    `lifecycle_perspective_costs.png`) and, if a chart was not drawn, `lifecycle_plots_not_drawn.txt`. No legacy file
-    is touched. matplotlib is required even without a report, for the heatmap; a heatmap that fails to render is
+    `cash_flow_timeline.csv`, `cost_provenance.json`, `lifecycle_kpis.json`, `cost_audit.csv` and `cost_audit.json`;
+    with `audit_heatmap` also `cost_audit_timeline_heatmap.png`; with a scenario set also `scenario_cube.csv`/`.json`;
+    with `generate_report` also `cost_summary.md`, `lifecycle_report.html`, the PNG set
+    (`lifecycle_<chart>_<perspective_id>.png` and `lifecycle_perspective_costs.png`); and, if a requested chart was not
+    drawn, `lifecycle_plots_not_drawn.txt`. No legacy file is touched. matplotlib is needed only with `audit_heatmap`
+    or `generate_report`, and is then checked before the first file is written; a heatmap that fails to render is
     recorded as a skipped chart. On any failure the exports already written are removed, except `economic_inputs.json`.
 
     Args:
@@ -987,14 +989,17 @@ def compute_lifecycle_costs(
         port_energies: The energy of every declared port, loop tag and meter exchange, as the run's energy balance
             computed them; written into `economic_inputs.json` with the rest of the extract.
         generate_report: Whether option LIFECYCLE_COST_REPORT is set too.
+        audit_heatmap: Whether option LIFECYCLE_COST_AUDIT_HEATMAP is set too, which draws the year x category ledger
+            heatmap beside `cost_audit.csv`. Off by default: nothing reads the PNG.
 
     Raises:
         CostDataError: If the cost database or a configured subsidy catalog cannot be loaded, a declared scenario cube
             cannot be evaluated, or a cost subject is unresolvable.
     """
-    # First, before any file: this run draws the audit's ledger heatmap, so a missing renderer
-    # must refuse the run rather than roll back files already written.
-    _require_plot_layer()
+    # First, before any file: a run that draws figures needs the renderer, and a missing one must
+    # refuse the run rather than roll back files already written.
+    if audit_heatmap or generate_report:
+        _require_plot_layer()
     result_directory = simulation_parameters.result_directory
     parameters = _resolve_economic_parameters(simulation_parameters)
     # A database that will not load is a CostDataError and propagates: a run that asked for
@@ -1043,8 +1048,9 @@ def compute_lifecycle_costs(
             input_audit = build_input_audit(inputs, database, parameters, first_result)
             written.append(write_cost_audit(input_audit, result_directory))
             written.append(write_input_audit(input_audit, result_directory))
-            # The year x category ledger heatmap is the visual twin of the audit table, so it is
-            # written here beside `cost_audit.csv` (audit.py imports no renderer). It joins
+        if first_result is not None and audit_heatmap:
+            # The opt-in year x category ledger heatmap is the visual twin of the audit table, so it
+            # is written here beside `cost_audit.csv` (audit.py imports no renderer). It joins
             # `written`, so a later failure removes it with the CSVs.
             from hisim.economics.report_plots import write_audit_plots
 

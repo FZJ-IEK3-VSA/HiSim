@@ -77,7 +77,8 @@ published KPI names until the Phase-7 cutover. This engine is opt-in
 
 `lifecycle_costs.json`, `component_costs.json/.csv`, `cash_flow_timeline.csv`,
 `lifecycle_kpis.json`, `cost_audit.csv`, `cost_parity_report.csv`, `economic_inputs.json`,
-`cost_provenance.json`.
+`cost_provenance.json`. The ledger heatmap `cost_audit_timeline_heatmap.png` is opt-in
+(`PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP`).
 
 The parity report compares the legacy CSVs (read-only) against the new path per component and
 is the evidence base for the eventual cutover decision.
@@ -93,6 +94,10 @@ my_simulation_parameters.post_processing_options.append(PostProcessingOptions.CO
 # calculation chain) and the matplotlib PNG set listed in section 2:
 my_simulation_parameters.post_processing_options.append(PostProcessingOptions.LIFECYCLE_COST_REPORT)
 
+# Additionally draw the year x category ledger heatmap beside cost_audit.csv (implies the
+# computation; the only option besides the report that needs matplotlib):
+my_simulation_parameters.post_processing_options.append(PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP)
+
 # Optionally attach parameters (otherwise defaults with the simulation's country apply):
 from hisim.economics import EconomicParameters
 my_simulation_parameters.set_economic_parameters(EconomicParameters(interest_rate=0.03))
@@ -100,7 +105,8 @@ my_simulation_parameters.set_economic_parameters(EconomicParameters(interest_rat
 
 ```bash
 # Re-price stored results without re-simulating (§4.6):
-python -m hisim.economics evaluate <results_dir> [--scenarios scenarios.json]
+# --audit-heatmap also draws cost_audit_timeline_heatmap.png:
+python -m hisim.economics evaluate <results_dir> [--scenarios scenarios.json] [--audit-heatmap]
 
 # Trace any result value back to its sources (§3.10):
 python -m hisim.economics explain <results_dir> --value "brownfield_net/equivalent_annual_cost_in_euro"
@@ -403,7 +409,7 @@ simulation in shadow mode).
 | `bridge.py` | The postprocessing entry point behind `COMPUTE_LIFECYCLE_COSTS`: collects facts/flows from a finished run, picks a covered price basis year, evaluates the default bundle, writes everything. Opt-in, and loud: a fleet the cost model cannot describe — an undeclared component (§9.2), a recognized one whose facts don't build, a meter missing a column it declares, a declared fact the database can't price — fails the run rather than producing a cost report with a hole in it (D7). |
 | `validation.py` | Data-file CI: source completeness, coverage matrix, question coverage, staleness (§9.6). |
 | `reporting/` | Human-readable reports (option `LIFECYCLE_COST_REPORT`): plausibility panel, `cost_summary.md`, self-contained `lifecycle_report.html` with inline-SVG charts, told as the building / owner-occupied / rented-out / society chapters plus the comparison block. |
-| `report_plots.py` | Matplotlib PNG companions, same display groups and colors as the HTML. `write_report_plots` writes the report-side set **once per perspective**, as `lifecycle_<chart>_<perspective_id>.png` — `annual_cash_flows`, `investment_waterfall`, `component_costs`, `swimlane` (V9), `liquidity_fan` (V2), `sources_and_uses` (V10), `cost_treemap` (V8), `actor_flows` (V1), `monthly_burden` (V14) — plus the matrix-wide `lifecycle_perspective_costs.png`, which is drawn once. Only with a comparison reference, and only for the perspective that reference names: `lifecycle_payback_curve_<id>.png`, `lifecycle_comparison_bridge_<id>.png` (V4) and `lifecycle_wealth_benchmark_<id>.png` (V13); a reference whose perspective the matrix does not carry skips them rather than substituting another. `write_audit_plots` writes `cost_audit_timeline_heatmap.png` (V6) next to `cost_audit.csv` on **every** cost run, which is why matplotlib is a dependency of the cost path and not only of the report path. A chart whose view has nothing to draw writes no file and returns a `SkippedPlot` (chart, perspective, reason); nothing here logs. The callers report: the bridge logs each skip and writes `lifecycle_plots_not_drawn.txt` beside the images, the CLI prints the same lines. |
+| `report_plots.py` | Matplotlib PNG companions, same display groups and colors as the HTML. `write_report_plots` writes the report-side set **once per perspective**, as `lifecycle_<chart>_<perspective_id>.png` — `annual_cash_flows`, `investment_waterfall`, `component_costs`, `swimlane` (V9), `liquidity_fan` (V2), `sources_and_uses` (V10), `cost_treemap` (V8), `actor_flows` (V1), `monthly_burden` (V14) — plus the matrix-wide `lifecycle_perspective_costs.png`, which is drawn once. Only with a comparison reference, and only for the perspective that reference names: `lifecycle_payback_curve_<id>.png`, `lifecycle_comparison_bridge_<id>.png` (V4) and `lifecycle_wealth_benchmark_<id>.png` (V13); a reference whose perspective the matrix does not carry skips them rather than substituting another. `write_audit_plots` writes `cost_audit_timeline_heatmap.png` (V6) next to `cost_audit.csv`, only when the run opts in (`LIFECYCLE_COST_AUDIT_HEATMAP`, or `evaluate --audit-heatmap`); without it or the report, the cost path imports no matplotlib. A chart whose view has nothing to draw writes no file and returns a `SkippedPlot` (chart, perspective, reason); nothing here logs. The callers report: the bridge logs each skip and writes `lifecycle_plots_not_drawn.txt` beside the images, the CLI prints the same lines. |
 | `staged_record.py` | The economics stage record a stage's mapping report carries (`EconomicsStageRecord`, `StageCatalogue`, `MainSubjectRule`): what `staged` reads about a stage beyond its stored inputs, as plain JSON with a schema version. |
 | `staged_cli.py` | `StagedCli`: the `staged` subcommand — reads the stage directories and their records, resolves parameters and quotes, prices the plan, writes the document and its ledger, and maps every refusal to exit 2 or 3. |
 | `__main__.py` | The `evaluate` / `explain` / `report` / `staged` / `validate` CLI; `staged` dispatches to `staged_cli.py`. |

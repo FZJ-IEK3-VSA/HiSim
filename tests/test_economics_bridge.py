@@ -93,8 +93,10 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
     my_simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 60)
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_OPEX)
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_CAPEX)
-    # LIFECYCLE_COST_REPORT implies COMPUTE_LIFECYCLE_COSTS and adds the human-readable reports.
+    # LIFECYCLE_COST_REPORT implies COMPUTE_LIFECYCLE_COSTS and adds the human-readable reports;
+    # LIFECYCLE_COST_AUDIT_HEATMAP adds the opt-in ledger heatmap beside cost_audit.csv.
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.LIFECYCLE_COST_REPORT)
+    my_simulation_parameters.post_processing_options.append(PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP)
 
     path_to_be_added = str(PATH.parent)
     my_sim: sim.Simulator = sim.Simulator(
@@ -214,8 +216,7 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
         "cost_provenance.json",
         "cost_audit.csv",
         "cost_parity_report.csv",
-        # The audit's own figure, written on every cost run rather than with the report (Q9),
-        # which is why matplotlib is a dependency of this path and not only of the report path.
+        # The audit's own figure, written only with LIFECYCLE_COST_AUDIT_HEATMAP.
         "cost_audit_timeline_heatmap.png",
         # LIFECYCLE_COST_REPORT outputs. The per-perspective charts carry the perspective they
         # are about; only the comparison of perspectives is matrix-wide and therefore unsuffixed.
@@ -454,15 +455,18 @@ class TestFailuresAbortInsteadOfDegrading:
 
         written = set(os.listdir(tmp_path))
         assert {"economic_inputs.json", "lifecycle_costs.json", "lifecycle_kpis.json"} <= written
+        # The ledger heatmap is opt-in: a plain cost run draws no figure and so has no skip to note.
+        assert "cost_audit_timeline_heatmap.png" not in written
+        assert "lifecycle_plots_not_drawn.txt" not in written
 
     def test_a_missing_plot_layer_refuses_before_the_first_export(self, tmp_path, monkeypatch):
         """Catches an environment without matplotlib losing a complete export set to a picture.
 
-        The audit's ledger heatmap is drawn on every cost run, from a lazy import four export
-        files in. An installation without the renderer therefore used to fail *after* those files
-        existed, and the cleanup then removed a set that was correct — for want of a PNG. The
-        probe runs before the first write, so the answer is a refusal naming the module, and the
-        directory is untouched.
+        The opt-in ledger heatmap is drawn from a lazy import four export files in. An installation
+        without the renderer therefore used to fail *after* those files existed, and the cleanup then
+        removed a set that was correct — for want of a PNG. The probe runs before the first write, so
+        the answer is a refusal naming the module, and the directory is untouched. A run that asked
+        for no figure does not need matplotlib at all and finishes.
         """
         import importlib.util
 
@@ -473,10 +477,16 @@ class TestFailuresAbortInsteadOfDegrading:
         )
 
         with pytest.raises(CostDataError) as raised:
-            bridge.compute_lifecycle_costs([], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies())
+            bridge.compute_lifecycle_costs(
+                [], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies(), audit_heatmap=True
+            )
 
         assert "matplotlib" in str(raised.value) and "Nothing was written" in str(raised.value)
         assert not os.listdir(tmp_path)
+
+        bridge.compute_lifecycle_costs([], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies())
+
+        assert "cost_audit.csv" in os.listdir(tmp_path)
 
 
 @pytest.mark.base
@@ -495,7 +505,9 @@ class TestChartsThatWereNotDrawn:
         `lifecycle_plots_not_drawn.txt` in every result directory would be one more artifact to
         explain — and every line names the chart, its perspective and the reason.
         """
-        bridge.compute_lifecycle_costs([], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies())
+        bridge.compute_lifecycle_costs(
+            [], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies(), audit_heatmap=True
+        )
 
         note = tmp_path / "lifecycle_plots_not_drawn.txt"
         assert note.is_file()
@@ -519,7 +531,9 @@ class TestChartsThatWereNotDrawn:
 
         monkeypatch.setattr(report_plots, "plot_timeline_heatmap", explode)
 
-        bridge.compute_lifecycle_costs([], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies())
+        bridge.compute_lifecycle_costs(
+            [], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies(), audit_heatmap=True
+        )
 
         written = set(os.listdir(tmp_path))
         assert {"lifecycle_costs.json", "cost_audit.csv", "lifecycle_plots_not_drawn.txt"} <= written

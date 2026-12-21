@@ -816,14 +816,14 @@ class Inventory:
         RuleRecord(
             rule_id="components.cost_relevance_declared", codes=("CB-08",), nature=RuleNature.LAW, target="components", stage=RuleStage.BUILD,
             when="build, on the components as added, before the run prepares anything", enforcement="E",
-            checks="with COMPUTE_LIFECYCLE_COSTS or LIFECYCLE_COST_REPORT: no class with cost_relevance UNDECLARED",
+            checks="with COMPUTE_LIFECYCLE_COSTS or an option implying it: no class with cost_relevance UNDECLARED",
             lives="hisim/setup_rules/components.py:CostRelevanceDeclared",
             note="the first half of Simulator.check_cost_declarations, split from components.priced_has_cost_facts in PR 5",
         ),
         RuleRecord(
             rule_id="components.priced_has_cost_facts", codes=("CB-09",), nature=RuleNature.LAW, target="components", stage=RuleStage.BUILD,
             when="build, on the components as added, before the run prepares anything", enforcement="E",
-            checks="with COMPUTE_LIFECYCLE_COSTS or LIFECYCLE_COST_REPORT: a PRICED class has get_cost_facts or an adapter entry",
+            checks="with COMPUTE_LIFECYCLE_COSTS or an option implying it: a PRICED class has get_cost_facts or an adapter entry",
             lives="hisim/setup_rules/components.py:PricedHasCostFacts",
             note=(
                 "the second half of Simulator.check_cost_declarations, split from components.cost_relevance_declared in PR 5: two refusals, "

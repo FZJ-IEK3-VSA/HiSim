@@ -135,7 +135,8 @@ def build_investment_schedule(
     of the inputs its amount uses (`DeviceCosting.ids_of`): a year-0 entry those of its block (the investment entry
     also those of a zero planning cost, which gets no entry of its own), a replacement and the
     residual those of the gross investment they re-buy or write down, the service life (and a kept asset's age) that
-    dates them and the asset rate that escalates them; the year-0 entries are not escalated.
+    dates them and the asset rate that escalates them; the year-0 entries are not escalated. A one-off purchase
+    (`ComponentCostFacts.one_off`, an assessment say) gets its year-0 entries only: no replacement and no residual.
 
     Args:
         costing: The subject's resolved costing: cost blocks, service life, installation context and
@@ -223,7 +224,8 @@ def build_investment_schedule(
     first_replacement_year = costing.first_replacement_year if not costing.is_new_investment else int(
         round(costing.service_life_years)
     )
-    replacement_years = InvestmentDating.replacement_years(
+    # A one-off purchase (`ComponentCostFacts.one_off`) is never bought again, whatever life its row states.
+    replacement_years = [] if costing.facts.one_off else InvestmentDating.replacement_years(
         first_replacement_year, costing.service_life_years, horizon
     )
     # A replacement re-buys the gross investment, escalated; the service life (and a kept asset's age) date it.
@@ -250,7 +252,8 @@ def build_investment_schedule(
     # charged may be written down: EN 15459 credits a residual value for investments made within
     # the calculation period, so a kept asset whose install predates year 0 and whose replacement
     # falls beyond the horizon earns nothing here.
-    charged_an_installation = costing.is_new_investment or bool(replacement_years)
+    # A one-off purchase is consumed when it is made, so nothing of it is left to credit at the horizon.
+    charged_an_installation = (costing.is_new_investment or bool(replacement_years)) and not costing.facts.one_off
     if include_investment and charged_an_installation:
         # Either the last in-horizon replacement or, when there is none, the year-0 purchase —
         # the gate above leaves no third case, so the install year is never negative.

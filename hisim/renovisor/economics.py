@@ -45,17 +45,14 @@ from typing import Any, ClassVar, Dict, FrozenSet, Iterable, List, Mapping, Opti
 from hisim.economics.adapter import FactsExtractors
 from hisim.economics.bridge import CostlessPart, EconomicContext
 from hisim.economics.calculators.context_resolution import ContextResolutionConstants
-from hisim.economics.database import CostDatabase
-from hisim.economics.evaluator import SubjectCostFacts, effective_price_basis_year
+from hisim.economics.evaluator import SubjectCostFacts
 from hisim.economics.facts import (
     ComponentCostFacts,
     ExistingAsset,
     ExistingAssetRegister,
     InstallationYearOrigin,
 )
-from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import StatedProvenance
-from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 from hisim.economics.staged_record import (
     EconomicsStageRecord,
     MainSubjectRule,
@@ -72,13 +69,14 @@ from hisim.economics.subsidies import (
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import GeneratorRatings, MeasureRegistry
+from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.constants import AnywayShareByPlacement
 from hisim.renovisor.cost_origins import RequestCostBand, RequestCostOrigins
 from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
+from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.layers import SimulatedEnvelope, positive_number
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import CatalogueTable, House, Measure, Request
-from hisim.renovisor.simulation import SimulationSetup
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, TabulaBuildingType, ThermalElement
 from hisim.renovisor.whitelist import TranslatorError
@@ -517,131 +515,6 @@ class EconomicsStageRecords:
         return completed
 
 
-class UnknownAge:
-    """How old an existing device is when the request does not say: half-way through its life.
-
-    Owner decision of 2026-09-26. A device whose ``installation_year`` the request leaves out is
-    assumed to be at **mid-life**: installed in the price basis year less half its service life,
-    rounded to whole years, and never before the building's construction year. The earlier default,
-    "as old as the house", made every undated boiler, buffer and meter of a 1975 house fifty years
-    old, i.e. worn out, so the do-nothing reference replaced all of it in year 1 and the anyway
-    credit of every replacement was the whole like-for-like price. Mid-life is the expectation for
-    a device of unknown age in a house that is being kept running.
-
-    It applies to the heat generator, the devices of :class:`DeviceAssets` and the equipment of
-    :class:`TwinEquipment`, and since 2026-09-27 to the five envelope elements too (hisim-ryw1):
-    the reference renews the fabric at the end of its life, and "as old as the building" put every
-    element of an old house in year 1 at once.
-
-    Both inputs are the engine's own. The price basis year is the one the run prices at
-    (:func:`~hisim.economics.evaluator.effective_price_basis_year` for the calculation's country and
-    simulation year, which ``economic_inputs.json`` records), and the service life is the one the
-    engine reads for the asset class at that year from the cost database -- the entry's
-    ``service_life_in_years``, or the engine's fallback
-    (:attr:`~hisim.economics.calculators.context_resolution.ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS`)
-    for a class the database has no entry for at all, which the mapping report then says. A country
-    the database has no device data for at all -- NL, which the request schema admits and the
-    capability document lists -- is the same case for every class: its assets take the fallback
-    too, at the price basis year the engine derives for such a country (the simulation year, as
-    :func:`~hisim.economics.evaluator.effective_price_basis_year` has no earlier year to move to),
-    and the note says that it is the country, not the class, the data lacks. That keeps such a
-    request translatable; whether it can be *priced* is the engine's question, not the
-    translator's. Any other failure of the lookup -- a class priced only from a later year in a
-    country that has data -- is an error of the data and propagates.
-
-    The database read is the **shipped** one (``CostDatabase(None)``), which is the one every
-    RenoVisor calculation is priced against: the translator has no other database to consult, and a
-    run pointed at a different one would age its assets by a service life it is not priced with.
-    """
-
-    #: What the mapping report says about a mid-life year.
-    NOTE: ClassVar[str] = (
-        "the request states no installation year, so the asset is assumed to be at mid-life: the price "
-        "basis year {basis} less half its {life:g}-year service life, never before the construction "
-        "year {built}"
-    )
-
-    #: What it says instead when the cost database has no entry for the class, so the service life
-    #: is the engine's fallback rather than a figure of the data.
-    FALLBACK_NOTE: ClassVar[str] = (
-        "the request states no installation year, so the asset is assumed to be at mid-life: the price "
-        "basis year {basis} less half its service life of {life:g} years, the engine's fallback: the "
-        "cost database has no entry for {asset_class}; never before the construction year {built}"
-    )
-
-    #: What it says when the country has no device data at all, so both the price basis year and
-    #: the service life are the engine's own choices for a country it cannot price from data.
-    NO_COUNTRY_DATA_NOTE: ClassVar[str] = (
-        "the request states no installation year, so the asset is assumed to be at mid-life: the price "
-        "basis year {basis} (the simulation year, as the engine takes it for a country without device "
-        "data) less half its service life of {life:g} years, the engine's fallback: the cost database "
-        "has no device data for {country}; never before the construction year {built}"
-    )
-
-    #: The shipped cost database, loaded once: it is immutable, and loading it is the expensive part.
-    _database: ClassVar[Optional[CostDatabase]] = None
-
-    @classmethod
-    def database(cls) -> CostDatabase:
-        """The shipped cost database, loaded on first use."""
-        if cls._database is None:
-            cls._database = CostDatabase(None)
-        return cls._database
-
-    @classmethod
-    def price_basis_year(cls, country: str) -> int:
-        """The price basis year a RenoVisor run of this country prices at, as the engine derives it."""
-        return effective_price_basis_year(EconomicParameters(country=country), cls.database(), SimulationSetup.YEAR)
-
-    @classmethod
-    def service_life(cls, asset_class: ComponentType, year: int, country: str) -> Tuple[float, bool]:
-        """The service life the engine reads for one asset class, and whether it is the fallback.
-
-        Args:
-            asset_class: The class to look up.
-            year: The price basis year the entry must be valid at.
-            country: The calculation's country.
-
-        The lookup is the engine's own (:meth:`~hisim.economics.service_life.ServiceLifeLookup.of_asset_class`),
-        which an evaluation repeats, with a ledger, to record the life an asset dated at mid-life
-        cites.
-
-        Returns:
-            ``(years, is_fallback)``: the entry's ``service_life_in_years`` and ``False``, or the
-            engine's fallback and ``True`` when the country's data has no entry for the class, or
-            when the country has no device data at all.
-
-        Raises:
-            CostDataError: When the country prices the class but not at ``year``: a fault of the
-                data, not an unknown class.
-        """
-        life = ServiceLifeLookup.of_asset_class(cls.database(), asset_class, year, country)
-        return float(life.years), life.origin is LifeOrigin.ENGINE_FALLBACK
-
-    @classmethod
-    def installation_year(cls, asset_class: ComponentType, country: str, construction_year: int) -> Tuple[int, str]:
-        """The mid-life installation year of one undated asset, and the sentence that says so.
-
-        Args:
-            asset_class: The asset's class, whose service life halves.
-            country: The calculation's country, for the database lookup and the basis year.
-            construction_year: The building's, the earliest year the asset can be from.
-
-        Returns:
-            ``(installation year, mapping-report note)``.
-        """
-        basis = cls.price_basis_year(country)
-        life, is_fallback = cls.service_life(asset_class, basis, country)
-        year = max(construction_year, basis - int(round(life / 2.0)))
-        if country not in cls.database().devices:
-            note = cls.NO_COUNTRY_DATA_NOTE
-        else:
-            note = cls.FALLBACK_NOTE if is_fallback else cls.NOTE
-        return year, note.format(
-            basis=basis, life=life, built=construction_year, asset_class=asset_class.name, country=country
-        )
-
-
 class DwellingTypes:
     """What the inventory's TABULA typology is to a subsidy programme that bands its amounts.
 
@@ -777,7 +650,7 @@ class EconomicContextBuilder:
     #: The request field naming when a device or an element was installed (E-spec §7), on the
     #: dated ``house`` blocks of the vendored schema; read when stated, defaulted to the
     #: mid-life year (:class:`UnknownAge`) when not.
-    INSTALLATION_YEAR_KEY: ClassVar[str] = "installation_year"
+    INSTALLATION_YEAR_KEY: ClassVar[str] = UnknownAge.INSTALLATION_YEAR_KEY
 
     #: The top-level request block naming who is applying (E-spec §7, the vendored schema's
     #: ``applicant``); read when stated, and every field it does not answer stays undetermined.
@@ -1012,14 +885,15 @@ class EconomicContextBuilder:
         """
         result = EconomicContextResult(context=EconomicContext())
         existing_heating = self._generator_asset(result)
-        register = ExistingAssetRegister(assets=self._register_assets(result, existing_heating))
+        only_facts, only_assets = EconomicsOnlyCosts(self._request, self._applied, self._envelope, self._floor_area()).build(result)
+        register = ExistingAssetRegister(assets=[*self._register_assets(result, existing_heating), *only_assets])
         facts = self._envelope_cost_facts(result)
         kept_elements, living_area = self._kept_element_facts(result), self._living_area(result)
         purchased_sizes, attributes = self._purchased_sizes(), self._technical_attributes(facts)
         result.context = EconomicContext(
             existing_assets=register,
             subsidy_context=self._subsidy_context(result, existing_heating),
-            extra_cost_facts=[*facts, *kept_elements],
+            extra_cost_facts=[*facts, *kept_elements, *only_facts],
             technical_attributes_by_subject=attributes,
             technical_attribute_origins=RequestCostOrigins.technical_attributes(self._request.document, attributes),
             costless_subjects=self._costless_equipment(result),
@@ -2220,33 +2094,9 @@ class EconomicContextBuilder:
         pointer = RequestCostOrigins.year_pointer(self._request.document, self.year_path(block_name))
         return {"installation_year_origin": InstallationYearOrigin.REQUEST, "installation_year_request_pointer": pointer}
 
-    @classmethod
-    def _stated_year(cls, block: Any) -> Optional[int]:
-        """The installation year one raw ``house`` block states, or ``None`` when it states none.
-
-        The one place that decides whether a year is stated, for the register and for the
-        translator's early ``used`` line alike, so the two cannot disagree about one request. The
-        schema's ``integer`` accepts an integral float such as ``2008.0``, so that is a stated
-        year too, and read as the ``int`` it is; a boolean is not a year, although ``True`` is an
-        ``int`` in Python.
-
-        Args:
-            block: The raw block, e.g. ``house["heating"]``; anything that is not a mapping states
-                no year.
-
-        Returns:
-            The stated year, or ``None``.
-        """
-        if not isinstance(block, Mapping):
-            return None
-        value = block.get(cls.INSTALLATION_YEAR_KEY)
-        if isinstance(value, bool):
-            return None
-        if isinstance(value, int):
-            return value
-        if isinstance(value, float) and value.is_integer():
-            return int(value)
-        return None
+    #: The installation year one raw ``house`` block states, or ``None``: :meth:`UnknownAge.stated_year`, the one
+    #: place that decides it for the register, the economics-only subjects and the translator's early ``used`` line.
+    _stated_year = staticmethod(UnknownAge.stated_year)
 
     def _raw_element(self, element: ThermalElement) -> Mapping[str, Any]:
         """The request's raw block for one envelope element, or an empty mapping."""

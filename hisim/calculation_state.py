@@ -260,7 +260,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     SurveyEntry("hisim.renovisor.apply:MeasureRegistry.BY_ID", "the measure-application functions by measure id", "the measure id", StateKind.PURE),
     SurveyEntry("hisim.renovisor.capabilities:ProbeSet._BUILT", "the built probe set and field plan", "the built artifact's key", StateKind.PURE),
     SurveyEntry("hisim.renovisor.contract:ContractFiles._PINNED", "the parsed PINNED.yaml", "path, mtime_ns and size", StateKind.PURE),
-    SurveyEntry("hisim.renovisor.economics:UnknownAge._database", "the shipped immutable cost database", "nothing, a bundled database", StateKind.PURE),
+    SurveyEntry("hisim.renovisor.asset_age:UnknownAge._database", "the shipped immutable cost database", "nothing, a bundled database", StateKind.PURE),
     SurveyEntry(
         "hisim.renovisor.request:InventorySchema.validator",
         "the JSON-schema validator of the home inventory",

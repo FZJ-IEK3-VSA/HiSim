@@ -623,6 +623,67 @@ class ComponentType(str, enum.Enum):
     HEAT_PUMP_BUILDING = "HeatPumpBuilding"  # Heatpump for heating the house
     HEAT_PUMP_DHW = "HeatPumpDHW"  # heatpump for heating domnestic hot water
 
+    # The parts an economics-only measure buys (hisim/renovisor/economics_only_costs.py, bead hisim-economics-only-cost-facts-x4n6):
+    # a facade finish and a roof covering, each in m2 of its element, and the add-ons priced beside them.
+    FACADE_RENDER = "FacadeRender"
+    FACADE_IMPERVIOUS_CLADDING = "FacadeImperviousCladding"
+    FACADE_FACING_MASONRY = "FacadeFacingMasonry"
+    VENTILATED_FACADE = "VentilatedFacade"
+    FACADE_HYDROPHOBIC_COATING = "FacadeHydrophobicCoating"
+    ROOF_COVERING_CONCRETE_TILES = "RoofCoveringConcreteTiles"
+    ROOF_COVERING_CLAY_TILES = "RoofCoveringClayTiles"
+    ROOF_COVERING_SLATE = "RoofCoveringSlate"
+    ROOF_COVERING_METAL = "RoofCoveringMetal"
+    ROOF_COVERING_BITUMEN_MEMBRANE = "RoofCoveringBitumenMembrane"
+    GREEN_ROOF = "GreenRoof"
+    ROOF_REFLECTIVE_PAINT = "RoofReflectivePaint"
+    # The consumer unit (fuse box) together with the electrical installation behind it: one job, as the catalogue's
+    # example says ("the consumer unit and the installation behind it have been renewed"), never the box alone.
+    CONSUMER_UNIT = "ConsumerUnit"
+    # Assessments and surveys: one flat amount each, bought once.
+    HYGROTHERMAL_ASSESSMENT = "HygrothermalAssessment"
+    MOULD_GROWTH_ASSESSMENT = "MouldGrowthAssessment"
+    VENTILATION_CONCEPT = "VentilationConcept"
+    WOODEN_BEAM_END_SURVEY = "WoodenBeamEndSurvey"
+    AIRTIGHTNESS_TEST = "AirtightnessTest"
+    OVERHEATING_RISK_ASSESSMENT = "OverheatingRiskAssessment"
+    ELECTRICAL_GRID_CAPACITY_CHECK = "ElectricalGridCapacityCheck"
+    # Ventilation systems other than heat recovery, which is VENTILATION_SYSTEM; one unit per dwelling.
+    MECHANICAL_EXTRACT_VENTILATION = "MechanicalExtractVentilation"
+    DEMAND_CONTROLLED_EXTRACT_VENTILATION = "DemandControlledExtractVentilation"
+    INTERMITTENT_EXTRACT_VENTILATION = "IntermittentExtractVentilation"
+    WINDOW_TRICKLE_VENTS = "WindowTrickleVents"
+    PASSIVE_STACK_VENTILATION = "PassiveStackVentilation"
+    DIY_AIR_LEAK_SEALING = "DiyAirLeakSealing"
+    CHIMNEY_REMOVAL_COMPLETE = "ChimneyRemovalComplete"
+    CHIMNEY_REMOVAL_INTERNAL = "ChimneyRemovalInternal"
+    # Window shading, one class per type of system of the catalogue, in m2 of shaded window.
+    SHADING_OUTSIDE_AUTOMATED_EXTERIOR = "ShadingOutsideAutomatedExterior"
+    SHADING_OUTSIDE_AUTOMATED_IN_WALL = "ShadingOutsideAutomatedInWall"
+    SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED = "ShadingOutsideAutomatedInWallInsulated"
+    SHADING_OUTSIDE_MANUAL_EXTERIOR = "ShadingOutsideManualExterior"
+    SHADING_OUTSIDE_MANUAL_IN_WALL = "ShadingOutsideManualInWall"
+    SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED = "ShadingOutsideManualInWallInsulated"
+    SHADING_INSIDE_PERMANENT = "ShadingInsidePermanent"
+    SHADING_INSIDE_MANUAL = "ShadingInsideManual"
+    SHADING_INSIDE_AUTOMATIC = "ShadingInsideAutomatic"
+    WINDOW_THERMAL_COVERS = "WindowThermalCovers"
+    HYDRAULIC_BALANCING = "HydraulicBalancing"
+    RADIATOR_REFLECTOR_PANELS = "RadiatorReflectorPanels"
+    LOW_ENERGY_LIGHTING = "LowEnergyLighting"
+    DEHUMIDIFIER_STAND_ALONE = "DehumidifierStandAlone"
+    DEHUMIDIFIER_VENTILATING = "DehumidifierVentilating"
+    WHITE_APPLIANCES = "WhiteAppliances"
+    AIR_CONDITIONER_SPLIT = "AirConditionerSplit"
+    AIR_CONDITIONER_MULTI_SPLIT = "AirConditionerMultiSplit"
+    AIR_CONDITIONER_VRF = "AirConditionerVrf"
+    EVAPORATIVE_COOLER = "EvaporativeCooler"
+    TRADITIONAL_THERMOSTATS = "TraditionalThermostats"
+    SMART_HEATING_CONTROLS = "SmartHeatingControls"
+    SMALL_HYDRO_TURBINE = "SmallHydroTurbine"
+    # The wallbox and its installation for one electric car charged at home; never the car (owner, 2026-12-21).
+    HOME_CHARGER = "HomeCharger"
+
 
 @enum.unique
 class HeatingSystems(str, enum.Enum):

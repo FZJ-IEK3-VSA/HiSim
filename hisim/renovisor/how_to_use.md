@@ -731,6 +731,33 @@ report's `energy_effect_not_simulated` through each stage's record; while `not_i
 lists every such measure, none is acted on and the key is `null` (beads
 hisim-price-zero-energy-measures-c9p1, hisim-price-unsimulated-energy-measures-h2w5).
 
+What such a measure buys is its cost subject (`hisim/renovisor/economics_only_costs.py`, bead
+hisim-economics-only-cost-facts-x4n6). Its `by_subject` row is named by the measure id, and an add-on an
+option switches on is a row of its own beside it (`roof_covering.reflective_paint`,
+`facade_surface.hydrophobic_coating`, `hygrothermal_assessment.includes_mould_growth`, and
+`other_electricity_generation.wind` / `.hydro`). Each part has an asset class (one per value of the option
+that chooses it, e.g. a roof covering per `type_of_system`; an option nothing states takes the house's own
+value, else a default the mapping report calls `approximated`), a size basis and a renewal rule:
+
+- **size**: an element's area as the Building simulates it (facade finish, window covers), an area the
+  occurrence states, else the element's (window shading), the roof's covering area, the conditioned floor
+  area (air sealing), a perimeter strip (foundation insulation), a rated power in kW (an air conditioner by
+  its largest rated cooling capacity, a wind or hydro generator), one unit (a consumer unit, a chimney, a
+  ventilation system), one home charger per electric car charged at home or mixed (`vehicles`, never the
+  car), or one flat job (an assessment);
+- **renewal**: a part every house has (facade finish, roof covering, consumer unit) enters the
+  existing-asset register, dated by the inventory's `installation_year` or at mid-life, so it is renewed
+  like for like with the anyway-cost credit; a part the house may lack (ventilation, shading, cooling,
+  generators, foundation insulation) does so only when `already_performed_measures` states one; a new
+  addition is renewed at the end of its life; an assessment, a survey, a chimney removal, hydraulic
+  balancing and DIY sealing are bought once, never renewed and written down to nothing (`one_off` in
+  `economic_inputs.json`).
+
+The price is the request's per-m2 `cost` band for an area-sized measure that carries one, else the cost
+database's row for the class; without a row in the request's country the row is `unpriced` and its note
+names the missing row. The `consumer_unit` row prices the whole job, the consumer unit and the electrical
+installation behind it, and its note says so.
+
 Every `by_subject[]` row also carries `fixed_operation_in_euro` (schema version 13,
 `hisim-cost-data-l07.1`) for the subject's `FIXED_OPERATION` NPV (such as metering fees and chimney
 sweeps), separate from `maintenance_in_euro`, so a subject's category columns keep summing to

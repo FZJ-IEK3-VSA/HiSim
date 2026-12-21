@@ -1954,7 +1954,7 @@ class StagedEvaluator:
         year. The residual entry copies it (subject, payer), moved to the horizon, recategorized and mirrored into a
         revenue; it cites the records of every entry of that year it sums and the service life it is written down over.
         An increment that the stage active at the horizon does not carry left the house with its base subject and earns
-        nothing.
+        nothing, and neither does a one-off purchase (`ComponentCostFacts.one_off`).
 
         Args:
             placed: The first pass's entries with each one's stage, in timeline order.
@@ -1987,7 +1987,7 @@ class StagedEvaluator:
         residuals: Dict[str, Tuple[int, CashFlowEntry]] = {}
         for subject in sorted(last_install):
             facts = facts_by_subject.get(subject)
-            if facts is None:
+            if facts is None or facts.one_off:  # a one-off purchase leaves nothing to credit at the horizon
                 continue
             if facts.own_register_entry and subject not in in_house:
                 # An increment a later stage removed again -- by shrinking, replacing or dropping

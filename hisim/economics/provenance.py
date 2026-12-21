@@ -47,14 +47,14 @@ class ParameterOrigin(str, enum.Enum):
     # Origins that legitimately carry no source ids:
     @property
     def requires_sources(self) -> bool:
-        """Return whether a record of this origin must cite sources; all do except four exempt origins.
+        """Return whether a record of this origin must cite sources; all do except three exempt origins.
 
-        Simulation outputs, engine defaults, in-memory data and legacy-shim values are exempt; each explains itself in
-        `detail` instead. `ProvenanceLedger.record` enforces this.
+        Simulation outputs, in-memory data and legacy-shim values are exempt; each explains itself in `detail`
+        instead. An engine default cites the registry entry that stands behind the engine's default table, like a
+        data-file value. `ProvenanceLedger.record` enforces this.
         """
         return self not in (
             ParameterOrigin.SIMULATION_OUTPUT,
-            ParameterOrigin.ENGINE_DEFAULT,
             ParameterOrigin.IN_MEMORY_DEFINITION,
             ParameterOrigin.LEGACY_MIGRATION_SHIM,
         )
@@ -63,10 +63,11 @@ class ParameterOrigin(str, enum.Enum):
     def requires_evidence(self) -> bool:
         """Return whether a record of this origin must state the evidence class and the author of its value.
 
-        Only a data-file value (DATABASE_ENTRY) has a provenance block that states them; the other origins carry no
+        A data-file value (DATABASE_ENTRY) states them in the provenance block of its field, an engine default
+        (ENGINE_DEFAULT) in the engine's default table (`engine_defaults.EngineDefaults`); the other origins carry no
         rating. `ProvenanceLedger.record` enforces this.
         """
-        return self == ParameterOrigin.DATABASE_ENTRY
+        return self in (ParameterOrigin.DATABASE_ENTRY, ParameterOrigin.ENGINE_DEFAULT)
 
 
 @dataclass(frozen=True)
@@ -103,8 +104,9 @@ class ParameterProvenance:
 
     `unit` is the unit of `value`, e.g. "EUR/kW" for a heat pump's specific investment, "a" for a service life, "1"
     for a dimensionless share and None for a categorical value. `evidence_class`, `author`, `band_basis` and
-    `derivation` copy the provenance block of a database value's field; a DATABASE_ENTRY record always states the
-    class and the author, other origins leave all four None, as does a ledger archived before they were recorded.
+    `derivation` copy the provenance block of a database value's field, or the engine's statement for an engine
+    default; a DATABASE_ENTRY and an ENGINE_DEFAULT record always state the class and the author, other origins leave
+    all four None, as does a ledger archived before they were recorded.
     """
 
     parameter: str  # dotted path, e.g. "devices_DE.HEAT_PUMP@2024.specific_investment"
@@ -218,7 +220,7 @@ class ProvenanceLedger:
         if record.origin.requires_evidence and (record.evidence_class is None or record.author is None):
             raise ValueError(
                 f"Provenance record for {record.parameter!r} with origin {record.origin.value} states no evidence class "
-                "or no author; a data-file value enters a calculation only with the provenance block of its field."
+                "or no author; a data-file value or an engine default enters a calculation only with its rating."
             )
         existing = self._index.get(record)
         if existing is not None:

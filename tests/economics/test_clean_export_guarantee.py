@@ -20,14 +20,15 @@ from typing import Any, Dict, List
 import pytest
 
 from hisim.economics.calculators.energy import priced_contract
+from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.catalog_entries import FeedInKind
 from hisim.economics.database import CostDatabase, CostDataError
-from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, YearZeroPriceLevel
+from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs
 from hisim.economics.facts import BillingDeterminants
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
 from hisim.economics.results import LifecycleCostResult, RateOrigin
 from hisim.economics.timeline import CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import UncertainValue
@@ -208,7 +209,7 @@ class TestTheProjection:
         """Two years from price basis to plan start scale an Irish year-1 revenue by 1.05**2, a German one not."""
         for country, expected_factor in (("IE", (1.0 + Case.ELECTRICITY_RATE) ** 2), ("DE", 1.0)):
             parameters = _parameters(country, 2026)
-            level = YearZeroPriceLevel(years=2, parameters=parameters, database=database, price_basis_year=2026)
+            level = YearZeroPriceLevel(years=2, parameters=parameters, database=database, price_basis_year=2026, ledger=ProvenanceLedger())
             level.add_energy([priced_contract(EnergyCarrier.ELECTRICITY, 2026, database, parameters)], {})
             entry = CashFlowEntry(
                 year=1,
@@ -223,14 +224,16 @@ class TestTheProvenance:
     """The feed-in revenue cites its own rate, kind and energy, never the purchase price."""
 
     def test_the_irish_revenue_cites_the_clean_export_guarantee_row(self, database) -> None:
-        """Rate and kind from energy_prices_IE.ELECTRICITY_FEED_IN@2026 with its sources, and the energy sold."""
+        """Cite the IE feed-in rate, kind, sources, energy sold and electricity escalation rate."""
         records = _cited_records(_evaluate(database, _parameters("IE", 2026)))
         row = "energy_prices_IE.ELECTRICITY_FEED_IN@2026"
         assert set(records) == {
             f"{row}.working_price_in_euro_per_kwh",
             f"{row}.feed_in_kind",
             "simulation.ELECTRICITY.energy_sold",
+            "parameters.energy_price_escalation_rates.ELECTRICITY",
         }
+        assert records["parameters.energy_price_escalation_rates.ELECTRICITY"].value == Case.ELECTRICITY_RATE
         rate = records[f"{row}.working_price_in_euro_per_kwh"]
         assert rate.origin is ParameterOrigin.DATABASE_ENTRY
         assert rate.value == Case.IE_RATE_IN_EURO_PER_KWH
@@ -247,13 +250,14 @@ class TestTheProvenance:
         assert not any(".ELECTRICITY@" in parameter for parameter in records)
 
     def test_a_stated_rate_cites_the_plan(self, database) -> None:
-        """A stated feed-in rate is a REQUEST record, beside the energy sold."""
+        """A stated feed-in rate is a REQUEST record, beside the energy sold and the configured electricity rate."""
         stated = StatedEnergyPrice(working_price_in_euro_per_kwh=UncertainValue.exact(0.185))
         parameters = _parameters("IE", 2026, energy_prices={EnergyCarrier.ELECTRICITY_FEED_IN: stated})
         records = _cited_records(_evaluate(database, parameters))
         assert {record.origin for record in records.values()} == {
             ParameterOrigin.REQUEST,
             ParameterOrigin.SIMULATION_OUTPUT,
+            ParameterOrigin.CONFIG_OVERRIDE,
         }
 
     def test_the_contract_cites_the_feed_in_sources(self, database) -> None:

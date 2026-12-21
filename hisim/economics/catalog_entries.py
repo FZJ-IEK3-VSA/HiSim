@@ -510,6 +510,22 @@ class EnergyPriceEntry(ProvenancedEntry):
         return converted
 
 
+@dataclass(frozen=True)
+class Co2PriceSegment:
+    """One part of `co2_price_paths.json` that states one evidence statement for all its points.
+
+    That is a country's own path or an EU-wide segment under `eu_shared` that several paths include. Example: the
+    points 2027 to 2045 of the German central path come from the segment at "eu_shared/ets2_central".
+
+    Attributes:
+        location: Where the points stand in the file: "<country>/<path name>" or "eu_shared/<segment name>".
+        statement: The segment's evidence statement: its sources, evidence class and author.
+    """
+
+    location: str
+    statement: "EvidenceStatement"
+
+
 @dataclass
 class Co2PricePath:
     """A named CO2-price trajectory for one country, in EUR per ton CO2.
@@ -517,16 +533,41 @@ class Co2PricePath:
     Carbon pricing is expressed as named `low`/`central`/`high` paths selected by
     `EconomicParameters.co2_price_scenario` ("none" disables it), not as a band, so a result says which path it
     assumed. A path prices a carrier's emissions only for the share in its `co2_price_exposure`. EU-wide segments are
-    shared through `include_eu_shared`.
+    shared through `include_eu_shared`; `segment_by_year` says for each point which segment, and so which
+    statement, it comes from.
     """
 
     country: str
     name: str
     points: List[Tuple[int, float]]  # sorted (year, price)
     source_ids: Tuple[str, ...] = ()
+    segment_by_year: Mapping[int, Co2PriceSegment] = field(default_factory=dict)
+
+    #: Unit of a path point's price: euro per ton CO2.
+    UNIT: ClassVar[str] = "EUR/t"
+
+    def point_at(self, year: int) -> Optional[Tuple[int, float]]:
+        """Return the point that sets the price of a calendar year: the last defined point at or before the year.
+
+        Example: with points 2026 (65 EUR/t) and 2027 (85 EUR/t), 2026 yields ``(2026, 65.0)`` and 2040 yields
+        ``(2027, 85.0)`` if no later point exists.
+
+        Args:
+            year: Calendar year of the emission.
+
+        Returns:
+            The point as ``(year, price in EUR per ton)``, or None for a year before the first point.
+        """
+        found: Optional[Tuple[int, float]] = None
+        for point in self.points:
+            if point[0] <= year:
+                found = point
+            else:
+                break
+        return found
 
     def price(self, year: int) -> float:
-        """Return the price for a calendar year, step-interpolated: the last defined point at or before the year.
+        """Return the price for a calendar year, step-interpolated: the price of `point_at` the year.
 
         Step interpolation because these are statutory corridors that change on fixed dates. Years before the first
         point yield 0; after the last point its value persists.
@@ -537,13 +578,8 @@ class Co2PricePath:
         Returns:
             The carbon price in EUR per ton.
         """
-        price = 0.0
-        for point_year, point_price in self.points:
-            if point_year <= year:
-                price = point_price
-            else:
-                break
-        return price
+        point = self.point_at(year)
+        return 0.0 if point is None else point[1]
 
 
 @dataclass

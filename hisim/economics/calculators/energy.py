@@ -11,8 +11,9 @@ tariff contract, and each bill component is escalated with its own rate:
   year 1 (`resolve_feed_in_escalation_rate`).
 - ENERGY_CO2_PRICE: not escalated; read off the CO2 price path per year.
 
-It also returns the operational CO2 mass per carrier, which `calculators/co2.py` folds into the CO2 result, and
-handles plan-stated energy prices.
+Every entry cites the ledger record of each rate it escalates with, and a CO2 price entry the record of the path
+point it was priced at. It also returns the operational CO2 mass per carrier, which `calculators/co2.py` folds into
+the CO2 result, and handles plan-stated energy prices.
 """
 
 from __future__ import annotations
@@ -25,10 +26,9 @@ from hisim.economics.calculators.annualization import (
     check_simulated_period_fraction,
 )
 from hisim.economics.calculators.escalation import (
-    carrier_escalation_rate,
+    EscalationRecords,
     escalate,
     escalation_factor,
-    resolve_feed_in_escalation_rate,
 )
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.database import CostDatabase, EnergyPriceEntry
@@ -545,14 +545,10 @@ def build_energy_flows(
             if working_component is not None:
                 bill.by_category[CostCategory.ENERGY_WORKING] = working_component.scale(strip)
 
-        carrier_rate = carrier_escalation_rate(carrier, params, database)
-        spread_rate = params.spread_escalation_rate if params.spread_escalation_rate is not None else carrier_rate
-        grid_rate = (
-            params.grid_fee_escalation_rate
-            if params.grid_fee_escalation_rate is not None
-            else params.general_price_escalation_rate
-        )
-        feed_in_rate = resolve_feed_in_escalation_rate(contract, params, database).rate
+        # Each rate is recorded where an entry escalates with it, and that entry cites the record.
+        rates = EscalationRecords(ledger, params, database)
+        carrier_rate = rates.carrier(carrier)
+        working_provenance_ids = provenance_ids + (carrier_rate.provenance_id,)
         co2_path = database.get_co2_price_path(params.country, params.co2_price_scenario)
         emission_factor = price_entry.emission_factor_in_kg_per_kwh
         annual_emissions = annualized.energy_bought_in_kwh * emission_factor
@@ -564,12 +560,17 @@ def build_energy_flows(
         result.raw_flexibility_value_by_carrier[carrier.value] = bill.flexibility_value_in_euro
         flexibility = max(0.0, bill.flexibility_value_in_euro)
         volume_band = working_band + UncertainValue.exact(flexibility)
+        # The flexibility correction escalates at the spread rate, recorded only when there is one.
+        spread_rate = rates.spread(carrier) if flexibility else carrier_rate
+        if flexibility and spread_rate.provenance_id not in working_provenance_ids:
+            working_provenance_ids += (spread_rate.provenance_id,)
+        general_rate = rates.general()
 
         for projection_year in range(1, horizon + 1):
-            working = escalate(volume_band, carrier_rate, projection_year - 1)
+            working = escalate(volume_band, carrier_rate.rate, projection_year - 1)
             if flexibility:
                 working = working - escalate(
-                    UncertainValue.exact(flexibility), spread_rate, projection_year - 1
+                    UncertainValue.exact(flexibility), spread_rate.rate, projection_year - 1
                 )
             if working.maximum != 0 or working.minimum != 0:
                 result.entries.append(
@@ -579,7 +580,7 @@ def build_energy_flows(
                         category=CostCategory.ENERGY_WORKING,
                         subject=carrier.value,
                         subject_kind=SubjectKind.CARRIER,
-                        provenance_ids=provenance_ids,
+                        provenance_ids=working_provenance_ids,
                     )
                 )
             standing = bill.by_category.get(CostCategory.ENERGY_STANDING)
@@ -587,25 +588,24 @@ def build_energy_flows(
                 result.entries.append(
                     CashFlowEntry(
                         year=projection_year,
-                        amount_in_euro=escalate(
-                            standing, params.general_price_escalation_rate, projection_year - 1
-                        ),
+                        amount_in_euro=escalate(standing, general_rate.rate, projection_year - 1),
                         category=CostCategory.ENERGY_STANDING,
                         subject=carrier.value,
                         subject_kind=SubjectKind.CARRIER,
-                        provenance_ids=standing_provenance_ids,
+                        provenance_ids=standing_provenance_ids + (general_rate.provenance_id,),
                     )
                 )
             capacity = bill.by_category.get(CostCategory.ENERGY_CAPACITY_CHARGE)
             if capacity is not None and capacity.maximum:
+                grid_rate = rates.grid_fee()
                 result.entries.append(
                     CashFlowEntry(
                         year=projection_year,
-                        amount_in_euro=escalate(capacity, grid_rate, projection_year - 1),
+                        amount_in_euro=escalate(capacity, grid_rate.rate, projection_year - 1),
                         category=CostCategory.ENERGY_CAPACITY_CHARGE,
                         subject=carrier.value,
                         subject_kind=SubjectKind.CARRIER,
-                        provenance_ids=provenance_ids,
+                        provenance_ids=provenance_ids + (grid_rate.provenance_id,),
                     )
                 )
             feed_in = bill.by_category.get(CostCategory.FEED_IN_REVENUE)
@@ -613,9 +613,12 @@ def build_energy_flows(
                 # An EEG-style fixed tariff stays nominal for its duration (§8.5); a market-linked
                 # rate has no fixed period and follows the electricity price from year 1.
                 within_fixed_period = projection_year <= contract.feed_in.fixed_period_in_years
-                feed_escalation = (
-                    1.0 if within_fixed_period else escalation_factor(feed_in_rate, projection_year - 1)
-                )
+                feed_escalation = 1.0
+                escalated_provenance_ids = feed_in_provenance_ids
+                if not within_fixed_period:
+                    feed_in_rate = rates.feed_in(contract)
+                    feed_escalation = escalation_factor(feed_in_rate.rate, projection_year - 1)
+                    escalated_provenance_ids += (feed_in_rate.provenance_id,)
                 result.entries.append(
                     CashFlowEntry(
                         year=projection_year,
@@ -623,7 +626,7 @@ def build_energy_flows(
                         category=CostCategory.FEED_IN_REVENUE,
                         subject=revenue_subject(carrier),
                         subject_kind=SubjectKind.CARRIER,
-                        provenance_ids=feed_in_provenance_ids,
+                        provenance_ids=escalated_provenance_ids,
                     )
                 )
             # Explicit CO2 price component (§3.5): exposure share of emissions.
@@ -639,7 +642,8 @@ def build_energy_flows(
                             category=CostCategory.ENERGY_CO2_PRICE,
                             subject=carrier.value,
                             subject_kind=SubjectKind.CARRIER,
-                            provenance_ids=provenance_ids,
+                            provenance_ids=provenance_ids
+                            + (database.provenance_for_co2_price(co2_path, year + projection_year - 1, ledger),),
                         )
                     )
         result.emissions.append(

@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass, field
 from typing import ClassVar, Dict, List, Mapping, Optional, Tuple
 
+from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import (
     ProvenanceLedger,
@@ -744,7 +745,8 @@ class LifecycleCostResult:
         Accepted paths: ``total_npv_in_euro``, ``equivalent_annual_cost_in_euro``, ``npv_by_category[CATEGORY]``,
         ``npv_by_component[subject]``, ``npv_by_payer[actor]`` (and ``monthly_cost_year1_in_euro``, which has the NPV's
         entries). The report goes from the value to the contributing entries, to the `ParameterProvenance` records they
-        were built from, to the resolved sources with citation, URL and retrieval date. It backs `python -m
+        were built from, to the resolved sources with citation, URL and retrieval date. The records of the interest
+        rate and the horizon, which discount every entry, are listed as its `discounting_parameters`. It backs `python -m
         hisim.economics explain` and works on archived results, since ledger and result are stored together. Source ids
         ``inline:...`` are values the engine introduced (a scenario overlay, an override's `override_source`) and
         appear as `INLINE` sources.
@@ -761,7 +763,11 @@ class LifecycleCostResult:
         """
         entries = self._entries_for_path(value_path)
         value = self._value_for_path(value_path)
-        report = ProvenanceReport(value_path=f"{self.perspective_id}/{value_path}", value=value)
+        report = ProvenanceReport(
+            value_path=f"{self.perspective_id}/{value_path}",
+            value=value,
+            discounting_parameters=EngineDefaults.discounting_records(self.ledger) if self.ledger is not None else [],
+        )
         source_ids: List[str] = []
         for entry in entries:
             parameters = [self.ledger.get(record_id) for record_id in entry.provenance_ids] if self.ledger else []
@@ -776,6 +782,8 @@ class LifecycleCostResult:
             )
             for parameter in parameters:
                 source_ids.extend(parameter.source_ids)
+        for parameter in report.discounting_parameters:
+            source_ids.extend(parameter.source_ids)
         if self.source_resolver:
             seen = set()
             for source_id in source_ids:

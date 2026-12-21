@@ -16,8 +16,9 @@ from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 from hisim import log
-from hisim.economics.calculators.escalation import escalate, investment_escalation_rate
+from hisim.economics.calculators.escalation import EscalationRecords, escalate, investment_escalation_rate
 from hisim.economics.database import CostDatabase, CostDataError, DeviceEntry, ResolvedDeviceEntry
+from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext
@@ -36,8 +37,8 @@ class ContextResolutionConstants:
     """
 
     #: Service life assumed for a replaced asset that is priced by an override but has no
-    #: database entry to read a service life from.
-    FALLBACK_SERVICE_LIFE_IN_YEARS = 20.0
+    #: database entry to read a service life from; an engine default, recorded as such.
+    FALLBACK_SERVICE_LIFE_IN_YEARS = EngineDefaults.FALLBACK_SERVICE_LIFE_IN_YEARS
 
 
 @dataclass
@@ -489,7 +490,8 @@ def resolve_replaced_asset(
         parameters: Economic parameters: the country and the escalation-rate fallbacks.
         price_basis_year: The economic "today" the replaced asset's price is looked up for.
         ageing_reference_year: Calendar year of the timeline's year 0, at which the replaced asset's age is measured.
-        ledger: Provenance ledger the applied anyway share is recorded in; optional for arithmetic-only tests.
+        ledger: Provenance ledger the applied anyway share and the escalation rate of the credit are recorded in, and
+            cited by the credit entry; optional for arithmetic-only tests.
 
     Returns:
         A `ReplacedAssetOutcome`. `sunk_cost` is always present (possibly zero); `credit_entry` is None unless a
@@ -539,13 +541,16 @@ def resolve_replaced_asset(
             minimum=1.0 - share.maximum,
             maximum=1.0 - share.minimum,
         )
-        rate = investment_escalation_rate(costing.facts.asset_class, parameters, database)
+        rate_class = costing.facts.asset_class
+        rate = investment_escalation_rate(rate_class, parameters, database)
         credit = escalate(gross.multiply_band(non_energy_share), rate, credit_year)
     elif like_for_like.maximum > 0:
-        old_rate = investment_escalation_rate(replaced.asset_class, parameters, database)
+        rate_class = replaced.asset_class
+        old_rate = investment_escalation_rate(rate_class, parameters, database)
         credit = escalate(like_for_like, old_rate, credit_year)
     else:
-        credit = UncertainValue.exact(0.0)
+        # Nothing to credit: the replaced asset's like-for-like price is zero.
+        return ReplacedAssetOutcome(sunk_cost=sunk_cost)
     # The anyway share is applied last, to whichever branch produced the credit, so the report can
     # show the escalated basis and the share as separate factors. The basis is captured before scaling.
     credit_basis = credit.best_estimate
@@ -580,6 +585,8 @@ def resolve_replaced_asset(
                     ),
                 )
             ),
+            # The credit was escalated to its year with this class's investment rate.
+            EscalationRecords(ledger, parameters, database).investment(rate_class).provenance_id,
         )
     return ReplacedAssetOutcome(
         sunk_cost=sunk_cost,

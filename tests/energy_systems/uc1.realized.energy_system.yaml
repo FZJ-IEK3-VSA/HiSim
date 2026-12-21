@@ -38,7 +38,6 @@ components:
       result_dir_path: ${utsp_results}
       name_of_predefined_loadprofile: CHR01 Couple both at Work
       predefined_loadprofile_filepaths: null
-      guid: ''
       calculation_index_for_local_lpg: null
       cars: null
   room_thermostat:

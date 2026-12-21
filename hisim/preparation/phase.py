@@ -38,8 +38,9 @@ class PreparationPhase:
         store.result_for("Occupancy", PreparedKind.HOUSEHOLD_RUN_SERIES)
 
     Per kind, in the plan's order (:class:`hisim.preparation.plan.PreparationPlan`), the phase collects the requests of
-    every configuration not yet prepared, computes their keys, drops duplicates and what the store already holds, and
-    hands the rest to the kind's producer in one call. A producer caches what it computes itself, the LPG store for one
+    every configuration not yet prepared, numbers them where the kind's step numbers its requests (the LPG seeds, D17),
+    computes their keys, drops duplicates and what the store already holds, and hands the rest to the kind's producer
+    in one call. A producer caches what it computes itself, the LPG store for one
     (``hisim.lpg.store``); the phase keeps the results in memory. Configurations prepared by an earlier run of the
     phase with the same store are left as they are, so a simulator can prepare what a Python setup did not.
     """
@@ -59,49 +60,68 @@ class PreparationPhase:
         """
         plan = PreparationPlan(configurations)
         for kind in plan.kinds:
-            pending = [planned for planned in plan.steps_of_kind(kind) if not store.is_prepared(planned.configuration_name, kind)]
-            if pending:
-                cls.prepare_kind(plan, kind, pending, simulation_parameters, store)
+            steps = plan.steps_of_kind(kind)
+            if any(not store.is_prepared(planned.configuration_name, kind) for planned in steps):
+                cls.prepare_kind(plan, kind, steps, simulation_parameters, store)
 
     @classmethod
     def prepare_kind(
         cls,
         plan: PreparationPlan,
         kind: PreparedKind,
-        pending: Sequence[PlannedStep],
+        steps: Sequence[PlannedStep],
         simulation_parameters: Any,
         store: PreparedSeriesStore,
     ) -> None:
-        """Prepare one kind for the configurations given: their requests, the misses in one call per producer, the keys.
+        """Prepare one kind: the requests, numbered where a step numbers them, the misses in one call per producer, the keys.
+
+        A kind whose steps number their requests (``PreparationStep.number_requests``) collects the requests of every
+        step of the kind, prepared earlier or not, because a request's number depends on its position among all of
+        them (D17); a step prepared earlier must then still have the keys it got. Any other kind collects the requests
+        of the steps not yet prepared.
 
         Args:
             plan: the plan, for the providers of what the steps read.
             kind: the kind.
-            pending: the steps of the kind not yet prepared, in the order of their configurations.
+            steps: the planned steps of the kind, in the order of their configurations.
             simulation_parameters: the run's ``SimulationParameters``.
             store: the calculation's store.
 
         Raises:
             PreparationError: listing every configuration whose requests could not be made, raised from the first
-                such error before anything is produced; else listing every request of the kind that failed.
+                such error before anything is produced; listing every step prepared earlier whose keys the numbering
+                changed; else listing every request of the kind that failed.
         """
-        keys_of: List[Tuple[PlannedStep, Tuple[str, ...]]] = []
+        numbering = any(planned.step.number_requests is not None for planned in steps)
+        considered = [planned for planned in steps if numbering or not store.is_prepared(planned.configuration_name, kind)]
+        requested: List[Tuple[PlannedStep, Sequence[Any]]] = []
         refused: List[Tuple[str, str]] = []
         first_refusal: Optional[Exception] = None
-        # Per producer, by identity (a producer may be any callable, hashable or not): the missing keys and requests.
-        producers: Dict[int, Callable[..., Sequence[Any]]] = {}
-        missing: Dict[int, Dict[str, Tuple[str, Any]]] = {}
-        for planned in pending:
+        for planned in considered:
             upstream = {
                 read: store.prepared_results_for(plan.providers[(planned.configuration_name, read)], read)
                 for read in planned.step.reads
             }
             try:
-                requests = planned.step.requests_of(UnsizedConfigView(planned.configuration, kind), simulation_parameters, upstream)
+                requested.append((planned, planned.step.requests_of(UnsizedConfigView(planned.configuration, kind), simulation_parameters, upstream)))
+            except Exception as error:  # pylint: disable=broad-except  # every refusal is listed, then raised together
+                refused.append((planned.configuration_name, f"{type(error).__name__}: {error}"))
+                first_refusal = first_refusal or error
+        keys_of: List[Tuple[PlannedStep, Tuple[str, ...]]] = []
+        # Per producer, by identity (a producer may be any callable, hashable or not): the missing keys and requests.
+        producers: Dict[int, Callable[..., Sequence[Any]]] = {}
+        missing: Dict[int, Dict[str, Tuple[str, Any]]] = {}
+        changed: List[Tuple[str, str]] = []
+        for planned, requests in cls.numbered(requested):
+            try:
                 keys = tuple(planned.step.key_of(request) for request in requests)
             except Exception as error:  # pylint: disable=broad-except  # every refusal is listed, then raised together
                 refused.append((planned.configuration_name, f"{type(error).__name__}: {error}"))
                 first_refusal = first_refusal or error
+                continue
+            if store.is_prepared(planned.configuration_name, kind):
+                if tuple(prepared.key for prepared in store.prepared_results_for(planned.configuration_name, kind)) != keys:
+                    changed.append((planned.configuration_name, "it was prepared earlier with other numbers; prepare every configuration of the kind in one call"))
                 continue
             keys_of.append((planned, keys))
             for key, request in zip(keys, requests):
@@ -110,6 +130,8 @@ class PreparationPhase:
                     missing.setdefault(id(planned.step.produce_missing), {}).setdefault(key, (planned.configuration_name, request))
         if refused:
             raise PreparationError(kind, refused) from first_refusal
+        if changed:
+            raise PreparationError(kind, changed)
         failures: List[Tuple[str, str]] = []
         for producer_id, requests_by_key in missing.items():
             failures.extend(cls.produce(kind, producers[producer_id], requests_by_key, simulation_parameters, store))
@@ -117,6 +139,41 @@ class PreparationPhase:
             raise PreparationError(kind, failures)
         for planned, keys in keys_of:
             store.assign(planned.configuration_name, kind, keys)
+
+    @staticmethod
+    def numbered(requested: Sequence[Tuple[PlannedStep, Sequence[Any]]]) -> List[Tuple[PlannedStep, Sequence[Any]]]:
+        """Hand each numbering function the requests of all its steps at once, in plan order, and return them numbered.
+
+        Example: two occupancies of one and two computed households hand ``LpgCalcSpec.numbered`` three calcspecs and
+        get them back with the seeds 1, 2 and 3; the first occupancy keeps one of them, the second two. A step without
+        ``number_requests`` keeps its requests.
+
+        Args:
+            requested: each step with its requests, in plan order.
+
+        Returns:
+            Each step with its requests, numbered where its step numbers them, in the same order.
+
+        Raises:
+            ValueError: if a numbering function returns a different number of requests than it was handed.
+        """
+        numbered: List[List[Any]] = [list(requests) for _planned, requests in requested]
+        # Per numbering function, by identity: the functions, and the indices of their steps in plan order.
+        functions: Dict[int, Callable[[Sequence[Any]], Sequence[Any]]] = {}
+        indices: Dict[int, List[int]] = {}
+        for index, (planned, _requests) in enumerate(requested):
+            if planned.step.number_requests is not None:
+                functions[id(planned.step.number_requests)] = planned.step.number_requests
+                indices.setdefault(id(planned.step.number_requests), []).append(index)
+        for function_id, function in functions.items():
+            handed = [request for index in indices[function_id] for request in numbered[index]]
+            answered = list(function(handed))
+            if len(answered) != len(handed):
+                raise ValueError(f"The numbering function {function!r} returned {len(answered)} requests for the {len(handed)} it was handed.")
+            remaining = iter(answered)
+            for index in indices[function_id]:
+                numbered[index] = [next(remaining) for _request in numbered[index]]
+        return [(planned, numbered[index]) for index, (planned, _requests) in enumerate(requested)]
 
     @staticmethod
     def produce(

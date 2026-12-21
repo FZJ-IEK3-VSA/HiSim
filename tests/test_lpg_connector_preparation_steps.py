@@ -2,7 +2,7 @@
 
 The occupancy declares ``LPG_HOUSEHOLD_RESULT``, its households' minute profiles, and ``HOUSEHOLD_RUN_SERIES``, the
 series it publishes, cut from them (``roadmap/preparation_phase_spec.md`` §4.2). These tests pin the requests of each
-step and the guids that make duplicated households distinct; what the producers do with the requests is tested in
+step and the seeds the phase gives them; what the producers do with the requests is tested in
 ``tests/lpg/test_store.py`` and ``tests/lpg/test_run_series.py``.
 """
 
@@ -14,9 +14,13 @@ from pylpg.lpgdata import Households
 
 from hisim.components.loadprofilegenerator_utsp_connector import LpgDataAcquisitionMode, UtspLpgConnectorConfig
 from hisim.lpg.calcspec import LpgCalcSpec
+from hisim.lpg.store import LpgProfileStore
 from hisim.lpg.sources import ShippedProfileRequest, ShippedProfileSource
+from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.step import PreparedKind, PreparedResult
+from hisim.preparation.store import PreparedSeriesStore
 from hisim.simulationparameters import SimulationParameters
+from tests.functions_for_testing import LocalLpgStandIn
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -78,10 +82,23 @@ def test_the_run_series_request_names_the_households_results_the_window_the_time
     assert request.with_flexible_appliances is config.profile_with_washing_machine_and_dishwasher
 
 
-def test_duplicated_households_get_guids_counting_down_and_single_ones_guid_1() -> None:
-    """Catches two duplicates given one guid, which would seed them alike and compute one household twice."""
-    chr01, chr02 = Households.CHR01_Couple_both_at_Work, Households.CHR02_Couple_30_64_age_with_work
+def test_the_phase_seeds_the_households_of_every_configuration_upwards_in_plan_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches the seeds counted per configuration instead of over the calculation, a shipped profile counted, or a
+    second preparation of the same configurations giving other seeds (D17)."""
+    computed = UtspLpgConnectorConfig.for_household(
+        "Pair", household=[Households.CHR01_Couple_both_at_Work] * 2, data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG
+    )
+    shipped = UtspLpgConnectorConfig.preset_couple_both_at_work("Shipped")
+    single = UtspLpgConnectorConfig.for_household(
+        "Single", household=Households.CHR02_Couple_30_64_age_with_work, data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG
+    )
+    seen = LocalLpgStandIn.install(monkeypatch, 4_658.0)
 
-    assert UtspLpgConnectorConfig.varied_guids_of([chr01, chr02, chr01]) == ["2", "1", "1"]
-    assert UtspLpgConnectorConfig.varied_guids_of([chr01, chr01, chr01]) == ["3", "2", "1"]
-    assert UtspLpgConnectorConfig.varied_guids_of([chr02]) == ["1"]
+    for _preparation in range(2):
+        store = PreparedSeriesStore()
+        PreparationPhase.run([computed, shipped, single], Runs.PARAMETERS, store)
+        assert [prepared.key for prepared in store.prepared_results_for(single.component_id.key, PreparedKind.LPG_HOUSEHOLD_RESULT)] == [
+            LpgProfileStore.key_of(seen[-1]).digest
+        ]
+
+    assert [(calcspec.household.name[:5], calcspec.random_seed) for calcspec in seen] == [("CHR01", 1), ("CHR01", 2), ("CHR02", 3)] * 2

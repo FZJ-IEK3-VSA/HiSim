@@ -366,7 +366,12 @@ configuration's step got.
   another one in a file changes both profiles. Within one calculation no two calcspecs are equal any more, so the
   store's removal of duplicates (D3) only ever finds profiles that are already cached.
   `lpg_duplicate_seeding.py` and its tests are deleted with this rule, and so are the connector's variation of
-  request guids for duplicates and its `guid` field, if the PR finds no other reader.
+  request guids for duplicates and its `guid` field, if the PR finds no other reader. (PR 7: the only other
+  reader was `identity()`, whose last part, always `-`, goes with it; the two recorded `occupancy_identity` values
+  lose it too.) The phase numbers the requests of every step of the kind, also those of a configuration prepared
+  by an earlier call with the same store, and refuses one whose numbers its position now changes: a Python setup
+  that prepares a household alone (`Simulator.prepare_series`) must prepare every household configuration in that
+  call, in the order of the calculation.
 - **Several households and the multi-zone building (D10).** A household list gives one calcspec per entry, and
   `HOUSEHOLD_RUN_SERIES` sums them in list order, the order of today's sum. Nothing assumes one household
   component per system: the store is keyed by calcspec, the phase keeps results per configuration, and the seeds
@@ -426,7 +431,10 @@ configuration's step got.
   becomes the scope's run directory and receives `prepared_series.json`: one line per configuration and kind with
   the prepared key and the cache file that holds the result. For a household these are its minute-profile
   entries, one per calcspec in list order (D11); the run series are not in the manifest, because they are not
-  filed.
+  filed. A shipped profile is not in it either: it has a prepared key, but it is read from its files and has no
+  cache file. "One line" is one JSON object per configuration and kind, in a JSON list; the file is not JSON lines.
+  A step names the request types whose results it files (`PreparationStep.filed_request_types`), and the manifest
+  fails when such a result is in no cache directory.
 - Exit code 0 when every step has a result, non-zero with the list of failures otherwise.
 - Users: the cluster (prepare once, then start 10,000 jobs on a warm cache), CI (warm the cache and apply the cap
   before the test jobs start), the Rust engine (the manifest names the files to read; Rust cannot compute a key

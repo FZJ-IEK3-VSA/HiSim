@@ -40,6 +40,7 @@ def test_old_component_modules_no_longer_expose_moved_names(module: object, name
         "hisim.components.shared.lpg_local_time",
         "hisim.components.pylpg_workspace",
         "hisim.components.lpg_duplicate_seeding",
+        "hisim.lpg.duplicate_seeding",
     ],
 )
 def test_old_shared_helper_modules_are_removed(module_name: str) -> None:

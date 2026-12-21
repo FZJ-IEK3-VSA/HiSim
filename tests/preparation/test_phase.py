@@ -6,6 +6,7 @@ from typing import Any, List, Sequence
 import pytest
 
 from hisim.preparation.phase import PreparationError, PreparationPhase
+from hisim.preparation.plan import PlannedStep
 from hisim.preparation.step import PreparedKind
 from hisim.preparation.store import PreparedSeriesStore
 from tests.preparation.doubles import Configuration, NumberRequest, Producer, Steps, configuration, numbers_of
@@ -77,6 +78,7 @@ def test_produce_files_the_answers_and_lists_the_failures_and_a_raising_producer
     assert isinstance(raised.value.__cause__, RuntimeError)
 
     def short(requests: Sequence[NumberRequest], simulation_parameters: Any) -> List[Any]:
+        del requests, simulation_parameters
         return []
 
     with pytest.raises(ValueError, match="answered 0 of 1 requests"):
@@ -105,3 +107,65 @@ def test_every_configuration_whose_requests_fail_is_listed_before_anything_is_pr
     assert raised.value.failures == (("First", "KeyError: 'no profile First'"), ("Third", "KeyError: 'no profile Third'"))
     assert isinstance(raised.value.__cause__, KeyError) and "First" in str(raised.value.__cause__)
     assert producer.calls == []
+
+
+class Numbering:
+    """A numbering function of the doubles: adds 100 times the request's position among all requests of the kind."""
+
+    @staticmethod
+    def positions(requests: Sequence[NumberRequest]) -> List[NumberRequest]:
+        """Return each request with its number raised by 100 times its position, counted from 1."""
+        return [NumberRequest(request.number + 100 * position) for position, request in enumerate(requests, start=1)]
+
+    @staticmethod
+    def dropping(requests: Sequence[NumberRequest]) -> List[NumberRequest]:
+        """Return one request fewer than handed: a broken numbering function."""
+        return list(requests)[1:]
+
+
+@pytest.mark.base
+def test_a_numbering_step_numbers_the_requests_of_every_configuration_in_plan_order() -> None:
+    """Catches the numbering done per configuration, out of plan order, or after the keys were computed."""
+    producer = Producer()
+    numbered = Configuration.with_steps(dataclasses.replace(Steps.numbers(producer), number_requests=Numbering.positions))
+    store = PreparedSeriesStore()
+
+    PreparationPhase.run([configuration(numbered, "First", 1, 2), configuration(numbered, "Second", 3)], None, store)
+
+    assert producer.calls == [[101, 202, 303]]
+    assert store.results_for("Second", PreparedKind.LPG_HOUSEHOLD_RESULT) == (3030,)
+
+
+@pytest.mark.base
+def test_a_configuration_prepared_alone_before_refuses_numbers_that_its_position_changes() -> None:
+    """Catches a configuration keeping the numbers of an earlier preparation that no longer match its position."""
+    numbered = Configuration.with_steps(dataclasses.replace(Steps.numbers(Producer()), number_requests=Numbering.positions))
+    first, second = configuration(numbered, "First", 1), configuration(numbered, "Second", 2)
+    store = PreparedSeriesStore()
+    PreparationPhase.run([second], None, store)
+    PreparationPhase.run([second], None, store)
+
+    with pytest.raises(PreparationError, match="Second.*prepared earlier with other numbers"):
+        PreparationPhase.run([first, second], None, store)
+
+
+@pytest.mark.base
+def test_numbered_hands_each_function_all_its_requests_and_refuses_a_count_it_changes() -> None:
+    """Catches a numbering function called per step, steps without one numbered, or a lost request passing unnoticed."""
+    plan_steps = [
+        (planned_step(Numbering.positions, "First"), [NumberRequest(1), NumberRequest(2)]),
+        (planned_step(None, "Plain"), [NumberRequest(5)]),
+        (planned_step(Numbering.positions, "Second"), [NumberRequest(3)]),
+    ]
+
+    numbered = PreparationPhase.numbered(plan_steps)
+
+    assert [requests for _planned, requests in numbered] == [[NumberRequest(101), NumberRequest(202)], [NumberRequest(5)], [NumberRequest(303)]]
+    with pytest.raises(ValueError, match="returned 0 requests for the 1"):
+        PreparationPhase.numbered([(planned_step(Numbering.dropping, "First"), [NumberRequest(1)])])
+
+
+def planned_step(number_requests: Any, name: str) -> PlannedStep:
+    """Return a planned step of the numbers double with a numbering function, or none."""
+    step = dataclasses.replace(Steps.numbers(Producer()), number_requests=number_requests)
+    return PlannedStep(configuration_name=name, configuration=configuration(Configuration.with_steps(step), name), step=step)

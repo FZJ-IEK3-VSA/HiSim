@@ -21,7 +21,7 @@ differ only in what the sizing gave them (``roadmap/preparation_phase_spec.md`` 
 import enum
 from dataclasses import dataclass
 from types import ModuleType
-from typing import Any, Callable, ClassVar, FrozenSet, Mapping, Sequence, Tuple
+from typing import Any, Callable, ClassVar, FrozenSet, Mapping, Optional, Sequence, Tuple
 
 from hisim.caching.keys import CacheKey
 from hisim.config import sizable_fields
@@ -98,6 +98,10 @@ class PreparationStep:
     #: the manifest of ``hisim energy-system prepare`` and a shipped profile, read from its files, is not; the run-series
     #: step names nothing (D11).
     filed_request_types: Tuple[type, ...] = ()
+    #: Optional: receives the requests of every step of the kind in plan order, before their keys are computed, and
+    #: returns them numbered, one for one. The LPG step gives its calcspecs the seeds 1, 2, 3, ... with it (D17),
+    #: because a seed depends on the calcspec's position in the calculation, not on one configuration alone.
+    number_requests: Optional[Callable[[Sequence[Any]], Sequence[Any]]] = None
 
     def cache_key_of(self, request: Any) -> CacheKey:
         """Return the cache key of a request's result.

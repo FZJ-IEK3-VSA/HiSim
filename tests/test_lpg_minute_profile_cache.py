@@ -20,9 +20,7 @@ import json
 import math
 import os
 import pathlib
-import subprocess
-import sys
-from typing import ClassVar, Dict, List, Optional, Sequence
+from typing import ClassVar, List, Optional, Sequence
 
 import pytest
 from pylpg.lpgdata import EnergyIntensityType, Households
@@ -49,14 +47,6 @@ __license__ = "MIT"
 __version__ = "1"
 __maintainer__ = "Noah Pflugradt"
 __status__ = "development"
-
-#: Independent SHA-256 seed literals (first four digest bytes, masked to 0x7FFFFFFF) for pinned guids.
-PINNED_SEED_OF_GUID_1 = 1803989619
-PINNED_SEED_OF_GUID_2 = 1416846906
-PINNED_SEED_OF_GUID_A = 722708702
-PINNED_SEED_OF_GUID_B = 869145478
-PINNED_SEED_OF_SHARED_1 = 127684283
-PINNED_SEED_OF_SHARED_2 = 655910220
 
 
 class FakeGenerator:
@@ -106,54 +96,46 @@ class FakeGenerator:
 
 
 class ApartmentGenerator:
-    """Stands in for the whole computation: gives every calcspec a constant profile of its own and records the requests.
+    """Stands in for the whole computation: gives every calcspec a constant profile of its own and records the seeds.
 
-    A building of three apartments of one household type has the seeds of the guids 3, 2 and 1: the generator's
-    default for the first, :data:`PINNED_SEED_OF_GUID_2` and :data:`PINNED_SEED_OF_GUID_1` for the others. The
-    profile of the apartment with guid ``g`` has ``g`` residents awake in every minute, ``g`` W of electricity and
-    ``g`` l of warm water per minute, and its guid in its car and flexibility data, so the building's sum is 6
-    residents and 6 W in every minute, and an apartment counted twice or served another apartment's profile shows in
-    the sum and in the car data.
+    A building of three apartments of one household type has the seeds 1, 2 and 3 (D17). The profile of the apartment
+    with seed ``s`` has ``s`` residents awake in every minute, ``s`` W of electricity and ``s`` l of warm water per
+    minute, and its seed in its car and flexibility data, so the building's sum is 6 residents and 6 W in every minute,
+    and an apartment counted twice or served another apartment's profile shows in the sum and in the car data.
     """
 
     #: The minutes of each profile: three days, which cover the two-day runs of the tests from 1 January 2021.
     MINUTES_PER_PROFILE: ClassVar[int] = 3 * 24 * 60
     #: The electricity of one profile unit, in kWh per minute: 1 W for one minute.
-    ELECTRICITY_PER_GUID_UNIT_IN_KWH: ClassVar[float] = 1 / 60_000
-    #: The guid each apartment's seed was derived from.
-    GUID_OF_SEED: ClassVar[Dict[int, str]] = {
-        LpgCalcSpec.UNSEEDED_RANDOM_SEED: "3",
-        PINNED_SEED_OF_GUID_2: "2",
-        PINNED_SEED_OF_GUID_1: "1",
-    }
+    ELECTRICITY_PER_SEED_UNIT_IN_KWH: ClassVar[float] = 1 / 60_000
 
     def __init__(self) -> None:
         """Start with no request made."""
-        self.requested_guids: List[str] = []
+        self.requested_seeds: List[int] = []
 
     @classmethod
-    def profile_of(cls, guid: str) -> LpgMinuteProfile:
-        """Return the profile the generator gives the apartment with ``guid``; its values are described on the class.
+    def profile_of(cls, seed: int) -> LpgMinuteProfile:
+        """Return the profile the generator gives the apartment with ``seed``; its values are described on the class.
 
         Args:
-            guid: the apartment's guid, a whole number as a string.
+            seed: the apartment's random seed.
 
         Returns:
             LpgMinuteProfile: the apartment's profile, from 1 January 2021 00:00 on the wall clock.
         """
-        units = int(guid)
+        units = seed
         return LpgMinuteProfile(
             start_time="2021-01-01T00:00:00",
             persons_at_high_activity=[float(units)] * cls.MINUTES_PER_PROFILE,
             persons_at_low_activity=[0.0] * cls.MINUTES_PER_PROFILE,
-            electricity_per_minute_in_kwh=[units * cls.ELECTRICITY_PER_GUID_UNIT_IN_KWH] * cls.MINUTES_PER_PROFILE,
+            electricity_per_minute_in_kwh=[units * cls.ELECTRICITY_PER_SEED_UNIT_IN_KWH] * cls.MINUTES_PER_PROFILE,
             electricity_without_flexible_appliances_per_minute_in_kwh=[0.0] * cls.MINUTES_PER_PROFILE,
             warm_water_per_minute_in_liter=[float(units)] * cls.MINUTES_PER_PROFILE,
             inner_device_heat_gains_per_minute_in_kwh=[0.0] * cls.MINUTES_PER_PROFILE,
-            flexibility={"guid": guid},
-            car_states={"guid": guid},
-            car_locations={"guid": guid},
-            driving_distances={"guid": guid},
+            flexibility={"seed": seed},
+            car_states={"seed": seed},
+            car_locations={"seed": seed},
+            driving_distances={"seed": seed},
         )
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -164,11 +146,10 @@ class ApartmentGenerator:
         """
 
         def computed_profiles_of(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> List[LpgMinuteProfile]:
-            """Record each calcspec's guid and return its profile."""
+            """Record each calcspec's seed and return its profile."""
             del store, cache_directory
-            guids = [self.GUID_OF_SEED[calcspec.random_seed] for calcspec in calcspecs]
-            self.requested_guids.extend(guids)
-            return [self.profile_of(guid) for guid in guids]
+            self.requested_seeds.extend(calcspec.random_seed for calcspec in calcspecs)
+            return [self.profile_of(calcspec.random_seed) for calcspec in calcspecs]
 
         monkeypatch.setattr(LpgProfileStore, "computed_profiles_of", computed_profiles_of)
 
@@ -343,7 +324,7 @@ class Runs:
 
     @staticmethod
     def calcspecs(parameters: SimulationParameters, config: UtspLpgConnectorConfig) -> List[LpgCalcSpec]:
-        """Return the calcspecs of an occupancy, without reading its profile.
+        """Return the calcspecs of an occupancy, numbered as the preparation phase numbers an occupancy alone, without reading its profile.
 
         Args:
             parameters: the run's parameters.
@@ -352,7 +333,7 @@ class Runs:
         Returns:
             List[LpgCalcSpec]: one calcspec per household.
         """
-        return list(UtspLpgConnectorConfig.calcspecs_of_the_households(config, parameters))
+        return LpgCalcSpec.numbered(UtspLpgConnectorConfig.calcspecs_of_the_households(config, parameters))
 
     @staticmethod
     def series(occupancy: UtspLpgConnector) -> List[list]:
@@ -462,8 +443,7 @@ def test_the_calcspec_names_the_household_the_year_the_intensity_and_the_release
     """Catches one household's or one year's profile served for another, or the two appliance variants cached twice.
 
     The calcspec states the household, its energy intensity, the year's days, the seed and the LoadProfileGenerator
-    release. A single household's request guid does not change its profile, and both electricity variants are in
-    one entry, so neither the guid nor the appliance flag is part of it.
+    release. Both electricity variants are in one entry, so the appliance flag is not part of it.
     """
     week = Runs.parameters(tmp_path, days=7, seconds_per_timestep=60)
     next_year = Runs.parameters(tmp_path, days=7, seconds_per_timestep=60, start=datetime.datetime(2022, 1, 1))
@@ -471,7 +451,7 @@ def test_the_calcspec_names_the_household_the_year_the_intensity_and_the_release
     [calcspec] = Runs.calcspecs(week, config)
 
     assert calcspec.household.name == "CHR01 Couple both at Work"
-    assert calcspec.random_seed == LpgCalcSpec.UNSEEDED_RANDOM_SEED
+    assert calcspec.random_seed == LpgCalcSpec.FIRST_RANDOM_SEED
     assert calcspec.lpg_release == PylpgWorkspace.lpg_release()
     assert Runs.calcspecs(next_year, config)[0].first_day == "2022-01-01"
     for other_config in (
@@ -479,123 +459,43 @@ def test_the_calcspec_names_the_household_the_year_the_intensity_and_the_release
         dataclasses.replace(config, energy_intensity=EnergyIntensityType.EnergyIntensive),
     ):
         assert Runs.calcspecs(week, other_config) != [calcspec]
-    for same_config in (
-        dataclasses.replace(config, guid="2"),
-        dataclasses.replace(config, profile_with_washing_machine_and_dishwasher=False),
-    ):
-        assert Runs.calcspecs(week, same_config) == [calcspec]
+    assert Runs.calcspecs(week, dataclasses.replace(config, profile_with_washing_machine_and_dishwasher=False)) == [calcspec]
 
 
 @pytest.mark.base
-def test_seed_of_is_stable_across_processes_in_range_and_guid_dependent() -> None:
-    """Catches a seed built from Python's salted hash, outside pylpg's range, or independent of the guid."""
-    guids = ["1", "2", "guid-a", "guid-b"]
-    seeds = [UtspLpgConnector.seed_of(guid) for guid in guids]
+def test_a_mixed_list_seeds_every_household_upwards_equal_ones_too(tmp_path: pathlib.Path) -> None:
+    """Catches a household of a list left unseeded, two households of a list given one seed, or one household skipped.
 
-    assert seeds == [
-        PINNED_SEED_OF_GUID_1,
-        PINNED_SEED_OF_GUID_2,
-        PINNED_SEED_OF_GUID_A,
-        PINNED_SEED_OF_GUID_B,
-    ]
-    assert all(isinstance(seed, int) and 0 <= seed < 2**31 for seed in seeds)
-    assert len(set(seeds)) == len(guids)
-
-    code = "from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnector; print(UtspLpgConnector.seed_of('1'))"
-    outputs = []
-    for hash_seed in ("1", "12345"):
-        environment = dict(os.environ)
-        environment["PYTHONHASHSEED"] = hash_seed
-        completed = subprocess.run(
-            [sys.executable, "-c", code], check=True, capture_output=True, text=True, env=environment
-        )
-        outputs.append(int(completed.stdout.strip()))
-    assert outputs == [PINNED_SEED_OF_GUID_1, PINNED_SEED_OF_GUID_1]
-
-
-@pytest.mark.base
-def test_local_lpg_random_seeds_keep_the_first_occurrence_and_distinguish_duplicates() -> None:
-    """Catches a seed applied to the first occurrence, a repeated seed for a duplicate, or a silent length mismatch."""
-    household = Households.CHR01_Couple_both_at_Work
-
-    assert UtspLpgConnector.local_lpg_random_seeds_of_households([household], ["1"]) == [None]
-    assert UtspLpgConnector.local_lpg_random_seeds_of_households(
-        [household, household, household], ["3", "2", "1"]
-    ) == [None, PINNED_SEED_OF_GUID_2, PINNED_SEED_OF_GUID_1]
-    explicit = UtspLpgConnector.local_lpg_random_seeds_of_households(
-        [household, household, household], ["shared", "shared", "shared"]
-    )
-    assert explicit == [
-        None,
-        PINNED_SEED_OF_SHARED_1,
-        PINNED_SEED_OF_SHARED_2,
-    ]
-    assert explicit[1] is not None and explicit[2] is not None and explicit[1] != explicit[2]
-    with pytest.raises(ValueError, match="Expected one guid per household"):
-        UtspLpgConnector.local_lpg_random_seeds_of_households([household, household], ["1"])
-
-
-@pytest.mark.base
-def test_local_lpg_random_seeds_keep_each_household_types_first_occurrence(tmp_path: pathlib.Path) -> None:
-    """Catches a global first-occurrence rule seeding the first occurrence of every later household type.
-
-    In ``[A, B, B]`` both A's and the first B keep the generator default seed; only the second B is seeded. The
-    mixed list's first B therefore has the calcspec, and the cache entry, of B alone, and the duplicate B one of its
-    own.
+    In ``[A, B, B]`` the seeds are 1, 2 and 3 (D17), so the three calcspecs, and their cache entries, all differ. B alone
+    has seed 1 and so shares no calcspec with the list's B households.
     """
     household_a = Households.CHR01_Couple_both_at_Work
     household_b = Households.CHR02_Couple_30_64_age_with_work
-
-    seeds = UtspLpgConnector.local_lpg_random_seeds_of_households(
-        [household_a, household_b, household_b], ["1", "2", "1"]
-    )
-    assert seeds == [None, None, PINNED_SEED_OF_GUID_1]
-
     parameters = Runs.parameters(tmp_path, days=2, seconds_per_timestep=60)
+
     mixed = Runs.calcspecs(parameters, Runs.config(household=[household_a, household_b, household_b]))
     [single_b] = Runs.calcspecs(parameters, Runs.config(household=[household_b]))
 
     assert [calcspec.household.name for calcspec in mixed] == [household_a.Name, household_b.Name, household_b.Name]
-    assert [calcspec.random_seed for calcspec in mixed] == [0, 0, PINNED_SEED_OF_GUID_1]
-    assert mixed[1] == single_b
-    assert mixed[2] != single_b
-    assert LpgProfileStore.key_of(mixed[1]).digest != LpgProfileStore.key_of(mixed[2]).digest
+    assert [calcspec.random_seed for calcspec in mixed] == [1, 2, 3]
+    assert single_b.random_seed == 1 and single_b not in mixed
+    assert len({LpgProfileStore.key_of(calcspec).digest for calcspec in mixed}) == 3
 
 
 @pytest.mark.base
-def test_a_duplicate_list_keeps_the_first_default_seed_and_seeds_later_duplicates(
+def test_a_duplicate_list_reaches_the_generator_with_the_seeds_one_two_three_and_caches_each_household(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Catches local duplicates all receiving the generator default seed instead of one seed from their guid."""
+    """Catches duplicates computed with one seed, or cached in one entry, or the numbering lost before the generator."""
     household = Households.CHR01_Couple_both_at_Work
     parameters = Runs.parameters(tmp_path, days=2, seconds_per_timestep=60)
     generator = SeededFakeGenerator(tmp_path)
     generator.install(monkeypatch)
 
-    occupancy = Runs.occupancy(parameters, Runs.config(household=[household, household]))
+    occupancy = Runs.occupancy(parameters, Runs.config(household=[household, household, household]))
 
-    assert generator.seeds == [0, PINNED_SEED_OF_GUID_1]
-    assert [calcspec.random_seed for calcspec in Runs.calcspecs(parameters, occupancy.utsp_config)] == [0, PINNED_SEED_OF_GUID_1]
-
-
-@pytest.mark.base
-def test_an_explicit_guid_list_seeds_its_duplicates_distinctly_and_caches_each_household(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Catches an explicit-guid list request computing every duplicate with the same seed or caching them in one entry."""
-    household = Households.CHR01_Couple_both_at_Work
-    households = [household, household, household]
-    parameters = Runs.parameters(tmp_path, days=2, seconds_per_timestep=60)
-    config = dataclasses.replace(Runs.config(household=households), guid="shared")
-    expected_seeds = [0, PINNED_SEED_OF_SHARED_1, PINNED_SEED_OF_SHARED_2]
-
-    assert [calcspec.random_seed for calcspec in Runs.calcspecs(parameters, config)] == expected_seeds
-
-    generator = SeededFakeGenerator(tmp_path)
-    generator.install(monkeypatch)
-    occupancy = Runs.occupancy(parameters, config)
-
-    assert generator.seeds == expected_seeds
+    assert generator.seeds == [1, 2, 3]
+    assert [calcspec.random_seed for calcspec in Runs.calcspecs(parameters, occupancy.utsp_config)] == [1, 2, 3]
     assert len({entry.path for entry in Runs.entries(occupancy)}) == 3
 
 
@@ -603,8 +503,8 @@ def test_an_explicit_guid_list_seeds_its_duplicates_distinctly_and_caches_each_h
 def test_a_single_list_entry_and_a_pairs_first_household_share_one_entry_and_its_duplicate_has_its_own(tmp_path: pathlib.Path) -> None:
     """Catches a single household list and a pair's second duplicate sharing one entry, or equal requests kept apart.
 
-    The single household and the pair's first are both unseeded CHR01 of 2021, so they are one calcspec whatever their
-    request guids ("1" and "2"); the pair's second is seeded from its guid "1".
+    The single household and the pair's first are both CHR01 of 2021 with seed 1, so they are one calcspec; the pair's
+    second has seed 2.
     """
     household = Households.CHR01_Couple_both_at_Work
     parameters = Runs.parameters(tmp_path, days=2, seconds_per_timestep=60)
@@ -613,7 +513,7 @@ def test_a_single_list_entry_and_a_pairs_first_household_share_one_entry_and_its
     pair = Runs.calcspecs(parameters, Runs.config(household=[household, household]))
 
     assert single == pair[0]
-    assert pair[1] == dataclasses.replace(single, random_seed=PINNED_SEED_OF_GUID_1)
+    assert pair[1] == dataclasses.replace(single, random_seed=2)
     assert LpgProfileStore.key_of(single).digest != LpgProfileStore.key_of(pair[1]).digest
 
 
@@ -627,10 +527,10 @@ def test_duplicate_profiles_differ_and_cold_warm_reruns_are_bit_identical_with_a
     generator.install(monkeypatch)
     parameters = Runs.parameters(tmp_path, days=2, seconds_per_timestep=60)
     config = Runs.config(household=[household, household])
-    duplicate_seed = PINNED_SEED_OF_GUID_1
+    duplicate_seed = 2
 
     cold = Runs.occupancy(parameters, config)
-    assert generator.seeds == [0, duplicate_seed]
+    assert generator.seeds == [1, duplicate_seed]
     entries = Runs.entries(cold)
     assert len(entries) == 2
     profiles = [LpgProfileStore.read_entry(entry.path) for entry in entries]
@@ -639,13 +539,13 @@ def test_duplicate_profiles_differ_and_cold_warm_reruns_are_bit_identical_with_a
     assert f'"random_seed":{duplicate_seed}' in duplicate_metadata
 
     warm = Runs.occupancy(parameters, config)
-    assert generator.seeds == [0, duplicate_seed]
+    assert generator.seeds == [1, duplicate_seed]
     assert_bit_identical(Runs.series(warm), Runs.series(cold))
 
     for entry in entries:
         os.remove(entry.path)
     cold_again = Runs.occupancy(parameters, config)
-    assert generator.seeds == [0, duplicate_seed, 0, duplicate_seed]
+    assert generator.seeds == [1, duplicate_seed, 1, duplicate_seed]
     assert_bit_identical(Runs.series(cold_again), Runs.series(cold))
 
 
@@ -688,10 +588,9 @@ def test_a_household_missing_from_the_cache_after_hits_is_counted_once(tmp_path:
 
     A building of three apartments is computed once, so the cache holds an entry per apartment, and the entry of the
     apartment the occupancy reads last is deleted. The run after that reads two hits and then one miss, in this
-    order. The guids of duplicated households descend, 3, 2, 1, so a cache filled by growing buildings misses the
-    first entry it reads, before any hit; an interrupted run leaves the last one missing, and so does this test. The
-    run must compute only the missing apartment and give the series, the car data and the flexibility events of the
-    complete cold run: 6 residents in every minute, one entry per apartment.
+    order. An interrupted run leaves the last entry missing, and so does this test. The run must compute only the
+    missing apartment and give the series, the car data and the flexibility events of the complete cold run: 6
+    residents in every minute, one entry per apartment.
     """
     generator = ApartmentGenerator()
     generator.install(monkeypatch)
@@ -700,7 +599,7 @@ def test_a_household_missing_from_the_cache_after_hits_is_counted_once(tmp_path:
     config = Runs.config(household=apartments)
 
     cold = Runs.occupancy(parameters, config)
-    assert generator.requested_guids == ["3", "2", "1"]
+    assert generator.requested_seeds == [1, 2, 3]
     assert Runs.series(cold)[4] == [6] * 2 * 1440
     os.remove(Runs.entries(cold)[-1].path)
     # Without a hit before the miss the test would pass with the defect present.
@@ -708,12 +607,12 @@ def test_a_household_missing_from_the_cache_after_hits_is_counted_once(tmp_path:
 
     partial = Runs.occupancy(parameters, config)
 
-    assert generator.requested_guids == ["3", "2", "1", "1"]
+    assert generator.requested_seeds == [1, 2, 3, 3]
     assert_bit_identical(Runs.series(partial), Runs.series(cold))
-    guid_of_each_apartment = [{"guid": guid} for guid in ("3", "2", "1")]
+    seed_of_each_apartment = [{"seed": seed} for seed in (1, 2, 3)]
     assert partial.car_data_dict == {
-        "car_states": guid_of_each_apartment,
-        "car_locations": guid_of_each_apartment,
-        "driving_distances": guid_of_each_apartment,
+        "car_states": seed_of_each_apartment,
+        "car_locations": seed_of_each_apartment,
+        "driving_distances": seed_of_each_apartment,
     }
-    assert partial.flexibility_data_dict == {"flexibility": guid_of_each_apartment}
+    assert partial.flexibility_data_dict == {"flexibility": seed_of_each_apartment}

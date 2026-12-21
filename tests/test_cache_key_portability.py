@@ -111,7 +111,6 @@ def test_what_decides_the_occupancy_profile_still_moves_its_key() -> None:
     """
     baseline = UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
 
-    assert Keys.of(baseline) != Keys.of(dataclasses.replace(baseline, guid="another-seed"))
     assert Keys.of(baseline) != Keys.of(dataclasses.replace(baseline, profile_with_washing_machine_and_dishwasher=False))
     assert baseline.energy_intensity is not EnergyIntensityType.EnergyIntensive, "pick another member below"
     other_intensity = EnergyIntensityType.EnergyIntensive

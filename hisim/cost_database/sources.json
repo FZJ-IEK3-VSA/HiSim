@@ -928,7 +928,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Seen only as a search result for the second estimate of the hygrothermal assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"If the cost of the goods used in carrying out the work does not exceed two-thirds of the total price, the rate which applies to the service then applies to the entire transaction.\" It does not support the point it was listed for, that a consultant's service carries 23 % VAT: the page does not state the rate of professional services. Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading. Excerpt: \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\""
+      "notes": "Seen only as a search result for the second estimate of the hygrothermal assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"If the cost of the goods used in carrying out the work does not exceed two-thirds of the total price, the rate which applies to the service then applies to the entire transaction.\" It does not support the point it was listed for, that a consultant's service carries 23 % VAT: the page does not state the rate of professional services. Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation. Excerpt: \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\""
     },
     {
       "id": "src_web_aivc_sites_default_files_vip_48_3_pdf",
@@ -958,7 +958,7 @@
       "retrieved": "2026-12-21",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Seen only as a search result for the second estimate of the ventilation concept in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"Cost: \u20ac3,500\u20136,000 fully installed.\" The price is that of an installed MVHR system; the page states no fee for a ventilation concept. The page states no publication date; publication_year is the year it was retrieved."
+      "notes": "Seen only as a search result for the second estimate of the ventilation concept in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"Cost: \u20ac3,500\u20136,000 fully installed.\" The price is that of an installed MVHR system; the page states no fee for a ventilation concept. The page states no publication date; publication_year is the year it was retrieved. Page opened by the first estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"Cost: \u20ac1,500\u20133,000 for a whole-house system of demand-controlled extracts plus trickle vents in bedrooms and living rooms.\""
     },
     {
       "id": "src_web_ecovent_heat_recovery_ventilation_cost_ireland",
@@ -968,7 +968,7 @@
       "retrieved": "2026-12-21",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Seen only as a search result for the second estimate of the ventilation concept in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"whole-house MVHR (heat recovery ventilation) in Ireland costs from \u20ac6,200 including VAT for a home up to about 100 m\u00b2\" Excerpt: \"Send us your floor plans and we reply by e-mail with a design-based quote.\" It supports that an installer's quote includes the design and states no separate fee for it."
+      "notes": "Seen only as a search result for the second estimate of the ventilation concept in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"whole-house MVHR (heat recovery ventilation) in Ireland costs from \u20ac6,200 including VAT for a home up to about 100 m\u00b2\" Excerpt: \"Send us your floor plans and we reply by e-mail with a design-based quote.\" It supports that an installer's quote includes the design and states no separate fee for it. Page opened by the first estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"Installed MVHR from \u20ac6,200 incl. VAT, MEV/DCV from \u20ac2,200.\""
     },
     {
       "id": "src_web_osber_how_much_do_home_ventilation_systems_cost_in_ireland",
@@ -978,7 +978,7 @@
       "retrieved": "2026-12-21",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Seen only as a search result for the second estimate of the ventilation concept in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"A proper ventilation layout must be designed to suit your home\u2019s structure and air requirements. Cost: \u20ac500 \u2013 \u20ac1500 Some installers include this in the overall quote\" Excerpt: \"Once installed, the system must be tested to meet ventilation standards. Cost: \u20ac300 \u2013 \u20ac800\" The estimate's reasoning calls the \u20ac300-800 for balancing and certificates the nearest published design-stage item; the page also prices the design of an MVHR system, at \u20ac500-1500, which the search result did not show. The page states no publication date; publication_year is the year it was retrieved."
+      "notes": "Seen only as a search result for the second estimate of the ventilation concept in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"A proper ventilation layout must be designed to suit your home\u2019s structure and air requirements. Cost: \u20ac500 \u2013 \u20ac1500 Some installers include this in the overall quote\" Excerpt: \"Once installed, the system must be tested to meet ventilation standards. Cost: \u20ac300 \u2013 \u20ac800\" The estimate's reasoning calls the \u20ac300-800 for balancing and certificates the nearest published design-stage item; the page also prices the design of an MVHR system, at \u20ac500-1500, which the search result did not show. The page states no publication date; publication_year is the year it was retrieved. Page opened by the first estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"MEV (Mechanical Extract Ventilation) \u20ac2,500 \u2013 \u20ac5,500 Renovations or small homes\" Excerpt: \"DCV (Demand Controlled Ventilation) \u20ac3,000 \u2013 \u20ac6,000 Retrofit projects, SEAI upgrades\""
     },
     {
       "id": "src_web_boards_discussion_2057705974_ber_cert_and_air_tightness_test",
@@ -1189,7 +1189,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings. Excerpt: \"Generally, the reduced rate of Value-Added Tax (VAT) applies to construction services.\""
+      "notes": "Page opened by the first estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_ventilation. Excerpt: \"Generally, the reduced rate of Value-Added Tax (VAT) applies to construction services.\""
     },
     {
       "id": "src_web_homebuilding_advice_house_rendering_costs",
@@ -1209,7 +1209,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading. Excerpt: \"The supply of construction services which includes construction work generally; renovation and demolition of buildings; maintenance and repair of buildings; the installation of plumbing, heating and electrical services\""
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation. Excerpt: \"The supply of construction services which includes construction work generally; renovation and demolition of buildings; maintenance and repair of buildings; the installation of plumbing, heating and electrical services\""
     },
     {
       "id": "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates",
@@ -1219,7 +1219,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading. Excerpt: \"1 January 2026 23 13.5 9 4.8 4.5\" Excerpt: \"1 January 2026 23 13.5 9\""
+      "notes": "Page opened by both estimators for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation. Excerpt: \"1 January 2026 23 13.5 9 4.8 4.5\" Excerpt: \"1 January 2026 23 13.5 9\""
     },
     {
       "id": "src_web_bbntimes_financial_pound_to_euro_gbp_eur_rate",
@@ -1229,7 +1229,7 @@
       "retrieved": "2026-12-21",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading. Excerpt: \"\u00a31 buys about \u20ac1.20\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation. Excerpt: \"\u00a31 buys about \u20ac1.20\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_greencalculus_standards_ice_database_embodied_carbon",
@@ -1239,7 +1239,7 @@
       "retrieved": "2026-12-21",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading. Excerpt: \"Portland cement (CEM I) ~0.91\" Excerpt: \"Brick, common (fired clay) ~0.23\" Excerpt: \"Softwood timber (kiln-dried) ~0.31\" Excerpt: \"Aluminium, EU/world average ~6.67\" Excerpt: \"Concrete, generic 30 MPa (RC30) ~0.13\" Excerpt: \"Steel, virgin (primary, BF-BOF route) ~2.46\" Excerpt: \"XPS (extruded polystyrene) ~3.60\u20134.50\""
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation. Excerpt: \"Portland cement (CEM I) ~0.91\" Excerpt: \"Brick, common (fired clay) ~0.23\" Excerpt: \"Softwood timber (kiln-dried) ~0.31\" Excerpt: \"Aluminium, EU/world average ~6.67\" Excerpt: \"Concrete, generic 30 MPa (RC30) ~0.13\" Excerpt: \"Steel, virgin (primary, BF-BOF route) ~2.46\" Excerpt: \"XPS (extruded polystyrene) ~3.60\u20134.50\" Excerpt: \"Steel, EU/world average (recycled-content blend) ~1.55\""
     },
     {
       "id": "src_web_checkatrade_blog_cost_guides_house_cladding_cost",
@@ -1611,7 +1611,7 @@
       "retrieved": "2026-12-21",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_window_shading. Excerpt: \"an average measure of 9kgCO2e per kg of product weight\""
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation. Excerpt: \"an average measure of 9kgCO2e per kg of product weight\""
     },
     {
       "id": "src_web_42watt_magazin_rollladenkasten_daemmen",
@@ -1693,6 +1693,127 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices (materials.yaml, measure_costs) and the July 2026 placeholder rows of this database; the second was told to read no other file on the machine, and its logged tool calls name neither. After the first estimate was made, an example that hinted at a VAT rate was taken out of the brief and a sentence on the price basis added; items and units did not change. Pages seen only as search results, never opened: https://www.hillarys.ie/value-collection/.",
       "estimate_batch": "2026-12-21_ie_window_shading"
+    },
+    {
+      "id": "src_web_effy_travaux_energetique_ventilation_vmc_simple_flux_prix",
+      "citation": "effy.fr: Prix VMC simple flux : tarifs d'achat et d\u2019installation en 2026 | Effy",
+      "url": "https://www.effy.fr/travaux-energetique/ventilation/vmc-simple-flux/prix",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"co\u00fbte entre 2 000 et 3 500 \u20ac en moyenne, installation comprise\" Excerpt: \"tous les 3 ans environ, et l'op\u00e9ration est en moyenne factur\u00e9e entre 100 et 200 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_hellowatt_isolation_installation_ventilation_vmc_simple_flux",
+      "citation": "hellowatt.fr: VMC hygror\u00e9glable : avantages, prix, installation et entretien",
+      "url": "https://www.hellowatt.fr/isolation/installation-ventilation-vmc/simple-flux-hygroreglable",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"1 100 \u00e0 2 400 \u20ac installation comprise\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_bookabuilderuk_blog_bathroom_extractor_fan_installation_cost",
+      "citation": "Bathroom Extractor Fan Installation Cost UK 2026 Guide | BookaBuilderUK.com",
+      "url": "https://www.bookabuilderuk.com/blog/bathroom-extractor-fan-installation-cost-2026",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"New fan install with short wall duct \u00a3300 to \u00a3550\" Excerpt: \"Ceiling fan with loft duct run \u00a3450 to \u00a3850\" Excerpt: \"Core drilling through brick or stone, \u00a380 to \u00a3200\""
+    },
+    {
+      "id": "src_web_trade2base_blog_mvhr_installation_costs_uk",
+      "citation": "trade2base.com: MVHR Installation Costs UK \u2014 What to Charge to Supply and Fit a Whole-House MVHR System in 2026",
+      "url": "https://www.trade2base.com/blog/mvhr-installation-costs-uk",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"Typical 3-bed house (supply & fit) \u00a34,000\u2013\u00a37,000\" Excerpt: \"Ducting & terminals (per house) \u00a3550\u2013\u00a32,400\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_taskmatch_extractor_fan_installer",
+      "citation": "taskmatch.ie: Extractor Fan Installation in your area",
+      "url": "https://taskmatch.ie/extractor-fan-installer",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"new fan installations will start from around \u20ac250\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_extractor_fan_installation_cost",
+      "citation": "checkatrade.com: Extractor Fan Installation Cost Breakdown 2026 | Try Our Job Estimator Tool",
+      "url": "https://www.checkatrade.com/blog/cost-guides/extractor-fan-installation-cost/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_ventilation. Excerpt: \"Total extractor fan and installation cost (new installation of fan) \u00a3250 - \u00a3350 \u00a3300\" Excerpt: \"Extractor fans tend to last around ten years.\""
+    },
+    {
+      "id": "src_web_squote_knowledge_costs_trickle_vent_installation_pricing_gui",
+      "citation": "squote.app: Trickle Vent Installation Costs: Labour & Materials | squote",
+      "url": "https://squote.app/knowledge/costs/trickle-vent-installation-pricing-guide",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"\u00a360\u2013\u00a3120 per vent fitted for the first one and \u00a340\u2013\u00a380 for each further vent on the same visit\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_revenue_en_vat_vat_rates_search_vat_rates_e_electrician_serv",
+      "citation": "revenue.ie: ELECTRICIAN SERVICES - WORK ON FIXTURES (Private dwellings, Non-residential immovable goods)",
+      "url": "https://www.revenue.ie/en/vat/vat-rates/search-vat-rates/E/electrician-services-work-on-fixtures-private-dwellings-nonresidential-immovable-goods-.aspx",
+      "publication_year": 2022,
+      "retrieved": "2026-12-21",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"Subject to the two-thirds rule. Excludes wiring work beyond powerpoints, fuseboards and lampholders\""
+    },
+    {
+      "id": "src_web_zoofy_en_price_guides_ventilation_in_window_costs",
+      "citation": "zoofy.nl: Ventilation grille in window cost in the Netherlands (2026) | Zoofy",
+      "url": "https://zoofy.nl/en/price-guides/ventilation-in-window-costs/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"Half of all customers paid between \u20ac91* and \u20ac177*.\""
+    },
+    {
+      "id": "src_web_bookabuilderuk_blog_fit_trickle_vents_existing_windows",
+      "citation": "How to Fit Trickle Vents to Existing Windows in the UK | BookaBuilderUK.com",
+      "url": "https://www.bookabuilderuk.com/blog/fit-trickle-vents-existing-windows",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"Professional installation per window \u00a340 to \u00a380\" Excerpt: \"Full house installation \u00a3200 to \u00a3600 depending on size\""
+    },
+    {
+      "id": "src_web_fmb_homepicks_windows_window_trickle_vents",
+      "citation": "fmb.org.uk: Window Trickle Vents | FMB",
+      "url": "https://fmb.org.uk/homepicks/windows/window-trickle-vents",
+      "publication_year": 2022,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"Prices can range from around \u00a315 for basic models to at least \u00a325\""
+    },
+    {
+      "id": "src_ai_2026_12_21_ie_ventilation",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-21): installed prices of extract ventilation and trickle vents in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices (materials.yaml, measure_costs) and the July 2026 placeholder rows of this database; the second was told to read no other file on the machine, and its logged tool calls name neither. After the first estimate was made, an example that hinted at a VAT rate was taken out of the brief and a sentence on the price basis added; items and units did not change. The estimators named no page they had seen only as a search result.",
+      "estimate_batch": "2026-12-21_ie_ventilation"
     }
   ]
 }

@@ -28,7 +28,7 @@ def build_maintenance_entries(
     fee), both computed as `(maintenance_rate * I_gross + fixed_operation_cost) * (1 + r_gen)**(t-1)`. A kind that is
     zero in every band slot (minimum, best estimate, maximum) emits no entry. The base is always the original gross
     investment, not a replacement price, and kept existing assets pay maintenance too. Every entry cites the
-subject's provenance ids and the record of the general rate.
+    subject's provenance ids and the record of the general rate.
 
     Args:
         costing: The subject's resolved costing; supplies the maintenance rate (a share of gross investment per year),

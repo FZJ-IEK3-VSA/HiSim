@@ -24,7 +24,7 @@ import pytest
 from pylpg import lpg_execution
 
 from hisim.calculation_scope import CalculationScope
-from hisim.components.pylpg_workspace import (
+from hisim.lpg.workspace import (
     GeneratorRun,
     LocalLpgCalculationFailedError,
     LpgBaseIndexPool,
@@ -370,8 +370,8 @@ class ScriptedGenerator:
         """
         monkeypatch.setattr(PylpgWorkspace, "run_generator", self.run)
         monkeypatch.setattr(PylpgWorkspace, "verify_results_were_produced", self.verify)
-        monkeypatch.setattr("hisim.components.pylpg_workspace.time.sleep", self.sleep)
-        monkeypatch.setattr("hisim.components.pylpg_workspace.shutil.rmtree", self.discard)
+        monkeypatch.setattr("hisim.lpg.workspace.time.sleep", self.sleep)
+        monkeypatch.setattr("hisim.lpg.workspace.shutil.rmtree", self.discard)
 
 
 class LockedLog:
@@ -514,7 +514,7 @@ def test_the_real_check_recognises_the_locked_database_in_the_log_and_the_retry_
     calculation_directory.mkdir()
     generator = GeneratorOnDisk(calculation_directory, result_folder)
     monkeypatch.setattr(PylpgWorkspace, "run_generator", generator.run)
-    monkeypatch.setattr("hisim.components.pylpg_workspace.time.sleep", lambda seconds: None)
+    monkeypatch.setattr("hisim.lpg.workspace.time.sleep", lambda seconds: None)
 
     PylpgWorkspace.execute_and_verify(
         generator, 7, str(result_folder), required_files=["a.json", "b.json"]  # type: ignore[arg-type]
@@ -541,7 +541,7 @@ def test_a_locked_database_reported_only_in_the_binarys_output_is_retried(
     calculation_directory.mkdir()
     generator = GeneratorOnDisk(calculation_directory, result_folder, dies_before_its_log=True)
     monkeypatch.setattr(PylpgWorkspace, "run_generator", generator.run)
-    monkeypatch.setattr("hisim.components.pylpg_workspace.time.sleep", lambda seconds: None)
+    monkeypatch.setattr("hisim.lpg.workspace.time.sleep", lambda seconds: None)
 
     PylpgWorkspace.execute_and_verify(
         generator, 7, str(result_folder), required_files=["a.json", "b.json"]  # type: ignore[arg-type]
@@ -996,7 +996,7 @@ def test_the_test_image_installs_the_release_pylpg_downloads() -> None:
     test fails the pull request that upgrades pylpg already, before the image is rebuilt on main.
     Without it, CI would quietly fall back to downloading the binaries on every cache miss.
     """
-    dockerfile = (pathlib.Path(__file__).resolve().parent.parent / "Dockerfile.test").read_text(encoding="utf-8")
+    dockerfile = (pathlib.Path(__file__).resolve().parents[2] / "Dockerfile.test").read_text(encoding="utf-8")
 
     pins = re.findall(r"^ARG LPG_RELEASE=(\S+)$", dockerfile, flags=re.MULTILINE)
     variable = PylpgWorkspace.PREINSTALLED_ROOT_ENVIRONMENT_VARIABLE

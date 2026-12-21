@@ -74,7 +74,7 @@ rules:
         - /hisim/components/solar_thermal_system.py
         - /hisim/components/weather/weather.py
         - /hisim/components/loadprofilegenerator_utsp_connector.py
-        - /hisim/components/pylpg_workspace.py
+        - /hisim/lpg/workspace.py
         # Developer tools, never part of a calculation: each writes the file or directory its
         # caller names (recording, schema export, the RenoVisor map, capability document,
         # refurbishment-variants document, contract refresh and verification report, the profiler,

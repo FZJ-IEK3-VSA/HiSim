@@ -76,7 +76,7 @@ each redirect is derived from the registry whenever it changes:
 without an audit event. HiSim starts two during a calculation, and both are pointed at the
 calculation's directories: the local LoadProfileGenerator, which computes in its own directory below
 the cache directory, next to the binaries it is copied from (see
-:mod:`hisim.components.pylpg_workspace`), and Graphviz's ``dot``, which writes the system chart
+:mod:`hisim.lpg.workspace`), and Graphviz's ``dot``, which writes the system chart
 straight into the result directory (:meth:`hisim.postprocessing.system_chart.SystemChart.render_png`).
 Nor are writes through a file descriptor opened *before* the calculation started: the check is made
 when a file is opened, so a descriptor opened earlier and written during the calculation passes

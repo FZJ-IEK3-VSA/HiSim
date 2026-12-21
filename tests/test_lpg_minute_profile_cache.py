@@ -31,10 +31,10 @@ from hisim import utils
 from hisim.caching import CacheEntryMetadata
 from hisim.components.loadprofilegenerator_utsp_connector import (
     LpgDataAcquisitionMode,
-    LpgMinuteProfile,
     UtspLpgConnector,
     UtspLpgConnectorConfig,
 )
+from hisim.lpg.household_result import LpgMinuteProfile
 from hisim.simulationparameters import SimulationParameters
 
 __authors__ = "Noah Pflugradt"

@@ -47,6 +47,10 @@ groups:
     description: types, enums and pure helpers two or more components use; empty until created
     modules: [hisim.components.shared]
     may_import: [leaves, physics_constants, config]
+  lpg:
+    description: the LoadProfileGenerator service layer (local runs' working directories, seeds, time conversion, result records); not a component, so the preparation phase can run it before any component exists
+    modules: [hisim.lpg]
+    may_import: [leaves, physics_constants, config, infrastructure]
   subcomponents:
     description: plain device parts with behaviour that components embed; no component class
     modules: [hisim.subcomponents]
@@ -58,7 +62,7 @@ groups:
   components:
     description: the components, one folder or module each
     modules: [hisim.components]
-    may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, subcomponents, shared_code]
+    may_import: [leaves, physics_constants, config, parameters, contracts, infrastructure, component_model, subcomponents, shared_code, lpg]
   postprocessing:
     description: KPIs, charts, energy balance; reads the run record, nothing live
     modules: [hisim.postprocessing]

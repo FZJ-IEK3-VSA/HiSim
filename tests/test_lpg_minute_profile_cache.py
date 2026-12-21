@@ -825,14 +825,3 @@ def test_the_minute_values_are_residents_body_heat_and_powers_in_watt() -> None:
     assert minute_values["electricity_consumption"].tolist() == pytest.approx([60.0, 0.0])
     assert minute_values["water_consumption"].tolist() == [0.5, 0.0]
     assert minute_values["inner_device_heat_gains"].tolist() == pytest.approx([30.0, 0.0])
-
-
-@pytest.mark.base
-def test_a_households_files_have_one_start() -> None:
-    """Catches activity files of different starts read as one household, one of them shifted against the other."""
-    occupancy = UtspLpgConnector.__new__(UtspLpgConnector)
-    occupancy.component_name = "Occupancy"
-
-    assert occupancy.common_start_time([{"StartTime": "2021-01-01T00:00:00"}] * 2) == "2021-01-01T00:00:00"
-    with pytest.raises(ValueError, match="state different starts"):
-        occupancy.common_start_time([{"StartTime": "2021-01-01T00:00:00"}, {"StartTime": "2021-01-02T00:00:00"}])

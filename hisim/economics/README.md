@@ -497,6 +497,17 @@ rated `judgement`, author `human`. The rate an entry escalates with is a record 
 investment rate the chain falls back to as that rate's own record. A CO2 price entry cites the
 path point it was priced at (§3.4).
 
+Every value of a device row the engine reads is a record: besides the price, life, maintenance and
+operation cost, the fixed installation and planning cost (cited by every entry of the subject), the
+embodied CO2 (recorded as `<row>.embodied_co2` in kg per size unit and cited, per subject, by
+`lifecycle_co2.embodied_provenance_ids_by_subject` in `lifecycle_costs.json`, not by any euro
+entry), the removal cost of a replaced asset (read from the replaced asset's row, cited by the
+`REMOVAL` entry) and the replaced asset's price and life (cited by the `ANYWAY_COST_CREDIT` entry).
+A register's `replacement_cost_override_in_euro` is a `CONFIG_OVERRIDE` record citing the register,
+and the 20-year life it is written down over without a row cites its `ENGINE_DEFAULT` record. A stated
+0 is recorded as a value. A replaced class without a row still books a removal cost of 0 without a
+record; every such replacement but one whose register states the price already fails at the sunk cost.
+
 Today every value is `judgement`: no source in the registries stores the passage that states the
 number, so none can be checked. The author is `ai` where the statement cites an AI-made source
 (`src_ai_estimates`, the AI-transcribed `src_seai_*` statutes), `human` elsewhere; every band

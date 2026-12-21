@@ -748,6 +748,8 @@ class EconomicEvaluator:
                     levy_subject.modernization_cost_in_euro + addend
                 )
             accumulate_embodied_co2(co2_result, subject, schedule.embodied_co2_addends)
+            if schedule.embodied_co2_addends and costing.embodied_co2_provenance_ids:
+                co2_result.embodied_provenance_ids_by_subject[subject] = list(costing.embodied_co2_provenance_ids)
             size = costing.facts.size * costing.facts.count
             if schedule.embodied_co2_addends and size:
                 # The factor and size behind the mass, so the CO2 section can state

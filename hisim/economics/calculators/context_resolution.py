@@ -18,7 +18,7 @@ from typing import List, Optional, Tuple
 from hisim import log
 from hisim.economics.calculators.escalation import EscalationRecords, escalate, investment_escalation_rate
 from hisim.economics.database import CostDatabase, CostDataError, DeviceEntry, ResolvedDeviceEntry
-from hisim.economics.engine_defaults import EngineDefaults
+from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.facts import ComponentCostFacts, ExistingAsset, ExistingAssetRegister
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import InstallationContext
@@ -30,15 +30,18 @@ from hisim.loadtypes import ComponentType
 
 
 class ContextResolutionConstants:
-    """The fallback service life for a replaced asset the database does not price.
+    """The fallback service life for a replaced asset the database does not price, and the register's inline source.
 
-    Used only when the register supplies the price through `ExistingAsset.replacement_cost_override_in_euro`; without
-    that override `resolve_replaced_asset` raises instead of inventing a sunk cost.
+    The fallback is used only when the register supplies the price through
+    `ExistingAsset.replacement_cost_override_in_euro`; without that override `resolve_replaced_asset` raises instead of
+    inventing a sunk cost.
     """
 
     #: Service life assumed for a replaced asset that is priced by an override but has no
     #: database entry to read a service life from; an engine default, recorded as such.
     FALLBACK_SERVICE_LIFE_IN_YEARS = EngineDefaults.FALLBACK_SERVICE_LIFE_IN_YEARS
+    #: The inline source of the like-for-like price the existing-asset register states for a replaced asset.
+    REGISTER_PRICE_SOURCE_ID = "inline:existing-asset register (replacement_cost_override_in_euro)"
 
 
 @dataclass
@@ -54,6 +57,10 @@ class DeviceCosting:
     `service_life_years` is years; `embodied_co2_kg` is kilograms for the whole installation; `vat_rate` is a fraction;
     `energy_related_cost_share` is the coupled-cost share (1.0 = fully energy-related). `first_replacement_year` is
     years from year 0, already shortened by a kept asset's age.
+
+    `provenance_ids` are the records of the money of this subject's own purchase (device, installation, planning,
+    maintenance, fixed operation, service life and the overrides that replace them); every entry of the subject cites
+    them. The removal of a replaced asset and the embodied CO2 have their own records, cited only where they enter.
     """
 
     subject: str
@@ -80,6 +87,12 @@ class DeviceCosting:
     #: device, installation, planning and removal *of this purchase only*: replacements, the
     #: residual of a replacement and the maintenance base stay `gross_investment`.
     purchase_override: Optional[UncertainValue] = None
+    #: The record of the embodied CO2 per installation: the device row's `embodied_co2` or the override's.
+    #: Empty only when neither exists, i.e. a subject priced wholly by overrides that books 0 kg.
+    embodied_co2_provenance_ids: Tuple[int, ...] = ()
+    #: The record of `removal_cost_of_replaced`, the replaced asset's row; empty when nothing is replaced or the
+    #: replaced class has no row (`resolve_removal_cost`).
+    removal_provenance_ids: Tuple[int, ...] = ()
 
     def purchase_blocks(self) -> Tuple[UncertainValue, UncertainValue, UncertainValue]:
         """Return the year-0 purchase as `(investment, planning, removal)`, the three year-0 categories.
@@ -282,9 +295,10 @@ def resolve_device(
 
     For each building block (investment, installation, planning, maintenance rate, fixed operation cost, service life,
     embodied CO2) a component override wins over the country's device entry for the price basis year, and the winner is
-    recorded in the provenance ledger. The installation context comes from `installation_verdict`: a new investment, a
-    replacement of a registered asset, or a kept asset that costs nothing at year 0 and is first replaced at its
-    remaining life. An unregistered class under STATUS_QUO gets its full service life as first replacement year.
+    recorded in the provenance ledger. A replacement also records the removal cost of the asset it replaces. The
+    installation context comes from `installation_verdict`: a new investment, a replacement of a registered asset, or a
+    kept asset that costs nothing at year 0 and is first replaced at its remaining life. An unregistered class under
+    STATUS_QUO gets its full service life as first replacement year.
 
     Args:
         subject: Timeline subject name (component instance or measure).
@@ -315,12 +329,15 @@ def resolve_device(
         field_name
         for field_name, is_overridden in (
             ("specific_investment", facts.investment_cost_override_in_euro is not None),
+            ("fixed_installation_cost_in_euro", facts.installation_cost_override_in_euro is not None),
+            ("planning_cost_in_euro", False),
             ("maintenance_rate_per_year", facts.maintenance_rate_override is not None),
             ("fixed_operation_cost_in_euro_per_year", facts.fixed_operation_cost_override_in_euro_per_year is not None),
             (
                 "service_life_in_years",
                 facts.lifetime_override_in_years is not None or facts.lifetime_of_asset_class is not None,
             ),
+            ("embodied_co2_value", facts.embodied_co2_override_in_kg is not None),
         )
         if not is_overridden
     ]
@@ -355,11 +372,15 @@ def resolve_device(
     if facts.installation_cost_override_in_euro is not None:
         installation_cost = facts.installation_cost_override_in_euro
         provenance_ids.append(override_record("installation_cost_override_in_euro", installation_cost))
-    elif entry is not None:
-        installation_cost = entry.fixed_installation_cost_in_euro
+    elif resolved is not None:
+        installation_cost = resolved.entry.fixed_installation_cost_in_euro
+        provenance_ids.append(resolved.provenance_id("fixed_installation_cost_in_euro"))
     else:
         installation_cost = UncertainValue.exact(0.0)
-    planning_cost = entry.planning_cost_in_euro if entry is not None else UncertainValue.exact(0.0)
+    planning_cost = UncertainValue.exact(0.0)
+    if resolved is not None:
+        planning_cost = resolved.entry.planning_cost_in_euro
+        provenance_ids.append(resolved.provenance_id("planning_cost_in_euro"))
     if facts.maintenance_rate_override is not None:
         maintenance_rate = facts.maintenance_rate_override
         provenance_ids.append(override_record("maintenance_rate_override", maintenance_rate))
@@ -393,10 +414,13 @@ def resolve_device(
     purchase_override = facts.purchase_cost_override_in_euro
     if purchase_override is not None:
         provenance_ids.append(override_record("purchase_cost_override_in_euro", purchase_override))
+    embodied_co2_provenance_ids: Tuple[int, ...] = ()
     if facts.embodied_co2_override_in_kg is not None:
         embodied_co2 = facts.embodied_co2_override_in_kg
-    elif entry is not None:
-        embodied_co2 = entry.embodied_co2_for_size(facts.size) * facts.count
+        embodied_co2_provenance_ids = (override_record("embodied_co2_override_in_kg", embodied_co2),)
+    elif resolved is not None:
+        embodied_co2 = resolved.entry.embodied_co2_for_size(facts.size) * facts.count
+        embodied_co2_provenance_ids = (resolved.provenance_id("embodied_co2_value"),)
     else:
         embodied_co2 = 0.0
 
@@ -422,14 +446,10 @@ def resolve_device(
         first_replacement_year = int(round(service_life))
 
     removal_cost = UncertainValue.exact(0.0)
+    removal_provenance_ids: Tuple[int, ...] = ()
     if is_new_investment and replaced_asset is not None:
-        # Disposal of the replaced device type (§3.5 removal_cost). A raw lookup: the removal entry
-        # carries the measure's provenance ids and has no ledger record of its own.
-        try:
-            old_entry = database.get_device_entry(replaced_asset.asset_class, year, parameters.country)
-            removal_cost = old_entry.removal_cost_in_euro
-        except CostDataError:
-            removal_cost = UncertainValue.exact(0.0)
+        # Disposal of the replaced device type (§3.5 removal_cost), from the replaced asset's own row.
+        removal_cost, removal_provenance_ids = resolve_removal_cost(replaced_asset, database, parameters.country, year, ledger)
 
     return DeviceCosting(
         subject=subject,
@@ -457,7 +477,98 @@ def resolve_device(
         ),
         replaced_asset=replaced_asset,
         purchase_override=purchase_override,
+        embodied_co2_provenance_ids=embodied_co2_provenance_ids,
+        removal_provenance_ids=removal_provenance_ids,
     )
+
+
+def resolve_removal_cost(
+    replaced_asset: ExistingAsset, database: CostDatabase, country: str, price_basis_year: int, ledger: ProvenanceLedger
+) -> Tuple[UncertainValue, Tuple[int, ...]]:
+    """Return the removal cost of a replaced asset from its class's device row, and the ledger id of that value.
+
+    The removal cost is what disposing of the old device type costs when it is replaced (`removal_cost_in_euro`). It is
+    read from the replaced asset's row, not from the new subject's, and recorded like any database value; a stated 0 is
+    a value and is booked and recorded as such.
+
+    A class without a row still books 0 EUR with no record, as before. Making it fail (spec D6) would also refuse every
+    register entry priced by `replacement_cost_override_in_euro` for a class without a row, the escape hatch
+    `resolve_replaced_asset` offers; that needs a decision of its own. Every other replacement of a class without a
+    row fails in `resolve_replaced_asset` already, which looks up the same row.
+
+    Example: a heat pump replacing a registered gas boiler in DE at 2026 reads ``devices_DE.GAS_HEATER@2026`` and
+    returns 0 EUR with the id of the record ``devices_DE.GAS_HEATER@2026.removal_cost_in_euro``.
+
+    Args:
+        replaced_asset: The register entry the subject replaces.
+        database: Loaded cost database.
+        country: Country code of the device file.
+        price_basis_year: The year the row must be valid at.
+        ledger: The evaluation's provenance ledger; one record is added when the row exists.
+
+    Returns:
+        The removal cost band in euro and the ids of its record: one id, or none when the class has no row.
+    """
+    try:
+        resolved = database.resolve_device_entry(
+            replaced_asset.asset_class, price_basis_year, country, ledger, ["removal_cost_in_euro"]
+        )
+    except CostDataError:
+        return UncertainValue.exact(0.0), ()
+    return resolved.entry.removal_cost_in_euro, (resolved.provenance_id("removal_cost_in_euro"),)
+
+
+def _replaced_asset_price_and_life(
+    replaced: ExistingAsset,
+    database: CostDatabase,
+    parameters: EconomicParameters,
+    price_basis_year: int,
+    ledger: Optional[ProvenanceLedger],
+) -> Tuple[UncertainValue, float, Tuple[int, ...]]:
+    """Return the replaced asset's like-for-like price, its service life and the ledger ids of both.
+
+    The price is the register's `replacement_cost_override_in_euro` when it states one (recorded as CONFIG_OVERRIDE
+    citing the register), else the class's row priced at the asset's size; the life is the row's. Without a row the
+    register's price is used with the engine's fallback service life, which cites its ENGINE_DEFAULT record. Without a
+    ledger (arithmetic-only tests) nothing is recorded and the ids are empty.
+
+    Raises:
+        CostDataError: When the class has no row and the register states no price.
+    """
+    override = replaced.replacement_cost_override_in_euro
+    fields = ["service_life_in_years"] if override is not None else ["specific_investment", "service_life_in_years"]
+    try:
+        if ledger is None:
+            old_entry = database.get_device_entry(replaced.asset_class, price_basis_year, parameters.country)
+            record_ids: Tuple[int, ...] = ()
+        else:
+            resolved = database.resolve_device_entry(replaced.asset_class, price_basis_year, parameters.country, ledger, fields)
+            old_entry, record_ids = resolved.entry, resolved.provenance_ids
+        like_for_like = override if override is not None else old_entry.investment_for_size(replaced.size)
+        old_life = old_entry.service_life_in_years
+    except CostDataError as err:
+        if override is None:
+            # No entry and no declared price: the sunk cost and the anyway threshold would both be
+            # invented, so refuse.
+            raise CostDataError(
+                f"Registered existing asset {replaced.asset_class.value} has no cost database "
+                f"entry for {parameters.country} at price basis year {price_basis_year} and no "
+                "replacement_cost_override_in_euro: its sunk cost and anyway-cost credit cannot "
+                f"be established. Underlying lookup: {err}"
+            ) from err
+        like_for_like = override
+        old_life = ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS
+        record_ids = () if ledger is None else (EngineDefaults.record(ledger, parameters, EngineParameter.FALLBACK_SERVICE_LIFE),)
+    if override is not None and ledger is not None:
+        register_record = ParameterProvenance(
+            parameter=f"existing_assets.{replaced.asset_class.name}.replacement_cost_override_in_euro",
+            value=override,
+            origin=ParameterOrigin.CONFIG_OVERRIDE,
+            source_ids=(ContextResolutionConstants.REGISTER_PRICE_SOURCE_ID,),
+            unit="EUR",
+        )
+        record_ids = (ledger.record(register_record),) + record_ids
+    return like_for_like, old_life, record_ids
 
 
 def resolve_replaced_asset(
@@ -490,8 +601,9 @@ def resolve_replaced_asset(
         parameters: Economic parameters: the country and the escalation-rate fallbacks.
         price_basis_year: The economic "today" the replaced asset's price is looked up for.
         ageing_reference_year: Calendar year of the timeline's year 0, at which the replaced asset's age is measured.
-        ledger: Provenance ledger the applied anyway share and the escalation rate of the credit are recorded in, and
-            cited by the credit entry; optional for arithmetic-only tests.
+        ledger: Provenance ledger the replaced asset's price and service life (or the register's price and the
+            fallback life), the applied anyway share and the escalation rate of the credit are recorded in, all cited
+            by the credit entry; optional for arithmetic-only tests.
 
     Returns:
         A `ReplacedAssetOutcome`. `sunk_cost` is always present (possibly zero); `credit_entry` is None unless a
@@ -503,26 +615,9 @@ def resolve_replaced_asset(
     """
     replaced = costing.replaced_asset
     assert replaced is not None
-    try:
-        # Raw lookup, as for the removal cost above: the replaced asset's own entry adds no ledger record.
-        old_entry = database.get_device_entry(replaced.asset_class, price_basis_year, parameters.country)
-        like_for_like = (
-            replaced.replacement_cost_override_in_euro
-            or old_entry.investment_for_size(replaced.size)
-        )
-        old_life = old_entry.service_life_in_years
-    except CostDataError as err:
-        if replaced.replacement_cost_override_in_euro is None:
-            # No entry and no declared price: the sunk cost and the anyway threshold would both be
-            # invented, so refuse.
-            raise CostDataError(
-                f"Registered existing asset {replaced.asset_class.value} has no cost database "
-                f"entry for {parameters.country} at price basis year {price_basis_year} and no "
-                "replacement_cost_override_in_euro: its sunk cost and anyway-cost credit cannot "
-                f"be established. Underlying lookup: {err}"
-            ) from err
-        like_for_like = replaced.replacement_cost_override_in_euro
-        old_life = ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS
+    like_for_like, old_life, replaced_asset_ids = _replaced_asset_price_and_life(
+        replaced, database, parameters, price_basis_year, ledger
+    )
     age = _age(replaced, ageing_reference_year)
     remaining = max(0.0, old_life - age)
     sunk_cost = like_for_like.scale(remaining / old_life if old_life else 0.0)
@@ -587,7 +682,7 @@ def resolve_replaced_asset(
             ),
             # The credit was escalated to its year with this class's investment rate.
             EscalationRecords(ledger, parameters, database).investment(rate_class).provenance_id,
-        )
+        ) + replaced_asset_ids  # the old asset's life dates the credit; its price is the like-for-like basis
     return ReplacedAssetOutcome(
         sunk_cost=sunk_cost,
         credit_entry=CashFlowEntry(

@@ -153,6 +153,8 @@ def build_investment_schedule(
         # same three year-0 categories, carrying the quote in the database's proportions
         # (`DeviceCosting.purchase_blocks`), and that quote in the levy basis.
         investment, planning, removal = costing.purchase_blocks()
+        # The quote is split in the proportions of all three blocks, the removal of the replaced asset included.
+        quoted_ids = costing.provenance_ids + costing.removal_provenance_ids
         for amount, category, always in (
             (investment, CostCategory.INVESTMENT, True),
             (planning, CostCategory.PLANNING, False),
@@ -165,19 +167,24 @@ def build_investment_schedule(
                         amount_in_euro=amount,
                         category=category,
                         subject=subject,
-                        provenance_ids=costing.provenance_ids,
+                        provenance_ids=quoted_ids,
                     )
                 )
         schedule.modernization_cost_addends.extend([costing.purchased_gross, removal])
         schedule.embodied_co2_addends.append(costing.embodied_co2_kg)
     elif include_investment and costing.is_new_investment:
+        investment_ids = (
+            costing.provenance_ids
+            if costing.removal_cost_of_replaced.maximum > 0
+            else tuple(dict.fromkeys(costing.provenance_ids + costing.removal_provenance_ids))
+        )
         schedule.year_zero_entries.append(
             CashFlowEntry(
                 year=0,
                 amount_in_euro=costing.device_cost + costing.installation_cost,
                 category=CostCategory.INVESTMENT,
                 subject=subject,
-                provenance_ids=costing.provenance_ids,
+                provenance_ids=investment_ids,
             )
         )
         if costing.planning_cost.maximum > 0:
@@ -197,7 +204,7 @@ def build_investment_schedule(
                     amount_in_euro=costing.removal_cost_of_replaced,
                     category=CostCategory.REMOVAL,
                     subject=subject,
-                    provenance_ids=costing.provenance_ids,
+                    provenance_ids=costing.removal_provenance_ids,  # the replaced asset's row, not this purchase
                 )
             )
         schedule.modernization_cost_addends.extend([gross, costing.removal_cost_of_replaced])

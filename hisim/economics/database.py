@@ -725,6 +725,8 @@ class CostDatabase:
 
         Example: the specific investment of `devices_DE.HEAT_PUMP@2024` becomes the record
         ``devices_DE.HEAT_PUMP@2024.specific_investment`` = 1600 EUR/kW, citing that block's sources, class and author.
+        A field the file stores under another key is named by that key: `embodied_co2_value` is recorded as
+        ``devices_DE.HEAT_PUMP@2024.embodied_co2`` in kg/kW, as the row names it.
 
         Args:
             entry: The entry the value was read from.
@@ -740,7 +742,7 @@ class CostDatabase:
         """
         statement: EvidenceStatement = entry.statement_for(parameter_field)
         return ParameterProvenance(
-            parameter=f"{entry.entry_key}.{parameter_field}",
+            parameter=f"{entry.entry_key}.{entry.FILE_KEY_OF_FIELD.get(parameter_field, parameter_field)}",
             value=value,
             origin=ParameterOrigin.DATABASE_ENTRY,
             data_file=f"{entry.data_file}#{entry.entry_key}",

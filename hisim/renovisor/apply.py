@@ -77,7 +77,6 @@ from hisim.renovisor.apply_types import (
     HousePaths,
     MeasureLine,
     OptionLine,
-    RatingLine,
     SelectsNothing,
 )
 from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist, WhitelistEntry

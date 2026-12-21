@@ -505,7 +505,7 @@ class TestTheGeneratorRatings:
         assert f"design temperature {DesignTemperatures.BY_COUNTRY['IE']:g} °C" in line.note
 
     def test_of_two_outputs_the_one_nearer_the_rating_flow_temperature_is_written(self) -> None:
-        """The heat pump is rated at 52 °C or more, nearer 55 than 35: W55 is written and the W35 line says why it is not."""
+        """The heat pump is rated at its 58.9 °C T_dd, nearer 55 than 35: W55 is written and the W35 line says why it is not."""
         system = translate(
             baseline(
                 {

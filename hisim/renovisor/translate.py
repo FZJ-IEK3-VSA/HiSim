@@ -1574,14 +1574,11 @@ def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heatin
     """Rate a heat pump at the supply its emitters need on the design day, and report the stated flow temperature.
 
     The heat pump's ``flow_temperature_in_celsius`` is the outlet the translator rates the machine at: the
-    translator writes the design-day supply of the emitters, T_dd (emitter spec §4.3, §4.6), but
-    not below the twins' 52 °C until hisim-renovisor-drop-52c-rating-floor-3c7r
-    (:meth:`~hisim.renovisor.emitters.DesignDay.heat_pump_rating_flow_temperature_in_celsius`), so
-    the machine delivers the house's heating load at least at the supply the run's heating curve
-    asks for on the design day. A flow temperature the request states describes how the old circuit was run;
-    the curve now follows from the emitters, so the stated value is reported as
-    ``not_implemented_yet.yaml`` says: ``deliberate`` on a heat pump, tracked by bead
-    hisim-component-physics-4g9.4 on every other generator.
+    translator writes the design-day supply of the emitters, T_dd (emitter spec §4.3, §4.6), so the machine
+    delivers the house's heating load at the supply the run's heating curve asks for on the design day. A flow
+    temperature the request states describes how the old circuit was run; the curve now follows from the emitters,
+    so the stated value is reported as ``not_implemented_yet.yaml`` says: ``deliberate`` on a heat pump, tracked by
+    bead hisim-component-physics-4g9.4 on every other generator.
 
     Raises:
         TranslateError: When a heat pump's twin has no water circuit to rate it at, which every
@@ -1597,25 +1594,23 @@ def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heatin
             )
         component = BaseFiles.generator_component(state.base_file_name)
         supply = design_day.supply_temperature_in_celsius()
+        rating_flow = design_day.rating_flow_temperature_in_celsius()
+        target = Targets.describe(component, Targets.FLOW_TEMPERATURE)
         state.write(
             component,
             Targets.FLOW_TEMPERATURE,
-            design_day.heat_pump_rating_flow_temperature_in_celsius(supply),
-            source="the emitters' design-day supply, not below 52 °C",
-            note="the heat pump is rated at max(the supply its emitters need on the design day, 52 °C)",
+            rating_flow,
+            source="the emitters' design-day supply",
+            note="the heat pump is rated at the supply its emitters need on the design day",
         )
-        # No target: the heat pump's field holds max(T_dd, 52 °C), not T_dd; the note names it and its value.
-        state.report.defaulted(
-            DesignDay.REPORT_PATH, supply, note=design_day.note(Targets.describe(component, Targets.FLOW_TEMPERATURE))
-        )
+        state.report.defaulted(DesignDay.REPORT_PATH, supply, note=design_day.note(target), target=target)
     if not state.present(path):
         return
     if heating.flow_temperature_in_celsius is None:
         state.report.approximated(
             path,
             "a measure of the package replaced the generator or the emitters this value described; a new heat "
-            "pump is rated at its emitters' design-day supply (at least 52 °C), and no other generator has a "
-            "flow-temperature field",
+            "pump is rated at its emitters' design-day supply, and no other generator has a flow-temperature field",
         )
         return
     state.listed(path, heating.flow_temperature_in_celsius)
@@ -1722,7 +1717,7 @@ def _heat_pump_output(state: _TranslationState, component: str, option: str, val
     The machine is rated with one output, at the house's design temperature and the flow temperature
     :func:`_flow_temperature` wrote; of two stated outputs the one whose water temperature lies nearer that
     flow temperature is written (:meth:`GeneratorRatings.written_output`). For example, W35 = 9 kW and
-    W55 = 8 kW on a heat pump rated at 52 °C write 8000 W, and the W35 line says why it is not written.
+    W55 = 8 kW on a heat pump rated at 58.9 °C write 8000 W, and the W35 line says why it is not written.
 
     Raises:
         TranslateError: When the twin has no heat distribution, which every heat-pump twin has.
@@ -1733,7 +1728,7 @@ def _heat_pump_output(state: _TranslationState, component: str, option: str, val
             f"the heat-pump twin {state.base_file_name} has no heat distribution controller",
             "the heat pump's rated output is written at its emitters' design-day supply, which needs the emitters",
         )
-    rating_flow_in_celsius = design_day.heat_pump_rating_flow_temperature_in_celsius(design_day.supply_temperature_in_celsius())
+    rating_flow_in_celsius = design_day.rating_flow_temperature_in_celsius()
     heating = state.house.heating
     stated = {name: float(getattr(heating, name)) for name in GeneratorRatings.HEAT_PUMP_OUTPUTS if getattr(heating, name) is not None}
     written = GeneratorRatings.written_output(stated, rating_flow_in_celsius)

@@ -112,4 +112,10 @@ the translator's own build rather than a user's request.
 #: and the capability document announces every emitter value ``unsupported`` beside each planned such
 #: generator; the building's emitters stated as ``{}`` beside ``electric_heating`` or
 #: ``electric_storage_heater`` are ``not_implemented_yet`` instead of ``used``.
-TRANSLATOR_VERSION: str = "6.2.0"
+#: ``6.3.0`` the heat pump is rated at the emitters' design-day supply T_dd itself, dropping the 52 °C
+#: floor (bead hisim-renovisor-drop-52c-rating-floor-3c7r, emitter spec §4.6): a floor-heated house rates
+#: at 35 °C, the mapping report's T_dd line carries the heat pump's ``flow_temperature_in_celsius`` as its
+#: target, the stated W35/W55 output is chosen at the plan's rating flow temperature (also in the
+#: economic register for a kept heat pump), and the derived T_dd is validated against the heat pump
+#: assemblies' 12 to 90 °C ``flow_temperature_in_celsius`` range before it is written.
+TRANSLATOR_VERSION: str = "6.3.0"

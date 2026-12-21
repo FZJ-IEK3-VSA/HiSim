@@ -1269,8 +1269,10 @@ class EconomicContextBuilder:
         the generator's rated power to (``translate._write_rating``). A heat pump states its output at
         35 or 55 °C water; the run rates the machine with the one whose water temperature lies nearer the
         flow temperature it rates the machine at (:meth:`GeneratorRatings.written_output`), which the
-        baseline twin's heat pump carries. For example, a gas boiler with ``power_in_watt: 30000`` is
-        30 kW, and a heat pump stating W35 9000 W and W55 8000 W, rated at 52 °C, is 8 kW.
+        baseline twin's heat pump carries (so an untouched existing heat pump keeps the same renewal cost
+        in the do-nothing reference and in an emitter-only retrofit plan). For example, a gas boiler with
+        ``power_in_watt: 30000`` is 30 kW, and a heat pump stating W35 9000 W and W55 8000 W, rated at
+        55 °C, is 8 kW.
 
         Returns:
             ``(size in kW, note)``, or ``None`` when the request states no rated output the

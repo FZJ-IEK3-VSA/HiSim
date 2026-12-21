@@ -311,15 +311,15 @@ class BurnerModulation(Subcomponent):
             The burner power during the run, in W; 0 when the ratio is 0.
 
         Raises:
-            ValueError: If ``available_fraction`` is not in (0, 1], if ``part_load_ratio`` is negative or not finite,
+            ValueError: If ``available_fraction`` is not in (0, 1], if ``part_load_ratio`` is negative,
                 or if the requested ratio exceeds the available fraction (the burner cannot exceed its commanded power
                 to fit more energy than the window holds).
         """
-        if not math.isfinite(available_fraction) or not 0.0 < available_fraction <= 1.0:
+        if not 0.0 < available_fraction <= 1.0:
             raise ValueError(
                 f"Expected the available fraction of the step to lie in (0, 1], not {available_fraction!r}"
             )
-        if not math.isfinite(part_load_ratio) or part_load_ratio < 0.0:
+        if not 0.0 <= part_load_ratio:
             raise ValueError(f"Expected a part-load ratio of at least 0, not {part_load_ratio!r}")
         if part_load_ratio <= 0.0:
             return 0.0

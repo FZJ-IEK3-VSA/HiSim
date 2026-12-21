@@ -13,10 +13,13 @@ import json
 import os
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Tuple
 
 from hisim.economics.actors import DE2024Ruleset
+from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import CostDatabase, SourceRegistry
+from hisim.economics.estimate_batches import CommittedEstimates, EstimateBatch
+from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
 from hisim.economics.sources import FieldEvidence, RowEvidence
 from hisim.economics.subsidies import (
     PerUnitBenefit,
@@ -70,10 +73,11 @@ def validate_cost_database(
     used_carriers: Optional[Set] = None,
     reference_date: Optional[date] = None,
 ) -> ValidationReport:
-    """Check the cost database: it loads, its sources and tariffs are valid, every needed price exists.
+    """Check the cost database: it loads, its sources, tariffs and AI estimates are valid, every needed price exists.
 
     Schema checks happen by loading through `CostDatabase`; a load failure is one error and stops the run. Then come
-    the tariff contracts (validated before the orphan check, so their sources count as referenced), orphaned and stale
+    the tariff contracts and the estimate batches (`validate_estimate_batches`; both before the orphan check, so their
+    sources count as referenced), orphaned and stale
     sources as warnings, and two coverage matrices: every declared asset class needs a device entry in every shipped
     country, and every used carrier needs a price entry. That way a new `ComponentType` without cost data fails CI
     rather than a user's run.
@@ -108,8 +112,9 @@ def validate_cost_database(
             report.errors.append(str(err))
 
     # The tariff contracts ship inside the cost database. Validate them before the orphan check
-    # so contract sources count as referenced.
+    # so contract sources count as referenced; the same holds for the sources an estimate batch read.
     report.merge(validate_tariff_contracts(os.path.join(path, "tariffs"), database.sources))
+    report.merge(validate_estimate_batches(database))
 
     orphans = database.sources.orphaned_ids()
     if orphans:
@@ -132,6 +137,124 @@ def validate_cost_database(
                 if not database.has_energy_price(carrier, country):
                     report.errors.append(f"Coverage matrix: no energy price for {carrier.value!r} in {country}.")
     return report
+
+
+def validate_estimate_batches(database: CostDatabase) -> ValidationReport:
+    """Hold every AI estimate of a cost database to the batch file its registry entry names.
+
+    An AI estimate is a value of class `judgement` whose author is `ai` or `ai_checked_by_human`. It must cite the
+    registry entry of its batch (an EXPERT_ESTIMATE entry of author `ai` that names the file in `estimate_batch`), and
+    its value and unit must be the batch's first estimate of the same parameter (`BatchEstimate.states`). The values of
+    the July 2026 placeholders cite a legacy entry without a batch (`CommittedEstimates.LEGACY_SOURCE_IDS`) and are
+    let pass. Every batch file in the ``estimates`` directory must load, and loading refuses a pair of estimates that
+    disagree. A batch file no entry names and an estimate no value uses are warnings.
+
+    Args:
+        database: The loaded cost database; its ``estimates`` directory is read.
+
+    Returns:
+        The report.
+    """
+    report = ValidationReport()
+    batches, failed_stems = _load_estimate_batches(database, report)
+    named = _batches_named_by_the_registry(database, batches, failed_stems, report)
+    for name in sorted(set(batches) - set(named)):
+        report.warnings.append(f"Estimate batch {name} is named by no registry entry (estimate_batch).")
+    used = _check_committed_estimates(database, batches, report)
+    for name in sorted(set(batches) & set(named)):
+        unused = sorted(parameter for parameter in batches[name].estimates if (name, parameter) not in used)
+        if unused:
+            report.warnings.append(f"Estimate batch {name} states estimates no committed value uses: {unused}.")
+    return report
+
+
+def _load_estimate_batches(database: CostDatabase, report: ValidationReport) -> Tuple[Dict[str, EstimateBatch], Set[str]]:
+    """Load every batch file of the database's ``estimates`` directory and resolve the sources its agents read.
+
+    A file that fails to load, or that names a source the registry lacks, is an error in `report`, its stem is added
+    to `failed_stems`, and it is left out of `batches`.
+
+    Returns:
+        `(loaded batches by name, stems of files under estimates/ that failed to load)`.
+    """
+    directory = os.path.join(database.base_path, EstimateBatch.DIRECTORY_NAME)
+    file_names = sorted(name for name in os.listdir(directory) if name.endswith(".json")) if os.path.isdir(directory) else []
+    batches: Dict[str, EstimateBatch] = {}
+    failed_stems: Set[str] = set()
+    for file_name in file_names:
+        stem = file_name[: -len(".json")]
+        try:
+            batch = EstimateBatch.load(os.path.join(directory, file_name))
+            database.sources.resolve(batch.sources_read(), f"Estimate batch {batch.name}.sources_read")
+        except CostDataError as err:
+            report.errors.append(str(err))
+            failed_stems.add(stem)
+            continue
+        batches[batch.name] = batch
+    return batches, failed_stems
+
+
+def _batches_named_by_the_registry(
+    database: CostDatabase, batches: Dict[str, EstimateBatch], failed_stems: Set[str], report: ValidationReport
+) -> Dict[str, str]:
+    """Check the registry's AI estimate entries against the batch files and return which entry names which batch.
+
+    Every EXPERT_ESTIMATE entry of author `ai` names a batch, except the legacy entries; a named batch file must
+    exist, and one batch is named by one entry. Each violation is an error in `report`.
+
+    Returns:
+        The registry id that names each batch, by batch name.
+    """
+    named: Dict[str, str] = {}
+    for source_id, entry in database.sources.entries.items():
+        if entry.estimate_batch is None:
+            if entry.kind == "EXPERT_ESTIMATE" and entry.authorship.author == EvidenceAuthor.AI and source_id not in CommittedEstimates.LEGACY_SOURCE_IDS:
+                report.errors.append(f"Source {source_id!r} is an AI estimate without estimate_batch; an AI estimate is committed only with its batch file.")
+            continue
+        if entry.estimate_batch in named:
+            report.errors.append(f"Sources {named[entry.estimate_batch]!r} and {source_id!r} name one estimate batch {entry.estimate_batch!r}.")
+            continue
+        named[entry.estimate_batch] = source_id
+        if entry.estimate_batch not in batches and entry.estimate_batch not in failed_stems:
+            batch_path = EstimateBatch.path_of(database.base_path, entry.estimate_batch)
+            report.errors.append(f"Source {source_id!r} names estimate batch {entry.estimate_batch!r}, but {batch_path} does not exist.")
+    return named
+
+
+def _check_committed_estimates(database: CostDatabase, batches: Dict[str, EstimateBatch], report: ValidationReport) -> Set[Tuple[str, str]]:
+    """Check every committed value that is an AI estimate or cites a batch against its batch, errors into `report`.
+
+    Returns:
+        The ``(batch name, parameter)`` pairs whose estimate a committed value cites.
+    """
+    registry = database.sources
+    records, uncovered = CommittedEstimates.database_values(database)
+    used: Set[Tuple[str, str]] = set()
+    for record in records:
+        names = [name for name in (registry.entries[source_id].estimate_batch for source_id in record.source_ids) if name is not None]
+        is_ai_estimate = record.evidence_class == EvidenceClass.JUDGEMENT and record.author in CommittedEstimates.AI_AUTHORS
+        if not names:
+            if is_ai_estimate and not CommittedEstimates.LEGACY_SOURCE_IDS & set(record.source_ids):
+                report.errors.append(f"{record.parameter} is an AI estimate that cites no estimate batch; an AI estimate is committed only with its batch file.")
+            continue
+        if len(names) > 1 or not is_ai_estimate:
+            report.errors.append(f"{record.parameter} cites estimate batches {names}; a value citing a batch is one AI judgement from one batch.")
+            continue
+        estimate = batches[names[0]].estimates.get(record.parameter) if names[0] in batches else None
+        if estimate is None:
+            if names[0] in batches:
+                report.errors.append(f"{record.parameter} cites estimate batch {names[0]}, which states no estimate of it.")
+            continue
+        used.add((names[0], record.parameter))
+        if estimate.unit != record.unit or isinstance(record.value, str) or not estimate.states(record.value):
+            report.errors.append(
+                f"{record.parameter} = {record.value} {record.unit} differs from the estimate of batch {names[0]}, "
+                f"{estimate.first.value} {estimate.unit}; a committed AI estimate is the value its batch states."
+            )
+    for location, statement in uncovered:
+        if any(registry.entries[source_id].estimate_batch is not None for source_id in statement.source_ids):
+            report.errors.append(f"{location} cites an estimate batch but states no number a batch could estimate.")
+    return used
 
 
 def validate_tariff_contracts(

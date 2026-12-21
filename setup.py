@@ -54,6 +54,7 @@ setup(
             # Data files of the lifecycle cost engine (roadmap/cost_spec.md §3.5, §5.2):
             "cost_database/*.json",
             "cost_database/tariffs/*.json",
+            "cost_database/estimates/*.json",
             "cost_database/spot_series/*.csv",
             "subsidy_catalog/*.json",
             # JSON Schema of the energy-system file format, which editors bind to:

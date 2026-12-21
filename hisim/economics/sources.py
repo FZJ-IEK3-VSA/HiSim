@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Union
@@ -124,7 +125,9 @@ class SourceEntry:
 
     `kind` classifies the evidence (see `SourceRegistry.SOURCE_KINDS`), and `retrieved` is the date the staleness check
     compares against. `url` may be absent only when `notes` explains why (a printed standard, internal project data).
-    `authorship` says who entered the entry and its citation.
+    `authorship` says who entered the entry and its citation. `estimate_batch` names the batch file of an AI estimate
+    entry, ``estimates/<estimate_batch>.json`` beside the registry (`estimate_batches.EstimateBatch`); it is None on
+    every other entry.
     """
 
     source_id: str
@@ -135,6 +138,7 @@ class SourceEntry:
     kind: str
     authorship: Authorship
     notes: Optional[str] = None
+    estimate_batch: Optional[str] = None
 
     def to_resolved(self) -> ResolvedSource:
         """Return this entry as the `ResolvedSource` shape that provenance reports and the audit use.
@@ -460,6 +464,9 @@ class SourceRegistry:
         "FIELD_DATA",
     )
 
+    #: Pattern of a valid `estimate_batch` stem (`YYYY-MM-DD_<slug>`), shared with `EstimateBatch.NAME_PATTERN`.
+    ESTIMATE_BATCH_NAME_PATTERN: ClassVar["re.Pattern[str]"] = re.compile(r"(\d{4}-\d{2}-\d{2})_[a-z0-9]+(_[a-z0-9]+)*")
+
     def __init__(self, entries: Dict[str, SourceEntry], file_name: str) -> None:
         """Create a registry; use :meth:`load` instead of calling this directly.
 
@@ -475,7 +482,8 @@ class SourceRegistry:
 
         Id, citation, publication year, retrieval date, a known `kind` and an `author` are mandatory, and an entry
         without a url must explain the absence in `notes`. An entry of author `ai_checked_by_human` needs a `checked`
-        block, as a value does.
+        block, as a value does. `estimate_batch`, the name of an AI estimate's batch file, is admissible only on an
+        entry of kind EXPERT_ESTIMATE and author `ai`; whether the file exists is the repository check's concern.
 
         Args:
             path: Path to a `sources.json` file.
@@ -485,7 +493,8 @@ class SourceRegistry:
 
         Raises:
             CostDataError: If an entry lacks a mandatory field, declares an unknown kind or author, has neither a url
-                nor notes, or states `ai_checked_by_human` without a complete `checked` block.
+                nor notes, states `ai_checked_by_human` without a complete `checked` block, or names an
+                `estimate_batch` without being an AI estimate entry.
         """
         with open(path, encoding="utf-8") as file:
             raw = json.load(file)
@@ -500,6 +509,17 @@ class SourceRegistry:
                 raise CostDataError(f"Source {item['id']!r} has unknown kind {item['kind']!r}.")
             if item.get("url") in (None, "") and not item.get("notes"):
                 raise CostDataError(f"Source {item['id']!r} has neither url nor notes explaining its absence.")
+            authorship = Authorship.from_json(item, f"Source {item['id']!r} in {path}")
+            estimate_batch = item.get("estimate_batch")
+            if estimate_batch is not None:
+                if item["kind"] != "EXPERT_ESTIMATE" or authorship.author != EvidenceAuthor.AI:
+                    raise CostDataError(
+                        f"Source {item['id']!r} names estimate_batch {estimate_batch!r}, which only an EXPERT_ESTIMATE entry of author ai may name."
+                    )
+                if not isinstance(estimate_batch, str) or not cls.ESTIMATE_BATCH_NAME_PATTERN.fullmatch(estimate_batch):
+                    raise CostDataError(
+                        f"Source {item['id']!r} has invalid estimate_batch {estimate_batch!r}; expected a batch name matching YYYY-MM-DD_<slug>."
+                    )
             entries[item["id"]] = SourceEntry(
                 source_id=item["id"],
                 citation=item["citation"],
@@ -507,8 +527,9 @@ class SourceRegistry:
                 publication_year=int(item["publication_year"]),
                 retrieved=item["retrieved"],
                 kind=item["kind"],
-                authorship=Authorship.from_json(item, f"Source {item['id']!r} in {path}"),
+                authorship=authorship,
                 notes=item.get("notes"),
+                estimate_batch=estimate_batch,
             )
         return cls(entries, os.path.basename(path))
 

@@ -1012,14 +1012,14 @@ class EconomicContextBuilder:
         existing_heating = self._generator_asset(result)
         register = ExistingAssetRegister(assets=self._register_assets(result, existing_heating))
         facts = self._envelope_cost_facts(result)
-        kept_elements = self._kept_element_facts(result)
-        living_area = self._living_area(result)
-        purchased_sizes = self._purchased_sizes()
+        kept_elements, living_area = self._kept_element_facts(result), self._living_area(result)
+        purchased_sizes, attributes = self._purchased_sizes(), self._technical_attributes(facts)
         result.context = EconomicContext(
             existing_assets=register,
             subsidy_context=self._subsidy_context(result, existing_heating),
             extra_cost_facts=[*facts, *kept_elements],
-            technical_attributes_by_subject=self._technical_attributes(facts),
+            technical_attributes_by_subject=attributes,
+            technical_attribute_origins=RequestCostOrigins.technical_attributes(self._request.document, attributes),
             costless_subjects=self._costless_equipment(result),
             purchased_sizes_by_subject=purchased_sizes,
             living_area_in_m2=living_area,

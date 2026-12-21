@@ -5,8 +5,12 @@ own `source`, which the translator used to drop; an element's area is the reques
 the Building's simulated TABULA area otherwise; the floor area that stands in for the living area is the request's.
 """
 
+from typing import Any, Dict
+
 import pytest
 
+from hisim.economics.calculators.context_resolution import RegisterStatement
+from hisim.economics.facts import InstallationYearOrigin
 from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.subsidies import SubsidyContext
 from hisim.renovisor.cost_origins import RequestCostBand, RequestCostOrigins
@@ -87,20 +91,57 @@ class TestRequestCostOrigins:
     def test_the_floor_areas_are_the_requests_and_a_purchased_size_only_when_declared(self):
         """Both areas name the conditioned floor area field; the living area says it stands in."""
         origins = RequestCostOrigins.context(False)
-        assert set(origins) == {"heated_floor_area_in_m2", "living_area_in_m2", "technical_attributes_by_subject"}
+        assert set(origins) == {"heated_floor_area_in_m2", "living_area_in_m2"}
         assert origins["living_area_in_m2"].source_text == f"the calculation request ({InventoryPaths.CONDITIONED_FLOOR_AREA})"
         assert origins["living_area_in_m2"].detail == RequestCostOrigins.LIVING_AREA_DETAIL
         assert {origins[name].request_pointer for name in ("heated_floor_area_in_m2", "living_area_in_m2")} == {
             "/home_inventory/building_config/general/conditioned_floor_area_in_m2"
         }
-        assert RequestCostOrigins.context(True)["purchased_sizes_by_subject"].origin is ParameterOrigin.REQUEST
+        assert "purchased_sizes_by_subject" in RequestCostOrigins.context(True)
 
-    def test_what_no_single_request_field_states_points_at_none(self):
-        """The technical attributes and a battery's rated capacity are read from several fields: no pointer, and the
-        source text says what they are read from."""
-        origins = RequestCostOrigins.context(True)
-        assert origins["technical_attributes_by_subject"].request_pointer is None
-        assert origins["purchased_sizes_by_subject"].request_pointer is None
+    def test_a_battery_capacity_is_the_translators_computation(self):
+        """The rated capacity is computed from two request fields: the translator's CONFIG_OVERRIDE, with no pointer."""
+        capacity = RequestCostOrigins.context(True)["purchased_sizes_by_subject"]
+        assert (capacity.origin, capacity.request_pointer) == (ParameterOrigin.CONFIG_OVERRIDE, None)
+        assert capacity.source_text == RequestCostOrigins.TRANSLATOR_COMPUTATION.format(what=RequestCostOrigins.BATTERY_CAPACITY)
+
+    def test_the_translator_computation_says_what_it_computed(self):
+        """A computed value is the translator's CONFIG_OVERRIDE whose source text names the computation."""
+        statement = RequestCostOrigins.translator_computation("the sum of two fields")
+        assert (statement.origin, statement.request_pointer, statement.detail) == (ParameterOrigin.CONFIG_OVERRIDE, None, None)
+        assert statement.source_text == "the translator's computation from the calculation request: the sum of two fields"
+
+    def test_a_u_value_the_package_states_points_at_its_option_and_the_rest_are_computations(self):
+        """The windows' stated U-value is a REQUEST pointing at its option; a placement and a facade's U-value are not."""
+        document = {"package": {"measures": [{"id": "external_insulation"}, {"id": "windows", "options": {"u_value_in_watt_per_m2_per_kelvin": 0.9}}]}}
+        attributes: Dict[str, Dict[str, Any]] = {
+            "windows": {"achieved_u_value_in_watt_per_m2_per_kelvin": 0.9},
+            "external_insulation": {"placement": "external_wall", "achieved_u_value_in_watt_per_m2_per_kelvin": 0.25},
+        }
+        origins = RequestCostOrigins.technical_attributes(document, attributes)
+        window = origins["windows"]["achieved_u_value_in_watt_per_m2_per_kelvin"]
+        assert (window.origin, window.request_pointer) == (ParameterOrigin.REQUEST, "/package/measures/1/options/u_value_in_watt_per_m2_per_kelvin")
+        for name in ("placement", "achieved_u_value_in_watt_per_m2_per_kelvin"):
+            computed = origins["external_insulation"][name]
+            assert (computed.origin, computed.request_pointer) == (ParameterOrigin.CONFIG_OVERRIDE, None)
+            assert computed.source_text == RequestCostOrigins.translator_computation(RequestCostOrigins.TECHNICAL_ATTRIBUTE_COMPUTATIONS[name]).source_text
+
+    def test_a_u_value_other_than_the_stated_option_is_the_translators(self):
+        """A window whose achieved U-value is not the stated option's, or which states none, is computed."""
+        document = {"package": {"measures": [{"id": "windows", "options": {"u_value_in_watt_per_m2_per_kelvin": 0.9}}, {"id": "external_doors"}]}}
+        attributes = {"windows": {"achieved_u_value_in_watt_per_m2_per_kelvin": 1.1}, "external_doors": {"achieved_u_value_in_watt_per_m2_per_kelvin": 1.3}}
+        origins = RequestCostOrigins.technical_attributes(document, attributes)
+        assert {origins[subject]["achieved_u_value_in_watt_per_m2_per_kelvin"].origin for subject in attributes} == {ParameterOrigin.CONFIG_OVERRIDE}
+
+    def test_an_attribute_the_translator_does_not_publish_is_refused(self):
+        """Nothing says how an unknown attribute was made, so it fails loudly."""
+        with pytest.raises(ValueError, match="scop"):
+            RequestCostOrigins.technical_attributes({}, {"HeatPump": {"scop": 4.2}})
+
+    def test_the_computations_name_every_attribute_the_builder_publishes(self):
+        """The table covers exactly the builder's attribute names."""
+        published = {EconomicContextBuilder.U_VALUE_ATTRIBUTE, EconomicContextBuilder.PLACEMENT_ATTRIBUTE, EconomicContextBuilder.PEAK_POWER_ATTRIBUTE}
+        assert set(RequestCostOrigins.TECHNICAL_ATTRIBUTE_COMPUTATIONS) == published
 
     def test_the_applicants_stated_keys_and_the_building_facts_are_request_answers(self):
         """The role answers ``applicant.actor``; every statement names its request field; the context accepts them all."""
@@ -126,6 +167,19 @@ class TestRequestCostOrigins:
         assert parent.request_pointer is None
         inherited = SubsidyContext(stated_origins=origins).stated_origin("building.existing_heating.installation_year")
         assert inherited is not None and (inherited.source_text, inherited.request_pointer) == (parent.source_text, None)
+
+    def test_a_stated_installation_year_of_the_existing_generator_points_at_its_own_field(self):
+        """The year the request states is a REQUEST answer of its own, naming and pointing at ``installation_year``."""
+        origins = RequestCostOrigins.subsidy_context([], InstallationYearOrigin.REQUEST)
+        year = SubsidyContext(stated_origins=origins).stated_origin("building.existing_heating.installation_year")
+        assert year is origins["building.existing_heating.installation_year"]
+        assert (year.origin, year.request_pointer) == (ParameterOrigin.REQUEST, "/home_inventory/already_performed_measures/heating_system/installation_year")
+        assert year.source_text == f"the calculation request ({RequestCostOrigins.EXISTING_HEATING_YEAR_PATH})"
+
+    def test_an_assumed_installation_year_of_the_existing_generator_is_the_registers_statement(self):
+        """A year the translator assumed is the register's CONFIG_OVERRIDE, with no pointer."""
+        year = RequestCostOrigins.subsidy_context([], InstallationYearOrigin.MID_LIFE_DEFAULT)["building.existing_heating.installation_year"]
+        assert (year.origin, year.source_text, year.request_pointer) == (ParameterOrigin.CONFIG_OVERRIDE, RegisterStatement.SOURCE_TEXT, None)
 
     def test_an_applicant_key_the_request_omits_has_no_statement(self):
         """An omitted key stays unanswered, or for the role the context's default, which the engine records itself."""
@@ -179,8 +233,11 @@ class TestTheBuiltContext:
         raw = _mockup()["applicant"]
         assert ("applicant.actor" in stated) == ("role" in raw)
 
-    def test_the_technical_attributes_are_stated_as_the_translators_reading_of_the_request(self):
-        """The context publishes attributes and states them as REQUEST values naming what they are read from."""
+    def test_the_technical_attributes_are_stated_one_by_one(self):
+        """The context publishes attributes and states each one, and no statement covers them all."""
         built = _builder(_mockup()).build()
-        assert built.context.technical_attributes_by_subject
-        assert built.context.stated_origins["technical_attributes_by_subject"].source_text == RequestCostOrigins.TECHNICAL_ATTRIBUTES
+        attributes = built.context.technical_attributes_by_subject
+        assert attributes
+        assert "technical_attributes_by_subject" not in built.context.stated_origins
+        origins = built.context.technical_attribute_origins
+        assert {subject: set(entry) for subject, entry in origins.items()} == {subject: set(entry) for subject, entry in attributes.items()}

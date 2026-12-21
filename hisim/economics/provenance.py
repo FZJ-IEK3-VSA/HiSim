@@ -9,16 +9,18 @@ to record. A record of a database value also carries its unit and the provenance
 class, the author, the band basis and the derivation. A value HiSim did not source (a setup's override, a request
 field, a scenario overlay) carries its origin and the source its caller states in words (`source_text`), and no
 evidence class (cost provenance spec D13). A value read from one field of a RenoVisor calculation request also carries
-that field's JSON Pointer into the request (`request_pointer`, step 4).
+that field's JSON Pointer into the request (`request_pointer`, step 4), and in a staged plan, whose every stage has a
+request of its own, the index of the stage whose request it is (`request_stage`).
 """
 
 from __future__ import annotations
 
+import contextlib
 import enum
 import json
 import re
 from dataclasses import dataclass, field, replace
-from typing import Any, ClassVar, Dict, Iterable, List, Mapping, Optional, Tuple, Union
+from typing import Any, ClassVar, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple, Union
 
 from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
 from hisim.economics.uncertainty import UncertainValue
@@ -136,6 +138,11 @@ class ParameterProvenance:
     entered it. It is None for every other origin, and for a REQUEST value no single field states: a value the
     translator derives from several fields, or one a setup states without a calculation request. The record's
     `source_text` and `detail` then say where it came from.
+
+    `request_stage` is, in a staged plan, the index of the stage whose calculation request `request_pointer` points
+    into, e.g. 1 for a price band of the package stage 1 carries out; each stage of a plan is translated from a request
+    of its own (`ProvenanceLedger.recording_stage`). It is None for a value without a pointer and for a pointer of a
+    calculation priced alone, which has one request.
     """
 
     parameter: str  # dotted path, e.g. "devices_DE.HEAT_PUMP@2024.specific_investment"
@@ -151,6 +158,7 @@ class ParameterProvenance:
     derivation: Optional[Derivation] = None
     source_text: Optional[str] = None
     request_pointer: Optional[str] = None
+    request_stage: Optional[int] = None
 
     #: The prefix by which a ledger archived before step 3e spelled a stated source as a source id, "inline:<text>".
     #: `ProvenanceLedger.record` refuses it in a new record; `from_json` keeps it in an archived one.
@@ -185,6 +193,28 @@ class ParameterProvenance:
             return f"the request pointer {pointer!r} is no RFC 6901 JSON Pointer below the request's root"
         return None
 
+    @staticmethod
+    def request_stage_problem(stage: Optional[int], pointer: Optional[str]) -> Optional[str]:
+        """Return why a stage index cannot stand beside this request pointer, or None when it can.
+
+        Example: stage 1 beside ``/package/measures/0/cost`` is fine; a stage beside no pointer names the request of a
+        value that points into none, and -1 or 1.0 is no stage index. A missing stage is always fine.
+
+        Args:
+            stage: The index of the stage whose request the pointer points into, or None.
+            pointer: The record's request pointer, or None.
+
+        Returns:
+            The problem in words, or None.
+        """
+        if stage is None:
+            return None
+        if pointer is None:
+            return f"a request stage ({stage!r}) stands only beside a request pointer"
+        if not isinstance(stage, int) or isinstance(stage, bool) or stage < 0:
+            return f"the request stage {stage!r} is no stage index (an integer from 0)"
+        return None
+
     @property
     def is_numeric(self) -> bool:
         """Whether the value is a number or a band, which needs a unit, rather than a categorical text, which has none.
@@ -194,7 +224,7 @@ class ParameterProvenance:
         return isinstance(self.value, (UncertainValue, int, float)) and not isinstance(self.value, bool)
 
     def to_json(self) -> dict:
-        """Serialize all thirteen fields for `cost_provenance.json`; bands go through `UncertainValue.to_json`, enums as their values."""
+        """Serialize all fourteen fields for `cost_provenance.json`; bands go through `UncertainValue.to_json`, enums as their values."""
         value: Any = self.value
         if isinstance(value, UncertainValue):
             value = value.to_json()
@@ -212,6 +242,7 @@ class ParameterProvenance:
             "derivation": self.derivation.to_json() if self.derivation is not None else None,
             "source_text": self.source_text,
             "request_pointer": self.request_pointer,
+            "request_stage": self.request_stage,
         }
 
     #: The source text of an override whose cost facts name no `override_source` (migration mode).
@@ -264,7 +295,7 @@ class ParameterProvenance:
 
         Example: an archived record ``{"parameter": "devices_DE.HEAT_PUMP@2024.specific_investment", "value": 1600,
         "origin": "DATABASE_ENTRY", "data_file": "...", "source_ids": ["src_capex_22"], "detail": null}`` comes back
-        with `unit`, `evidence_class`, `author`, `band_basis`, `derivation`, `source_text` and `request_pointer` None; a stated source an
+        with `unit`, `evidence_class`, `author`, `band_basis`, `derivation`, `source_text`, `request_pointer` and `request_stage` None; a stated source an
         archived record spells as the source id ``inline:<text>`` stays that id. A value stored as a
         ``{"min", "best_estimate", "max"}`` object becomes an `UncertainValue`; a bare number comes back as a float,
         even if written from a degenerate band. No check of `ProvenanceLedger.record` is applied, so an archived
@@ -301,6 +332,7 @@ class ParameterProvenance:
             derivation=Derivation.from_mapping(derivation) if derivation is not None else None,
             source_text=raw.get("source_text"),
             request_pointer=raw.get("request_pointer"),
+            request_stage=raw.get("request_stage"),
         )
 
 
@@ -414,13 +446,43 @@ class ProvenanceLedger:
 
     Built once per variant; `CashFlowEntry.provenance_ids` point into it. An id is the record's index, so ids survive
     serialization. `record` refuses a record that needs sources and has none, so an unsourced datapoint cannot enter a
-    calculation.
+    calculation. While a staged plan prices one of its stages (`recording_stage`), every record with a request pointer
+    is recorded with that stage's index (`ParameterProvenance.request_stage`).
     """
 
     def __init__(self) -> None:
         """Create an empty ledger."""
         self._records: List[ParameterProvenance] = []
         self._index: Dict[ParameterProvenance, int] = {}
+        self._request_stage: Optional[int] = None
+
+    @contextlib.contextmanager
+    def recording_stage(self, stage: int) -> Iterator[None]:
+        """Record every value with a request pointer as one read from the request of this stage, until the block ends.
+
+        Example: ``with ledger.recording_stage(1): ledger.record(band)`` records a price band pointing at
+        ``/package/measures/0/cost`` with `request_stage` 1, so a reader resolves the pointer against stage 1's request
+        and not stage 0's. A record that states its stage keeps it. Stages do not nest.
+
+        Args:
+            stage: The index of the stage being priced, from 0.
+
+        Yields:
+            Nothing; the scope ends with the block, also when it raises.
+
+        Raises:
+            ValueError: If a stage is already being recorded, or `stage` is no stage index.
+        """
+        if self._request_stage is not None:
+            raise ValueError(f"The ledger records stage {self._request_stage} already; stage {stage} cannot start inside it.")
+        problem = ParameterProvenance.request_stage_problem(stage, "/")
+        if problem is not None:
+            raise ValueError(f"A ledger cannot record a stage: {problem}.")
+        self._request_stage = stage
+        try:
+            yield
+        finally:
+            self._request_stage = None
 
     def record(self, record: ParameterProvenance) -> int:
         """Intern a record and return its id; identical records share one id.
@@ -439,9 +501,11 @@ class ProvenanceLedger:
                 that may state one, a source text; if it carries a source text its origin may not state; if it cites a
                 source id spelled ``inline:<text>``, the archived form of a source text; if its origin requires the
                 evidence class and the author and it lacks either; if a numeric value has no unit or a categorical
-                value has one; or if its request pointer is no JSON Pointer or stands beside another origin than
-                REQUEST.
+                value has one; if its request pointer is no JSON Pointer or stands beside another origin than
+                REQUEST; or if its request stage is no stage index or stands beside no pointer.
         """
+        if self._request_stage is not None and record.request_pointer is not None and record.request_stage is None:
+            record = replace(record, request_stage=self._request_stage)
         stated = record.origin.takes_source_text and bool(record.source_text and record.source_text.strip())
         if record.origin.requires_sources and not record.source_ids and not stated:
             raise ValueError(
@@ -472,6 +536,9 @@ class ProvenanceLedger:
         pointer_problem = ParameterProvenance.request_pointer_problem(record.request_pointer, record.origin)
         if pointer_problem is not None:
             raise ValueError(f"Provenance record for {record.parameter!r}: {pointer_problem}.")
+        stage_problem = ParameterProvenance.request_stage_problem(record.request_stage, record.request_pointer)
+        if stage_problem is not None:
+            raise ValueError(f"Provenance record for {record.parameter!r}: {stage_problem}.")
         existing = self._index.get(record)
         if existing is not None:
             return existing

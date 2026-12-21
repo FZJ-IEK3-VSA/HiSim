@@ -800,13 +800,13 @@ class StagedEvaluator:
             inputs, purchases = self._quoted_inputs(inputs, quotes)
             charges = self._stage_charges(ordered, index, charged, evaluator, parameters, quoted_by_stage[index])
             booked = self._booked_price_levels(inputs, stage.from_year, charges)
-            per_stage.append(evaluator.evaluate(inputs, perspective, ledger, purchases, booked))
-            charged_by_stage.append(charged)
-            lives_by_stage.append(
-                self._subject_lives(
-                    inputs, stage.from_year, index, charged, perspective, parameters, price_basis_year, year_zero, ledger
+            # A value read from the request points into this stage's request (`ParameterProvenance.request_stage`).
+            with ledger.recording_stage(index):
+                per_stage.append(evaluator.evaluate(inputs, perspective, ledger, purchases, booked))
+                lives_by_stage.append(
+                    self._subject_lives(inputs, stage.from_year, index, charged, perspective, parameters, price_basis_year, year_zero, ledger)
                 )
-            )
+            charged_by_stage.append(charged)
 
         spliced = self._splice(
             ordered,

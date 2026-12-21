@@ -34,11 +34,12 @@ from hisim.components.electricity_meter import ElectricityMeter
 from hisim.config.names import NameSyntax
 from hisim.dynamic_component import DynamicComponentConnection
 from hisim.energy_system.assemblies.selection import Observer, SelectionPlan
-from hisim.energy_system.assemblies.twins import COMPOSED_TWINS, rename_reference
+from hisim.energy_system.assemblies.twins import COMPOSED_TWINS, metered_directly_shape, rename_reference
 from hisim.energy_system.channels import FeedRequest
 from hisim.energy_system.errors import EnergySystemError, EnergySystemErrorId, EnergySystemRecordError
 from hisim.energy_system.feed_resolution import DynamicConnectionResolver
 from hisim.energy_system.imports_model import Selection
+from hisim.energy_system.loader import dump_energy_system, load_energy_system
 from hisim.energy_system.model import AggregatorFeed, DispatchSpec, EnergySystemFile
 from hisim.setup_rules.rule import SetupRuleViolation
 from tests.assemblies.helpers import Mocks, Real, build_text, expand_text, imports, site
@@ -71,26 +72,8 @@ class HeatPumpHouse:
 
     @classmethod
     def without_energy_manager(cls) -> str:
-        """The composed file without its energy manager and battery: the twin's ``metered_directly``.
-
-        Every ``optional-bind`` item that names a removed import goes with it, whatever the port, and an
-        ``optional-bind`` left empty goes too: the room thermostat's ``temperature_modifier`` bound to ``control``
-        alike.
-        """
-        document = cls.document()
-        removed = ("control", "battery")
-        for key in removed:
-            del document["imports"][key]
-        for entry in list(document["components"].values()) + list(document["imports"].values()):
-            bindings = entry.get("optional-bind")
-            if bindings is None:
-                continue
-            kept = {port: import_name for port, import_name in bindings.items() if import_name not in removed}
-            if kept:
-                entry["optional-bind"] = kept
-            else:
-                del entry["optional-bind"]
-        return cls.text(document)
+        """The composed file without its energy manager and battery: the twin's ``metered_directly``."""
+        return dump_energy_system(metered_directly_shape(load_energy_system(Real.HEATPUMP_HOUSE)))
 
     @classmethod
     def space_heating_only(cls) -> str:

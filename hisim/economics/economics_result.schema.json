@@ -291,15 +291,7 @@
     "input_values": {
       "type": "array",
       "description": "Every input that at least one list of `value_inputs` cites, in ascending id order. An input that points into a request names the stage whose request it is.",
-      "items": {
-        "allOf": [
-          {"$ref": "#/$defs/inputValue"},
-          {
-            "if": {"properties": {"request_pointer": {"type": "string"}}},
-            "then": {"properties": {"request_stage": {"type": "integer"}}}
-          }
-        ]
-      }
+      "items": {"$ref": "#/$defs/economicsResultInputValue"}
     },
     "input_sources": {
       "type": "array",
@@ -767,9 +759,19 @@
         }
       }
     },
+    "economicsResultInputValue": {
+      "description": "An entry of `input_values` in economics_result.json: an input that points into a calculation request names the stage whose request it is, since each stage of a plan is translated from a request of its own.",
+      "allOf": [
+        {"$ref": "#/$defs/inputValue"},
+        {
+          "if": {"properties": {"request_pointer": {"type": "string"}}},
+          "then": {"properties": {"request_stage": {"type": "integer"}}}
+        }
+      ]
+    },
     "inputValue": {
       "type": "object",
-      "description": "One record of the cost engine's provenance ledger that a figure of this document was computed from: one resolved number or categorical choice. Its id is the record's index in the cost_provenance.json written beside the document.",
+      "description": "One recorded input that a figure of this document was computed from: one resolved number or categorical choice. The same definition serves economics_result.json and result.json (the interface bundle's cost-inputs.schema.json).",
       "required": [
         "id",
         "parameter",
@@ -794,7 +796,7 @@
         "id": {
           "type": "integer",
           "minimum": 0,
-          "description": "The id `value_inputs` cites: the record's index in the cost_provenance.json written beside the document."
+          "description": "The id `value_inputs` cites. In economics_result.json the record's index in the cost_provenance.json written beside the document; in result.json, whose inputs come from two ledgers, the document's own number, 0, 1, 2, ... in order of first citation."
         },
         "parameter": {
           "type": "string",

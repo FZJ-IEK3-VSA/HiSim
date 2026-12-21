@@ -3,7 +3,8 @@
 ``economics_result.json`` lists the inputs of every cost figure since its schema 14; ``result.json`` lists them for its
 two KPIs that are computed from recorded inputs: the operational CO2 (per billed carrier the emission factor of the
 cost database and the energy bought) and the embodied carbon (per insulation layer the material's footprint and the
-element's area, both request values). The shape is the economics document's, so one reader handles both::
+element's area, both request values). The shape is the economics document's, defined once in the interface bundle's
+``cost-inputs.schema.json``, so one reader handles both::
 
     "input_values": [{"id": 0, "parameter": "simulation.ELECTRICITY.energy_bought", "label": "Electricity bought per
                       year", ...}, ...],
@@ -23,9 +24,9 @@ from hisim.economics.database import CostDatabase
 from hisim.economics.input_labels import InputLabels, InputNames, SubjectNaming
 from hisim.economics.provenance import ParameterProvenance, ResolvedSource
 from hisim.economics.sources import SourceRegistry
-from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_inputs import StagedInputs
 from hisim.economics.subsidies import SubsidyCatalog
+from hisim.renovisor.interface import InterfaceFiles
 from hisim.renovisor.request import MaterialTable
 
 
@@ -43,20 +44,20 @@ class ResultInputs:
     KPI_POINTER: ClassVar[str] = "/kpis/{field}"
     #: The key of a material's display name in its ``materials.yaml`` row.
     MATERIAL_NAME_KEY: ClassVar[str] = "name"
-    #: The rule an input of ``result.json`` adds to the shared definition: it names no stage.
-    NO_STAGE: ClassVar[Mapping[str, Any]] = {"properties": {"request_stage": {"type": "null"}}}
+    #: The definition of the interface bundle's schema an input of ``result.json`` follows: it names no stage.
+    INPUT_DEFINITION: ClassVar[str] = "#/$defs/resultJsonInputValue"
 
     def __init__(self, inputs: Mapping[str, Sequence[ParameterProvenance]]) -> None:
         """Keep the inputs per field."""
         self._inputs = {field: tuple(records) for field, records in inputs.items()}
 
     def sections(self) -> Dict[str, Any]:
-        """Return `input_values`, `input_sources` and `value_inputs`, checked against the economics schema's shapes.
+        """Return `input_values`, `input_sources` and `value_inputs`, checked against the interface bundle's schema.
 
         Raises:
             ValueError: If a cited source is in no source registry, or a record names a stage.
             InputLabelError: If an input cannot be named from the name tables.
-            jsonschema.ValidationError: If a section departs from the shape `economics_result.schema.json` defines.
+            jsonschema.ValidationError: If a section departs from the shape `schema` defines.
         """
         numbered = self.numbered(self._inputs)
         value_inputs = {
@@ -110,14 +111,13 @@ class ResultInputs:
 
     @classmethod
     def schema(cls) -> Dict[str, Any]:
-        """Return the JSON Schema of the three sections of ``result.json``: the economics document's definitions.
+        """Return the JSON Schema of the three sections of ``result.json``: the interface bundle's ``cost-inputs.schema.json``.
 
-        An input of ``result.json`` names no stage, since the document answers one calculation request.
+        Its inputs follow `INPUT_DEFINITION`, which names no stage, since the document answers one calculation request.
         """
-        economics = StagedDocument.schema()
-        properties: Dict[str, Any] = {key: economics["properties"][key] for key in StagedInputs.KEYS}
-        properties["input_values"] = {**properties["input_values"], "items": {"allOf": [{"$ref": "#/$defs/inputValue"}, dict(cls.NO_STAGE)]}}
-        return {"type": "object", "required": list(StagedInputs.KEYS), "properties": properties, "$defs": economics["$defs"]}
+        bundle = InterfaceFiles.cost_inputs_schema()
+        input_values = {**bundle["properties"]["input_values"], "items": {"$ref": cls.INPUT_DEFINITION}}
+        return {**bundle, "properties": {**bundle["properties"], "input_values": input_values}}
 
     @classmethod
     def validate(cls, sections: Mapping[str, Any]) -> None:

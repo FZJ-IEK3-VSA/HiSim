@@ -97,10 +97,10 @@ class StatedPriceError(ValueError):
 
 
 class StatedPrices:
-    """Names for a plan-stated price: its contract id, provenance record and fixed feed-in duration, and the row fields
-    of the default contract a stated price replaces.
+    """Names for a plan-stated price and the default-contract row fields it replaces.
 
-    The staged evaluator, the document echo and the tests read these same strings.
+    Covers the contract id, provenance record, fixed feed-in duration, and the default contract fields replaced by a
+    stated price. The staged evaluator, the document echo and the tests read these same strings.
     """
 
     #: The fields of a carrier's price row its default contract copies (`default_contract`).

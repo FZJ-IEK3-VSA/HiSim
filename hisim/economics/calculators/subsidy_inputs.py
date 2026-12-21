@@ -1,5 +1,6 @@
-"""The ledger records of what a subsidy award rests on besides its scheme: the answers and the facts its eligibility
-and its caps read, and the energy a per-kWh award is paid on.
+"""The ledger records of what a subsidy award rests on besides its scheme.
+
+Covers the answers and the facts its eligibility and caps read, and the energy a per-kWh award is paid on.
 
 A scheme's eligibility conditions read the applicant's and the building's answers (`SubsidyContext`) and the measure's
 cost facts, its eligible cost is prorated by the residential share and capped per dwelling unit, a per-unit amount is

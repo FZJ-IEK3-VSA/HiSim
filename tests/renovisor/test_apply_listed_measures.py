@@ -30,7 +30,6 @@ MEASURE_LEVEL_LISTED_ON_THE_ANCHOR: Set[str] = {
     "window_shading",
     "ventilation_system",
     "shallow_air_tightness_measures",
-    "vehicles",
     "diy_sealing_of_air_leaks",
     "window_thermal_covers",
     "air_conditioners",

@@ -76,7 +76,7 @@ class LpgCalcSpec:
     ``LpgCalcSpec(household=LpgCatalogueReference('CHR01 Couple both at Work', '516a33ab-...'),
     energy_intensity=EnergyIntensityType.Random, travel_route_set=None, transportation_device_set=None,
     charging_station_set=None, first_day='2021-01-01', last_day='2022-01-01', random_seed=0,
-    lpg_release='LPG10.10.0')``.
+    lpg_release='LPG11.0.0')``.
     """
 
     #: The seed a request carries when it sets none: pylpg's default of ``JsonCalcSpecification.RandomSeed``,
@@ -101,7 +101,7 @@ class LpgCalcSpec:
     last_day: str
     #: The random seed of the calculation.
     random_seed: int
-    #: The LoadProfileGenerator release that computes the profile, e.g. ``LPG10.10.0``.
+    #: The LoadProfileGenerator release that computes the profile, e.g. ``LPG11.0.0``.
     lpg_release: str
 
     def canonical_json(self) -> str:

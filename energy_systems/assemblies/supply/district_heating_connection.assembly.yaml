@@ -40,4 +40,4 @@ tests:
   monotone: []                                              # no numeric parameter: nothing to sweep
   expect:
     - {kpi: Total energy consumption, member: FuelMeter, min: 66, max: 96}
-      # 80.1 kWh measured: the connection partner's day (1 January, Aachen), the heating assembly's own figure
+      # 80.3 kWh measured: the connection partner's day (1 January, Aachen), the heating assembly's own figure

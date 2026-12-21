@@ -380,9 +380,9 @@ configuration's step got.
   building's aggregating input (`hisim-declarative-systems-b3b.29`). Two things are then needed that this spec
   does not build: naming a car's occupancy among several (D15), and choosing the provider of
   `household_electricity_consumption_in_kwh_per_year`, which the sizing engine's `sizing_sources` already does.
-- **Releases.** Read from the packages: pylpg 0.1.1, which HiSim pins, downloads `LPG10.10.0`
-  (`loadprofilegenerator.de/setup/LPG10.10.0_linux.zip`); pylpg 0.2.0 downloads LPG 11.0.0 (GitHub release
-  `v11.0.0`, `LPG11.0.0_linux_simengine.zip`). The backend's service runs pylpg commit `4538014e` with LPG 11.0.0,
+- **Releases.** Read from the packages: pylpg 0.1.1, which HiSim pinned until PR 8, downloads `LPG10.10.0`
+  (`loadprofilegenerator.de/setup/LPG10.10.0_linux.zip`); pylpg 0.2.0, pinned since PR 8, downloads LPG 11.0.0
+  (GitHub release `v11.0.0`, `LPG11.0.0_linux_simengine.zip`). The backend's service runs pylpg commit `4538014e` with LPG 11.0.0,
   version `pylpg-20261221-1` of `GET /api/v1/pylpg/versions`. The calcspec carries the release, so a service
   parity test means something only once HiSim runs pylpg 0.2.0: the pylpg PR comes before the service PR (§9).
 - **Counting (D6, D18, D21).** The store appends one line per newly computed calcspec, with its source, to
@@ -533,7 +533,29 @@ configuration's step got.
 
 ## 7. Measured results
 
-None yet. Counted on `lpg/remove-utsp` at `34973bb92` with `wc` and `git grep`: the connector module has 2,080
+**What LPG 11.0.0 changes (PR 8).** CHR01 of 2021, seed 1, the profile of all 12 setups that compute one; the second
+column is the spread between two seeds on 10.10.0 (0 and 1), the yardstick of §9:
+
+| Yearly value | 10.10.0 | seed spread | 11.0.0 | change |
+|---|---|---|---|---|
+| Electricity | 4,646 kWh | 0.5 % | 3,150 kWh | -32.2 % |
+| Electricity without the flexible appliances | 2,615 kWh | 0.8 % | 2,597 kWh | -0.7 % |
+| Flexible appliances, from the two sum profiles | 2,031 kWh | 0.2 % | 553 kWh | -72.8 % |
+| Flexible appliances, from the flexibility events | 556 kWh | 0.4 % | 553 kWh | -0.5 % |
+| Warm water | 87,950 l | 0.4 % | 65,488 l | -25.5 % |
+| Device heat gains | 2,882 kWh | 0.4 % | 2,860 kWh | -0.8 % |
+| Distance driven | 7,260 km | 0.3 % | 6,923 km | -4.6 % |
+
+- The electricity falls because 10.10.0's sum profile contradicts its own event log: it holds 3.7 times the energy
+  the dishwasher's, washing machine's and dryer's events state. In 11.0.0 the two agree, for each appliance.
+- The warm water falls because the small draw-offs got smaller (5 l and 10 l became 1, 2 and 5 l); their number
+  is the same (7,922 and 7,889).
+- A battery sized from the household's electricity shrinks from 25.5 to 17.0 kWh.
+- One household's working directory grows from 3.7 to 4.8 GB while it is computed (11.0.0 writes the car's states as
+  2 GB of JSON), and the directories of a batch stay until the whole batch is read. The run time is the same, about
+  two minutes a household.
+
+Counted on `lpg/remove-utsp` at `34973bb92` with `wc` and `git grep`: the connector module has 2,080
 lines; 42 energy-system files record `weather_identity`, 2 record `occupancy_identity`; 5 goldens belong to the
 car twin; 30 test files call `i_prepare_simulation()` directly; `system_setups/` holds 23 Python setups.
 
@@ -680,6 +702,5 @@ service).
   pylpg 0.1.1's unseeded default settings holds `"RandomSeed": 0` (`tests/lpg/test_calcspec.py`), and CHR01 computed
   afresh with the seed 0 stated gives the series of the unseeded request bit for bit.
 - Whether LPG 11.0.0 from pylpg 0.2.0's wheel and from the backend's pylpg commit `4538014e` are the same build.
-- Whether the connector's `guid` field has a reader besides the duplicate seeding.
 - Whether the backend wants a progress line for the preparation phase of a RenoVisor run.
 - No run time or memory was measured for this spec.

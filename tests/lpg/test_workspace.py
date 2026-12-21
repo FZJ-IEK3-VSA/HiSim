@@ -586,7 +586,7 @@ def test_running_the_binary_captures_both_streams_and_the_exit_code(tmp_path: pa
     """
     calculation_directory = tmp_path / "C7"
     calculation_directory.mkdir()
-    script = tmp_path / "simengine2"
+    script = tmp_path / "SimEngine2"
     script.write_text(
         '#!/bin/sh\necho "arguments: $*"\necho "directory: $(pwd)"\necho "error: database is locked" >&2\nexit 3\n',
         encoding="utf-8",
@@ -718,7 +718,7 @@ def test_the_child_environment_is_a_copy() -> None:
 class _FakeDownload:
     """Stands in for ``LPGExecutor.retrieve_lpg_binaries``: records where it was asked to extract.
 
-    It lays out what the real download extracts -- ``<path>/LPG_linux/simengine2`` beside a database --
+    It lays out what the real download extracts -- ``<path>/LPG_linux/SimEngine2`` beside a database --
     so the rest of the install runs against the real filesystem without reaching the network.
     """
 
@@ -755,7 +755,7 @@ def fixture_fake_download(monkeypatch: pytest.MonkeyPatch) -> _FakeDownload:
 
 @pytest.mark.base
 def test_the_release_is_read_from_the_url_pylpg_downloads() -> None:
-    """The directory is versioned by the release pylpg's download URL names, e.g. ``LPG10.10.0``."""
+    """The directory is versioned by the release pylpg's download URL names, e.g. ``LPG11.0.0``."""
     release = PylpgWorkspace.lpg_release()
     assert re.fullmatch(r"LPG\d+(\.\d+)+", release), release
     source = inspect.getsource(lpg_execution.LPGExecutor.retrieve_lpg_binaries)
@@ -763,8 +763,30 @@ def test_the_release_is_read_from_the_url_pylpg_downloads() -> None:
 
 
 @pytest.mark.base
+def test_the_test_image_preinstalls_the_release_pylpg_downloads() -> None:
+    """Catches a pylpg upgrade that leaves ``Dockerfile.test`` on the old release.
+
+    The image build refuses that too, but it runs only after the merge, and until it succeeds every job without a
+    cached installation downloads the binaries.
+    """
+    dockerfile = (pathlib.Path(__file__).resolve().parents[2] / "Dockerfile.test").read_text(encoding="utf-8")
+    assert re.findall(r"^ARG LPG_RELEASE=(\S+)$", dockerfile, flags=re.MULTILINE) == [PylpgWorkspace.lpg_release()]
+    assert PylpgWorkspace.RELEASE_IN_DOWNLOAD_URL.pattern in dockerfile, "the image build reads the release with another pattern"
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("file_name", "release"),
+    [("LPG11.0.0_linux_simengine.zip", "LPG11.0.0"), ("LPG11.0.0_windows_simengine.zip", "LPG11.0.0"), ("LPG10.10.0_linux.zip", "LPG10.10.0")],
+)
+def test_the_release_pattern_reads_both_forms_of_the_file_name(file_name: str, release: str) -> None:
+    """Catches a pattern that misses the second word pylpg 0.2.0 has in its download's name."""
+    assert PylpgWorkspace.RELEASE_IN_DOWNLOAD_URL.findall(f"https://example.org/download/{file_name}") == [release]
+
+
+@pytest.mark.base
 def test_the_binaries_live_below_the_cache_directory_not_in_the_package(tmp_path: Any) -> None:
-    """``binary_path`` is ``<cache>/pylpg/<release>/LPG_linux/simengine2``, nowhere near site-packages."""
+    """``binary_path`` is ``<cache>/pylpg/<release>/LPG_linux/SimEngine2``, nowhere near site-packages."""
     executable = PylpgWorkspace.binary_path(str(tmp_path))
     package_directory = pathlib.Path(lpg_execution.__file__).parent.absolute()
     assert executable.is_relative_to(tmp_path / "pylpg" / PylpgWorkspace.lpg_release())
@@ -876,7 +898,7 @@ def test_the_executor_carries_every_attribute_pylpgs_constructor_sets(
 class _PreinstalledTree:
     """A fake preinstalled LoadProfileGenerator installation, the layout the test image has.
 
-    ``<root>/<release>/LPG_linux/simengine2`` beside a database, as ``Dockerfile.test`` lays it out
+    ``<root>/<release>/LPG_linux/SimEngine2`` beside a database, as ``Dockerfile.test`` lays it out
     below ``/opt/hisim/pylpg``. :meth:`snapshot` lists every file with its content, so a test can
     show that nothing was written into the installation.
     """
@@ -886,7 +908,7 @@ class _PreinstalledTree:
 
         Args:
             root: what ``HISIM_LPG_BINARY_ROOT`` will name.
-            release: the release directory to create, e.g. ``LPG10.10.0``.
+            release: the release directory to create, e.g. ``LPG11.0.0``.
         """
         self.root = root
         folder = root / release / PylpgWorkspace.binary_folder_name()
@@ -915,7 +937,7 @@ def test_preinstalled_binaries_are_copied_from_and_nothing_is_downloaded(
     """With ``HISIM_LPG_BINARY_ROOT`` naming the release pylpg downloads, the calculation copies from there.
 
     The test image ships the binaries so that a job whose cache missed no longer downloads them from
-    loadprofilegenerator.de. The installation is read only: under the enforcing write guard, with
+    GitHub. The installation is read only: under the enforcing write guard, with
     only the cache directory admitted, the executor's copy is made and nothing in the installation
     changes. The download is replaced by a function that fails the test.
     """

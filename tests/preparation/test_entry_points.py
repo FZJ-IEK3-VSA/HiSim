@@ -2,7 +2,7 @@
 
 ``Simulator.prepare_series`` prepares what a setup hands it and leaves prepared configurations alone, so the
 simulator's own preparation before the run prepares only the rest; ``ConfigurationOutcome.prepare`` refuses a failed
-phase as ``EF-4K`` at the entry of the configuration that failed (``roadmap/preparation_phase_spec.md`` §4.1).
+phase as ``EF-4L`` at the entry of the configuration that failed (``roadmap/preparation_phase_spec.md`` §4.1).
 """
 
 import pathlib
@@ -57,7 +57,7 @@ def test_a_failed_phase_is_refused_at_the_entry_of_the_configuration_that_failed
             [configuration(numbers, "First", 1), configuration(numbers, "Second", 2)], ["first", "second"], parameters, PreparedSeriesStore()
         )
 
-    assert refusal.value.error_id.value == "EF-4K"
+    assert refusal.value.error_id.value == "EF-4L"
     assert refusal.value.location == "components.second"
     assert "Second: 2 failed" in str(refusal.value)
     assert isinstance(refusal.value.__cause__, PreparationError)
@@ -73,6 +73,6 @@ def test_steps_that_cannot_be_planned_are_refused_at_the_components() -> None:
             [configuration(numbers, "Same", 1), configuration(numbers, "Same", 2)], ["first", "second"], parameters, PreparedSeriesStore()
         )
 
-    assert refusal.value.error_id.value == "EF-4K"
+    assert refusal.value.error_id.value == "EF-4L"
     assert refusal.value.location == "components"
     assert isinstance(refusal.value.__cause__, PreparationPlanError)

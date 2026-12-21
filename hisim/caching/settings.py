@@ -22,6 +22,12 @@ import urllib.parse
 from dataclasses import dataclass
 from typing import ClassVar, List, Mapping, Optional, Sequence, Tuple
 
+from hisim.cache_paths import (
+    CACHE_DIRECTORIES_ENVIRONMENT_VARIABLE,
+    default_cache_directory,
+    parse_cache_directories,
+)
+
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
 __license__ = "MIT"
@@ -68,7 +74,7 @@ class CacheSettings:
         URL_EXTERNAL: ClassVar[str] = "HISIM_CACHE_URL_EXTERNAL"
         NETWORK: ClassVar[str] = "HISIM_CACHE_NETWORK"
         API_KEY: ClassVar[str] = "HISIM_CACHE_API_KEY"
-        DIRECTORIES: ClassVar[str] = "HISIM_CACHE_DIRECTORIES"
+        DIRECTORIES: ClassVar[str] = CACHE_DIRECTORIES_ENVIRONMENT_VARIABLE
 
         #: The single cache directory that used to replace the whole directory list; one entry of
         #: ``DIRECTORIES`` means the same now. Refused when set.
@@ -142,29 +148,45 @@ class CacheSettings:
         )
         return not network_possible
 
-    def resolve_directories(self, explicit_directories: Sequence[str], default_directory: str) -> List[str]:
+    def resolve_directories(
+        self, explicit_directories: Sequence[str], default_directory: Optional[str] = None
+    ) -> List[str]:
         """Return the cache directories a run reads, in order: the explicit list, else the variable's, else the default.
 
         Example: with ``HISIM_CACHE_DIRECTORIES=/seed:/volume``, a run whose parameters list no directories
         gets ``["/seed", "/volume"]``; one whose parameters list ``["/mine"]`` gets ``["/mine"]``; with the
-        variable unset, a run without a list gets ``[default_directory]``.
+        variable unset, a run without a list gets ``[default_directory]``, or the checkout-root
+        ``.hisim-cache`` when no default directory was passed and the run is inside a checkout.
 
         The precedence is "stated in code wins": a list the parameters were given (in a setup, a
         simulation file, or RenoVisor's ``--cache-dir``) is a decision about this run and outranks the
         environment, which describes the machine. The default directory, ``cache_dir_path``, is what the
-        variable replaces, as ``HISIM_CACHE_DIR`` replaced it before.
+        variable replaces, as ``HISIM_CACHE_DIR`` replaced it before. The checkout default is consulted
+        only when neither list was supplied, so an installed HiSim with a configured cache never needs a
+        checkout.
 
         Args:
             explicit_directories: ``SimulationParameters.cache_directories``; empty when none were given.
-            default_directory: ``SimulationParameters.cache_dir_path``.
+            default_directory: ``SimulationParameters.cache_dir_path``; ``None`` asks for the checkout
+                default, which refuses outside a checkout naming ``HISIM_CACHE_DIRECTORIES``.
 
         Returns:
             List[str]: at least one directory, in read order; new entries go to the first writable one.
+
+        Raises:
+            hisim.cache_paths.DefaultCacheDirectoryError: when no list is configured and there is no checkout.
         """
         if explicit_directories:
             return list(explicit_directories)
         if self.directories:
             return list(self.directories)
+        if default_directory is None:
+            default_directory = default_cache_directory()
+        if not default_directory or not os.path.isabs(default_directory):
+            raise CacheSettingsError(
+                f"the default cache directory {default_directory!r} has to be a non-empty absolute path; "
+                "a relative or empty path would depend on the working directory"
+            )
         return [default_directory]
 
     @classmethod
@@ -209,21 +231,10 @@ class CacheSettings:
                 A relative entry would name a different directory for every working directory, so two
                 workers sharing a cache would not agree on where it is.
         """
-        if value is None:
-            return ()
-        directories = tuple(entry for entry in value.split(os.pathsep) if entry)
-        if not directories:
-            raise CacheSettingsError(
-                f"{cls.Variables.DIRECTORIES} is {value!r}, which names no directory; unset it to use the default "
-                "cache directory, or list at least one absolute path"
-            )
-        relative = [entry for entry in directories if not os.path.isabs(entry)]
-        if relative:
-            raise CacheSettingsError(
-                f"{cls.Variables.DIRECTORIES} holds relative path(s) {relative!r}; every cache directory has to be "
-                "absolute, so two workers agree on where the cache is whatever their working directory is"
-            )
-        return directories
+        try:
+            return parse_cache_directories(value)
+        except ValueError as error:
+            raise CacheSettingsError(str(error)) from error
 
     @classmethod
     def _url(cls, source: Mapping[str, str], name: str) -> Optional[str]:

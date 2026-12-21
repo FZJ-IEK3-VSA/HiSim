@@ -148,8 +148,11 @@ runs many times a day.
 - **Files go to `tmp_path` or the result directory.** The autouse fixture `guard_against_stray_files` in
   `tests/conftest.py` fails a module that leaves a file git would track anywhere else. The `HISIM_CACHE_*`
   variables (the retired `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` included) are cleared for every test by
-  `_isolate_cache_environment`; a test that needs one sets it itself.
-- **A stale input cache fakes failures.** `hisim/inputs/cache` may hold entries written by another branch. When a
+  `_isolate_cache_environment`, which then sets `HISIM_CACHE_DIRECTORIES` to a temporary directory so a test never
+  writes into the checkout cache; a test that needs another value sets it itself, and one that needs the true
+  default deletes the variable.
+- **A stale cache fakes failures.** A developer's generated cache lives in the git-ignored checkout-root
+  `.hisim-cache`, never under `hisim/inputs`; tests are isolated to a temporary cache directory by the fixture. When a
   test fails for a reason the change does not explain, rerun it in a clean worktree before calling the failure
   pre-existing.
 

@@ -33,6 +33,9 @@ permissions:
   contents: read
   packages: read
 
+env:
+  HISIM_CACHE_DIRECTORIES: ${{ github.workspace }}/.hisim-cache
+
 concurrency:
   # A run started by hand while the scheduled one is still going waits for it rather than cancelling it.
   group: assemblies-nightly

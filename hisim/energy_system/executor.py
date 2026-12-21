@@ -340,7 +340,13 @@ class EnergySystemExecutor:
         """
         self.model = model
         self.simulation_parameters = simulation_parameters
-        self.path_resolver = path_resolver
+        self.path_resolver = (
+            path_resolver
+            if path_resolver is not None
+            else PathResolver.default(
+                cache_directory_provider=lambda: self.simulation_parameters.cache_locations().directories[0]
+            )
+        )
         self.source_directory = source_directory
         self.source_filename = source_filename
         self.source_energy_system = source_energy_system

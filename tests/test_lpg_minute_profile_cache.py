@@ -284,7 +284,7 @@ class Runs:
             seconds_per_timestep=seconds_per_timestep,
             result_directory=str(directory / "results"),
             post_processing_options=[],
-            cache_dir_path=str(directory / "cache"),
+            cache_directories=[str(directory / "cache")],
             part_load_above_seconds=part_load_above_seconds,
         )
 

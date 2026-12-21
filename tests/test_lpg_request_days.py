@@ -47,7 +47,7 @@ def parameters_of(start: datetime.datetime, days: int, directory: pathlib.Path) 
         seconds_per_timestep=60,
         result_directory=str(directory / "results"),
         post_processing_options=[],
-        cache_dir_path=str(directory / "cache"),
+        cache_directories=[str(directory / "cache")],
     )
 
 

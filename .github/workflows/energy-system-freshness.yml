@@ -53,6 +53,9 @@ permissions:
   contents: read
   packages: read
 
+env:
+  HISIM_CACHE_DIRECTORIES: ${{ github.workspace }}/.hisim-cache
+
 concurrency:
   group: energy-system-freshness-${{ github.ref }}${{ (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name != 'run-ci') || (github.event.action != 'labeled' && github.base_ref != 'main' && !contains(github.event.pull_request.labels.*.name, 'run-ci')))) && '-noop' || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}

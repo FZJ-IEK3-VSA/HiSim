@@ -8,12 +8,19 @@ from functools import lru_cache
 from functools import reduce as freduce
 from functools import wraps
 from timeit import default_timer as timer
-from typing import Any, Dict, List, Optional
+from collections.abc import Iterator, MutableMapping
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 import copy
 
 import psutil
 
 from hisim import log
+from hisim.cache_paths import (
+    CACHE_DIRECTORIES_ENVIRONMENT_VARIABLE,
+    DefaultCacheDirectoryError,
+    default_cache_directory,
+    parse_cache_directories,
+)
 from hisim.caching import CacheClient, CacheEntry
 from hisim.simulationparameters import CacheLocations, SimulationParameters
 
@@ -41,10 +48,79 @@ hisim_inputs = os.path.join(hisim_abs_path, "inputs")
 hisim_results = os.path.join(hisim_abs_path, "results")
 hisim_postprocessing_img = os.path.join(hisim_abs_path, "postprocessing", "report")  # noqa
 
-HISIMPATH: Dict[str, Any] = {
+
+class _LazyCachePathDictionary(MutableMapping[str, Any]):
+    """The shipped-path mapping, resolving the two cache entries lazily.
+
+    The cache entries are looked up only when a caller accesses them, so importing ``hisim.utils``
+    from an installed package without a checkout still succeeds; the refusal naming
+    ``HISIM_CACHE_DIRECTORIES`` happens only when the default cache is actually asked for. The
+    mapping implements the full mapping protocol, including the two lazy keys, so iteration,
+    ``len``, ``keys``, ``items``, ``values`` and ``copy`` agree with membership.
+    """
+
+    CACHE_KEYS: ClassVar[Tuple[str, ...]] = ("cache_dir", "cache_indices")
+
+    def __init__(self, values: Dict[str, Any]) -> None:
+        """Store the eagerly known shipped paths; the cache entries stay lazy."""
+        self._values: Dict[str, Any] = dict(values)
+
+    @staticmethod
+    def _cache_directory() -> str:
+        """Return the first configured cache directory, else the checkout default."""
+        configured_value = os.environ.get(CACHE_DIRECTORIES_ENVIRONMENT_VARIABLE, "").strip() or None
+        configured = parse_cache_directories(configured_value)
+        if configured:
+            return configured[0]
+        return default_cache_directory()
+
+    def __getitem__(self, key: str) -> Any:
+        """Resolve a stored path, or the lazy cache directory entries on access."""
+        if key in self._values:
+            return self._values[key]
+        if key == "cache_dir":
+            return self._cache_directory()
+        if key == "cache_indices":
+            return os.path.join(self._cache_directory(), "cache_indices.json")
+        raise KeyError(key)
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        """Store an override, as a monkeypatch of one shipped path does."""
+        self._values[key] = value
+
+    def __delitem__(self, key: str) -> None:
+        """Delete a stored override."""
+        del self._values[key]
+
+    def __iter__(self) -> Iterator[str]:
+        """Yield every key, including the lazy cache entries."""
+        yield from self._values
+        for key in self.CACHE_KEYS:
+            if key not in self._values:
+                yield key
+
+    def __len__(self) -> int:
+        """Return the number of stored paths plus the lazy cache entries."""
+        return len(self._values) + sum(1 for key in self.CACHE_KEYS if key not in self._values)
+
+    def __contains__(self, key: object) -> bool:
+        """Report membership without resolving a lazy entry."""
+        return key in self._values or key in self.CACHE_KEYS
+
+    def get(self, key: str, default: Any = None) -> Any:
+        """Look a key up, returning *default* when it is missing or its default cache is unavailable."""
+        try:
+            return self[key]
+        except (KeyError, DefaultCacheDirectoryError):
+            return default
+
+    def copy(self) -> Dict[str, Any]:
+        """Return a plain dict copy with every entry resolved."""
+        return {key: self[key] for key in self}
+
+
+_SHIPPED_PATHS: Dict[str, Any] = {
     "inputs": hisim_inputs,
-    "cache_dir": os.path.join(hisim_abs_path, "inputs", "cache"),
-    "cache_indices": os.path.join(hisim_abs_path, "inputs", "cache", "cache_indices.json"),
     "cfg": os.path.join(hisim_abs_path, "inputs", "cfg.json"),
     "utsp_results": hisim_results,
     "housing": os.path.join(hisim_inputs, "housing", "data_processed", "episcope-tabula.csv"),
@@ -176,6 +252,7 @@ HISIMPATH: Dict[str, Any] = {
         "FeedInTarrif": os.path.join(hisim_inputs, "price_signal", "FeedInTarrif.csv"),
     },
 }
+HISIMPATH: MutableMapping[str, Any] = _LazyCachePathDictionary(_SHIPPED_PATHS)  # pylint: disable=invalid-name
 
 
 @lru_cache(maxsize=1)
@@ -247,7 +324,9 @@ def get_cache_entry(
     The entry's filename is ``<component_key>_<sha256 of key_material>.cache``; the lookup itself -- filename,
     validation of an existing entry against its ``.meta`` file -- is :meth:`hisim.caching.CacheClient.lookup_across`.
     This function decides which directories are read. For example, a run whose parameters list no cache
-    directories and with no ``HISIM_CACHE_DIRECTORIES`` set reads and writes its ``cache_dir_path``.
+    directories and with no ``HISIM_CACHE_DIRECTORIES`` set reads and writes its ``cache_dir_path``
+    (the checkout-root ``.hisim-cache`` by default, or a configured directory; an installed HiSim
+    without a checkout refuses naming ``HISIM_CACHE_DIRECTORIES``).
 
     The locations are the ``cache_dir_path`` argument when it is given, else
     ``my_simulation_parameters.cache_locations()`` -- the parameters' own list, else the list in

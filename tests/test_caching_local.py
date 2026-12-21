@@ -165,7 +165,7 @@ def test_atomic_cache_write_leaves_no_debris_when_the_write_fails(tmp_path: path
     Cache computations are long and interruptible, so failures are not hypothetical. The helper has
     to unwind cleanly: the exception reaches the caller unchanged, whatever was cached before is
     still there for the next run, and the half-written temporary file is removed rather than left to
-    accumulate in ``hisim/inputs/cache``.
+    accumulate in the cache directory.
     """
     target_path = tmp_path / "Weather_deadbeef.cache"
     target_path.write_text("the previous entry\n", encoding="utf-8")
@@ -197,7 +197,7 @@ class CacheKeyFixture:
             cache_directory: the temporary directory the entry is written into.
         """
         self.simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-        self.simulation_parameters.cache_dir_path = str(cache_directory)
+        self.simulation_parameters.cache_directories = [str(cache_directory)]
 
     def lookup(self) -> CacheEntry:
         """Asks ``get_cache_entry`` whether this key has an entry, and where it would live.

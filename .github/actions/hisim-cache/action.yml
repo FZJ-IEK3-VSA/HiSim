@@ -1,6 +1,6 @@
 name: HiSim inputs cache
 description: >
-  Restores and saves hisim/inputs/cache between workflow runs, so a job finds the weather series and
+  Restores and saves the checkout-root .hisim-cache between workflow runs, so a job finds the weather series and
   LoadProfileGenerator profiles an earlier run computed instead of recomputing them from cold. Every
   entry in that directory is named by the hash of the configuration that produced it and carries a
   .meta file recording that configuration, so a restored entry is only ever used for the
@@ -128,7 +128,7 @@ runs:
       if: inputs.mode == 'restore'
       uses: actions/cache/restore@v4
       with:
-        path: hisim/inputs/cache
+        path: .hisim-cache
         key: ${{ steps.key.outputs.restore_key }}
         restore-keys: ${{ steps.key.outputs.prefix }}
 
@@ -138,10 +138,12 @@ runs:
       env:
         WORK: ${{ steps.key.outputs.work }}
       run: |
+        # Every later simulation step of this job uses the directory the restore populated.
+        echo "HISIM_CACHE_DIRECTORIES=$GITHUB_WORKSPACE/.hisim-cache" >> "$GITHUB_ENV"
         # The baseline upload-new and save compare against: a file not listed here was added by this job.
         mkdir -p "$WORK"
-        if [ -d hisim/inputs/cache ]; then
-          (cd hisim/inputs/cache && find . -type f | LC_ALL=C sort) > "$WORK/restored.txt"
+        if [ -d .hisim-cache ]; then
+          (cd .hisim-cache && find . -type f | LC_ALL=C sort) > "$WORK/restored.txt"
         else
           : > "$WORK/restored.txt"
         fi
@@ -162,12 +164,12 @@ runs:
         mkdir -p "$WORK"
         rm -f "$WORK/additions.tar" "$WORK/additions.txt"
         [ -f "$WORK/restored.txt" ] || : > "$WORK/restored.txt"
-        if [ -d hisim/inputs/cache ]; then
-          (cd hisim/inputs/cache && find . -type f | LC_ALL=C sort) \
+        if [ -d .hisim-cache ]; then
+          (cd .hisim-cache && find . -type f | LC_ALL=C sort) \
             | LC_ALL=C comm -13 "$WORK/restored.txt" - \
             | grep -v -e '^\./pylpg_work/' -e '^\./pylpg/\.' -e '^\./lpg/newly_computed/' -e '^\./lpg/locks/' > "$WORK/additions.txt" || true
           if [ -n "${HISIM_LPG_BINARY_ROOT:-}" ]; then
-            for release_directory in hisim/inputs/cache/pylpg/*/; do
+            for release_directory in .hisim-cache/pylpg/*/; do
               [ -d "$release_directory" ] || continue
               release="$(basename "$release_directory")"
               if [ -f "$HISIM_LPG_BINARY_ROOT/$release/LPG_linux/simengine2" ]; then
@@ -182,7 +184,7 @@ runs:
         count="$(wc -l < "$WORK/additions.txt")"
         echo "This job added ${count} files to the cache."
         if [ "$count" -gt 0 ]; then
-          tar -cf "$WORK/additions.tar" -C hisim/inputs/cache -T "$WORK/additions.txt"
+          tar -cf "$WORK/additions.tar" -C .hisim-cache -T "$WORK/additions.txt"
           echo "has_additions=true" >> "$GITHUB_OUTPUT"
         else
           echo "has_additions=false" >> "$GITHUB_OUTPUT"
@@ -204,7 +206,7 @@ runs:
     - name: Clear the directory for the most recent shared cache
       if: steps.key.outputs.writes == 'true' && (inputs.mode == 'save' || inputs.mode == 'merge-save')
       shell: bash
-      run: rm -rf hisim/inputs/cache
+      run: rm -rf .hisim-cache
 
     - name: Restore the most recent shared cache to merge into
       id: latest
@@ -213,7 +215,7 @@ runs:
         && (inputs.mode == 'save' || inputs.mode == 'merge-save')
       uses: actions/cache/restore@v4
       with:
-        path: hisim/inputs/cache
+        path: .hisim-cache
         key: ${{ steps.key.outputs.restore_key }}
         restore-keys: ${{ steps.key.outputs.prefix }}
 
@@ -245,19 +247,19 @@ runs:
           echo "::error::hisim-cache: the additions of this run could not all be downloaded; the fresh cache is not saved."
           exit 1
         fi
-        mkdir -p hisim/inputs/cache "$WORK"
+        mkdir -p .hisim-cache "$WORK"
         archives=0
         while IFS= read -r -d '' archive; do
           # An entry is content-keyed, so a file both sides have is the same file: keep the one there.
-          tar -xf "$archive" -C hisim/inputs/cache --skip-old-files
+          tar -xf "$archive" -C .hisim-cache --skip-old-files
           archives=$((archives + 1))
         done < <(find "$WORK" -name '*.tar' -type f -print0 | LC_ALL=C sort -z)
         echo "Merged ${archives} archives of additions into the most recent shared cache (${MATCHED:-none})."
         # What is never kept, also when an older entry still holds it: see the description.
-        rm -rf hisim/inputs/cache/pylpg_work hisim/inputs/cache/pylpg/.[!.]* \
-          hisim/inputs/cache/lpg/newly_computed hisim/inputs/cache/lpg/locks
+        rm -rf .hisim-cache/pylpg_work .hisim-cache/pylpg/.[!.]* \
+          .hisim-cache/lpg/newly_computed .hisim-cache/lpg/locks
         if [ -n "${HISIM_LPG_BINARY_ROOT:-}" ]; then
-          for release_directory in hisim/inputs/cache/pylpg/*/; do
+          for release_directory in .hisim-cache/pylpg/*/; do
             [ -d "$release_directory" ] || continue
             release="$(basename "$release_directory")"
             if [ -f "$HISIM_LPG_BINARY_ROOT/$release/LPG_linux/simengine2" ]; then
@@ -268,19 +270,19 @@ runs:
         fi
         # An empty directory is not saved: it would become the most recent entry and hide the full
         # one before it. Unchanged content gives the key that was restored, and nothing is saved.
-        if [ -z "$(find hisim/inputs/cache -type f -print -quit)" ]; then
+        if [ -z "$(find .hisim-cache -type f -print -quit)" ]; then
           echo "The merged cache is empty; nothing is saved."
           echo "save=false" >> "$GITHUB_OUTPUT"
           exit 0
         fi
-        content="$(find hisim/inputs/cache -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)"
+        content="$(find .hisim-cache -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)"
         key="${PREFIX}${content}"
         echo "key=${key}" >> "$GITHUB_OUTPUT"
         if [ "$key" = "$MATCHED" ]; then
           echo "The merged cache equals the restored entry ${MATCHED}; nothing is saved."
           echo "save=false" >> "$GITHUB_OUTPUT"
         else
-          echo "Saving the merged cache as ${key} ($(du -sh hisim/inputs/cache | cut -f1))."
+          echo "Saving the merged cache as ${key} ($(du -sh .hisim-cache | cut -f1))."
           echo "save=true" >> "$GITHUB_OUTPUT"
         fi
 
@@ -288,5 +290,5 @@ runs:
       if: steps.merged.outputs.save == 'true'
       uses: actions/cache/save@v4
       with:
-        path: hisim/inputs/cache
+        path: .hisim-cache
         key: ${{ steps.merged.outputs.key }}

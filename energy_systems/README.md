@@ -378,7 +378,9 @@ period, the resolution, the post-processing options as a set, the logging level,
 the year. Machine-specific fields take no part in it and are never written, `cache_dir_path` and
 `cache_directories` above all, which a caller may point at directories of its own machine. A run
 resolves its cache directories from `cache_directories`, else `HISIM_CACHE_DIRECTORIES`, else
-`cache_dir_path` (`SimulationParameters.cache_locations()`).
+`cache_dir_path` (`SimulationParameters.cache_locations()`). Absent all configured directories, the
+checkout default is `<checkout>/.hisim-cache`; an installed package without a checkout requires
+explicit configuration.
 
 A file written this way is named for its content — the horizon, the resolution and what its option
 set is for, as in `one_week_minutely_kpis.simulation.yaml` — and never for the setup that first

@@ -297,7 +297,7 @@ def prepared_weather(
         The repository and the INFO messages logged.
     """
     parameters = one_day(year=year)
-    parameters.cache_dir_path = str(tmp_path)
+    parameters.cache_directories = [str(tmp_path)]
     config = weather.WeatherConfig.for_location("Weather", location, -10.0)
     component = weather.Weather(my_simulation_parameters=parameters, config=config)
     repository = sim_repository.SimRepository()

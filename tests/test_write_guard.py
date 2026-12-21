@@ -18,12 +18,13 @@ import sqlite3
 import subprocess  # nosec B404 - the matplotlib test runs a fixed program in a fresh interpreter
 import sys
 import textwrap
+import uuid
 from pathlib import Path
 from typing import Iterator
 
 import pytest
 
-from hisim import hisim_main, log
+from hisim import hisim_main, log, utils
 from hisim import result_path_provider
 from hisim.caching import CacheSettings, CacheSettingsError
 from hisim.calculation_scope import CalculationScope
@@ -335,6 +336,97 @@ def test_a_result_directory_below_hisim_inputs_is_refused(tmp_path: Path, clean_
 
 
 @pytest.mark.base
+@pytest.mark.parametrize("relative", ["", "cache", "weather/cache"])
+def test_a_cache_directory_under_hisim_inputs_is_refused(relative: str) -> None:
+    """No cache directory may be registered at or below ``hisim/inputs``, the shipped data belongs to nobody's run.
+
+    Catches: the old implicit exception that admitted ``hisim/inputs/cache`` as a cache directory.
+    """
+    inputs = Path(CalculationDirectories.INPUTS_DIRECTORY)
+    target = inputs / relative
+
+    with pytest.raises(CalculationDirectoryError, match="hisim.inputs"):
+        CalculationDirectories().add_cache_directories([str(target)])
+
+
+def _inputs_tree_snapshot() -> set[tuple[str, bool]]:
+    """Return every path below ``hisim/inputs`` with whether it is a directory."""
+    inputs = Path(CalculationDirectories.INPUTS_DIRECTORY)
+    snapshot: set[tuple[str, bool]] = set()
+    for directory, directory_names, file_names in os.walk(inputs):
+        for name in directory_names:
+            snapshot.add((str(Path(directory, name).relative_to(inputs)), True))
+        for name in file_names:
+            snapshot.add((str(Path(directory, name).relative_to(inputs)), False))
+    return snapshot
+
+
+@pytest.mark.base
+def test_a_write_under_hisim_inputs_is_refused_even_with_default_cache(
+    tmp_path: Path, clean_provider: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Even an allowed ancestor and the checkout default cache cannot authorize a write below ``hisim/inputs``.
+
+    Catches: a mistakenly registered ancestor root permitting writes into inputs, an old default cache
+    below inputs, and a write into an existing subdirectory of the inputs tree.
+    """
+    del clean_provider
+    monkeypatch.delenv(CacheSettings.Variables.DIRECTORIES, raising=False)
+    inputs = Path(CalculationDirectories.INPUTS_DIRECTORY)
+    before = _inputs_tree_snapshot()
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
+    for relative in ("cache", "weather"):
+        target = inputs / relative / f"write_guard_probe_{uuid.uuid4()}.cache"
+        assert not target.exists()
+        with pytest.raises(StrayWriteError):
+            with CalculationScope.open("test", run_directory=tmp_path / relative, mode=GuardMode.ENFORCE) as guard:
+                guard.directories.add_cache_directories([str(inputs.parent)])
+                locations = parameters.cache_locations()
+                assert locations.directories == (str(REPO_ROOT / ".hisim-cache"),)
+                assert guard.permits(str(target), "open") is False
+                with open(target, "w", encoding="utf-8") as handle:
+                    handle.write("nope")
+        assert not target.exists()
+    assert _inputs_tree_snapshot() == before
+
+
+@pytest.mark.base
+def test_a_small_run_with_no_cache_configuration_writes_under_hisim_cache_not_inputs(
+    tmp_path: Path, clean_provider: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cache entry with no configured directory lands under the checkout ``.hisim-cache`` and touches nothing in inputs.
+
+    Catches: a cache write falling back to ``hisim/inputs/cache``, or a test writing into the shared
+    checkout cache instead of an isolated fake checkout root.
+    """
+    del clean_provider
+    from hisim import cache_paths
+
+    monkeypatch.delenv(CacheSettings.Variables.DIRECTORIES, raising=False)
+    checkout = tmp_path / "checkout"
+    package_directory = checkout / "hisim"
+    package_directory.mkdir(parents=True)
+    (checkout / "setup.py").write_text("", encoding="utf-8")
+    cache_paths_file = package_directory / "cache_paths.py"
+    cache_paths_file.write_text("", encoding="utf-8")
+    monkeypatch.setattr(cache_paths, "__file__", str(cache_paths_file))
+    before = _inputs_tree_snapshot()
+    cache_root = checkout / ".hisim-cache"
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
+    assert parameters.cache_dir_path == str(cache_root)
+    key_material = f"write-guard-probe-{uuid.uuid4()}"
+    with CalculationScope.open("test", run_directory=tmp_path / "run", mode=GuardMode.ENFORCE):
+        entry = utils.get_cache_entry("WriteGuardProbe", key_material, parameters)
+        entry_path = Path(entry.path)
+        assert entry_path.is_relative_to(cache_root)
+        with entry.writing() as temporary_path:
+            Path(temporary_path).write_text("probe\n", encoding="utf-8")
+    assert entry_path.is_relative_to(cache_root)
+    assert entry_path.is_file()
+    assert _inputs_tree_snapshot() == before
+
+
+@pytest.mark.base
 def test_the_windows_nul_device_is_allowed_like_dev_null(
     clean_provider: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -466,11 +558,12 @@ _MATPLOTLIB_PROGRAM = textwrap.dedent(
 @pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root writes into read-only directories")
 @pytest.mark.parametrize("with_cache", [False, True])
 def test_matplotlib_imported_mid_calculation_writes_nothing_in_an_empty_home(tmp_path: Path, with_cache: bool) -> None:
-    """A cold machine: an empty home, no XDG directories, matplotlib first imported inside the calculation.
+    """A cold machine: an empty home, matplotlib first imported inside the calculation.
 
     In a fresh interpreter, because this test process has imported matplotlib long ago. Without a
     cache directory (the economics CLI) matplotlib's configuration goes to the result directory; with
-    a read-only seed and a volume it goes to the volume.
+    a read-only seed and a volume it goes to the volume. Fontconfig's own XDG cache is pointed into
+    the run directory so the empty-home assertion measures HiSim's redirects only.
     """
     home, run = tmp_path / "home", tmp_path / "run"
     home.mkdir()
@@ -485,6 +578,9 @@ def test_matplotlib_imported_mid_calculation_writes_nothing_in_an_empty_home(tmp
     }
     environment["HOME"] = str(home)
     environment["PYTHONPATH"] = str(REPO_ROOT)
+    # Fontconfig (invoked natively by matplotlib) keeps its own per-user cache in XDG_CACHE_HOME;
+    # point it into the run directory so the empty-home assertion measures HiSim's redirects.
+    environment["XDG_CACHE_HOME"] = str(run / "xdg-cache")
     try:
         completed = subprocess.run(  # nosec B603 - fixed argument vector, no shell
             [sys.executable, "-c", _MATPLOTLIB_PROGRAM, str(run), json.dumps(caches)],

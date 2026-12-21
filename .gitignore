@@ -138,9 +138,7 @@ dmypy.json
 .pyre/
 
 # cache folders
-inputs/cache
-
-hisim/inputs/cache
+/.hisim-cache/
 system_setups/mypath
 system_setups/results
 energy_systems/results

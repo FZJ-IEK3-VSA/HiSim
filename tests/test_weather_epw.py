@@ -207,7 +207,7 @@ def fixture_denver_day(tmp_path_factory: pytest.TempPathFactory) -> weather.Weat
     the two tests below share one preparation instead of producing the year twice.
     """
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-    parameters.cache_dir_path = str(tmp_path_factory.mktemp("denver_cache"))
+    parameters.cache_directories = [str(tmp_path_factory.mktemp("denver_cache"))]
     config = weather.WeatherConfig.for_location("Weather", weather.LocationEnum.DENVER_INTL_AP, -17.5)
     component: weather.Weather = weather.Weather(my_simulation_parameters=parameters, config=config)
     component.set_sim_repo(sim_repository.SimRepository())

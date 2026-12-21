@@ -279,7 +279,7 @@ def test_a_second_car_of_the_same_run_reads_the_first_ones_profile_from_the_cach
         ).data_dict_for_car_component,
     )
     simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
-    simulation_parameters.cache_dir_path = str(tmp_path)
+    simulation_parameters.cache_directories = [str(tmp_path)]
     config = _car_config(name="VanOfCHR02", household_name="CHR02", car_name="Van")
 
     cold = Car(my_simulation_parameters=simulation_parameters, config=config)

@@ -225,7 +225,7 @@ def test_photovoltaic_cache_roundtrip(tmp_path) -> None:
     my_sim_params = sim.SimulationParameters.full_year(
         year=2021, seconds_per_timestep=3600
     )
-    my_sim_params.cache_dir_path = str(tmp_path)
+    my_sim_params.cache_directories = [str(tmp_path)]
 
     repo = sim_repository.SimRepository()
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")

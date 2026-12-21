@@ -20,7 +20,9 @@ from hisim.components.loadprofilegenerator_utsp_connector import (
     UtspLpgConnectorConfig,
 )
 from hisim.lpg.calcspec import LpgCalcSpec
+from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
+from tests import functions_for_testing as fft
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -73,7 +75,7 @@ def test_a_request_names_the_whole_year_in_iso_8601(
     """
     parameters = parameters_of(start, days, tmp_path)
 
-    assert UtspLpgConnector.lpg_request_days(parameters) == requested
+    assert UtspLpgConnectorConfig.lpg_request_days(parameters) == requested
 
 
 @pytest.mark.base
@@ -94,8 +96,7 @@ def test_every_window_of_one_year_names_the_same_request_in_the_calcspec(tmp_pat
 
     def calcspecs_of(parameters: SimulationParameters) -> List[LpgCalcSpec]:
         """Return the occupancy's calcspecs for a run with ``parameters``."""
-        occupancy: UtspLpgConnector = UtspLpgConnector(my_simulation_parameters=parameters, config=config)
-        return occupancy.calcspecs_of_the_households()
+        return list(UtspLpgConnectorConfig.calcspecs_of_the_households(config, parameters))
 
     [calcspec] = calcspecs_of(week)
     assert (calcspec.first_day, calcspec.last_day) == ("2021-01-01", "2022-01-01")
@@ -138,7 +139,9 @@ class LocalOccupancy:
         occupancy: UtspLpgConnector = UtspLpgConnector(
             my_simulation_parameters=parameters_of(start, days, directory), config=config
         )
-        occupancy.build(None)
+        occupancy.set_sim_repo(SimRepository())
+        fft.prepare_components(occupancy)
+        occupancy.i_prepare_simulation()
         return occupancy
 
 
@@ -173,7 +176,7 @@ def test_a_week_reads_the_first_week_of_the_year_the_local_generator_simulates(
     for profile in LocalOccupancy.PROFILES:
         week_profile = getattr(week, profile)
         assert len(week_profile) == minutes_of_the_week, profile
-        assert week_profile == getattr(occupancy_of_2021, profile)[:minutes_of_the_week], profile
+        assert week_profile.tolist() == getattr(occupancy_of_2021, profile)[:minutes_of_the_week].tolist(), profile
 
 
 @pytest.mark.local_lpg
@@ -195,4 +198,4 @@ def test_a_july_week_reads_the_same_days_of_the_year_the_local_generator_simulat
         july_profile = getattr(july_week, profile)
         assert len(july_profile) == minutes_of_the_week, profile
         year_profile = getattr(occupancy_of_2021, profile)
-        assert july_profile == year_profile[first_minute: first_minute + minutes_of_the_week], profile
+        assert july_profile.tolist() == year_profile[first_minute: first_minute + minutes_of_the_week].tolist(), profile

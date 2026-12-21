@@ -23,13 +23,11 @@ from typing import Any, ClassVar, Mapping, Tuple
 
 import pytest
 
-from hisim.components.loadprofilegenerator_utsp_connector import (
-    LpgDataAcquisitionMode,
-    UtspLpgConnector,
-)
 from hisim.energy_system.configure import configure_energy_system
 from hisim.energy_system.loader import load_energy_system
+from hisim.simulationparameters import SimulationParameters
 from scripts.golden_kpis import load_golden
+from tests.functions_for_testing import LocalLpgStandIn
 
 pytestmark = pytest.mark.base
 
@@ -104,34 +102,21 @@ def test_a_sizer_twin_sizes_its_battery_from_the_profile_mode(
     The shipped CHR01 profile uses 2,972 kWh/a, giving 16.5 kWh (8.25 kW inverter) at 2.0x mean
     daily use. The local LoadProfileGenerator's CHR01 profile uses 4,658 kWh/a and gives a
     25.5 kWh battery with its 12.75 kW inverter. The local mode is answered from that documented
-    yearly sum here so the test stays fast and offline; the twin's occupancy mode and year still
-    have to reach the fact.
+    yearly sum here (:class:`tests.functions_for_testing.LocalLpgStandIn`) so the test stays fast and
+    offline; the twin's occupancy mode and year still have to reach the phase.
     """
     twin_text = (RoundTripBand.ROOT / "energy_systems" / f"{setup}.energy_system.yaml").read_text(encoding="utf-8")
     if profile_mode == "USE_PREDEFINED_PROFILE":
         twin_text = twin_text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE")
     else:
-        seen: list[Any] = []
+        seen = LocalLpgStandIn.install(monkeypatch, consumption_in_kwh_per_year)
 
-        def fixed_consumption(
-            cls: type[UtspLpgConnector],
-            config: Any,
-            parameters: Any,
-            **_options: Any,
-        ) -> Any:
-            """Returns one watt value whose 60 s minutes sum to the documented local-LPG yearly kWh."""
-            del cls, _options
-            seen.append((config.data_acquisition_mode, parameters.year))
-            return (consumption_in_kwh_per_year * 60_000.0,)
-
-        monkeypatch.setattr(UtspLpgConnector, "electricity_consumption_of", classmethod(fixed_consumption))
-
-    configured = configure_energy_system(load_energy_system(twin_text), year=2021)
+    configured = configure_energy_system(load_energy_system(twin_text), simulation_parameters=SimulationParameters.one_day_only(year=2021))
     battery = configured.config_of("Battery")
     assert battery.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(capacity_in_kilowatt_hour)
     assert battery.custom_pv_inverter_power_generic_in_watt == pytest.approx(power_in_watt)
     if profile_mode == "USE_LOCAL_LPG":
-        assert seen == [(LpgDataAcquisitionMode.USE_LOCAL_LPG, 2021)]
+        assert [(calcspec.household.name, calcspec.first_day) for calcspec in seen] == [("CHR01 Couple both at Work", "2021-01-01")]
 
 
 @pytest.mark.parametrize("parameter_set", RoundTripBand.PARAMETER_SETS)

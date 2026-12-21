@@ -56,6 +56,7 @@ from scripts.p3_parity_check import (
 )
 from scripts.p3_parity_check import main as parity_main
 from scripts.p3_parity_matrix import MatrixPaths, build_matrix
+from tests import functions_for_testing as fft
 
 
 class CanaryBuild(NamedTuple):
@@ -435,7 +436,8 @@ def test_the_july_window_reads_july_not_january(tmp_path: Path) -> None:
         occupancy = UtspLpgConnector(
             my_simulation_parameters=parameters, config=UtspLpgConnectorConfig.preset_couple_both_at_work("Occupancy")
         )
-        occupancy.build(None)
+        fft.prepare_components(occupancy)
+        occupancy.i_prepare_simulation()
         published[window] = (
             repository.get_entry(Weather.RUN_WINDOW_TEMPERATURE_OUTSIDE),
             occupancy.electricity_consumption,
@@ -446,7 +448,7 @@ def test_the_july_window_reads_july_not_january(tmp_path: Path) -> None:
     assert sum(july_air_in_celsius) / len(july_air_in_celsius) > sum(january_air_in_celsius) / len(
         january_air_in_celsius
     ) + 10.0
-    assert july_electricity_in_watt != january_electricity_in_watt
+    assert july_electricity_in_watt.tolist() != january_electricity_in_watt.tolist()
 
 
 @pytest.mark.base

@@ -78,7 +78,8 @@ class EnergySystemErrorId(enum.Enum):
     ``EF-4H`` wrap the eight failure modes of the sizing
     kernel one-to-one, ``EF-4J`` its refusal of a group of fields its class sizes together stated
     only in part (a battery's capacity without its inverter power), with ``EF-4X`` for a kernel
-    failure that matches none of them. The
+    failure that matches none of them; ``EF-4K`` refuses a preparation phase that failed, which runs
+    just before the sizing (``roadmap/preparation_phase_spec.md`` §4.3). The
     ``EF-6x`` band closes the list with the two ways writing a run record can fail, neither
     of which an author can cause: a record that is not fully concrete, and a re-execution
     that did not reproduce the record it was handed.
@@ -168,6 +169,7 @@ class EnergySystemErrorId(enum.Enum):
     SIZING_MANY_READ = "EF-4G"
     SIZING_DUPLICATE_NAME = "EF-4H"
     SIZING_STATED_IN_PART = "EF-4J"
+    PREPARATION_FAILED = "EF-4K"
     SIZING_FAILED = "EF-4X"
     NESTED_GROUP = "EF-50"
     COMPONENT_IN_TWO_GROUPS = "EF-51"
@@ -638,6 +640,15 @@ class EnergySystemSizingError(CatalogueViolation, EnergySystemCatalogueError):
     (``hisim/setup_rules/sizing.py``) classify it, so this error is raised by the registry of the
     setup rules: a :class:`CatalogueViolation`, and with it a ``ValueError``, whose ``error_id`` and
     ``location`` are those of its fault.
+    """
+
+
+class EnergySystemPreparationError(EnergySystemCatalogueError):
+    """The preparation phase could not prepare the fixed input series of this file's configurations (``EF-4K``).
+
+    Raised before the sizing, from the phase's own error, whose message is kept: it lists every request of the
+    failing kind with its configuration and the producer's message, so two households the LoadProfileGenerator could
+    not compute are named in one refusal (``roadmap/preparation_phase_spec.md`` §4.3).
     """
 
 

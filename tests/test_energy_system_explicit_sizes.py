@@ -32,6 +32,7 @@ from hisim.energy_system import EnergySystemErrorId, EnergySystemSizingError, ex
 from hisim.energy_system.configure import ConfiguredSystem, configure_energy_system
 from hisim.energy_system.loader import load_energy_system
 from hisim.loadtypes import InstallationLocation
+from hisim.simulationparameters import SimulationParameters
 
 
 class PinnedTwin:
@@ -86,7 +87,7 @@ class PinnedTwin:
             option = document["variants"]["electricity_management"]["options"]["ems_with_battery"]
             option["components"][cls.BATTERY].setdefault("config", {}).update(battery)
         expanded, _ = expand_groups(load_energy_system(yaml.safe_dump(document, sort_keys=False)))
-        return configure_energy_system(expanded, year=2021)
+        return configure_energy_system(expanded, simulation_parameters=SimulationParameters.one_day_only(year=2021))
 
     @staticmethod
     def facts_read(configured: ConfiguredSystem, consumer: str, fact: str) -> Sequence[Any]:

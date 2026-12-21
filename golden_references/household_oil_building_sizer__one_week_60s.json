@@ -784,7 +784,7 @@
     },
     "tag": "Fuel Meter",
     "unit": "kWh",
-    "value": 652.45
+    "value": 652.46
   },
   "BUI1.General.Grid injection of electricity": {
     "building": "BUI1",
@@ -808,7 +808,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 669.9018608937907
+    "value": 669.9118608937907
   },
   "BUI1.General.Ratio between Building production and total consumption": {
     "building": "BUI1",
@@ -980,7 +980,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 36.65370245581543
+    "value": 36.83388272578137
   },
   "BUI1.Heat Distribution System.Max inlet temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -995,7 +995,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 36.65370245581543
+    "value": 36.83388272578137
   },
   "BUI1.Heat Distribution System.Max return temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1010,7 +1010,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 36.490491183390375
+    "value": 36.769603941883005
   },
   "BUI1.Heat Distribution System.Max temperature difference between inlet and return of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1055,7 +1055,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 33.47589908505847
+    "value": 33.49471345044517
   },
   "BUI1.Heat Distribution System.Mean inlet temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1070,7 +1070,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 33.47589908505847
+    "value": 33.49471345044517
   },
   "BUI1.Heat Distribution System.Mean return temperature of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",
@@ -1085,7 +1085,7 @@
     },
     "tag": "Heat Distribution System",
     "unit": "\u00b0C",
-    "value": 30.838089378634265
+    "value": 30.856903744020972
   },
   "BUI1.Heat Distribution System.Mean temperature difference between inlet and return of heat distribution system (HeatDistributionSystem)": {
     "building": "BUI1",

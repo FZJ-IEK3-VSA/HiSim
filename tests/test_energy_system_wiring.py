@@ -442,6 +442,46 @@ def test_an_input_fed_by_two_sources_is_rejected(tmp_path: Path) -> None:
 
 
 @pytest.mark.base
+def test_a_version_three_file_with_explicit_old_boiler_ports_is_refused_without_is_modulating(tmp_path: Path) -> None:
+    """An old explicit-port boiler file lacks IsModulating, and the mandatory input must be refused, not defaulted.
+
+    The fixture uses the literal historical port names old version-3 files carry, so renaming a production constant
+    cannot silently rewrite the fixture and keep it passing. The compatibility policy of hisim-ef6u is to refuse the
+    half-wired file and name the missing input, never to guess an efficiency law for an on/off burner.
+    """
+    source = Path(__file__).resolve().parents[1] / "energy_systems" / "basic_household_only_heating.energy_system.yaml"
+    controller = "ModulatingBoilerController"
+    old_item = f"      - {controller}\n      - SimpleHotWaterStorage\n"
+    explicit_inputs = "\n".join(
+        f"      - input: {input_name}\n        from: {controller}.{output_name}"
+        for input_name, output_name in (
+            ("ControlSignal", "ControlSignalToGenericBoiler"),
+            ("OperatingMode", "OperatingMode"),
+            ("TemperatureDelta", "TemperatureDelta"),
+            ("SupplyTemperatureSetForDHWInCelsius", "SupplyTemperatureSetForDHWInCelsius"),
+            ("RequestedPartLoadRatioDhw", "RequestedPartLoadRatioDhw"),
+            ("RequestedPartLoadRatioSh", "RequestedPartLoadRatioSh"),
+            ("ControlSignalForSpaceHeatingRemainder", "ControlSignalForSpaceHeatingRemainder"),
+            ("TemperatureDeltaForSpaceHeatingRemainderInKelvin", "TemperatureDeltaForSpaceHeatingRemainderInKelvin"),
+        )
+    )
+    text = source.read_text(encoding="utf-8")
+    assert old_item in text
+    text = text.replace(
+        old_item,
+        explicit_inputs + "\n      - SimpleHotWaterStorage\n",
+        1,
+    )
+    model = EnergySystemReader.build(RawDocument.parse_text(text, "inline"), "inline")
+    parameters = SimulationParameters.one_day_only(2021, 900)
+    parameters.result_directory = str(tmp_path / "results")
+    with pytest.raises(EnergySystemWiringError) as failure:
+        EnergySystemExecutor(model, parameters).build()
+    assert failure.value.error_id.value == "EF-31"
+    assert "CondensingGasBoiler.IsModulating" in str(failure.value)
+
+
+@pytest.mark.base
 def test_a_mandatory_input_nothing_feeds_is_rejected(tmp_path: Path) -> None:
     """Catches a half-wired system starting and producing numbers from an unconnected port.
 

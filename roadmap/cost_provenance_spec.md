@@ -228,10 +228,11 @@ frontend and backend teams as proposals; the teams may still object.
 for `devices_IE.PV@2026.specific_investment`, so the frontend shows it without a lookup file.
 
 **D23 — The three keys sit inside the document**, not in a second resource: `economics_result.json` grows from
-98 kB to 202 kB (20 kB to 33 kB with gzip), with no new route and no second fetch.
+98 kB to 234 kB (20 kB to 35 kB with gzip) with D22 and D24, measured, with no new route and no second fetch.
 
 **D24 — Every row of an annual series gets its own input list**, not one list for the series, so a figure of year 12
-shows the inputs of year 12 (3 to 4 kB more per evaluation, measured).
+shows the inputs of year 12. This covers every series: the annual rows, the cumulative rows (row y lists every year up
+to y), the CO2 by year and the comparison's cumulative difference; 25 kB more compact, under 1 kB with gzip, measured.
 
 **D25 — A `PARTIAL` KPI states why in `partial_reasons`**, a list from a closed set (`short_run`,
 `unreviewed_input`), instead of the reader parsing the `source` sentence.
@@ -512,10 +513,10 @@ hisim-cost-inputs-contract-spec-crpz). The same three sections are added to `eco
 }
 ```
 
-`value_inputs` maps the JSON pointer of each figure of the document to the sorted ids of its inputs; a series (an
-annual row) has one list for the series. One table plus id lists keeps the documents small: on the Irish mockup after the
+`value_inputs` maps the JSON pointer of each figure of the document to the sorted ids of its inputs; every row of a
+series has its own list (D24). One table plus id lists keeps the documents small: on the Irish mockup after the
 step-4 preparation, 143 to 195 inputs per perspective, 1 to 11 per cash-flow entry, and the three sections add about
-104 kB to `economics_result.json` (13 kB with gzip). In `economics_result.json` an id is the input's index in the
+136 kB to `economics_result.json` (15 kB with gzip), labels and per-row lists included. In `economics_result.json` an id is the input's index in the
 `cost_provenance.json` beside it; `result.json` copies the inputs it cites from two ledgers (the cost ledger and the
 KPI block's own) into one table and numbers them itself. The shape is the draft of the interface-bundle files
 `cost-inputs.*`, proposed to the frontend and backend teams before any code. No share, no weight and no rating of a value is

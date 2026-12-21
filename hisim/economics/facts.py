@@ -187,6 +187,10 @@ class ComponentCostFacts:
     # and each increment are paid on their size share of the energy the enlarged installation sells, so the same
     # kWh is never paid twice.
     share_of_energy_sold: float = 1.0
+    # True for a purchase made once and never renewed, such as an assessment or the removal of a chimney: the engine
+    # books its year-0 investment and nothing after it, no replacement and no residual value at the horizon, whatever
+    # service life its row states. False for every subject that wears out and is bought again.
+    one_off: bool = False
     # Technical attributes consumed by subsidy eligibility conditions (§5.4).
     technical_attributes: Dict[str, Any] = field(default_factory=dict)
     # Where the builder of the facts took a value from, by field (`STATABLE_FIELDS`); the statement of `size` covers

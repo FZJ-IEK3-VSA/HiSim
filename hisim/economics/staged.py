@@ -1872,7 +1872,8 @@ class StagedEvaluator:
 
         A part that a stage up to the horizon removed or replaced (`_leaving_years`) is no longer in the house and earns
         nothing. Example: insulation of 4,800 euro with a life of 40 years, bought in year 0, is worth 3,360 euro in
-        year 12, but nothing if a stage of year 5 has no insulation.
+        year 12, but nothing if a stage of year 5 has no insulation. A one-off purchase (`ComponentCostFacts.one_off`)
+        leaves nothing to credit either.
 
         Args:
             placed: The first pass's entries with each one's stage, in timeline order.
@@ -1901,7 +1902,7 @@ class StagedEvaluator:
         for subject in sorted(installations):
             (year, owner), basis = max(installations[subject].items(), key=lambda item: item[0])
             facts = next((part.facts for part in stages[owner].inputs.cost_facts if part.subject == subject), None)
-            if facts is None or leaving[owner].get(subject, horizon + 1) <= horizon:
+            if facts is None or facts.one_off or leaving[owner].get(subject, horizon + 1) <= horizon:
                 continue
             life = ServiceLifeLookup.of_subject(self.database, subject, facts, price_basis_year, parameters.country, ledger)
             fraction = InvestmentDating.residual_fraction(year, float(life.years), horizon)

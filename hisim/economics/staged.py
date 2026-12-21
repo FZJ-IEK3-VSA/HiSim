@@ -428,6 +428,8 @@ class StagedResult:
         investment_overrides: The resolved reader's quotes, in the order given; empty without any.
         stage_start_share_by_stage: Per stage, the share of each subject's year-0 figures the stage pays, used for its
             awards and subsidy maxima (`subsidy_scale`); empty for a result assembled by hand.
+        subsidy_scheme_names: Scheme id -> display name of every scheme of the catalogue the plan was priced under
+            that states one, so a published input of a scheme can be named; empty without a catalogue.
     """
 
     reference: LifecycleCostResult
@@ -446,6 +448,7 @@ class StagedResult:
     lives_by_stage: Tuple[Dict[str, SubjectLife], ...] = field(default_factory=tuple)
     investment_overrides: Tuple[InvestmentOverride, ...] = field(default_factory=tuple)
     stage_start_share_by_stage: Tuple[Dict[str, float], ...] = field(default_factory=tuple)
+    subsidy_scheme_names: Dict[str, str] = field(default_factory=dict)
 
     @property
     def ledger(self) -> Optional[ProvenanceLedger]:
@@ -809,12 +812,7 @@ class StagedEvaluator:
             charged_by_stage.append(charged)
 
         spliced = self._splice(
-            ordered,
-            tuple(per_stage),
-            tuple(charged_by_stage),
-            evaluator,
-            parameters,
-            active_by_year,
+            ordered, tuple(per_stage), tuple(charged_by_stage), evaluator, parameters, active_by_year,
             _SpliceTerms(quoted_by_stage=quoted_by_stage, financing=perspective.financing),
         )
         plan = self._aggregate(
@@ -841,6 +839,7 @@ class StagedEvaluator:
                 self._stage_start_shares(ordered, index, charged_by_stage[index], evaluator, parameters)
                 for index in range(len(ordered))
             ),
+            subsidy_scheme_names={scheme.id: scheme.display_name for scheme in catalog.schemes if scheme.display_name} if catalog else {},
         )
 
     @staticmethod

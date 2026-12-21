@@ -20,8 +20,8 @@ files:
 - {file: "hisim/economics/report_prose.py", count: 1923, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/reporting/charts.py", count: 929, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/reporting/sections_charts.py", count: 937, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/economics/staged.py", count: 1302, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/economics/staged_document.py", count: 1166, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/economics/staged.py", count: 1299, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/economics/staged_document.py", count: 1150, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/staged_parameters.py", count: 954, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/economics/views.py", count: 2661, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/postprocessing/energy_balance/ports.py", count: 851, bead: "hisim-repo-cleanup-o6a"}
@@ -37,7 +37,7 @@ files:
 - {file: "tests/assemblies/test_harness.py", count: 1055, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/economics/test_staged.py", count: 1097, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/economics/test_staged_cli.py", count: 1119, bead: "hisim-repo-cleanup-o6a"}
-- {file: "tests/economics/test_staged_document.py", count: 1160, bead: "hisim-repo-cleanup-o6a"}
+- {file: "tests/economics/test_staged_document.py", count: 1157, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/renovisor/test_apply.py", count: 1037, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/renovisor/test_capabilities.py", count: 1522, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/renovisor/test_economics_context.py", count: 1519, bead: "hisim-repo-cleanup-o6a"}

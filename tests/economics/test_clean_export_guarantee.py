@@ -224,8 +224,7 @@ class TestTheProvenance:
     """The feed-in revenue cites its own rate, kind and energy, never the purchase price."""
 
     def test_the_irish_revenue_cites_the_clean_export_guarantee_row(self, database) -> None:
-        """Rate and kind from energy_prices_IE.ELECTRICITY_FEED_IN@2026 with its sources, the energy sold and the
-        electricity rate the revenue escalates with."""
+        """Cite the IE feed-in rate, kind, sources, energy sold and electricity escalation rate."""
         records = _cited_records(_evaluate(database, _parameters("IE", 2026)))
         row = "energy_prices_IE.ELECTRICITY_FEED_IN@2026"
         assert set(records) == {

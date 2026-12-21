@@ -105,8 +105,8 @@ interface:
     ambient:          {into: [HeatPump], partner: Weather,
                        wires: {PressureOutsideInPascal: Pressure,
                                RelativeHumidityOutsideInPercent: RelativeHumidity,
-                               TemperatureAmbient: DailyAverageOutsideTemperatures,
-                               TemperatureInputPrimary: DailyAverageOutsideTemperatures,
+                               TemperatureAmbient: TemperatureOutside,
+                               TemperatureInputPrimary: TemperatureOutside,
                                TemperatureOutsideInCelsius: TemperatureOutside}}
                       # the class's default connections from Weather are not these five (G2): named as the twin writes them
     heating_curve:    {into: [ControllerSH], partner: HeatingCurveController}       # a set-point need (G1): supply set point, heating season, condensation floor

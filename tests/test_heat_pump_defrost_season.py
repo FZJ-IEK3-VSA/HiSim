@@ -166,17 +166,18 @@ def test_a_full_year_of_the_try_meets_the_defrost_and_step_length_targets(tmp_pa
 
     - The space-heating electricity of the 900 s year over a defrost-free 900 s year (the same run with the frost and
       defrost laws switched off) rises 5 to 8 %, the prototype's "+5 to +8 % seasonal electricity" on German TRYs.
-      Measured 2026-12-18: 3019.0 against 2837.1 kWh, +6.4 %; the defrost-free year equals the machine before #1373.
+      Measured 2026-12-19: 3027.6 against 2844.2 kWh, +6.4 %; the defrost-free baseline also moved, from 2837.1 kWh,
+      because this change rewired the COP and capacity to the hourly outdoor temperature.
     - The defrost heat of the frost hours over the net heat delivered in them is about the A2 calibration's 6.3 %
       (6.28 % at 60 s, 6.38 % at 900 s at full load); 5 to 7.5 % leaves room for the frost hours' spread of humidity
-      and load around A2. Measured: 6.19 % at 60 s and 6.35 % at 900 s, in the steps whose outdoor air can
+      and load around A2. Measured: 6.15 % at 60 s and 6.31 % at 900 s, in the steps whose outdoor air can
       frost the coil (1,888 h, 43 % of the year's heat).
     - The defrost share of the whole year's net heat is informative; it depends on the climate and on how hard the
       machine works in the frost hours (2.7 % here, 1.4 % in Dublin, 5.0 % if ice grew at the rated evaporator heat).
-      It is held only to 1 to 10 %, which fails a defrost that is switched off or runs away. Measured 2.68 and 2.74 %.
+      It is held only to 1 to 10 %, which fails a defrost that is switched off or runs away. Measured 2.66 and 2.73 %.
 
-    Measured 2026-12-18 at 60 s and 900 s: 4183.5 and 4198.9 kWh (+0.37 %), SPF 3.957 and 3.951 (-0.14 %), defrost heat
-    408.3 and 418.7 kWh.
+    Measured 2026-12-19 at 60 s and 900 s: 4193.3 and 4205.8 kWh (+0.30 %), SPF 3.945 and 3.940 (-0.13 %), defrost heat
+    406.0 and 416.0 kWh.
     """
     runs = Season.both(Season.YEAR, tmp_path)
     with monkeypatch.context() as defrost_free:
@@ -202,10 +203,10 @@ def test_two_frosty_weeks_meet_the_step_length_rule(tmp_path: Path) -> None:
     """The CI equivalent of the full year: two January weeks at 60 s and 900 s, about a minute.
 
     Frost and no frost alternate (:attr:`Season.FROSTY_WEEKS`). The electricity and the SPF are held to the same 1 %
-    step-length rule as the year: measured 2026-12-18 at 308.32 and 308.63 kWh (+0.10 %) and SPF 3.738 and 3.739
-    (+0.02 %), against the year's +0.37 % and -0.14 %. The defrost heat, a small difference of two models (the
-    ice-mass events against the time fraction) over a short period, is held to 3 %: 40.47 and 40.72 kWh (+0.61 %; the
-    year +2.53 %), with room for the end-of-period state (an event the 60 s run has started and not finished).
+    step-length rule as the year: measured 2026-12-19 at 308.87 and 309.28 kWh (+0.14 %) and SPF 3.729 and 3.729
+    (+0.01 %), against the year's +0.30 % and -0.13 %. The defrost heat, a small difference of two models (the
+    ice-mass events against the time fraction) over a short period, is held to 3 %: 40.24 and 40.60 kWh (+0.91 %; the
+    year +2.47 %), with room for the end-of-period state (an event the 60 s run has started and not finished).
     """
     runs = Season.both(Season.FROSTY_WEEKS, tmp_path)
     assert runs[60].defrost_heat_in_kilowatt_hour > 0.0

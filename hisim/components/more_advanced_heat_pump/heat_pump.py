@@ -629,6 +629,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     # Inputs
     OnOffSwitchSH = "OnOffSwitchSH"  # 1 = on space heating,  0 = 0ff , -1 = cooling
     OnOffSwitchDHW = "OnOffSwitchDHW"  # 2 = on DHW , 0 = 0ff
+    #: The source temperature on the primary side, in °C: the hourly outdoor air for an air source, the brine or water
+    #: loop's temperature otherwise.
     TemperatureInputPrimary = "TemperatureInputPrimary"  # °C
     TemperatureInputSecondarySH = "TemperatureInputSecondarySH"  # °C
     TemperatureInputSecondaryDHW = "TemperatureInputSecondaryDHW"  # °C
@@ -640,6 +642,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     SupplyTemperatureSetForDHWInCelsius = "SupplyTemperatureSetForDHWInCelsius"
     #: The hot-water supply temperature the same controller would aim at without the energy manager's raise, in °C.
     SupplyTemperatureSetWithoutRaiseInCelsius = "SupplyTemperatureSetWithoutRaiseInCelsius"
+    #: The outdoor air temperature the ambient-side laws read, in °C: the hourly outdoor air, as the defrost reads.
     TemperatureAmbient = "TemperatureAmbient"  # °C
     #: The instantaneous outside air temperature the air-source machine's defrost reads, in °C.
     TemperatureOutsideInCelsius = "TemperatureOutsideInCelsius"
@@ -1785,7 +1788,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLib.TemperatureAmbient,
                 weather_classname,
-                weather.Weather.DailyAverageOutsideTemperatures,
+                weather.Weather.TemperatureOutside,
             )
         )
         connections.append(
@@ -2537,10 +2540,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
     def frost_conditions_in_step(self, conditions: "HeatPumpStepConditions") -> FrostConditions:
         """Return the humidity-ratio difference and the coil temperature of the step's outdoor air.
 
-        The outdoor air is the instantaneous outdoor temperature (``TemperatureOutsideInCelsius``, not the source
-        temperature the COP reads), the relative humidity and the station pressure. Every pass of a step reads the
-        same weather, so the result of the last outdoor air state is kept and returned again for the same temperature,
-        humidity and pressure.
+        The outdoor air is the instantaneous outdoor temperature (``TemperatureOutsideInCelsius``, the same hourly
+        temperature the air source's COP reads), the relative humidity and the station pressure. Every pass of a step
+        reads the same weather, so the result of the last outdoor air state is kept and returned again for the same
+        temperature, humidity and pressure.
 
         Args:
             conditions: The step's outdoor temperature, relative humidity and station pressure.
@@ -2817,6 +2820,11 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         Each set point comes twice from its controller: with the energy manager's raise and without it. Without
         hot-water preparation the hot-water return is 0 °C, the value its idle outputs have always carried, and both
         hot-water set temperatures are None.
+
+        Raises:
+            ValueError: If an air-source machine's source, ambient and defrost temperatures differ: they all read the
+                same hourly outdoor air, and a custom setup that wires one to another source, such as the daily mean,
+                must fail instead of running a mixed weather.
         """
         with_hot_water = self.with_domestic_hot_water_preparation
         return HeatPumpStepConditions(
@@ -2844,7 +2852,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             temperature_outside_in_celsius=stsv.get_input_value(self.temperature_outside_channel),
             relative_humidity_in_percent=stsv.get_input_value(self.relative_humidity_outside_channel),
             pressure_in_pascal=stsv.get_input_value(self.pressure_outside_channel),
-        )
+        ).validate_air_source_temperatures(self.defrosts)
 
     def operation_in_mode(
         self,

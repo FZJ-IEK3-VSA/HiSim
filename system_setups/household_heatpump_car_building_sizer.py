@@ -407,7 +407,7 @@ def setup_function(
         my_heatpump.connect_input(
             my_heatpump.TemperatureInputPrimary,
             my_weather.component_name,
-            my_weather.DailyAverageOutsideTemperatures,
+            my_weather.TemperatureOutside,
         )
     else:
         raise KeyError(

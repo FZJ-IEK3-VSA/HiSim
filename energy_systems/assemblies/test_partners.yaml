@@ -193,8 +193,8 @@ partners:
         - Buffer
         - {input: PressureOutsideInPascal, from: Weather.Pressure}
         - {input: RelativeHumidityOutsideInPercent, from: Weather.RelativeHumidity}
-        - {input: TemperatureAmbient, from: Weather.DailyAverageOutsideTemperatures}
-        - {input: TemperatureInputPrimary, from: Weather.DailyAverageOutsideTemperatures}
+        - {input: TemperatureAmbient, from: Weather.TemperatureOutside}
+        - {input: TemperatureInputPrimary, from: Weather.TemperatureOutside}
         - {input: TemperatureOutsideInCelsius, from: Weather.TemperatureOutside}
       ports:
         dhw: {circuit: dhw}

@@ -60,6 +60,8 @@ class CarrierEmissions:
     #: show the multiplication. The price entry's `emission_factor_in_kg_per_kwh`, constant over
     #: the horizon (a per-year trend would make this a path).
     emission_factor_in_kg_per_kwh: float = 0.0
+    #: The records of the two operands of the mass: the price entry's emission factor and the annualized purchase.
+    provenance_ids: Tuple[int, ...] = ()
 
 
 @dataclass
@@ -552,6 +554,7 @@ def build_energy_flows(
         co2_path = database.get_co2_price_path(params.country, params.co2_price_scenario)
         emission_factor = price_entry.emission_factor_in_kg_per_kwh
         annual_emissions = annualized.energy_bought_in_kwh * emission_factor
+        emission_provenance_ids = (database.provenance_for_price(price_entry, ledger, "emission_factor_in_kg_per_kwh"), energy_provenance)
 
         working_band = bill.by_category.get(CostCategory.ENERGY_WORKING, UncertainValue.exact(0.0))
         # The clamp keeps the §8.5 decomposition well-formed: a negative flexibility value would
@@ -651,6 +654,7 @@ def build_energy_flows(
                 carrier_value=carrier.value,
                 annual_emissions_in_kg=annual_emissions,
                 emission_factor_in_kg_per_kwh=emission_factor,
+                provenance_ids=emission_provenance_ids,
             )
         )
         result.tariffs_applied.append(contract)

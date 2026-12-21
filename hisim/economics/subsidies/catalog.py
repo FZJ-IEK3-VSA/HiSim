@@ -1171,27 +1171,44 @@ class SubsidyCatalog:
     def source_resolver(self) -> Dict[str, ResolvedSource]:
         """Return the catalog's registry entries in the report representation.
 
-        The result object merges them with the cost database's registry (the id spaces are disjoint), so a subsidy flow
-        explained through the provenance ledger resolves to a citation. Read by the report's "sources used" table and
-        the ``explain`` CLI.
+        An evaluation resolves the ledger's source ids against these entries and the cost database's together
+        (`SourceRegistry.resolve_together`), so a subsidy flow explained through the provenance ledger resolves to a
+        citation.
         """
         return {source_id: entry.to_resolved() for source_id, entry in self.sources.items()}
 
     def provenance_for_scheme(
-        self, scheme: SubsidyScheme, ledger: ProvenanceLedger, value: Any, *, unit: Optional[str] = None
+        self, scheme: SubsidyScheme, ledger: ProvenanceLedger, value: Any, benefit_key: Optional[str] = None, unit: Optional[str] = None
     ) -> int:
-        """Record the provenance-ledger entry backing one award of `scheme` and return its id.
+        """Record the provenance-ledger entry backing one award of `scheme`, or one value of its benefit, and return its id.
 
         A catalog-loaded scheme cites the registry ids resolved at load time and its evidence class and author, with
         its `legal_basis` and `url` in `detail`, so `explain` reaches the legal text. A scheme defined in Python, which
-        states no evidence, is recorded as :attr:`ParameterOrigin.IN_MEMORY_DEFINITION`.
+        states no evidence, is recorded as :attr:`ParameterOrigin.IN_MEMORY_DEFINITION`. With `benefit_key` the record
+        is one value the scheme's `benefit` states, e.g. ``subsidy.DE_KFW_358_LOAN_2024.benefit.interest_rate`` = 0.02
+        (1/a), the rate a soft loan is computed with; it carries the scheme's statement, which covers the whole row.
+
+        Args:
+            scheme: The scheme.
+            ledger: The evaluation's ledger.
+            value: The award's amount, or its payout kind; with `benefit_key`, the benefit's value.
+            benefit_key: The key under the scheme's `benefit` the value is read from, or None for the award itself.
+            unit: The unit of a benefit value, e.g. "1/a"; None for the award itself.
+
+        Returns:
+            The record's ledger id.
         """
+        parameter = f"subsidy.{scheme.id}" if benefit_key is None else f"subsidy.{scheme.id}.benefit.{benefit_key}"
         detail = f"{scheme.legal_basis} <{scheme.url}>"
-        resolved_unit = unit if unit is not None else ("EUR" if isinstance(value, (UncertainValue, float, int)) and not isinstance(value, bool) else None)
+        resolved_unit = (
+            unit
+            if unit is not None or benefit_key is not None
+            else ("EUR" if isinstance(value, (UncertainValue, float, int)) and not isinstance(value, bool) else None)
+        )
         if scheme.evidence is not None:
             return ledger.record(
                 ParameterProvenance(
-                    parameter=f"subsidy.{scheme.id}",
+                    parameter=parameter,
                     value=value,
                     origin=ParameterOrigin.DATABASE_ENTRY,
                     data_file=f"subsidy_catalog/{self.country}.json#{scheme.id}",
@@ -1206,7 +1223,7 @@ class SubsidyCatalog:
             )
         return ledger.record(
             ParameterProvenance(
-                parameter=f"subsidy.{scheme.id}",
+                parameter=parameter,
                 value=value,
                 origin=ParameterOrigin.IN_MEMORY_DEFINITION,
                 data_file=None,

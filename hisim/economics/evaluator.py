@@ -42,9 +42,9 @@ from hisim.economics.calculators.co2 import (
 )
 from hisim.economics.calculators.energy import build_energy_flows
 from hisim.economics.calculators.financing_application import (
+    LoanTermRecords,
     build_financing_flows,
     compute_year0_net_investment,
-    resolve_loan_plan,
 )
 from hisim.economics.calculators.escalation import (
     EscalationRecords,
@@ -62,7 +62,7 @@ from hisim.economics.calculators.subsidy_application import (
 from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics import heat_flows
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.database import CostDatabase, CostDataError
+from hisim.economics.database import CostDatabase, CostDataError, SourceRegistry
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.facts import (
     BillingDeterminants,
@@ -357,12 +357,14 @@ class ModernizationLevyBasis:
     deducts the support actually received. `by_subject` attributes the same money to the measure that produced it,
     because §559e levies heating measures at a different rate and cap than envelope measures; support belonging to no
     single measure (the financing repayment grant) has a record with asset class None, so `by_subject` always adds up
-    to the aggregates, which `AllocationContext` checks.
+    to the aggregates, which `AllocationContext` checks. `provenance_ids` are the records the three parts are computed
+    from (`ModernizationLevySubjectBasis.basis_provenance_ids`).
     """
 
     modernization_cost: UncertainValue
     subsidies: UncertainValue
     avoided_maintenance: UncertainValue
+    provenance_ids: Tuple[int, ...]
     by_subject: List[ModernizationLevySubjectBasis] = field(default_factory=list)
 
 
@@ -434,6 +436,8 @@ class TimelineBuildResult:
     #: bought the subject starts in and has to know whose flow each one is. Collected under every
     #: perspective, including the ones that carry the REPLACEMENT entries themselves.
     replacement_flows: List[Tuple[str, int, UncertainValue]] = field(default_factory=list)
+    #: Per-subject provenance ids backing `replacement_flows`, carried onto `LifecycleCostResult`.
+    replacement_flow_provenance_ids: Dict[str, Tuple[int, ...]] = field(default_factory=dict)
 
 
 def _levy_summary(outcome: Optional[ModernizationLevyOutcome]) -> Optional[ModernizationLevySummary]:
@@ -686,6 +690,7 @@ class EconomicEvaluator:
         modernization_cost = UncertainValue.exact(0.0)
         anyway_credit_total = UncertainValue.exact(0.0)
         anyway_credits: Dict[str, AnywayCredit] = {}
+        levy_credit_provenance_ids: List[int] = []
         # Per-measure levy basis for the §559/§559e split (§6.4): asset class, modernization
         # cost and anyway credit on one record per subject; the subsidy leg is read off the
         # finished timeline.
@@ -698,7 +703,9 @@ class EconomicEvaluator:
         financed_share = perspective.financing.financed_share if perspective.financing is not None else 1.0
 
         replacement_flows_for_reserve: List[Tuple[int, UncertainValue]] = []
+        reserve_provenance_ids: List[int] = []
         replacement_flows_by_subject: List[Tuple[str, int, UncertainValue]] = []
+        replacement_flow_provenance_ids: Dict[str, Tuple[int, ...]] = {}
         subsidy_context = self._with_package(inputs, context)
         # Year 0 in the money of its own calendar year: every amount below is computed at the
         # price basis year, the side figures are shifted as they are summed, and the entries are
@@ -767,7 +774,12 @@ class EconomicEvaluator:
             if level.shifts:
                 reserve_flows = [(year, amount.scale(level.factor(asset_rate.rate))) for year, amount in reserve_flows]
             replacement_flows_for_reserve.extend(reserve_flows)
+            reserve_provenance_ids.extend(schedule.reserve_provenance_ids)
             replacement_flows_by_subject.extend((subject, repl_year, amount) for repl_year, amount in reserve_flows)
+            if schedule.reserve_provenance_ids:
+                replacement_flow_provenance_ids[subject] = ProvenanceLedger.union_of_ids(
+                    (replacement_flow_provenance_ids.get(subject, ()), schedule.reserve_provenance_ids)
+                )
 
             # --- replaced asset: sunk cost and anyway-cost credit (§4.1)
             if include_investment and costing.is_new_investment and costing.replaced_asset is not None:
@@ -785,6 +797,7 @@ class EconomicEvaluator:
                 )
                 sunk_cost = sunk_cost + replaced_outcome.sunk_cost
                 if replaced_outcome.credit_entry is not None:
+                    levy_credit_provenance_ids.extend(replaced_outcome.credit_entry.provenance_ids)
                     if self.book_anyway_credit:
                         timeline.add(replaced_outcome.credit_entry)
                     credit_factor = level.add_credit(
@@ -905,19 +918,18 @@ class EconomicEvaluator:
         # --- operating view: replacement reserve instead of investment categories (§4.2)
         if context == InstallationContext.OPERATING_ONLY and replacement_flows_for_reserve:
             timeline.extend(
-                build_replacement_reserve_entries(replacement_flows_for_reserve, params, horizon)
+                build_replacement_reserve_entries(replacement_flows_for_reserve, params, horizon, reserve_provenance_ids, ledger)
             )
 
         # --- macroeconomic CO2 damage (§4.5)
         if macro:
-            timeline.extend(build_co2_damage_entries(co2_result, params, horizon))
+            timeline.extend(build_co2_damage_entries(co2_result, energy_result.emissions, params, horizon, ledger))
 
         # --- financing (§4.4): the year-0 net investment already on the timeline and the
         # LOAN_TERMS award the subsidy phase decided are passed in.
         if perspective.financing is not None and include_investment:
-            loan_plan = resolve_loan_plan(perspective.financing, decisions)
-            year0_net = compute_year0_net_investment(timeline)
-            timeline.extend(build_financing_flows(loan_plan, year0_net, params.observation_period_in_years))
+            loan = LoanTermRecords.record(perspective.financing, decisions, ledger, self.subsidy_catalog)
+            timeline.extend(build_financing_flows(loan, compute_year0_net_investment(timeline), horizon))
 
         finalize_total_co2(co2_result)
         # --- modernization-levy basis (§6.4): the support figure is read off the finished
@@ -931,12 +943,14 @@ class EconomicEvaluator:
                 modernization_cost=modernization_cost,
                 subsidies=nominal_support_from_entries(timeline.entries),
                 avoided_maintenance=anyway_credit_total,
+                provenance_ids=ModernizationLevySubjectBasis.basis_provenance_ids(timeline.entries, levy_credit_provenance_ids),
                 by_subject=_levy_basis_by_subject(timeline, levy_subjects),
             ),
             raw_flexibility_value_by_carrier=energy_result.raw_flexibility_value_by_carrier,
             anyway_credits=anyway_credits,
             tariffs_applied=list(energy_result.tariffs_applied),
             replacement_flows=replacement_flows_by_subject,
+            replacement_flow_provenance_ids=replacement_flow_provenance_ids,
         )
 
     # ------------------------------------------------------------------ evaluation (§3.7)
@@ -1026,6 +1040,9 @@ class EconomicEvaluator:
                 subsidies_received_in_euro=build.basis.subsidies,
                 avoided_maintenance_in_euro=build.basis.avoided_maintenance,
                 levy_subjects=build.basis.by_subject,
+                levy_provenance_ids=ProvenanceLedger.union_of_ids(
+                    [build.basis.provenance_ids, [ledger.record(record) for record in ruleset.levy_rule_records()]]
+                ),
             )
             timeline = ruleset.allocate(timeline, allocation_context)
             # The levy's ceiling verdict, asked of the ruleset that just applied it. The amount is
@@ -1095,6 +1112,7 @@ class EconomicEvaluator:
             # The dated replacement schedule behind the timeline, which the staged evaluator
             # re-dates per stage and the OPERATING_ONLY reserve is levelized from.
             replacement_flows=build.replacement_flows,
+            replacement_flow_provenance_ids=build.replacement_flow_provenance_ids,
         )
 
     def _resolve_assumptions(
@@ -1149,17 +1167,17 @@ class EconomicEvaluator:
         )
 
     def _source_resolver(self) -> Dict[str, ResolvedSource]:
-        """Return every source registry a result's provenance can cite: the cost database's and the subsidy catalog's.
+        """Return every source a result's provenance can cite: the cost database's and the subsidy catalog's, by id.
 
-        The two have disjoint id spaces; the cost database wins a collision.
+        The two registries are resolved together (`SourceRegistry.resolve_together`), which refuses an id both hold
+        with different content.
+
+        Raises:
+            CostDataError: If an id is in both registries with different content.
         """
-        resolver: Dict[str, ResolvedSource] = {}
-        if self.subsidy_catalog is not None:
-            resolver.update(self.subsidy_catalog.source_resolver())
-        resolver.update(
-            {source_id: entry.to_resolved() for source_id, entry in self.database.sources.entries.items()}
-        )
-        return resolver
+        catalog_sources = self.subsidy_catalog.sources if self.subsidy_catalog is not None else {}
+        merged = SourceRegistry.resolve_together(self.database.sources.entries, catalog_sources)
+        return {source_id: entry.to_resolved() for source_id, entry in merged.items()}
 
     def evaluate_matrix(
         self,

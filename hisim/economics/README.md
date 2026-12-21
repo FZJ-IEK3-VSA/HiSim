@@ -511,6 +511,22 @@ year) states fails with `CostDataError` naming class, country and year, instead 
 0; so a register entry for a class without a row states both `replacement_cost_override_in_euro` and
 `removal_cost_in_euro`.
 
+The entries computed from other entries cite the records of what they are computed from
+(`ProvenanceLedger.union_of_ids`). A loan flow cites the records of the year-0 entries its principal
+is a share of and the records of the loan terms (`calculators/financing_application.LoanTermRecords`):
+a term a soft-loan scheme's award states is the scheme's benefit value, e.g.
+`subsidy.DE_KFW_358_LOAN_2024.benefit.interest_rate`, citing the scheme's sources; every other term is
+the financing plan's, `ENGINE_DEFAULT` at the `FinancingPlan` default (100 % financed, 4 %/a, 20 a,
+annuity, no repayment grant) and `CONFIG_OVERRIDE` otherwise. The modernization levy cites the records
+of its basis (the year-0 investment, planning and removal, every subsidy, the anyway credits) and one
+record per parameter of the `modernization_levy` rule of `allocation_DE_2024.json`. The replacement
+reserve cites the records of the replacements it levels and of the interest rate and the horizon. The
+CO2 damage cites the damage cost and, per carrier, the price row's emission factor
+(`<row>.emission_factor_in_kg_per_kwh`, recorded for every billed carrier) and the annualized
+purchase. The source ids of a ledger are looked up in the cost database's and the subsidy catalogue's
+`sources.json` together (`SourceRegistry.resolve_together`); an id in both with different content
+fails the evaluation and `python -m hisim.economics validate`.
+
 Today every value is `judgement`: no source in the registries stores the passage that states the
 number, so none can be checked. The author is `ai` where the statement cites an AI-made source
 (`src_ai_estimates`, the AI-transcribed `src_seai_*` statutes), `human` elsewhere; every band

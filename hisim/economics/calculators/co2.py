@@ -9,11 +9,13 @@ used only under macroeconomic accounting, which suppresses (3). This module accu
 
 from __future__ import annotations
 
-from typing import Iterable, List
+from typing import Iterable, List, Sequence
 
-from hisim.economics.calculators.energy import EnergyFlowResult
+from hisim.economics.calculators.energy import CarrierEmissions, EnergyFlowResult
 from hisim.economics.catalog_entries import CostDataError
+from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.parameters import EconomicParameters
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import LifecycleCo2Result
 from hisim.economics.timeline import CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import UncertainValue
@@ -115,23 +117,33 @@ def accumulate_operational_emissions(
 
 
 def build_co2_damage_entries(
-    co2_result: LifecycleCo2Result, parameters: EconomicParameters, horizon: int
+    co2_result: LifecycleCo2Result,
+    carrier_emissions: Sequence[CarrierEmissions],
+    parameters: EconomicParameters,
+    horizon: int,
+    ledger: ProvenanceLedger,
 ) -> List[CashFlowEntry]:
-    """Return the macroeconomic CO2 damage cost of the operational emissions.
+    """Return the macroeconomic CO2 damage cost of the operational emissions, citing the damage cost and the emissions.
 
     The damage cost is a shadow price, not money anyone pays: a flat rate per ton (default 250 EUR/t, the UBA
     recommendation) on the operational emissions only. Called only under MACROECONOMIC accounting, after the
-    operational masses are accumulated. Years without emissions emit no entry.
+    operational masses are accumulated. Years without emissions emit no entry. Every year's mass is the sum over all
+    carriers, so every entry cites the record of the damage cost and the emission records of every carrier (its
+    emission factor and its annualized purchase).
 
     Args:
         co2_result: Must already hold `operational_co2_by_year_in_kg`.
+        carrier_emissions: The per-carrier emissions those masses were accumulated from (`EnergyFlowResult.emissions`).
         parameters: Supplies `co2_damage_cost_in_euro_per_ton`.
         horizon: Observation period T in years; years 1..T are considered.
+        ledger: The evaluation's ledger, holding (or given) the record of the damage cost.
 
     Returns:
         Cost-positive CO2_DAMAGE entries in nominal euros, one per emitting year, under the synthetic damage subject.
     """
     damage_rate = parameters.co2_damage_cost_in_euro_per_ton / Co2Constants.KILOGRAMS_PER_TON  # EUR per kg
+    damage_cost_id = EngineDefaults.record(ledger, parameters, EngineParameter.CO2_DAMAGE_COST)
+    provenance_ids = ProvenanceLedger.union_of_ids([(damage_cost_id,)] + [carrier.provenance_ids for carrier in carrier_emissions])
     entries: List[CashFlowEntry] = []
     for year in range(1, horizon + 1):
         emissions = (
@@ -146,6 +158,7 @@ def build_co2_damage_entries(
                     amount_in_euro=UncertainValue.exact(emissions * damage_rate),
                     category=CostCategory.CO2_DAMAGE,
                     subject=Co2Constants.CO2_DAMAGE_SUBJECT,
+                    provenance_ids=provenance_ids,
                 )
             )
     return entries

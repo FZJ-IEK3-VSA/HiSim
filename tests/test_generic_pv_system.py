@@ -1,7 +1,6 @@
 """Test for generic pv system."""
 
 import dataclasses
-import os
 from typing import Dict, List, Optional
 
 import pytest
@@ -11,6 +10,7 @@ from hisim import component
 from hisim import loadtypes as lt
 from hisim.components import weather
 from hisim.components import generic_pv_system
+from hisim.components.generic_pv_system import calculation
 from hisim.config import ConfigSizingError, SizingContext, concrete
 from hisim.energy_port import EnergyPort
 from hisim import simulator as sim
@@ -52,14 +52,12 @@ def _run_pv_at_timestep_655(
     my_weather = weather.Weather(
         config=my_weather_config, my_simulation_parameters=mysim
     )
-    fft.prepare_alone(my_weather, repo)
 
     pvs_config.weather_identity = my_weather_config.identity()
     my_pvs = generic_pv_system.PVSystem(
         config=pvs_config, my_simulation_parameters=mysim
     )
-    my_pvs.set_sim_repo(repo)
-    my_pvs.i_prepare_simulation()
+    fft.prepare_together(repo, my_weather, my_pvs)
     number_of_outputs = fft.get_number_of_outputs([my_weather, my_pvs])
     stsv: component.SingleTimeStepValues = component.SingleTimeStepValues(
         number_of_outputs
@@ -155,7 +153,6 @@ def _prepare_rooftop_array(
     parameters.cache_directories = [cache_dir]
     weather_config = weather.WeatherConfig.preset_aachen("Weather")
     my_weather = weather.Weather(config=weather_config, my_simulation_parameters=parameters)
-    fft.prepare_alone(my_weather, repo)
     config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     config.power_in_watt = power_in_watt
     config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
@@ -164,8 +161,7 @@ def _prepare_rooftop_array(
     if inverter_name is not None:
         config.inverter_name = inverter_name
     my_pvs: generic_pv_system.PVSystem = generic_pv_system.PVSystem(config=config, my_simulation_parameters=parameters)
-    my_pvs.set_sim_repo(repo)
-    my_pvs.i_prepare_simulation()
+    fft.prepare_together(repo, my_weather, my_pvs)
     return my_pvs
 
 
@@ -208,12 +204,12 @@ def test_a_peak_power_no_array_can_have_is_refused_by_name(tmp_path, impossible_
 
 
 @pytest.mark.extendedbase
-def test_photovoltaic_cache_roundtrip(tmp_path) -> None:
+def test_photovoltaic_cache_roundtrip(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Test that the PV cache is written at prepare time and read back identically.
 
     Builds an Aachen weather component and a default (CEC) PV system with an
-    isolated cache directory, runs both i_prepare_simulation calls, and asserts
-    that the PV cache file exists immediately after preparation — before a
+    isolated cache directory, runs the preparation phase, and asserts
+    that the PV cache file exists immediately afterwards — before a
     single i_simulate call — so that even interrupted simulations populate the
     cache. Then prepares a second PV system with the identical configuration
     and asserts that it takes the cache-hit path and yields exactly the same
@@ -230,7 +226,6 @@ def test_photovoltaic_cache_roundtrip(tmp_path) -> None:
     my_weather = weather.Weather(
         config=my_weather_config, my_simulation_parameters=my_sim_params
     )
-    fft.prepare_alone(my_weather, repo)
 
     my_pvs_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     my_pvs_config.power_in_watt = 10 * 1e3
@@ -239,33 +234,25 @@ def test_photovoltaic_cache_roundtrip(tmp_path) -> None:
     my_pvs = generic_pv_system.PVSystem(
         config=my_pvs_config, my_simulation_parameters=my_sim_params
     )
-    my_pvs.set_sim_repo(repo)
+    assert not list(tmp_path.glob("pv_series_*.cache")), "The isolated cache directory must start out empty."
 
-    # The entry the run will look for, derived the way the component derives it: from the producer's
-    # code and inputs (roadmap/cache_service_spec.md §3), the weather's artifact key among them.
-    entry = my_pvs.cache_entry(my_pvs.build_calculation_inputs())
-    assert not entry.exists, "The isolated cache directory must start out empty."
+    fft.prepare_components(my_weather, my_pvs)
 
-    my_pvs.i_prepare_simulation()
-
-    # The cache must be written during preparation, not at the end of the
+    # The cache must be written in the preparation phase, not at the end of the
     # simulation loop, so that interrupted runs still populate it.
-    assert os.path.exists(entry.path)
-    assert (
-        len(my_pvs.ac_power_ratios_for_all_timesteps_output)
-        == my_sim_params.timesteps
-    )
+    assert len(list(tmp_path.glob("pv_series_*.cache"))) == 1
+    fft.prepare_together(repo, my_weather, my_pvs)
+    assert len(my_pvs.power_ratio_series.ac_power_ratio) == my_sim_params.timesteps
 
-    my_pvs_config.weather_identity = my_weather_config.identity()
     my_pvs_cached = generic_pv_system.PVSystem(
         config=my_pvs_config, my_simulation_parameters=my_sim_params
     )
-    my_pvs_cached.set_sim_repo(repo)
-    my_pvs_cached.i_prepare_simulation()
+    monkeypatch.delattr(calculation, "produce_pv_series")
+    fft.prepare_together(repo, my_weather, my_pvs_cached)
 
-    assert my_pvs_cached.ac_power_ratios_for_all_timesteps_output == my_pvs.ac_power_ratios_for_all_timesteps_output
-    assert my_pvs_cached.dc_power_ratios_for_all_timesteps == my_pvs.dc_power_ratios_for_all_timesteps
-    assert my_pvs_cached.solar_power_ratios_for_all_timesteps == my_pvs.solar_power_ratios_for_all_timesteps
+    for name in ("ac_power_ratio", "dc_power_ratio", "solar_power_on_modules_ratio"):
+        cached, computed = getattr(my_pvs_cached.power_ratio_series, name), getattr(my_pvs.power_ratio_series, name)
+        assert cached is not computed and cached.tobytes() == computed.tobytes(), name
 
 
 @pytest.mark.base
@@ -465,15 +452,13 @@ class PvBalance:
         parameters = sim.SimulationParameters.full_year(year=2021, seconds_per_timestep=900)
         weather_config = weather.WeatherConfig.preset_aachen("Weather")
         my_weather = weather.Weather(config=weather_config, my_simulation_parameters=parameters)
-        fft.prepare_alone(my_weather, repo)
         config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
         config.power_in_watt = 10000.0
         config.integrate_inverter = integrate_inverter
         config.installation_location = installation_location
         config.weather_identity = weather_config.identity()
         my_pvs = generic_pv_system.PVSystem(config=config, my_simulation_parameters=parameters)
-        my_pvs.set_sim_repo(repo)
-        my_pvs.i_prepare_simulation()
+        fft.prepare_together(repo, my_weather, my_pvs)
         fft.add_global_index_of_components([my_weather, my_pvs])
         stsv = component.SingleTimeStepValues(fft.get_number_of_outputs([my_weather, my_pvs]))
         steps: List[Dict[str, float]] = []

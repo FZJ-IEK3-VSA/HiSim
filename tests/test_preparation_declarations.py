@@ -18,6 +18,7 @@ from hisim.lpg import household_result
 from hisim.preparation.step import PreparationStep, PreparedKind, PreparedResult, UnsizedConfigView
 from hisim.simulationparameters import SimulationParameters
 from tests.component_sweep import ComponentSweep
+from tests.functions_for_testing import synthetic_weather_year
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -37,6 +38,13 @@ class Declarations:
     STUB_KEY: ClassVar[str] = "0" * 64
 
     @classmethod
+    def stub_result_of(cls, kind: PreparedKind) -> Any:
+        """Return what stands in for an upstream result: a weather over the run for the kinds computed from it, else nothing."""
+        if kind is PreparedKind.WEATHER_SERIES:
+            return synthetic_weather_year(cls.PARAMETERS.timesteps, cls.PARAMETERS.seconds_per_timestep)
+        return None
+
+    @classmethod
     def problems_of(cls, config_class: type, provided: Set[PreparedKind]) -> List[str]:
         """Return what is wrong with the class's steps, for every preset; empty when nothing is.
 
@@ -53,7 +61,7 @@ class Declarations:
             for step in PreparationStep.steps_of(config_class):
                 where = f"{config_class.__name__}.{preset_name} {step.kind.name}"
                 problems.extend(f"{where} reads {kind.name}, which no class provides" for kind in step.reads if kind not in provided)
-                upstream = {kind: (PreparedResult(key=cls.STUB_KEY, result=None),) for kind in step.reads}
+                upstream = {kind: (PreparedResult(key=cls.STUB_KEY, result=cls.stub_result_of(kind)),) for kind in step.reads}
                 try:
                     requests = step.requests_of(UnsizedConfigView(config, step.kind), cls.PARAMETERS, upstream)
                     for request in requests:

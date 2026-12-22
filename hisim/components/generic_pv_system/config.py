@@ -4,7 +4,8 @@ Holds :class:`PVSystemConfig`, its ``rooftop`` preset, the law that sizes an arr
 stands on and the sizing fact ``pv_peak_power_in_watt`` that the battery and the charging station
 are read off. :class:`PVLibModuleAndInverterEnum`, which names the database a module's and an
 inverter's parameters come from, lives in :mod:`hisim.components.generic_pv_system.calculation`
-and is imported from there; the package ``__init__`` explains why.
+and is imported from there; the package ``__init__`` explains why. The configuration declares the array's
+preparation step, whose functions are in :mod:`hisim.components.generic_pv_system.preparation`.
 """
 
 from dataclasses import dataclass, field
@@ -13,7 +14,9 @@ from typing import ClassVar, Dict, Optional, Tuple
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
-from hisim.components.generic_pv_system.calculation import GenericInverter, PVLibModuleAndInverterEnum
+from hisim.components.generic_pv_system import calculation
+from hisim.components.generic_pv_system.calculation import GenericInverter, PVLibModuleAndInverterEnum, PvSeriesInputs
+from hisim.components.generic_pv_system.preparation import PvSeriesStep
 from hisim.config import (
     ComponentID,
     ConfigBase,
@@ -29,6 +32,7 @@ from hisim.config import (
     preset,
     sized_field,
 )
+from hisim.preparation.step import PreparationStep, PreparedKind
 
 
 @dataclass(frozen=True)
@@ -208,6 +212,19 @@ class PVSystemConfig(ConfigBase):
         FactContribution(
             facts=("pv_peak_power_in_watt",),
             compute=lambda config, ctx: {"pv_peak_power_in_watt": concrete(config.power_in_watt)},
+        ),
+    )
+
+    #: The array's one preparation step (``roadmap/preparation_phase_spec.md`` §4.2): its power ratios over the run's
+    #: window, computed from the prepared weather, keyed by the producer's code and inputs and filed in the cache.
+    PREPARATION_STEPS: ClassVar[Tuple[PreparationStep, ...]] = (
+        PreparationStep(
+            kind=PreparedKind.PV_POWER_RATIO_SERIES,
+            reads=(PreparedKind.WEATHER_SERIES,),
+            requests_of=PvSeriesStep.requests_of,
+            produce_missing=PvSeriesStep.produce_missing,
+            key_module=calculation,
+            filed_request_types=(PvSeriesInputs,),
         ),
     )
 

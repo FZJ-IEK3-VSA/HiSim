@@ -311,8 +311,12 @@ producer requests.
     household result.
   - Weather, PV and solar gains: no miss expected, because the request classes and producer modules stay as they
     are. Each of the three PRs asserts the key digest of one fixed request before and after. The weather's keys did
-    not move (PR 12). The package's `__init__.py` is part of every weather key, so PR 12 left its docstring as it was,
-    although it still says that `weather.py` looks the cache up.
+    not move (PR 12), and neither did the PV system's (PR 13).
+  - **To correct in the next PR that moves these keys anyway.** A package's `__init__.py` is part of the key of its
+    producer, so PR 12 and PR 13 left two of them as they were. In `hisim/components/weather/__init__.py` the docstring
+    still says that `weather.py` looks the cache up; that moved to `preparation.py`. In
+    `hisim/components/generic_pv_system/__init__.py` it says the same of `pv_system.py`, and the names `read_pv_series`
+    and `write_pv_series` still point there, so `pv_system.py` imports them from `preparation.py` only to pass them on.
 
 ### 4.6 How results reach components (proposed)
 
@@ -566,6 +570,18 @@ configuration's step got.
 - **Keys.** The digest of one fixed weather, PV and solar-gains request is the same before and after its PR.
 
 ## 7. Measured results
+
+**What the PV system's step changes (PR 13).** `basic_household` with six PV systems of five different orientations,
+modules or inverters, over the whole of 2021 at 60 s, warm cache, three runs each, one process at a time:
+
+| | before | after |
+|---|---|---|
+| Memory with everything prepared | 761 to 765 MB | 463 to 467 MB |
+| Highest memory of the whole run | 3,745 MB | 3,443 MB |
+| Time to the end of the last timestep | 37.6 to 37.7 s | 37.6 to 37.8 s |
+
+A PV system held three lists of Python floats, about 50 MB at 60 s for a year. It now refers to three arrays, 13 MB, and
+two of the six share one result. With one PV system the saving is about 40 MB.
 
 **What the weather's step changes (PR 12).** `basic_household` (weather, PV, building, shipped household) over the whole
 of 2021 at 60 s, warm cache, three runs each, one process at a time on a shared machine:

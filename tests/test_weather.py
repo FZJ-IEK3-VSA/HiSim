@@ -160,7 +160,7 @@ def test_the_series_read_exactly_the_columns_the_producer_writes() -> None:
     columns = list(WeatherYearSeries.COLUMN_PER_SERIES.values())
     assert sorted(columns) == sorted(calculation.PRODUCED_COLUMNS)
     fields = [field.name for field in dataclasses.fields(WeatherYearSeries)]
-    assert sorted(fields) == sorted(["standard_time_labels", *WeatherYearSeries.COLUMN_PER_SERIES])
+    assert sorted(fields) == sorted(["source", "standard_time_labels", *WeatherYearSeries.COLUMN_PER_SERIES])
 
 
 @pytest.mark.base

@@ -75,7 +75,7 @@ rules:
         - /hisim/caching/
         - /hisim/components/building/building.py
         - /hisim/components/generic_car.py
-        - /hisim/components/generic_pv_system/pv_system.py
+        - /hisim/components/generic_pv_system/preparation.py
         - /hisim/components/solar_thermal_system.py
         - /hisim/components/weather/preparation.py
         - /hisim/lpg/service.py

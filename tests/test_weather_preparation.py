@@ -1,5 +1,6 @@
 """Tests for the weather's preparation step (hisim/components/weather/preparation.py) and what the component does with its result."""
 
+import datetime
 import pathlib
 from typing import ClassVar, List, Tuple
 
@@ -18,6 +19,7 @@ from hisim.preparation.store import PreparedSeriesStore, SeriesNotPreparedError
 from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
+from hisim.window_offset import WindowOffsetError
 from tests import functions_for_testing as fft
 
 __authors__ = "Noah Pflugradt"
@@ -144,7 +146,7 @@ def test_the_series_are_read_only_views_and_a_foreign_frame_is_refused() -> None
     """Catches a reader that could change the series for another, a second copy, or a truncated cache file read as if whole."""
     frame = Given.frame(5.0)
 
-    series = WeatherYearSeries.of_frame(frame, "here")
+    series = WeatherYearSeries.of_frame(frame, "here", "station.dat (DWD_TRY)")
 
     for name, column in WeatherYearSeries.COLUMN_PER_SERIES.items():
         array = getattr(series, name)
@@ -152,9 +154,20 @@ def test_the_series_are_read_only_views_and_a_foreign_frame_is_refused() -> None
         assert list(array) == list(frame[column]), name
         assert np.shares_memory(array, frame[column].to_numpy()), name
     with pytest.raises(KeyError, match="from here has no column 'Pressure'"):
-        WeatherYearSeries.of_frame(frame.drop(columns="Pressure"), "here")
+        WeatherYearSeries.of_frame(frame.drop(columns="Pressure"), "here", "station.dat")
     with pytest.raises(ValueError, match="from here is not indexed by the time of its rows"):
-        WeatherYearSeries.of_frame(frame.reset_index(drop=True), "here")
+        WeatherYearSeries.of_frame(frame.reset_index(drop=True), "here", "station.dat")
+
+
+def test_the_run_window_starts_at_the_row_of_the_runs_start_and_a_missing_one_names_the_file() -> None:
+    """Catches a window read from another row by the component than by the PV system, or a refusal that does not say which file is too short."""
+    series = WeatherYearSeries.of_frame(Given.frame(5.0, rows=48), "here", "station.dat (DWD_TRY)")
+    second_day = SimulationParameters(datetime.datetime(2021, 1, 2), datetime.datetime(2021, 1, 3), 3600)
+
+    assert series.run_window_offset(SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)) == 0
+    assert series.run_window_offset(second_day) == 24
+    with pytest.raises(WindowOffsetError, match=r"The weather series of station.dat \(DWD_TRY\) ends before the run does"):
+        series.run_window_offset(SimulationParameters.one_week_only(year=2021, seconds_per_timestep=3600))
 
 
 def test_the_component_keeps_the_prepared_series_and_publishes_views_of_them(tmp_path: pathlib.Path) -> None:

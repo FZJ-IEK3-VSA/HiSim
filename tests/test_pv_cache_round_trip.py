@@ -16,14 +16,14 @@ import pandas as pd
 import pytest
 import yaml
 
-from hisim import loadtypes as lt
-from hisim import sim_repository
 from hisim.caching import CacheClient, CacheKey, CacheSettings
 from hisim.components import generic_pv_system
-from hisim.components import weather
 from hisim.components.generic_pv_system import calculation as pv_calculation
 from hisim.components.generic_pv_system import read_pv_series, write_pv_series
+from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, PvSeriesStep
+from hisim.components.weather.preparation import WeatherYearSeries
 from hisim.energy_system.executor import run_energy_system
+from hisim.preparation.step import PreparedKind, PreparedResult
 from hisim.simulationparameters import SimulationParameters
 
 __authors__ = "Noah Pflugradt"
@@ -36,13 +36,13 @@ __status__ = "development"
 
 
 class OneDayPv:
-    """A one-day PV component reading a published weather window, with its cache in one temporary directory."""
+    """The PV step of a one-day run over a synthetic weather, with its cache in one temporary directory."""
 
     SECONDS_PER_TIMESTEP: ClassVar[int] = 3600
     TIMESTEPS: ClassVar[int] = 24
 
     def __init__(self, directory: pathlib.Path) -> None:
-        """Publish a synthetic weather window and point every cache lookup at a fresh directory.
+        """Make a synthetic prepared weather and point every cache lookup at a fresh directory.
 
         Args:
             directory: The test's temporary directory; the cache is created below it.
@@ -51,39 +51,33 @@ class OneDayPv:
         self.cache_directory.mkdir()
         self.parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=self.SECONDS_PER_TIMESTEP)
         self.parameters.cache_directories = [str(self.cache_directory)]
-        self.repository = sim_repository.SimRepository()
-        self.repository.set_entry(weather.Weather.SERIES_ARTIFACT_KEY, "a" * 64)
-        series = {
-            weather.Weather.RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE_EXTRA: np.full(self.TIMESTEPS, 1360.0),
-            weather.Weather.RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE: np.linspace(0.0, 800.0, self.TIMESTEPS),
-            weather.Weather.RUN_WINDOW_DIFFUSE_HORIZONTAL_IRRADIANCE: np.linspace(0.0, 200.0, self.TIMESTEPS),
-            weather.Weather.RUN_WINDOW_GLOBAL_HORIZONTAL_IRRADIANCE: np.linspace(0.0, 900.0, self.TIMESTEPS),
-            weather.Weather.RUN_WINDOW_AZIMUTH: np.linspace(90.0, 270.0, self.TIMESTEPS),
-            weather.Weather.RUN_WINDOW_APPARENT_ZENITH: np.linspace(30.0, 80.0, self.TIMESTEPS),
-            weather.Weather.RUN_WINDOW_TEMPERATURE_OUTSIDE: np.linspace(5.0, 25.0, self.TIMESTEPS),
-            weather.Weather.RUN_WINDOW_WIND_SPEED: np.linspace(1.0, 5.0, self.TIMESTEPS),
+        rising = {
+            "direct_normal_irradiance_extra_in_watt_per_square_meter": (1360.0, 1360.0),
+            "direct_normal_irradiance_in_watt_per_square_meter": (0.0, 800.0),
+            "diffuse_horizontal_irradiance_in_watt_per_square_meter": (0.0, 200.0),
+            "global_horizontal_irradiance_in_watt_per_square_meter": (0.0, 900.0),
+            "azimuth_in_degrees": (90.0, 270.0),
+            "apparent_zenith_in_degrees": (30.0, 80.0),
+            "temperature_outside_in_celsius": (5.0, 25.0),
+            "wind_speed_in_meter_per_second": (1.0, 5.0),
         }
-        for key, values in series.items():
-            self.repository.set_entry(key, values)
-
-        self.pv_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
-        self.pv_config.power_in_watt = 10_000.0
-        self.pv_config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
-        self.pv_config.weather_identity = "Aachen"
-
-    def component(self) -> generic_pv_system.PVSystem:
-        """Return an unprepared PV component wired to the published weather window."""
-        pv_system: generic_pv_system.PVSystem = generic_pv_system.PVSystem(
-            config=self.pv_config, my_simulation_parameters=self.parameters
+        year = WeatherYearSeries(
+            source="a synthetic day",
+            standard_time_labels=pd.date_range("2021-01-01", periods=self.TIMESTEPS, freq="h"),
+            **{name: np.linspace(*rising.get(name, (0.0, 0.0)), self.TIMESTEPS) for name in WeatherYearSeries.COLUMN_PER_SERIES},
         )
-        pv_system.set_sim_repo(self.repository)
-        return pv_system
+        self.upstream = {PreparedKind.WEATHER_SERIES: (PreparedResult(key="a" * 64, result=year),)}
+        self.pv_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
 
-    def prepared(self) -> generic_pv_system.PVSystem:
-        """Return a PV component after its series was computed or read from the cache."""
-        pv_system = self.component()
-        pv_system.i_prepare_simulation()
-        return pv_system
+    def request(self) -> pv_calculation.PvSeriesInputs:
+        """Return the array's request."""
+        [request] = PvSeriesStep.requests_of(self.pv_config, self.parameters, self.upstream)
+        return request
+
+    def prepared(self) -> PvPowerRatioSeries:
+        """Return the array's series, computed or read from the cache."""
+        [series] = PvSeriesStep.produce_missing([self.request()], self.parameters)
+        return series
 
 
 class AwkwardPvFrame:
@@ -120,13 +114,13 @@ class OneDayTwin:
     ENERGY_SYSTEM: ClassVar[pathlib.Path] = ROOT / "energy_systems" / "basic_household.energy_system.yaml"
 
 
-def series_frame(pv_system: generic_pv_system.PVSystem) -> pd.DataFrame:
-    """Return the three ratio series a prepared PV component holds, in the producer's column order."""
+def series_frame(series: PvPowerRatioSeries) -> pd.DataFrame:
+    """Return the three ratio series, in the producer's column order."""
     return pd.DataFrame(
         {
-            generic_pv_system.PvSeriesColumn.AC_POWER_RATIO.value: pv_system.ac_power_ratios_for_all_timesteps_output,
-            generic_pv_system.PvSeriesColumn.DC_POWER_RATIO.value: pv_system.dc_power_ratios_for_all_timesteps,
-            generic_pv_system.PvSeriesColumn.SOLAR_POWER_ON_MODULES_RATIO.value: pv_system.solar_power_ratios_for_all_timesteps,
+            generic_pv_system.PvSeriesColumn.AC_POWER_RATIO.value: series.ac_power_ratio,
+            generic_pv_system.PvSeriesColumn.DC_POWER_RATIO.value: series.dc_power_ratio,
+            generic_pv_system.PvSeriesColumn.SOLAR_POWER_ON_MODULES_RATIO.value: series.solar_power_on_modules_ratio,
         },
         columns=[column.value for column in generic_pv_system.PvSeriesColumn],
     )
@@ -156,8 +150,7 @@ def test_a_cold_pv_series_and_its_cached_read_agree_bit_for_bit(
     cold = harness.prepared()
     cold_frame = series_frame(cold)
     assert np.any(cold_frame.to_numpy() != 0.0), "the cold series must contain real PV values, not only zeros"
-    entry = cold.cache_entry(cold.build_calculation_inputs())
-    assert entry.exists, "the cold run must file its PV series in the cache"
+    assert len(list(harness.cache_directory.glob("pv_series_*.cache"))) == 1, "the cold run must file its PV series in the cache"
 
     def _must_not_recompute(_inputs: pv_calculation.PvSeriesInputs) -> pd.DataFrame:
         raise AssertionError("warm run recomputed PV series instead of taking the cache hit")
@@ -280,8 +273,7 @@ def test_a_csv_entry_from_an_older_producer_fingerprint_is_not_found_under_the_n
 ) -> None:
     """Because the binary codec lives in ``calculation.py``, an older CSV entry's fingerprint misses cleanly."""
     harness = OneDayPv(tmp_path)
-    pv_system = harness.component()
-    inputs = pv_system.build_calculation_inputs()
+    inputs = harness.request()
     client = CacheClient.from_environment()
     new_key = CacheKey.for_producer(generic_pv_system.ARTIFACT_KIND, pv_calculation, inputs)
     assert generic_pv_system.ARTIFACT_KIND == "pv_series"
@@ -297,7 +289,7 @@ def test_a_csv_entry_from_an_older_producer_fingerprint_is_not_found_under_the_n
         AwkwardPvFrame.build().to_csv(temporary_path, sep=",", decimal=".", index=False)
     assert client.lookup_producer(old_key, str(harness.cache_directory)).exists
 
-    new_entry = pv_system.cache_entry(inputs)
+    new_entry = client.lookup_producer(new_key, str(harness.cache_directory))
 
     assert not new_entry.exists
     assert new_entry.path != old_entry.path

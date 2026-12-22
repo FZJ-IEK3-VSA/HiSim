@@ -438,7 +438,7 @@ def test_the_july_window_reads_july_not_january(tmp_path: Path) -> None:
         fft.prepare_components(occupancy)
         occupancy.i_prepare_simulation()
         published[window] = (
-            repository.get_entry(Weather.RUN_WINDOW_TEMPERATURE_OUTSIDE),
+            weather.year_series.temperature_outside_in_celsius[weather.window_offset_in_timesteps:][: parameters.timesteps],
             occupancy.electricity_consumption,
         )
 

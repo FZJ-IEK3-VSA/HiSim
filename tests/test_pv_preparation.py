@@ -70,7 +70,6 @@ class Given:
         """Return a rooftop array with a stated power and the given fields."""
         config = dataclasses.replace(PVSystemConfig.preset_rooftop(name), installation_location=lt.InstallationLocation.OUTDOORS, **fields)
         config.power_in_watt = power_in_watt
-        config.weather_identity = "test"
         return config
 
     @classmethod

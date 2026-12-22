@@ -893,8 +893,7 @@ def _envelope(state: _TranslationState) -> None:
     """Write the building: its TABULA archetype, its five elements and its room set point.
 
     The archetype is a constructor swap rather than a config override because a TABULA code is
-    an identifier out of a space of hundreds, and because the swap is what drops the recorded
-    ``weather_identity`` that would otherwise pin a Dublin building to Aachen's solar gains. The
+    an identifier out of a space of hundreds. The
     code carries the variant ``retrofit_status`` selects, so the swap is also what gives the house
     its row's air infiltration and thermal-bridge surcharge.
     """
@@ -910,10 +909,7 @@ def _envelope(state: _TranslationState) -> None:
         ConstructorSwaps.BUILDING,
         arguments,
         source=InventoryPaths.GENERAL,
-        note=(
-            f"the recorded preset became for_tabula_code({code.code}); the recorded "
-            "weather_identity was removed so its sizing law recomputes it"
-        ),
+        note=f"the recorded preset became for_tabula_code({code.code})",
     )
     _report_archetype(state, code)
     _report_variant(state, code, archetype)

@@ -53,7 +53,6 @@ def _run_pv_at_timestep_655(
         config=my_weather_config, my_simulation_parameters=mysim
     )
 
-    pvs_config.weather_identity = my_weather_config.identity()
     my_pvs = generic_pv_system.PVSystem(
         config=pvs_config, my_simulation_parameters=mysim
     )
@@ -156,7 +155,6 @@ def _prepare_rooftop_array(
     config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     config.power_in_watt = power_in_watt
     config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
-    config.weather_identity = weather_config.identity()
     config.integrate_inverter = integrate_inverter
     if inverter_name is not None:
         config.inverter_name = inverter_name
@@ -230,7 +228,6 @@ def test_photovoltaic_cache_roundtrip(tmp_path, monkeypatch: pytest.MonkeyPatch)
     my_pvs_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     my_pvs_config.power_in_watt = 10 * 1e3
     my_pvs_config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
-    my_pvs_config.weather_identity = my_weather_config.identity()
     my_pvs = generic_pv_system.PVSystem(
         config=my_pvs_config, my_simulation_parameters=my_sim_params
     )
@@ -273,10 +270,10 @@ def test_a_rooftop_array_records_the_share_it_was_sized_with() -> None:
     half = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     half.share_of_maximum_pv_potential = 0.5
     half_config = half.resolve(
-        SizingContext(roof_area_in_m2=rooftop_area_in_m2, weather_identity="Aachen", technical_room_location=PvBalance.UNHEATED)
+        SizingContext(roof_area_in_m2=rooftop_area_in_m2, technical_room_location=PvBalance.UNHEATED)
     )
     full_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").resolve(
-        SizingContext(roof_area_in_m2=rooftop_area_in_m2, weather_identity="Aachen", technical_room_location=PvBalance.UNHEATED)
+        SizingContext(roof_area_in_m2=rooftop_area_in_m2, technical_room_location=PvBalance.UNHEATED)
     )
 
     assert half_config.share_of_maximum_pv_potential == 0.5
@@ -303,7 +300,7 @@ def test_a_rooftop_record_re_executes_to_the_same_power() -> None:
     """
     half = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     half.share_of_maximum_pv_potential = 0.5
-    scaled_config = half.resolve(SizingContext(roof_area_in_m2=120.0, weather_identity="Aachen", technical_room_location=PvBalance.UNHEATED))
+    scaled_config = half.resolve(SizingContext(roof_area_in_m2=120.0, technical_room_location=PvBalance.UNHEATED))
 
     re_executed = fft.round_trip_config_block(
         scaled_config, generic_pv_system.PVSystemConfig, "PVSystem"
@@ -324,7 +321,7 @@ def test_the_rooftop_preset_reproduces_the_array_the_scaled_factory_built() -> N
     for digit, or every recorded twin in the fleet moved.
     """
     config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").resolve(
-        SizingContext(roof_area_in_m2=168.9, weather_identity="Aachen", technical_room_location=PvBalance.UNHEATED)
+        SizingContext(roof_area_in_m2=168.9, technical_room_location=PvBalance.UNHEATED)
     )
 
     assert config.power_in_watt == 22272.28
@@ -350,7 +347,7 @@ def test_a_pinned_power_survives_the_rooftop_law() -> None:
     config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     config.power_in_watt = 10000.0
 
-    resolved = config.resolve(SizingContext(weather_identity="Aachen", technical_room_location=PvBalance.UNHEATED))
+    resolved = config.resolve(SizingContext(technical_room_location=PvBalance.UNHEATED))
 
     assert resolved.power_in_watt == 10000.0
 
@@ -365,7 +362,7 @@ def test_the_rooftop_law_contributes_the_resolved_peak_power() -> None:
     """
     half = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     half.share_of_maximum_pv_potential = 0.5
-    resolved = half.resolve(SizingContext(roof_area_in_m2=120.0, weather_identity="Aachen", technical_room_location=PvBalance.UNHEATED))
+    resolved = half.resolve(SizingContext(roof_area_in_m2=120.0, technical_room_location=PvBalance.UNHEATED))
 
     contribution = generic_pv_system.PVSystemConfig.SIZING_CONTRIBUTIONS[0]
     assert contribution.facts == ("pv_peak_power_in_watt",)
@@ -385,7 +382,7 @@ def test_the_rooftop_law_refuses_a_context_without_a_roof() -> None:
     config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
 
     with pytest.raises(ConfigSizingError, match="roof_area_in_m2"):
-        config.resolve(SizingContext(weather_identity="Aachen", technical_room_location=PvBalance.UNHEATED))
+        config.resolve(SizingContext(technical_room_location=PvBalance.UNHEATED))
 
 
 @pytest.mark.base
@@ -401,7 +398,7 @@ def test_the_rooftop_law_refuses_a_module_it_has_no_area_for() -> None:
     config.module_name = "No Such Module [2099]"
 
     with pytest.raises(ConfigSizingError, match="No Such Module"):
-        config.resolve(SizingContext(roof_area_in_m2=120.0, weather_identity="Aachen", technical_room_location=PvBalance.UNHEATED))
+        config.resolve(SizingContext(roof_area_in_m2=120.0, technical_room_location=PvBalance.UNHEATED))
 
 
 @pytest.mark.base
@@ -456,7 +453,6 @@ class PvBalance:
         config.power_in_watt = 10000.0
         config.integrate_inverter = integrate_inverter
         config.installation_location = installation_location
-        config.weather_identity = weather_config.identity()
         my_pvs = generic_pv_system.PVSystem(config=config, my_simulation_parameters=parameters)
         fft.prepare_together(repo, my_weather, my_pvs)
         fft.add_global_index_of_components([my_weather, my_pvs])
@@ -533,7 +529,6 @@ def test_the_ports_of_the_split_loss() -> None:
     config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     config.power_in_watt = 10000.0
     config.installation_location = lt.InstallationLocation.HEATED_ZONE
-    config.weather_identity = "Aachen"
     my_pvs = generic_pv_system.PVSystem(
         config=config, my_simulation_parameters=sim.SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
     )
@@ -553,7 +548,7 @@ def test_the_installation_location_follows_the_technical_room_unless_pinned() ->
     Catches: an inverter that ignores the house it stands in, a pinned location the sizing overwrites, and an array
     without a building that runs with a location nobody chose.
     """
-    context = SizingContext(weather_identity="Aachen", technical_room_location=lt.InstallationLocation.HEATED_ZONE)
+    context = SizingContext(technical_room_location=lt.InstallationLocation.HEATED_ZONE)
     config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     config.power_in_watt = 10000.0
     assert config.resolve(context).installation_location is lt.InstallationLocation.HEATED_ZONE
@@ -562,4 +557,4 @@ def test_the_installation_location_follows_the_technical_room_unless_pinned() ->
     assert pinned.resolve(context).installation_location is lt.InstallationLocation.OUTDOORS
 
     with pytest.raises(ConfigSizingError, match="technical_room_location"):
-        config.resolve(SizingContext(weather_identity="Aachen"))
+        config.resolve(SizingContext())

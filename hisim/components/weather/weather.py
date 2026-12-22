@@ -6,19 +6,18 @@ processing itself in :mod:`hisim.components.weather.calculation` -- a static pro
 carries a fingerprint of its own source, so a change to the way the series is computed can no longer be
 served from a cache written before it (the #628 cache finding, and ``roadmap/cache_service_spec.md`` §3).
 The preparation phase runs it before sizing (:mod:`hisim.components.weather.preparation`), and the component
-looks the finished series up. What is left here is the component around that series -- its outputs, the location entry, the 24 h
-temperature forecast and the series over the run's window, which nothing in HiSim reads any more (they go with
-PR 15 of ``roadmap/preparation_phase_spec.md`` §9).
+looks the finished series up. What is left here is the component around that series: its outputs and the 24 h
+temperature forecast. The PV system and the Building take their part of the series in the preparation phase too, not
+from this component.
 """
 
 from typing import Any, ClassVar, FrozenSet, List, Optional
 
-import numpy as np
 import pandas as pd
 
 from hisim import loadtypes as lt
 from hisim import log, utils
-from hisim.components.weather.calculation import WeatherSourceFiles, get_coordinates
+from hisim.components.weather.calculation import WeatherSourceFiles
 from hisim.components.weather.config import WeatherConfig
 from hisim.components.weather.preparation import WeatherYearNotImplementedError, WeatherYearSeries
 from hisim.config import DisplayConfig
@@ -86,40 +85,6 @@ class Weather(DataSourceComponent):
     Weather_Temperature_Forecast_24h: str = "Weather_Temperature_Forecast_24h"
     DailyAverageOutsideTemperatures: str = "DailyAverageOutsideTemperatures"
     PreviousThreeDaysAverageOutsideTemperature: str = "PreviousThreeDaysAverageOutsideTemperature"
-
-    #: The key this component publishes the identity of its produced series under, in the
-    #: per-simulation repository. The value is the digest of the series' cache key, which is what
-    #: ``roadmap/cache_service_spec.md`` §3.1 calls the artifact key: a downstream producer that
-    #: computes from the weather -- the PV series is the first -- takes this string as key material and
-    #: the series themselves as payload, so that the two keys chain Merkle-style and any change to the
-    #: weather, its code included, moves every key downstream of it.
-    SERIES_ARTIFACT_KEY: str = "weather_series_artifact_key"
-
-    #: The key this component publishes the year of the weather it delivers under: the run's
-    #: ``weather_year`` when set, otherwise the single year the data file declares, otherwise ``None``
-    #: (a test reference year, or a file declaring several years). The economics echo it
-    #: (``roadmap/weather_year.md``, decision 6).
-    WEATHER_YEAR_EFFECTIVE_KEY: str = "weather_year_effective"
-
-    # Keys under which this component publishes its series over the run's window -- the simulated
-    # period, one value per timestep -- into the per-simulation repository
-    # (``self.simulation_repository``). Each series starts at the run's start, also for
-    # a run that does not start on 1 January; see run_window_of.
-    RUN_WINDOW_TEMPERATURE_OUTSIDE: str = "weather_run_window_temperature_outside_in_celsius"
-    RUN_WINDOW_DIFFUSE_HORIZONTAL_IRRADIANCE: str = (
-        "weather_run_window_diffuse_horizontal_irradiance_in_watt_per_square_meter"
-    )
-    RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE: str = "weather_run_window_direct_normal_irradiance_in_watt_per_square_meter"
-    RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE_EXTRA: str = (
-        "weather_run_window_direct_normal_irradiance_extra_in_watt_per_square_meter"
-    )
-    RUN_WINDOW_GLOBAL_HORIZONTAL_IRRADIANCE: str = (
-        "weather_run_window_global_horizontal_irradiance_in_watt_per_square_meter"
-    )
-    RUN_WINDOW_AZIMUTH: str = "weather_run_window_azimuth_in_degrees"
-    RUN_WINDOW_APPARENT_ZENITH: str = "weather_run_window_apparent_zenith_in_degrees"
-    RUN_WINDOW_WIND_SPEED: str = "weather_run_window_wind_speed_in_meter_per_second"
-    # The pressure list is in hectopascal; the per-timestep output converts it to pascal.
 
     @utils.measure_execution_time
     def __init__(
@@ -335,82 +300,26 @@ class Weather(DataSourceComponent):
         self.last_timestep_with_update = timestep
 
     def i_prepare_simulation(self) -> None:
-        """Looks the weather's series up in the calculation's prepared series and publishes them over the run's window.
+        """Looks the weather's series up in the calculation's prepared series and finds the run's window in them.
 
         The preparation phase read or computed the series before sizing (``WEATHER_SERIES``,
         :class:`hisim.components.weather.preparation.WeatherSeriesStep`); nothing is computed here. A component whose
         configuration did not pass the phase raises :class:`hisim.preparation.store.SeriesNotPreparedError`.
         """
         log.information("Weather config: " + self.weather_config.to_json())  # type: ignore
-        location_dict = get_coordinates(
-            filepath=self.weather_config.source_path,
-            source_enum=self.weather_config.data_source,
-        )
-        self.simulation_repository.set_entry("weather_location", location_dict)
-        self.publish_weather_year()
-
-        [prepared] = self.prepared_series.prepared_results_for(self.component_name, PreparedKind.WEATHER_SERIES)
-        self.year_series = prepared.result
+        self.note_the_weather_year()
+        self.year_series = self.prepared_series.result_for(self.component_name, PreparedKind.WEATHER_SERIES)
         self.window_offset_in_timesteps = self.year_series.run_window_offset(self.my_simulation_parameters)
 
-        # Publish the weather series over the run's window into this simulation's repository,
-        # unconditionally, as views of the prepared arrays, not copies. The PV system and the Building
-        # take the series in the preparation phase, so nothing in HiSim reads these entries any more;
-        # they go with the sizing fact ``weather_identity`` (preparation spec §9, PR 15).
-        # It is the per-simulation repository, created by the Simulator and cleared when the run
-        # ends, so no array outlives the run that computed it and a second simulation in the same
-        # process cannot read this one's weather.
-        published_series = {
-            self.RUN_WINDOW_TEMPERATURE_OUTSIDE: self.year_series.temperature_outside_in_celsius,
-            self.RUN_WINDOW_DIFFUSE_HORIZONTAL_IRRADIANCE: self.year_series.diffuse_horizontal_irradiance_in_watt_per_square_meter,
-            self.RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE: self.year_series.direct_normal_irradiance_in_watt_per_square_meter,
-            self.RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE_EXTRA: self.year_series.direct_normal_irradiance_extra_in_watt_per_square_meter,
-            self.RUN_WINDOW_GLOBAL_HORIZONTAL_IRRADIANCE: self.year_series.global_horizontal_irradiance_in_watt_per_square_meter,
-            self.RUN_WINDOW_AZIMUTH: self.year_series.azimuth_in_degrees,
-            self.RUN_WINDOW_APPARENT_ZENITH: self.year_series.apparent_zenith_in_degrees,
-            self.RUN_WINDOW_WIND_SPEED: self.year_series.wind_speed_in_meter_per_second,
-        }
-        for repository_key, series in published_series.items():
-            self.simulation_repository.set_entry(repository_key, self.run_window_of(series))
-
-        # Publish which series these are, so that a component computing from them can name them in its
-        # own cache key without knowing anything about how they were made (spec §3.1). The digest is
-        # enough: it already stands for the producer's code, its libraries and every input.
-        self.simulation_repository.set_entry(self.SERIES_ARTIFACT_KEY, prepared.key)
-
-    def run_window_of(self, series: np.ndarray) -> np.ndarray:
-        """Return the part of one of this component's series that covers the run's window.
-
-        The window is the simulated period: ``timesteps`` values from the row the run's start was
-        found at (:attr:`window_offset_in_timesteps`). Example: a one-week run from 1 July 2021 at
-        60 s publishes the 10 080 values from row 260 640 of a Berlin series that covers the year, and
-        a one-day run from 1 January publishes its first 1440. The window is a view of the series, not a
-        copy, and as read-only as the series.
-
-        :meth:`i_prepare_simulation` has refused a window the series does not cover, so the slice is
-        always ``timesteps`` long there; called on a shorter series, it returns what there is, and the
-        readers say which series fell short.
-
-        Args:
-            series: One of the arrays of :attr:`year_series`.
-
-        Returns:
-            The values of the series over the run's window.
-        """
-        offset = self.window_offset_in_timesteps
-        return series[offset: offset + self.my_simulation_parameters.timesteps]
-
-    def publish_weather_year(self) -> None:
-        """Publish the year of the weather this run reads, and say when it is not the calendar year.
+    def note_the_weather_year(self) -> None:
+        """Say at INFO when the weather file's own year is not the run's calendar year.
 
         The readers lay the file's rows onto the calendar year by position and read no year from it
-        (``roadmap/weather_year.md``). The year the file itself declares is published under
-        :attr:`WEATHER_YEAR_EFFECTIVE_KEY` when it declares exactly one, and a file whose rows declare
-        years the calendar year is not among is said so at INFO: it is how every run so far has
-        worked, and not a fault.
+        (``roadmap/weather_year.md``). A file whose rows declare years the calendar year is not among is how
+        every run so far has worked, and not a fault. A run that sets ``weather_year`` never gets here
+        (:class:`~hisim.components.weather.preparation.WeatherYearNotImplementedError`).
         """
         calendar_year = self.my_simulation_parameters.year
-        weather_year = self.my_simulation_parameters.weather_year
         try:
             declared = WeatherSourceFiles.data_years(self.weather_config.data_source, self.weather_config.source_path)
         except (ValueError, UnicodeDecodeError) as error:
@@ -418,29 +327,8 @@ class Weather(DataSourceComponent):
             # always has, with its year unknown.
             log.information(f"the weather data file declares no readable year ({error}); its year is unknown")
             declared = None
-        self.simulation_repository.set_entry(
-            self.WEATHER_YEAR_EFFECTIVE_KEY, self.effective_weather_year(weather_year, declared)
-        )
-        if weather_year is None and declared is not None and calendar_year not in declared:
+        if declared is not None and calendar_year not in declared:
             log.information(self.positional_weather_note(declared, calendar_year))
-
-    @staticmethod
-    def effective_weather_year(weather_year: Optional[int], declared: Optional[FrozenSet[int]]) -> Optional[int]:
-        """The year of the weather a run delivers.
-
-        Args:
-            weather_year: the run's ``weather_year``, or ``None``.
-            declared: the years the data file declares, or ``None`` for a source with no data year.
-
-        Returns:
-            Optional[int]: ``weather_year`` when set; otherwise the file's year when it declares exactly
-            one; otherwise ``None``.
-        """
-        if weather_year is not None:
-            return weather_year
-        if declared is not None and len(declared) == 1:
-            return next(iter(declared))
-        return None
 
     @staticmethod
     def positional_weather_note(declared: FrozenSet[int], calendar_year: int) -> str:

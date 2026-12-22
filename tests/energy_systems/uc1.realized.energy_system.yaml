@@ -69,7 +69,6 @@ components:
       maintenance_costs_in_euro_per_year: null
       subsidy_as_percentage_of_investment_costs: null
       heating_reference_temperature_in_celsius: -7.0 # sized from weather.heating_reference_temperature_in_celsius=-7.0
-      weather_identity: Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center # sized from weather.weather_identity=Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
       technical_room_location: UNHEATED_SPACE # sized from self.building_code=DE.N.SFH.05.Gen.ReEx.001.002
     inputs:
       - weather
@@ -79,7 +78,6 @@ components:
       - heating_curve
     sizing_sources:
       heating_reference_temperature_in_celsius: weather.heating_reference_temperature_in_celsius # unique provider, written for re-execution
-      weather_identity: weather.weather_identity # unique provider, written for re-execution
   heating_curve:
     class: hisim.components.heating_curve.HeatingCurveController
     config: # built from preset: building_derived

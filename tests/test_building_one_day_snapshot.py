@@ -454,7 +454,6 @@ class OneDaySnapshot:
         config: BuildingConfig = BuildingConfig.preset_german_single_family_home("Building")
         # The snapshot drives the building with synthetic inputs and no weather component, so the
         # identity is a description rather than a station; it has to be set for the building to build.
-        config.weather_identity = "synthetic winter day, no weather component"
         # The design outside temperature is the weather's (D-21); with no weather component the
         # snapshot states the number the building has always been computed against.
         config.heating_reference_temperature_in_celsius = -7.0

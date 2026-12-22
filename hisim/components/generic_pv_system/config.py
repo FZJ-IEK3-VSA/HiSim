@@ -196,11 +196,6 @@ class PVSystemConfig(ConfigBase):
     installation_location: Sizable[lt.InstallationLocation] = sized_field(
         rule=Size.TECHNICAL_ROOM_LOCATION, value_type=lt.InstallationLocation
     )
-    #: The weather this system is computed with, as ``WeatherConfig.identity()`` spells it, sized
-    #: from the weather by the sizing engine. It is not cache-key material — the series are keyed
-    #: by the weather producer's own artifact key — but it is a sized field of the declarative
-    #: schema and the record of which weather a scenario was written against.
-    weather_identity: Sizable[str] = sized_field(rule=Size.WEATHER_IDENTITY, value_type=str)
 
     #: The array's resolved peak power, contributed for the components that are sized from the
     #: generator they stand beside (the battery, the charging station). The compute runs after

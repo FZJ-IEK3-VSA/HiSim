@@ -10,7 +10,7 @@
 partners:
   # ------------------------------------------------------------------------------------------- the site
   Weather:
-    serves: [{partner: Weather}, {fact: weather_identity}, {fact: heating_reference_temperature_in_celsius}]
+    serves: [{partner: Weather}, {fact: heating_reference_temperature_in_celsius}]
     component:
       class: hisim.components.weather.Weather
       config:
@@ -51,7 +51,6 @@ partners:
       config:
         number_of_apartments: 1.0
         enable_opening_windows: true
-        weather_identity: Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center
       inputs: [Weather, RoomThermostat, UTSPConnector, HeatingCurveController, {$port: heating}]
       ports:
         heating: {partner: [HeatDistribution, ElectricHeating], optional: true}   # ThermalPowerDelivered

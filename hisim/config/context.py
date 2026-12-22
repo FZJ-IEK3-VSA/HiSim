@@ -109,11 +109,11 @@ class SizingContext:
     heating_value_of_fuel_in_kwh_per_liter: Optional[float] = None
     fuel_density_in_kg_per_m3: Optional[float] = None
 
-    # Identity facts. A component whose cached result depends on another component (PV on the
-    # weather, the car on the occupancy) declares that component's identity as a sized field; the
-    # other component contributes it here. The cache key hashes the whole config, so it then
-    # includes which upstream the result was computed with. See ``roadmap/pylpg_flakiness.md`` F7.
-    weather_identity: Optional[str] = None
+    # The identity fact. The car's cached result depends on the occupancy, so the car declares the
+    # occupancy's identity as a sized field; the occupancy contributes it here. The cache key hashes the
+    # whole config, so it then includes which occupancy the result was computed with. See
+    # ``roadmap/pylpg_flakiness.md`` F7. It goes with the car's own step
+    # (``roadmap/preparation_phase_spec.md`` §9, PR 17).
     occupancy_identity: Optional[str] = None
 
     #: The calendar year the run simulates, which a contribution that sums a time-series profile reads. No component
@@ -246,6 +246,5 @@ class Size:
     HEATING_VALUE_OF_FUEL_IN_KWH_PER_LITER: ClassVar[_FactTerm] = _FactTerm(
         "heating_value_of_fuel_in_kwh_per_liter")
     FUEL_DENSITY_IN_KG_PER_M3: ClassVar[_FactTerm] = _FactTerm("fuel_density_in_kg_per_m3")
-    WEATHER_IDENTITY: ClassVar[_FactTerm] = _FactTerm("weather_identity")
     OCCUPANCY_IDENTITY: ClassVar[_FactTerm] = _FactTerm("occupancy_identity")
     SIMULATION_YEAR: ClassVar[_FactTerm] = _FactTerm("simulation_year")

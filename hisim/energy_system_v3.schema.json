@@ -1102,16 +1102,6 @@
                       }
                     ]
                   },
-                  "weather_identity": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "const": "AUTO"
-                      }
-                    ]
-                  },
                   "technical_room_location": {
                     "anyOf": [
                       {
@@ -1132,8 +1122,7 @@
                 "$ref": "#/$defs/sizing_sources",
                 "propertyNames": {
                   "enum": [
-                    "heating_reference_temperature_in_celsius",
-                    "weather_identity"
+                    "heating_reference_temperature_in_celsius"
                   ]
                 }
               }
@@ -4317,16 +4306,6 @@
                         "const": "AUTO"
                       }
                     ]
-                  },
-                  "weather_identity": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "const": "AUTO"
-                      }
-                    ]
                   }
                 }
               },
@@ -4335,8 +4314,7 @@
                 "propertyNames": {
                   "enum": [
                     "roof_area_in_m2",
-                    "technical_room_location",
-                    "weather_identity"
+                    "technical_room_location"
                   ]
                 }
               }

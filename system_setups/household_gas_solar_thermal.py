@@ -111,13 +111,11 @@ def setup_function(
     # Build Basic Components
 
     # Building
-    # The weather config is created first: the building and PV configs copy its identity
-    # (weather_identity) and must have it before those components are built. The weather
-    # component itself is still added further down, so the simulator's component order is unchanged.
+    # The weather config is created first, because the building is sized for the same place's design
+    # temperature. The weather component itself is added further down.
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
 
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
-    my_building_config.weather_identity = my_weather_config.identity()
     # The building holds as many apartments as the archetype has dwellings, like the sizer setups:
     # the DHW storage is sized from the building's count, the collector and the boiler from this one.
     my_building_config.number_of_apartments = number_of_apartments

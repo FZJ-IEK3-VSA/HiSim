@@ -246,12 +246,11 @@ def test_an_edit_to_the_weather_producer_moves_the_pv_key(
 
     This is the Merkle property the spec asks for, exercised rather than asserted: the weather's key
     is built from a copy of the real weather producer, the copy's direct normal irradiance is changed
-    the way #628 changed it, and the resulting weather digest -- the string the weather component
-    publishes and the PV DTO carries -- is followed into the PV key.
+    the way #628 changed it, and the resulting weather digest -- the prepared key the PV step
+    puts into the PV DTO -- is followed into the PV key.
 
-    Catches: a PV key that pins the weather by configuration rather than by artifact, which is what
-    ``weather_identity`` used to do and what let a corrected irradiance leave every downstream cache
-    entry in place.
+    Catches: a PV key that pins the weather by configuration rather than by artifact, which once
+    let a corrected irradiance leave every downstream cache entry in place.
     """
     probe = _probe(tmp_path, monkeypatch, "weather_producer_probe_for_pv", weather_calculation)
     inputs = weather_inputs()
@@ -352,9 +351,7 @@ def test_the_dto_holds_nothing_that_does_not_decide_the_series() -> None:
 
     The produced series is a *ratio* -- AC power over peak power -- which the component multiplies by
     the configured power in ``i_simulate``, so two arrays of different size on the same roof share one
-    entry. Cost, CO2 and identity fields never decide a physics result (spec §3.1), and
-    ``weather_identity`` is superseded by the artifact key, which covers the weather's code and data
-    as well as its configuration.
+    entry. Cost, CO2 and identity fields never decide a physics result (spec §3.1).
 
     Catches: the whole ``PVSystemConfig`` being poured into the DTO, which is how the legacy key
     worked and why repricing a fuel used to invalidate a year of pvlib.
@@ -370,7 +367,6 @@ def test_the_dto_holds_nothing_that_does_not_decide_the_series() -> None:
         "predictive_control",
         "prediction_horizon",
         "component_id",
-        "weather_identity",
         "device_co2_footprint_in_kg",
         "investment_costs_in_euro",
         "lifetime_in_years",
@@ -378,7 +374,7 @@ def test_the_dto_holds_nothing_that_does_not_decide_the_series() -> None:
         "subsidy_as_percentage_of_investment_costs",
     }
     material = CacheKey.for_producer(ARTIFACT_KIND, pv_calculation, calculation_inputs()).material
-    for absent in ("power", "cost", "co2", "component_id", "weather_identity"):
+    for absent in ("power", "cost", "co2", "component_id"):
         assert absent not in material
 
 

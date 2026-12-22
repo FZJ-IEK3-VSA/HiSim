@@ -50,7 +50,6 @@ class Given:
         """Return the reference house with every sized field stated, and the given fields."""
         stated = {
             "heating_reference_temperature_in_celsius": -7.0,
-            "weather_identity": "test",
             "technical_room_location": lt.InstallationLocation.UNHEATED_SPACE,
         }
         return dataclasses.replace(BuildingConfig.preset_german_single_family_home(name), **{**stated, **fields})
@@ -85,17 +84,14 @@ def test_the_prepared_key_is_the_key_the_solar_gains_always_had() -> None:
 
 
 def test_the_gains_do_not_depend_on_anything_the_sizing_decides() -> None:
-    """Catches a request that needs the design temperature, the technical room or the weather's identity, which the phase does not know yet.
+    """Catches a request that needs the design temperature or the technical room, which the phase does not know yet.
 
-    The three are the building's sized fields. A house with none of them, and houses with different ones, give one key.
+    The two are the building's sized fields. A house with neither, and houses with different ones, give one key.
     """
     unsized = BuildingConfig.preset_german_single_family_home("Building")
     sized = [
-        Given.house(heating_reference_temperature_in_celsius=temperature, technical_room_location=room, weather_identity=identity)
-        for temperature, room, identity in (
-            (-7.0, lt.InstallationLocation.UNHEATED_SPACE, "one"),
-            (-16.0, lt.InstallationLocation.HEATED_ZONE, "another"),
-        )
+        Given.house(heating_reference_temperature_in_celsius=temperature, technical_room_location=room)
+        for temperature, room in ((-7.0, lt.InstallationLocation.UNHEATED_SPACE), (-16.0, lt.InstallationLocation.HEATED_ZONE))
     ]
 
     assert len({Given.key(config) for config in [unsized, *sized]}) == 1

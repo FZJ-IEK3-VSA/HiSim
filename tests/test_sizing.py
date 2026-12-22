@@ -68,7 +68,7 @@ class _StringSizedFixtureConfig(ConfigBase):
     """
 
     component_id: ComponentID
-    upstream_identity: Sizable[str] = sized_field(rule=Size.WEATHER_IDENTITY, value_type=str)
+    upstream_identity: Sizable[str] = sized_field(rule=Size.OCCUPANCY_IDENTITY, value_type=str)
 
     @classmethod
     def get_main_classname(cls) -> str:

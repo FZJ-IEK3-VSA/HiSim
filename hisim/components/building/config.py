@@ -74,9 +74,8 @@ class BuildingConfig(ConfigBase):
     The named default variant is :meth:`preset_german_single_family_home`, and any other
     building comes from :meth:`for_tabula_code`. The building is the *source* of the sizing
     facts every other component sizes against (see :attr:`SIZING_CONTRIBUTIONS`) and therefore
-    has few sizable fields of its own: the two the weather provides — the identity of the
-    weather it is computed with and the outside design temperature it is computed against — and
-    the technical room's location, which its own TABULA row decides. Its presets are plain concrete
+    has few sizable fields of its own: the outside design temperature it is computed against, which
+    the weather provides, and the technical room's location, which its own TABULA row decides. Its presets are plain concrete
     archetypes, and a setup that deviates from one — a different TABULA code, an explicit envelope
     U-value, a measured maximum thermal demand — takes the preset and assigns the field.
     """
@@ -146,12 +145,6 @@ class BuildingConfig(ConfigBase):
     heating_reference_temperature_in_celsius: Sizable[float] = sized_field(
         rule=Size.HEATING_REFERENCE_TEMPERATURE_IN_CELSIUS
     )
-
-    #: The weather this building is computed with, as ``WeatherConfig.identity()`` spells it,
-    #: sized from the weather by the sizing engine. It is not cache-key material -- the
-    #: solar-gains series are keyed by their producer, under the weather's own artifact key --
-    #: but it is sizing wire format, spelled out in every recorded twin and in the schema.
-    weather_identity: Sizable[str] = sized_field(rule=Size.WEATHER_IDENTITY, value_type=str)
 
     #: Where the building's technical room is, the heated zone or an unheated space: the place where every device
     #: stands unless its own configuration names another one. Left ``AUTO`` by every preset, it is derived from the

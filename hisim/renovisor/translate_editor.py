@@ -131,14 +131,12 @@ class ConstructorSwaps:
     allowed to have had its preset swapped?" from the same list the swaps are performed from.
     """
 
-    #: The building: its TABULA code, floor area, apartment count and reference temperature are
-    #: constructor arguments. Removing the recorded ``weather_identity`` is the point of the
-    #: swap: it is a sized field, so a recorded value pins it, and a building in Dublin carrying
-    #: Aachen's weather identity keys its solar-gain cache on a climate it is not simulated in.
+    #: The building: its TABULA code, floor area and apartment count are constructor arguments, so a
+    #: recorded apartment count goes.
     BUILDING: ClassVar[ConstructorSwap] = ConstructorSwap(
         component_key="Building",
         constructor="for_tabula_code",
-        removed_config_keys=("weather_identity", "number_of_apartments"),
+        removed_config_keys=("number_of_apartments",),
     )
 
     #: The weather: the recorded entry carries a complete configuration naming Aachen's files,

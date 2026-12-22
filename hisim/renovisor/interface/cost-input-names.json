@@ -307,6 +307,7 @@
     "technical_attributes.scop": "seasonal coefficient of performance (SCOP)",
     "technical_attributes.u_value": "U-value",
     "technical_attributes.achieved_u_value_in_watt_per_m2_per_kelvin": "U-value achieved",
+    "technical_attributes.layer_resistance_in_m2_kelvin_per_watt": "thermal resistance of the new insulation layer",
     "technical_attributes.heat_source": "heat source",
     "technical_attributes.placement": "placement",
     "technical_attributes.refrigerant": "refrigerant"

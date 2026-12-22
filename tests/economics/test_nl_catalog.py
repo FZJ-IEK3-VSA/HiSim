@@ -35,6 +35,7 @@ class DutchCase:
     MARKER = " [AI draft — needs examination]"
     LEGAL_BASIS_PREFIX = "AI-GENERATED PLACEHOLDER (2026-12-22), NEEDS TO BE EXAMINED — "
     U_VALUE = "achieved_u_value_in_watt_per_m2_per_kelvin"
+    RESISTANCE = "layer_resistance_in_m2_kelvin_per_watt"
 
     @classmethod
     def awards(
@@ -100,14 +101,14 @@ class TestTheAmounts:
 
     def test_insulation_doubles_beside_a_heat_pump(self) -> None:
         """The example RVO gives: 36 m2 of roof at 16.25 EUR are 585 EUR, and as much again beside a heat pump."""
-        roof = {DutchCase.U_VALUE: 0.25}
+        roof = {DutchCase.RESISTANCE: 3.5}
         assert sum(DutchCase.awards(ComponentType.ROOF_INSULATION_OVER_JOISTS, 36.0, Units.SQUARE_METER, attributes=roof).values()) == 585.0
         doubled = DutchCase.awards(ComponentType.ROOF_INSULATION_OVER_JOISTS, 36.0, Units.SQUARE_METER, [ComponentType.HEAT_PUMP], roof)
         assert sum(doubled.values()) == 1170.0
 
     def test_ventilation_needs_insulation_and_does_not_double_it(self) -> None:
         """400 EUR beside insulation, nothing alone; the insulation keeps its single amount."""
-        facade = {DutchCase.U_VALUE: 0.25, "placement": "external_wall_external"}
+        facade = {DutchCase.RESISTANCE: 3.5, "placement": "external_wall_external"}
         assert not DutchCase.awards(ComponentType.VENTILATION_SYSTEM, 1.0, Units.ANY)
         beside = [ComponentType.WALL_EXTERNAL_INSULATION]
         assert list(DutchCase.awards(ComponentType.VENTILATION_SYSTEM, 1.0, Units.ANY, beside).values()) == [400.0]
@@ -118,14 +119,14 @@ class TestTheAmounts:
     def test_the_facade_has_a_least_and_a_largest_area(self, area_in_m2: float, amount_in_euro: float) -> None:
         """Nothing below 10 m2, and no more than for 170 m2."""
         awards = DutchCase.awards(
-            ComponentType.WALL_EXTERNAL_INSULATION, area_in_m2, Units.SQUARE_METER, attributes={DutchCase.U_VALUE: 0.25, "placement": "external_wall_external"}
+            ComponentType.WALL_EXTERNAL_INSULATION, area_in_m2, Units.SQUARE_METER, attributes={DutchCase.RESISTANCE: 3.5, "placement": "external_wall_external"}
         )
         assert sum(awards.values()) == pytest.approx(amount_in_euro)
 
-    @pytest.mark.parametrize("placement, u_value, scheme", [("external_wall_cavity", 0.5, "CAVITY_WALL"), ("external_wall_internal", 0.25, "FACADE")])
-    def test_a_cavity_fill_and_a_dry_lining_get_different_grants(self, placement: str, u_value: float, scheme: str) -> None:
+    @pytest.mark.parametrize("placement, resistance, scheme", [("external_wall_cavity", 1.1, "CAVITY_WALL"), ("external_wall_internal", 3.5, "FACADE")])
+    def test_a_cavity_fill_and_a_dry_lining_get_different_grants(self, placement: str, resistance: float, scheme: str) -> None:
         """Both are one asset class; the placement tells them apart."""
-        awards = DutchCase.awards(ComponentType.WALL_INTERNAL_INSULATION, 50.0, Units.SQUARE_METER, attributes={DutchCase.U_VALUE: u_value, "placement": placement})
+        awards = DutchCase.awards(ComponentType.WALL_INTERNAL_INSULATION, 50.0, Units.SQUARE_METER, attributes={DutchCase.RESISTANCE: resistance, "placement": placement})
         assert set(awards) == {f"NL_ISDE_{scheme}_2027"}
 
     @pytest.mark.parametrize("u_value, per_m2", [(0.9, 55.0), (1.3, 30.0), (1.9, 0.0)])

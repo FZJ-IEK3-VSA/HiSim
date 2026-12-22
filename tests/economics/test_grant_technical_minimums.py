@@ -29,6 +29,9 @@ class GrantCase:
     #: The attribute with the element's U-value after the work.
     U_VALUE = "achieved_u_value_in_watt_per_m2_per_kelvin"
 
+    #: The attribute with the thermal resistance of the new layer.
+    RESISTANCE = "layer_resistance_in_m2_kelvin_per_watt"
+
     @classmethod
     def decision(cls, country: str, asset_class: ComponentType, attributes: Dict[str, Any], *installed: ComponentType) -> SubsidyDecision:
         """Return what the shipped catalogue decides for 60 m2 of the measure, bought beside `installed`."""
@@ -94,3 +97,28 @@ class TestIreland:
             ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING,
         )
         assert GrantCase.status(decision, "IE_SEAI_OSS_FLOOR") == status
+
+
+class TestTheNetherlands:
+    """The ISDE's lowest R-values of the new layer, from article 4.5.2 of the regulation."""
+
+    @pytest.mark.parametrize(
+        "scheme_id, asset_class, placement, lowest_resistance",
+        [
+            ("NL_ISDE_FACADE_2027", ComponentType.WALL_EXTERNAL_INSULATION, "external_wall_external", 3.5),
+            ("NL_ISDE_FACADE_2027", ComponentType.WALL_INTERNAL_INSULATION, "external_wall_internal", 3.5),
+            ("NL_ISDE_CAVITY_WALL_2027", ComponentType.WALL_INTERNAL_INSULATION, "external_wall_cavity", 1.1),
+            ("NL_ISDE_ROOF_2027", ComponentType.ROOF_INSULATION_BETWEEN_JOISTS, "roof_between_rafter", 3.5),
+            ("NL_ISDE_ATTIC_FLOOR_2027", ComponentType.TOP_CEILING_UPPER_INSULATION, "top_floor_ceiling", 3.5),
+            ("NL_ISDE_FLOOR_2027", ComponentType.BASEMENT_CEILING_BOTTOM_INSULATION, "basement_ceiling", 3.5),
+        ],
+    )
+    def test_the_new_layer_has_to_reach_the_r_value(self, scheme_id: str, asset_class: ComponentType, placement: str, lowest_resistance: float) -> None:
+        """At the limit the grant is paid; a hundredth below it is refused, however good the element's U-value is."""
+        reached = GrantCase.decision("NL", asset_class, {"placement": placement, GrantCase.RESISTANCE: lowest_resistance, GrantCase.U_VALUE: 0.5})
+        missed = GrantCase.decision("NL", asset_class, {"placement": placement, GrantCase.RESISTANCE: lowest_resistance - 0.01, GrantCase.U_VALUE: 0.1})
+
+        assert GrantCase.status(reached, scheme_id) == "awarded"
+        assert GrantCase.status(missed, scheme_id) == "ineligible"
+        (reason,) = [str(row["reason"]) for row in missed.rejected if row["scheme_id"] == scheme_id]
+        assert GrantCase.RESISTANCE in reason

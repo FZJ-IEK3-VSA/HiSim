@@ -96,8 +96,8 @@ answered.
 The value cites the batch and the decision's registry entry, of kind `EXPERT_ESTIMATE` and author `human`. The citation
 of that entry contains "a decision, not a check of the sources", so a published input list shows that a person decided
 the number and that nobody checked what it rests on. The value itself has the author `human` as well, because a person
-set it; it is not `ai_checked_by_human`, which is a check of the sources. Published results count the author `human` as
-reviewed.
+set it; it is not `ai_checked_by_human`, which is a check of the sources. The id of the registry entry starts with
+`src_owner_decision_`, and published results count a value that cites one as unreviewed.
 
 ## The brief
 

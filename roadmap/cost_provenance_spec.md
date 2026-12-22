@@ -538,7 +538,8 @@ written (D4). `input_sources` carries the citation, the URL and the excerpts, ne
 - **The Q21 label of a KPI** stays the contract's vocabulary (`SIMULATED`, `MOCKED`, `PARTIAL`). Proposed rule for
   the renovisorissues spec: a KPI with at least one cost-database input of author `ai` is `PARTIAL`, which is the
   existing definition ("at least one mocked or unreviewed input") applied; an input of author `human` or
-  `ai_checked_by_human` counts as reviewed. The rule reads the author, not the evidence class, so it is no rating
+  `ai_checked_by_human` counts as reviewed, unless the owner only chose it between two AI estimates (§4.7). The rule
+  does not read the evidence class, so it is no rating
   of the kind D4 excludes. With today's data the Irish operational CO2 KPI becomes `PARTIAL` (bead
   hisim-renovisor-co2-kpi-label-780o).
 - **Rust twins**: the Rust ports of both documents write the same sections; a twin without them fails its parity
@@ -616,8 +617,8 @@ fields of device and energy price rows only: the rates of an escalation table an
 one statement of sources, so a single number of them cannot cite a decision, and the loader refuses the block.
 
 A decided value has the author `human`, because a person set it (§3). It is not `ai_checked_by_human`: choosing between
-two estimates is no check of their sources (D12), and the cited decision says so. Published KPIs count a `human` value
-as reviewed (`hisim/renovisor/interface/cost-inputs.md`).
+two estimates is no check of their sources (D12), and the cited decision says so. Published KPIs therefore count a value
+that cites a decision (`src_owner_decision_…`) as unreviewed (`hisim/renovisor/interface/cost-inputs.md`).
 
 Until bead
 hisim-cost-citation-checks-6doj adds excerpts, `sources_read` names registry ids without `#excerpt`. The procedure

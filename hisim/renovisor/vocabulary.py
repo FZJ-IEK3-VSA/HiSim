@@ -342,8 +342,8 @@ class PartialReason(str, Enum):
     """Why a value of ``result.json`` is ``PARTIAL``.
 
     ``SHORT_RUN`` -- the simulated period is shorter than a year and the figure was extrapolated to one.
-    ``UNREVIEWED_INPUT`` -- at least one input is a value of HiSim's cost database whose author is ``ai``: an
-    estimate nobody has checked. ``ENERGY_EFFECT_NOT_SIMULATED`` -- the package carries out a measure that
+    ``UNREVIEWED_INPUT`` -- at least one input is a value of HiSim's cost database that nobody has
+    checked against its sources: an AI's estimate, or the owner's choice between two of them. ``ENERGY_EFFECT_NOT_SIMULATED`` -- the package carries out a measure that
     changes energy use but has no physics in HiSim (:attr:`EnergyEffect.NOT_SIMULATED`), so the figure leaves out
     its effect on energy use. A leaf lists its reasons in this order, and lists none unless it is
     ``PARTIAL``.

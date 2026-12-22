@@ -31,6 +31,7 @@ import datetime
 from dataclasses import dataclass
 from typing import Any, ClassVar, Dict, Mapping, Optional, Sequence, Tuple, Union
 
+from hisim.economics.estimate_rulings import OwnerDecision
 from hisim.economics.evidence_vocabulary import EvidenceAuthor
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance
 from hisim.renovisor.vocabulary import PartialReason, Provenance
@@ -316,12 +317,15 @@ class ProvenancedValue:
 
     @staticmethod
     def is_unreviewed(record: ParameterProvenance) -> bool:
-        """Return whether an input is unreviewed: a value of HiSim's cost database whose author is ``ai``.
+        """Return whether an input is unreviewed: a value of HiSim's cost database nobody checked against its sources.
 
-        An input of author ``human`` or ``ai_checked_by_human`` counts as reviewed, and a value the request, the
-        simulation or the translator states is no cost database value, so it is never unreviewed here.
+        That is a value of author ``ai``, and one the project owner chose between two AI estimates: its author is
+        ``human``, but choosing is no check. Any other input of author ``human``, and one of author
+        ``ai_checked_by_human``, counts as reviewed. A value the request, the simulation or the translator states is no
+        cost database value, so it is never unreviewed here.
         """
-        return record.origin is ParameterOrigin.DATABASE_ENTRY and record.author is EvidenceAuthor.AI
+        nobody_checked = record.author is EvidenceAuthor.AI or OwnerDecision.is_cited_by(record.source_ids)
+        return record.origin is ParameterOrigin.DATABASE_ENTRY and nobody_checked
 
     def to_json(self) -> Dict[str, Any]:
         """Return the value as the JSON object ``result.json`` carries.

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, ClassVar, FrozenSet, Tuple
+from typing import Any, ClassVar, FrozenSet, Iterable, Tuple
 
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.uncertainty import UncertainValue
@@ -173,8 +173,8 @@ class OwnerDecision:
 
     `wording` is the owner's decision in the owner's words, `source_id` the registry entry of the decision (kind
     EXPERT_ESTIMATE, author `human`). The committed value has the author `human` too, because a person set it, and cites
-    that entry beside the batch. The entry's citation says that deciding was no check of the sources
-    (`CITATION_PHRASE`), so a published input list shows both.
+    that entry beside the batch. Deciding was no check of the sources: the entry's citation says so
+    (`CITATION_PHRASE`), and published results count the value as unreviewed (`is_cited_by`).
     """
 
     value: UncertainValue
@@ -186,6 +186,16 @@ class OwnerDecision:
     KEYS: ClassVar[FrozenSet[str]] = frozenset({"value", "decided_on", "wording", "source_id"})
     #: The words the citation of the decision's registry entry must contain; published input lists show the citation.
     CITATION_PHRASE: ClassVar[str] = "a decision, not a check of the sources"
+    #: How the registry id of every decision starts, so that a value shows by its citations alone that it was decided.
+    SOURCE_ID_PREFIX: ClassVar[str] = "src_owner_decision_"
+
+    @classmethod
+    def is_cited_by(cls, source_ids: Iterable[str]) -> bool:
+        """Return whether one of the cited registry entries is a decision of the owner.
+
+        Example: ``["src_ai_2026_12_21_nl", "src_owner_decision_2027_01_20"]`` gives True.
+        """
+        return any(source_id.startswith(cls.SOURCE_ID_PREFIX) for source_id in source_ids)
 
     @classmethod
     def from_json(cls, raw: Any, batch_date: date, context: str) -> "OwnerDecision":
@@ -195,16 +205,20 @@ class OwnerDecision:
         "src_owner_decision_2027_01_20"}``.
 
         Raises:
-            CostDataError: If a key is missing or unknown, a text is empty, the band is malformed, or `decided_on` is
-                no ``YYYY-MM-DD`` date or lies before the batch, whose estimates the owner decided about.
+            CostDataError: If a key is missing or unknown, a text is empty, the band is malformed, `source_id` does not
+                start with `SOURCE_ID_PREFIX`, or `decided_on` is no ``YYYY-MM-DD`` date or lies before the batch, whose
+                estimates the owner decided about.
         """
         RulingFields.require_keys(raw, cls.KEYS, context)
         decided_on = RulingFields.day(raw["decided_on"], f"{context}.decided_on")
         if decided_on < batch_date:
             raise CostDataError(f"{context}.decided_on {decided_on.isoformat()} lies before the batch of {batch_date.isoformat()} whose estimates it decides about.")
+        source_id = RulingFields.text(raw["source_id"], f"{context}.source_id")
+        if not cls.is_cited_by([source_id]):
+            raise CostDataError(f"{context}.source_id {source_id!r} must start with {cls.SOURCE_ID_PREFIX!r}, by which a value is recognised as decided.")
         return cls(
             value=RulingFields.band(raw["value"], f"{context}.value"),
             decided_on=decided_on,
             wording=RulingFields.text(raw["wording"], f"{context}.wording"),
-            source_id=RulingFields.text(raw["source_id"], f"{context}.source_id"),
+            source_id=source_id,
         )

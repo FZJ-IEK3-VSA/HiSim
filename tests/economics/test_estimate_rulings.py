@@ -207,6 +207,7 @@ class TestOwnerDecision:
             ({"decided_on": "20 January"}, "is not a YYYY-MM-DD date"),
             ({"decided_on": "2027-01-14"}, "lies before the batch of 2027-01-15"),
             ({"source_id": ""}, r"owner_decision\.source_id must be a non-empty text"),
+            ({"source_id": "src_owner_2027_01_20"}, "must start with 'src_owner_decision_'"),
             ({"value": "980"}, r"owner_decision\.value"),
             ({"checked": True}, "owner_decision must be an object with exactly"),
         ],
@@ -215,6 +216,13 @@ class TestOwnerDecision:
         """Without its date, wording and entry a decision cannot be traced to the person who made it."""
         with pytest.raises(CostDataError, match=message):
             Ruling.batch(disagree=True, owner_decision=Ruling.decision(**changes))
+
+    @pytest.mark.parametrize(
+        "source_ids, expected", [((Example.SOURCE_ID, Ruling.DECISION_ID), True), ((Example.SOURCE_ID,), False), ((), False)]
+    )
+    def test_a_value_is_recognised_as_decided_by_the_ids_it_cites(self, source_ids, expected):
+        """Published results read the ids alone; the batch file is not at hand there."""
+        assert OwnerDecision.is_cited_by(source_ids) is expected
 
     def test_a_false_agrees_flag_is_refused_with_a_decision_too(self):
         """The decision must not hide that the estimates disagree."""

@@ -124,7 +124,9 @@ A shared dictionary injected into every component. Components read/write values 
 
 ### LPG service layer (`hisim/lpg/`)
 What HiSim does with the LoadProfileGenerator that is not a component: the job description of one household
-(`calcspec.py`, `LpgCalcSpec`), the sources of result files (`sources.py`: the shipped profile and the local pylpg),
+(`calcspec.py`, `LpgCalcSpec`), the sources of result files (`sources.py`: the shipped profile and the local pylpg;
+`service.py`: the backend's pylpg service, chosen with `SimulationParameters.lpg_source: PYLPG_SERVICE`, its key read
+from `RENOVISOR_LPG_KEY` and never logged, no fallback to a local calculation),
 the store that answers a batch of calcspecs from the cache or the source and counts what it newly computed in
 `<cache>/lpg/newly_computed/<pid>.jsonl` (`store.py`; key = calcspec + code fingerprint of `result_files.py` and
 `household_result.py`; processes sharing a cache compute a household once, serialised by the lock files in

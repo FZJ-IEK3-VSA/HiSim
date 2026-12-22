@@ -763,6 +763,21 @@ class InandOutputType(str, enum.Enum):
 
 
 @enum.unique
+class LpgSourceKind(enum.Enum):
+
+    """Who computes the households of a run with the LoadProfileGenerator (``SimulationParameters.lpg_source``).
+
+    It says where a profile is computed, not which: the same request gives the same profile from both, so the choice is
+    in no cache key and no written parameter file. A profile shipped with HiSim is read from its files either way.
+    """
+
+    #: The LoadProfileGenerator of the installed pylpg, on this machine.
+    LOCAL_PYLPG = "LOCAL_PYLPG"
+    #: The backend's pylpg service (``SimulationParameters.lpg_service_address``).
+    PYLPG_SERVICE = "PYLPG_SERVICE"
+
+
+@enum.unique
 class DistrictNames(str, enum.Enum):
 
     """Names of Districts."""

@@ -18,7 +18,7 @@ import datetime
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, Generator, Iterator, List, Optional, Sequence, Tuple, Union, cast
+from typing import Any, ClassVar, Generator, Iterator, List, Optional, Protocol, Sequence, Tuple, Union, cast
 
 from pylpg import lpg_execution
 from pylpg.lpgdata import HouseTypes
@@ -112,6 +112,26 @@ class ShippedProfileSource:
         )
 
 
+class LpgSource(Protocol):
+    """What the profile store asks of a source that computes households: the local pylpg or the backend's service."""
+
+    #: The source's name, as the store's count of newly computed profiles records it.
+    NAME: ClassVar[str]
+    #: Logged beside a failure of the source, never in place of it.
+    FAILURE_GUIDANCE: ClassVar[str]
+
+    def result_files_of(
+        self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str
+    ) -> contextlib.AbstractContextManager[Iterator[Union[LpgResultFiles, FailedRequest]]]:
+        """Yield one answer per calcspec, in their order: the paths of its result files or its failure.
+
+        The files of an answer are readable until the next answer is taken or the block ends.
+        """
+
+    def has_computed(self, calcspec: LpgCalcSpec) -> bool:
+        """Return whether a calcspec was computed for the last batch, not taken from a cache of the source's own."""
+
+
 class LocalPylpgSource:
     """Computes households with the LoadProfileGenerator installed below the cache directory, one after another.
 
@@ -124,6 +144,18 @@ class LocalPylpgSource:
 
     #: The source's name, as the store's count of newly computed profiles records it.
     NAME: ClassVar[str] = "LOCAL_PYLPG"
+
+    #: Logged beside a failure of the local LoadProfileGenerator, never in place of it. The predefined
+    #: profile is not a degraded version of the requested household but a different one, so whoever switches to it
+    #: has to know that the numbers stop being comparable.
+    FAILURE_GUIDANCE: ClassVar[str] = (
+        "Occupancy profile could not be obtained in USE_LOCAL_LPG mode; the underlying error follows this message.\n"
+        "\n"
+        "USE_LOCAL_LPG generates the profile locally with pylpg. If it cannot run here, set\n"
+        "data_acquisition_mode on UtspLpgConnectorConfig to\n"
+        "  USE_PREDEFINED_PROFILE - use a shipped profile; NOTE this is a DIFFERENT household\n"
+        "                           and results are not comparable with computed ones."
+    )
 
     #: The house every household is computed in: one without any infrastructure, so only the household consumes.
     HOUSE_TYPE: ClassVar[str] = HouseTypes.HT23_No_Infrastructure_at_all
@@ -226,6 +258,11 @@ class LocalPylpgSource:
             return LpgResultFileNames.in_folder(self.result_folder_of(calculation_index, calcspec, cache_directory))
         except Exception as error:  # pylint: disable=broad-except  # whatever failed, the other households are computed
             return FailedRequest(f"{calcspec.household.name}: {type(error).__name__}: {error}", error)
+
+    def has_computed(self, calcspec: LpgCalcSpec) -> bool:
+        """Return ``True``: the local LoadProfileGenerator keeps no results, so it computes every calcspec it answers."""
+        del calcspec
+        return True
 
     def result_folder_of(self, calculation_index: int, calcspec: LpgCalcSpec, cache_directory: str) -> str:
         """Compute one calcspec, serialised against every other calculation of this installation, and return its result folder.

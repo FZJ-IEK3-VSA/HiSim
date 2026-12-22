@@ -68,7 +68,8 @@ class ParameterNormalisation:
     #: describe where a machine caches data (a run resolves ``cache_directories``, else
     #: ``HISIM_CACHE_DIRECTORIES``, else ``cache_dir_path``), so keeping them would make two
     #: identical runs on two machines look different. ``component_trace`` only records the run's
-    #: calls (:mod:`hisim.component_trace`) and changes no result.
+    #: calls (:mod:`hisim.component_trace`) and changes no result. ``lpg_source`` and ``lpg_service_address`` say where a
+    #: household is computed, not which.
     IGNORED_FIELDS: ClassVar[Tuple[str, ...]] = (
         "cache_dir_path",
         "cache_directories",
@@ -77,6 +78,8 @@ class ParameterNormalisation:
         "timesteps",
         "duration",
         "component_trace",
+        "lpg_source",
+        "lpg_service_address",
     )
 
     @classmethod

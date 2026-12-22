@@ -250,7 +250,7 @@ def test_each_newly_computed_calcspec_is_counted_once_with_its_source_and_test(t
     lines = [json.loads(line) for line in count.read_text(encoding="utf-8").splitlines()]
     assert [line["calcspec"]["random_seed"] for line in lines] == [5, 6]
     assert lines[0]["calcspec"] == json.loads(chr01_calcspec(5).canonical_json())
-    assert {line["source"] for line in lines} == {"LOCAL_PYLPG"}
+    assert {(line["source"], line["newly_computed"]) for line in lines} == {("LOCAL_PYLPG", True)}
     assert all("test_each_newly_computed_calcspec_is_counted_once" in line["test"] for line in lines)
 
 

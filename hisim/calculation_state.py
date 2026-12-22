@@ -193,7 +193,13 @@ SURVEY: Tuple[SurveyEntry, ...] = (
     SurveyEntry("hisim.components.building:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry(
         "hisim.components.building.information:BuildingInformation._housing_reference_dataframe",
-        "the parsed TABULA housing CSV",
+        "the parsed TABULA housing CSV with its corrections",
+        "nothing, two bundled read-only files",
+        StateKind.PURE,
+    ),
+    SurveyEntry(
+        "hisim.components.building.tabula_corrections:TabulaCorrections.shipped",
+        "the corrections of the TABULA table",
         "nothing, a bundled read-only file",
         StateKind.PURE,
     ),

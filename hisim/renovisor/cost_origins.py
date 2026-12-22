@@ -138,11 +138,13 @@ class RequestCostOrigins:
     #: The source text of a value the translator computes from the request rather than reads from one of its fields,
     #: a CONFIG_OVERRIDE of the translator; ``{what}`` says what it computed.
     TRANSLATOR_COMPUTATION: ClassVar[str] = "the translator's computation from the calculation request: {what}"
+    #: The technical attribute that states an element's U-value after the package.
+    ACHIEVED_U_VALUE_ATTRIBUTE: ClassVar[str] = "achieved_u_value_in_watt_per_m2_per_kelvin"
     #: What the translator computed for each technical attribute it publishes, by attribute
     #: (`hisim.renovisor.economics.EconomicContextBuilder`'s ``*_ATTRIBUTE`` names).
     TECHNICAL_ATTRIBUTE_COMPUTATIONS: ClassVar[Mapping[str, str]] = MappingProxyType({
         "placement": "the build-up position its table of insulation measures gives the measure's layer",
-        "achieved_u_value_in_watt_per_m2_per_kelvin": "the element's U-value after the package, written onto the Building config",
+        ACHIEVED_U_VALUE_ATTRIBUTE: "the element's U-value after the package, written onto the Building config",
         "peak_power_in_kwp": "the renovated array's peak power, the summed power_in_watt of its face records in kWp",
     })
     #: The option a window or door replacement of the package may state its U-value in; the element's achieved U-value
@@ -381,7 +383,7 @@ class RequestCostOrigins:
                     raise ValueError(f"the technical attribute {name!r} of {subject!r} is none the translator publishes: {known}")
                 statement = cls.translator_computation(cls.TECHNICAL_ATTRIBUTE_COMPUTATIONS[name])
                 stated = options_by_measure.get(subject, {}).get(cls.U_VALUE_OPTION_KEY)
-                if name == "achieved_u_value_in_watt_per_m2_per_kelvin" and stated is not None and stated == value:
+                if name == cls.ACHIEVED_U_VALUE_ATTRIBUTE and stated is not None and stated == value:
                     statement = cls.request_field(f"{InventoryPaths.package_measure_of(document, subject)}.options.{cls.U_VALUE_OPTION_KEY}")
                 origins.setdefault(subject, {})[name] = statement
         return origins

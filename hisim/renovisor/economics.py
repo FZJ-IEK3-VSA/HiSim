@@ -836,7 +836,7 @@ class EconomicContextBuilder:
     U_VALUE_SUFFIX: ClassVar[str] = "_u_value_in_watt_per_m2_per_kelvin"
 
     #: The technical attribute the U-value of an envelope subject is published under.
-    U_VALUE_ATTRIBUTE: ClassVar[str] = "achieved_u_value_in_watt_per_m2_per_kelvin"
+    U_VALUE_ATTRIBUTE: ClassVar[str] = RequestCostOrigins.ACHIEVED_U_VALUE_ATTRIBUTE
 
     #: The technical attribute the build-up position of an envelope subject is published under.
     #: Two different grants can share one asset class and be told apart only by it — Ireland pays

@@ -10,7 +10,8 @@ preset pins and every value the system computes for itself, follows from those d
 
 | File | What it is |
 |---|---|
-| `gas_boiler_household.energy_system.yaml` | A single-family house with a condensing gas boiler, floor heating and grid electricity. The reference system of this directory, and the only hand-written one. |
+| `gas_boiler_household.energy_system.yaml` | A single-family house with a condensing gas boiler, floor heating and grid electricity. The reference system of this directory, written by hand. |
+| `two_electric_cars.energy_system.yaml` | A household with two electric cars, each with its `CarDriving`, battery and charger, written by hand. Shows how a car names its driving: the occupancy's entry, the household's position in it and the car's name. |
 | `<setup>.energy_system.yaml` | The recorded twin of `system_setups/<setup>.py`, one per setup. Generated; see "Recording a Python setup" below. |
 | `<setup>.probes.yaml` | The module configurations `<setup>` is recorded under — the *probe list*. Authored; the first entry is always the class defaults. See "Groups and variants" below. |
 | `<setup>.grouping.yaml` | What a person decided each difference between those configurations means. Authored through a workbook and committed in this form. |

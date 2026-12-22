@@ -9,11 +9,10 @@ cache directory. They also pin what the key says about the profile: it is identi
 the same profile is one entry and a different one is another.
 """
 
-import dataclasses
 import pathlib
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict
 
 import pandas as pd
 import pytest
@@ -103,12 +102,12 @@ def calculation_inputs(**overrides: Any) -> CarProfileInputs:
         location_codes[minute] = 2
     fields: Dict[str, Any] = {
         "location_code_per_minute": tuple(location_codes),
-        "driven_distance_per_minute_in_meters": tuple(distances),
+        "driven_distance_per_minute_in_meter": tuple(distances),
     }
     fields.update(overrides)
-    content_hash = CarProfileInputs.content_hash(fields["location_code_per_minute"], fields["driven_distance_per_minute_in_meters"])
     arguments: Dict[str, Any] = {
-        "profile_content_hash": content_hash,
+        "lpg_result_key": "a" * 64,
+        "car_name": "Car 1",
         "profile_start": "2021-01-01T00:00:00",
         "seconds_per_timestep": 3600,
         "timesteps": 48,
@@ -139,17 +138,17 @@ def test_the_producer_obeys_the_layering_rule() -> None:
         "hisim.window_offset",
     }
     assert "hisim.sim_repository" not in closure.package_modules
-    assert "hisim.components.shared.lpg_car_information" not in closure.package_modules
+    assert "hisim.components.car_driving" not in closure.package_modules
     assert set(closure.third_party_top_levels) == {"numpy", "pandas"}
     assert not closure.dynamic_import_sites
 
 
 @pytest.mark.base
 def test_importing_the_producer_does_not_load_the_repository() -> None:
-    """Importing the producer loads neither the simulation repository nor the car handover module.
+    """Importing the producer loads neither the simulation repository nor the component that publishes the series.
 
     The LPG time conversion lives in :mod:`hisim.lpg`, whose ``__init__`` imports nothing, so importing it
-    does not execute the car handover's ``hisim.sim_repository`` import. Checked in a fresh
+    loads nothing else. Checked in a fresh
     interpreter because this test process has already imported the package for other tests.
     """
     probe = (
@@ -160,7 +159,7 @@ def test_importing_the_producer_does_not_load_the_repository() -> None:
 
     assert "hisim.components.generic_car_profile" in loaded
     assert "hisim.sim_repository" not in loaded
-    assert "hisim.components.shared.lpg_car_information" not in loaded
+    assert "hisim.components.car_driving" not in loaded
 
 
 @pytest.mark.base
@@ -203,30 +202,22 @@ def test_an_edit_to_the_producer_or_the_conversion_misses_the_cache(
 
 
 @pytest.mark.base
-def test_the_profile_enters_the_key_by_its_hash() -> None:
-    """The same profile is one key; a profile differing in one minute, another span or another window is another.
+def test_the_record_enters_the_key_by_its_household_and_its_name() -> None:
+    """Another household, car, span or window is another key, and the minute series are not in it.
 
-    Catches: the profile left out of the key (two households sharing an entry) or the payload itself in
+    Catches: the household or the car left out of the key (two cars sharing an entry) or the payload itself in
     the key (a key of half a million numbers).
     """
     base = calculation_inputs()
-    same = calculation_inputs()
-    distances = list(base.driven_distance_per_minute_in_meters)
-    distances[600] = 1.0
-    other_profile = calculation_inputs(driven_distance_per_minute_in_meters=tuple(distances))
+    key = CanonicalJson.dumps(base)
 
-    assert CanonicalJson.dumps(base) == CanonicalJson.dumps(same)
-    assert CanonicalJson.dumps(base) != CanonicalJson.dumps(other_profile)
-    locations = list(base.location_code_per_minute)
-    locations[600] = 0
-    other_place = calculation_inputs(location_code_per_minute=tuple(locations))
-    assert CanonicalJson.dumps(base) != CanonicalJson.dumps(other_place)
-    assert "driven_distance_per_minute_in_meters" not in CanonicalJson.dumps(base)
-    assert "location_code_per_minute" not in CanonicalJson.dumps(base)
-    one_day = dataclasses.replace(base, timesteps=24)
-    assert CanonicalJson.dumps(one_day) != CanonicalJson.dumps(base)
-    july = dataclasses.replace(base, window_start="2021-07-01T00:00:00")
-    assert CanonicalJson.dumps(july) != CanonicalJson.dumps(base)
+    assert key == CanonicalJson.dumps(calculation_inputs())
+    for other in (
+        {"lpg_result_key": "b" * 64}, {"car_name": "Car 2"}, {"timesteps": 24}, {"window_start": "2021-07-01T00:00:00"}, {"seconds_per_timestep": 900},
+    ):
+        assert CanonicalJson.dumps(calculation_inputs(**other)) != key, other
+    assert "driven_distance_per_minute_in_meter" not in key
+    assert "location_code_per_minute" not in key
 
 
 @pytest.mark.base
@@ -273,20 +264,6 @@ def test_a_run_the_producer_cannot_cut_a_profile_for_is_refused_when_the_inputs_
     """
     with pytest.raises(ValueError, match=refusal):
         calculation_inputs(**overrides)
-
-
-@pytest.mark.base
-def test_a_missing_distance_is_hashed_instead_of_stopping_the_key() -> None:
-    """A minute without a distance hashes as such, as the producer's own numeric conversion reads it.
-
-    Catches: ``float(None)`` raising a ``TypeError`` while the key is built, for a profile the producer
-    itself would turn into a number.
-    """
-    distances: List[Optional[float]] = [0.0, None, 2.0]
-    with_gap = CarProfileInputs.content_hash([1] * 3, distances)  # type: ignore[arg-type]
-    without_gap = CarProfileInputs.content_hash([1] * 3, [0.0, 0.0, 2.0])
-
-    assert with_gap != without_gap
 
 
 @pytest.mark.base

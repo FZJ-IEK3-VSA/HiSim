@@ -1,9 +1,10 @@
-"""Produces the car's driving profile at the run's resolution: where the car is and how far it drove.
+"""Produces a car's driving series at the run's resolution: where the car is and how far it drives.
 
 What this module produces is one artifact: two series, one value per simulated timestep -- the car's
-location as a number (0 away, 1 at home, 2 at the workplace) and the metres it drove in the timestep --
-computed from the minute profile the occupancy publishes for the car. The LoadProfileGenerator reports
-that profile per minute on the wall clock, so the calculation puts it onto the run's standard-time clock
+location as a code (1 at home, 2 at the workplace, 0 anywhere else) and the metres it drives in the timestep --
+computed from the car's record in a household's LoadProfileGenerator result
+(:class:`hisim.lpg.household_result.LpgCarRecord`). The record has one value per minute on the wall clock, so
+the calculation puts it onto the run's standard-time clock
 (:class:`hisim.lpg.local_time.LpgLocalTime`), cuts out the run's window and aggregates it to
 the run's timestep: distances are summed, and the location is the most frequent one of the minutes in
 the timestep.
@@ -14,26 +15,22 @@ artifact carries a fingerprint of exactly the code that computes it: the key is
 (:class:`hisim.caching.keys.CacheKey`), and the code fingerprint covers this module, the LPG time
 conversion it imports, :mod:`hisim.window_offset`, which the conversion imports, and
 :mod:`hisim.caching.keys`, which it reads its payload marker from, so an edit to any of the four makes
-every cached car profile a miss. The legacy key it
-replaces hashed the car's configuration and the simulation parameters only, so a changed conversion
-kept serving the profiles the old one had written.
+every cached car series a miss.
 
-**The profile as data, identified by its hash.** The minute profile is a LoadProfileGenerator result
-that no configuration determines, so it enters the key as :attr:`CarProfileInputs.profile_content_hash`,
-a hash of the profile itself, while the profile travels as payload. Two cars driving the same profile
-share one entry; a profile that differs in a single minute is a different entry.
+**The record as payload, named by its keys.** The record enters the key as the prepared key of the household's
+result and the car's name; the two minute series travel as payload that is not hashed. A household computed
+with another seed or read by an edited reader has another key, and so its cars' series do.
 
 **The layering rule.** This module may import pandas, numpy, the LPG time conversion and the cache-key
 module; it may not import the component base class, the simulator or a repository
-(:class:`hisim.caching.keys.ProducerLayering`, checked by ``tests/test_car_profile_producer.py``).
+(:class:`hisim.caching.keys.ProducerLayering`, checked by ``tests/test_car_profile_producer.py``). The step
+that asks for the series and the component that publishes them are :mod:`hisim.components.car_driving`.
 """
 
 import collections
 import datetime as dt
-import hashlib
-import json
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Dict, List, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Sequence
 
 import numpy as np
 import pandas as pd
@@ -52,11 +49,11 @@ __status__ = "development"
 
 @dataclass(frozen=True)
 class CarProfileInputs:
-    """Everything :func:`produce_car_profile` depends on, plus the hash that names the profile in the key.
+    """Everything :func:`produce_car_profile` depends on: the request of a car's driving series.
 
-    Key material: the hash of the minute profile, its first row, and the run's window and timestep.
-    Payload, excluded from the key by :attr:`hisim.caching.keys.KeyMaterial.PAYLOAD`: the two minute
-    series themselves, which the hash identifies.
+    Key material: the household result's key and the car's name in it, the record's first minute, and the run's window
+    and timestep. Payload, excluded from the key by :attr:`hisim.caching.keys.KeyMaterial.PAYLOAD`: the two minute
+    series themselves, which the first two identify.
     """
 
     #: The name this producer files its artifact under: the ``{component}`` half of the cache key and
@@ -67,9 +64,12 @@ class CarProfileInputs:
     LOCATION_COLUMN: ClassVar[str] = "car_location"
     DISTANCE_COLUMN: ClassVar[str] = "meters_driven"
 
-    #: :meth:`content_hash` of the minute profile. This is what identifies the profile in the key;
-    #: :func:`produce_car_profile` does not read it.
-    profile_content_hash: str
+    #: The prepared key of the household's LoadProfileGenerator result the car belongs to. With :attr:`car_name` it
+    #: identifies the record in the key; :func:`produce_car_profile` reads neither.
+    lpg_result_key: str
+
+    #: The car's name in that result, as the LoadProfileGenerator writes it.
+    car_name: str
 
     #: The time between two values of the minute profile, in seconds.
     PROFILE_RESOLUTION_IN_SECONDS: ClassVar[int] = 60
@@ -93,33 +93,10 @@ class CarProfileInputs:
 
     #: Where the car is in each minute of the profile: 1 at home, 2 at the workplace, 0 anywhere else, which includes
     #: driving (:attr:`hisim.lpg.household_result.LpgCarRecord.location_code_per_minute`). Payload.
-    location_code_per_minute: Tuple[int, ...] = field(metadata=KeyMaterial.PAYLOAD)
+    location_code_per_minute: Sequence[int] = field(metadata=KeyMaterial.PAYLOAD)
 
     #: The metres the car drove in each minute of the profile. Payload.
-    driven_distance_per_minute_in_meters: Tuple[float, ...] = field(metadata=KeyMaterial.PAYLOAD)
-
-    @staticmethod
-    def content_hash(location_code_per_minute: Sequence[int], driven_distance_per_minute_in_meters: Sequence[float]) -> str:
-        """Hash a minute profile, so that the key names the profile without containing it.
-
-        Example: two cars of two households whose profiles agree in every minute get the same hash;
-        a profile with one different minute gets another one.
-
-        Args:
-            location_code_per_minute: the location's code in each minute.
-            driven_distance_per_minute_in_meters: the distance driven in each minute.
-
-        Returns:
-            str: a sha256 hex digest over the two, in JSON.
-        """
-        rendered = json.dumps(
-            [
-                list(location_code_per_minute),
-                [None if distance is None else float(distance) for distance in driven_distance_per_minute_in_meters],
-            ],
-            separators=(",", ":"),
-        )
-        return hashlib.sha256(rendered.encode("utf-8")).hexdigest()
+    driven_distance_per_minute_in_meter: Sequence[float] = field(metadata=KeyMaterial.PAYLOAD)
 
     def __post_init__(self) -> None:
         """Refuse a run the producer cannot cut a profile for, before the cache is looked up.
@@ -157,7 +134,7 @@ def produce_car_profile(inputs: CarProfileInputs) -> pd.DataFrame:
 
     minute_profile = pd.DataFrame(
         {
-            CarProfileInputs.DISTANCE_COLUMN: list(inputs.driven_distance_per_minute_in_meters),
+            CarProfileInputs.DISTANCE_COLUMN: list(inputs.driven_distance_per_minute_in_meter),
             CarProfileInputs.LOCATION_COLUMN: list(inputs.location_code_per_minute),
         }
     )

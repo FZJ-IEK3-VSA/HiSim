@@ -36,6 +36,7 @@ def test_old_component_modules_no_longer_expose_moved_names(module: object, name
     "module_name",
     [
         "hisim.components.lpg_car_information",
+        "hisim.components.shared.lpg_car_information",
         "hisim.components.lpg_local_time",
         "hisim.components.shared.lpg_local_time",
         "hisim.components.pylpg_workspace",

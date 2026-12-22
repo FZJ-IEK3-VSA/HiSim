@@ -1248,10 +1248,10 @@ class Inventory:
         RuleRecord(
             rule_id="house.household_occupancy", nature=RuleNature.RESIDENTIAL, when="build", enforcement="E",
             checks=(
-                "a household occupancy: one household per connector (more through the LPG); a predefined profile exists; a car's profile is published by exactly one "
-                "occupancy; a car runs on electricity or diesel"
+                "a household occupancy: one household per connector (more through the LPG); a predefined profile exists; a car's driving names one car of one "
+                "household of one occupancy; a car runs on electricity or diesel"
             ),
-            lives="hisim/components/loadprofilegenerator_utsp_connector.py; shared/lpg_car_information.py; generic_car.py:CarConfig.for_household",
+            lives="hisim/components/loadprofilegenerator_utsp_connector.py; car_driving.py:CarDrivingStep.car_of; generic_car.py:CarConfig",
         ),
         RuleRecord(
             rule_id="house.substation_dhw_share", nature=RuleNature.BUILDING, when="per step", enforcement="E",

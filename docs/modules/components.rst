@@ -81,6 +81,7 @@ is documented via autodoc.
   :py:mod:`~hisim.components.dual_circuit_system`)
 
 * **Electric mobility** —
+  :py:mod:`~hisim.components.car_driving`,
   :py:mod:`~hisim.components.generic_car`,
   :py:mod:`~hisim.components.advanced_ev_battery_bslib`
 

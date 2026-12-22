@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any, Dict, List, Sequence, Tuple
 
-from hisim.preparation.step import PreparationStep, PreparedKind
+from hisim.preparation.step import PreparationStep, PreparedKind, UnsizedConfigView
 
 
 class PreparationPlanError(ValueError):
@@ -26,8 +26,10 @@ class PreparationPlan:
     Example: an occupancy declares ``LPG_HOUSEHOLD_RESULT`` and ``HOUSEHOLD_RUN_SERIES``, which reads the first; the
     plan runs the LPG kind first, and binds the run series to the occupancy's own LPG results.
 
-    - **Binding.** A step that reads a kind is bound to its own configuration when that declares the kind, and
-      otherwise to the one configuration of the calculation that does. No provider, or several, fails the plan.
+    - **Binding.** A step that reads a kind is bound to the configuration it names, where it names one
+      (``PreparationStep.provider_name_of``); else to its own configuration when that declares the kind, and
+      otherwise to the one configuration of the calculation that does. Anything ambiguous fails the plan: no provider,
+      several where none is named, or a name nobody has.
     - **Order.** The kinds are sorted topologically by what they read, in the order they first appear among the
       configurations; within a kind the configurations keep the order they were given. A cycle fails the plan.
     """
@@ -85,8 +87,9 @@ class PreparationPlan:
     def provider_of(reader: PlannedStep, kind: PreparedKind, steps: Sequence[PlannedStep]) -> str:
         """Return the name of the configuration whose results of a kind a step reads.
 
-        Example: an occupancy's run series read its own LPG results, even beside a second occupancy; a car's series
-        would read the one occupancy of the system, and two occupancies are refused.
+        Example: an occupancy's run series read its own LPG results, even beside a second occupancy; a PV system's
+        series read the one weather of the system, and two weathers are refused; a car's series read the occupancy its
+        configuration names.
 
         Args:
             reader: the step that reads.
@@ -97,10 +100,20 @@ class PreparationPlan:
             The provider's component name.
 
         Raises:
-            PreparationPlanError: if the reader's own configuration does not provide the kind and the calculation
-                holds no other provider or several, naming the reader, the kind and the candidates.
+            PreparationPlanError: if the configuration the reader names does not provide the kind; or if it names
+                none, its own does not provide the kind and the calculation holds no other provider or several. The
+                message names the reader, the kind and the candidates.
         """
         candidates = list(dict.fromkeys(planned.configuration_name for planned in steps if planned.step.kind is kind))
+        name_of = reader.step.provider_name_of
+        named = None if name_of is None else name_of(UnsizedConfigView(reader.configuration, reader.step.kind))
+        if named is not None:
+            if named not in candidates:
+                raise PreparationPlanError(
+                    f"The preparation step {reader.step.kind.name} of {reader.configuration_name} reads {kind.name} of '{named}', "
+                    f"which no configuration of that name provides. The configurations that provide it: {', '.join(candidates) or 'none'}."
+                )
+            return named
         if reader.configuration_name in candidates:
             return reader.configuration_name
         if len(candidates) != 1:

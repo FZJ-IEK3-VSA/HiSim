@@ -337,6 +337,7 @@ class RecordedSystems:
                 "simple_air_conditioner_household_building_sizer.grouped",
                 "simple_system_setup_one",
                 "simple_system_setup_two",
+                "two_electric_cars",
             )
         }
         expected.update(
@@ -416,18 +417,15 @@ def test_every_recorded_file_is_listed_with_its_loops() -> None:
 
 
 @pytest.mark.parametrize("stem", sorted(RecordedSystems.expected()))
-def test_every_recorded_file_builds_and_each_loop_gets_its_id(stem: str, tmp_path: Path) -> None:
+def test_every_recorded_file_builds_and_each_loop_gets_its_id(stem: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """D22: every recorded system builds, and the walk finds exactly the loops listed, each named after its pump owner.
 
     Catches a forgotten tag in a shipped system (its loop is refused as untagged at one end, or is missing), a pumping
     flag on the wrong member (refused or named after the wrong member) and a fourth wire a default connection fails
-    to make. The occupancy reads its predefined profile, as the build alone needs no new load profile.
+    to make. A household the LoadProfileGenerator would compute gets the stand-in's profile, as the build alone needs no real one.
     """
     path = RecordedSystems.paths()[stem]
-    text = path.read_text(encoding="utf-8")
-    if "USE_LOCAL_LPG" in text:
-        path = tmp_path / path.name
-        path.write_text(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+    fft.LocalLpgStandIn.install(monkeypatch, 3_000.0)
     parameters = SimulationParameters.one_day_only(2021, 900)
     parameters.result_directory = str(tmp_path / "results")
     with CalculationScope.open(label=str(path), run_directory=parameters.result_directory):

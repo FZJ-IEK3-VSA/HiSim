@@ -38,6 +38,9 @@ imports:
 - {importer: "hisim.components.building.building", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiEntry", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.building.building", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiHelperClass", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.building.building", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiTagEnumClass", count: 1, bead: "hisim-seam-contracts-3f1a"}
+- {importer: "hisim.components.car_driving", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}
+- {importer: "hisim.components.car_driving", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiEntry", count: 1, bead: "hisim-seam-contracts-3f1a"}
+- {importer: "hisim.components.car_driving", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiTagEnumClass", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.controller_l1_electrolyzer_h2", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.controller_l1_example_controller", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.controller_l1_fuel_cell", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}

@@ -383,15 +383,15 @@
     "unit": "-",
     "value": "Home"
   },
-  "BUI1.Car.Distance driven (Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0)": {
+  "BUI1.Car.Distance driven (CarDriving_1)": {
     "building": "BUI1",
     "name": "Distance driven",
     "source": {
       "assembly": null,
       "import": null,
       "instance": null,
-      "member": "Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0",
-      "name": "Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0",
+      "member": "CarDriving_1",
+      "name": "CarDriving_1",
       "path": []
     },
     "tag": "Car",

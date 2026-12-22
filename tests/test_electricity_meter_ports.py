@@ -254,9 +254,7 @@ def test_the_car_battery_s_charging_is_read_and_its_discharge_into_the_car_is_no
     car_battery = advanced_ev_battery_bslib.CarBattery(
         my_simulation_parameters=parameters, config=advanced_ev_battery_bslib.CarBatteryConfig.preset_standard("CarBattery")
     )
-    car_config = generic_car.CarConfig.for_household(name="Car", household_name="CHR01", car_name="SmallCar")
-    car_config.occupancy_identity = "profile of the test"
-    car = generic_car.Car(my_simulation_parameters=parameters, config=car_config)
+    car = generic_car.Car(my_simulation_parameters=parameters, config=generic_car.CarConfig.preset_electric("Car"))
     reads = [(entry.source_component_field_name, entry.source_tags) for entry in house.meter.default_connections_for(car_battery)]
     assert reads == [("AcBatteryChargingPower", [lt.ComponentType.CAR_BATTERY, CONSUMPTION])]
     assert not house.meter.default_connections_for(car)

@@ -1227,6 +1227,7 @@ class SubsidyCatalog:
                     unit=resolved_unit,
                     evidence_class=scheme.evidence.evidence_class,
                     author=scheme.evidence.authorship.author,
+                    checked=scheme.evidence.authorship.checked,
                     band_basis=scheme.evidence.band_basis,
                     derivation=scheme.evidence.derivation,
                 )

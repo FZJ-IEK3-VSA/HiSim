@@ -22,54 +22,9 @@ from datetime import date, datetime
 from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Union
 
 from hisim.economics.catalog_entries import CostDataError
-from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
+from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck
 from hisim.economics.provenance import Derivation, ResolvedSource
 from hisim.economics.uncertainty import UncertainValue
-
-
-@dataclass(frozen=True)
-class HumanCheck:
-    """The signed `checked` block of a value an AI set and a person checked: who, on which date, and what.
-
-    Example: ``{"by": "A. Person", "on": "2027-01-15", "what": "the excerpt against the archived PDF"}``. Only a person
-    writes it; the loader checks that it is there and complete, not that the check was done.
-    """
-
-    checked_by: str
-    checked_on: date
-    what_was_checked: str
-
-    @classmethod
-    def from_json(cls, raw: Any, context: str) -> "HumanCheck":
-        """Parse a `checked` block: an object with the non-empty strings `by`, `on` (an ISO date) and `what`.
-
-        Args:
-            raw: The block as it stands in the file.
-            context: The location of the statement, quoted in the error.
-
-        Returns:
-            The parsed block.
-
-        Raises:
-            CostDataError: If the block is not an object, a key is missing or empty, or `on` is not a `YYYY-MM-DD` date.
-        """
-        if not isinstance(raw, dict):
-            raise CostDataError(f"{context}: checked must be an object {{by, on, what}}, got {raw!r}.")
-        unknown = sorted(set(raw) - {"by", "on", "what"})
-        if unknown:
-            raise CostDataError(f"{context}: unknown key(s) in checked block: {unknown} (allowed: by, on, what).")
-        for key in ("by", "on", "what"):
-            if not isinstance(raw.get(key), str) or not raw[key].strip():
-                raise CostDataError(f"{context}: the checked block misses {key!r} (it needs by, on and what), got {raw!r}.")
-        try:
-            checked_on = datetime.strptime(raw["on"], "%Y-%m-%d").date()
-        except ValueError as err:
-            raise CostDataError(f"{context}: checked.on {raw['on']!r} is not a YYYY-MM-DD date.") from err
-        return cls(checked_by=raw["by"], checked_on=checked_on, what_was_checked=raw["what"])
-
-    def to_json(self) -> Dict[str, str]:
-        """Return the block as a file states it, the inverse of :meth:`from_json`: ``{"by", "on", "what"}``."""
-        return {"by": self.checked_by, "on": self.checked_on.isoformat(), "what": self.what_was_checked}
 
 
 @dataclass(frozen=True)
@@ -153,6 +108,7 @@ class SourceEntry:
             retrieved=self.retrieved,
             kind=self.kind,
             notes=self.notes,
+            author=self.authorship.author,
         )
 
 

@@ -21,12 +21,12 @@ from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.catalog_entries import FeedInKind
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
+from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck
 from hisim.economics.facts import ComponentCostFacts
 from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, ProvenanceReport, ProvenanceReportEntry, StatedProvenance
 from hisim.economics.serialization import facts_from_json, facts_to_json, inputs_from_json, inputs_to_json
-from hisim.economics.sources import Authorship, EvidenceStatement, HumanCheck
+from hisim.economics.sources import Authorship, EvidenceStatement
 from hisim.economics.tariffs import (
     CapacityCharge,
     CapacityChargeKind,
@@ -132,10 +132,10 @@ class TestTheLedgerChecks:
             ProvenanceLedger().record(record)
 
     def test_the_record_writes_its_source_text_and_reads_it_back(self):
-        """The source text is the twelfth key of a record in cost_provenance.json, before the request pointer and stage."""
+        """The source text is the twelfth key of a record in cost_provenance.json, before the request pointer."""
         record = ParameterProvenance(parameter="HP.size", value=9.0, origin=ParameterOrigin.REQUEST, source_text="the request", unit="kW")
         written = record.to_json()
-        assert list(written)[-3:] == ["source_text", "request_pointer", "request_stage"] and written["source_text"] == "the request"
+        assert list(written)[11:13] == ["source_text", "request_pointer"] and written["source_text"] == "the request"
         assert ParameterProvenance.from_json(json.loads(json.dumps(written))) == record
 
     def test_the_explain_text_shows_the_stated_source(self):
@@ -168,7 +168,8 @@ class TestAnArchivedLedgerWithInlineIds:
         path = os.path.join(os.path.dirname(__file__), "economics", "cost_provenance_with_inline_sources.json")
         with open(path, encoding="utf-8") as file:
             stored = json.load(file)["landlord"]["records"]
-        assert ledger.to_json()["records"] == [{**record, "source_text": None, "request_pointer": None, "request_stage": None} for record in stored]
+        new_keys = {"source_text": None, "request_pointer": None, "request_stage": None, "price_scope": None, "checked": None}
+        assert ledger.to_json()["records"] == [{**record, **new_keys} for record in stored]
 
 
 class TestStatedProvenance:

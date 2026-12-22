@@ -83,7 +83,7 @@ class TestTheRecord:
         """`cost_provenance.json` gains the key; reading it back gives an equal record, so ids keep their records."""
         record = _request_statement().record("Envelope.size", 140.0, "m2")
         written = record.to_json()
-        assert list(written)[-2] == "request_pointer" and written["request_pointer"] == Pointers.AREA
+        assert list(written)[-4] == "request_pointer" and written["request_pointer"] == Pointers.AREA
         assert ParameterProvenance.from_json(json.loads(json.dumps(written))) == record
 
     def test_an_archived_record_without_the_key_reads_as_none(self):

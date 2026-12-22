@@ -68,11 +68,11 @@ class TestRequestStageProblem:
 class TestTheRecord:
     """The record and its place in `cost_provenance.json`."""
 
-    def test_the_stage_is_written_last_and_read_back(self):
-        """`to_json` writes fourteen keys, the stage last; `from_json` reads the record back equal."""
+    def test_the_stage_is_written_after_the_pointer_and_read_back(self):
+        """`to_json` writes the stage right after the pointer; `from_json` reads the record back equal."""
         written = Values.pointed(1).to_json()
-        assert list(written)[-2:] == ["request_pointer", "request_stage"]
-        assert len(written) == 14 and written["request_stage"] == 1
+        keys = list(written)
+        assert keys[keys.index("request_pointer") + 1] == "request_stage" and written["request_stage"] == 1
         assert ParameterProvenance.from_json(written) == Values.pointed(1)
 
     def test_an_archived_record_without_the_key_reads_as_none(self):

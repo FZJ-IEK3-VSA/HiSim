@@ -14,11 +14,11 @@ from typing import Any, Dict, List, Sequence
 
 import pytest
 
-from hisim.renovisor import translate as translate_module
 from hisim.renovisor.capabilities import Conditions, Probe, ProbeKind, ProbeResult, ProbeRunner, ProbeSet
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.request import Request
-from hisim.renovisor.translate import Targets, Translator
+from hisim.renovisor.roles import RoleWriter, WriteRole
+from hisim.renovisor.translate import Translator
 from hisim import log
 from hisim.renovisor.verify import LOG_DIRECTORY, VerifyExitCode, hisim_log_in, verify
 from hisim.renovisor.verify.leaves import ABSENT, RequestLeaves
@@ -226,16 +226,14 @@ class TestTheThreeStages:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The report says used, the file does not change: ○, listed as a finding, not a failure."""
-        original = translate_module._TranslationState.write  # pylint: disable=protected-access
+        original = RoleWriter.write
 
-        def ignoring_the_rating(self: Any, component: str, field_name: str, *arguments: Any, **keywords: Any) -> bool:
-            if field_name == Targets.STANDARDIZED_SCOP_W35:
+        def ignoring_the_rating(self: RoleWriter, role: WriteRole, *arguments: Any, **keywords: Any) -> bool:
+            if role is WriteRole.HEATING_SCOP_W35:
                 return True
-            return bool(original(self, component, field_name, *arguments, **keywords))
+            return bool(original(self, role, *arguments, **keywords))
 
-        monkeypatch.setattr(
-            translate_module._TranslationState, "write", ignoring_the_rating  # pylint: disable=protected-access
-        )
+        monkeypatch.setattr(RoleWriter, "write", ignoring_the_rating)
         report = _run(VerificationRunner(), RATING)
         verdict = _verdict(report, RATING)
 
@@ -647,16 +645,14 @@ class TestTheReport:
 
     def test_findings_alone_never_fail_the_run(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         """A no-effect finding and a pair held to its condition, no failure: exit 0, the finding in the report."""
-        original_write = translate_module._TranslationState.write  # pylint: disable=protected-access
+        original_write = RoleWriter.write
 
-        def ignoring_the_rating(self: Any, component: str, field_name: str, *arguments: Any, **keywords: Any) -> bool:
-            if field_name == Targets.STANDARDIZED_SCOP_W35:
+        def ignoring_the_rating(self: RoleWriter, role: WriteRole, *arguments: Any, **keywords: Any) -> bool:
+            if role is WriteRole.HEATING_SCOP_W35:
                 return True
-            return bool(original_write(self, component, field_name, *arguments, **keywords))
+            return bool(original_write(self, role, *arguments, **keywords))
 
-        monkeypatch.setattr(
-            translate_module._TranslationState, "write", ignoring_the_rating  # pylint: disable=protected-access
-        )
+        monkeypatch.setattr(RoleWriter, "write", ignoring_the_rating)
         original_run = VerificationRunner.run
 
         def a_subset(self: VerificationRunner, probes: Any = None, completeness: Any = None) -> VerificationReport:

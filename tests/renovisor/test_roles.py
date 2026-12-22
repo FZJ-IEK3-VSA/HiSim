@@ -1,0 +1,149 @@
+"""Unit tests for role-based target mapping, system names, and the translator RoleWriter."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import List
+
+import pytest
+
+from hisim.energy_system.loader import load_energy_system
+from hisim.renovisor.economics_assets import DeviceAssets
+from hisim.renovisor.roles import (
+    TWIN_NAMES,
+    FieldTarget,
+    RoleWriter,
+    SystemNames,
+    TwinRoleTable,
+    WriteRole,
+)
+from hisim.renovisor.translate import BaseFiles
+from hisim.renovisor.translate_editor import (
+    ConstructorSwaps,
+    DocumentPaths,
+    Edit,
+    EditKind,
+    SystemEditor,
+    TranslateError,
+)
+from hisim.renovisor.vocabulary import ThermalElement
+
+pytestmark = pytest.mark.base
+
+GAS_TWIN_NAME = "household_gas_building_sizer.grouped.energy_system.yaml"
+GAS_TWIN_PATH = Path(__file__).resolve().parents[2] / "energy_systems" / GAS_TWIN_NAME
+
+
+class TestRoleTablesAndNames:
+    """TwinRoleTable and SystemNames stay complete and consistent with BaseFiles and DeviceAssets."""
+
+    def test_twin_role_table_maps_every_write_role_exactly_once(self) -> None:
+        """Every WriteRole enum member is covered by TwinRoleTable with no gaps or duplicates."""
+        table = TwinRoleTable(TWIN_NAMES)
+        mapped = table.all_roles()
+        assert len(mapped) == len(set(mapped))
+        assert set(mapped) == set(WriteRole)
+
+    def test_element_role_helpers_cover_every_thermal_element(self) -> None:
+        """Building U-value and area helpers resolve every ThermalElement."""
+        for element in ThermalElement:
+            u_role = WriteRole.element_u_value(element)
+            a_role = WriteRole.element_area(element)
+            assert TwinRoleTable.twin_report_target(u_role) == f"Building.config.{element.value}_u_value_in_watt_per_m2_per_kelvin"
+            assert TwinRoleTable.twin_report_target(a_role) == f"Building.config.{element.value}_area_in_m2"
+
+    def test_system_names_for_twin_matches_base_files_table(self) -> None:
+        """Every base file in BaseFiles resolves to the exact same generator name via SystemNames."""
+        stems = set(BaseFiles.BY_GENERATOR.values()) | set(BaseFiles.WITH_SOLAR_THERMAL.values())
+        assert stems == set(SystemNames.TWIN_GENERATOR_BY_STEM.keys())
+        for stem in stems:
+            file_name = stem + BaseFiles.SUFFIX
+            names = SystemNames.for_twin(file_name)
+            assert names.generator == BaseFiles.generator_component(file_name)
+            assert SystemNames.for_twin(stem) == names
+        with pytest.raises(KeyError):
+            SystemNames.for_twin("nonexistent_twin.grouped.energy_system.yaml")
+
+    def test_system_names_device_component_matches_device_assets(self) -> None:
+        """Device component lookup agrees with DeviceAssets.ALL and rejects unknown ids."""
+        for device in DeviceAssets.ALL:
+            assert TWIN_NAMES.device_component(device.measure_id) == device.component
+        with pytest.raises(KeyError):
+            TWIN_NAMES.device_component("unknown_device")
+
+    @pytest.mark.parametrize(
+        ("generator_class", "expected_field"),
+        [
+            ("GenericBoiler", "maximal_thermal_power_in_watt"),
+            ("DistrictHeating", "connected_load_in_w"),
+            ("ElectricHeating", "maximum_electric_power_w"),
+            ("MoreAdvancedHeatPumpHPLib", "set_thermal_output_power_in_watt"),
+        ],
+    )
+    def test_rated_power_target_depends_on_generator_class(self, generator_class: str, expected_field: str) -> None:
+        """HEATING_RATED_POWER resolves per generator class and fails when class is missing or unknown."""
+        table = TwinRoleTable(SystemNames(generator="TestGenerator"))
+        assert table.field_target(WriteRole.HEATING_RATED_POWER, generator_class=generator_class) == FieldTarget(
+            "TestGenerator", expected_field
+        )
+        with pytest.raises(KeyError):
+            table.field_target(WriteRole.HEATING_RATED_POWER)
+        with pytest.raises(KeyError):
+            table.field_target(WriteRole.HEATING_RATED_POWER, generator_class="UnknownGenerator")
+
+
+class TestRoleWriter:
+    """RoleWriter routes config writes, constructor swaps, variant selections, and target strings."""
+
+    def test_write_and_absent_component_handling(self) -> None:
+        """Writing a present role updates the config and logs one edit; absent components return False."""
+        editor = SystemEditor(load_energy_system(GAS_TWIN_PATH))
+        edits: List[Edit] = []
+        writer = RoleWriter(editor, GAS_TWIN_NAME, edits)
+
+        assert writer.write(WriteRole.SITE_BUILDING_ROOF_AREA, 142.5, source="building.roof_area", note="measured") is True
+        assert editor.entry("Building").config["roof_area_in_m2"] == 142.5
+        assert len(edits) == 1
+        assert edits[0].kind is EditKind.CONFIG_VALUE
+        assert edits[0].location == DocumentPaths.config_field("Building", "roof_area_in_m2")
+
+        # The gas twin without solar thermal has no SolarThermalSystem component.
+        assert writer.write(WriteRole.SOLAR_AREA, 6.0, source="solar.area", note="no solar collector in twin") is False
+        assert len(edits) == 1
+
+    def test_write_or_fail_resolves_rated_power_and_raises_when_missing(self) -> None:
+        """write_or_fail resolves HEATING_RATED_POWER from the generator class and raises on missing components."""
+        editor = SystemEditor(load_energy_system(GAS_TWIN_PATH))
+        edits: List[Edit] = []
+        writer = RoleWriter(editor, GAS_TWIN_NAME, edits)
+
+        target = writer.write_or_fail(WriteRole.HEATING_RATED_POWER, 15000.0, option="rated_power", note="rated")
+        assert target == "CondensingGasBoiler.config.maximal_thermal_power_in_watt"
+        assert editor.entry("CondensingGasBoiler").config["maximal_thermal_power_in_watt"] == 15000.0
+        assert writer.rating_written_by(WriteRole.HEATING_RATED_POWER) == "rated_power"
+
+        with pytest.raises(TranslateError):
+            writer.write_or_fail(WriteRole.SOLAR_AREA, 5.0, option="area", note="missing solar collector")
+
+    def test_swap_set_present_and_target_of(self) -> None:
+        """Constructor swaps, variant toggles, and report targets route through the role table."""
+        editor = SystemEditor(load_energy_system(GAS_TWIN_PATH))
+        edits: List[Edit] = []
+        writer = RoleWriter(editor, GAS_TWIN_NAME, edits)
+
+        assert writer.swap(
+            WriteRole.SITE_WEATHER_CONSTRUCTOR,
+            {"location": "DE_Aachen"},
+            source="address.country",
+            note="weather swap",
+        ) is True
+        assert edits[-1].kind is EditKind.CONSTRUCTOR_SWAP
+        assert edits[-1].location == DocumentPaths.constructor_of(ConstructorSwaps.WEATHER.component_key)
+        assert writer.target_of(WriteRole.SITE_WEATHER_CONSTRUCTOR, argument="location") == "Weather.constructor.for_location.location"
+        with pytest.raises(ValueError):
+            writer.target_of(WriteRole.SITE_WEATHER_CONSTRUCTOR)
+
+        assert writer.set_present(WriteRole.BATTERY_PRESENT, True, source="battery", note="enable") == "ems_with_battery"
+        assert writer.set_present(WriteRole.BATTERY_PRESENT, False, source="battery", note="disable") == "metered_directly"
+        assert writer.target_of(WriteRole.BATTERY_PRESENT) == DocumentPaths.variant_selection("electricity_management")
+        assert writer.target_of(WriteRole.PV_POWER) == "PVSystem.config.power_in_watt"

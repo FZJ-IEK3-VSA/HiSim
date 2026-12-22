@@ -52,7 +52,8 @@ from hisim.renovisor.layers import ElementAreas, EnvelopeLayers
 from hisim.renovisor.request import House, Request
 from hisim.renovisor.emitters import DesignDaySupply
 from hisim.renovisor.inventory import InventoryPaths
-from hisim.renovisor.translate import BaseFiles, TranslatedSystem
+from hisim.renovisor.roles import SystemNames, TWIN_NAMES
+from hisim.renovisor.translate import TranslatedSystem
 from hisim.renovisor.provenance import MissingField, Period
 from hisim.renovisor.result_inputs import ResultInputs
 from hisim.simulationparameters import SimulationParameters
@@ -70,7 +71,7 @@ class WeatherBasis:
     """
 
     #: The component whose configuration carries the weather.
-    COMPONENT: ClassVar[str] = "Weather"
+    COMPONENT: ClassVar[str] = TWIN_NAMES.weather
 
     #: The constructor argument naming the station: by the country, or by the region where a country has several.
     LOCATION_ARGUMENT: ClassVar[str] = "location"
@@ -170,7 +171,7 @@ class RealizedRecord:
     FILE_NAME: ClassVar[str] = "realized.energy_system.yaml"
 
     #: The component whose config carries the envelope areas.
-    BUILDING_COMPONENT: ClassVar[str] = "Building"
+    BUILDING_COMPONENT: ClassVar[str] = TWIN_NAMES.building
 
     #: Why there is no record when the output directory holds none.
     MISSING_REASON: ClassVar[str] = "the run wrote no realized.energy_system.yaml"
@@ -287,6 +288,7 @@ class ResultBuilder:
         period = Period.from_parameters(self._parameters)
         country = self._country()
 
+        names = SystemNames.for_twin(self._translated.base_file_name)
         kpis = KpiBuilder(
             document=KpiDocument.load(results),
             period=period,
@@ -294,9 +296,7 @@ class ResultBuilder:
             lifecycle_co2=LifecycleCo2.load(results),
             country=country,
             design_day_supply=(
-                DesignDaySupply.of_realized(
-                    realized, BaseFiles.generator_component(self._translated.base_file_name)
-                )
+                DesignDaySupply.of_realized(realized, names.generator, names=names)
                 if realized is not None
                 else None
             ),

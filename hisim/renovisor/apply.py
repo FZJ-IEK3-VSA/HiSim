@@ -63,6 +63,7 @@ from hisim.renovisor.request import (
     _as_float,
     emitter_type_written_by_plan,
 )
+from hisim.renovisor.roles import TWIN_NAMES, TwinRoleTable, WriteRole
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode, BuildingCodeSelector
 from hisim.renovisor.vocabulary import (
     HeatGenerator,
@@ -527,7 +528,7 @@ class MeasureRegistry:
             thickness_defaulted=defaulted,
         )
         context.effects.add_layer(layer)
-        context.target(f"Building.config.{spec.element.value}_u_value_in_watt_per_m2_per_kelvin")
+        context.target(TwinRoleTable.twin_report_target(WriteRole.element_u_value(spec.element)))
         if spec.stand_in_note is not None:
             context.line.status = ReportStatus.APPROXIMATED
             context.line.note = spec.stand_in_note
@@ -700,7 +701,7 @@ class MeasureRegistry:
             context.effects.set(HousePaths.u_value(ThermalElement.WINDOW), value)
             context.record("low_emissivity_coating", ReportStatus.APPROXIMATED, note)
             context.line.status = ReportStatus.worst_of(context.line.status, ReportStatus.APPROXIMATED)
-        context.target("Building.config.window_u_value_in_watt_per_m2_per_kelvin")
+        context.target(TwinRoleTable.twin_report_target(WriteRole.SITE_BUILDING_WINDOW_U_VALUE))
 
     @classmethod
     def external_doors(cls, context: MeasureContext) -> None:
@@ -729,7 +730,7 @@ class MeasureRegistry:
             context.effects.set(HousePaths.u_value(ThermalElement.DOOR), value)
             context.line.status = ReportStatus.worst_of(context.line.status, ReportStatus.APPROXIMATED)
             context.line.note = f"no expert U-value was given, so {origin}"
-        context.target("Building.config.door_u_value_in_watt_per_m2_per_kelvin")
+        context.target(TwinRoleTable.twin_report_target(WriteRole.SITE_BUILDING_DOOR_U_VALUE))
 
     @classmethod
     def _building_opening(cls, context: MeasureContext, element: ThermalElement) -> None:
@@ -800,9 +801,7 @@ class MeasureRegistry:
             "the storage's heat transfer coefficient is halved; the pipe losses have no HiSim "
             "parameter and are not modelled"
         )
-        context.target(
-            "DHWStorage.config.heat_transfer_coefficient_in_watt_per_m2_per_kelvin"
-        )
+        context.target(TwinRoleTable.twin_report_target(WriteRole.DHW_HEAT_TRANSFER_COEFFICIENT))
 
     # ------------------------------------------------------------------ heating
 
@@ -881,7 +880,7 @@ class MeasureRegistry:
         )
         context.effects.set(HousePaths.EMITTER_TYPE, emitter)
         context.record("type_of_system", ReportStatus.USED)
-        context.target("HeatDistributionController.config.heating_system")
+        context.target(TwinRoleTable.twin_report_target(WriteRole.SITE_EMITTER_HEATING_SYSTEM))
         flow = context.option("design_flow_temperature_in_celsius")
         if context.stage_zero and flow is not None:
             context.effects.set("heating.flow_temperature_in_celsius", flow)
@@ -993,9 +992,9 @@ class MeasureRegistry:
         records = [record for record in (context.option("faces") or []) if isinstance(record, Mapping)]
         block = cls._pv_faces(context, records) if records else {}
         context.effects.replace_block(HousePaths.PV_SYSTEM, block)
-        context.target("PVSystem.config.power_in_watt")
+        context.target(TwinRoleTable.twin_report_target(WriteRole.PV_POWER))
         if records:
-            context.target("PVSystem.config.azimuth", "PVSystem.config.tilt")
+            context.target(TwinRoleTable.twin_report_target(WriteRole.PV_AZIMUTH), TwinRoleTable.twin_report_target(WriteRole.PV_TILT))
 
     @classmethod
     def power_of(cls, record: Mapping[str, Any]) -> float:
@@ -1181,10 +1180,7 @@ class MeasureRegistry:
                 "kWh), which is also HiSim's battery's own",
             )
         context.effects.replace_block(HousePaths.BATTERY, block)
-        context.target(
-            "Battery.config.custom_battery_capacity_generic_in_kilowatt_hour",
-            "Battery.config.custom_pv_inverter_power_generic_in_watt",
-        )
+        context.target(TwinRoleTable.twin_report_target(WriteRole.BATTERY_CAPACITY), TwinRoleTable.twin_report_target(WriteRole.BATTERY_POWER))
 
     #: The note of a stated ``state_of_health_in_percent``: what it scales, and what it leaves alone.
     HEALTH_NOTE: ClassVar[str] = (
@@ -1238,7 +1234,7 @@ class MeasureRegistry:
             written, status, note = cls.collector_faces(records, faces if isinstance(faces, list) else [])
             block.update(written)
             context.record("faces", status, note)
-            context.target(*(f"SolarThermalSystem.config.{key}" for key in written))
+            context.target(*(TWIN_NAMES.config_target(TWIN_NAMES.solar_thermal, key) for key in written))
             if context.stage_zero:
                 years = [record["installation_year"] for record in records if _is_number(record.get("installation_year"))]
                 if years:

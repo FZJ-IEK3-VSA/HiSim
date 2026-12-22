@@ -53,12 +53,7 @@ from hisim.economics.facts import (
     InstallationYearOrigin,
 )
 from hisim.economics.provenance import StatedProvenance
-from hisim.economics.staged_record import (
-    EconomicsStageRecord,
-    MainSubjectRule,
-    MainSubjectRuleKind,
-    StageCatalogue,
-)
+from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectRule, MainSubjectRuleKind, StageCatalogue
 from hisim.economics.subsidies import (
     ApplicantActor,
     ApplicantProfile,
@@ -74,6 +69,7 @@ from hisim.renovisor.constants import AnywayShareByPlacement
 from hisim.renovisor.cost_origins import InstallationYearStatement, RequestCostBand, RequestCostOrigins
 from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
 from hisim.renovisor.covered_finish import CoveredFinish
+from hisim.renovisor.roles import SystemNames, TWIN_NAMES
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.envelope import LayerAttributes
 from hisim.renovisor.envelope_cost_overlay import EnvelopeCostOverlay, EnvelopePrice, PricedLayer
@@ -831,7 +827,7 @@ class EconomicContextBuilder:
 
     #: The component the engine files the photovoltaic array's cost flows under, which is the
     #: subject the array's technical attributes are published for.
-    PHOTOVOLTAIC_COMPONENT: ClassVar[str] = "PVSystem"
+    PHOTOVOLTAIC_COMPONENT: ClassVar[str] = TWIN_NAMES.pv
 
     def __init__(
         self,
@@ -844,6 +840,7 @@ class EconomicContextBuilder:
         plan_twin: Optional[RealizedTwin] = None,
         whitelist: Optional[Whitelist] = None,
         overlay: Optional[EnvelopeCostOverlay] = None,
+        names: Optional[SystemNames] = None,
     ) -> None:
         """Store the inputs; nothing is read until :meth:`build`. `overlay` is the shipped envelope cost overlay when None."""
         self._whitelist = whitelist if whitelist is not None else Whitelist.load()
@@ -853,7 +850,8 @@ class EconomicContextBuilder:
         self._request = request
         self._applied = applied
         self._building = dict(building_config or {})
-        self._generator_component = generator_component
+        self._names = names if names is not None else (SystemNames(generator=generator_component) if generator_component is not None else TWIN_NAMES)
+        self._generator_component = names.generator if names is not None else generator_component
         self._heating_reference_temperature = heating_reference_temperature_in_celsius
         self._house = House.from_dict(applied.house)
         self._original = House.from_dict(dict(request.house_document))
@@ -1801,7 +1799,7 @@ class EconomicContextBuilder:
                 attributes[subject] = entry
         peak_power = self._peak_power_in_kwp()
         if peak_power is not None:
-            attributes[self.PHOTOVOLTAIC_COMPONENT] = {self.PEAK_POWER_ATTRIBUTE: peak_power}
+            attributes[self._names.pv] = {self.PEAK_POWER_ATTRIBUTE: peak_power}
         return attributes
 
     def _peak_power_in_kwp(self) -> Optional[float]:

@@ -123,6 +123,14 @@ def test_a_job_computed_before_is_downloaded_without_a_wait_and_not_counted_as_n
     assert [calcspec.random_seed for calcspec in source.newly_computed] == [2]
 
 
+def test_a_batch_without_a_household_does_not_contact_the_service(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches an empty batch refused because its households name no LoadProfileGenerator release."""
+    service = PylpgServiceStandIn(tmp_path / "service")
+    with service.install(monkeypatch) as source:
+        assert not Batch.answers(source, tmp_path / "cache")
+    assert not service.requests
+
+
 def test_a_failed_job_is_its_households_answer_and_the_others_are_delivered(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches a failure that costs another household its profile, a retry, or a reason that does not reach the message."""
     service = PylpgServiceStandIn(tmp_path / "service")

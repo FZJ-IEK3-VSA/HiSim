@@ -475,7 +475,8 @@ class PylpgServiceSource:
     ) -> Generator[Union[LpgResultFiles, FailedRequest], None, None]:
         """Submit the calcspecs, then wait for one job after the other and yield its answer.
 
-        A service without a usable version fails every household with that reason, and nothing is submitted.
+        A service without a usable version fails every household with that reason, and nothing is submitted. Without any
+        calcspec the service is not contacted.
 
         Args:
             calcspecs: the households to compute.
@@ -484,6 +485,8 @@ class PylpgServiceSource:
         Yields:
             Union[LpgResultFiles, FailedRequest]: the paths of one calcspec's result files, or its failure.
         """
+        if not calcspecs:
+            return
         end = time.monotonic() + self.DEADLINE_IN_SECONDS
         try:
             version = self.version_for({calcspec.lpg_release for calcspec in calcspecs})

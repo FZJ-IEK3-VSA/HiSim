@@ -208,6 +208,56 @@
         "evidence_class": "judgement",
         "author": "ai"
       }
+    },
+    "NL": {
+      "low": {
+        "points": {
+          "2026": 0,
+          "2028": 50,
+          "2030": 63,
+          "2035": 70,
+          "2040": 77,
+          "2045": 85
+        },
+        "include_eu_shared": [],
+        "source_ids": [
+          "src_ai_2026_12_22_nl_escalation_and_co2"
+        ],
+        "evidence_class": "judgement",
+        "author": "ai"
+      },
+      "central": {
+        "points": {
+          "2026": 0,
+          "2028": 71,
+          "2030": 95,
+          "2035": 170,
+          "2040": 300,
+          "2045": 390
+        },
+        "include_eu_shared": [],
+        "source_ids": [
+          "src_ai_2026_12_22_nl_escalation_and_co2"
+        ],
+        "evidence_class": "judgement",
+        "author": "ai"
+      },
+      "high": {
+        "points": {
+          "2026": 0,
+          "2028": 110,
+          "2030": 150,
+          "2035": 247,
+          "2040": 410,
+          "2045": 540
+        },
+        "include_eu_shared": [],
+        "source_ids": [
+          "src_ai_2026_12_22_nl_escalation_and_co2"
+        ],
+        "evidence_class": "judgement",
+        "author": "ai"
+      }
     }
   }
 }

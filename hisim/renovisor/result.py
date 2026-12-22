@@ -29,7 +29,8 @@ under ``missing`` with a reason rather than being filled with a plausible zero (
 ``schema_version`` 1 added the version, ``partial_reasons`` on every KPI leaf (``short_run``,
 ``unreviewed_input``: an input of the cost database an AI estimated and nobody checked makes a figure ``PARTIAL``;
 ``energy_effect_not_simulated``: the package carries out a measure that changes energy use and HiSim does not simulate,
-so the energy demand and the CO2 leave out its savings) and the three input sections of :mod:`hisim.renovisor.result_inputs`; the document stated no version before.
+so the figures it would change leave its effect out) and the three input sections of
+:mod:`hisim.renovisor.result_inputs`; the document stated no version before.
 
 A failure inside the builder is a crash, not a degraded payload: the run's records and its report
 are already on disk and stay there, the outcome becomes ``failed`` with reason code

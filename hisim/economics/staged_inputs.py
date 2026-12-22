@@ -162,11 +162,7 @@ class StagedInputs:
             InputListError: If a band has no list, a pointed record names no stage, or a cited source is in no registry.
             InputLabelError: If an input cannot be named from the name tables.
         """
-        pointers: Dict[str, List[int]] = {}
-        for name, staged in self.EVALUATIONS:
-            pointers.update(self._evaluation(name, document[name], staged))
-        pointers.update(self._comparison(pointers, document["comparison"]))
-        value_inputs = {pointer: ids for pointer, ids in pointers.items() if self.resolved(document, pointer) is not None}
+        value_inputs = {pointer: ids for pointer, ids in self.pointers(document).items() if self.resolved(document, pointer) is not None}
         self.assert_every_band_listed(document, value_inputs)
         cited = sorted({record_id for ids in value_inputs.values() for record_id in ids})
         labels = self._labels()
@@ -176,6 +172,18 @@ class StagedInputs:
             self.assert_pointer_names_stage(record_id, record)
             inputs.append(self.input_entry(record_id, record, labels.label(record)))
         return {"input_values": inputs, "input_sources": self._sources(inputs), "value_inputs": value_inputs}
+
+    def pointers(self, document: Mapping[str, Any]) -> Dict[str, List[int]]:
+        """Return the pointer of every figure of `reference`, `plan` and `comparison` with the ids of its inputs, null figures included.
+
+        Raises:
+            InputListError: If the comparison states a difference this module does not know how to list.
+        """
+        pointers: Dict[str, List[int]] = {}
+        for name, staged in self.EVALUATIONS:
+            pointers.update(self._evaluation(name, document[name], staged))
+        pointers.update(self._comparison(pointers, document["comparison"]))
+        return pointers
 
     # ------------------------------------------------------------------ lists of one evaluation
 

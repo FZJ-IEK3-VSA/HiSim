@@ -105,7 +105,7 @@ class TestThePartialReasons:
             (True, EvidenceAuthor.AI, (PartialReason.SHORT_RUN, PartialReason.UNREVIEWED_INPUT, PartialReason.ENERGY_EFFECT_NOT_SIMULATED)),
         ],
     )
-    def test_missing_savings_are_the_last_reason(self, short_run, author, expected) -> None:
+    def test_the_missing_energy_effect_is_the_last_reason(self, short_run, author, expected) -> None:
         """`computed` with a measure HiSim does not simulate: PARTIAL, that reason after the others."""
         value = ProvenancedValue.computed(1.0, "x", short_run=short_run, inputs=[self.factor(author)], energy_effect_not_simulated=True)
         assert (value.provenance, value.partial_reasons) == (Provenance.PARTIAL, expected)

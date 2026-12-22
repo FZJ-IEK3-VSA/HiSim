@@ -29,7 +29,8 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Perspective
 from hisim.economics.results import LifecycleCostResult, VariantComparison
 from hisim.economics.staged import IncrementSubjects, InvestmentOverride, StagedEvaluator, StagedResult
-from hisim.economics.staged_figures import CostGroups, MissingSavings, UnpricedInvestment
+from hisim.economics.staged_energy_effect import MissingEnergyEffect
+from hisim.economics.staged_figures import CostGroups, UnpricedInvestment
 from hisim.economics.staged_inputs import PlanAttribution, StagedInputs
 from hisim.economics.staged_parameters import StagedParameters, StatedQuote
 from hisim.economics.subsidies import PayoutKind, SchemeMaximum, SchemeMaximumNotes, SubsidyDecision
@@ -159,8 +160,8 @@ class StagedDocument:
         subject_notes: Subject -> the sentence its row's `note` carries (why it has no price, or costs nothing).
         replaces_subjects: Measure subject -> the reference subjects it replaces, from the mapping report; rows without
             a measure state an empty list.
-        energy_effect_not_simulated: The plan's measures that change energy use without HiSim simulating it, from the
-            stages' records; their rows are marked and the document names them (:class:`MissingSavings`).
+        energy_effect_not_simulated: Per stage, its measures that change energy use without HiSim simulating it, from
+            the stages' records; empty when no stage has one (:class:`MissingEnergyEffect`).
     """
 
     #: Version of this document format, bumped whenever a consumer would have to change.
@@ -236,7 +237,7 @@ class StagedDocument:
         costless_subjects: Iterable[str] = (),
         subject_notes: Optional[Mapping[str, str]] = None,
         replaces_subjects: Optional[Mapping[str, Sequence[str]]] = None,
-        energy_effect_not_simulated: Iterable[str] = (),
+        energy_effect_not_simulated: Sequence[Iterable[str]] = (),
     ) -> None:
         """Store the plan and its context; nothing is built until `to_json`.
 
@@ -265,7 +266,7 @@ class StagedDocument:
         self._replaces: Dict[str, List[str]] = {
             subject: sorted(names) for subject, names in (replaces_subjects or {}).items()
         }
-        self._not_simulated: FrozenSet[str] = frozenset(energy_effect_not_simulated)
+        self._energy_effect = MissingEnergyEffect(result, energy_effect_not_simulated)
         self._catalog_id = subsidy_catalog_id
         self._cost_provenance = cost_provenance
         self._component_sources = self._sources_of_components(result)
@@ -319,14 +320,14 @@ class StagedDocument:
         An evaluation that buys a subject whose price is unknown states null in every figure its investment enters,
         and so does the comparison when either evaluation does; `unpriced_investment` names the subjects
         (:class:`UnpricedInvestment`). A plan that carries out a measure HiSim does not simulate keeps its figures, and
-        `energy_effect_not_simulated` names the measures and the figures their savings would change
-        (:class:`MissingSavings`).
+        `energy_effect_not_simulated` names the measures and the figures that leave out their effect on energy use
+        (:class:`MissingEnergyEffect`).
 
         Returns:
             The document with `schema_version`, `engine`, `parameters`, `currency`, `groups`, `stages`,
-                `unpriced_investment`, `energy_effect_not_simulated`, `reference`, `plan`, `comparison`, `provenance` and the inputs of every figure,
-                `input_values`, `input_sources` and `value_inputs` (:class:`StagedInputs`), in that order, so two runs
-                of one plan produce the same bytes.
+                `unpriced_investment`, `energy_effect_not_simulated`, `reference`, `plan`, `comparison`, `provenance`
+                and the inputs of every figure, `input_values`, `input_sources` and `value_inputs`
+                (:class:`StagedInputs`), in that order, so two runs of one plan produce the same bytes.
         """
         reference = self._evaluation(self._result.reference, staged=False)
         plan = self._evaluation(self._result.plan, staged=True)
@@ -348,7 +349,7 @@ class StagedDocument:
             "groups": [group.value for group in CostGroup],
             "stages": self._stages(),
             "unpriced_investment": UnpricedInvestment.reason([*plan["by_subject"], *reference["by_subject"]], unpriced),
-            MissingSavings.KEY: MissingSavings.reason(self._not_simulated),
+            MissingEnergyEffect.KEY: self._energy_effect.reason({"reference": reference, "plan": plan, "comparison": comparison}),
             "reference": reference,
             "plan": plan,
             "comparison": comparison,
@@ -712,7 +713,7 @@ class StagedDocument:
                 payer.name: (band).per_slot().to_band()
                 for payer, band in sorted(result.npv_by_payer.items(), key=lambda item: item[0].name)
             },
-            "by_subject": self._by_subject(result, staged),
+            "by_subject": self._energy_effect.flagged(self._by_subject(result, staged), staged),
             "annual": self._annual(result, staged, horizon),
             "cumulative": self._cumulative(result, horizon),
             "energy_year1": self._energy_year1(result),
@@ -1053,7 +1054,7 @@ class StagedDocument:
             replaces_subjects: The reference subjects it replaces; empty when no measure created it.
 
         Returns:
-            The row, in the schema's key order.
+            The row, but for the flag `MissingEnergyEffect.flagged` adds to it.
         """
         zero = UncertainValue.exact(0.0)
         return {
@@ -1064,7 +1065,6 @@ class StagedDocument:
             "measure_id": measure_id,
             "stage": stage,
             "unpriced": unpriced,
-            MissingSavings.KEY: MissingSavings.row_flag(measure_id, self._not_simulated),
             "npv_in_euro": (npv).per_slot().to_band(),
             "investment_in_euro": (investment).per_slot().to_band(),
             "investment_origin": investment_origin,

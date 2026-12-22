@@ -8,8 +8,8 @@ translator states, inside that report under the key `economics_stage`, one plain
 * which measure created which cost subject (`subjects`), which subjects have no price (`unpriced_subjects`), which
   cost nothing (`costless_subjects`), the note each subject's row carries (`subject_notes`) and which reference
   subjects each measure subject replaces (`replaces_subjects`);
-* which of the measures change energy use without HiSim simulating it (`energy_effect_not_simulated`), so their savings
-  are missing from every figure the energy enters (schema version 2, owner decision of 2026-12-21);
+* which of the measures change energy use without HiSim simulating it (`energy_effect_not_simulated`), so that
+  effect is missing from every figure the energy enters (schema version 2);
 * the translator's tables a reader's price quote is checked against (`catalogue`): every catalogue measure id, the
   measures that cost nothing, and per measure the rule that names the subject a quote prices.
 
@@ -329,7 +329,7 @@ class EconomicsStageRecord:
         subject_notes: Subject -> the sentence its `by_subject` row carries as `note`.
         replaces_subjects: Measure subject -> the reference subjects it replaces.
         energy_effect_not_simulated: The measures of `measures` that change energy use without HiSim simulating it:
-            their cost is counted and their savings are not.
+            their cost is counted and that effect is not.
         catalogue: The translator's measure tables.
     """
 
@@ -374,7 +374,7 @@ class EconomicsStageRecord:
     )
 
     def __post_init__(self) -> None:
-        """Refuse a measure whose savings are said to be missing that the stage does not carry out.
+        """Refuse a measure whose energy effect is said to be missing that the stage does not carry out.
 
         Raises:
             StageRecordError: Naming the first such measure.

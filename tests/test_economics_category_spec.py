@@ -129,7 +129,7 @@ class TestDerivedCategoryViews:
         assert plausibility.PlausibilityCategories.BILL_CATEGORIES is CategoryRules.BILL_CATEGORIES
 
     def test_every_cost_category_has_a_group(self):
-        """A category added to the engine without a stack breaks the document's sums (moved from test_staged_document)."""
+        """A category added to the engine without a stack breaks the document's sums."""
         for category in CostCategory:
             assert isinstance(staged_figures.CostGroups.of(category), staged_document.CostGroup)
 

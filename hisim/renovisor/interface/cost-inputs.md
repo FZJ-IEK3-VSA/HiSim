@@ -104,8 +104,8 @@ name tables:** [`cost-input-names.json`](./cost-input-names.json) · **A worked 
    described by one schema and written inside the document, not as a second resource
    (D23, D27). No existing key of either document changes or moves. `result.json` also
    carries `schema_version` and, on every KPI leaf, `partial_reasons` (§3, §6). Both
-   documents also flag the figures that leave out the savings of a measure HiSim does not
-   simulate (§6.1).
+   documents also flag the figures that leave out the energy effect of a measure HiSim does
+   not simulate (§6.1).
 2. **The list is derived from the ledgers, not written by hand.** The inputs of a figure
    built from cash flows are the union of the inputs of those cash flows; a figure that is
    no cash flow cites its inputs directly. A figure that is a difference (the comparison)
@@ -191,7 +191,8 @@ author and the sources.
 `hisim/economics` may not import `hisim.renovisor`, so the engine validates
 `economics_result.json` against its own schema; that schema carries the definitions of this
 bundle under the same names (`inputValue`, `economicsResultInputValue`, `ledgerBand`,
-`derivation`, `humanCheck`, `inputSource`, `sourceExcerpt`, `fieldData`), and
+`derivation`, `humanCheck`, `inputSource`, `sourceExcerpt`, `fieldData`,
+`energyEffectNotSimulated`), and
 `tests/renovisor/test_cost_inputs_bundle.py` holds them equal.
 
 ## 4. The shape
@@ -559,7 +560,7 @@ set, in this order, empty unless the leaf is `PARTIAL` and non-empty when it is:
 |---|---|
 | `short_run` | the simulated period is shorter than a year and the figure was extrapolated |
 | `unreviewed_input` | at least one cost-database input of author `ai` |
-| `energy_effect_not_simulated` | the package carries out a measure that changes energy use and HiSim does not simulate; the figure leaves out its savings (§6.1) |
+| `energy_effect_not_simulated` | the package carries out a measure that changes energy use and HiSim does not simulate; the figure leaves out its effect (§6.1) |
 
 ```jsonc
 "emissions_in_kg_co2_per_year": {"value": 1918.0, "provenance": "PARTIAL", "partial_reasons": ["unreviewed_input"], "source": "...", "period": {...}}
@@ -574,62 +575,78 @@ cost-database input. On a run shorter than a year the emissions KPI was `PARTIAL
 its reasons are `short_run` and `unreviewed_input`, and the energy demand's `short_run` alone.
 `economics_result.json` carries no such label and is not affected.
 
-### 6.1 Savings HiSim does not simulate
+### 6.1 The effect on energy use HiSim does not simulate
 
-Every measure of the catalogue is priced (owner decision of 2026-12-21), also a measure HiSim
-does not simulate. Such a measure states its energy effect, and there is no default:
+Every measure of the catalogue is priced, also a measure HiSim does not simulate, because a
+plan that leaves a cost out looks cheaper than it is. Such a measure states its energy effect,
+and there is no default:
 
 - **none** — it changes no energy use: a facade render, a consumer unit, an assessment, a
   survey. Pricing it without a simulation is exact, and nothing is flagged.
-- **not simulated** — it changes energy use, but HiSim has no physics for it yet: hydraulic
-  balancing, a ventilation system, window shading, low-energy lighting. Its cost is counted;
-  the energy the plan is priced with is simulated without it, so its savings are missing.
+- **not simulated** — it changes energy use, but HiSim has no physics for it yet. Hydraulic
+  balancing lowers the use, an air conditioner raises it. The cost is counted, while the energy
+  the plan is priced with is simulated without the measure.
 
-A figure the missing savings would change is flagged, not withheld: it is the price of the
-plan with its energy as simulated, not an unknown. This is a second concern beside the input
-lists, carried in the same versions because neither is released yet.
+A figure that simulating the effect would change is flagged, not withheld: it is the price of
+the plan with its energy as simulated, not an unknown. This is a second concern beside the
+input lists, carried in the same versions because neither is released yet.
 
 | Document | Where | What |
 |---|---|---|
-| `result.json` | `partial_reasons` of `energy_demand_in_kilowatt_hour_per_year` and `emissions_in_kg_co2_per_year` | the reason `energy_effect_not_simulated`, so the leaf is `PARTIAL`; its `source` names the measures |
-| `economics_result.json` | every `by_subject` row | `energy_effect_not_simulated`: `true` on the rows of such a measure, `false` on every other row and on every reference row |
-| `economics_result.json` | top level, after `unpriced_investment` | `energy_effect_not_simulated`: `null` without such a measure, else the measures and the JSON Pointers of the figures their savings would change (`$defs/energyEffectNotSimulated`) |
+| `result.json` | `partial_reasons` of the energy demand, the emissions and the self-sufficiency | the reason `energy_effect_not_simulated`, so the leaf is `PARTIAL`; its `source` names the measures |
+| `result.json` | `partial_reasons` of the figures of the rooms and their heating: `summer_heat_protection`, `comfort`, `underheating`, `generator_reach` but the generator's maximal supply | the same, for the measures that act there: all but `vehicles`, `other_electricity_generation` and `optimize_behaviour_for_self_consumption_of_pv`, which change the electricity only |
+| `economics_result.json` | every `by_subject` row | `energy_effect_not_simulated`: `true` on the rows of such a measure, `false` on every other row; on the reference only a measure of stage 0 can be `true` |
+| `economics_result.json` | top level, after `unpriced_investment` | `energy_effect_not_simulated`: `null` without such a measure, else the measures and the figures that leave their effect out (`$defs/energyEffectNotSimulated`) |
 
 ```jsonc
-// economics_result.json, a plan with hydraulic balancing
+// economics_result.json, a plan with hydraulic balancing in a stage that starts in year 4
 "energy_effect_not_simulated": {
   "code": "energy_effect_not_simulated",
   "measure_ids": ["hydraulic_balancing"],
-  "figures": ["/plan/totals/npv_in_euro", "/plan/totals/equivalent_annual_cost_in_euro",
-              "/plan/totals/monthly_equivalent_cost_in_euro", "/plan/totals/monthly_cost_year1_in_euro",
-              "/plan/totals/levelized_cost_of_heat_in_euro_per_kwh", "/plan/by_group/Energy",
-              "/plan/by_group/CO2", "/plan/annual", "/plan/cumulative", "/plan/energy_year1", "/plan/co2",
-              "/comparison/npv_delta_in_euro", "/comparison/equivalent_annual_cost_delta_in_euro",
-              "/comparison/monthly_equivalent_cost_delta_in_euro", "/comparison/monthly_cost_year1_delta_in_euro",
-              "/comparison/energy_bill_year1_delta_in_euro", "/comparison/discounted_payback_year",
-              "/comparison/cumulative_delta", "/comparison/lifecycle_co2_delta_in_kg"],
-  "note": "the plan carries out measures that change energy use but have no physics in HiSim yet (hydraulic_balancing), ..."
+  "figures": ["/plan/totals/npv_in_euro", "/plan/by_group/Energy", "/plan/by_category/ENERGY_WORKING",
+              "/plan/by_payer/OWNER_OCCUPIER", "/plan/by_subject/7/npv_in_euro",
+              "/plan/co2/lifecycle_in_kg", "/comparison/npv_delta_in_euro", ...],
+  "series": [{"series": "/plan/annual", "member": "/by_group/Energy", "from_year": 4, "to_year": 20},
+             {"series": "/plan/co2/by_year_in_kg", "member": "", "from_year": 4, "to_year": 20}, ...],
+  "note": "the plan carries out measures that change energy use but have no physics in HiSim yet (hydraulic_balancing): ..."
 }
 // result.json, the same package
-"energy_demand_in_kilowatt_hour_per_year": {"value": 14210.0, "provenance": "PARTIAL", "partial_reasons": ["energy_effect_not_simulated"], "source": "...; leaves out the savings of hydraulic_balancing, which HiSim does not simulate", "period": {...}}
+"energy_demand_in_kilowatt_hour_per_year": {"value": 14210.0, "provenance": "PARTIAL", "partial_reasons": ["energy_effect_not_simulated"], "source": "...; leaves out the effect on energy use of hydraulic_balancing, which HiSim does not simulate", "period": {...}}
 ```
 
-A pointer covers everything beneath it. The flagged figures are the plan's and the
-comparison's; the reference carries out no measure. The warm-rent change is not flagged: the
-modernisation levy sets it from the investment.
+**Which figures.** `figures` lists JSON Pointers; a pointer covers everything beneath it.
+`series` lists the years of the annual series: the figure `member` of every row from
+`from_year` to `to_year` is marked, the rows being the years 0, 1, 2, ... A figure is marked
+exactly when it rests on simulated energy of a year in which such a measure is in the house:
+
+- **The totals and splits** of an evaluation: net present value, equivalent annual and monthly
+  cost, levelized cost of heat, and the groups, categories, payers and carrier rows of
+  `by_subject` that hold energy cash flows; the operational and lifecycle CO2.
+- **The figures of year 1** (`energy_year1`, the year-1 monthly cost, the year-1 CO2 and the
+  year-1 differences) only if the measure is in place in year 1.
+- **The reference** only for a measure of stage 0, which is part of the house without the plan.
+- **The differences** of `comparison`, the payback year and the change of the warm rent included
+  (the tenant pays the energy bill), from the first year in which the plan has left stage 0.
+  Before, both sides are the same house and lack the same effect, which cancels.
+- **Never** an investment, a subsidy, a loan, a standing charge or embodied CO2, and never a
+  figure that is `null` for want of a price. A plan that never pays back states `null` too and
+  is marked, because the effect might make it pay back.
 
 **Which measures are not simulated today.** Nine change no energy use: `facade_surface`,
 `roof_covering` (without reflective paint), `consumer_unit`, `hygrothermal_assessment`,
 `ventilation_concept`, `wooden_beam_end_survey`, `airtightness_test`,
-`overheating_risk_assessment`, `electrical_grid_capacity_check`. Seventeen change it without
+`overheating_risk_assessment`, `electrical_grid_capacity_check`. Sixteen change it without
 HiSim simulating it: `window_shading`, `window_thermal_covers`, `ventilation_system`,
 `shallow_air_tightness_measures`, `diy_sealing_of_air_leaks`, `chimney_removal`,
 `dehumidifier`, `hydraulic_balancing`, `radiator_reflector_panels`, `low_energy_lighting`,
 `white_appliances`, `air_conditioners`, `temperature_control_system`,
 `optimize_behaviour_for_self_consumption_of_pv`, `other_electricity_generation`,
-`external_foundation_insulation`, `vehicles` (the home charger only); so does `roof_covering`
-with reflective paint. Each is still accepted and not acted on until its cost row exists, so the
-flag stays empty in every run until then.
+`external_foundation_insulation`. For two the options decide: `roof_covering` changes it with
+reflective paint, and `vehicles` when a car is charged at home, fully or partly
+(`charging_location` `home` or `mixed`). A combustion car and a car charged at `work` change
+nothing at the home's meter; an electric car that states no location counts as charged at home.
+Each is still accepted and not acted on until its cost row exists, so the flag stays empty in
+every run until then.
 
 ## 7. Measured on a real calculation
 
@@ -726,7 +743,7 @@ translator computes from the request, are `CONFIG_OVERRIDE`; the existing genera
 installation year and each technical attribute are stated one by one.
 
 By the owner, 2026-12-21, after #145: every catalogue measure is priced, a measure HiSim does
-not simulate states its energy effect with no default, and the figures that miss its savings are
+not simulate states its energy effect with no default, and the figures that leave it out are
 flagged in both documents, in schema versions 14 and 1 (§6.1).
 
 ### 9.2 Where the build differs from what was agreed on #145
@@ -789,8 +806,10 @@ a value has an empty list; rule 7 holds; in `result.json` no two inputs share an
 two ledgers feed the table, and no input names a stage; every pointed input of a staged plan
 resolves in the request of its stage; every input has a label and the build fails on a
 field, row, scheme, measure or material without a name; a leaf's `partial_reasons` is
-non-empty exactly when it is `PARTIAL`; every pointer of `energy_effect_not_simulated.figures`
-addresses a figure of the document, and only the rows of its measures are flagged; no key named
+non-empty exactly when it is `PARTIAL`; the figures and years
+`energy_effect_not_simulated` marks are exactly those that move when the energy use of the stages
+with the measure changes (`tests/economics/test_missing_energy_effect.py`), and only the rows of
+its measures are flagged; no key named
 `archive_path` is written; the union of
 the `by_subject` lists equals the total's list (§5.2). `tests/renovisor/test_cost_inputs_bundle.py`
 holds the definitions of `economics_result.schema.json` equal to this bundle's,

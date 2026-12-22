@@ -345,7 +345,7 @@ class PartialReason(str, Enum):
     ``UNREVIEWED_INPUT`` -- at least one input is a value of HiSim's cost database whose author is ``ai``: an
     estimate nobody has checked. ``ENERGY_EFFECT_NOT_SIMULATED`` -- the package carries out a measure that
     changes energy use but has no physics in HiSim (:attr:`EnergyEffect.NOT_SIMULATED`), so the figure leaves out
-    its savings (owner, 2026-12-21). A leaf lists its reasons in this order, and lists none unless it is
+    its effect on energy use. A leaf lists its reasons in this order, and lists none unless it is
     ``PARTIAL``.
     """
 

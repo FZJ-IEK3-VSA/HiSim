@@ -300,8 +300,8 @@ class ProvenancedValue:
             period: The simulated period behind it, or ``None``.
             short_run: Whether the figure was extrapolated from a period shorter than a year.
             inputs: The records of the figure's inputs, for the unreviewed-input rule (:meth:`is_unreviewed`).
-            energy_effect_not_simulated: Whether the figure leaves out the savings of a measure the package carries out
-                and HiSim does not simulate.
+            energy_effect_not_simulated: Whether a measure the package carries out would change the figure and HiSim does
+                not simulate its effect on energy use.
 
         Returns:
             The value with its provenance and reasons.

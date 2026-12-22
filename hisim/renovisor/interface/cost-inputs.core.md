@@ -60,11 +60,15 @@ with every image (owner decision of 2026-12-05).
   KPI is now `PARTIAL`.
 - (§6.1) A measure HiSim does not simulate states its energy effect, `none` or
   `not simulated`, with no default. For a `not simulated` measure the package carries out,
-  `result.json`'s energy demand and emissions are `PARTIAL` with `energy_effect_not_simulated`;
+  every simulated figure of `result.json` it could change is `PARTIAL` with
+  `energy_effect_not_simulated`: energy demand, emissions, self-sufficiency, and the figures of
+  the rooms and their heating unless the measure changes the electricity only;
   in `economics_result.json` its `by_subject` rows state `energy_effect_not_simulated: true`
-  (every other row `false`), and the top-level `energy_effect_not_simulated` names the measures
-  and the JSON Pointers of the figures their savings would change, or is `null`. Nothing is
-  withheld.
+  (every other row `false`), and the top-level `energy_effect_not_simulated` names the measures,
+  the JSON Pointers of the figures that leave their effect out (`figures`) and the marked years
+  of the annual series (`series`), or is `null`. A figure is marked exactly when it rests on
+  simulated energy of a year in which the measure is in the house; a measure of stage 0 marks
+  the reference too; an investment is never marked. Nothing is withheld.
 - (§5.2) Render a headline figure grouped by `by_subject` row; the union of the rows'
   lists equals the total's list.
 
@@ -86,7 +90,7 @@ with every image (owner decision of 2026-12-05).
   price of the pricing parameters and a value the translator computes are
   `CONFIG_OVERRIDE`. (§9.1)
 - 2026-12-21 (owner, after #145): every catalogue measure is priced; a measure HiSim does
-  not simulate states its energy effect, with no default; the figures that miss its savings
+  not simulate states its energy effect, with no default; the figures that leave it out
   are flagged in both documents, in versions 14 and 1. (§6.1, §9.1)
 - Where the build differs from what #145 agreed: `request_stage`;
   HiSim's measure names; tables keyed by segment; investment lists with planning and
@@ -130,7 +134,7 @@ with every image (owner decision of 2026-12-05).
 | see how two ledgers become one table           | One table per document                | §4.4      |
 | change the contract for request values         | Evidence for request values           | §4.5      |
 | implement the KPI label and its reasons        | The KPI label of `result.json`        | §6        |
-| mark figures that miss a measure's savings     | Savings HiSim does not simulate       | §6.1      |
+| mark figures that leave out a measure's energy effect | The effect HiSim does not simulate | §6.1 |
 | judge the size                                 | Measured: sizes                       | §7.1      |
 | see where the build differs from #145          | Decisions, and what is open           | §9.2      |
 

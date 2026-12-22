@@ -2,7 +2,7 @@
 
 A measure priced in the lifecycle economics only writes no HiSim target, reports the economics as its target, and
 states whether its energy effect is missing from the figures; the report and the economics stage record list the
-measures whose savings are missing. While ``not_implemented_yet.yaml`` lists such a measure
+measures whose effect on energy use is missing. While ``not_implemented_yet.yaml`` lists such a measure
 at measure level, the list wins and the report stays as it was; the tests below take the entry out to see the handler.
 """
 
@@ -91,6 +91,12 @@ class TestTheSpecs:
 
         assert zero == self.ZERO_ENERGY
         assert len(EconomicsOnly.SPECS) == 26
+
+    def test_the_electricity_only_measures_change_energy_use(self) -> None:
+        """Each is an economics-only measure whose effect can be missing; a zero-energy one would be named to no purpose."""
+        always = {measure_id for measure_id, spec in EconomicsOnly.SPECS.items() if spec.energy_effect is EnergyEffect.NOT_SIMULATED}
+
+        assert EconomicsOnly.ELECTRICITY_ONLY <= always | set(self.CONDITIONAL)
 
     def test_no_economics_only_measure_is_also_modelled_as_insulation(self) -> None:
         """An insulation layer acts on the simulation; an economics-only measure must not."""
@@ -282,7 +288,7 @@ class TestTheBinding:
 
 
 @pytest.mark.base
-class TestTheMissingSavingsList:
+class TestTheMissingEnergyEffectList:
     """A measure whose energy effect is not simulated flags its line; the report and the stage record list it."""
 
     @staticmethod
@@ -310,13 +316,13 @@ class TestTheMissingSavingsList:
         applied = applied_alone({"id": "consumer_unit", "options": {}}, without_measure_entries("consumer_unit"))
 
         assert applied.measures[0].energy_effect_not_simulated is False
-        assert self.report_of(applied).energy_effect_not_simulated() == ()
+        assert not self.report_of(applied).energy_effect_not_simulated()
 
     def test_a_measure_the_list_carries_is_not_listed(self) -> None:
-        """With the committed list the measure is acted on by nothing, so no figure misses its savings."""
+        """With the committed list the measure is acted on by nothing, so no figure leaves its effect out."""
         applied = applied_alone({"id": "chimney_removal", "options": {"extent": "complete"}}, Whitelist.load())
 
-        assert self.report_of(applied).energy_effect_not_simulated() == ()
+        assert not self.report_of(applied).energy_effect_not_simulated()
 
     def test_a_flagged_line_the_translation_does_not_act_on_is_not_listed(self) -> None:
         """The report reads the status, not the flag alone: a ``not_implemented_yet`` line is left out."""

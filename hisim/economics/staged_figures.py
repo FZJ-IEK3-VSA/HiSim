@@ -1,23 +1,19 @@
-"""What the figures of `economics_result.json` are grouped under, and which of them a plan's gaps reach.
+"""What the figures of `economics_result.json` are grouped under, and which of them an unknown price withholds.
 
-Three rules of the staged document live here, beside the document builder (:mod:`hisim.economics.staged_document`)
+Two rules of the staged document live here, beside the document builder (:mod:`hisim.economics.staged_document`)
 that applies them:
 
 * :class:`CostGroups` -- the one of the eight groups every engine cost category's money is shown under;
 * :class:`UnpricedInvestment` -- a plan that buys a subject whose price is unknown states `null` in every figure the
-  investment enters, and the top-level `unpriced_investment` says why;
-* :class:`MissingSavings` -- a plan that carries out a measure HiSim does not simulate keeps every figure, marks the
-  measure's `by_subject` rows with `energy_effect_not_simulated: true`, and the top-level
-  `energy_effect_not_simulated` names the measures and the figures their missing savings would change.
+  investment enters, and the top-level `unpriced_investment` says why.
 
 Example::
 
     UnpricedInvestment.subjects([{"subject": "windows", "measure_id": "windows", "unpriced": True}], True)
     # ["windows"]
-    MissingSavings.reason(["hydraulic_balancing"])["code"]  # "energy_effect_not_simulated"
 """
 
-from typing import Any, ClassVar, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence
 
 from hisim.economics.timeline import CategorySpecs, CostCategory, CostGroup
 
@@ -55,12 +51,11 @@ class UnpricedInvestment:
     """The rule that withholds every figure containing the investment of a subject whose price is unknown.
 
     An unpriced subject -- an envelope measure without a cost block, a measure HiSim holds no price for -- is booked at
-    a placeholder zero. A sum over it would state part of the investment as the whole, so by owner decision (2026-11-13
-    for the payback year, 2026-11-25 for every other figure; renovisorissues #87) an evaluation that buys such a
-    subject states `null` in every figure its investment enters: the headline totals but the written-off sunk cost, the
-    NPV's split by group, category and payer (but the energy and CO2 groups), the annual and cumulative series, the
-    loans, and every difference to the reference but the CO2 and year-1 energy-bill differences. There is no lower bound. The `by_subject`
-    rows, the year-1 energy bill, the CO2 masses and the subsidy rows stay: they do not depend on the unknown price. The
+    a placeholder zero. A sum over it would state part of the investment as the whole, so an evaluation that buys
+    such a subject states `null` in every figure its investment enters: the headline totals but the written-off sunk
+    cost, the NPV's split by group, category and payer (but the energy and CO2 groups), the annual and cumulative
+    series, the loans, and every difference to the reference but the CO2 and year-1 energy-bill differences. There is no
+    lower bound. The `by_subject` rows, the year-1 energy bill, the CO2 masses and the subsidy rows stay: they do not depend on the unknown price. The
     document's top-level `unpriced_investment` names the subjects, once for every figure withheld.
 
     The subjects are read off an evaluation's `by_subject` rows, so the reason names exactly the rows that say
@@ -248,100 +243,3 @@ class UnpricedInvestment:
             else:
                 withheld[key] = None
         return withheld
-
-
-class MissingSavings:
-    """The rule that marks every figure leaving out the savings of a measure HiSim does not simulate.
-
-    A measure that changes energy use but has no physics in HiSim yet -- hydraulic balancing, a ventilation system,
-    window shading -- is priced: its investment, maintenance and replacements are in every figure. Its savings are not,
-    because the energy the plan is priced with is simulated without the measure. By owner decision (2026-12-21) the
-    document says so and states every figure anyway, since each is a real price of the plan with its energy as
-    simulated, not an unknown: every `by_subject` row carries `energy_effect_not_simulated`, true on the rows of such
-    a measure, and the top-level `energy_effect_not_simulated` names the measures once, with the JSON Pointers of the
-    figures (:attr:`FIGURES`) their savings would change -- the energy bill, the CO2, the NPV, the monthly cost and the
-    payback year. A pointer covers everything beneath it. The reference carries out no measure and is never marked.
-
-    Which measures they are, the translator decides (`hisim.renovisor.economics_only`) and states in each stage's
-    economics stage record (`EconomicsStageRecord.energy_effect_not_simulated`).
-
-    Example::
-
-        MissingSavings.reason(["hydraulic_balancing"])
-        # {"code": "energy_effect_not_simulated", "measure_ids": ["hydraulic_balancing"], "figures": [...], "note": ...}
-    """
-
-    #: The `code` of the reason: the plan carries out measures whose savings are not simulated.
-    CODE: ClassVar[str] = "energy_effect_not_simulated"
-
-    #: The key of the flag on every `by_subject` row, and of the document's top-level reason.
-    KEY: ClassVar[str] = "energy_effect_not_simulated"
-
-    #: The figures the savings of the plan's measures would change, as JSON Pointers into the document: what the plan
-    #: buys energy and emits CO2 for, every figure that sums them, and every difference to the reference but the warm
-    #: rent, which the modernisation levy sets from the investment.
-    FIGURES: ClassVar[Tuple[str, ...]] = (
-        "/plan/totals/npv_in_euro",
-        "/plan/totals/equivalent_annual_cost_in_euro",
-        "/plan/totals/monthly_equivalent_cost_in_euro",
-        "/plan/totals/monthly_cost_year1_in_euro",
-        "/plan/totals/levelized_cost_of_heat_in_euro_per_kwh",
-        f"/plan/by_group/{CostGroup.ENERGY.value}",
-        f"/plan/by_group/{CostGroup.CO2.value}",
-        "/plan/annual",
-        "/plan/cumulative",
-        "/plan/energy_year1",
-        "/plan/co2",
-        "/comparison/npv_delta_in_euro",
-        "/comparison/equivalent_annual_cost_delta_in_euro",
-        "/comparison/monthly_equivalent_cost_delta_in_euro",
-        "/comparison/monthly_cost_year1_delta_in_euro",
-        "/comparison/energy_bill_year1_delta_in_euro",
-        "/comparison/discounted_payback_year",
-        "/comparison/cumulative_delta",
-        "/comparison/lifecycle_co2_delta_in_kg",
-    )
-
-    #: The sentence the reason carries.
-    NOTE: ClassVar[str] = (
-        "the plan carries out measures that change energy use but have no physics in HiSim yet ({measures}), so the "
-        "energy the plan is priced with leaves out their savings: their cost is counted, and the energy bill, the CO2, "
-        "the NPV, the monthly cost and the payback year are those of the plan without their effect"
-    )
-
-    @staticmethod
-    def row_flag(measure_id: Optional[str], measure_ids: FrozenSet[str]) -> bool:
-        """Return a `by_subject` row's `energy_effect_not_simulated`: whether its measure's savings are missing.
-
-        Example: the row of `hydraulic_balancing` is true when the plan names it; a kept boiler's row (no measure) is
-        false.
-
-        Args:
-            measure_id: The row's `measure_id`, or None for a subject no measure created.
-            measure_ids: The plan's measures whose savings HiSim does not simulate.
-
-        Returns:
-            True exactly when the row belongs to one of them.
-        """
-        return measure_id is not None and measure_id in measure_ids
-
-    @classmethod
-    def reason(cls, measure_ids: Iterable[str]) -> Optional[Dict[str, Any]]:
-        """Return the document's top-level `energy_effect_not_simulated`, or None.
-
-        Args:
-            measure_ids: The plan's measures whose savings HiSim does not simulate.
-
-        Returns:
-            None when there are none; otherwise `{"code", "measure_ids", "figures", "note"}`, the measures sorted and
-                distinct and the figures :attr:`FIGURES`.
-        """
-        measures = sorted(set(measure_ids))
-        if not measures:
-            return None
-        return {
-            "code": cls.CODE,
-            "measure_ids": measures,
-            "figures": list(cls.FIGURES),
-            "note": cls.NOTE.format(measures=", ".join(measures)),
-        }

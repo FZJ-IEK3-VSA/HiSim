@@ -125,8 +125,8 @@ class MappingReport:
     REPLACES_SUBJECTS_FIELD: ClassVar[str] = "replaces_subjects"
 
     #: The key listing the measures the translation acts on whose energy effect HiSim does not simulate
-    #: (:attr:`MeasureLine.energy_effect_not_simulated`), in package order: their cost is counted and their savings
-    #: are left out, which ``result.json`` and ``economics_result.json`` flag (owner, 2026-12-21).
+    #: (:attr:`MeasureLine.energy_effect_not_simulated`), in package order: their cost is counted and their
+    #: effect on energy use is left out, which ``result.json`` and ``economics_result.json`` flag.
     ENERGY_EFFECT_NOT_SIMULATED_FIELD: ClassVar[str] = "energy_effect_not_simulated"
 
     #: The key of the measure half, one entry per measure of the package in package order.

@@ -140,7 +140,7 @@ class MeasureLine:
         note: The whitelist entry's note when the measure is listed, or the approximation's own
             sentence, or ``None``.
         energy_effect_not_simulated: Whether the measure changes energy use and HiSim does not simulate it, so the
-            figures leave out its savings; set by the economics-only handler
+            figures leave that effect out; set by the economics-only handler
             (:class:`~hisim.renovisor.economics_only.EconomicsOnly`). The line does not write it: the report lists
             the measures of the acted-on lines that state it under ``energy_effect_not_simulated``.
     """

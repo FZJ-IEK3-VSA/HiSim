@@ -44,6 +44,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatP
 from hisim.economics.provenance import ParameterProvenance, ProvenanceLedger
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME, KpiFinder
 from hisim.renovisor.constants import ComfortGrades, GradeScale
+from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.emitters import DesignDaySupply
 from hisim.renovisor.layers import EnvelopeLayers
 from hisim.renovisor.provenance import MissingField, Period, ProvenancedValue
@@ -658,8 +659,9 @@ class KpiBuilder:
             (:class:`~hisim.renovisor.result.RecordReading`), which is then the reason flag (a) is absent for;
             ``None`` when it was read.
         energy_effect_not_simulated: The measures of the package that change energy use without HiSim simulating it
-            (the mapping report's list of that name); every field of :attr:`MISSING_SAVINGS_FIELDS` is ``PARTIAL``
-            for them and its source names them.
+            (the mapping report's list of that name). Every simulated figure such a measure could change is
+            ``PARTIAL`` and its source names the measures: the energy demand, the emissions and the self-sufficiency
+            for all of them, the figures of the rooms and their heating for those that act there.
     """
 
     #: The prefix every missing KPI field carries in ``result.json["missing"]``.
@@ -683,9 +685,8 @@ class KpiBuilder:
         KpiField.THERMAL_INSULATION_EFFECT,
     )
 
-    #: The fields the savings of a measure HiSim does not simulate would change: the energy bought and the CO2 it
-    #: emits (owner, 2026-12-21). Their money is in ``economics_result.json``, which flags it there.
-    MISSING_SAVINGS_FIELDS: ClassVar[Tuple[KpiField, ...]] = (KpiField.ENERGY_DEMAND, KpiField.EMISSIONS)
+    #: What a figure's source says of the measures whose effect it leaves out.
+    NOT_SIMULATED_CLAUSE: ClassVar[str] = "; leaves out the effect on {what} of {measures}, which HiSim does not simulate"
 
     def __init__(
         self,
@@ -788,6 +789,7 @@ class KpiBuilder:
             self._absent(field, "the simulated period is empty, so no annual figure can be derived from it")
             return None
         source = f"{KpiDocument.FILE_NAME}: '{name}'"
+        clause, incomplete = self._energy_effect()
         if field is KpiField.ENERGY_DEMAND:
             source += (
                 "; delivered energy bought over every carrier (Q22), summed by HiSim from "
@@ -797,24 +799,33 @@ class KpiBuilder:
             source += f"; scaled to a year by 1 / {fraction:.6g}"
         return ProvenancedValue.computed(
             value / fraction,
-            source + self._missing_savings_clause(field),
+            source + clause,
             self._period,
             short_run=not self._period.is_full_year(),
-            energy_effect_not_simulated=self._misses_savings(field),
+            energy_effect_not_simulated=incomplete,
         ).to_json()
 
-    def _misses_savings(self, field: KpiField) -> bool:
-        """Return whether a field leaves out the savings of a measure of the package HiSim does not simulate."""
-        return bool(self._not_simulated) and field in self.MISSING_SAVINGS_FIELDS
+    def _energy_effect(self) -> Tuple[str, bool]:
+        """Return what an energy figure's source says of the package's unsimulated measures, and whether there is one.
 
-    def _missing_savings_clause(self, field: KpiField) -> str:
-        """Return what a field's source appends for the measures whose savings it leaves out, or ``""``.
-
-        Example: ``"; leaves out the savings of hydraulic_balancing, which HiSim does not simulate"``.
+        It holds for the energy demand, the emissions and the self-sufficiency: every such measure changes how much
+        energy the home buys, generates or uses itself. Example: ``("; leaves out the effect on energy use of
+        hydraulic_balancing, which HiSim does not simulate", True)``, or ``("", False)`` without such a measure.
         """
-        if not self._misses_savings(field):
-            return ""
-        return f"; leaves out the savings of {', '.join(self._not_simulated)}, which HiSim does not simulate"
+        return self._left_out("energy use", self._not_simulated)
+
+    def _room_effect(self) -> Tuple[str, bool]:
+        """Return the same for a figure of the rooms and their heating: the comfort grades, the underheating, the generator's reach.
+
+        A measure that changes the home's electricity only, such as a car charged at home, is not named there.
+        """
+        measures = tuple(measure for measure in self._not_simulated if measure not in EconomicsOnly.ELECTRICITY_ONLY)
+        return self._left_out("the rooms and their heating", measures)
+
+    @classmethod
+    def _left_out(cls, what: str, measures: Sequence[str]) -> Tuple[str, bool]:
+        """Return the source clause for the measures whose effect a figure leaves out, and whether there is one."""
+        return (cls.NOT_SIMULATED_CLAUSE.format(what=what, measures=", ".join(measures)), True) if measures else ("", False)
 
     def _rate(self, name: str) -> Optional[Dict[str, Any]]:
         """Return one rate, published as the run computed it.
@@ -831,11 +842,12 @@ class KpiBuilder:
                 KpiField.SELF_SUFFICIENCY, f"the run's {KpiDocument.FILE_NAME} has no KPI '{name}'"
             )
             return None
-        return ProvenancedValue(
-            value=value,
-            provenance=Provenance.SIMULATED,
-            source=f"{KpiDocument.FILE_NAME}: '{name}'; a rate, so it is not scaled to a year",
-            period=self._period,
+        clause, incomplete = self._energy_effect()
+        return ProvenancedValue.computed(
+            value,
+            f"{KpiDocument.FILE_NAME}: '{name}'; a rate, so it is not scaled to a year{clause}",
+            self._period,
+            energy_effect_not_simulated=incomplete,
         ).to_json()
 
     def _emissions(self) -> Optional[Dict[str, Any]]:
@@ -883,13 +895,14 @@ class KpiBuilder:
             )
         inputs = self._lifecycle_co2.operational_inputs()
         self._inputs[KpiField.EMISSIONS.value] = inputs
+        clause, incomplete = self._energy_effect()
         return ProvenancedValue.computed(
             value,
-            source + self._missing_savings_clause(KpiField.EMISSIONS),
+            source + clause,
             self._period,
             short_run=not self._period.is_full_year(),
             inputs=inputs,
-            energy_effect_not_simulated=self._misses_savings(KpiField.EMISSIONS),
+            energy_effect_not_simulated=incomplete,
         ).to_json()
 
     def _embodied_co2(self) -> Optional[Dict[str, Any]]:
@@ -987,14 +1000,13 @@ class KpiBuilder:
         rounded = ComfortSources.rounded(degree_hours)
         unit = (self._document.unit(name) if self._document is not None else None) or ComfortSources.FALLBACK_UNIT
         decimals = ComfortSources.DECIMALS
-        return ProvenancedValue(
-            value=scale.grade(rounded),
-            provenance=Provenance.SIMULATED,
-            source=(
-                f"{KpiDocument.FILE_NAME}: '{name}' = {rounded:.{decimals}f} {unit} over the simulated "
-                f"year; Rating 5..1, 5 the best: {scale.describe()} (hisim-sska, TO BE REVIEWED)"
-            ),
-            period=self._period,
+        clause, incomplete = self._room_effect()
+        return ProvenancedValue.computed(
+            scale.grade(rounded),
+            f"{KpiDocument.FILE_NAME}: '{name}' = {rounded:.{decimals}f} {unit} over the simulated "
+            f"year; Rating 5..1, 5 the best: {scale.describe()} (hisim-sska, TO BE REVIEWED){clause}",
+            self._period,
+            energy_effect_not_simulated=incomplete,
         ).to_json()
 
     def _comfort(self) -> Optional[Dict[str, Any]]:
@@ -1032,6 +1044,7 @@ class KpiBuilder:
             The leaves that could be read, or ``None`` when none could.
         """
         leaves: Dict[str, Any] = {}
+        clause, incomplete = self._room_effect()
         for leaf, name in sources.items():
             value = self._document.number(name) if self._document is not None else None
             if value is None:
@@ -1042,11 +1055,11 @@ class KpiBuilder:
                     )
                 )
                 continue
-            leaves[leaf] = ProvenancedValue(
-                value=value,
-                provenance=Provenance.SIMULATED,
-                source=f"{KpiDocument.FILE_NAME}: '{name}', over the simulated period",
-                period=self._period,
+            leaves[leaf] = ProvenancedValue.computed(
+                value,
+                f"{KpiDocument.FILE_NAME}: '{name}', over the simulated period{clause}",
+                self._period,
+                energy_effect_not_simulated=incomplete,
             ).to_json()
         return leaves or None
 
@@ -1079,10 +1092,9 @@ class KpiBuilder:
             for leaf in flag_leaves:
                 self._missing.append(MissingField(field=f"{self.MISSING_PREFIX}.{field.value}.{leaf}", reason=reason))
         else:
-            leaves[HeatingAdequacySources.REQUIRED_SUPPLY] = ProvenancedValue(
-                value=supply.required_supply_temperature_in_celsius,
-                provenance=Provenance.SIMULATED,
-                source=supply.source,
+            clause, incomplete = self._room_effect()
+            leaves[HeatingAdequacySources.REQUIRED_SUPPLY] = ProvenancedValue.computed(
+                supply.required_supply_temperature_in_celsius, supply.source + clause, energy_effect_not_simulated=incomplete
             ).to_json()
             cannot_reach = supply.cannot_reach()
             if supply.maximal_supply_temperature_in_celsius is None or cannot_reach is None:
@@ -1097,13 +1109,11 @@ class KpiBuilder:
                     provenance=Provenance.SIMULATED,
                     source=supply.source,
                 ).to_json()
-                leaves[HeatingAdequacySources.CANNOT_REACH] = ProvenancedValue(
-                    value=cannot_reach,
-                    provenance=Provenance.SIMULATED,
-                    source=(
-                        f"{HeatingAdequacySources.REQUIRED_SUPPLY} > {HeatingAdequacySources.MAXIMAL_SUPPLY}; the run "
-                        "went ahead either way (emitter spec D6)"
-                    ),
+                leaves[HeatingAdequacySources.CANNOT_REACH] = ProvenancedValue.computed(
+                    cannot_reach,
+                    f"{HeatingAdequacySources.REQUIRED_SUPPLY} > {HeatingAdequacySources.MAXIMAL_SUPPLY}; the run "
+                    f"went ahead either way (emitter spec D6){clause}",
+                    energy_effect_not_simulated=incomplete,
                 ).to_json()
         leaves.update(self._kpi_leaves(field, HeatingAdequacySources.GENERATOR_REACH_KPIS) or {})
         return leaves or None
@@ -1218,6 +1228,15 @@ class KpiSchema:
     #: emission factors, for one, are AI estimates nobody has checked yet.
     UNREVIEWED_CONDITION: ClassVar[str] = "PARTIAL when an input is a cost-database value an AI estimated and nobody checked"
 
+    #: When an energy figure is PARTIAL whatever the period, and when a figure of the rooms and their heating is.
+    ENERGY_EFFECT_CONDITION: ClassVar[str] = (
+        "PARTIAL when the package carries out a measure that changes energy use without HiSim simulating it; the source names it"
+    )
+    ROOM_EFFECT_CONDITION: ClassVar[str] = (
+        "PARTIAL when the package carries out a measure that changes the rooms or their heating without HiSim simulating it; the "
+        "source names it"
+    )
+
     #: When the embodied-carbon figure is absent instead of published. A partial sum over some of
     #: a building's insulation would read as the whole building's carbon, so it is all or nothing.
     EMBODIED_CO2_WHEN: ClassVar[str] = (
@@ -1255,7 +1274,7 @@ class KpiSchema:
                 KpiField.ENERGY_DEMAND.value,
                 f"all_kpis.json '{KpiSources.ENERGY_DEMAND_NAME}' (energy bought, Q22)",
                 Provenance.SIMULATED,
-                conditions=(cls.SCALED_CONDITION,),
+                conditions=(cls.SCALED_CONDITION, cls.ENERGY_EFFECT_CONDITION),
             ),
             PayloadFieldRow(
                 cls.BLOCK,
@@ -1263,13 +1282,14 @@ class KpiSchema:
                 f"{LifecycleCo2.FILE_NAME} {LifecycleCo2.PERSPECTIVE_ID}.{LifecycleCo2.BLOCK} "
                 "(operational CO2 per year, the cost engine's own country factors, Q22)",
                 Provenance.SIMULATED,
-                conditions=(cls.SCALED_CONDITION, cls.UNREVIEWED_CONDITION),
+                conditions=(cls.SCALED_CONDITION, cls.UNREVIEWED_CONDITION, cls.ENERGY_EFFECT_CONDITION),
             ),
             PayloadFieldRow(
                 cls.BLOCK,
                 KpiField.SELF_SUFFICIENCY.value,
                 f"all_kpis.json '{KpiSources.SELF_SUFFICIENCY_NAME}' (a rate, never scaled)",
                 Provenance.SIMULATED,
+                conditions=(cls.ENERGY_EFFECT_CONDITION,),
             ),
             PayloadFieldRow(
                 cls.BLOCK,
@@ -1312,6 +1332,7 @@ class KpiSchema:
                 Provenance.SIMULATED,
                 reason=ComfortSources.SHORT_RUN_REASON,
                 when=cls.COMFORT_WHEN,
+                conditions=(cls.ROOM_EFFECT_CONDITION,),
             ),
             PayloadFieldRow(
                 cls.BLOCK,
@@ -1325,6 +1346,7 @@ class KpiSchema:
                 Provenance.SIMULATED,
                 reason=ComfortSources.SHORT_RUN_REASON,
                 when=cls.COMFORT_WHEN,
+                conditions=(cls.ROOM_EFFECT_CONDITION,),
             ),
             PayloadFieldRow(
                 cls.BLOCK,
@@ -1336,6 +1358,7 @@ class KpiSchema:
                 Provenance.SIMULATED,
                 reason="the run's all_kpis.json has no KPI of that leaf",
                 when=cls.KPI_LEAF_WHEN,
+                conditions=(cls.ROOM_EFFECT_CONDITION,),
             ),
             PayloadFieldRow(
                 cls.BLOCK,
@@ -1351,5 +1374,6 @@ class KpiSchema:
                 Provenance.SIMULATED,
                 reason=HeatingAdequacySources.NO_WATER_CIRCUIT_REASON,
                 when=cls.GENERATOR_REACH_WHEN,
+                conditions=(cls.ROOM_EFFECT_CONDITION,),
             ),
         )

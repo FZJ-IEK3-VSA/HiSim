@@ -769,13 +769,11 @@ class ProbeSet:
         # condition of its own.
         "pair:flow_temperature_on_district_heating": (
             {"already_performed_measures.heating_system.type_of_system": "district_heating",
-             "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 40},
-            None,
+             "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 40}, None,
         ),
         "pair:flow_temperature_on_electric_heating": (
             {"already_performed_measures.heating_system.type_of_system": "electric_heating",
-             "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 40},
-            None,
+             "already_performed_measures.heat_distribution_system.design_flow_temperature_in_celsius": 40}, None,
         ),
         "pair:dhw_heat_pump_on_heat_pump": (
             {"already_performed_measures.heating_system.type_of_system": "air_source_heat_pump",
@@ -786,17 +784,19 @@ class ProbeSet:
             {"already_performed_measures.heating_system.type_of_system": "air_source_heat_pump"},
             [{"id": "hot_water_system", "options": {"type_of_system": "outdoor_air_heat_pump_water_heater"}}],
         ),
-        # Direct electric heating has no water circuit, so a stated emitter is not used; the two
-        # emitters that are otherwise used announce it (low_temperature_radiator is listed anyway).
+        # Direct electric heating has no water circuit, so a stated emitter is not used; each
+        # emitter HiSim models announces it.
         "pair:surface_heating_on_electric_heating": (
             {"already_performed_measures.heating_system.type_of_system": "electric_heating",
-             "already_performed_measures.heat_distribution_system.type_of_system": "surface_heating"},
-            None,
+             "already_performed_measures.heat_distribution_system.type_of_system": "surface_heating"}, None,
+        ),
+        "pair:low_temperature_radiator_on_electric_heating": (
+            {"already_performed_measures.heating_system.type_of_system": "electric_heating",
+             "already_performed_measures.heat_distribution_system.type_of_system": "low_temperature_radiator"}, None,
         ),
         "pair:conventional_radiator_on_electric_heating": (
             {"already_performed_measures.heating_system.type_of_system": "electric_heating",
-             "already_performed_measures.heat_distribution_system.type_of_system": "conventional_radiator"},
-            None,
+             "already_performed_measures.heat_distribution_system.type_of_system": "conventional_radiator"}, None,
         ),
         # The building's emitters stated as {} beside direct electric heating or a storage heater are
         # not used either; the list's measure-level entry says so, which only these pairs reach.
@@ -2073,8 +2073,8 @@ class Conditions:
     above the W35 SCOP beside it (``heating.scop.w55_above_w35``) and a W55 rated output above the
     W35 output (``heating.power.w55_above_w35``), each on the building's generator and on a planned
     one, are refused whatever the two numbers are, and a room set point not below the design return of the emitters
-    (``heating.set_point.not_below_emitter_return``) is refused at 28 °C beside floor heating and
-    low-temperature radiators, while 27 °C passes. Such a request comes back with the problem in
+    (``heating.set_point.not_below_emitter_return``) is refused at 28 °C beside floor heating,
+    while 27 °C passes. Such a request comes back with the problem in
     ``problems.json``; announcing them is bead hisim-capability-relational-rules-9ba5. A fourth
     unannounced case depends on a value and an absence: the emitter measure in a house that already
     heats directly with electricity is refused (``heat_distribution.no_water_circuit``) both when

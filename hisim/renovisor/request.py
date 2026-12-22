@@ -2517,9 +2517,7 @@ class SemanticChecks:
         (the twin's recorded ``Building`` value), which is below every design return, and is not checked; neither is
         a house whose generator has no water circuit (:attr:`GENERATORS_WITHOUT_WATER_CIRCUIT`, and
         ``electric_storage_heater``, which is written as direct electric heating and is no :class:`HeatGenerator`).
-        The emitters are the ones the translator writes, after its substitution
-        (:class:`~hisim.renovisor.translate.EmitterSubstitution`: a low-temperature radiator runs as floor heating),
-        and the design return is that emitter's at the design point the translator gives it
+        The design return is the emitter's at the design point the translator gives it
         (:class:`~hisim.renovisor.emitters.EmitterDesignPoint`, emitter spec §4.8.4): under the class of the house's
         own generator for the building as stated and for new emitters, under the stated generator's for emitters a
         package keeps. The design return is the lower one for a heat pump: radiators return at 55 °C designed for a
@@ -2536,11 +2534,9 @@ class SemanticChecks:
             One problem per refused set point, on the leaf that states it: the building's occurrence, or the
             measure's option when a measure sets it. A set point both houses refuse on the same leaf is reported once.
         """
-        # Function-local: the translator and the emitters import this module, and the substitution is the
-        # translator's, the design point per origin the emitters'.
+        # Function-local: the emitters import this module, and the design point per origin is theirs.
         # pylint: disable=import-outside-toplevel
         from hisim.renovisor.emitters import EmitterDesignPoint, EmitterOrigin, EmitterRating
-        from hisim.renovisor.translate import EmitterSubstitution
 
         occurrences = inventory.get("already_performed_measures") or {}
         stated_set_point = cls._occurrence_option(occurrences, cls.ROOM_TEMPERATURE_MEASURE)
@@ -2583,22 +2579,20 @@ class SemanticChecks:
             if bound is not None and not bound.holds(set_point_in_celsius):
                 continue
             requested = HeatDistributionType(emitter_value)
-            written = EmitterSubstitution.written_as(requested)
             design_point = EmitterDesignPoint.of(
                 origin,
                 house_generator=HeatGenerator(generator_value),
                 base_case_generator=HeatGenerator(stated_generator) if origin is EmitterOrigin.KEPT else None,
             )
-            design_return_in_celsius = design_point.design(written.hisim_member).maximal_return_temperature_in_celsius
+            design_return_in_celsius = design_point.design(requested.hisim_member).maximal_return_temperature_in_celsius
             if set_point_in_celsius < design_return_in_celsius or path in problems:
                 continue
-            simulated_as = "" if written is requested else f", simulated as {written.value}"
             problems[path] = Problem(
                 path=path,
                 code=ProblemCode.HEATING_SET_POINT_NOT_BELOW_EMITTER_RETURN,
                 message=(
                     f"the room set point of {set_point_in_celsius:g} °C is not below the design return of "
-                    f"{design_return_in_celsius:g} °C of the {requested.value} emitters{simulated_as}: emitters "
+                    f"{design_return_in_celsius:g} °C of the {requested.value} emitters: emitters "
                     "heat a room only from water warmer than the room, so state a set point below "
                     f"{design_return_in_celsius:g} °C or other emitters"
                 ),

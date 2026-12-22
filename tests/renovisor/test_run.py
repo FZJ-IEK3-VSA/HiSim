@@ -6,13 +6,7 @@ and a package. Each has to exit 0 and leave every file of §2.2 behind, the pack
 the building's heating demand, and the payload has to carry its values with their provenance and
 name the fields it could not fill.
 
-The package is the vendored mockup **verbatim**, low-temperature radiator and all. The
-lifecycle cost engine still has no cost database row for that emitter
-(``hisim/economics/adapter.py`` ``_hds_facts`` returns ``None`` for it on purpose, with its own
-test) and decision D7 of the cost specification aborts a whole evaluation on an unresolvable
-subject -- so the translator writes surface heating for it and reports the substitution, per
-the step 8 addendum. :class:`TestTheLowTemperatureRadiatorBlocker` points at the cost adapter
-rather than at a run, so the day a row is added it fails and the substitution can go.
+The package is the vendored mockup **verbatim**, low-temperature radiators and all.
 """
 
 import copy
@@ -30,9 +24,6 @@ from hisim.renovisor.capabilities import ProbeKind, ProbeSet
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.run import Calculation, ExitCode, Outputs
 from hisim.renovisor.simulation import Period
-from hisim.renovisor.translate import EmitterSubstitution
-from hisim.renovisor.vocabulary import HeatDistributionType
-from hisim.renovisor.whitelist import Whitelist
 
 BASE_FILES = Path(__file__).resolve().parents[2] / "energy_systems"
 
@@ -64,9 +55,7 @@ def bare_document() -> Dict[str, Any]:
 def package_document() -> Dict[str, Any]:
     """Return the vendored mockup: its five-measure package, nothing edited.
 
-    The mockup asks for ``heat_distribution_system: low_temperature_radiator``, which the translator
-    writes as surface heating and reports as ``not_implemented_yet`` with its sentence, so the one
-    example both sides of the contract point at is the one that runs here.
+    The one example both sides of the contract point at is the one that runs here.
     """
     return copy.deepcopy(ContractFiles.request_mockup())
 
@@ -238,56 +227,6 @@ class TestTheResultPayload:
         }
         realized = (tmp_path / "flagged" / "realized.energy_system.yaml").read_text(encoding="utf-8")
         assert f"flow_temperature_in_celsius: {required}" in realized
-
-
-@pytest.mark.base
-class TestTheLowTemperatureRadiatorBlocker:
-    """A pinned gap: the Irish cost database has no price for a low-temperature radiator.
-
-    ``devices_IE.json`` has no row for the emitter and decision D7 of the cost
-    specification aborts the whole evaluation on an unresolvable subject, so a package installing
-    exactly that emitter -- as a heat-pump retrofit naturally would -- could not complete at all.
-    The translator therefore writes surface heating for it and says so, which is a stated
-    approximation rather than a hidden one.
-
-    This test points at the reason rather than at the workaround: the day ``devices_IE.json`` gains
-    a row for ``HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR``, this fails, and the substitution together with its two whitelist entries can go --
-    T-NIY will demand it, because nothing will reach them any more.
-    """
-
-    def test_the_irish_cost_database_still_has_no_row_for_the_emitter(self) -> None:
-        """The whole reason the substitution exists, asserted where the reason lives."""
-        from hisim.economics.database import CostDatabase
-        from hisim.loadtypes import ComponentType
-
-        database = CostDatabase()
-
-        assert not database.has_device_entry(ComponentType.HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR, "IE")
-        assert database.has_device_entry(ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING, "IE")
-
-    def test_the_translator_writes_the_priced_emitter_and_reports_the_substitution(self) -> None:
-        """Written into the file as floor heating, into the report as the value that was asked."""
-        assert (
-            EmitterSubstitution.written_as(HeatDistributionType.LOW_TEMPERATURE_RADIATOR)
-            is HeatDistributionType.SURFACE_HEATING
-        )
-        assert EmitterSubstitution.written_as(
-            HeatDistributionType.LOW_TEMPERATURE_RADIATOR
-        ).hisim_member.name == "FLOORHEATING"
-        assert EmitterSubstitution.is_substituted(HeatDistributionType.CONVENTIONAL_RADIATOR) is False
-
-    def test_the_two_whitelist_entries_carry_the_reason(self) -> None:
-        """A user reads the sentence, so the sentence is what the list is checked on."""
-        notes = {
-            entry.item: entry.note
-            for entry in Whitelist.load().entries()
-            if entry.item == "heat_distribution_system.type_of_system"
-            or entry.item.startswith("heat_distribution_system.type_of_system=")
-        }
-        sentence = notes["heat_distribution_system.type_of_system=low_temperature_radiator"]
-
-        assert "no cost row" in sentence.lower()
-        assert "modelled as surface heating" in sentence.lower()
 
 
 @pytest.mark.system_setups

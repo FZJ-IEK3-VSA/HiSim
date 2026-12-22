@@ -758,12 +758,11 @@ class TestTheDocument:
         ]
         # hisim-vdbp: direct electric heating has no water circuit, so the emitter it still states is not used.
         emitters = {item["value"]: item for item in fields["home_inventory.already_performed_measures.heat_distribution_system.type_of_system"]["values"]}
-        for emitter in ("surface_heating", "conventional_radiator"):
+        for emitter in ("surface_heating", "low_temperature_radiator", "conventional_radiator"):
             assert emitters[emitter]["conditions"] == [{
                 "when": electric, "status": "not_implemented_yet",
                 "note": "The emitter is not used because direct electric heating has no water circuit.",
             }]
-        assert "conditions" not in emitters["low_temperature_radiator"]
         # The building's emitters stated as {} beside direct electric heating or a storage heater are not used either.
         storage_heater = [{"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["electric_storage_heater"]}]
         occurrence = fields["home_inventory.already_performed_measures.heat_distribution_system"]
@@ -845,7 +844,7 @@ class TestTheDocument:
                     assert any(name.startswith("pair:") for name in holding), condition
                     found.append(condition)
         # The collector on oil (the measure and its value), the hot-water heat pump beside a heat pump
-        # (the field's value and the option's value) and the two wet emitters beside electric heating,
+        # (the field's value and the option's value) and the three wet emitters beside electric heating,
         # plus the flow temperature on each of the three heat pumps, on district heating and on direct
         # electric heating, each listed for another reason than on a boiler (owner decisions 2026-12-05
         # and 2026-12-08); v1's seasonal-efficiency conditions went with the field (missing from the contract); per SCOP
@@ -868,7 +867,7 @@ class TestTheDocument:
         # (owner decision D15 of 2026-12-14): four values beside electric_heating and electric_storage_heater,
         # and the building's collector supplies (dhw_only and dhw_and_space_heating) approximated beside a
         # planned collector that states either supplies value (hisim-planned-collector-beside-stated-supplies-c566).
-        assert len(found) == 11 + 2 * (15 + 2) + building + plan + 1 + 2 + 4 * 2 + 2 * 2 == 208
+        assert len(found) == 12 + 2 * (15 + 2) + building + plan + 1 + 2 + 4 * 2 + 2 * 2 == 209
 
     @pytest.mark.base
     def test_a_pair_with_the_entrys_status_but_its_own_note_is_a_condition(self) -> None:
@@ -2127,7 +2126,7 @@ class TestEveryConditionHolds:
         return bool(word == condition["status"] and (note or f"{word} when the request also states {Conditions.describe(condition['when'])}") == condition["note"])
 
     def test_every_condition_holds_for_its_terms_and_needs_each_of_them(self, document: CapabilityDocument) -> None:
-        """All 208 conditions hold on the probe they qualify plus their terms, and none holds with a term left out."""
+        """All 209 conditions hold on the probe they qualify plus their terms, and none holds with a term left out."""
         runner = ProbeRunner()
         measured = {result.probe.name: result for result in document.results}
         failures = []
@@ -2148,5 +2147,5 @@ class TestEveryConditionHolds:
                 if self._holds(without, level, leaf, condition):
                     failures.append((f"holds without {term}", probe.name, condition))
 
-        assert len(cases) == 208
+        assert len(cases) == 209
         assert not failures

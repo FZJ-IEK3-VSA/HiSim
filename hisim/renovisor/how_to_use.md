@@ -349,20 +349,23 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   `not_implemented_yet` ("not used because direct electric heating has no water circuit").
 - **The emitters' design point follows the generator they were built for** (D11, D12,
   `EmitterDesignPoint`): radiators are 70/55 °C designed for a boiler or district heating and
-  55/45 °C for a heat pump; floor heating is 35/28 °C under both. Every translated file states the
+  55/45 °C for a heat pump; low-temperature radiators are 55/45 °C and 45/35 °C; floor heating is
+  35/28 °C under both. Every translated file states the
   class as `HeatDistributionController.config.emitter_design_supply_class` (`CONVENTIONAL` or
   `LOW_TEMPERATURE`). The house's own emitters and new ones take the class of the generator the
   house has after the package; kept emitters keep the class of the house's original generator,
   since the contract states no design temperature. So a gas house's radiators stay 70/55 °C beside a
   planned heat pump, a heat-pump house's stay 55/45 °C beside a new gas boiler, and only the emitter
-  measure gives new emitters the new generator's design point. A low-temperature radiator is still
-  written as floor heating (D9), so it runs at 35/28 °C.
+  measure gives new emitters the new generator's design point. A low-temperature radiator is
+  written as itself since translator 6.4.0; before, it was written as floor heating at 35/28 °C.
+  It needs a cost row of its own: Ireland has one, and a request of a country without one stops at
+  exit 5.
 - The mapping report states the rating under the derived path
   `house.heat_distribution.emitter_design_load_in_watt` (`defaulted`, with the rule that gave it, the
   design point and where its class comes from).
 - A room set point not below the design return of the emitters that heat the room, in the house as
   stated or after the package, is refused (`heating.set_point.not_below_emitter_return`, exit 2):
-  floor heating, and the low-temperature radiator written as it, return at 28 °C.
+  floor heating returns at 28 °C, a low-temperature radiator beside a heat pump at 35 °C.
 - **A heat pump is rated at the supply its emitters need on the design day**, T_dd, the heating
   curve at the design temperature: the translator writes T_dd as its `flow_temperature_in_celsius`
   (bead hisim-renovisor-drop-52c-rating-floor-3c7r dropped the former 52 °C floor now that the

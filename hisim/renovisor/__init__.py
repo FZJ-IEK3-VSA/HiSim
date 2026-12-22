@@ -119,4 +119,7 @@ the translator's own build rather than a user's request.
 #: economic register keeps the output nearer the rating flow temperature before any measure, so a kept
 #: heat pump costs the same with and without the package. A T_dd outside the heat pump assemblies' 12 to
 #: 90 °C ``flow_temperature_in_celsius`` range ends the translation with exit 3.
-TRANSLATOR_VERSION: str = "6.3.0"
+#: ``6.4.0`` low-temperature radiators are written as themselves instead of as floor heating, since the Irish cost
+#: database has a row for them: beside a heat pump they are designed for 45/35 °C instead of floor heating's 35/28 °C, so the heat pump uses more
+#: electricity, and the capability document announces them as ``used``.
+TRANSLATOR_VERSION: str = "6.4.0"

@@ -170,7 +170,8 @@ PR 3 and uws3 has landed.
 **D9 — the low-temperature radiator's cost row is added and the translator's substitution (written as floor heating)
 dropped, after the sizing** (owner, 2026-11-03, bead hisim-renovisor-translator-epc.1, P2). With emitter sizing the
 substitution distorts more: a package with low-temperature radiators would run at floor heating's 35 °C instead of
-55 °C.
+55 °C. *Done 2026-12-22* (translator 6.4.0): the row exists for Ireland, and the translator writes the emitter as
+itself; beside a heat pump it is designed for 45/35 °C (D11).
 
 **D10 — the energy manager decides its set-point raise with information about its own effect: the budget is the
 surplus after the battery with the heat pump's own need in place of its actual draw, the own need is taken from the

@@ -140,11 +140,24 @@ def test_no_mode_reads_the_arrays_size(mode: str) -> None:
         getattr(UnsizedConfigView(sizes[1], step.kind), "power_in_watt")
 
 
+@pytest.mark.parametrize("mode", list(Given.MODES))
+def test_the_system_loss_moves_no_key(mode: str) -> None:
+    """Catches a loss that enters the prepared ratios: arrays that differ only in it share one cache entry, in every mode."""
+    [step] = PreparationStep.steps_of(PVSystemConfig)
+
+    keys = {step.key_of(Given.request(Given.array(system_loss_in_percent=loss, **Given.MODES[mode]))) for loss in (0.0, 14.0, 30.0)}
+
+    assert len(keys) == 1
+
+
 @pytest.mark.parametrize("mode", [mode for mode in Given.MODES if mode != "parameters fetched online"])
 def test_the_output_of_an_array_is_its_ratio_times_its_size(mode: str, tmp_path: pathlib.Path) -> None:
-    """Catches a size that enters the output twice, or not at all, in any mode that runs without the internet."""
+    """Catches a size that enters the output twice, or not at all, in any mode that runs without the internet.
+
+    The arrays have no system loss, which would reduce the electricity but not the sun.
+    """
     parameters = Given.parameters(tmp_path)
-    parameters_of_mode = Given.MODES[mode]
+    parameters_of_mode = {**Given.MODES[mode], "system_loss_in_percent": 0.0}
     [ratios] = PvSeriesStep.produce_missing([Given.request(Given.array(**parameters_of_mode))], parameters)
     assert ratios.ac_power_ratio.max() > 0.01
     for power_in_watt in (1_000.0, 50_000.0):

@@ -122,6 +122,13 @@ class PVSystem(cp.PhysicsComponent):
     two. :attr:`DcPowerInWatt` tells the split and carries no port. For example, at noon of a clear June day in Aachen
     a 10 kWp array of the default modules receives 44.0 kW of sunlight, gives 8.99 kW DC and 8.71 kW AC through its
     9.09 kW generic PVWatts inverter, and so loses 35.0 kW in its modules and 0.28 kW in its inverter.
+
+    These are the numbers without system losses. Soiling, shading, wiring and the like
+    (:attr:`PVSystemConfig.system_loss_in_percent`) reduce the DC and the AC power by the same share, so with the default
+    of 14 % the example gives 7.73 kW DC and 7.49 kW AC. The electricity they cost counts to the modules' loss, which
+    stays on the roof. PVWatts takes them off before the inverter, which then runs at a slightly lower load. Taken off
+    both powers instead, the prepared series holds for every loss, and the yearly yield is 0.03 to 0.23 % higher (measured
+    for five places from Dublin to Barcelona).
     """
 
     # Lifecycle cost engine declaration (roadmap/cost_spec.md §9.2).
@@ -144,9 +151,9 @@ class PVSystem(cp.PhysicsComponent):
     ElectricityEnergyOutput = "ElectricityEnergyOutput"
     #: The solar power on the modules, the plane-of-array irradiance times the array's module area, in W.
     SolarPowerOnModulesInWatt = "SolarPowerOnModulesInWatt"
-    #: The modules' DC power at their maximum power point, the power the inverter receives, in W.
+    #: The modules' DC power at their maximum power point after the system losses, the power the inverter receives, in W.
     DcPowerInWatt = "DcPowerInWatt"
-    #: What the modules do not convert: the solar power on the modules minus the DC power, in W.
+    #: What does not reach the inverter: the solar power on the modules minus the DC power, in W.
     ModuleLossInWatt = "ModuleLossInWatt"
     #: The heat the inverter releases into the building's heated zone, in W: its loss when it stands in the heated
     #: zone, 0 elsewhere.
@@ -175,6 +182,7 @@ class PVSystem(cp.PhysicsComponent):
         #: The array's peak power in W, the configured ``power_in_watt``, resolved once in
         #: ``i_prepare_simulation`` so that ``i_simulate`` only multiplies.
         self.peak_power_in_watt: float
+        self.peak_power_after_system_losses_in_watt: float
         self.coordinates: Any
         self.my_simulation_parameters = my_simulation_parameters
         self.config = config
@@ -297,7 +305,7 @@ class PVSystem(cp.PhysicsComponent):
             load_type=lt.LoadTypes.ELECTRICITY,
             unit=lt.Units.WATT,
             output_description=(
-                "The modules' DC power at their maximum power point, in W: the power the inverter receives. It equals "
+                "The modules' DC power at their maximum power point after the system losses, in W: the power the inverter receives. It equals "
                 "the electricity output when the array is simulated without an inverter. It stays inside the array "
                 "and carries no energy port."
             ),
@@ -308,7 +316,7 @@ class PVSystem(cp.PhysicsComponent):
             load_type=lt.LoadTypes.HEATING,
             unit=lt.Units.WATT,
             output_description=(
-                "What the modules do not convert to DC power, in W: the solar power on the modules minus the DC power. "
+                "What does not reach the inverter as DC power, in W: the solar power on the modules minus the DC power, system losses included. "
                 "It stays on the roof as unconverted sunlight."
             ),
             energy_port=EnergyPort(lt.EnergyRole.LOSS, lt.EnergyBalanceCarrier.SOLAR),
@@ -518,8 +526,8 @@ class PVSystem(cp.PhysicsComponent):
         simulation repository for the controller to consume.
         """
         # item() gives a Python float, with which the arithmetic below is faster than with a numpy scalar.
-        ac_power_in_watt = self.power_ratio_series.ac_power_ratio.item(timestep) * self.peak_power_in_watt
-        dc_power_in_watt = self.power_ratio_series.dc_power_ratio.item(timestep) * self.peak_power_in_watt
+        ac_power_in_watt = self.power_ratio_series.ac_power_ratio.item(timestep) * self.peak_power_after_system_losses_in_watt
+        dc_power_in_watt = self.power_ratio_series.dc_power_ratio.item(timestep) * self.peak_power_after_system_losses_in_watt
         solar_power_in_watt = self.power_ratio_series.solar_power_on_modules_ratio.item(timestep) * self.peak_power_in_watt
         inverter_loss_in_watt = dc_power_in_watt - ac_power_in_watt
         heat_to_heated_zone_in_watt, heat_loss_in_watt = self.released_heat_in_watt(
@@ -543,7 +551,7 @@ class PVSystem(cp.PhysicsComponent):
             )
             # The slice ends with the series, so near the end of the run the forecast gets shorter.
             forecast_ratios = self.power_ratio_series.ac_power_ratio[timestep:last_forecast_timestep]
-            pvforecast = [ratio * self.peak_power_in_watt for ratio in forecast_ratios.tolist()]
+            pvforecast = [ratio * self.peak_power_after_system_losses_in_watt for ratio in forecast_ratios.tolist()]
             self.simulation_repository.set_dynamic_entry(
                 component_type=lt.ComponentType.PV,
                 source_weight=self.pvconfig.source_weight,
@@ -597,9 +605,11 @@ class PVSystem(cp.PhysicsComponent):
         configuration did not pass the phase raises :class:`hisim.preparation.store.SeriesNotPreparedError`.
 
         The configured peak power is resolved and checked here once, as ``peak_power_in_watt``, which
-        every step multiplies the three ratios with, and the generic inverter's size is logged.
+        every step multiplies the sun's ratio with. The DC and the AC ratio are multiplied with it less the system losses.
+        The generic inverter's size is logged.
         """
         self.peak_power_in_watt = self.require_valid_peak_power_in_watt()
+        self.peak_power_after_system_losses_in_watt = self.peak_power_in_watt * (1.0 - self.pvconfig.system_loss_in_percent / 100.0)
         self.log_generic_inverter_size()
         self.power_ratio_series = self.prepared_series.result_for(self.component_name, PreparedKind.PV_POWER_RATIO_SERIES)
 

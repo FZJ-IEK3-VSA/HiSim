@@ -398,7 +398,7 @@
       "retrieved": "2026-07-07",
       "kind": "MARKET_SURVEY",
       "author": "human",
-      "notes": "Migrated 1:1 from hisim/components/configuration.py docstring citations; original retrieval date unknown."
+      "notes": "Migrated 1:1 from hisim/components/configuration.py docstring citations; original retrieval date unknown. Page opened by both estimators for batch 2026-12-22_de_energy_management_system. Excerpt: \"schnell mehr als 1000 Euro an. Die Montage ist dabei in der Regel enthalten. Hinzu k\u00f6nnen demzufolge \u2013 je nach Anbieter des HEMS \u2013 noch monatliche Geb\u00fchren f\u00fcr die\" Excerpt: \"schnell mehr als 1000 Euro an. Die Montage ist dabei in der Regel enthalten\" Excerpt: \"Zus\u00e4tzlich sind HEMS beim Kauf von der Umsatzsteuer befreit\""
     },
     {
       "id": "src_capex_30",
@@ -2450,7 +2450,7 @@
       "retrieved": "2026-12-22",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_assessments, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_de_controls_and_appliances, 2026-12-22_de_ventilation_co2_decided, 2026-12-22_de_cooler_and_micro_hydro. Excerpt: \"Die Steuer betr\u00e4gt f\u00fcr jeden steuerpflichtigen Umsatz 19 Prozent der Bemessungsgrundlage\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by both estimators for batches 2026-12-22_tank_and_pipe_insulation, 2026-12-22_de_heat_generators, 2026-12-22_de_solar_battery_and_stores, 2026-12-22_de_heat_distribution_and_meters. Excerpt: \"Die Steuer betr\u00e4gt f\u00fcr jeden steuerpflichtigen Umsatz 19 Prozent der Bemessungsgrundlage (\u00a7\u00a7 10, 11, 25 Abs. 3 und \u00a7 25a Abs. 3 und 4). (2) Die Steuer erm\u00e4\u00dfigt sich auf\" Excerpt: \"die Lieferungen von Solarmodulen an den Betreiber einer Photovoltaikanlage, einschlie\u00dflich der f\u00fcr den Betrieb einer Photovoltaikanlage wesentlichen Komponenten und der Speicher\" Excerpt: \"die Installation von Photovoltaikanlagen sowie der Speicher, die dazu dienen, den mit Solarmodulen erzeugten Strom zu speichern, wenn die Lieferung\" Excerpt: \"Die Steuer erm\u00e4\u00dfigt sich auf 0 Prozent\" Excerpt: \"Solarmodulen an den Betreiber einer Photovoltaikanlage\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_assessments, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_de_controls_and_appliances, 2026-12-22_de_ventilation_co2_decided, 2026-12-22_de_cooler_and_micro_hydro. Excerpt: \"Die Steuer betr\u00e4gt f\u00fcr jeden steuerpflichtigen Umsatz 19 Prozent der Bemessungsgrundlage\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by both estimators for batches 2026-12-22_tank_and_pipe_insulation, 2026-12-22_de_heat_generators, 2026-12-22_de_solar_battery_and_stores, 2026-12-22_de_heat_distribution_and_meters, 2026-12-22_de_energy_management_system. Excerpt: \"Die Steuer betr\u00e4gt f\u00fcr jeden steuerpflichtigen Umsatz 19 Prozent der Bemessungsgrundlage (\u00a7\u00a7 10, 11, 25 Abs. 3 und \u00a7 25a Abs. 3 und 4). (2) Die Steuer erm\u00e4\u00dfigt sich auf\" Excerpt: \"die Lieferungen von Solarmodulen an den Betreiber einer Photovoltaikanlage, einschlie\u00dflich der f\u00fcr den Betrieb einer Photovoltaikanlage wesentlichen Komponenten und der Speicher\" Excerpt: \"die Installation von Photovoltaikanlagen sowie der Speicher, die dazu dienen, den mit Solarmodulen erzeugten Strom zu speichern, wenn die Lieferung\" Excerpt: \"Die Steuer erm\u00e4\u00dfigt sich auf 0 Prozent\" Excerpt: \"Solarmodulen an den Betreiber einer Photovoltaikanlage\""
     },
     {
       "id": "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
@@ -5441,7 +5441,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_storages_and_control. Excerpt: \"ab ca. 499 \u20ac zzgl. ab 4,99 \u20ac/Monat\" Excerpt: \"ab ca. 550 \u20ac (Fachh\u00e4ndlerpreis), zzgl. Installation\" Excerpt: \"599 \u20ac einmalig zzgl. 14,99 \u20ac/Monat\""
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_storages_and_control. Excerpt: \"ab ca. 499 \u20ac zzgl. ab 4,99 \u20ac/Monat\" Excerpt: \"ab ca. 550 \u20ac (Fachh\u00e4ndlerpreis), zzgl. Installation\" Excerpt: \"599 \u20ac einmalig zzgl. 14,99 \u20ac/Monat\" Page opened by both estimators for batch 2026-12-22_de_energy_management_system. Excerpt: \"ab ca. 499 \u20ac zzgl. ab 4,99 \u20ac/Monat W\u00e4rmepumpe- und\""
     },
     {
       "id": "src_web_myenergi_ie_product_category_myenergi_shop_myenergi_products",
@@ -9426,7 +9426,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_tank_and_pipe_insulation, 2026-12-22_at_nl_low_temperature_radiators, 2026-12-22_nl_coatings_shading_and_covers, 2026-12-22_nl_ventilation_dehumidifiers_and_cooling, 2026-12-22_nl_building_works_and_electrics, 2026-12-22_at_heat_generators, 2026-12-22_de_heat_generators, 2026-12-22_de_solar_battery_and_stores, 2026-12-22_de_heat_distribution_and_meters. Excerpt: \"W\u00e4rmed\u00e4mmung von Rohrleitungen | \u2265 50\" Excerpt: \"Plattenheizk\u00f6rper, Stahl | \u2265 50\" Excerpt: \"Au\u00dfenanstriche, mineralischer Untergrund: Impr\u00e4gnierung auf Mauerwerk | 17\" Excerpt: \"347.111.25 | Jalousien/Raffstore: Aluminium | 30\" Excerpt: \"347.112.25 | Markisen | 20\" Excerpt: \"Luftf\u00fchrungskanal flexible (Kunststoff, Aluminium) | 30\" Excerpt: \"Entfeuchtung, K\u00fchler | 15\" Excerpt: \"Klimager\u00e4t (Direktverdampfer) (pro 1 kW) | 15\" Excerpt: \"Niederspannungsinstallationsanlagen | 30\" Excerpt: \"Regeleinrichtungen, Thermostatventile | 15\" Excerpt: \"421.129.25 | W\u00e4rmepumpe, Luft/Wasser (Elektro) | 18\" Excerpt: \"421.121.25 | Holzpellet-Heizkessel | 20\" Excerpt: \"421.113.25 | Gas-Brennwertkessel, wandh\u00e4ngend, unter 100 kW | 18\" Excerpt: \"Brenner, \u00d6lbrenner mit Gebl\u00e4se und Zubeh\u00f6r | 20\" Excerpt: \"Haus\u00fcbergabestation bei Fernw\u00e4rme mit indirektem Anschluss | 20\" Excerpt: \"Elektrische Heizung, Speicherheizger\u00e4t (DIN V 44570-60531/DIN 44572) | 25\" Excerpt: \"Photovoltaiksystem | 25\" Excerpt: \"Lithium Eisenphosphat (LFP) Batterie (pro 1kWh Speicherkapazit\u00e4t) | 15\" Excerpt: \"421.144.25 | Pufferspeicher | 20\" Excerpt: \"Trinkwasserspeicher | 20\" Excerpt: \"421.135.25 | Solarkollektoren, Flachkollektor | 20\" Excerpt: \"Warmwasser-Fu\u00dfbodenheizungen | \u2265 50\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_tank_and_pipe_insulation, 2026-12-22_at_nl_low_temperature_radiators, 2026-12-22_nl_coatings_shading_and_covers, 2026-12-22_nl_ventilation_dehumidifiers_and_cooling, 2026-12-22_nl_building_works_and_electrics, 2026-12-22_at_heat_generators, 2026-12-22_de_heat_generators, 2026-12-22_de_solar_battery_and_stores, 2026-12-22_de_heat_distribution_and_meters, 2026-12-22_de_energy_management_system. Excerpt: \"W\u00e4rmed\u00e4mmung von Rohrleitungen | \u2265 50\" Excerpt: \"Plattenheizk\u00f6rper, Stahl | \u2265 50\" Excerpt: \"Au\u00dfenanstriche, mineralischer Untergrund: Impr\u00e4gnierung auf Mauerwerk | 17\" Excerpt: \"347.111.25 | Jalousien/Raffstore: Aluminium | 30\" Excerpt: \"347.112.25 | Markisen | 20\" Excerpt: \"Luftf\u00fchrungskanal flexible (Kunststoff, Aluminium) | 30\" Excerpt: \"Entfeuchtung, K\u00fchler | 15\" Excerpt: \"Klimager\u00e4t (Direktverdampfer) (pro 1 kW) | 15\" Excerpt: \"Niederspannungsinstallationsanlagen | 30\" Excerpt: \"Regeleinrichtungen, Thermostatventile | 15\" Excerpt: \"421.129.25 | W\u00e4rmepumpe, Luft/Wasser (Elektro) | 18\" Excerpt: \"421.121.25 | Holzpellet-Heizkessel | 20\" Excerpt: \"421.113.25 | Gas-Brennwertkessel, wandh\u00e4ngend, unter 100 kW | 18\" Excerpt: \"Brenner, \u00d6lbrenner mit Gebl\u00e4se und Zubeh\u00f6r | 20\" Excerpt: \"Haus\u00fcbergabestation bei Fernw\u00e4rme mit indirektem Anschluss | 20\" Excerpt: \"Elektrische Heizung, Speicherheizger\u00e4t (DIN V 44570-60531/DIN 44572) | 25\" Excerpt: \"Photovoltaiksystem | 25\" Excerpt: \"Lithium Eisenphosphat (LFP) Batterie (pro 1kWh Speicherkapazit\u00e4t) | 15\" Excerpt: \"421.144.25 | Pufferspeicher | 20\" Excerpt: \"Trinkwasserspeicher | 20\" Excerpt: \"421.135.25 | Solarkollektoren, Flachkollektor | 20\" Excerpt: \"Warmwasser-Fu\u00dfbodenheizungen | \u2265 50\" Excerpt: \"Geb\u00e4udeautomation, Sonstiges | 25\""
     },
     {
       "id": "src_web_oekobaudat_oekobau_dat_resource_processes_cf1ee42d_29c7_48d4_2",
@@ -11286,6 +11286,37 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes and countries than this batch. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
       "estimate_batch": "2026-12-22_de_heat_distribution_and_meters"
+    },
+    {
+      "id": "src_web_verbraucherzentrale_wissen_energie_erneuerbare_energien_ener",
+      "citation": "Energiemanagementsystem f\u00fcr zu Hause: Mehr eigenen Strom selber nutzen | Verbraucherzentrale.de",
+      "url": "https://www.verbraucherzentrale.de/wissen/energie/erneuerbare-energien/energiemanagementsystem-fuer-zu-hause-mehr-eigenen-strom-selber-nutzen-48095",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_de_energy_management_system. Excerpt: \"sowie relevanter Haushaltsger\u00e4te k\u00f6nnen schnell \u00fcber 1.000 Euro anfallen. Hinzu kommen bei einigen Anbietern noch monatliche Kosten f\u00fcr die Nutzung der Cloud, also die\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_verbraucherzentrale_wissen_energie_erneuerbare_energien_ener_2",
+      "citation": "Energiemanagementsystem f\u00fcr zu Hause: Mehr eigenen Strom selber nutzen | Verbraucherzentrale.de",
+      "url": "https://www.verbraucherzentrale.de/wissen/energie/erneuerbare-energien/energiemanagementsystem-fuer-zu-hause-energie-effizienter-nutzen-48095",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_de_energy_management_system. Excerpt: \"k\u00f6nnen schnell \u00fcber 1.000 Euro anfallen\""
+    },
+    {
+      "id": "src_ai_2026_12_22_de_energy_management_system",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): the installed price of an energy management system in Germany",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes and countries than this batch. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_de_energy_management_system"
     }
   ]
 }

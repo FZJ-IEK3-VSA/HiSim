@@ -402,6 +402,37 @@ def test_a_refusal_is_final(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPa
     assert service.submissions_and_polls() == ["submit", "ask 1"]
 
 
+@pytest.mark.parametrize("piece_in_bytes", [8, 1024 * 1024])
+def test_a_refusal_whose_text_is_cut_off_keeps_its_status(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, piece_in_bytes: int) -> None:
+    """Catches a wrong key told, and asked for again, as a broken connection because the text that explains it did not arrive whole."""
+    monkeypatch.setattr(LpgServiceClient, "PIECE_IN_BYTES", piece_in_bytes)
+    service = PylpgServiceStandIn(tmp_path / "service")
+    service.disturbances = {"versions": [Disturbance.CUT]}
+    with service.install(monkeypatch) as source:
+        monkeypatch.setenv(LpgServiceClient.KEY_ENVIRONMENT_VARIABLE, "another-key")
+        message = Batch.failure(source, tmp_path / "cache", 1).message
+
+    assert "the pylpg service answered 401: {" in message and "is unknown or revoked" in message
+    assert len(service.requests) == 1
+
+
+def test_a_refusal_whose_text_never_comes_keeps_its_status() -> None:
+    """Catches the wait for the text of a refusal ending in the error of the wait."""
+
+    class Silent:
+        """An answer that sends one piece and then nothing in time."""
+
+        pieces = [b"half"]
+
+        def read(self, _size: int) -> bytes:
+            """Return the piece, then run out of time."""
+            if not self.pieces:
+                raise TimeoutError("timed out")
+            return self.pieces.pop()
+
+    assert LpgServiceClient.body_of_refusal(cast(Any, Silent())) == b"half"
+
+
 def test_an_untrusted_certificate_is_final() -> None:
     """Catches a server that cannot prove who it is offered the key again and again."""
     refused = LpgServiceClient.no_answer("GET", "/versions", ssl.SSLCertVerificationError("self-signed certificate"))

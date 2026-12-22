@@ -301,7 +301,7 @@ class LpgServiceClient:
             if failure is not None:
                 raise failure  # not in the except block, which would chain the cause and with it words that may repeat the key
             if not 200 <= answer.status < 300:
-                raise self.refusal(method, path, answer.status, b"".join(self.pieces_of(answer, method, path)))
+                raise self.refusal(method, path, answer.status, self.body_of_refusal(answer))
             yield answer
 
     def pieces_of(self, answer: http.client.HTTPResponse, method: str, path: str) -> Iterator[bytes]:
@@ -332,6 +332,27 @@ class LpgServiceClient:
                 return
             yield piece
         raise failure  # not in the except block, as in answer_to
+
+    @classmethod
+    def body_of_refusal(cls, answer: http.client.HTTPResponse) -> bytes:
+        """Return as much of an unsuccessful answer's body as arrives; the status says what went wrong, the body only explains it.
+
+        Example: a ``401`` whose connection closes after half of the problem details gives that half, so that the error is
+        still about the key and not about a broken connection.
+
+        Args:
+            answer: the unread answer.
+
+        Returns:
+            bytes: the body, or its beginning.
+        """
+        pieces: List[bytes] = []
+        try:
+            while piece := answer.read(cls.PIECE_IN_BYTES):
+                pieces.append(piece)
+        except (OSError, http.client.HTTPException):
+            pass
+        return b"".join(pieces)
 
     @classmethod
     def no_answer(cls, method: str, path: str, error: Exception) -> LpgServiceError:

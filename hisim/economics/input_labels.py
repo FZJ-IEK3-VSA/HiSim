@@ -88,6 +88,10 @@ class InputNames:
     Example: ``InputNames.load().text(NameTable.CARRIERS, "ELECTRICITY")`` is "electricity". A text is written as it
     reads inside a label; `InputLabels` capitalises the first letter of the finished label.
 
+    An entry of the asset classes' table states, beside its name, the value ``economics_result.json`` publishes for the
+    class, because a parameter spells the heat pump ``HEAT_PUMP`` and a ``by_subject`` row ``HeatPump``. Only readers of
+    the document need that value; the labels need the name, so `tables` holds the names.
+
     Args:
         tables: Every table of `NameTable`, each a mapping of a parameter segment to its text.
     """
@@ -100,6 +104,9 @@ class InputNames:
     SCHEMA_VERSION: ClassVar[int] = 1
     #: The keys of the file that are not tables.
     FILE_KEYS_BESIDE_TABLES: ClassVar[Tuple[str, ...]] = ("comment", "schema_version")
+    #: The two keys of an entry of the asset classes' table: the name, and the value a published result states.
+    ASSET_CLASS_NAME_KEY: ClassVar[str] = "name"
+    ASSET_CLASS_RESULT_VALUE_KEY: ClassVar[str] = "result_value"
 
     @classmethod
     def load(cls, path: Optional[Path] = None) -> "InputNames":
@@ -112,8 +119,8 @@ class InputNames:
             The tables.
 
         Raises:
-            ValueError: If the file has another schema version, lacks a table or has an unknown one, or a table holds
-                something other than non-empty strings.
+            ValueError: If the file has another schema version, lacks a table or has an unknown one, a table holds
+                something other than non-empty strings, or an asset class does not state its name and its value in results.
         """
         file_path = cls.FILE_PATH if path is None else path
         with file_path.open(encoding="utf-8") as handle:
@@ -125,6 +132,12 @@ class InputNames:
         missing = sorted(known - set(raw))
         if unknown or missing:
             raise ValueError(f"{file_path}: unknown tables {unknown}, missing tables {missing}.")
+        asset_classes = raw[NameTable.ASSET_CLASSES.value]
+        keys = {cls.ASSET_CLASS_NAME_KEY, cls.ASSET_CLASS_RESULT_VALUE_KEY}
+        incomplete = sorted(row for row, entry in asset_classes.items() if not isinstance(entry, dict) or set(entry) != keys)
+        if incomplete:
+            raise ValueError(f"{file_path}: the asset classes {incomplete} must each state exactly {sorted(keys)}.")
+        raw[NameTable.ASSET_CLASSES.value] = {row: entry[cls.ASSET_CLASS_NAME_KEY] for row, entry in asset_classes.items()}
         tables = {}
         for table in NameTable:
             entries = raw[table.value]

@@ -231,10 +231,12 @@ class TestTheTablesFile:
             ({"measures": None}, "missing tables"),
             ({"colours": {"red": "red"}}, "unknown tables"),
             ({"carriers": {"ELECTRICITY": " "}}, "non-empty text"),
+            ({"asset_classes": {"HEAT_PUMP": "heat pump"}}, "HEAT_PUMP.*result_value"),
+            ({"asset_classes": {"HEAT_PUMP": {"name": "heat pump"}}}, "HEAT_PUMP.*result_value"),
         ],
     )
     def test_it_refuses_a_defective_file(self, tmp_path, changes, message):
-        """Another version, a missing or unknown table and an empty text each fail the load."""
+        """Another version, a missing or unknown table, an empty text and an asset class without its value in results each fail the load."""
         with pytest.raises(ValueError, match=message):
             InputNames.load(self._write(tmp_path, **changes))
 

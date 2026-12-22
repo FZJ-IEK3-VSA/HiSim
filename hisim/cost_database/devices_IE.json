@@ -8706,6 +8706,245 @@
         }
       },
       "notes": "AI estimate of batch 2026-12-21_ie_outside_shading_and_window_covers (two blind estimates; brief, sources and reasoning in estimates/2026-12-21_ie_outside_shading_and_window_covers.json). Final household price incl. VAT, before grants, per m2 of window: insulated curtains with their rails. No Irish price was found; it rests on British shop prices. Decided by the project owner, without a check of the sources: maintenance; the batch file holds both estimates. Pounds are converted at an assumed 1.15 EUR; the rate of December 2026 is about 1.19."
+    },
+    {
+      "component_type": "PASSIVE_STACK_VENTILATION",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 1500,
+          "best_estimate": 2900,
+          "max": 5500
+        },
+        "per_unit": null
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0,
+        "best_estimate": 0.005,
+        "max": 0.015
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 35,
+      "embodied_co2": {
+        "value": 75,
+        "per_unit": null
+      },
+      "vat_rate": 0.135,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_passive_ventilation_and_air_leaks"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_passive_ventilation_and_air_leaks"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_passive_ventilation_and_air_leaks"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_passive_ventilation_and_air_leaks"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_passive_ventilation_and_air_leaks"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_passive_ventilation_and_air_leaks"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_passive_ventilation_and_air_leaks"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_passive_ventilation_and_air_leaks",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_passive_ventilation_and_air_leaks"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-21_ie_passive_ventilation_and_air_leaks (two blind estimates; brief, sources and reasoning in estimates/2026-12-21_ie_passive_ventilation_and_air_leaks.json). Final household price incl. VAT, before grants, for one house: three stacks to the roof and trickle vents in the windows. No page prices the retrofit; it is built up from its parts, so the evidence is weak. Decided by the project owner, without a check of the sources: embodied CO2; the batch file holds both estimates. The band covers both estimates. Pounds are converted at an assumed 1.15 EUR; the rate of December 2026 is about 1.19."
+    },
+    {
+      "component_type": "DIY_AIR_LEAK_SEALING",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 45,
+          "best_estimate": 110,
+          "max": 250
+        },
+        "per_unit": null
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": 0,
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 7,
+      "embodied_co2": {
+        "value": 10,
+        "per_unit": null
+      },
+      "vat_rate": 0.23,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_passive_ventilation_and_air_leaks"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_passive_ventilation_and_air_leaks"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_passive_ventilation_and_air_leaks"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_passive_ventilation_and_air_leaks"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_passive_ventilation_and_air_leaks",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_passive_ventilation_and_air_leaks"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_passive_ventilation_and_air_leaks"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_passive_ventilation_and_air_leaks"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_passive_ventilation_and_air_leaks"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-21_ie_passive_ventilation_and_air_leaks (two blind estimates; brief, sources and reasoning in estimates/2026-12-21_ie_passive_ventilation_and_air_leaks.json). Final household price incl. VAT, before grants, for one house: the material; the household does the work. Decided by the project owner, without a check of the sources: maintenance; the batch file holds both estimates. Pounds are converted at an assumed 1.15 EUR; the rate of December 2026 is about 1.19."
     }
   ]
 }

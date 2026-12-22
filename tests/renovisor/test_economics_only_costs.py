@@ -675,6 +675,12 @@ class TestTheBuilder:
     ENTRIES = ({"id": "consumer_unit"}, {"id": "diy_sealing_of_air_leaks"})
 
     @staticmethod
+    def listing(*measure_ids: str) -> Whitelist:
+        """Return the committed list with a measure-level entry for each of *measure_ids*."""
+        entries = [WhitelistEntry(kind=ItemKind.MEASURE, item=measure_id, note="Listed by this test.", deliberate="A test.") for measure_id in measure_ids]
+        return Whitelist([*acting_on(*measure_ids).entries(), *entries])
+
+    @staticmethod
     def build(request: Request, whitelist: Whitelist) -> EconomicContextResult:
         """Build the whole context of *request* under *whitelist*."""
         applied = apply(request, request.measures, whitelist)
@@ -683,8 +689,8 @@ class TestTheBuilder:
         ).build()
 
     def test_a_listed_measure_has_no_subject_so_no_calculation_changes(self) -> None:
-        """With the committed list both measures are ``not_implemented_yet``: no subject, no fact, no register entry."""
-        result = self.build(request_with(*self.ENTRIES), Whitelist.load())
+        """With both measures on the list they are ``not_implemented_yet``: no subject, no fact, no register entry."""
+        result = self.build(request_with(*self.ENTRIES), self.listing("consumer_unit", "diy_sealing_of_air_leaks"))
 
         assert {"consumer_unit", "diy_sealing_of_air_leaks"} & set(result.subjects) == set()
 

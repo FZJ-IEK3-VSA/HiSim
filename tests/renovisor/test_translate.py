@@ -1317,41 +1317,41 @@ class TestAValueThatSelectsNothingIsNotUsed:
     and the file is the same whichever value the request carried.
     """
 
-    #: (the agreeing statement, the path of its line, a listed statement, the path of its line); a statement is
-    #: one ``already_performed_measures`` key and its value.
-    CASES: ClassVar[List[Tuple[Dict[str, Any], str, Dict[str, Any], str]]] = [
+    #: (the agreeing statement, the path of its line, another statement, the path of its line, that line's status); a
+    #: statement is one ``already_performed_measures`` key and its value. The costs read the ventilation system, to renew it.
+    CASES: ClassVar[List[Tuple[Dict[str, Any], str, Dict[str, Any], str, ReportStatus]]] = [
         (
             {"ventilation_system": "none"}, "home_inventory.already_performed_measures.ventilation_system",
             {"ventilation_system": {"type_of_system": "mechanical_extract"}},
-            "home_inventory.already_performed_measures.ventilation_system.type_of_system",
+            "home_inventory.already_performed_measures.ventilation_system.type_of_system", ReportStatus.USED,
         ),
         (
             {"hot_water_system": {"type_of_system": "from_space_heating_cylinder"}},
             "home_inventory.already_performed_measures.hot_water_system.type_of_system",
             {"hot_water_system": {"type_of_system": "electric_storage_water_heater"}},
-            "home_inventory.already_performed_measures.hot_water_system.type_of_system",
+            "home_inventory.already_performed_measures.hot_water_system.type_of_system", ReportStatus.NOT_IMPLEMENTED_YET,
         ),
         (
             {"solar_thermal_system": {"supplies": "dhw_only"}}, "home_inventory.already_performed_measures.solar_thermal_system.supplies",
             {"solar_thermal_system": {"supplies": "dhw_and_space_heating"}},
-            "home_inventory.already_performed_measures.solar_thermal_system.supplies",
+            "home_inventory.already_performed_measures.solar_thermal_system.supplies", ReportStatus.NOT_IMPLEMENTED_YET,
         ),
     ]
 
-    @pytest.mark.parametrize("agreeing, path, listed, listed_path", CASES, ids=[case[1] for case in CASES])
+    @pytest.mark.parametrize("agreeing, path, other_statement, other_path, other_status", CASES, ids=[case[1] for case in CASES])
     def test_the_agreeing_value_is_approximated_and_the_file_does_not_move(
-        self, agreeing: Dict[str, Any], path: str, listed: Dict[str, Any], listed_path: str
+        self, agreeing: Dict[str, Any], path: str, other_statement: Dict[str, Any], other_path: str, other_status: ReportStatus
     ) -> None:
-        """The agreeing value and a listed one translate to the same energy system."""
+        """The agreeing value and another one translate to the same energy system."""
         agreeing_system = translate(baseline({f"already_performed_measures.{key}": value for key, value in agreeing.items()}))
-        other = translate(baseline({f"already_performed_measures.{key}": value for key, value in listed.items()}))
+        other = translate(baseline({f"already_performed_measures.{key}": value for key, value in other_statement.items()}))
 
         line = agreeing_system.report.line(path)
         assert line is not None and line.status is ReportStatus.APPROXIMATED
         assert "selects nothing" in (line.note or "")
         assert "modelled as" not in (line.note or "")
-        other_line = other.report.line(listed_path)
-        assert other_line is not None and other_line.status is ReportStatus.NOT_IMPLEMENTED_YET
+        other_line = other.report.line(other_path)
+        assert other_line is not None and other_line.status is other_status
         assert agreeing_system.model.components == other.model.components
 
     def test_a_separate_heat_pump_on_a_heat_pump_house_is_the_space_heating_one(self) -> None:

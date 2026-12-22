@@ -111,12 +111,12 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: since their effect is not simulated (20 / 15 / 15 became 20 / 17 / 13).
 #: The window shading and the removable window covers got Irish cost rows and are `approximated`,
 #: since their effect is not simulated (20 / 17 / 13 became 20 / 19 / 11).
-EXPECTED_TALLY: Dict[str, int] = {"supported": 20, "approximated": 19, "not_implemented_yet": 11}
+#: The ventilation systems and the sealing of air leaks by the household got Irish cost rows and are `approximated`,
+#: since their effect is not simulated (20 / 19 / 11 became 20 / 21 / 9).
+EXPECTED_TALLY: Dict[str, int] = {"supported": 20, "approximated": 21, "not_implemented_yet": 9}
 
 #: The measures the list carries at measure level, which is what the tally above counts.
 EXPECTED_NOT_IMPLEMENTED = {
-    "ventilation_system",
-    "diy_sealing_of_air_leaks",
     "air_conditioners",
     "optimize_behaviour_for_self_consumption_of_pv",
     # Contract 12da9bb's measures HiSim has no model for, economics-only (EconomicsOnly.SPECS) and listed until priced.
@@ -422,24 +422,19 @@ class TestTheListIsHonestInBothDirections:
     def test_an_excepted_value_is_not_noted(self, document: CapabilityDocument) -> None:
         """A statement the list does not carry must not carry its sentence.
 
-        A building without a ventilation system is what the TABULA air-change rate describes and selects
-        nothing, so ``none`` is approximated with its own sentence and no substitution (hisim-7hq9),
-        while a mechanical extract system is on the list.
+        Hot water from the space-heating cylinder is what every twin simulates and selects nothing, so it is
+        approximated with its own sentence and no substitution, while an electric storage water heater is on the list.
         """
         fields = {entry["path"]: entry for entry in document.body["fields"]}
-        statement = fields["home_inventory.already_performed_measures.ventilation_system"]
-        natural = next(value for value in statement["values"] if value["value"] == "none")
+        statement = fields["home_inventory.already_performed_measures.hot_water_system.type_of_system"]
+        natural = next(value for value in statement["values"] if value["value"] == "from_space_heating_cylinder")
+        listed = next(value for value in statement["values"] if value["value"] == "electric_storage_water_heater")
 
         assert natural["status"] == ReportStatus.APPROXIMATED.value
         assert natural["substitution"] is False
         assert "selects nothing" in natural["note"]
-        assert "not configurable" not in str(natural.get("note", ""))
-        ventilation = fields["home_inventory.already_performed_measures.ventilation_system.type_of_system"]
-        mechanical = next(
-            value for value in ventilation["values"] if value["value"] == "mechanical_extract"
-        )
-        assert mechanical["status"] == ReportStatus.NOT_IMPLEMENTED_YET.value
-        assert "not configurable" in mechanical["note"]
+        assert listed["status"] == ReportStatus.NOT_IMPLEMENTED_YET.value
+        assert listed["note"] not in natural["note"]
 
 
 class TestTheDocument:

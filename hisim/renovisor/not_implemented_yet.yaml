@@ -640,14 +640,6 @@
 # The former outside_shading measure; an outside type sets building.window.outside_shading.
 # --- Ventilation, controls, appliances, behaviour
 
-- measure: ventilation_system
-  note: Ventilation is not configurable in HiSim; the Building reads the air-change rate from the TABULA row.
-  tracked: hisim-component-physics-4g9.6
-
-- measure: diy_sealing_of_air_leaks
-  note: No infiltration parameter on Building.
-  tracked: hisim-component-physics-4g9.6
-
 - measure: air_conditioners
   note: No air-conditioner group in the recorded base files yet.
   tracked: hisim-renovisor-translator-epc.5
@@ -661,6 +653,19 @@
   tracked: hisim-route-e-physics-options-2f38
 
 # --- The measures of contract 12da9bb HiSim has no model for: economics-only (EconomicsOnly.SPECS), listed until priced
+
+# ventilation_system, diy_sealing_of_air_leaks: priced and not simulated.
+- measure: ventilation_system.condition
+  note: The condition is not read; the cost engine renews equipment on its lifetime.
+  tracked: hisim-asset-condition-remaining-life-32e9
+
+- measure: ventilation_system.installation_year
+  note: Not simulated. The costs read the year of what the house has, to date its renewal, and not the planned year.
+  tracked: hisim-9mma
+
+- measure: ventilation_system.heat_recovery_efficiency_in_percent
+  note: "Not simulated: the Building reads the air-change rate from the TABULA row. The price is for one typical system."
+  tracked: hisim-component-physics-4g9.6
 
 # window_shading, window_thermal_covers: priced and not simulated.
 - measure: window_shading.condition

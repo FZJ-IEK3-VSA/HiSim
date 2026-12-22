@@ -212,14 +212,15 @@ class TestEnvelopeTimeline:
     def test_envelope_threshold_is_five_years_devices_stay_at_two(self, database):
         """Remaining life 4 a: envelope measures earn the anyway credit, devices do not."""
         evaluator = EconomicEvaluator(database, zero_rate_parameters())
-        # Envelope: windows with 4 a of 35 remaining -> credit (threshold 5 from the entry).
+        # Envelope: windows with 4 a of their service life remaining -> credit (threshold 5 from the entry).
+        windows_life = database.get_device_entry(ComponentType.WINDOWS_TRIPLE_GLAZED, 2026, "DE").service_life_in_years
         windows_register = ExistingAssetRegister(
             assets=[
                 ExistingAsset(
                     asset_class=ComponentType.WINDOWS_TRIPLE_GLAZED,
                     size=25.0,
                     size_unit=Units.SQUARE_METER,
-                    installation_year=2026 - 31,
+                    installation_year=2026 - int(windows_life) + 4,
                     replaced_by_asset_classes=[ComponentType.WINDOWS_TRIPLE_GLAZED],
                 )
             ]

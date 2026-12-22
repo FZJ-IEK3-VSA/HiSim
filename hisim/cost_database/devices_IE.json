@@ -8945,6 +8945,494 @@
         }
       },
       "notes": "AI estimate of batch 2026-12-21_ie_passive_ventilation_and_air_leaks (two blind estimates; brief, sources and reasoning in estimates/2026-12-21_ie_passive_ventilation_and_air_leaks.json). Final household price incl. VAT, before grants, for one house: the material; the household does the work. Decided by the project owner, without a check of the sources: maintenance; the batch file holds both estimates. Pounds are converted at an assumed 1.15 EUR; the rate of December 2026 is about 1.19."
+    },
+    {
+      "component_type": "DEHUMIDIFIER_STAND_ALONE",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 150,
+          "best_estimate": 250,
+          "max": 450
+        },
+        "per_unit": null
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0,
+        "best_estimate": 0.015,
+        "max": 0.04
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 8,
+      "embodied_co2": {
+        "value": 80,
+        "per_unit": null
+      },
+      "vat_rate": 0.23,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-21_ie_dehumidifiers_and_air_conditioners (two blind estimates; brief, sources and reasoning in estimates/2026-12-21_ie_dehumidifiers_and_air_conditioners.json). Final household price incl. VAT, before grants, for one portable device, from Irish shop prices. Decided by the project owner, without a check of the sources: embodied CO2; the batch file holds both estimates. The band covers both estimates."
+    },
+    {
+      "component_type": "DEHUMIDIFIER_VENTILATING",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 1800,
+          "best_estimate": 3400,
+          "max": 6000
+        },
+        "per_unit": null
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.015,
+        "best_estimate": 0.03,
+        "max": 0.05
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 13,
+      "embodied_co2": {
+        "value": 300,
+        "per_unit": null
+      },
+      "vat_rate": 0.135,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-21_ie_dehumidifiers_and_air_conditioners (two blind estimates; brief, sources and reasoning in estimates/2026-12-21_ie_dehumidifiers_and_air_conditioners.json). Final household price incl. VAT, before grants, for one house, with ducts. The product is North American and no European price was found; US prices are taken one to one in euro, so the evidence is weak. Decided by the project owner, without a check of the sources: embodied CO2; the batch file holds both estimates. The band covers both estimates."
+    },
+    {
+      "component_type": "AIR_CONDITIONER_MULTI_SPLIT",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 530,
+          "best_estimate": 840,
+          "max": 1200
+        },
+        "per_unit": "kW"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.02,
+        "best_estimate": 0.035,
+        "max": 0.05
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 15,
+      "embodied_co2": {
+        "value": 95,
+        "per_unit": "kW"
+      },
+      "vat_rate": 0.135,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-21_ie_dehumidifiers_and_air_conditioners (two blind estimates; brief, sources and reasoning in estimates/2026-12-21_ie_dehumidifiers_and_air_conditioners.json). Final household price incl. VAT, before grants, per kW of rated cooling capacity, for 7 kW with three indoor units. It rests on British guides. Decided by the project owner, without a check of the sources: embodied CO2; the batch file holds both estimates. The band covers both estimates. Pounds are converted at an assumed 1.15 EUR; the rate of December 2026 is about 1.19."
+    },
+    {
+      "component_type": "AIR_CONDITIONER_VRF",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 700,
+          "best_estimate": 1100,
+          "max": 1700
+        },
+        "per_unit": "kW"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.02,
+        "best_estimate": 0.035,
+        "max": 0.05
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 16,
+      "embodied_co2": {
+        "value": 125,
+        "per_unit": "kW"
+      },
+      "vat_rate": 0.135,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_dehumidifiers_and_air_conditioners"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-21_ie_dehumidifiers_and_air_conditioners (two blind estimates; brief, sources and reasoning in estimates/2026-12-21_ie_dehumidifiers_and_air_conditioners.json). Final household price incl. VAT, before grants, per kW of rated cooling capacity, for 14 kW with six indoor units. Hardly sold for single houses; it rests on British guides. Decided by the project owner, without a check of the sources: embodied CO2; the batch file holds both estimates. The band covers both estimates. Pounds are converted at an assumed 1.15 EUR; the rate of December 2026 is about 1.19."
     }
   ]
 }

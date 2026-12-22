@@ -27,10 +27,8 @@ pytestmark = pytest.mark.base
 #: is checked against below: a package carrying only one of them acts on nothing. An independent
 #: literal, never read from apply's status, so wrongly listing another measure fails this test.
 MEASURE_LEVEL_LISTED_ON_THE_ANCHOR: Set[str] = {
-    "air_conditioners",
     "optimize_behaviour_for_self_consumption_of_pv",
     "chimney_removal",
-    "dehumidifier",
     "hydraulic_balancing",
     "low_energy_lighting",
     "consumer_unit",

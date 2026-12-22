@@ -822,10 +822,10 @@ mould-growth add-on, AI estimates of batch `2026-12-21_ie_assessments` (two blin
 `hisim/cost_database/estimates/`), so these five measures are acted on, and so are, with rows of later batches,
 `radiator_reflector_panels`, `temperature_control_system`, `white_appliances`, `vehicles`,
 `shallow_air_tightness_measures`, `external_foundation_insulation`, `facade_surface`, `roof_covering`,
-`window_shading`, `window_thermal_covers`, `ventilation_system` and `diy_sealing_of_air_leaks`. A measure leaves
-`not_implemented_yet.yaml` only when Ireland has a row for every class its options can select, since a plan with
-an unpriced class loses its totals; until then its rows wait unused. A request from a country without device
-data fails its costs.
+`window_shading`, `window_thermal_covers`, `ventilation_system`, `diy_sealing_of_air_leaks`, `dehumidifier` and
+`air_conditioners`. A measure leaves `not_implemented_yet.yaml` only when Ireland has a row for every class its
+options can select, since a plan with an unpriced class loses its totals; until then its rows wait unused. A
+request from a country without device data fails its costs.
 
 Every `by_subject[]` row also carries `fixed_operation_in_euro` (schema version 13,
 `hisim-cost-data-l07.1`) for the subject's `FIXED_OPERATION` NPV (such as metering fees and chimney

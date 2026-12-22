@@ -100,10 +100,9 @@ class BuildingConfig(ConfigBase):
     #: Indoor air and thermal mass temperature at the start of the run, in °C. It only starts the run; it is not the
     #: temperature the occupants close the windows at (:attr:`window_closing_temperature_in_celsius`).
     initial_internal_temperature_in_celsius: float = 22.0
-    #: The indoor air temperature the occupants air toward, in °C: airing runs for the share of the step that brings the
-    #: room to it, and saturates at the whole step when even full opening cannot reach it. Owner decision 2026-12-10
-    #: (hisim-airing-books-no-heat-uws3), closing hisim-component-physics-4g9.14; the default equals the former
-    #: initial-temperature floor, 22 °C.
+    #: The indoor air temperature the occupants air toward, in °C: once open, the windows stay open while the room would
+    #: rise above it with shut windows, and in each step only for the share that brings the room to it, at most the
+    #: whole step. 22 °C is the default initial temperature, an estimate.
     window_closing_temperature_in_celsius: float = 22.0
     #: Heated floor area. Unset lets the Building derive it from the archetype, and the same
     #: holds for every measurement below it: unset means "take the TABULA row's value".

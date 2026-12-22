@@ -13,8 +13,7 @@ so that input is not connected and books nothing, and their distribution system 
 configuration enables it, which no preset and no twin does, so their cooling moves nothing. It loses heat to the
 outside by base ventilation and by airing through open windows, through windows and doors, through the
 opaque elements and through the share of the gains on the window surfaces, and its thermal mass stores the rest (all
-``ROOM_HEAT``). The 5R1C model closes over these ports to float precision; airing books its heat on its own port
-(owner decision Q-E).
+``ROOM_HEAT``). The 5R1C model closes over these ports to float precision; airing books its heat on its own port.
 
 The second January week (heating, little sun) and the last week of July (sun, airing, a building that asks for
 cooling) at 900 s of the heat-pump and the gas household, each run once per module with every output written to

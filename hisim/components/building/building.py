@@ -8,11 +8,10 @@ moved verbatim from the former single-module ``building.py``.
 
 import importlib
 import math
-from typing import Any, Callable, ClassVar, Dict, List, NamedTuple, Optional, Tuple, Union
+from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import brentq
 
 from hisim import component as cp
 from hisim import loadtypes as lt
@@ -112,22 +111,26 @@ class BuildingState:
         thermal_mass_temperature_in_celsius: float,
         thermal_capacitance_in_joule_per_kelvin: float,
         indoor_air_temperature_in_celsius: float,
+        windows_are_open: bool = False,
     ) -> None:
         """Construct all the neccessary attributes for the BuildingState object.
 
-        The two temperatures are the values the state carries from one step into the next. At the start of a step
-        they are the values the previous step ended at (on the first step the configured initial temperature);
-        ``Building.i_simulate`` replaces them with this step's values, which the next step then starts from.
+        The two temperatures and the windows are the values the state carries from one step into the next. At the start
+        of a step they are the values the previous step ended at (on the first step the configured initial temperature
+        and shut windows); ``Building.i_simulate`` replaces them with this step's values, which the next step then
+        starts from.
 
         Args:
             thermal_mass_temperature_in_celsius: The thermal mass temperature the state carries into the next step,
                 in °C.
             thermal_capacitance_in_joule_per_kelvin: The thermal mass's heat capacity, in J/K.
             indoor_air_temperature_in_celsius: The indoor air temperature the state carries into the next step, in °C.
+            windows_are_open: Whether the occupants leave the windows open into the next step.
         """
         # this is labeled as t_m in the paper [1] (** Check header)
         self.thermal_mass_temperature_in_celsius: float = thermal_mass_temperature_in_celsius
         self.indoor_air_temperature_in_celsius: float = indoor_air_temperature_in_celsius
+        self.windows_are_open: bool = windows_are_open
 
         # this is labeled as c_m in the paper [1] (** Check header)
         self.thermal_capacitance_in_joule_per_kelvin: float = thermal_capacitance_in_joule_per_kelvin
@@ -146,6 +149,7 @@ class BuildingState:
             thermal_mass_temperature_in_celsius=self.thermal_mass_temperature_in_celsius,
             thermal_capacitance_in_joule_per_kelvin=self.thermal_capacitance_in_joule_per_kelvin,
             indoor_air_temperature_in_celsius=self.indoor_air_temperature_in_celsius,
+            windows_are_open=self.windows_are_open,
         )
 
 
@@ -235,10 +239,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     #: set temperature and the aired temperature from pass to pass). The margin lies far above that noise and far
     #: above the simulator's convergence tolerance, and far below a temperature anyone would notice.
     WINDOW_OPENING_MARGIN_IN_KELVIN: ClassVar[float] = 0.01
-    #: Air-change rate of the heated air volume while the occupants have the windows open, in 1/h.
-    #: EXPERT_ESTIMATE, to be sourced: the range for fully opened windows is about 5 to 15 1/h (DIN 1946-6,
-    #: VDI 2078, EN 16798-7); owner decision 2026-12-10 (hisim-airing-books-no-heat-uws3) allows 8 1/h marked
-    #: EXPERT_ESTIMATE until a sourcing bead reads the standards. Not a standard table value.
+    #: Air-change rate of the heated air volume with fully open windows, in 1/h. EXPERT_ESTIMATE, to be sourced: a
+    #: value inside the range of about 5 to 15 1/h expected for fully open windows, not read from a standard.
     AIRING_AIR_CHANGE_RATE_PER_HOUR: ClassVar[float] = 8.0
     #: The indoor air temperature at the start of the step, the value the previous step converged to: a sensor
     #: value no pass of the step moves, for components that decide on the room temperature within the step.
@@ -269,7 +271,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     VentilationLossInWatt = "VentilationLossInWatt"
     #: The heat open windows carry from the indoor air to the outside, in W: the airing part of the ventilation loss.
     AiringLossInWatt = "AiringLossInWatt"
-    #: The share of the step the occupants have the windows open, dimensionless in [0, 1].
+    #: The share of the step the windows need to be open to keep the room at its closing temperature, in [0, 1].
     WindowOpenShareOfStep = "WindowOpenShareOfStep"
     TransmissionLossWindowsAndDoorsInWatt = "TransmissionLossWindowsAndDoorsInWatt"
     TransmissionLossOpaqueInWatt = "TransmissionLossOpaqueInWatt"
@@ -363,7 +365,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         # =================================================================================================================================
         # Initialization of variables
 
-        self.window_open: int = 0
         #: The room thermostat's configured heating and cooling set points, in °C, as the last pass read them from
         #: its outputs; NaN until the first pass. The report and the comfort KPIs read them after the run.
         self.set_heating_temperature_in_celsius: float = math.nan
@@ -678,7 +679,10 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             self.OpenWindow,
             lt.LoadTypes.ANY,
             lt.Units.TIMESTEPS,
-            output_description=f"here a description for {self.OpenWindow} will follow.",
+            output_description=(
+                "1 while the occupants have the windows open, else 0. They decide at the start of the step; for how much "
+                f"of the step the windows are open is {self.WindowOpenShareOfStep}."
+            ),
         )
         self.window_open_share_of_step_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
@@ -686,9 +690,9 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             output_description=(
-                "The share of the step the occupants have the windows open, dimensionless from 0 (shut) to 1 (open "
-                "the whole step), solved so the airing-cooled air cools toward the window closing temperature, or 1 "
-                "when even a fully open step cannot reach it."
+                "The share of the step the windows are open, dimensionless from 0 to 1 (the whole step): the share "
+                "that brings the room air to the window closing temperature, 1 when even the whole step does not reach "
+                "it, and 0 when the windows are shut or the room stays at or below that temperature without airing."
             ),
         )
         self.unheated_cellar_temperature_channel: cp.ComponentOutput = self.add_output(
@@ -1084,6 +1088,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             thermal_power_delivered_in_watt = thermal_power_delivered_in_watt + stsv.get_input_value(
                 self.thermal_power_delivered_channel
             )
+        # read before the CHP's heat is added, which would hide a small cooling
+        is_actively_cooled = thermal_power_delivered_in_watt < 0.0
         if self.thermal_power_chp_channel.source_output is not None:
             thermal_power_delivered_in_watt = thermal_power_delivered_in_watt + stsv.get_input_value(
                 self.thermal_power_chp_channel
@@ -1102,11 +1108,11 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         )
 
         base_ventilation_conductance_in_watt_per_kelvin = self.thermal_conductance_by_ventilation_in_watt_per_kelvin
-        airing_conductance_in_watt_per_kelvin = self.airing_conductance_in_watt_per_kelvin
 
-        def calc_step_with_ventilation_conductance(
+        def solve_step(
             ventilation_conductance_in_watt_per_kelvin: float,
         ) -> Tuple[float, float, float, float, float, float, float, float]:
+            """Return the step's node temperatures in °C and heat flows in W for one ventilation conductance in W/K."""
             return self.calc_crank_nicolson(
                 thermal_power_delivered_in_watt=thermal_power_delivered_in_watt,
                 internal_heat_gains_in_watt=internal_heat_gains_in_watt,
@@ -1116,13 +1122,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
                 ventilation_conductance_in_watt_per_kelvin=ventilation_conductance_in_watt_per_kelvin,
             )
 
-        # calc temperatures and heat flow rates with crank nicolson method from ISO 13790
-        step_result = calc_step_with_ventilation_conductance(base_ventilation_conductance_in_watt_per_kelvin)
-        step_results_by_share: Dict[float, Tuple[float, float, float, float, float, float, float, float]] = {
-            0.0: step_result
-        }
-        effective_ventilation_conductance_in_watt_per_kelvin = base_ventilation_conductance_in_watt_per_kelvin
-        airing_used_conductance_in_watt_per_kelvin = 0.0
+        # calc temperatures and heat flow rates with crank nicolson method from ISO 13790, here with shut windows
+        step_result = solve_step(base_ventilation_conductance_in_watt_per_kelvin)
         window_open_share_of_step = 0.0
 
         # The heating season is a daily signal, so it cannot change between the passes of one step: it decides whether
@@ -1130,44 +1131,38 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         # set temperatures the theoretical demand holds.
         is_heating_season = stsv.get_input_value(self.heating_season_channel) > 0.5
 
-        def calc_step_for_share(
-            share: float,
-        ) -> Tuple[float, float, float, float, float, float, float, float]:
-            cached = step_results_by_share.get(share)
-            if cached is None:
-                cached = calc_step_with_ventilation_conductance(
-                    base_ventilation_conductance_in_watt_per_kelvin + share * airing_conductance_in_watt_per_kelvin
-                )
-                step_results_by_share[share] = cached
-            return cached
-
-        # Outside the heating season, a room too warm at the start of the step makes the occupants open the windows.
-        # The decision reads the restored start-of-step air, not this pass's solved air, so it cannot flip between
-        # passes. Airing raises the air node's ventilation conductance; the open share of the step is solved so the
-        # air cools toward the closing temperature and saturates at 1 when even full opening cannot reach it (the
-        # outdoor air may lie at or above the closing temperature). The last evaluated step result is reused, so the
-        # solve adds only a few 5R1C evaluations to the pass.
-        if self.buildingconfig.enable_opening_windows is True and self.occupants_open_the_windows(
+        # The decision reads the state the step starts from and signals no pass moves, so it is the same in every pass.
+        # The share follows this pass's heat flows; it is continuous in them, so the passes settle.
+        window_closing_temperature_in_celsius = self.buildingconfig.window_closing_temperature_in_celsius
+        windows_are_open = self.buildingconfig.enable_opening_windows is True and self.occupants_have_the_windows_open(
+            windows_were_open=self.state.windows_are_open,
             is_heating_season=is_heating_season,
-            window_closing_temperature_in_celsius=self.buildingconfig.window_closing_temperature_in_celsius,
+            window_closing_temperature_in_celsius=window_closing_temperature_in_celsius,
             set_cooling_temperature_in_celsius=self.set_cooling_temperature_in_celsius,
             indoor_air_temperature_in_celsius=indoor_air_temperature_at_start_of_step_in_celsius,
             outside_temperature_in_celsius=temperature_outside_in_celsius,
-        ):
-            window_open_share_of_step = self.solve_airing_open_share(
-                lambda share: calc_step_for_share(share)[2],
-                self.buildingconfig.window_closing_temperature_in_celsius,
+        )
+        if windows_are_open:
+            fully_open_result = solve_step(
+                base_ventilation_conductance_in_watt_per_kelvin + self.airing_conductance_in_watt_per_kelvin
             )
-            airing_used_conductance_in_watt_per_kelvin = (
-                window_open_share_of_step * airing_conductance_in_watt_per_kelvin
+            window_open_share_of_step = self.window_open_share_of_step(
+                air_temperature_with_shut_windows_in_celsius=step_result[2],
+                air_temperature_with_open_windows_in_celsius=fully_open_result[2],
+                window_closing_temperature_in_celsius=window_closing_temperature_in_celsius,
+                outside_temperature_in_celsius=temperature_outside_in_celsius,
             )
-            effective_ventilation_conductance_in_watt_per_kelvin = (
-                base_ventilation_conductance_in_watt_per_kelvin + airing_used_conductance_in_watt_per_kelvin
-            )
-            step_result = calc_step_for_share(window_open_share_of_step)
-            self.window_open = 1 if window_open_share_of_step > 0.0 else 0
-        else:
-            self.window_open = 0
+            if window_open_share_of_step == 1.0:
+                step_result = fully_open_result
+            elif window_open_share_of_step > 0.0:
+                step_result = solve_step(
+                    base_ventilation_conductance_in_watt_per_kelvin
+                    + window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
+                )
+        airing_conductance_of_step_in_watt_per_kelvin = window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
+        # The occupants leave the windows open for the next step while the room needs them to stay at the closing
+        # temperature, and shut them when a cooling device takes heat out of the room.
+        self.state.windows_are_open = window_open_share_of_step > 0.0 and not is_actively_cooled
 
         (
             thermal_mass_average_bulk_temperature_in_celsius,
@@ -1184,8 +1179,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         # (T_m,t-1 + T_m,t) / 2 (C.9) is what this step's surface and air equations use and what the thermal mass
         # output publishes; carrying the average forward would let the mass keep only half its net heat per step.
         self.state.thermal_mass_temperature_in_celsius = next_thermal_mass_temperature_in_celsius
-        # Both ventilation flows use the step's solved air temperature and the same effective conductance the node
-        # equations used, split into the base ventilation part and the airing part so each leaves on its own port.
         heat_losses = self.heat_losses_to_outside_in_watt(
             indoor_air_temperature_in_celsius=indoor_air_temperature_in_celsius,
             internal_surface_temperature_in_celsius=internal_surface_temperature_in_celsius,
@@ -1193,8 +1186,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             outside_temperature_in_celsius=temperature_outside_in_celsius,
             internal_heat_gains_in_watt=internal_heat_gains_in_watt,
             solar_heat_gains_in_watt=solar_heat_gain_through_windows_in_watt,
-            ventilation_conductance_in_watt_per_kelvin=effective_ventilation_conductance_in_watt_per_kelvin,
-            airing_conductance_in_watt_per_kelvin=airing_used_conductance_in_watt_per_kelvin,
+            airing_conductance_in_watt_per_kelvin=airing_conductance_of_step_in_watt_per_kelvin,
         )
         thermal_mass_stored_energy_increase_in_watt_hour = (
             self.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin
@@ -1215,7 +1207,9 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
                 next_thermal_mass_temperature_in_celsius=next_thermal_mass_temperature_in_celsius,
                 heat_flux_indoor_air_in_watt=internal_heat_flux_to_indoor_air_in_watt,
                 heat_flux_internal_room_surface_in_watt=internal_heat_flux_to_internal_room_surface_in_watt,
-                ventilation_conductance_in_watt_per_kelvin=effective_ventilation_conductance_in_watt_per_kelvin,
+                ventilation_conductance_in_watt_per_kelvin=(
+                    base_ventilation_conductance_in_watt_per_kelvin + airing_conductance_of_step_in_watt_per_kelvin
+                ),
             )
         except ValueError as error:
             raise ValueError(f"Building {self.component_name!r} at timestep {timestep}: {error}") from error
@@ -1315,10 +1309,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             internal_heat_flux_to_internal_room_surface_in_watt,
         )
         stsv.set_output_value(self.total_heat_flow_rates_thermal_mass_channel, total_thermal_mass_heat_flux_in_watt)
-        stsv.set_output_value(
-            self.open_window_channel,
-            self.window_open,
-        )
+        stsv.set_output_value(self.open_window_channel, 1.0 if windows_are_open else 0.0)
         stsv.set_output_value(self.window_open_share_of_step_channel, window_open_share_of_step)
         stsv.set_output_value(self.ventilation_loss_channel, heat_losses.ventilation_in_watt)
         stsv.set_output_value(self.airing_loss_channel, heat_losses.airing_in_watt)
@@ -1367,124 +1358,94 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         )
 
     @staticmethod
-    def solve_airing_open_share(
-        air_temperature_for_share: Callable[[float], float],
-        closing_temperature_in_celsius: float,
+    def window_open_share_of_step(
         *,
-        tolerance_in_kelvin: float = 1e-4,
-        maximum_iterations: int = 60,
+        air_temperature_with_shut_windows_in_celsius: float,
+        air_temperature_with_open_windows_in_celsius: float,
+        window_closing_temperature_in_celsius: float,
+        outside_temperature_in_celsius: float,
     ) -> float:
-        """Return the share of the step the windows are open so the solved air cools toward the closing temperature.
+        """Return the share of the step the windows are open so that the room air ends at the closing temperature.
 
-        The air temperature is a continuous function of the window-open share f in [0, 1], falling as more
-        ventilation to the cooler outdoors is applied. If the shut-window air already ends at or below the closing
-        temperature, f is 0; if even a full step of airing stays at or above it, f is 1. Otherwise a bracketed Brent
-        root search finds the share whose air is half a tolerance above the closing temperature, so the returned side
-        is at or above the closing temperature and within ``tolerance_in_kelvin`` above it. Returning that side
-        guarantees a strict thermostat at the closing temperature never sees an undershoot. For example, with
-        T(f) = 25 - 6 f and a closing temperature of 22 °C, the solved share is about 0.5.
+        For example, a room that would reach 26 °C with shut and 20 °C with fully open windows, with 14 °C outside,
+        ends at 22 °C when the windows are open for half the step.
+
+        In one step the network is linear: the heat it gives to the air is proportional to how far the air lies below
+        its temperature with shut windows, and equals the heat airing removes, which is proportional to the share and
+        to the air temperature above the outside. Written for the whole step and for the closing temperature, the two
+        balances leave the share as a ratio of temperature differences, without the conductances.
 
         Args:
-            air_temperature_for_share: The step's solved indoor air temperature in °C for a candidate open share.
-            closing_temperature_in_celsius: The temperature the aired air cools toward, in °C.
-            tolerance_in_kelvin: Distance above the closing temperature at which the hotter bracket side is accepted,
-                in K; the default matches the simulator's 1e-4 K convergence threshold.
-            maximum_iterations: The root-search steps allowed before the search fails loudly.
+            air_temperature_with_shut_windows_in_celsius: The step's room air temperature without airing, in °C.
+            air_temperature_with_open_windows_in_celsius: The step's room air temperature with the windows fully open
+                for the whole step, in °C.
+            window_closing_temperature_in_celsius: The room air temperature the occupants air toward, in °C.
+            outside_temperature_in_celsius: The outside air temperature, in °C.
 
         Returns:
-            The open share in [0, 1], whose solved air is at or above the closing temperature when a root exists.
-
-        Raises:
-            ValueError: If the tolerance or iteration limit is invalid, or the search does not end within the tolerance
-                above the closing temperature within the iteration limit. A non-finite evaluation fails here too: no
-                share brings NaN into the band, and the hot path carries no finiteness check (AR-01). The closing
-                temperature is checked finite once, by :class:`BuildingConfig`.
+            The share, dimensionless from 0 to 1: 0 when the room stays at or below the closing temperature without
+            airing or when open windows would not cool it, 1 when even the whole step does not reach the closing
+            temperature.
         """
-        if tolerance_in_kelvin <= 0.0:
-            raise ValueError(f"The airing root tolerance {tolerance_in_kelvin!r} K must be positive.")
-        if maximum_iterations < 1:
-            raise ValueError(f"The airing root search needs at least one iteration, got {maximum_iterations!r}.")
-
-        def evaluate(share: float) -> float:
-            return float(air_temperature_for_share(share))
-
-        temperature_at_shut_in_celsius = evaluate(0.0)
-        if temperature_at_shut_in_celsius <= closing_temperature_in_celsius + 0.5 * tolerance_in_kelvin:
+        shut = air_temperature_with_shut_windows_in_celsius
+        fully_open = air_temperature_with_open_windows_in_celsius
+        closing = window_closing_temperature_in_celsius
+        if shut <= closing or fully_open >= shut:
             return 0.0
-        temperature_at_open_in_celsius = evaluate(1.0)
-        if temperature_at_open_in_celsius >= closing_temperature_in_celsius:
+        if fully_open >= closing:
             return 1.0
-
-        target_temperature_in_celsius = closing_temperature_in_celsius + 0.5 * tolerance_in_kelvin
-        try:
-            share = float(
-                brentq(
-                    lambda candidate_share: evaluate(candidate_share) - target_temperature_in_celsius,
-                    0.0,
-                    1.0,
-                    xtol=1e-12,
-                    rtol=1e-12,
-                    maxiter=maximum_iterations,
-                )
-            )
-        except (ValueError, RuntimeError) as error:
-            raise ValueError(
-                f"The airing share did not reach the closing temperature {closing_temperature_in_celsius!r} °C within "
-                f"{maximum_iterations} iterations and {tolerance_in_kelvin!r} K tolerance: {error}"
-            ) from error
-        solved_temperature_in_celsius = evaluate(share)
-        if not closing_temperature_in_celsius <= solved_temperature_in_celsius <= (
-            closing_temperature_in_celsius + tolerance_in_kelvin
-        ):
-            raise ValueError(
-                f"The airing share did not reach the closing temperature {closing_temperature_in_celsius!r} °C within "
-                f"{tolerance_in_kelvin!r} K tolerance: share {share!r} gives {solved_temperature_in_celsius!r} °C."
-            )
-        return share
+        # the outside lies below the fully open air, which lies below the closing temperature: no difference is zero
+        return (
+            (shut - closing)
+            / (closing - outside_temperature_in_celsius)
+            * (fully_open - outside_temperature_in_celsius)
+            / (shut - fully_open)
+        )
 
     @classmethod
-    def occupants_open_the_windows(
+    def occupants_have_the_windows_open(
         cls,
         *,
+        windows_were_open: bool,
         is_heating_season: bool,
         window_closing_temperature_in_celsius: float,
         set_cooling_temperature_in_celsius: float,
         indoor_air_temperature_in_celsius: float,
         outside_temperature_in_celsius: float,
     ) -> bool:
-        """Return whether the occupants air the room by opening the windows in this step.
+        """Return whether the occupants have the windows open in this step.
 
-        They do outside the heating season only, when the room is more than :attr:`WINDOW_OPENING_MARGIN_IN_KELVIN`
-        above the cooling set temperature, the outside is cooler than the room, and the cooling set temperature lies
-        above the window closing temperature the aired room cools toward. For example, with a 22 °C closing
-        temperature and a 25 °C cooling set temperature, a room at 25.5 °C with 18 °C outside is aired outside the
-        heating season, a room at exactly 25.0 °C (where a distribution system cooling it in the same step leaves it)
-        is not, and no room is aired in the heating season. A building whose configuration does not enable opening
-        windows never airs, and :meth:`i_simulate` checks that before it asks.
+        They open them when the room is more than :attr:`WINDOW_OPENING_MARGIN_IN_KELVIN` above the cooling set
+        temperature. Once open, the windows stay open below it too, as long as the previous step left them open
+        (:attr:`BuildingState.windows_are_open`). Open or not, they are shut in the heating season, when the outside
+        is not cooler than the room, and when the cooling set temperature does not lie above the closing temperature.
+        For example, with a 22 °C closing temperature, a 25 °C cooling set temperature and 18 °C outside, the windows
+        open at 25.5 °C, are still open at 22 °C and do not open at 24 °C.
 
-        The decision reads the air temperature at the start of the step, which no pass moves, so it cannot flip within
-        a step (:meth:`i_simulate`). Airing itself is a ventilation heat flow that cools through the 5R1C solve toward
-        :attr:`BuildingConfig.window_closing_temperature_in_celsius`, saturating at a fully open step when even that
-        cannot reach it (for example when the outdoor air lies at or above the closing temperature), and booked on its
-        own energy port. Why the heating season stays shut (owner decision of 2026-12-02, renovisorissues #126): the
-        room is heated then, and the heating season is a daily signal that cannot change within a step.
+        The previous step leaves them open while the room would rise above the closing temperature with shut windows.
+        The room air itself cannot decide that: airing holds it at the closing temperature while the walls are still
+        warm, and shut windows would let it rise at once. Every argument is fixed when the step starts, so the answer
+        is the same in every pass of the step.
 
         Args:
+            windows_were_open: Whether the previous step left the windows open.
             is_heating_season: Whether this day belongs to the heating season, the heating curve's ``HeatingSeason``.
-            window_closing_temperature_in_celsius: The temperature the aired room cools toward, in °C.
+            window_closing_temperature_in_celsius: The room air temperature the occupants air toward, in °C.
             set_cooling_temperature_in_celsius: The cooling set temperature, in °C.
             indoor_air_temperature_in_celsius: The indoor air temperature at the start of the step, in °C.
             outside_temperature_in_celsius: The outside temperature, in °C.
 
         Returns:
-            True if the windows open, provided the configuration enables opening them.
+            True if the windows are open, provided the configuration enables opening them.
         """
         return (
             not is_heating_season
-            and window_closing_temperature_in_celsius
-            < set_cooling_temperature_in_celsius
-            < indoor_air_temperature_in_celsius - cls.WINDOW_OPENING_MARGIN_IN_KELVIN
+            and window_closing_temperature_in_celsius < set_cooling_temperature_in_celsius
             and outside_temperature_in_celsius < indoor_air_temperature_in_celsius
+            and (
+                windows_were_open
+                or set_cooling_temperature_in_celsius < indoor_air_temperature_in_celsius - cls.WINDOW_OPENING_MARGIN_IN_KELVIN
+            )
         )
 
     def i_save_state(
@@ -1702,11 +1663,9 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             self.heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin,
             self.thermal_conductance_by_ventilation_in_watt_per_kelvin,
         ) = self.get_conductances()
-        #: The extra ventilation conductance open windows add to the indoor air node, in W/K: the class air-change
-        #: rate times the heated air volume's volumetric heat capacity.
-        self.airing_conductance_in_watt_per_kelvin = BuildingInformation.airing_conductance_in_watt_per_kelvin(
-            air_change_rate_per_hour=self.AIRING_AIR_CHANGE_RATE_PER_HOUR,
-            air_volume_in_m3=self.my_building_information.air_volume_in_m3,
+        #: The ventilation conductance fully open windows add to the indoor air node, in W/K.
+        self.airing_conductance_in_watt_per_kelvin = self.my_building_information.ventilation_conductance_in_watt_per_kelvin(
+            self.AIRING_AIR_CHANGE_RATE_PER_HOUR
         )
         #: The share of the solar gains and of the internal gains' half not given to the air that ISO 13790's gain
         #: split (C.2, C.3) puts on no node, H_tr_w / (h_ms A_t), dimensionless: the gains on the window surfaces,

@@ -18,9 +18,8 @@ class BuildingHeatLossesInWatt(NamedTuple):
 
     The 5R1C model of ISO 13790 (annex C) loses heat through three conductances to the outside temperature, each
     against the node temperature the step's solve used, and through the share of the gains its gain split gives to
-    no node. Open windows raise the ventilation conductance from the indoor air node: the effective conductance is
-    split into base ventilation and airing so each leaves on its own port while both use the same solved air
-    temperature. A flow is negative in a step in which its node is colder than the outside: the zone gains through it.
+    no node. Open windows add a conductance from the indoor air, so airing and the base ventilation lose heat against
+    the same air temperature. A flow is negative in a step in which its node is colder than the outside: the zone gains through it.
     """
 
     #: H_ve,base (theta_air - theta_e): the base ventilation's loss from the indoor air node, in W.
@@ -33,7 +32,6 @@ class BuildingHeatLossesInWatt(NamedTuple):
     opaque_in_watt: float
     #: H_tr_w / (h_ms A_t) (0.5 Phi_int + Phi_sol): the gains on the window surfaces, which reach no node, in W.
     gains_lost_through_windows_in_watt: float
-
 
 
 class BuildingRcNetwork:
@@ -57,14 +55,6 @@ class BuildingRcNetwork:
     # Calculation of the heat transfer coefficients or thermal conductances.
     # (**/*** Check header)
 
-    def _effective_ventilation_conductance_in_watt_per_kelvin(
-        self, ventilation_conductance_in_watt_per_kelvin: Optional[float]
-    ) -> float:
-        """Return the ventilation conductance argument, or the building's base conductance when it is ``None``."""
-        if ventilation_conductance_in_watt_per_kelvin is None:
-            return self.thermal_conductance_by_ventilation_in_watt_per_kelvin
-        return ventilation_conductance_in_watt_per_kelvin
-
     def _transmission_heat_transfer_coeffs_in_watt_per_kelvin(
         self, ventilation_conductance_in_watt_per_kelvin: float
     ) -> Tuple[float, float, float]:
@@ -86,45 +76,6 @@ class BuildingRcNetwork:
             transmission_heat_transfer_coeff_2_in_watt_per_kelvin,
             transmission_heat_transfer_coeff_3_in_watt_per_kelvin,
         )
-
-    @property
-    def transmission_heat_transfer_coeff_1_in_watt_per_kelvin(
-        self,
-    ):
-        """Definition to simplify calc_phi_m_tot. Long form for H_tr_1.
-
-        # (C.6) in [C.3 ISO 13790]
-        Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] (** Check header)
-        """
-        return self._transmission_heat_transfer_coeffs_in_watt_per_kelvin(
-            self.thermal_conductance_by_ventilation_in_watt_per_kelvin
-        )[0]
-
-    @property
-    def transmission_heat_transfer_coeff_2_in_watt_per_kelvin(
-        self,
-    ):
-        """Definition to simplify calc_phi_m_tot. Long form for H_tr_2.
-
-        # (C.7) in [C.3 ISO 13790]
-        Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] (** Check header)
-        """
-        return self._transmission_heat_transfer_coeffs_in_watt_per_kelvin(
-            self.thermal_conductance_by_ventilation_in_watt_per_kelvin
-        )[1]
-
-    @property
-    def transmission_heat_transfer_coeff_3_in_watt_per_kelvin(
-        self,
-    ):
-        """Definition to simplify calc_phi_m_tot. Long form for H_tr_3.
-
-        # (C.8) in [C.3 ISO 13790]
-        Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] (** Check header)
-        """
-        return self._transmission_heat_transfer_coeffs_in_watt_per_kelvin(
-            self.thermal_conductance_by_ventilation_in_watt_per_kelvin
-        )[2]
 
     def get_thermal_conductance_between_exterior_and_windows_and_door_in_watt_per_kelvin(
         self,
@@ -338,18 +289,15 @@ class BuildingRcNetwork:
         self,
         previous_thermal_mass_temperature_in_celsius: float,
         equivalent_heat_flux_in_watt: float,
-        ventilation_conductance_in_watt_per_kelvin: Optional[float] = None,
+        ventilation_conductance_in_watt_per_kelvin: float,
     ) -> float:
         """Primary Equation, calculates the temperature of the next time step: T_m,t.
 
         # (C.4) in [C.3 ISO 13790]
         Based on the RC_BuildingSimulator project @[rc_buildingsimulator-jayathissa] (** Check header)
         """
-        effective_ventilation_conductance_in_watt_per_kelvin = self._effective_ventilation_conductance_in_watt_per_kelvin(
-            ventilation_conductance_in_watt_per_kelvin
-        )
         transmission_heat_transfer_coeff_3_in_watt_per_kelvin = self._transmission_heat_transfer_coeffs_in_watt_per_kelvin(
-            effective_ventilation_conductance_in_watt_per_kelvin
+            ventilation_conductance_in_watt_per_kelvin
         )[2]
         next_thermal_mass_temperature_in_celsius = float(
             (
@@ -388,7 +336,7 @@ class BuildingRcNetwork:
         heat_flux_thermal_mass_in_watt: float,
         heat_flux_internal_room_surface_in_watt: float,
         heat_flux_indoor_air_in_watt: float,
-        ventilation_conductance_in_watt_per_kelvin: Optional[float] = None,
+        ventilation_conductance_in_watt_per_kelvin: float,
     ) -> float:
         """Calculate a global heat transfer: Phi_m_tot.
 
@@ -400,14 +348,11 @@ class BuildingRcNetwork:
         # ASSUMPTION: Supply air comes straight from the outside air
         # here Phi_HC,nd is not heating or cooling demand but thermal power delivered
         t_supply = temperature_outside_in_celsius
-        effective_ventilation_conductance_in_watt_per_kelvin = self._effective_ventilation_conductance_in_watt_per_kelvin(
-            ventilation_conductance_in_watt_per_kelvin
-        )
         (
             transmission_heat_transfer_coeff_1_in_watt_per_kelvin,
             transmission_heat_transfer_coeff_2_in_watt_per_kelvin,
             transmission_heat_transfer_coeff_3_in_watt_per_kelvin,
-        ) = self._transmission_heat_transfer_coeffs_in_watt_per_kelvin(effective_ventilation_conductance_in_watt_per_kelvin)
+        ) = self._transmission_heat_transfer_coeffs_in_watt_per_kelvin(ventilation_conductance_in_watt_per_kelvin)
 
         equivalent_heat_flux_in_watt = float(
             heat_flux_thermal_mass_in_watt
@@ -422,7 +367,7 @@ class BuildingRcNetwork:
                 * (
                     (
                         (heat_flux_indoor_air_in_watt + thermal_power_delivered_in_watt)
-                        / effective_ventilation_conductance_in_watt_per_kelvin
+                        / ventilation_conductance_in_watt_per_kelvin
                     )
                     + t_supply
                 )
@@ -451,7 +396,7 @@ class BuildingRcNetwork:
         thermal_power_delivered_in_watt: float,
         heat_flux_internal_room_surface_in_watt: float,
         heat_flux_indoor_air_in_watt: float,
-        ventilation_conductance_in_watt_per_kelvin: Optional[float] = None,
+        ventilation_conductance_in_watt_per_kelvin: float,
     ) -> float:
         """Calculate the temperature of the inside room surfaces: T_s.
 
@@ -462,11 +407,8 @@ class BuildingRcNetwork:
         # ASSUMPTION: Supply air comes straight from the outside air
         # here Phi_HC,nd is not heating or cooling demand but thermal power delivered
         t_supply = temperature_outside_in_celsius
-        effective_ventilation_conductance_in_watt_per_kelvin = self._effective_ventilation_conductance_in_watt_per_kelvin(
-            ventilation_conductance_in_watt_per_kelvin
-        )
         transmission_heat_transfer_coeff_1_in_watt_per_kelvin = self._transmission_heat_transfer_coeffs_in_watt_per_kelvin(
-            effective_ventilation_conductance_in_watt_per_kelvin
+            ventilation_conductance_in_watt_per_kelvin
         )[0]
 
         return float(
@@ -478,7 +420,7 @@ class BuildingRcNetwork:
             * (
                 t_supply
                 + (heat_flux_indoor_air_in_watt + thermal_power_delivered_in_watt)
-                / effective_ventilation_conductance_in_watt_per_kelvin
+                / ventilation_conductance_in_watt_per_kelvin
             )
         ) / float(
             self.internal_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin
@@ -492,7 +434,7 @@ class BuildingRcNetwork:
         temperature_internal_room_surfaces_in_celsius: float,
         thermal_power_delivered_in_watt: float,
         heat_flux_indoor_air_in_watt: float,
-        ventilation_conductance_in_watt_per_kelvin: Optional[float] = None,
+        ventilation_conductance_in_watt_per_kelvin: float,
     ) -> float:
         """Calculate the temperature of the air node: T_air.
 
@@ -503,19 +445,16 @@ class BuildingRcNetwork:
         # ASSUMPTION: Supply air comes straight from the outside air
         # here Phi_HC,nd is not heating or cooling demand but thermal power delivered
         t_supply = temperature_outside_in_celsius
-        effective_ventilation_conductance_in_watt_per_kelvin = self._effective_ventilation_conductance_in_watt_per_kelvin(
-            ventilation_conductance_in_watt_per_kelvin
-        )
 
         return (
             self.heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin
             * temperature_internal_room_surfaces_in_celsius
-            + effective_ventilation_conductance_in_watt_per_kelvin * t_supply
+            + ventilation_conductance_in_watt_per_kelvin * t_supply
             + thermal_power_delivered_in_watt
             + heat_flux_indoor_air_in_watt
         ) / (
             self.heat_transfer_coeff_indoor_air_and_internal_surface_in_watt_per_kelvin
-            + effective_ventilation_conductance_in_watt_per_kelvin
+            + ventilation_conductance_in_watt_per_kelvin
         )
 
     def calc_crank_nicolson(
@@ -525,7 +464,7 @@ class BuildingRcNetwork:
         outside_temperature_in_celsius: float,
         thermal_mass_temperature_prev_in_celsius: float,
         thermal_power_delivered_in_watt: float,
-        ventilation_conductance_in_watt_per_kelvin: Optional[float] = None,
+        ventilation_conductance_in_watt_per_kelvin: float,
     ) -> Tuple[float, float, float, float, float, float, float, float]:  # , float]:
         """Determine node temperatures and computes derivation to determine the new node temperatures.
 
@@ -612,8 +551,7 @@ class BuildingRcNetwork:
         outside_temperature_in_celsius: float,
         internal_heat_gains_in_watt: float,
         solar_heat_gains_in_watt: float,
-        ventilation_conductance_in_watt_per_kelvin: Optional[float] = None,
-        airing_conductance_in_watt_per_kelvin: float = 0.0,
+        airing_conductance_in_watt_per_kelvin: float,
     ) -> BuildingHeatLossesInWatt:
         """Return the heat flows by which the heated zone loses heat to the outside over one step, in W.
 
@@ -621,9 +559,8 @@ class BuildingRcNetwork:
         ventilation from the indoor air (the supply air is outside air), H_tr_w through windows and doors from the
         internal surface, and the external part of the opaque elements H_tr_em from the thermal mass. Its gain split
         (C.2, C.3) gives the share H_tr_w / (h_ms A_t) of the solar gains and of half the internal gains to no node:
-        the gains on the window surfaces, which leave through the windows. Open windows raise the air node's
-        ventilation conductance; the effective conductance is split into base ventilation and airing so each flow is
-        booked separately. Over a step solved with these node temperatures, the heating and the gains equal the losses
+        the gains on the window surfaces, which leave through the windows. Open windows add their own conductance from the
+        indoor air to the outside. Over a step solved with these node temperatures, the heating and the gains equal the losses
         plus C_m times the mass's temperature change per second. For example, with the indoor air at 20 °C and 0 °C
         outside, the ventilation loses H_ve * 20 K.
 
@@ -635,26 +572,16 @@ class BuildingRcNetwork:
             outside_temperature_in_celsius: The outside temperature, in °C.
             internal_heat_gains_in_watt: The internal heat gains of residents and devices, in W.
             solar_heat_gains_in_watt: The solar heat gains through the windows, in W.
-            ventilation_conductance_in_watt_per_kelvin: The effective total ventilation conductance of the step's
-                solve, in W/K; ``None`` uses the building's base ventilation conductance.
-            airing_conductance_in_watt_per_kelvin: The part of the effective ventilation conductance that open
-                windows add, in W/K; zero while the windows are shut.
+            airing_conductance_in_watt_per_kelvin: The conductance open windows added to the building's base ventilation
+                in the step's solve, in W/K; 0 with shut windows.
 
         Returns:
             The five losses, each in W, negative where the outside is warmer than its node.
         """
-        effective_ventilation_conductance_in_watt_per_kelvin = (
-            self.thermal_conductance_by_ventilation_in_watt_per_kelvin
-            if ventilation_conductance_in_watt_per_kelvin is None
-            else ventilation_conductance_in_watt_per_kelvin
-        )
-        base_ventilation_conductance_in_watt_per_kelvin = (
-            effective_ventilation_conductance_in_watt_per_kelvin - airing_conductance_in_watt_per_kelvin
-        )
         indoor_air_minus_outside_in_kelvin = indoor_air_temperature_in_celsius - outside_temperature_in_celsius
         # positional, in the order of the fields: this runs in every pass, and keyword arguments cost more
         return BuildingHeatLossesInWatt(
-            base_ventilation_conductance_in_watt_per_kelvin * indoor_air_minus_outside_in_kelvin,
+            self.thermal_conductance_by_ventilation_in_watt_per_kelvin * indoor_air_minus_outside_in_kelvin,
             airing_conductance_in_watt_per_kelvin * indoor_air_minus_outside_in_kelvin,
             self.transmission_heat_transfer_coeff_windows_and_door_in_watt_per_kelvin
             * (internal_surface_temperature_in_celsius - outside_temperature_in_celsius),
@@ -677,7 +604,7 @@ class BuildingRcNetwork:
         next_thermal_mass_temperature_in_celsius: float,
         heat_flux_internal_room_surface_in_watt: float,
         heat_flux_indoor_air_in_watt: float,
-        ventilation_conductance_in_watt_per_kelvin: Optional[float] = None,
+        ventilation_conductance_in_watt_per_kelvin: float,
     ) -> float:
         """Return the thermal power that holds the room at its set temperature in this step, in W (ISO 13790 C.4).
 
@@ -707,6 +634,8 @@ class BuildingRcNetwork:
             next_thermal_mass_temperature_in_celsius: The thermal mass temperature at the end of the step, in °C.
             heat_flux_internal_room_surface_in_watt: The internal and solar gains reaching the room surfaces, in W.
             heat_flux_indoor_air_in_watt: The internal and solar gains reaching the indoor air, in W.
+            ventilation_conductance_in_watt_per_kelvin: The step's conductance from the indoor air to the outside, base
+                ventilation and airing together, in W/K.
 
         Returns:
             The theoretical thermal demand, in W: positive for heating, negative for cooling, 0 when neither is needed.
@@ -808,7 +737,7 @@ class BuildingRcNetwork:
         next_thermal_mass_temperature_in_celsius: float,
         heat_flux_internal_room_surface_in_watt: float,
         heat_flux_indoor_air_in_watt: float,
-        ventilation_conductance_in_watt_per_kelvin: Optional[float] = None,
+        ventilation_conductance_in_watt_per_kelvin: float,
     ) -> Any:
         """Calculate indoor air temperature for zero thermal power delivered (Phi_HC_nd) according to ISO 13790 (C.4.2)."""
 
@@ -849,7 +778,7 @@ class BuildingRcNetwork:
         next_thermal_mass_temperature_in_celsius: float,
         heat_flux_internal_room_surface_in_watt: float,
         heat_flux_indoor_air_in_watt: float,
-        ventilation_conductance_in_watt_per_kelvin: Optional[float] = None,
+        ventilation_conductance_in_watt_per_kelvin: float,
     ) -> Any:
         """Calculate indoor air temperature for thermal power delivered (Phi_HC_nd) of 10 W/m2 according to ISO 13790 (C.4.2)."""
         heating_power_in_watt_per_m2 = 10

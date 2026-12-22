@@ -15,11 +15,9 @@ outside the heating season (2026-12-02), and the demand heats only in the heatin
 (2026-12-05), so the two set points may overlap and every building reads the heating season, a daily signal of the
 heating curve that cannot change within a step.
 
-Airing now raises the indoor air node's ventilation conductance for the open share of the step solved from the 5R1C
-equations, cooling toward the window closing temperature (or saturating at a fully open step) and booking the removed
-heat on its own loss port; ``tests/test_building_window_airing.py`` tests that. The opening decision reads the
-restored start-of-step air temperature, never the pass's solved air, so it cannot flip within a step
-(hisim-airing-books-no-heat-uws3).
+The opening rule reads what is fixed when the step starts, never the pass's solved air, so it cannot flip within a
+step. What airing does to the room, and how long the windows stay open, is tested in
+``tests/test_building_window_airing.py``.
 """
 
 import dataclasses
@@ -57,7 +55,8 @@ def test_the_windows_open_only_clearly_above_the_cooling_set_temperature(
     simulator's convergence tolerance of 1e-4 K, which would let float noise flip the windows again, fails the test.
     """
     assert (
-        Building.occupants_open_the_windows(
+        Building.occupants_have_the_windows_open(
+            windows_were_open=False,
             is_heating_season=False,
             window_closing_temperature_in_celsius=22.0,
             set_cooling_temperature_in_celsius=25.0,
@@ -69,14 +68,16 @@ def test_the_windows_open_only_clearly_above_the_cooling_set_temperature(
 
 
 @pytest.mark.base
+@pytest.mark.parametrize("windows_were_open", [False, True])
 @pytest.mark.parametrize("indoor_in_celsius", [25.5, 27.0, 35.0])
-def test_the_windows_stay_shut_in_the_heating_season(indoor_in_celsius: float) -> None:
+def test_the_windows_stay_shut_in_the_heating_season(indoor_in_celsius: float, windows_were_open: bool) -> None:
     """A room heated above a 25 °C cooling set temperature in the heating season, with 10 °C outside, is not aired.
 
     Catches: the decision ignoring the heating season, which lets a room heated above the cooling set temperature
     flip the windows between the passes of one step.
     """
-    assert not Building.occupants_open_the_windows(
+    assert not Building.occupants_have_the_windows_open(
+        windows_were_open=windows_were_open,
         is_heating_season=True,
         window_closing_temperature_in_celsius=22.0,
         set_cooling_temperature_in_celsius=25.0,
@@ -86,9 +87,36 @@ def test_the_windows_stay_shut_in_the_heating_season(indoor_in_celsius: float) -
 
 
 @pytest.mark.base
-def test_a_cooling_set_temperature_below_the_window_closing_temperature_never_opens_the_windows() -> None:
+@pytest.mark.parametrize(
+    ("indoor_in_celsius", "outside_in_celsius", "expected"),
+    [(25.0, 18.0, True), (22.0, 18.0, True), (21.0, 18.0, True), (22.0, 22.0, False), (22.0, 23.0, False), (30.0, 31.0, False)],
+)
+def test_windows_left_open_stay_open_while_the_outside_is_cooler(
+    indoor_in_celsius: float, outside_in_celsius: float, expected: bool
+) -> None:
+    """Windows the previous step left open stay open below the 25 °C cooling set temperature, with a cooler outside only.
+
+    Catches: a rule that shuts the windows once airing has brought the air below the opening threshold.
+    """
+    assert (
+        Building.occupants_have_the_windows_open(
+            windows_were_open=True,
+            is_heating_season=False,
+            window_closing_temperature_in_celsius=22.0,
+            set_cooling_temperature_in_celsius=25.0,
+            indoor_air_temperature_in_celsius=indoor_in_celsius,
+            outside_temperature_in_celsius=outside_in_celsius,
+        )
+        is expected
+    )
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("windows_were_open", [False, True])
+def test_a_cooling_set_temperature_below_the_window_closing_temperature_never_opens_the_windows(windows_were_open: bool) -> None:
     """Airing cools toward the window closing temperature, so a cooling set temperature below it never airs."""
-    assert not Building.occupants_open_the_windows(
+    assert not Building.occupants_have_the_windows_open(
+        windows_were_open=windows_were_open,
         is_heating_season=False,
         window_closing_temperature_in_celsius=22.0,
         set_cooling_temperature_in_celsius=21.0,

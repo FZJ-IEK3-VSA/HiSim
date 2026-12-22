@@ -209,6 +209,7 @@ def test_the_losses_are_each_conductance_times_its_node_above_the_outside(buildi
         outside_temperature_in_celsius=-5.0,
         internal_heat_gains_in_watt=400.0,
         solar_heat_gains_in_watt=1000.0,
+        airing_conductance_in_watt_per_kelvin=0.0,
     )
     assert losses.ventilation_in_watt == pytest.approx(building.thermal_conductance_by_ventilation_in_watt_per_kelvin * 26.0)
     assert losses.airing_in_watt == 0.0
@@ -226,13 +227,11 @@ def test_the_losses_are_each_conductance_times_its_node_above_the_outside(buildi
         outside_temperature_in_celsius=31.0,
         internal_heat_gains_in_watt=0.0,
         solar_heat_gains_in_watt=0.0,
+        airing_conductance_in_watt_per_kelvin=0.0,
     )
     assert warm_outside.ventilation_in_watt < 0.0 and warm_outside.windows_and_doors_in_watt < 0.0
     assert warm_outside.opaque_in_watt < 0.0 and warm_outside.gains_lost_through_windows_in_watt == 0.0
     airing_conductance_in_watt_per_kelvin = 0.25 * building.airing_conductance_in_watt_per_kelvin
-    effective_conductance_in_watt_per_kelvin = (
-        building.thermal_conductance_by_ventilation_in_watt_per_kelvin + airing_conductance_in_watt_per_kelvin
-    )
     aired = building.heat_losses_to_outside_in_watt(
         indoor_air_temperature_in_celsius=21.0,
         internal_surface_temperature_in_celsius=19.0,
@@ -240,7 +239,6 @@ def test_the_losses_are_each_conductance_times_its_node_above_the_outside(buildi
         outside_temperature_in_celsius=-5.0,
         internal_heat_gains_in_watt=400.0,
         solar_heat_gains_in_watt=1000.0,
-        ventilation_conductance_in_watt_per_kelvin=effective_conductance_in_watt_per_kelvin,
         airing_conductance_in_watt_per_kelvin=airing_conductance_in_watt_per_kelvin,
     )
     assert aired.ventilation_in_watt == pytest.approx(building.thermal_conductance_by_ventilation_in_watt_per_kelvin * 26.0)
@@ -264,26 +262,31 @@ def test_the_gain_split_and_the_share_lost_through_the_windows_add_up_to_the_gai
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    ("heating_in_watt", "outside_temperature_in_celsius", "previous_thermal_mass_temperature_in_celsius"),
-    [(6000.0, -10.0, 20.0), (0.0, 5.0, 21.0), (-2500.0, 32.0, 26.0), (0.0, 30.0, 18.0)],
+    ("heating_in_watt", "outside_temperature_in_celsius", "previous_thermal_mass_temperature_in_celsius", "window_open_share_of_step"),
+    [(6000.0, -10.0, 20.0, 0.0), (0.0, 5.0, 21.0, 0.3), (-2500.0, 32.0, 26.0, 0.0), (0.0, 30.0, 18.0, 1.0)],
 )
 def test_a_solved_step_puts_its_heating_and_gains_into_the_losses_and_the_thermal_mass(
     building: Building,
     heating_in_watt: float,
     outside_temperature_in_celsius: float,
     previous_thermal_mass_temperature_in_celsius: float,
+    window_open_share_of_step: float,
 ) -> None:
-    """Heating plus gains equal the four losses plus C_m times the mass's temperature change per second.
+    """Heating plus gains equal the five losses plus C_m times the mass's temperature change per second.
 
     Catches: a loss formula that does not match the node equations the Crank-Nicolson solve uses (C.4 to C.11).
     """
     internal_heat_gains_in_watt, solar_heat_gains_in_watt = 300.0, 800.0
+    airing_conductance_in_watt_per_kelvin = window_open_share_of_step * building.airing_conductance_in_watt_per_kelvin
     (mean_mass, surface, air, _, _, next_mass, _, _) = building.calc_crank_nicolson(
         internal_heat_gains_in_watt=internal_heat_gains_in_watt,
         solar_heat_gains_in_watt=solar_heat_gains_in_watt,
         outside_temperature_in_celsius=outside_temperature_in_celsius,
         thermal_mass_temperature_prev_in_celsius=previous_thermal_mass_temperature_in_celsius,
         thermal_power_delivered_in_watt=heating_in_watt,
+        ventilation_conductance_in_watt_per_kelvin=(
+            building.thermal_conductance_by_ventilation_in_watt_per_kelvin + airing_conductance_in_watt_per_kelvin
+        ),
     )
     losses = building.heat_losses_to_outside_in_watt(
         indoor_air_temperature_in_celsius=air,
@@ -292,6 +295,7 @@ def test_a_solved_step_puts_its_heating_and_gains_into_the_losses_and_the_therma
         outside_temperature_in_celsius=outside_temperature_in_celsius,
         internal_heat_gains_in_watt=internal_heat_gains_in_watt,
         solar_heat_gains_in_watt=solar_heat_gains_in_watt,
+        airing_conductance_in_watt_per_kelvin=airing_conductance_in_watt_per_kelvin,
     )
     stored_in_watt = (
         building.my_building_information.thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin

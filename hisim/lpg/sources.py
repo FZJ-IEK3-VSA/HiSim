@@ -1,0 +1,267 @@
+"""Where a household's LoadProfileGenerator result files come from: a profile shipped with HiSim, or the local pylpg.
+
+Two sources, each handing over the paths of the files a household's minute profile is read from
+(:class:`hisim.lpg.result_files.LpgResultFiles`):
+
+- :class:`ShippedProfileSource` finds the files of a profile shipped in ``hisim/inputs/loadprofiles``, or of one in
+  an external directory. The shipped profile has no calcspec; it is read whatever the profile store's source is.
+- :class:`LocalPylpgSource` computes the households of a batch of calcspecs with the local LoadProfileGenerator, one
+  after another, and hands over the files in its working directories, which it deletes once they are read.
+
+The profile store (:class:`hisim.lpg.store.LpgProfileStore`) asks the local source for the calcspecs its cache does
+not hold, reads the files and caches the profiles.
+"""
+
+import contextlib
+import datetime
+import os
+from pathlib import Path
+from typing import ClassVar, Iterator, List, Optional, Sequence, Tuple
+
+from pylpg import lpg_execution
+from pylpg.lpgdata import HouseTypes
+from pylpg.lpgpythonbindings import CalcOption, HouseCreationAndCalculationJob
+
+from hisim import log, utils
+from hisim.lpg.calcspec import LpgCalcSpec
+from hisim.lpg.result_files import LpgResultFileNames, LpgResultFiles
+from hisim.lpg.workspace import PylpgWorkspace
+
+
+class ShippedProfileSource:
+    """Finds the result files of a LoadProfileGenerator profile shipped with HiSim or kept in an external directory.
+
+    A shipped profile has no flexibility and no car files, so those stay empty.
+    """
+
+    #: The profile read when a configuration names none.
+    DEFAULT_PROFILE_NAME: ClassVar[str] = "CHR01 Couple both at Work"
+
+    @staticmethod
+    def result_files(profile_name: str, external_directory: Optional[str]) -> LpgResultFiles:
+        """Return the paths of a shipped profile's files, from ``hisim/inputs/loadprofiles`` or an external directory.
+
+        Without an external directory the paths are those :data:`hisim.utils.HISIMPATH` lists for the profile. An
+        external directory holds the profile's files itself when its name contains the profile's name (compared
+        without case and with ``_`` read as a space), and a folder of that name otherwise.
+
+        Example: ``result_files("CHR01 Couple both at Work", None).electricity`` is the path of the shipped
+        ``SumProfiles.HH1.Electricity.csv``.
+
+        Args:
+            profile_name: the profile's name, e.g. ``"CHR01 Couple both at Work"``.
+            external_directory: a directory outside the repository holding the profile, or ``None``.
+
+        Returns:
+            LpgResultFiles: the paths of the six files a shipped profile has.
+
+        Raises:
+            ValueError: if the external directory does not exist or is empty.
+        """
+        if external_directory is None:
+            log.information("Filepath of predefined loadprofile defined in hisim.utils.py is used")
+            shipped_filepaths = utils.HISIMPATH["occupancy"][profile_name]
+            high_activity_file, low_activity_file = shipped_filepaths["number_of_residents"][:2]
+            return LpgResultFiles(
+                electricity=shipped_filepaths["electricity_consumption"],
+                electricity_without_flexible_appliances=shipped_filepaths[
+                    "electricity_consumption_without_washing_machine_and_dishwasher"
+                ],
+                warm_water=shipped_filepaths["water_consumption"],
+                inner_device_heat_gains=shipped_filepaths["heating_by_devices"],
+                high_activity=high_activity_file,
+                low_activity=low_activity_file,
+            )
+
+        clean_basename = os.path.basename(external_directory).replace("_", " ").lower().strip()
+        clean_target = profile_name.replace("_", " ").lower().strip()
+        profile_directory = external_directory if clean_target in clean_basename else os.path.join(external_directory, profile_name)
+        if not os.path.isdir(profile_directory):
+            raise ValueError(f"External path of loadprofle {profile_directory} doesn´t exist!")
+        files_in_directory = os.listdir(profile_directory)
+        if not files_in_directory:
+            raise ValueError("Something in name or path of external predefinded loadprofile is wrong!")
+        log.information(f"{len(files_in_directory)} files of loadprofles found.")
+        log.information(f"External Filepath of predefined loadprofile is used: {profile_directory}")
+        return LpgResultFiles(
+            electricity=os.path.join(profile_directory, "SumProfiles.HH1.Electricity.csv"),
+            electricity_without_flexible_appliances=os.path.join(profile_directory, "SumProfiles.NoFlex.HH1.Electricity.csv"),
+            warm_water=os.path.join(profile_directory, "SumProfiles.HH1.Warm Water.csv"),
+            inner_device_heat_gains=os.path.join(profile_directory, "SumProfiles.HH1.Inner Device Heat Gains.csv"),
+            high_activity=os.path.join(profile_directory, "BodilyActivityLevel.High.HH1.json"),
+            low_activity=os.path.join(profile_directory, "BodilyActivityLevel.Low.HH1.json"),
+        )
+
+
+class LocalPylpgSource:
+    """Computes households with the LoadProfileGenerator installed below the cache directory, one after another.
+
+    Each calcspec of a batch is computed in a working directory of its own (``C<index>`` below
+    :meth:`hisim.lpg.workspace.PylpgWorkspace.work_root`), numbered from the base index upwards. The directories
+    outlive their calculations until the whole batch is read, and are deleted then, whether the batch succeeded or
+    not (:meth:`result_files_of`). A failed calculation raises its own exception, unchanged, and ends the batch.
+    """
+
+    #: The source's name, as the store's count of newly computed profiles records it.
+    NAME: ClassVar[str] = "LOCAL_PYLPG"
+
+    #: The house every household is computed in: one without any infrastructure, so only the household consumes.
+    HOUSE_TYPE: ClassVar[str] = HouseTypes.HT23_No_Infrastructure_at_all
+
+    #: The resolution a request asks the LoadProfileGenerator to write its result files in, ``h:mm:ss``: one minute,
+    #: its own resolution, at which it writes no files beside the one-minute files the reader reads. The run averages
+    #: the minutes to its timestep itself (:meth:`hisim.lpg.run_series.HouseholdRunSeries.of_household`).
+    EXTERNAL_TIME_RESOLUTION: ClassVar[str] = "0:01:00"
+
+    #: The outputs every request asks for: the sum profiles of both electricity variants, the bodily activity and the
+    #: flexibility events. A household with mobility also asks for its vehicles' files
+    #: (:attr:`TRANSPORTATION_CALC_OPTION`).
+    CALC_OPTIONS: ClassVar[Tuple[CalcOption, ...]] = (
+        CalcOption.JsonHouseholdSumFiles,
+        CalcOption.HouseholdSumProfilesFromDetailedDats,
+        CalcOption.HouseholdSumProfilesCsvNoFlex,
+        CalcOption.BodilyActivityStatistics,
+        CalcOption.FlexibilityEvents,
+    )
+
+    #: The output a household with mobility asks for in addition: its vehicles' states, locations and distances.
+    TRANSPORTATION_CALC_OPTION: ClassVar[CalcOption] = CalcOption.TansportationDeviceJsons
+
+    def __init__(self, base_calculation_index: int) -> None:
+        """Bind the source to the base index of the working directories it computes in.
+
+        Args:
+            base_calculation_index: the index of the batch's first working directory
+                (:meth:`hisim.lpg.workspace.PylpgWorkspace.calculation_index`).
+        """
+        self.base_calculation_index = base_calculation_index
+        #: Every index whose working directory this source has claimed and not yet released.
+        self.claimed_calculation_indices: List[int] = []
+
+    @contextlib.contextmanager
+    def result_files_of(self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> Iterator[List[LpgResultFiles]]:
+        """Compute the calcspecs one after another and yield the paths of their result files, in their order.
+
+        The files lie in the calculations' working directories, which are deleted when the block ends, so the
+        caller reads them inside it. Example::
+
+            with source.result_files_of(calcspecs, cache_directory) as result_files:
+                profiles = [LpgResultReader.minute_profile(files) for files in result_files]
+
+        Args:
+            calcspecs: the households to compute.
+            cache_directory: the cache directory the binaries are installed in and the calculations compute below.
+
+        Yields:
+            List[LpgResultFiles]: the paths of each calcspec's result files.
+        """
+        try:
+            yield [
+                LpgResultFileNames.in_folder(
+                    self.result_folder_of(
+                        PylpgWorkspace.calculation_index(self.base_calculation_index, ordinal), calcspec, cache_directory
+                    )
+                )
+                for ordinal, calcspec in enumerate(calcspecs)
+            ]
+        finally:
+            # Runs whether the batch succeeded, raised or was interrupted. The directories are resolved from the
+            # indices claimed, which are known before each calculation starts, so a failure leaves no debris for
+            # the next run to trip over.
+            PylpgWorkspace.release(self.claimed_calculation_indices, PylpgWorkspace.work_root(cache_directory))
+            self.claimed_calculation_indices.clear()
+
+    def result_folder_of(self, calculation_index: int, calcspec: LpgCalcSpec, cache_directory: str) -> str:
+        """Compute one calcspec, serialised against every other calculation of this installation, and return its result folder.
+
+        The LoadProfileGenerator cannot have two calculations running at once inside one installation: separate
+        working directories were not enough and separate copies of the executable and its database were not
+        either, so the lock is held for the whole calculation and they take turns
+        (:meth:`hisim.lpg.workspace.PylpgWorkspace.exclusive_generator_access`).
+
+        Args:
+            calculation_index: the index of the calculation's working directory.
+            calcspec: the household to compute.
+            cache_directory: the cache directory the binaries are installed in and the calculation computes below.
+
+        Returns:
+            str: the result folder, holding every file :meth:`LpgResultFileNames.required` names.
+        """
+        with PylpgWorkspace.exclusive_generator_access():
+            with contextlib.redirect_stdout(None), contextlib.redirect_stderr(None):
+                # Installed into the cache directory before the executor exists, rather than into the installed
+                # package (hisim.write_guard): LPGExecutor.__init__ would install the binaries into the package when
+                # they are missing, and doing that in several processes at once is how one of them ends up writing
+                # the executable another is running (ETXTBSY).
+                PylpgWorkspace.install_binaries_if_missing(cache_directory)
+                # Claimed before the executor is built, because LPGExecutor clears whatever it finds and starts
+                # writing: a directory that already exists belongs either to a run still using it or to one that
+                # died, and both deserve a named failure rather than a shared folder.
+                PylpgWorkspace.claim(calculation_index, PylpgWorkspace.work_root(cache_directory))
+                self.claimed_calculation_indices.append(calculation_index)
+                executor: lpg_execution.LPGExecutor = PylpgWorkspace.start_executor(calculation_index, cache_directory)
+                request = self.request_of(executor, calcspec)
+                assert request.CalcSpec is not None, "the request has its calculation spec"
+                with open(Path(executor.calculation_directory, "calcspec.json"), "w", encoding="utf-8") as calcspec_file:
+                    calcspec_file.write(request.to_json(indent=4))
+                result_folder = os.path.join(executor.calculation_directory, request.CalcSpec.OutputDirectory)
+                # The results are checked here, not by the reader. The binary's return code does not decide
+                # success, and a calculation that dies partway leaves some of its outputs behind, so the files the
+                # reader needs are checked by name (LpgResultFileNames.required). Run and check are one call,
+                # because whether to retry (only for a locked database) is known only after the check.
+                PylpgWorkspace.execute_and_verify(
+                    executor, calculation_index, str(result_folder), required_files=LpgResultFileNames.required()
+                )
+        return str(result_folder)
+
+    @classmethod
+    def request_of(cls, executor: lpg_execution.LPGExecutor, calcspec: LpgCalcSpec) -> HouseCreationAndCalculationJob:
+        """Return the request the LoadProfileGenerator computes a calcspec from: one household in an empty house.
+
+        The request starts from pylpg's default settings for the calcspec's year and states the calcspec's
+        household, energy intensity, mobility sets, days and seed, the outputs of :attr:`CALC_OPTIONS`, flexibility
+        on and :attr:`EXTERNAL_TIME_RESOLUTION`. Transportation is simulated when the calcspec states its mobility sets
+        (:attr:`hisim.lpg.calcspec.LpgCalcSpec.has_mobility`).
+
+        Args:
+            executor: the executor that computes the request; its calculation directory names the database.
+            calcspec: the household to compute.
+
+        Returns:
+            HouseCreationAndCalculationJob: the request.
+
+        Raises:
+            ValueError: if pylpg's default settings hold no house or no calculation spec.
+        """
+        year = datetime.date.fromisoformat(calcspec.first_day).year
+        request = executor.make_default_lpg_settings(year)
+        if request.House is None or request.CalcSpec is None:
+            raise ValueError(f"pylpg's default settings for {year} hold no house or no calculation spec: {request!r}")
+        request.CalcSpec.RandomSeed = calcspec.random_seed
+        request.House.HouseTypeCode = cls.HOUSE_TYPE
+
+        request.House.Households.append(
+            lpg_execution.HouseholdData(
+                HouseholdDataPersonSpec=None,
+                HouseholdTemplateSpec=None,
+                HouseholdNameSpec=lpg_execution.HouseholdNameSpecification(calcspec.household.json_reference()),
+                UniqueHouseholdId="hhid",
+                Name="hhname",
+                ChargingStationSet=None if calcspec.charging_station_set is None else calcspec.charging_station_set.json_reference(),
+                TransportationDeviceSet=None if calcspec.transportation_device_set is None else calcspec.transportation_device_set.json_reference(),
+                TravelRouteSet=None if calcspec.travel_route_set is None else calcspec.travel_route_set.json_reference(),
+                TransportationDistanceModifiers=None,
+                HouseholdDataSpecification=lpg_execution.HouseholdDataSpecificationType.ByHouseholdName,
+            )
+        )
+        request.CalcSpec.set_StartDate(calcspec.first_day)
+        request.CalcSpec.set_EndDate(calcspec.last_day)
+        request.CalcSpec.EnergyIntensityType = calcspec.energy_intensity
+        request.CalcSpec.GeographicLocation = None
+        request.CalcSpec.set_EnableFlexibility(True)
+        request.CalcSpec.CalcOptions = list(cls.CALC_OPTIONS)
+        if calcspec.has_mobility:
+            request.CalcSpec.set_EnableTransportation(True)
+            request.CalcSpec.CalcOptions.append(cls.TRANSPORTATION_CALC_OPTION)
+        request.CalcSpec.ExternalTimeResolution = cls.EXTERNAL_TIME_RESOLUTION
+        return request

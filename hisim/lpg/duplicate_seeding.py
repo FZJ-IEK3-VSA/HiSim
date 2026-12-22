@@ -1,18 +1,16 @@
 """Deterministic local-LPG random seeding helpers for duplicated households (hisim-a07v).
 
 When ``UtspLpgConnector`` runs in ``USE_LOCAL_LPG`` mode with duplicated household types, the first
-occurrence of each household type keeps the generator's default seed (``None``) so single-household
-profiles and cache keys stay bit-identical. Every later duplicate gets a stable non-negative 32-bit
-seed derived from SHA-256 of its request guid so duplicates produce distinct, reproducible profiles
-and separate minute-profile cache keys.
+occurrence of each household type keeps the generator's default seed (``None``, written into its calcspec
+as 0) so single-household profiles stay bit-identical. Every later duplicate gets a stable non-negative
+32-bit seed derived from SHA-256 of its request guid so duplicates produce distinct, reproducible profiles
+and calcspecs of their own.
 """
 
 from __future__ import annotations
 
 import hashlib
 from typing import Any, List, Optional, Sequence
-
-from pylpg.lpgpythonbindings import JsonReference
 
 #: Number of leading SHA-256 bytes reduced to a local duplicate's random seed.
 LOCAL_LPG_SEED_HASH_BYTES: int = 4
@@ -76,101 +74,3 @@ def local_lpg_random_seeds_of_households(
         else:
             seeds.append(seed_of(guid))
     return seeds
-
-
-def contains_duplicate_households(households: Sequence[Any]) -> bool:
-    """Return whether a household list repeats an earlier household by equality.
-
-    Args:
-        households: the households in list order.
-
-    Returns:
-        bool: ``True`` when any household equals an earlier entry.
-    """
-    return any(
-        earlier_household == household
-        for index, household in enumerate(households)
-        for earlier_household in households[:index]
-    )
-
-
-def resolve_local_lpg_seeds(
-    lpg_households: Any,
-    random_seeds: Optional[Sequence[Optional[int]]],
-) -> List[Optional[int]]:
-    """Validate and resolve per-household random seeds for a local-LPG request.
-
-    Args:
-        lpg_households: one ``JsonReference`` or a list of ``JsonReference``.
-        random_seeds: explicit per-household seeds, or ``None`` for unseeded non-duplicate calls.
-
-    Returns:
-        List[Optional[int]]: one seed per household in request order.
-
-    Raises:
-        TypeError: if ``lpg_households`` is neither a ``JsonReference`` nor a ``list``.
-        ValueError: if ``random_seeds`` has the wrong length, or if a list with duplicate household types
-            omits ``random_seeds``.
-    """
-    if isinstance(lpg_households, JsonReference):
-        if random_seeds is None:
-            return [None]
-        if len(random_seeds) != 1:
-            raise ValueError(f"Expected 1 random seed for one household, got {len(random_seeds)}.")
-        return [random_seeds[0]]
-    if isinstance(lpg_households, list):
-        if random_seeds is None:
-            if contains_duplicate_households(lpg_households):
-                raise ValueError(
-                    "A local LPG request with duplicated household types needs explicit random_seeds; "
-                    "refusing to give duplicates the same default seed."
-                )
-            return [None] * len(lpg_households)
-        if len(random_seeds) != len(lpg_households):
-            raise ValueError(
-                f"Expected one random seed per household: {len(lpg_households)} households but {len(random_seeds)} seeds."
-            )
-        return list(random_seeds)
-    raise TypeError(
-        f"Type of lpg_households {type(lpg_households)} is invalid. It should be a JSONReference or a list of JSONReference."
-    )
-
-
-def local_lpg_seeds_for_config(household_config: Any) -> List[Optional[int]]:
-    """Return the local-LPG random seeds corresponding to a request configuration.
-
-    Args:
-        household_config: one ``UtspLpgConnectorConfig`` request configuration.
-
-    Returns:
-        List[Optional[int]]: one seed per household in ``household_config.household``.
-    """
-    households = household_config.household
-    if isinstance(households, list):
-        return local_lpg_random_seeds_of_households(households, [household_config.guid] * len(households))
-    single_seed: Optional[int] = getattr(household_config, "_local_lpg_random_seed", None)
-    return [single_seed]
-
-
-def local_lpg_seed_key_suffix(household_config: Any, *, is_local_lpg: bool) -> str:
-    """Return the cache-key suffix naming any derived local-LPG duplicate seed(s), or ``""``.
-
-    Args:
-        household_config: one ``UtspLpgConnectorConfig`` request configuration.
-        is_local_lpg: whether the configuration runs in ``USE_LOCAL_LPG`` mode.
-
-    Returns:
-        str: ``""`` when no duplicate seed applies; otherwise ``":local_lpg_random_seed=<seed>"`` or
-        ``":local_lpg_random_seeds=<s0>,<s1>,..."``.
-    """
-    if not is_local_lpg:
-        return ""
-    local_seed: Optional[int] = getattr(household_config, "_local_lpg_random_seed", None)
-    if local_seed is not None:
-        return f":local_lpg_random_seed={local_seed}"
-    households = household_config.household
-    if isinstance(households, list):
-        random_seeds = local_lpg_random_seeds_of_households(households, [household_config.guid] * len(households))
-        if any(seed is not None for seed in random_seeds):
-            return ":local_lpg_random_seeds=" + ",".join(str(seed) for seed in random_seeds)
-    return ""

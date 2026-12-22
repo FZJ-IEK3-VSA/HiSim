@@ -738,6 +738,8 @@ def test_occupancy_cache_entries_follow_hisim_cache_directories(
 ) -> None:
     """Fast check that occupancy cache entries resolve inside ``HISIM_CACHE_DIRECTORIES`` without a cluster override."""
     from hisim.components import loadprofilegenerator_utsp_connector as lpg_connector
+    from hisim.lpg.sources import LocalPylpgSource
+    from hisim.lpg.store import LpgProfileStore
 
     cache_directory = tmp_path / "cache"
     monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(cache_directory))
@@ -747,9 +749,9 @@ def test_occupancy_cache_entries_follow_hisim_cache_directories(
     config = lpg_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
     config.data_acquisition_mode = lpg_connector.LpgDataAcquisitionMode.USE_LOCAL_LPG
     occupancy = lpg_connector.UtspLpgConnector(config=config, my_simulation_parameters=parameters)
-    entries, _ = occupancy.minute_profile_cache_entries_of_households()
-    assert len(entries) == 1
-    assert Path(entries[0].path).parent == cache_directory
+    [calcspec] = occupancy.calcspecs_of_the_households()
+    entry = LpgProfileStore(parameters.cache_locations(), LocalPylpgSource(base_calculation_index=1)).entry_of(calcspec)
+    assert Path(entry.path).parent == cache_directory
 
 
 @pytest.mark.local_lpg
@@ -770,7 +772,7 @@ def test_building_sizer_caches_where_the_run_says_and_hits_the_cache_on_the_seco
     _assert_kpi_artefacts_written(str(cold_directory), path)
     assert cold_parameters.cache_locations().directories == (str(cache_directory),)
     cold_entries = {entry.name: entry.stat().st_mtime_ns for entry in cache_directory.glob("*.cache*")}
-    assert any(name.startswith("UTSPConnector_") for name in cold_entries), "the occupancy wrote no cache entry"
+    assert any(name.startswith("lpg_household_result_") for name in cold_entries), "the occupancy wrote no cache entry"
     assert any(name.startswith("weather_series_") for name in cold_entries), "the weather wrote no cache entry"
     assert any(name.startswith("building_solar_gains_") for name in cold_entries), "the building wrote no cache entry"
     cold_log = (cold_directory / "hisim_simulation.log").read_text(encoding="utf-8")

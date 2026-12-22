@@ -3,15 +3,17 @@
 Three classes:
 
 - :class:`LpgResultFiles` holds each file's path, as a profile source hands them over: the local LoadProfileGenerator
-  and the shipped profile (:mod:`hisim.components.loadprofilegenerator_utsp_connector`).
+  and the shipped profile (:mod:`hisim.lpg.sources`).
 - :class:`LpgResultFileNames` names the files in a calculation's result folder and finds a car's files there.
 - :class:`LpgResultReader` reads one household's files into its minute profile
   (:class:`hisim.lpg.household_result.LpgMinuteProfile`).
 
 Every LoadProfileGenerator calculation writes the electricity twice: with the flexible appliances (the washing machine
-and the dishwasher) and without them (``NoFlex``). Both files are named and both are required of a calculation; the
-reader puts the one the configuration asks for into the minute profile, which holds one electricity series until the
-profile's cache layout changes (``roadmap/preparation_phase_spec.md``, PR 4).
+and the dishwasher) and without them (``NoFlex``). Both files are named, both are required of a calculation and both
+are read into the minute profile.
+
+This module and :mod:`hisim.lpg.household_result` are the code fingerprinted into the key of a profile store entry
+(:meth:`hisim.lpg.store.LpgProfileStore.key_of`), so an edit to either makes every entry miss once.
 """
 
 import glob
@@ -168,16 +170,15 @@ class LpgResultReader:
     VOLUME_COLUMN: ClassVar[str] = "Sum [L]"
 
     @classmethod
-    def minute_profile(cls, result_files: LpgResultFiles, with_flexible_appliances: bool) -> LpgMinuteProfile:
+    def minute_profile(cls, result_files: LpgResultFiles) -> LpgMinuteProfile:
         """Read one household's minute profile from its result files.
 
-        Example: for the shipped CHR01 files and ``with_flexible_appliances=True`` the profile starts at
-        ``2021-01-01T00:00:00`` and its electricity is the column ``Sum [kWh]`` of ``SumProfiles.HH1.Electricity.csv``.
+        Example: for the shipped CHR01 files the profile starts at ``2021-01-01T00:00:00``, its electricity is the
+        column ``Sum [kWh]`` of ``SumProfiles.HH1.Electricity.csv`` and its electricity without the flexible appliances
+        the same column of ``SumProfiles.NoFlex.HH1.Electricity.csv``.
 
         Args:
             result_files: the household's result files.
-            with_flexible_appliances: whether the electricity includes the washing machine and the dishwasher; without
-                them it is read from :attr:`LpgResultFiles.electricity_without_flexible_appliances`.
 
         Returns:
             LpgMinuteProfile: the profile; flexibility and car data are empty where their files are.
@@ -189,22 +190,21 @@ class LpgResultReader:
         for activity_file in (result_files.high_activity, result_files.low_activity):
             with open(activity_file, encoding="utf-8") as json_file:
                 activity_profiles[activity_file] = json.load(json_file)
-
-        electricity = result_files.electricity if with_flexible_appliances else result_files.electricity_without_flexible_appliances
         sum_columns: Dict[str, List[float]] = {}
         for name, result_file, column in (
-            ("electricity", electricity, cls.ENERGY_COLUMN),
+            ("electricity", result_files.electricity, cls.ENERGY_COLUMN),
+            ("electricity_without_flexible_appliances", result_files.electricity_without_flexible_appliances, cls.ENERGY_COLUMN),
             ("warm_water", result_files.warm_water, cls.VOLUME_COLUMN),
             ("inner_device_heat_gains", result_files.inner_device_heat_gains, cls.ENERGY_COLUMN),
         ):
             sum_profile = pd.read_csv(result_file, sep=";", decimal=".", encoding="utf-8", usecols=[column])
             sum_columns[name] = sum_profile[column].tolist()
-
         return LpgMinuteProfile(
             start_time=cls.common_start_time(activity_profiles),
             persons_at_high_activity=activity_profiles[result_files.high_activity]["Values"],
             persons_at_low_activity=activity_profiles[result_files.low_activity]["Values"],
             electricity_per_minute_in_kwh=sum_columns["electricity"],
+            electricity_without_flexible_appliances_per_minute_in_kwh=sum_columns["electricity_without_flexible_appliances"],
             warm_water_per_minute_in_liter=sum_columns["warm_water"],
             inner_device_heat_gains_per_minute_in_kwh=sum_columns["inner_device_heat_gains"],
             flexibility=cls.read_result_json(result_files.flexibility),

@@ -17,7 +17,7 @@ the cars still get their profiles, also when a setup counts its cars before the 
 import dataclasses
 from dataclasses import astuple, dataclass
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List
+from typing import Any, ClassVar, Dict, List, Sequence
 
 import pandas as pd
 import pytest
@@ -37,8 +37,10 @@ from hisim.components.loadprofilegenerator_utsp_connector import (
 from hisim.config import ComponentID, ConfigBase, ConfigSizingError, ContributionContext, DisplayConfig, Sizable, Size, SizingContext, SizingFactEngine, sized_field
 from hisim.energy_system import executor as executor_module
 from hisim.energy_system.configure import configure_energy_system
+from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgMinuteProfile
 from hisim.lpg.result_files import LpgResultReader
+from hisim.lpg.store import LpgProfileStore
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.executor import EnergySystemExecutor
 from hisim.energy_system.loader import EnergySystemReader, load_energy_system, parse_energy_system
@@ -199,6 +201,7 @@ def _constant_profile(days: int) -> LpgMinuteProfile:
         persons_at_high_activity=[1.0] * minutes,
         persons_at_low_activity=[0.0] * minutes,
         electricity_per_minute_in_kwh=[1 / 60_000] * minutes,
+        electricity_without_flexible_appliances_per_minute_in_kwh=[1 / 120_000] * minutes,
         warm_water_per_minute_in_liter=[0.0] * minutes,
         inner_device_heat_gains_per_minute_in_kwh=[0.0] * minutes,
         flexibility={},
@@ -312,12 +315,12 @@ def test_the_facts_command_sizes_a_household_without_a_run(monkeypatch: pytest.M
 
 
 class _ProfileLoads:
-    """Counts the profile loads of the occupancy: a shipped profile's files parsed, a generator request computed or read.
+    """Counts the profile loads of the occupancy: a shipped profile's files parsed, the profile store asked.
 
-    The occupancy reads a shipped profile with :meth:`LpgResultReader.minute_profile` and the minute profiles of a
-    generator request with :meth:`UtspLpgConnector.minute_profiles_of_the_request` (from its cache entry or the
+    The occupancy reads a shipped profile with :meth:`LpgResultReader.minute_profile` and the minute profiles of the
+    households the generator computes with :meth:`LpgProfileStore.results_of` (from its cache entries or the
     generator). Both are wrapped, so a test sees how often a run loads what, and the generator is replaced by a constant
-    profile per household, as the generator itself would give one profile per request.
+    profile per calcspec (:meth:`LpgProfileStore.computed_profiles_of`).
     """
 
     #: The minutes of a generated profile: three days from 1 January 2021, which the one-day runs here read.
@@ -333,26 +336,25 @@ class _ProfileLoads:
         self.requests_loaded = 0
         self.generator_runs: List[str] = []
         read_minute_profile = LpgResultReader.minute_profile
-        of_the_request = UtspLpgConnector.minute_profiles_of_the_request
+        results_of = LpgProfileStore.results_of
 
-        def counted_read(result_files: Any, with_flexible_appliances: bool) -> LpgMinuteProfile:
+        def counted_read(result_files: Any) -> LpgMinuteProfile:
             self.shipped_files_parsed += 1
-            minute_profile: LpgMinuteProfile = read_minute_profile(result_files, with_flexible_appliances)
+            minute_profile: LpgMinuteProfile = read_minute_profile(result_files)
             return minute_profile
 
-        def counted_request(connector: UtspLpgConnector, cache_entry: Any, household_config: UtspLpgConnectorConfig) -> List[LpgMinuteProfile]:
+        def counted_request(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgMinuteProfile]:
             self.requests_loaded += 1
-            minute_profiles: List[LpgMinuteProfile] = of_the_request(connector, cache_entry, household_config)
+            minute_profiles: List[LpgMinuteProfile] = results_of(store, calcspecs)
             return minute_profiles
 
-        def generate(_connector: UtspLpgConnector, household_config: UtspLpgConnectorConfig) -> List[LpgMinuteProfile]:
-            household = str(getattr(household_config.household, "Name"))
-            self.generator_runs.append(household)
-            return [_constant_profile(days=3)]
+        def generate(_store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec], _cache_directory: str) -> List[LpgMinuteProfile]:
+            self.generator_runs.extend(calcspec.household.name for calcspec in calcspecs)
+            return [_constant_profile(days=3) for _calcspec in calcspecs]
 
         monkeypatch.setattr(LpgResultReader, "minute_profile", counted_read)
-        monkeypatch.setattr(UtspLpgConnector, "minute_profiles_of_the_request", counted_request)
-        monkeypatch.setattr(UtspLpgConnector, "minute_profiles_from_the_generator", generate)
+        monkeypatch.setattr(LpgProfileStore, "results_of", counted_request)
+        monkeypatch.setattr(LpgProfileStore, "computed_profiles_of", generate)
 
 
 def _generated(
@@ -407,21 +409,25 @@ def test_the_repository_key_names_the_mode_and_the_source() -> None:
 @pytest.mark.base
 def test_kept_profiles_are_loaded_once_and_nothing_is_kept_without_a_repository() -> None:
     """Catches the store loading again on a hit, keeping a copy instead of the profiles, or keeping without a repository."""
-    loads: List[int] = []
+    loads: List[List[int]] = []
 
-    def load() -> List[LpgMinuteProfile]:
-        loads.append(1)
-        return [_constant_profile(days=1)]
+    def load(positions: List[int]) -> List[LpgMinuteProfile]:
+        loads.append(positions)
+        return [_constant_profile(days=1) for _position in positions]
 
     repository = SimRepository()
-    first = UtspLpgConnector.minute_profiles_kept_in(repository, "key", load)
-    second = UtspLpgConnector.minute_profiles_kept_in(repository, "key", load)
-    assert len(loads) == 1
+    [first] = UtspLpgConnector.minute_profiles_kept_in(repository, ["key"], load)
+    [second] = UtspLpgConnector.minute_profiles_kept_in(repository, ["key"], load)
+    assert loads == [[0]]
     assert second is first
     assert repository.get_entry("key") is first
-    UtspLpgConnector.minute_profiles_kept_in(None, "key", load)
-    UtspLpgConnector.minute_profiles_kept_in(None, "key", load)
-    assert len(loads) == 3
+    UtspLpgConnector.minute_profiles_kept_in(None, ["key"], load)
+    UtspLpgConnector.minute_profiles_kept_in(None, ["key"], load)
+    assert loads == [[0], [0], [0]]
+    kept_and_new = UtspLpgConnector.minute_profiles_kept_in(repository, ["other", "key", "third"], load)
+    assert loads == [[0], [0], [0], [0, 2]], "only the keys not kept are loaded, together"
+    assert kept_and_new[1] is first
+    assert repository.get_entry("third") is kept_and_new[2]
 
 
 @pytest.mark.base
@@ -450,7 +456,7 @@ def test_a_run_whose_law_reads_the_fact_parses_the_shipped_profile_once(monkeypa
     assert occupancy.water_consumption == alone.water_consumption
     assert [key for key in executor.simulation_repository.entries if key.startswith("lpg_minute_profiles:")] == [
         UtspLpgConnector.minute_profile_repository_key(
-            LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE, "|".join(astuple(occupancy.get_profiles_from_predefined_profile()))
+            LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE, "|".join(astuple(occupancy.predefined_result_files))
         )
     ]
 
@@ -518,10 +524,11 @@ def test_the_preparation_hands_the_cars_the_profile_taken_from_the_repository(mo
     repository = SimRepository()
     config = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache", monkeypatch)
     with_car = dataclasses.replace(_constant_profile(days=3), car_states={"car": "states"})
-    key = UtspLpgConnector.minute_profile_repository_key(
-        LpgDataAcquisitionMode.USE_LOCAL_LPG, UtspLpgConnector.minute_profile_key_material(config, SimulationParameters.one_day_only(year=2021))
-    )
-    repository.set_entry(key, [with_car])
+    [calcspec] = UtspLpgConnector(
+        my_simulation_parameters=SimulationParameters.one_day_only(year=2021), config=config
+    ).calcspecs_of_the_households()
+    key = UtspLpgConnector.minute_profile_repository_key(LpgDataAcquisitionMode.USE_LOCAL_LPG, LpgProfileStore.key_of(calcspec).digest)
+    repository.set_entry(key, with_car)
     handed: List[Any] = []
 
     class _CarInformation:
@@ -591,7 +598,7 @@ def test_a_setup_counting_its_cars_before_the_run_loads_the_profile_once(
     or takes the sizing's entry there; the preparation then loads nothing and hands the cars their profiles.
     """
     loads = _ProfileLoads(monkeypatch)
-    monkeypatch.setattr(UtspLpgConnector, "minute_profiles_from_the_generator", lambda _connector, _household_config: [_profile_with_a_car()])
+    monkeypatch.setattr(LpgProfileStore, "computed_profiles_of", lambda _store, calcspecs, _cache_directory: [_profile_with_a_car() for _ in calcspecs])
     repository = SimRepository()
     config = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache", monkeypatch)
     if sized_from_the_profile:

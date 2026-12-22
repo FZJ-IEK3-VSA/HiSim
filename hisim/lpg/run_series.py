@@ -5,7 +5,7 @@ minute of a whole year. :meth:`HouseholdRunSeries.of_household` turns it into on
 three steps: the occupancy's quantities per minute (:meth:`HouseholdRunSeries.minute_values_of`), the run's
 standard-time window cut out (:meth:`hisim.lpg.local_time.LpgLocalTime.window_in_standard_time`), and the minutes
 averaged to the run's timestep. The functions are pure: they read only their arguments, so the Rust engine can
-repeat them (``roadmap/preparation_phase_spec.md``, D11).
+repeat them.
 """
 
 import datetime
@@ -39,26 +39,33 @@ class HouseholdRunSeries:
     BODY_HEAT_PER_PERSON_IN_WATT: ClassVar[Tuple[float, float]] = (150, 100)
 
     @classmethod
-    def minute_values_of(cls, minute_profile: LpgMinuteProfile) -> pd.DataFrame:
+    def minute_values_of(cls, minute_profile: LpgMinuteProfile, with_flexible_appliances: bool) -> pd.DataFrame:
         """Return a household's minute profile in the occupancy's quantities, one row per minute of the profile.
 
         The residents' number is the sum of the persons at a high and at a low activity level, and their body heat
         is :attr:`BODY_HEAT_PER_PERSON_IN_WATT` per person at each level. An energy per minute in kWh becomes a
-        power in W by a factor of 1000 * 60. The rows run as long as the shortest series. Example: two persons at a
-        high and one at a low activity level, 0.001 kWh of electricity and 0.5 l of warm water in a minute give 3
-        residents, 400 W of body heat, 60 W of electricity and 0.5 l.
+        power in W by a factor of 1000 * 60. The electricity is the profile's series with or without the washing
+        machine and the dishwasher, as ``with_flexible_appliances`` says. The rows run as long as the shortest series.
+        Example: two persons at a high and one at a low activity level, 0.001 kWh of electricity and 0.5 l of warm
+        water in a minute give 3 residents, 400 W of body heat, 60 W of electricity and 0.5 l.
 
         The arithmetic and its order are the ones the occupancy has always used, so a profile gives the same values
         bit for bit whether it was just computed or read from the cache.
 
         Args:
             minute_profile: the household's profile as the LoadProfileGenerator wrote it.
+            with_flexible_appliances: whether the electricity includes the washing machine and the dishwasher.
 
         Returns:
             pd.DataFrame: the columns ``number_of_residents``, ``heating_by_residents_in_watt``,
                 ``electricity_consumption_in_watt``, ``water_consumption_in_liter`` and
                 ``inner_device_heat_gains_in_watt``.
         """
+        electricity_per_minute_in_kwh = (
+            minute_profile.electricity_per_minute_in_kwh
+            if with_flexible_appliances
+            else minute_profile.electricity_without_flexible_appliances_per_minute_in_kwh
+        )
         activity_values = [minute_profile.persons_at_high_activity, minute_profile.persons_at_low_activity]
         minutes_of_activity = min(len(values) for values in activity_values)
         heating_by_residents = [0.0] * minutes_of_activity
@@ -73,7 +80,7 @@ class HouseholdRunSeries:
             "heating_by_residents_in_watt": heating_by_residents,
             # 1 kWh per minute is 60 000 W
             "electricity_consumption_in_watt": pd.to_numeric(
-                pd.Series(minute_profile.electricity_per_minute_in_kwh) * 1000 * 60
+                pd.Series(electricity_per_minute_in_kwh) * 1000 * 60
             ).tolist(),
             "water_consumption_in_liter": pd.to_numeric(pd.Series(minute_profile.warm_water_per_minute_in_liter)).tolist(),
             "inner_device_heat_gains_in_watt": pd.to_numeric(
@@ -93,6 +100,7 @@ class HouseholdRunSeries:
         window_end: datetime.datetime,
         seconds_per_timestep: int,
         clipped_to_the_profile: bool,
+        with_flexible_appliances: bool,
         source: str,
     ) -> OccupancySeries:
         """Return the run's series of one household: its minutes on the run's clock, cut to the window and averaged.
@@ -116,6 +124,7 @@ class HouseholdRunSeries:
             window_end: the run's end, in standard time; only the whole days between start and end count.
             seconds_per_timestep: the run's timestep, in s; a whole number of minutes.
             clipped_to_the_profile: whether the window ends where the profile does, when that is earlier.
+            with_flexible_appliances: whether the electricity includes the washing machine and the dishwasher.
             source: names the profile in error messages, e.g. ``"The LoadProfileGenerator profile of Occupancy"``.
 
         Returns:
@@ -135,7 +144,7 @@ class HouseholdRunSeries:
         simulation_time_span = window_end - window_start
         minutes_per_timestep = int(seconds_per_timestep / 60)
         steps_desired = int(simulation_time_span.days * 24 * (3600 / seconds_per_timestep))
-        minute_values = cls.minute_values_of(minute_profile)
+        minute_values = cls.minute_values_of(minute_profile, with_flexible_appliances)
         first_label = LpgLocalTime.first_label_in_year(minute_profile.start_time, year)
         if clipped_to_the_profile:
             # The standard-time labels are a gapless grid of minutes, so the profile covers as many minutes from the

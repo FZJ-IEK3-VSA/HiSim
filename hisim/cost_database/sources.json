@@ -2349,7 +2349,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Average plastics (mixed stream) \u2014 Module A1-A3 cradle-to-gate, primary virgin production (embodied carbon)\" Excerpt: \"XPS \u2014 extruded polystyrene \u2014 Module A1-A3 (embodied carbon) 93.84 kg CO2e per m3 CO\u2082e OEKOBAUDAT_2024\" Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_facades. Excerpt: \"EPS \u2014 expanded polystyrene \u2014 Module A1-A3 (embodied carbon) 59.81 kg CO2e per m\" Excerpt: \"Mineral wool \u2014 stone wool \u2014 Module A1-A3 (embodied carbon) 44.12 kg CO2e per m\" Excerpt: \"Cement \u2014 average (Germany) \u2014 Module A1-A3 (embodied carbon) 0.553 kg CO2e per k\" Excerpt: \"PUR/PIR \u2014 polyurethane / polyisocyanurate \u2014 Module A1-A3 (embodied carbon) 98.8 kg CO2e per m\" Excerpt: \"Mineral wool \u2014 glass wool \u2014 Module A1-A3 (embodied carbon) 1.345 kg CO2e per k\" Excerpt: \"Insulating glazing unit \u2014 triple-pane \u2014 Module A1-A3 (embodied carbon) 57.01 kg CO2e per q\" Excerpt: \"Aluminium \u2014 extruded profile (cradle-to-gate, primary feedstock) \u2014 Module A1-A3 (embodied carbon) 10.48 kg CO2e per k\""
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Average plastics (mixed stream) \u2014 Module A1-A3 cradle-to-gate, primary virgin production (embodied carbon)\" Excerpt: \"XPS \u2014 extruded polystyrene \u2014 Module A1-A3 (embodied carbon) 93.84 kg CO2e per m3 CO\u2082e OEKOBAUDAT_2024\" Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings. Excerpt: \"EPS \u2014 expanded polystyrene \u2014 Module A1-A3 (embodied carbon) 59.81 kg CO2e per m\" Excerpt: \"Mineral wool \u2014 stone wool \u2014 Module A1-A3 (embodied carbon) 44.12 kg CO2e per m\" Excerpt: \"Cement \u2014 average (Germany) \u2014 Module A1-A3 (embodied carbon) 0.553 kg CO2e per k\" Excerpt: \"PUR/PIR \u2014 polyurethane / polyisocyanurate \u2014 Module A1-A3 (embodied carbon) 98.8 kg CO2e per m\" Excerpt: \"Mineral wool \u2014 glass wool \u2014 Module A1-A3 (embodied carbon) 1.345 kg CO2e per k\" Excerpt: \"Insulating glazing unit \u2014 triple-pane \u2014 Module A1-A3 (embodied carbon) 57.01 kg CO2e per q\" Excerpt: \"Aluminium \u2014 extruded profile (cradle-to-gate, primary feedstock) \u2014 Module A1-A3 (embodied carbon) 10.48 kg CO2e per k\""
     },
     {
       "id": "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
@@ -2450,7 +2450,7 @@
       "retrieved": "2026-12-22",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_assessments, 2026-12-22_de_facades. Excerpt: \"Die Steuer betr\u00e4gt f\u00fcr jeden steuerpflichtigen Umsatz 19 Prozent der Bemessungsgrundlage\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_assessments, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings. Excerpt: \"Die Steuer betr\u00e4gt f\u00fcr jeden steuerpflichtigen Umsatz 19 Prozent der Bemessungsgrundlage\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
@@ -2460,7 +2460,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation. Excerpt: \"151,44 \u20ac\" Excerpt: \"115,48 \u2217 x\" Excerpt: \"4,39 \u20ac\" Excerpt: \"115,48 \u2217 x \u2212(0,32)\" Excerpt: \"56,54 \u20ac\" Excerpt: \"4,01 \u20ac\" Excerpt: \"260,53 \u20ac\" Excerpt: \"4,78 \u20ac\" Excerpt: \"6,20 \u20ac\" Excerpt: \"1,77 \u20ac\" Excerpt: \"49,22 \u20ac\" Excerpt: \"2,00 \u20ac\" Excerpt: \"57,48 \u2217 x \u2212(0,191)\" Excerpt: \"92,13 \u2217 x \u2212(0,191)\" Excerpt: \"1728,88 \u2217 x\" Excerpt: \"1728,88 \u2217 x \u2212(0,78)\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_roof_coverings. Excerpt: \"151,44 \u20ac\" Excerpt: \"115,48 \u2217 x\" Excerpt: \"4,39 \u20ac\" Excerpt: \"115,48 \u2217 x \u2212(0,32)\" Excerpt: \"56,54 \u20ac\" Excerpt: \"4,01 \u20ac\" Excerpt: \"260,53 \u20ac\" Excerpt: \"4,78 \u20ac\" Excerpt: \"6,20 \u20ac\" Excerpt: \"1,77 \u20ac\" Excerpt: \"49,22 \u20ac\" Excerpt: \"2,00 \u20ac\" Excerpt: \"57,48 \u2217 x \u2212(0,191)\" Excerpt: \"92,13 \u2217 x \u2212(0,191)\" Excerpt: \"1728,88 \u2217 x\" Excerpt: \"1728,88 \u2217 x \u2212(0,78)\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_solar_fassadendaemmung_kosten",
@@ -2490,7 +2490,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation. Excerpt: \"Diese lagen im August 2026 um 6,0 % \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_roof_coverings. Excerpt: \"Diese lagen im August 2026 um 6,0 % \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
@@ -2500,7 +2500,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation. Excerpt: \"Diese lagen im August 2025 um 3,8 % \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_roof_coverings. Excerpt: \"Diese lagen im August 2025 um 3,8 % \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_destatis_de_presse_pressemitteilungen_2024_10_pd24_388_61261",
@@ -2520,7 +2520,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_facades. Excerpt: \"335.641 Polystyrold\u00e4mmplatten, Polyurethand\u00e4mmplatten, Holzfaserd\u00e4mmplatten,\" Excerpt: \"336.111 Bekleidung D\u00e4mmplatten: Mineralschaumd\u00e4mmplatten, Calciumsilikatplatten \u2265 50 0\" Excerpt: \"353.111 Gipskartonbekleidungen \u2265 50 0\" Excerpt: \"363.512 Deckungen: Ziegel \u2265 50 0\" Excerpt: \"352.122 Fussbodend\u00e4mmung, einschl. D\u00e4mmung der obersten Geschossdecke \u2265 50 0\" Excerpt: \"353.421 D\u00e4mmung der Kellerdecke \u2265 50 0\" Excerpt: \"335.151 W\u00e4rmed\u00e4mmung erdber\u00fchrter Bauteile: Perimenterd\u00e4mmung Schaumglas \u2265 50 0\" Excerpt: \"334.212 Fenster (Rahmen und Fl\u00fcgel): Kunststoff, Nadelholz behandelt 40 1\" Excerpt: \"334.317 Dichtungsprofile 20 2\" Excerpt: \"335.711 Holzbekleidung: Nadelholz behandelt, Laubholz, Holzwerkstoff-Systeme 40 1\" Excerpt: \"335.521 Verfugungsmassen 30 1\" Excerpt: \"335.812 Metallbekleidungen: Stahl galvanisch verzinkt 40 1\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings. Excerpt: \"335.641 Polystyrold\u00e4mmplatten, Polyurethand\u00e4mmplatten, Holzfaserd\u00e4mmplatten,\" Excerpt: \"336.111 Bekleidung D\u00e4mmplatten: Mineralschaumd\u00e4mmplatten, Calciumsilikatplatten \u2265 50 0\" Excerpt: \"353.111 Gipskartonbekleidungen \u2265 50 0\" Excerpt: \"363.512 Deckungen: Ziegel \u2265 50 0\" Excerpt: \"352.122 Fussbodend\u00e4mmung, einschl. D\u00e4mmung der obersten Geschossdecke \u2265 50 0\" Excerpt: \"353.421 D\u00e4mmung der Kellerdecke \u2265 50 0\" Excerpt: \"335.151 W\u00e4rmed\u00e4mmung erdber\u00fchrter Bauteile: Perimenterd\u00e4mmung Schaumglas \u2265 50 0\" Excerpt: \"334.212 Fenster (Rahmen und Fl\u00fcgel): Kunststoff, Nadelholz behandelt 40 1\" Excerpt: \"334.317 Dichtungsprofile 20 2\" Excerpt: \"335.711 Holzbekleidung: Nadelholz behandelt, Laubholz, Holzwerkstoff-Systeme 40 1\" Excerpt: \"335.521 Verfugungsmassen 30 1\" Excerpt: \"335.812 Metallbekleidungen: Stahl galvanisch verzinkt 40 1\" Excerpt: \"363.513 Deckungen: Beton, Faserzement \u2265 50 0\" Excerpt: \"363.511 Deckungen: Schiefer \u2265 50 0\" Excerpt: \"363.522 Metallbanddeckungen: Stahlblech galvanisch verzinkt und beschichtet 45 1\" Excerpt: \"363.112 Abdichtungsbahnen: Bitumenbahnen unterhalb der D\u00e4mmung 30 1\" Excerpt: \"363.311 Schwere Schutzschicht: Extensive Begr\u00fcnung 40 1\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_adac_rund_ums_haus_energie_spartipps_energetische_sanierung",
@@ -2560,7 +2560,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation. Excerpt: \"Diese lagen im August 2024 um 3,7% \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_roof_coverings. Excerpt: \"Diese lagen im August 2024 um 3,7% \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_nachhaltigesbauen_fileadmin_pdf_baustoff_gebauededaten_bnb_n",
@@ -2570,7 +2570,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_facades. Excerpt: \"W\u00e4rmed\u00e4mmverbundsystem\" Excerpt: \"335.641\" Excerpt: \"Bekleidungen (Systeme): Gipskartonplatten, Gipskartonverbundplatten\" Excerpt: \"Zwischensparrend\u00e4mmung\" Excerpt: \"Deckungen: Ziegel\" Excerpt: \"einschl. D\u00e4mmung der obersten Geschossdecke\" Excerpt: \"D\u00e4mmung der Kellerdecke\" Excerpt: \"Wellplatten\" Excerpt: \"Kunststoff, Nadelholz behandelt\" Excerpt: \"334.318\" Excerpt: \"334.317\" Excerpt: \"335.311\" Excerpt: \"335.313\" Excerpt: \"Holzbekleidung: Nadelholz behandelt, Laubholz\" Excerpt: \"Verfugungsmassen\" Excerpt: \"Vorsatzschale: Unterkonstruktion\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings. Excerpt: \"W\u00e4rmed\u00e4mmverbundsystem\" Excerpt: \"335.641\" Excerpt: \"Bekleidungen (Systeme): Gipskartonplatten, Gipskartonverbundplatten\" Excerpt: \"Zwischensparrend\u00e4mmung\" Excerpt: \"Deckungen: Ziegel\" Excerpt: \"einschl. D\u00e4mmung der obersten Geschossdecke\" Excerpt: \"D\u00e4mmung der Kellerdecke\" Excerpt: \"Wellplatten\" Excerpt: \"Kunststoff, Nadelholz behandelt\" Excerpt: \"334.318\" Excerpt: \"334.317\" Excerpt: \"335.311\" Excerpt: \"335.313\" Excerpt: \"Holzbekleidung: Nadelholz behandelt, Laubholz\" Excerpt: \"Verfugungsmassen\" Excerpt: \"Vorsatzschale: Unterkonstruktion\" Excerpt: \"Deckungen: Beton, Faserzement\" Excerpt: \"Deckungen: Schiefer\" Excerpt: \"Metallbanddeckungen: Stahlblech galvanisch verzinkt und beschichtet\" Excerpt: \"Bitumenbahnen unterhalb der D\u00e4mmung\" Excerpt: \"363.114\" Excerpt: \"Schwere Schutzschicht: Extensive Begr\u00fcnung\""
     },
     {
       "id": "src_web_admin_dam_it_sd_web_ozssrsowosuy_20141024_2009_1_2014_empfeh",
@@ -2580,7 +2580,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_facades. Excerpt: \"Polystyrol expandiert (EPS)\" Excerpt: \"Steinwolle\" Excerpt: \"Zementputz\" Excerpt: \"Glaswolle\" Excerpt: \"Gipskartonplatte\" Excerpt: \"Stahlblech, verzinkt\" Excerpt: \"Polyurethan (PUR/PIR)\" Excerpt: \"Tonziegel\" Excerpt: \"Weichfaserplatte\" Excerpt: \"Polystyrol extrudiert (XPS)\" Excerpt: \"Dichtungsbahn bitumin\u00f6s\" Excerpt: \"3-IV Verglasung (Glasfl\u00e4che)\" Excerpt: \"Fensterrahmen Holz (Rahmenfl\u00e4che)\" Excerpt: \"Fensterrahmen Kunststoff/PVC (Rahmenfl\u00e4che)\" Excerpt: \"Silicon-Fugenmasse\" Excerpt: \"Kautschukdichtungsmasse\" Excerpt: \"Abluftanlage K\u00fcche und Bad\" Excerpt: \"Polyvinylchlorid (PVC)\" Excerpt: \"Anstrich, wasserverd\u00fcnnbar, 2 Anstriche\" Excerpt: \"Faserzement-Dachschindel\" Excerpt: \"Zementm\u00f6rtel\" Excerpt: \"Backstein\" Excerpt: \"Faserzementplatte gross\" Excerpt: \"Aluminiumprofil, blank\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings. Excerpt: \"Polystyrol expandiert (EPS)\" Excerpt: \"Steinwolle\" Excerpt: \"Zementputz\" Excerpt: \"Glaswolle\" Excerpt: \"Gipskartonplatte\" Excerpt: \"Stahlblech, verzinkt\" Excerpt: \"Polyurethan (PUR/PIR)\" Excerpt: \"Tonziegel\" Excerpt: \"Weichfaserplatte\" Excerpt: \"Polystyrol extrudiert (XPS)\" Excerpt: \"Dichtungsbahn bitumin\u00f6s\" Excerpt: \"3-IV Verglasung (Glasfl\u00e4che)\" Excerpt: \"Fensterrahmen Holz (Rahmenfl\u00e4che)\" Excerpt: \"Fensterrahmen Kunststoff/PVC (Rahmenfl\u00e4che)\" Excerpt: \"Silicon-Fugenmasse\" Excerpt: \"Kautschukdichtungsmasse\" Excerpt: \"Abluftanlage K\u00fcche und Bad\" Excerpt: \"Polyvinylchlorid (PVC)\" Excerpt: \"Anstrich, wasserverd\u00fcnnbar, 2 Anstriche\" Excerpt: \"Faserzement-Dachschindel\" Excerpt: \"Zementm\u00f6rtel\" Excerpt: \"Backstein\" Excerpt: \"Faserzementplatte gross\" Excerpt: \"Aluminiumprofil, blank\" Excerpt: \"Betonziegel\" Excerpt: \"Natursteinplatte geschnitten, 15 mm\" Excerpt: \"Titanzinkblech\" Excerpt: \"Aluminiumblech, blank\" Excerpt: \"Polyethylen (PE)\""
     },
     {
       "id": "src_web_co2online_modernisieren_und_bauen_daemmung_innendaemmung",
@@ -2660,7 +2660,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_de_insulation. Excerpt: \"20 - 90 Euro pro m\u00b2\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_roof_coverings. Excerpt: \"20 - 90 Euro pro m\u00b2\" Excerpt: \"zwischen ca. 90 und 180 Euro pro Quadratmeter\" Excerpt: \"liegen bei 94 bis 245 Euro pro Quadratmeter\""
     },
     {
       "id": "src_web_42watt_magazin_oberste_geschossdecke_daemmen",
@@ -3135,6 +3135,77 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers Germany and Austria and more classes than this batch: a class whose two estimates disagree on any value, or rest on pages of far countries, is not committed. Service life, maintenance and embodied CO2 are one estimate for both countries. Before making the first estimate, the first estimator had seen both estimates of the Irish and Dutch rounds and the placeholder and migrated rows of Germany and Austria; the second was told to read no other file on the machine. Values an official page states are rated judgement like the rest, because no citation archive exists yet that could hold the page. No page seen only as a search result is used.",
       "estimate_batch": "2026-12-22_de_facades"
+    },
+    {
+      "id": "src_web_clean_invoice_wissen_allgemein_dachsanierung_kosten",
+      "citation": "clean-invoice.com: Dachsanierung Kosten 2026: Preise pro m\u00b2 & F\u00f6rderung | Clean Invoice",
+      "url": "https://www.clean-invoice.com/wissen/allgemein/dachsanierung-kosten",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_de_roof_coverings. Excerpt: \"Reine Neueindeckung: 80 \u2013 160 \u20ac/m\u00b2\" Excerpt: \"Betondachsteine 15 \u2013 30 \u20ac\" Excerpt: \"Tondachziegel 40 \u2013 80 \u20ac\" Excerpt: \"60-100 Jahre\" Excerpt: \"Schiefer 90 \u2013 140 \u20ac\" Excerpt: \"80-150 Jahre\" Excerpt: \"Metalldach (Stehfalz) 60 \u2013 120 \u20ac\" Excerpt: \"Flachdach-Abdichtung 30 \u2013 80 \u20ac\""
+    },
+    {
+      "id": "src_web_hausjournal_dach_neu_decken_kosten",
+      "citation": "hausjournal.net: Dach neu decken - \u27b1 Kosten & Tipps \u3010Update: 2022\u3011",
+      "url": "https://hausjournal.net/dach-neu-decken-kosten",
+      "publication_year": 2022,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_de_roof_coverings. Excerpt: \"durchschnittlich zwischen 80 und 250 EUR pro m\u00b2\" Excerpt: \"pro m\u00b2 181,18 EUR pro m\u00b2\""
+    },
+    {
+      "id": "src_web_meister_job_was_kosten_dach_neu_decken",
+      "citation": "meister-job.de: Dach neu decken: Kosten, Preise & Beispielrechnung",
+      "url": "https://meister-job.de/was-kosten-dach-neu-decken/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_de_roof_coverings. Excerpt: \"ca. 100 bis 150 Euro pro Quadratmeter\" Excerpt: \"ca. 20.850 Euro\" Excerpt: \"120 \u2013 250 \u20ac\" Excerpt: \"20 bis 40 Euro pro m\u00b2\" Excerpt: \"15 bis 30 Euro pro m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_wohnglueck_artikel_dach_eindecken_materialien_und_kosten_431",
+      "citation": "wohnglueck.de: Dach neu decken: Kosten f\u00fcr eine Dacheindeckung",
+      "url": "https://wohnglueck.de/artikel/dach-eindecken-materialien-und-kosten-43120",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_de_roof_coverings. Excerpt: \"60 bis 120 Euro\" Excerpt: \"35 bis 60 Euro\" Excerpt: \"20 bis 50 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_hausjournal_flachdachsanierung_kosten_pro_qm",
+      "citation": "hausjournal.net: Flachdachsanierung Kosten pro qm \u00bb Damit m\u00fcssen sie rechnen - \u27b1 Kosten & Tipps \u3010Update: 2022\u3011",
+      "url": "https://hausjournal.net/flachdachsanierung-kosten-pro-qm",
+      "publication_year": 2022,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_de_roof_coverings. Excerpt: \"durchschnittlich zwischen 25 und 200 EUR pro m\u00b2\" Excerpt: \"zwischen 25 und 200 EUR pro m\u00b2\" Excerpt: \"Eine kosteng\u00fcnstige extensive Dachbegr\u00fcnung kostet gew\u00f6hnlich zwischen 20 und 60 EUR pro m\u00b2\" Excerpt: \"zwischen 20 und 60 EUR pro m\u00b2\""
+    },
+    {
+      "id": "src_web_greenox_group_flachdach_abdichten",
+      "citation": "greenox-group.de: Flachdach abdichten: Kosten, Material & Regeln 2026",
+      "url": "https://greenox-group.de/flachdach-abdichten/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_de_roof_coverings. Excerpt: \"ca. 25\u201380 \u20ac/m\u00b2\" Excerpt: \"ca. 120\u2013240 \u20ac/m\u00b2\""
+    },
+    {
+      "id": "src_ai_2026_12_22_de_roof_coverings",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of roof coverings in Germany",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers Germany and Austria and more classes than this batch: a class whose two estimates disagree on any value, or rest on pages of far countries, is not committed. Service life, maintenance and embodied CO2 are one estimate for both countries. Before making the first estimate, the first estimator had seen both estimates of the Irish and Dutch rounds and the placeholder and migrated rows of Germany and Austria; the second was told to read no other file on the machine. Values an official page states are rated judgement like the rest, because no citation archive exists yet that could hold the page. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_de_roof_coverings"
     }
   ]
 }

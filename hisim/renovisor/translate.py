@@ -1214,7 +1214,7 @@ def _weather(state: _TranslationState) -> None:
         InventoryPaths.COUNTRY,
         Targets.describe_constructor(Targets.WEATHER, "for_location", "location"),
         value=country,
-        note="one weather station per country; the NSRDB 15-minute data set of 2019",
+        note="one weather station per country; Open-Meteo's hourly weather of 2019 (CC BY 4.0, https://open-meteo.com/)",
     )
 
 

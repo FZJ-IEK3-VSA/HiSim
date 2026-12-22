@@ -19,8 +19,10 @@ class ShippedFiles:
     DIRECTORY: ClassVar[pathlib.Path] = pathlib.Path(__file__).resolve().parent.parent / "hisim" / "inputs" / "weather" / "open_meteo"
 
     #: Station -> heating degree days below 15 °C the station itself measured in 2019 (NOAA, ISD-Lite), and the yearly global
-    #: sun of PVGIS-SARAH3 for 2019 in kWh/m2.
+    #: sun of 2019 in kWh/m2: measured at Dublin Airport and Schiphol, PVGIS-SARAH3 in Spain.
     CLIMATE: ClassVar[Dict[str, Tuple[float, float]]] = {
+        "IE": (2021, 957),
+        "NL": (1773, 1109),
         "ES_BI": (930, 1331),
         "ES_SS": (846, 1346),
         "ES_VI": (1782, 1469),
@@ -62,7 +64,7 @@ def test_the_catalogue_names_every_file_and_the_readme_describes_it() -> None:
 @pytest.mark.base
 @pytest.mark.parametrize("name", ShippedFiles.CLIMATE)
 def test_the_weather_is_that_of_the_place(name: str) -> None:
-    """The degree days lie within 15 % of the station's measurements and the sun within 5 % of the satellite's."""
+    """The degree days lie within 15 % of the station's measurements and the sun within 5 % of the comparison."""
     measured_degree_days, satellite_sun_in_kilowatt_hour_per_m2 = ShippedFiles.CLIMATE[name]
     rows = ShippedFiles.rows_of(LocationEnum[name])
 

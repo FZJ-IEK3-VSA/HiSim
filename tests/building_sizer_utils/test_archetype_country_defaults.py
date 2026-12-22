@@ -225,7 +225,7 @@ def test_a_module_config_file_without_site_fields_resolves_from_its_building_cod
         (lambda: ArcheTypeConfig.station_coordinates(LocationEnum.IE), StationCoordinates(Sites.IRISH_LATITUDE, Sites.IRISH_LONGITUDE)),
         (lambda: ArcheTypeConfig.station_coordinates(LocationEnum.AACHEN), None),
         (lambda: ArcheTypeConfig.data_source_of(LocationEnum.AACHEN), WeatherDataSourceEnum.DWD_TRY),
-        (lambda: ArcheTypeConfig.data_source_of(LocationEnum.IE), WeatherDataSourceEnum.NSRDB_15MIN),
+        (lambda: ArcheTypeConfig.data_source_of(LocationEnum.IE), WeatherDataSourceEnum.OPEN_METEO),
         (lambda: ArcheTypeConfig.weather_try_region_for_station(country="DE", station=LocationEnum.AACHEN), 6),
         (lambda: ArcheTypeConfig.weather_try_region_for_station(country="DE", station=LocationEnum.MANNHEIM), 12),
         (lambda: ArcheTypeConfig.weather_try_region_for_station(country="DE", station=LocationEnum.DE), None),

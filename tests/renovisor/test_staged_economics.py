@@ -840,14 +840,14 @@ class TestTheEquipmentTheHouseAlreadyHas:
     def test_the_meters_are_dated_at_mid_life(self, document) -> None:
         """The request dates no meter, so the translator's mid-life year stands, and the row says so.
 
-        The cost database gives a meter 16 years, so a meter of unknown age counts as installed in
-        2026 - 16 / 2 = 2018: literals, so a change to the life or the rule shows up here.
+        The cost database gives a meter 18 years, so a meter of unknown age counts as installed in
+        2026 - 18 / 2 = 2017: literals, so a change to the life or the rule shows up here.
         """
         row = {row["subject"]: row for row in document["reference"]["by_subject"]}["ElectricityMeter"]
         assert row["installation_year_origin"] == "mid_life_default"
-        assert (row["service_life_years"], row["service_life_origin"]) == (16.0, "cost_database")
+        assert (row["service_life_years"], row["service_life_origin"]) == (18.0, "cost_database")
         assert document["parameters"]["price_basis_year"] == 2026
-        assert row["installation_year"] == 2018
+        assert row["installation_year"] == 2017
 
     def test_what_the_package_buys_is_installed_in_its_stages_year(self, document) -> None:
         """The heat pump is bought by the package stage, which starts in the plan's year 0.

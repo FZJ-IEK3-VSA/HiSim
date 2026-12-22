@@ -17,6 +17,7 @@ from hisim.economics.uncertainty import UncertainValue
 from hisim.renovisor.cost_origins import RequestCostBand, RequestCostOrigins
 from hisim.renovisor.economics import EconomicContextBuilder
 from hisim.renovisor.envelope import LayerAttributes
+from hisim.renovisor.envelope_cost_overlay import PricedLayer
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import ThermalElement
 
@@ -202,7 +203,7 @@ class TestTheBuiltContext:
         """The frontend copies the price and its source out of the contract; the translator reads no catalogue."""
         builder = _builder(_mockup(), with_cost_block=True)
         # pylint: disable=protected-access
-        price = builder._measure_price("external_insulation", "eps_rigid_board")
+        price = builder._measure_price("external_insulation", PricedLayer("eps_rigid_board", 100))
         assert price is not None
         assert price.band_in_euro_per_m2 == UncertainValue(best_estimate=150.0, minimum=100.0, maximum=200.0)
         assert price.statement.source_text == "materials.yaml measure_costs IE, a test / a band"

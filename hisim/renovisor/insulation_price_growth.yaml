@@ -1,0 +1,721 @@
+# How the price of an insulation layer grows with its thickness. Read by hisim/renovisor/insulation_price.py.
+#
+# Per measure and material: a fixed part and an amount per centimetre, in EUR/m2 without VAT at the Dutch price level of
+# June 2026. RVO's cost sheet prices the same job at several thicknesses; the amount is the slope through them. The Irish
+# prices use the same amounts, because no Irish page prices one job at two thicknesses.
+# `from_a_price_series: false` marks an amount one AI agent estimated. It has no blind second estimate yet, so the next
+# round of estimates asks for it (bead hisim-insulation-amounts-per-cm-blind-5e27).
+# The fixed part is the Dutch price of the overlay without VAT, less the amount times that row's reference thickness.
+vat_rate_by_country: {IE: 0.135, NL: 0.21}
+rows:
+- measure: external_insulation
+  materials: [wood_fiber_rigid_board]
+  fixed_in_euro_per_m2: 249.5
+  amount_per_cm_in_euro_per_m2: {min: 1.3, best_estimate: 2.3, max: 5.2}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. Wood fibre adds 1.3 between rafters, 2.3 in dry linings and 5.2 over rafters in two layers (WB383, WB384, WB361 to WB363, WB376, WB377)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: external_insulation
+  materials: [wood_wool_rigid_board]
+  fixed_in_euro_per_m2: 236.9
+  amount_per_cm_in_euro_per_m2: {min: 2.0, best_estimate: 3.0, max: 5.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. No thickness series; denser and dearer than wood fibre, which adds 2.3."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: external_insulation
+  materials: [hemp_semi_flexible_mats, flax_flexible_insulation_blankets, sheeps_wool_flexible_insulation_blankets]
+  fixed_in_euro_per_m2: 233.3
+  amount_per_cm_in_euro_per_m2: {min: 2.0, best_estimate: 3.2, max: 4.2}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. Flax adds 3.1 between rafters and 4.2 in dry linings (WB240, WB385, WB241, WB243, WB244, WB364); the materials team's hemp mats cost 2.0 to 2.2 without labour."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: external_insulation
+  materials: [hemp_lime_blocks]
+  fixed_in_euro_per_m2: 133.2
+  amount_per_cm_in_euro_per_m2: {min: 3.5, best_estimate: 5.1, max: 7.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. The materials team's Dutch price of the blocks, 5.1, without labour."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: external_insulation
+  materials: [straw_bale]
+  fixed_in_euro_per_m2: 162.4
+  amount_per_cm_in_euro_per_m2: {min: 0.8, best_estimate: 1.5, max: 2.5}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. No thickness series; the bale is cheap, the render stays."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: external_insulation
+  materials: [cork_rigid_board]
+  fixed_in_euro_per_m2: 218.9
+  amount_per_cm_in_euro_per_m2: {min: 2.5, best_estimate: 4.0, max: 6.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. No thickness series; between flax mats and phenolic boards."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: external_insulation
+  materials: [lime_cork_clay_based_insulating_plaster]
+  fixed_in_euro_per_m2: 37.1
+  amount_per_cm_in_euro_per_m2: {min: 9.0, best_estimate: 13.1, max: 14.5}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. The materials team's Irish price of the plaster, 13.1; labour for further coats is not known."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: external_insulation
+  materials: [eps_rigid_board]
+  fixed_in_euro_per_m2: 185.9
+  amount_per_cm_in_euro_per_m2: {min: 2.0, best_estimate: 2.55, max: 3.6}
+  from_a_price_series: true
+  basis: "RVO WB008b 217.28 at 12 cm, WB224 237.67 at 20 cm; upper end IWU 2023, 4.33 with 19 % VAT."
+  provenance: {evidence_class: derived, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: external_insulation
+  materials: [xps_rigid_board]
+  fixed_in_euro_per_m2: 192.5
+  amount_per_cm_in_euro_per_m2: {min: 1.5, best_estimate: 2.0, max: 3.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. XPS adds 2.0 on flat roofs between 8 and 14 cm (WB231, WB265)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: external_insulation
+  materials: [stone_wool, glass_wool]
+  fixed_in_euro_per_m2: 207.3
+  amount_per_cm_in_euro_per_m2: {min: 1.2, best_estimate: 1.5, max: 1.8}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. Mineral wool adds 1.4 between rafters, 1.5 below floors and 1.8 in dry linings (WB230, WB264, WB002b, WB262, WB268, WB269)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: external_insulation
+  materials: [pir_rigid_board]
+  fixed_in_euro_per_m2: 180.5
+  amount_per_cm_in_euro_per_m2: {min: 2.0, best_estimate: 3.0, max: 5.6}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. PIR adds 2.0 between rafters, 2.4 below floors, 2.9 on flat roofs and 5.6 in dry linings (WB005 to WB168, WB204 to WB164, WB206 to WB203, WB207 to WB166)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: external_insulation
+  materials: [phenolic_rigid_board]
+  fixed_in_euro_per_m2: 134.9
+  amount_per_cm_in_euro_per_m2: {min: 4.2, best_estimate: 6.8, max: 8.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. Phenolic boards add 6.8 between rafters and 8.0 on flat roofs (WB214a to WB214c, WB215 to WB216)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: internal_dry_lining_insulation
+  materials: [wood_fiber_rigid_board]
+  fixed_in_euro_per_m2: 133.4
+  amount_per_cm_in_euro_per_m2: {min: 1.6, best_estimate: 2.33, max: 3.1}
+  from_a_price_series: true
+  basis: "RVO WB361 154.67 at 6 cm, WB362 160.99 at 10, WB363 173.28 at 14; least squares."
+  provenance: {evidence_class: derived, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: internal_dry_lining_insulation
+  materials: [wood_wool_rigid_board]
+  fixed_in_euro_per_m2: 128.1
+  amount_per_cm_in_euro_per_m2: {min: 2.0, best_estimate: 3.0, max: 5.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. No thickness series; denser and dearer than wood fibre, which adds 2.3."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: internal_dry_lining_insulation
+  materials: [hemp_semi_flexible_mats, sheeps_wool_flexible_insulation_blankets, cellulose_flexible_insulation_blankets, grass_insulation_semi_flexible_mats, textile_insulation]
+  fixed_in_euro_per_m2: 125.7
+  amount_per_cm_in_euro_per_m2: {min: 2.0, best_estimate: 3.2, max: 4.2}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. Flax adds 3.1 between rafters and 4.2 in dry linings (WB240, WB385, WB241, WB243, WB244, WB364); the materials team's hemp mats cost 2.0 to 2.2 without labour."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: internal_dry_lining_insulation
+  materials: [hemp_lime_blocks]
+  fixed_in_euro_per_m2: 101.5
+  amount_per_cm_in_euro_per_m2: {min: 3.5, best_estimate: 5.1, max: 7.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. The materials team's Dutch price of the blocks, 5.1, without labour."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: internal_dry_lining_insulation
+  materials: [flax_flexible_insulation_blankets]
+  fixed_in_euro_per_m2: 116.7
+  amount_per_cm_in_euro_per_m2: {min: 3.1, best_estimate: 4.21, max: 4.5}
+  from_a_price_series: true
+  basis: "RVO WB243 157.54 at 8 cm, WB244 164.80 at 10, WB364 182.55 at 14; least squares."
+  provenance: {evidence_class: derived, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: internal_dry_lining_insulation
+  materials: [eps_rigid_board]
+  fixed_in_euro_per_m2: 140.7
+  amount_per_cm_in_euro_per_m2: {min: 1.2, best_estimate: 2.5, max: 3.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. EPS adds 2.5 on outer walls (WB008b, WB224) and over rafters (WB413 to WB415), 1.2 on flat roofs (WB373 to WB375)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: internal_dry_lining_insulation
+  materials: [xps_rigid_board]
+  fixed_in_euro_per_m2: 145.0
+  amount_per_cm_in_euro_per_m2: {min: 1.5, best_estimate: 2.0, max: 3.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. XPS adds 2.0 on flat roofs between 8 and 14 cm (WB231, WB265)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: internal_dry_lining_insulation
+  materials: [stone_wool, glass_wool]
+  fixed_in_euro_per_m2: 127.1
+  amount_per_cm_in_euro_per_m2: {min: 1.4, best_estimate: 1.77, max: 2.2}
+  from_a_price_series: true
+  basis: "RVO WB268 145.18 at 7 cm, WB269 150.50 at 10 cm."
+  provenance: {evidence_class: derived, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: internal_dry_lining_insulation
+  materials: [open_cell_spray_foam, closed_cell_spray_foam]
+  fixed_in_euro_per_m2: 127.1
+  amount_per_cm_in_euro_per_m2: {min: 0.7, best_estimate: 1.5, max: 3.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. RVO's two thicknesses contradict each other (WB236, WB237); the materials team's price is 0.74 without labour."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: internal_dry_lining_insulation
+  materials: [pir_rigid_board]
+  fixed_in_euro_per_m2: 114.0
+  amount_per_cm_in_euro_per_m2: {min: 3.5, best_estimate: 5.64, max: 6.5}
+  from_a_price_series: true
+  basis: "RVO WB207 179.43 at 10 cm, WB165 196.09 at 13, WB155 226.26 at 18, WB166 240.62 at 21; least squares."
+  provenance: {evidence_class: derived, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: internal_dry_lining_insulation
+  materials: [phenolic_rigid_board]
+  fixed_in_euro_per_m2: 104.2
+  amount_per_cm_in_euro_per_m2: {min: 4.2, best_estimate: 6.8, max: 8.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. Phenolic boards add 6.8 between rafters and 8.0 on flat roofs (WB214a to WB214c, WB215 to WB216)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: internal_thermal_plaster_insulation
+  materials: [lime_cork_clay_based_insulating_plaster]
+  fixed_in_euro_per_m2: 8.9
+  amount_per_cm_in_euro_per_m2: {min: 9.0, best_estimate: 13.1, max: 14.5}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. The materials team's Irish price of the plaster, 13.1; labour for further coats is not known."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: cavity_wall_insulation
+  materials: [hemp_lime_blown_in_insulation, cellulose_blown_in_insulation, straw_blown_in_insulation, textile_insulation, wood_fiber_blow_in]
+  fixed_in_euro_per_m2: 8.3
+  amount_per_cm_in_euro_per_m2: {min: 1.65, best_estimate: 2.48, max: 3.31}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. 60 % of the overlay's price grows with the thickness (40 to 80 %): RVO's mineral wool has 63 % at 5 cm."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: cavity_wall_insulation
+  materials: [stone_wool, glass_wool]
+  fixed_in_euro_per_m2: 4.4
+  amount_per_cm_in_euro_per_m2: {min: 1.5, best_estimate: 1.8, max: 2.0}
+  from_a_price_series: true
+  basis: "RVO WB392 12.30 at 4 cm, WB009a 14.18 at 5, WB398 15.91 at 6; least squares."
+  provenance: {evidence_class: derived, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: cavity_wall_insulation
+  materials: [eps_beads]
+  fixed_in_euro_per_m2: 9.1
+  amount_per_cm_in_euro_per_m2: {min: 1.2, best_estimate: 1.8, max: 2.5}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. As mineral wool in a cavity, 1.8 (WB392, WB009a, WB398)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: basement_ceiling_insulation
+  materials: [wood_fiber_rigid_board, wood_wool_rigid_board]
+  fixed_in_euro_per_m2: 28.1
+  amount_per_cm_in_euro_per_m2: {min: 1.3, best_estimate: 2.16, max: 3.03}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. 50 % of the overlay's price grows with the thickness (30 to 70 %): IWU 2023 has 29 % at 10 cm; RVO 41 % for mineral wool at 9 cm and 51 % for PIR at 10 cm."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won, src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor]}
+
+- measure: basement_ceiling_insulation
+  materials: [cellular_glass_boards]
+  fixed_in_euro_per_m2: 27.9
+  amount_per_cm_in_euro_per_m2: {min: 4.65, best_estimate: 6.97, max: 8.37}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. 75 % of the overlay's price grows with the thickness (50 to 90 %): the boards are most of this price, 87 to 111 EUR/m2 at 10 cm by the materials team."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won, src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor]}
+
+- measure: basement_ceiling_insulation
+  materials: [eps_rigid_board]
+  fixed_in_euro_per_m2: 14.4
+  amount_per_cm_in_euro_per_m2: {min: 1.2, best_estimate: 2.5, max: 3.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. EPS adds 2.5 on outer walls (WB008b, WB224) and over rafters (WB413 to WB415), 1.2 on flat roofs (WB373 to WB375)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: basement_ceiling_insulation
+  materials: [xps_rigid_board]
+  fixed_in_euro_per_m2: 19.4
+  amount_per_cm_in_euro_per_m2: {min: 1.5, best_estimate: 2.0, max: 3.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. XPS adds 2.0 on flat roofs between 8 and 14 cm (WB231, WB265)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: basement_ceiling_insulation
+  materials: [stone_wool, glass_wool]
+  fixed_in_euro_per_m2: 17.9
+  amount_per_cm_in_euro_per_m2: {min: 1.2, best_estimate: 1.53, max: 1.9}
+  from_a_price_series: true
+  basis: "RVO WB002b 33.36 at 9 cm, WB262 41.00 at 14 cm, below a concrete floor."
+  provenance: {evidence_class: derived, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: basement_ceiling_insulation
+  materials: [pir_rigid_board]
+  fixed_in_euro_per_m2: 15.9
+  amount_per_cm_in_euro_per_m2: {min: 1.0, best_estimate: 2.35, max: 3.2}
+  from_a_price_series: true
+  basis: "RVO WB204 42.67 at 8 cm, WB143 43.63 at 9, WB153 44.30 at 10, WB164 53.95 at 13, below a concrete floor; least squares."
+  provenance: {evidence_class: derived, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: basement_ceiling_insulation
+  materials: [phenolic_rigid_board]
+  fixed_in_euro_per_m2: 19.7
+  amount_per_cm_in_euro_per_m2: {min: 1.18, best_estimate: 1.97, max: 2.76}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. 50 % of the overlay's price grows with the thickness (30 to 70 %): IWU 2023 has 29 % at 10 cm; RVO 41 % for mineral wool at 9 cm and 51 % for PIR at 10 cm."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won, src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor]}
+
+- measure: basement_internal_insulation
+  materials: [wood_fiber_rigid_board]
+  fixed_in_euro_per_m2: 115.7
+  amount_per_cm_in_euro_per_m2: {min: 1.3, best_estimate: 2.3, max: 5.2}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. Wood fibre adds 1.3 between rafters, 2.3 in dry linings and 5.2 over rafters in two layers (WB383, WB384, WB361 to WB363, WB376, WB377)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: basement_internal_insulation
+  materials: [wood_wool_rigid_board]
+  fixed_in_euro_per_m2: 109.4
+  amount_per_cm_in_euro_per_m2: {min: 2.0, best_estimate: 3.0, max: 5.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. No thickness series; denser and dearer than wood fibre, which adds 2.3."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: basement_internal_insulation
+  materials: [hemp_semi_flexible_mats]
+  fixed_in_euro_per_m2: 107.6
+  amount_per_cm_in_euro_per_m2: {min: 2.0, best_estimate: 3.2, max: 4.2}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. Flax adds 3.1 between rafters and 4.2 in dry linings (WB240, WB385, WB241, WB243, WB244, WB364); the materials team's hemp mats cost 2.0 to 2.2 without labour."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: basement_internal_insulation
+  materials: [cork_rigid_board]
+  fixed_in_euro_per_m2: 100.4
+  amount_per_cm_in_euro_per_m2: {min: 2.5, best_estimate: 4.0, max: 6.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. No thickness series; between flax mats and phenolic boards."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: basement_internal_insulation
+  materials: [xps_rigid_board]
+  fixed_in_euro_per_m2: 109.6
+  amount_per_cm_in_euro_per_m2: {min: 1.5, best_estimate: 2.0, max: 3.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. XPS adds 2.0 on flat roofs between 8 and 14 cm (WB231, WB265)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: basement_internal_insulation
+  materials: [stone_wool, glass_wool]
+  fixed_in_euro_per_m2: 106.3
+  amount_per_cm_in_euro_per_m2: {min: 1.2, best_estimate: 1.5, max: 1.8}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. Mineral wool adds 1.4 between rafters, 1.5 below floors and 1.8 in dry linings (WB230, WB264, WB002b, WB262, WB268, WB269)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: basement_internal_insulation
+  materials: [open_cell_spray_foam, closed_cell_spray_foam]
+  fixed_in_euro_per_m2: 106.3
+  amount_per_cm_in_euro_per_m2: {min: 0.7, best_estimate: 1.5, max: 3.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. RVO's two thicknesses contradict each other (WB236, WB237); the materials team's price is 0.74 without labour."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: basement_internal_insulation
+  materials: [pir_rigid_board]
+  fixed_in_euro_per_m2: 101.6
+  amount_per_cm_in_euro_per_m2: {min: 2.0, best_estimate: 3.0, max: 5.6}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. PIR adds 2.0 between rafters, 2.4 below floors, 2.9 on flat roofs and 5.6 in dry linings (WB005 to WB168, WB204 to WB164, WB206 to WB203, WB207 to WB166)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: basement_internal_insulation
+  materials: [phenolic_rigid_board]
+  fixed_in_euro_per_m2: 71.2
+  amount_per_cm_in_euro_per_m2: {min: 4.2, best_estimate: 6.8, max: 8.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. Phenolic boards add 6.8 between rafters and 8.0 on flat roofs (WB214a to WB214c, WB215 to WB216)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: basement_external_insulation
+  materials: [cellular_glass_boards]
+  fixed_in_euro_per_m2: 213.8
+  amount_per_cm_in_euro_per_m2: {min: 6.0, best_estimate: 8.7, max: 11.1}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. The materials team's price of the boards, 8.7 in the Netherlands and 11.1 in Ireland, without labour."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: basement_external_insulation
+  materials: [xps_rigid_board]
+  fixed_in_euro_per_m2: 240.3
+  amount_per_cm_in_euro_per_m2: {min: 1.5, best_estimate: 2.0, max: 3.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. XPS adds 2.0 on flat roofs between 8 and 14 cm (WB231, WB265)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: basement_external_insulation
+  materials: [pir_rigid_board]
+  fixed_in_euro_per_m2: 230.3
+  amount_per_cm_in_euro_per_m2: {min: 2.0, best_estimate: 3.0, max: 5.6}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. PIR adds 2.0 between rafters, 2.4 below floors, 2.9 on flat roofs and 5.6 in dry linings (WB005 to WB168, WB204 to WB164, WB206 to WB203, WB207 to WB166)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: basement_external_insulation
+  materials: [phenolic_rigid_board]
+  fixed_in_euro_per_m2: 192.3
+  amount_per_cm_in_euro_per_m2: {min: 4.2, best_estimate: 6.8, max: 8.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. Phenolic boards add 6.8 between rafters and 8.0 on flat roofs (WB214a to WB214c, WB215 to WB216)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: solid_ground_floor_insulation
+  materials: [wood_fiber_rigid_board]
+  fixed_in_euro_per_m2: 105.1
+  amount_per_cm_in_euro_per_m2: {min: 1.3, best_estimate: 2.3, max: 5.2}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. Wood fibre adds 1.3 between rafters, 2.3 in dry linings and 5.2 over rafters in two layers (WB383, WB384, WB361 to WB363, WB376, WB377)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: solid_ground_floor_insulation
+  materials: [wood_wool_rigid_board]
+  fixed_in_euro_per_m2: 98.1
+  amount_per_cm_in_euro_per_m2: {min: 2.0, best_estimate: 3.0, max: 5.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. No thickness series; denser and dearer than wood fibre, which adds 2.3."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: solid_ground_floor_insulation
+  materials: [cellular_glass_boards]
+  fixed_in_euro_per_m2: 70.0
+  amount_per_cm_in_euro_per_m2: {min: 6.0, best_estimate: 8.7, max: 11.1}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. The materials team's price of the boards, 8.7 in the Netherlands and 11.1 in Ireland, without labour."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: solid_ground_floor_insulation
+  materials: [xps_rigid_board]
+  fixed_in_euro_per_m2: 95.6
+  amount_per_cm_in_euro_per_m2: {min: 1.5, best_estimate: 2.0, max: 3.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. XPS adds 2.0 on flat roofs between 8 and 14 cm (WB231, WB265)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: solid_ground_floor_insulation
+  materials: [cement_based_insulating_screed_perlite, cement_based_insulating_screed_eps, cement_based_insulating_screed_vermiculite]
+  fixed_in_euro_per_m2: 48.5
+  amount_per_cm_in_euro_per_m2: {min: 1.0, best_estimate: 1.5, max: 3.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. The materials team's Irish price of the screed, 0.94, with some labour."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: solid_ground_floor_insulation
+  materials: [pir_rigid_board]
+  fixed_in_euro_per_m2: 87.6
+  amount_per_cm_in_euro_per_m2: {min: 2.0, best_estimate: 3.0, max: 5.6}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. PIR adds 2.0 between rafters, 2.4 below floors, 2.9 on flat roofs and 5.6 in dry linings (WB005 to WB168, WB204 to WB164, WB206 to WB203, WB207 to WB166)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: solid_ground_floor_insulation
+  materials: [phenolic_rigid_board]
+  fixed_in_euro_per_m2: 57.2
+  amount_per_cm_in_euro_per_m2: {min: 4.2, best_estimate: 6.8, max: 8.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. Phenolic boards add 6.8 between rafters and 8.0 on flat roofs (WB214a to WB214c, WB215 to WB216)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: suspended_ground_floor_insulation
+  materials: [wood_fiber_rigid_board, wood_wool_rigid_board]
+  fixed_in_euro_per_m2: 36.3
+  amount_per_cm_in_euro_per_m2: {min: 1.53, best_estimate: 2.29, max: 3.56}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. 45 % of the overlay's price grows with the thickness (30 to 70 %): RVO has 41 % for mineral wool at 9 cm below a concrete floor."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: suspended_ground_floor_insulation
+  materials: [stone_wool, glass_wool]
+  fixed_in_euro_per_m2: 37.2
+  amount_per_cm_in_euro_per_m2: {min: 1.2, best_estimate: 1.5, max: 1.8}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. Mineral wool adds 1.4 between rafters, 1.5 below floors and 1.8 in dry linings (WB230, WB264, WB002b, WB262, WB268, WB269)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: warm_roof_insulation
+  materials: [wood_fiber_rigid_board]
+  fixed_in_euro_per_m2: 126.6
+  amount_per_cm_in_euro_per_m2: {min: 3.0, best_estimate: 5.2, max: 6.5}
+  from_a_price_series: true
+  basis: "RVO WB376 235.01 at 14 + 6 cm, WB377 266.23 at 10 + 10 + 6 cm."
+  provenance: {evidence_class: derived, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: warm_roof_insulation
+  materials: [wood_wool_rigid_board]
+  fixed_in_euro_per_m2: 170.6
+  amount_per_cm_in_euro_per_m2: {min: 2.0, best_estimate: 3.0, max: 5.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. No thickness series; denser and dearer than wood fibre, which adds 2.3."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: warm_roof_insulation
+  materials: [cork_rigid_board]
+  fixed_in_euro_per_m2: 150.6
+  amount_per_cm_in_euro_per_m2: {min: 2.5, best_estimate: 4.0, max: 6.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. No thickness series; between flax mats and phenolic boards."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: warm_roof_insulation
+  materials: [cellular_glass_boards]
+  fixed_in_euro_per_m2: 107.9
+  amount_per_cm_in_euro_per_m2: {min: 6.0, best_estimate: 8.7, max: 11.1}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. The materials team's price of the boards, 8.7 in the Netherlands and 11.1 in Ireland, without labour."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: warm_roof_insulation
+  materials: [eps_rigid_board]
+  fixed_in_euro_per_m2: 168.9
+  amount_per_cm_in_euro_per_m2: {min: 1.7, best_estimate: 2.52, max: 3.0}
+  from_a_price_series: true
+  basis: "RVO WB413 218.43 at 16 cm, WB414 225.22 at 19.9, WB415 242.22 at 25.6; least squares."
+  provenance: {evidence_class: derived, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: warm_roof_insulation
+  materials: [pir_rigid_board]
+  fixed_in_euro_per_m2: 111.3
+  amount_per_cm_in_euro_per_m2: {min: 4.2, best_estimate: 6.95, max: 8.0}
+  from_a_price_series: true
+  basis: "RVO WB004 182.86 at 8.1 cm, WB212a 208.40 at 14.2, WB212b 251.92 at 17.5; least squares."
+  provenance: {evidence_class: derived, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: rafter_insulation
+  materials: [wood_fiber_rigid_board]
+  fixed_in_euro_per_m2: 82.0
+  amount_per_cm_in_euro_per_m2: {min: 1.0, best_estimate: 1.26, max: 2.3}
+  from_a_price_series: true
+  basis: "RVO WB383 96.83 at 10 cm, WB384 104.37 at 16 cm."
+  provenance: {evidence_class: derived, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: rafter_insulation
+  materials: [wood_wool_rigid_board]
+  fixed_in_euro_per_m2: 59.3
+  amount_per_cm_in_euro_per_m2: {min: 2.0, best_estimate: 3.0, max: 5.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. No thickness series; denser and dearer than wood fibre, which adds 2.3."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: rafter_insulation
+  materials: [hemp_semi_flexible_mats, sheeps_wool_flexible_insulation_blankets, cellulose_flexible_insulation_blankets, grass_insulation_semi_flexible_mats, textile_insulation]
+  fixed_in_euro_per_m2: 52.2
+  amount_per_cm_in_euro_per_m2: {min: 2.0, best_estimate: 3.2, max: 4.2}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. Flax adds 3.1 between rafters and 4.2 in dry linings (WB240, WB385, WB241, WB243, WB244, WB364); the materials team's hemp mats cost 2.0 to 2.2 without labour."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: rafter_insulation
+  materials: [flax_flexible_insulation_blankets]
+  fixed_in_euro_per_m2: 53.2
+  amount_per_cm_in_euro_per_m2: {min: 1.4, best_estimate: 3.14, max: 4.9}
+  from_a_price_series: true
+  basis: "RVO WB240 105.76 at 10 cm, WB385 115.28 at 17, WB241 149.69 at 24; least squares."
+  provenance: {evidence_class: derived, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: rafter_insulation
+  materials: [cork_rigid_board]
+  fixed_in_euro_per_m2: 46.3
+  amount_per_cm_in_euro_per_m2: {min: 2.5, best_estimate: 4.0, max: 6.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. No thickness series; between flax mats and phenolic boards."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: rafter_insulation
+  materials: [stone_wool, glass_wool]
+  fixed_in_euro_per_m2: 83.6
+  amount_per_cm_in_euro_per_m2: {min: 1.2, best_estimate: 1.43, max: 1.8}
+  from_a_price_series: true
+  basis: "RVO WB230 105.56 at 14 cm, WB264 109.86 at 17 cm."
+  provenance: {evidence_class: derived, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: rafter_insulation
+  materials: [open_cell_spray_foam, closed_cell_spray_foam]
+  fixed_in_euro_per_m2: 75.2
+  amount_per_cm_in_euro_per_m2: {min: 0.7, best_estimate: 1.5, max: 3.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. RVO's two thicknesses contradict each other (WB236, WB237); the materials team's price is 0.74 without labour."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: rafter_insulation
+  materials: [pir_rigid_board]
+  fixed_in_euro_per_m2: 74.4
+  amount_per_cm_in_euro_per_m2: {min: 1.7, best_estimate: 2.03, max: 3.0}
+  from_a_price_series: true
+  basis: "RVO WB005 93.93 at 8 cm, WB223 94.10 at 9.5, WB205 99.60 at 11, WB145 105.29 at 14, WB167 117.78 at 18.5, WB154 114.79 at 20, WB168 123.18 at 23; least squares."
+  provenance: {evidence_class: derived, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: rafter_insulation
+  materials: [phenolic_rigid_board]
+  fixed_in_euro_per_m2: 17.8
+  amount_per_cm_in_euro_per_m2: {min: 6.0, best_estimate: 6.83, max: 7.5}
+  from_a_price_series: true
+  basis: "RVO WB214a 146.31 at 10 cm, WB214b 166.62 at 13, WB214c 187.28 at 16; least squares."
+  provenance: {evidence_class: derived, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: room_in_roof_insulation
+  materials: [wood_fiber_rigid_board]
+  fixed_in_euro_per_m2: 96.8
+  amount_per_cm_in_euro_per_m2: {min: 1.0, best_estimate: 1.26, max: 2.3}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. As between rafters: RVO WB383 96.83 at 10 cm, WB384 104.37 at 16 cm."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: room_in_roof_insulation
+  materials: [wood_wool_rigid_board]
+  fixed_in_euro_per_m2: 74.2
+  amount_per_cm_in_euro_per_m2: {min: 2.0, best_estimate: 3.0, max: 5.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. No thickness series; denser and dearer than wood fibre, which adds 2.3."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: room_in_roof_insulation
+  materials: [hemp_semi_flexible_mats, sheeps_wool_flexible_insulation_blankets, cellulose_flexible_insulation_blankets, grass_insulation_semi_flexible_mats, textile_insulation]
+  fixed_in_euro_per_m2: 67.9
+  amount_per_cm_in_euro_per_m2: {min: 2.0, best_estimate: 3.2, max: 4.2}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. Flax adds 3.1 between rafters and 4.2 in dry linings (WB240, WB385, WB241, WB243, WB244, WB364); the materials team's hemp mats cost 2.0 to 2.2 without labour."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: room_in_roof_insulation
+  materials: [hemp_lime_blocks]
+  fixed_in_euro_per_m2: 105.3
+  amount_per_cm_in_euro_per_m2: {min: 3.5, best_estimate: 5.1, max: 7.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. The materials team's Dutch price of the blocks, 5.1, without labour."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: room_in_roof_insulation
+  materials: [flax_flexible_insulation_blankets]
+  fixed_in_euro_per_m2: 68.9
+  amount_per_cm_in_euro_per_m2: {min: 1.4, best_estimate: 3.14, max: 4.9}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. As between rafters: RVO WB240 105.76 at 10 cm, WB385 115.28 at 17, WB241 149.69 at 24; least squares."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: room_in_roof_insulation
+  materials: [eps_rigid_board]
+  fixed_in_euro_per_m2: 84.4
+  amount_per_cm_in_euro_per_m2: {min: 1.2, best_estimate: 2.5, max: 3.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. EPS adds 2.5 on outer walls (WB008b, WB224) and over rafters (WB413 to WB415), 1.2 on flat roofs (WB373 to WB375)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: room_in_roof_insulation
+  materials: [xps_rigid_board]
+  fixed_in_euro_per_m2: 89.5
+  amount_per_cm_in_euro_per_m2: {min: 1.5, best_estimate: 2.0, max: 3.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. XPS adds 2.0 on flat roofs between 8 and 14 cm (WB231, WB265)."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: room_in_roof_insulation
+  materials: [stone_wool, glass_wool]
+  fixed_in_euro_per_m2: 99.3
+  amount_per_cm_in_euro_per_m2: {min: 1.2, best_estimate: 1.43, max: 1.8}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. As between rafters: RVO WB230 105.56 at 14 cm, WB264 109.86 at 17 cm."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: room_in_roof_insulation
+  materials: [open_cell_spray_foam, closed_cell_spray_foam]
+  fixed_in_euro_per_m2: 89.3
+  amount_per_cm_in_euro_per_m2: {min: 0.7, best_estimate: 1.5, max: 3.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. RVO's two thicknesses contradict each other (WB236, WB237); the materials team's price is 0.74 without labour."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: room_in_roof_insulation
+  materials: [pir_rigid_board]
+  fixed_in_euro_per_m2: 89.2
+  amount_per_cm_in_euro_per_m2: {min: 1.7, best_estimate: 2.03, max: 3.0}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. As between rafters: RVO WB005 93.93 at 8 cm, WB223 94.10 at 9.5, WB205 99.60 at 11, WB145 105.29 at 14, WB167 117.78 at 18.5, WB154 114.79 at 20, WB168 123.18 at 23; least squares."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: room_in_roof_insulation
+  materials: [phenolic_rigid_board]
+  fixed_in_euro_per_m2: 40.3
+  amount_per_cm_in_euro_per_m2: {min: 6.0, best_estimate: 6.83, max: 7.5}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. As between rafters: RVO WB214a 146.31 at 10 cm, WB214b 166.62 at 13, WB214c 187.28 at 16; least squares."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won]}
+
+- measure: rolled_out_attic_insulation
+  materials: [stone_wool, glass_wool]
+  fixed_in_euro_per_m2: 12.8
+  amount_per_cm_in_euro_per_m2: {min: 0.5, best_estimate: 0.9, max: 1.1}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. RVO's wool blanket, 0.86 per cm without surcharges (WB021a). IWU 2023 has 1.35, but the median whole job of 33.5 EUR/m2 at 30 cm in Ireland leaves room for 1.1 at most."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won, src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor]}
+
+- measure: top_floor_ceiling_insulation
+  materials: [wood_fiber_rigid_board, wood_wool_rigid_board, cork_rigid_board]
+  fixed_in_euro_per_m2: 28.8
+  amount_per_cm_in_euro_per_m2: {min: 1.4, best_estimate: 1.96, max: 2.52}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. 70 % of the overlay's price grows with the thickness (50 to 90 %): IWU 2023 has 60 % on attic floors that are walked on and 87 % on others, at 24 cm."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won, src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor]}
+
+- measure: top_floor_ceiling_insulation
+  materials: [hemp_semi_flexible_mats, flax_flexible_insulation_blankets, sheeps_wool_flexible_insulation_blankets, cellulose_flexible_insulation_blankets, grass_insulation_semi_flexible_mats, textile_insulation]
+  fixed_in_euro_per_m2: 19.1
+  amount_per_cm_in_euro_per_m2: {min: 0.88, best_estimate: 1.23, max: 1.59}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. 70 % of the overlay's price grows with the thickness (50 to 90 %): IWU 2023 has 60 % on attic floors that are walked on and 87 % on others, at 24 cm."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won, src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor]}
+
+- measure: top_floor_ceiling_insulation
+  materials: [cellulose_blown_in_insulation, straw_blown_in_insulation, wood_fiber_blow_in]
+  fixed_in_euro_per_m2: 7.1
+  amount_per_cm_in_euro_per_m2: {min: 0.7, best_estimate: 0.98, max: 1.26}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. 70 % of the overlay's price grows with the thickness (50 to 90 %): IWU 2023 has 60 % on attic floors that are walked on and 87 % on others, at 24 cm."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won, src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor]}
+
+- measure: top_floor_ceiling_insulation
+  materials: [straw_bale]
+  fixed_in_euro_per_m2: 13.6
+  amount_per_cm_in_euro_per_m2: {min: 0.65, best_estimate: 0.91, max: 1.17}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. 70 % of the overlay's price grows with the thickness (50 to 90 %): IWU 2023 has 60 % on attic floors that are walked on and 87 % on others, at 24 cm."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won, src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor]}
+
+- measure: top_floor_ceiling_insulation
+  materials: [eps_rigid_board, xps_rigid_board, pir_rigid_board, phenolic_rigid_board]
+  fixed_in_euro_per_m2: 43.9
+  amount_per_cm_in_euro_per_m2: {min: 1.56, best_estimate: 2.19, max: 2.81}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. 70 % of the overlay's price grows with the thickness (50 to 90 %): IWU 2023 has 60 % on attic floors that are walked on and 87 % on others, at 24 cm."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won, src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor]}
+
+- measure: top_floor_ceiling_insulation
+  materials: [stone_wool, glass_wool]
+  fixed_in_euro_per_m2: 12.8
+  amount_per_cm_in_euro_per_m2: {min: 0.5, best_estimate: 0.9, max: 1.1}
+  from_a_price_series: false
+  basis: "One agent's estimate, no second one yet. RVO's wool blanket, 0.86 per cm without surcharges (WB021a). IWU 2023 has 1.35, but the median whole job of 33.5 EUR/m2 at 30 cm in Ireland leaves room for 1.1 at most."
+  provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won, src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor]}

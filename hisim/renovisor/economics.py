@@ -75,7 +75,7 @@ from hisim.renovisor.cost_origins import InstallationYearStatement, RequestCostB
 from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.envelope import LayerAttributes
-from hisim.renovisor.envelope_cost_overlay import EnvelopeCostOverlay, EnvelopePrice
+from hisim.renovisor.envelope_cost_overlay import EnvelopeCostOverlay, EnvelopePrice, PricedLayer
 from hisim.renovisor.layers import BasementInsulationArea, SimulatedEnvelope, positive_number
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import CatalogueTable, House, Request
@@ -1519,11 +1519,8 @@ class EconomicContextBuilder:
                 continue
             facts.append(
                 self._envelope_subject(
-                    measure_id=layer.measure_id,
-                    element=layer.element,
-                    asset_class=EnvelopeAssets.of_placement(layer.placement),
-                    result=result,
-                    material_id=layer.material.asp_id,
+                    measure_id=layer.measure_id, element=layer.element, asset_class=EnvelopeAssets.of_placement(layer.placement),
+                    result=result, layer=PricedLayer(layer.material.asp_id, layer.thickness_in_mm),
                 )
             )
         for measure_id, element in EnvelopeAssets.UNIT_REPLACEMENTS.items():
@@ -1666,7 +1663,7 @@ class EconomicContextBuilder:
         element: ThermalElement,
         asset_class: ComponentType,
         result: EconomicContextResult,
-        material_id: Optional[str] = None,
+        layer: Optional[PricedLayer] = None,
     ) -> SubjectCostFacts:
         """One envelope measure as a cost subject, with its price or with the absence of one.
 
@@ -1699,7 +1696,7 @@ class EconomicContextBuilder:
             asset_class: The cost class the subject is priced and dated under.
             result: The result being assembled, for the subject map, the unpriced flags and their
                 notes.
-            material_id: The material of the measure's layer; None for a unit replacement.
+            layer: The measure's layer, whose thickness the price is moved to; None for a unit replacement.
 
         Returns:
             The measure's cost subject.
@@ -1711,7 +1708,7 @@ class EconomicContextBuilder:
         area = self._element_area(element)
         if area is None:
             raise TranslatorError(self.ELEMENT_AREA_MESSAGE.format(measure_id=measure_id, element=element.value))
-        price = self._measure_price(measure_id, material_id)
+        price = self._measure_price(measure_id, layer)
         result.subjects[measure_id] = measure_id
         # The area's origin, and for a priced measure the origin of its price.
         stated: Dict[str, StatedProvenance] = {"size": self._area_statement(element)}
@@ -1729,6 +1726,8 @@ class EconomicContextBuilder:
         else:
             stated["investment_cost_override_in_euro"] = price.statement
             investment = price.investment_in_euro(area)
+            result.approximations.extend(price.thickness_lines(measure_id))
+            result.subject_notes.update(price.thickness_subject_note(measure_id, result.subject_notes.get(measure_id)))
         return SubjectCostFacts(
             subject=measure_id,
             facts=ComponentCostFacts(
@@ -1742,17 +1741,18 @@ class EconomicContextBuilder:
             ),
         )
 
-    def _measure_price(self, measure_id: str, material_id: Optional[str]) -> Optional[EnvelopePrice]:
+    def _measure_price(self, measure_id: str, layer: Optional[PricedLayer]) -> Optional[EnvelopePrice]:
         """The price of one envelope measure per square metre, with its origin, or ``None``.
 
         The frontend copies the two numbers and their source out of the contract's material table
         into the request's ``measures[i].cost`` block, and that block wins. Without it
         the row of HiSim's envelope cost overlay for the request's country, the measure and its
-        material prices the measure; without either it has no price.
+        material prices the measure; without either it has no price. An insulation measure's price is moved from the
+        thickness it holds for to the installed one.
 
         Args:
             measure_id: The catalogue measure.
-            material_id: The material of the measure's layer, or None.
+            layer: The measure's layer, or None.
 
         Returns:
             The price (:meth:`EnvelopePrice.chosen`), or ``None``. The block is read on the raw
@@ -1765,7 +1765,8 @@ class EconomicContextBuilder:
                     RequestCostBand.of_block(raw.get(self.COST_KEY)),
                     measure_id,
                     InventoryPaths.package_measure_of(self._request.document, measure_id),
-                    self._overlay.row_for(self._request.country, measure_id, material_id),
+                    self._overlay.row_for(self._request.country, measure_id, None if layer is None else layer.material_id),
+                    layer,
                 )
         return None
 

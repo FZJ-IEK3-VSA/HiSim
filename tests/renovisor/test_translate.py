@@ -1804,7 +1804,7 @@ class TestTheReportAccountsForTheRequest:
 
         roots = (InventoryPaths.SCHEMA_VERSION, InventoryPaths.CONTRACT, InventoryPaths.ROOT, InventoryPaths.APPLICANT, InventoryPaths.PACKAGE, "economic_context")
         derived = {
-            "house.building.heating_reference_temperature_in_celsius",
+            "house.building.heating_reference_temperature_in_celsius", "house.building.insulation.external_insulation_price_in_euro_per_m2",
             "house.heat_distribution.emitter_design_load_in_watt",
             "house.heating.design_day_supply_temperature_in_celsius",
             "house.heating.nominal_power_in_kw",

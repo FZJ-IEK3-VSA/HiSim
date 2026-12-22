@@ -236,8 +236,8 @@ def test_the_clip_ends_a_leap_years_window_where_a_365_day_profile_ends() -> Non
     with pytest.raises(WindowOffsetError):
         _occupancy_of_the_year(2024, window_clipped_to_the_profile=False).series_of_the_run(_constant_profile(days=365))
     clipped = _occupancy_of_the_year(2024, window_clipped_to_the_profile=True)
-    assert len(clipped.series_of_the_run(_constant_profile(days=365)).electricity_consumption) == 365 * 1440
-    assert len(clipped.series_of_the_run(_constant_profile(days=367)).electricity_consumption) == 366 * 1440
+    assert len(clipped.series_of_the_run(_constant_profile(days=365)).electricity_consumption_in_watt) == 365 * 1440
+    assert len(clipped.series_of_the_run(_constant_profile(days=367)).electricity_consumption_in_watt) == 366 * 1440
 
 
 @pytest.mark.base

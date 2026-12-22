@@ -44,7 +44,7 @@ from hisim.lpg import duplicate_seeding
 from hisim.lpg.local_time import LpgLocalTime
 from hisim.lpg.household_result import LpgMinuteProfile
 from hisim.lpg.result_files import LpgResultFileNames, LpgResultFiles, LpgResultReader
-from hisim.lpg.run_series import OccupancySeries
+from hisim.lpg.run_series import HouseholdRunSeries, OccupancySeries
 from hisim.lpg.workspace import PylpgWorkspace
 
 # Constants for warm water fallback values used in i_simulate
@@ -438,8 +438,6 @@ class UtspLpgConnector(cp.DataSourceComponent):
     #: ten units in the last place off.
     MINUTE_PROFILE_CACHE_VERSION: ClassVar[int] = 2
 
-    #: The heat one resident gives off, in W: at a high activity level (awake) and at a low one (asleep).
-    BODY_HEAT_PER_PERSON_IN_WATT: ClassVar[Tuple[float, float]] = (150, 100)
     #: Number of leading SHA-256 bytes reduced to a local duplicate's random seed.
     LOCAL_LPG_SEED_HASH_BYTES: ClassVar[int] = duplicate_seeding.LOCAL_LPG_SEED_HASH_BYTES
     #: Mask keeping a local duplicate's random seed in pylpg's non-negative signed 32-bit seed range.
@@ -963,10 +961,10 @@ class UtspLpgConnector(cp.DataSourceComponent):
 
         self.minute_profile_cache_entries, household_configs = self.minute_profile_cache_entries_of_households()
         value_dict: Dict[str, List[List[float]]] = {
-            "electricity_consumption": [],
-            "water_consumption": [],
-            "heating_by_devices": [],
-            "heating_by_residents": [],
+            "electricity_consumption_in_watt": [],
+            "water_consumption_in_liter": [],
+            "heating_by_devices_in_watt": [],
+            "heating_by_residents_in_watt": [],
             "number_of_residents": [],
         }
         for cache_entry, household_config in zip(self.minute_profile_cache_entries, household_configs):
@@ -1135,10 +1133,10 @@ class UtspLpgConnector(cp.DataSourceComponent):
     ) -> Tuple[List, List, List, List, List]:
         """Get the result lists by summing over the value dict entries."""
 
-        electricity_consumption = [sum(x) for x in zip(*value_dict["electricity_consumption"])]
-        heating_by_residents = [sum(x) for x in zip(*value_dict["heating_by_residents"])]
-        water_consumption = [sum(x) for x in zip(*value_dict["water_consumption"])]
-        heating_by_devices = [sum(x) for x in zip(*value_dict["heating_by_devices"])]
+        electricity_consumption = [sum(x) for x in zip(*value_dict["electricity_consumption_in_watt"])]
+        heating_by_residents = [sum(x) for x in zip(*value_dict["heating_by_residents_in_watt"])]
+        water_consumption = [sum(x) for x in zip(*value_dict["water_consumption_in_liter"])]
+        heating_by_devices = [sum(x) for x in zip(*value_dict["heating_by_devices_in_watt"])]
         number_of_residents = [sum(x) for x in zip(*value_dict["number_of_residents"])]
 
         return (
@@ -1502,148 +1500,28 @@ class UtspLpgConnector(cp.DataSourceComponent):
             for ordinal, (household, seed) in enumerate(zip(households, seeds))
         ]
 
-    @classmethod
-    def minute_values_of(cls, minute_profile: LpgMinuteProfile) -> pd.DataFrame:
-        """Return a household's minute profile in the occupancy's quantities, one row per minute of the profile.
-
-        The residents' number is the sum of the persons at a high and at a low activity level, and their body heat
-        is :attr:`BODY_HEAT_PER_PERSON_IN_WATT` per person at each level. An energy per minute in kWh becomes a
-        power in W by a factor of 1000 * 60. The rows run as long as the shortest series. Example: two persons at a
-        high and one at a low activity level, 0.001 kWh of electricity and 0.5 l of warm water in a minute give 3
-        residents, 400 W of body heat, 60 W of electricity and 0.5 l.
-
-        The arithmetic and its order are the ones the occupancy has always used, so a profile gives the same values
-        bit for bit whether it was just computed or read from the cache.
-
-        Args:
-            minute_profile: the household's profile as the LoadProfileGenerator wrote it.
-
-        Returns:
-            pd.DataFrame: the columns ``number_of_residents``, ``heating_by_residents`` (W),
-                ``electricity_consumption`` (W), ``water_consumption`` (l) and ``inner_device_heat_gains`` (W).
-        """
-        activity_values = [minute_profile.persons_at_high_activity, minute_profile.persons_at_low_activity]
-        minutes_of_activity = min(len(values) for values in activity_values)
-        heating_by_residents = [0.0] * minutes_of_activity
-        number_of_residents: List[float] = [0] * minutes_of_activity
-        for level, gain in enumerate(cls.BODY_HEAT_PER_PERSON_IN_WATT):
-            for minute in range(minutes_of_activity):
-                number_of_residents[minute] += activity_values[level][minute]
-                heating_by_residents[minute] = heating_by_residents[minute] + gain * activity_values[level][minute]
-
-        minute_columns = {
-            "number_of_residents": number_of_residents,
-            "heating_by_residents": heating_by_residents,
-            # 1 kWh per minute is 60 000 W
-            "electricity_consumption": pd.to_numeric(
-                pd.Series(minute_profile.electricity_per_minute_in_kwh) * 1000 * 60
-            ).tolist(),
-            "water_consumption": pd.to_numeric(pd.Series(minute_profile.warm_water_per_minute_in_liter)).tolist(),
-            "inner_device_heat_gains": pd.to_numeric(
-                pd.Series(minute_profile.inner_device_heat_gains_per_minute_in_kwh) * 1000 * 60
-            ).tolist(),
-        }
-        minutes_in_common = min(len(values) for values in minute_columns.values())
-        return pd.DataFrame({name: values[:minutes_in_common] for name, values in minute_columns.items()})
-
     def series_of_the_run(self, minute_profile: LpgMinuteProfile) -> OccupancySeries:
-        """Return the run's series of one household: its minutes on the run's clock, cut to the window and averaged.
+        """Return the run's series of one household, cut from its minute profile by the run's parameters.
 
-        The minutes (:meth:`minute_values_of`) are put onto the run's standard-time clock and the run's window is
-        cut out (:meth:`hisim.lpg.local_time.LpgLocalTime.window_in_standard_time`); the profile starts
-        where its activity files say, laid onto the run's year. A timestep of several minutes then gets the mean of
-        its minutes for a power, the sum for the warm water and the mean rounded down for the residents. Example: a
-        900 s run of a week reads the week's 10 080 minutes and averages them to 672 timesteps.
-
-        This runs on every read, of a profile just computed and of one from the cache alike, which is why the cache
-        can serve every window and timestep of a year.
-
-        With :attr:`window_clipped_to_the_profile` the window ends at the profile's last whole timestep instead, when
-        the profile ends before the window does. This is the one place a window is clipped, for the yearly sum the
-        sizing reads (:meth:`UtspLpgConnectorConfig.household_electricity_facts`). Example: the shipped profile of
-        525 600 minutes, laid onto the leap year 2024, ends on 30 December 23:59, so the window of the whole year is
-        clipped to its first 365 days; a generated profile of 2024 runs to 1 January 2025 and is not clipped.
+        The conversion is :meth:`hisim.lpg.run_series.HouseholdRunSeries.of_household`; this hands it the run's year,
+        window and timestep and :attr:`window_clipped_to_the_profile`. It runs on every read, of a profile just
+        computed and of one from the cache alike, which is why the cache can serve every window and timestep of a
+        year.
 
         Args:
             minute_profile: the household's profile as the LoadProfileGenerator wrote it.
 
         Returns:
             OccupancySeries: one value per timestep of the run.
-
-        Raises:
-            ValueError: if the run's timestep is not a whole number of minutes.
-            hisim.window_offset.WindowOffsetError: if the profile does not cover the run's window.
         """
-        # A timestep averages whole minutes of the profile: at 90 s a timestep would read one minute, and a
-        # day of 960 timesteps 16 hours of the household, without an error.
-        if self.my_simulation_parameters.seconds_per_timestep % LpgLocalTime.SECONDS_PER_MINUTE:
-            raise ValueError(
-                f"The LoadProfileGenerator profile of {self.component_name} has one value per minute, so the "
-                "run's timestep must be a whole multiple of a minute; "
-                f"{self.my_simulation_parameters.seconds_per_timestep} s is not."
-            )
-        simulation_time_span = self.my_simulation_parameters.end_date - self.my_simulation_parameters.start_date
-        minutes_per_timestep = int(self.my_simulation_parameters.seconds_per_timestep / 60)
-        steps_desired = int(
-            simulation_time_span.days * 24 * (3600 / self.my_simulation_parameters.seconds_per_timestep)
-        )
-        minute_values = self.minute_values_of(minute_profile)
-        first_label = LpgLocalTime.first_label_in_year(minute_profile.start_time, self.my_simulation_parameters.year)
-        if self.window_clipped_to_the_profile:
-            # The standard-time labels are a gapless grid of minutes, so the profile covers as many minutes from the
-            # window's start as it has labels from there on.
-            _positions, labels = LpgLocalTime.standard_time_rows(first_label, len(minute_values))
-            minutes_covered = int((labels >= pd.Timestamp(self.my_simulation_parameters.start_date)).sum())
-            steps_desired = min(steps_desired, minutes_covered // minutes_per_timestep)
-        steps_desired_in_minutes = steps_desired * minutes_per_timestep
-
-        initial_data = LpgLocalTime.window_in_standard_time(
-            minute_values=minute_values,
-            first_label=first_label,
+        return HouseholdRunSeries.of_household(
+            minute_profile,
+            year=self.my_simulation_parameters.year,
             window_start=self.my_simulation_parameters.start_date,
-            window_minutes=steps_desired_in_minutes,
-            source=(
-                f"The LoadProfileGenerator profile of {self.component_name} "
-                f"({self.utsp_config.data_acquisition_mode.name})"
-            ),
-        )
-
-        electricity_consumption = initial_data["electricity_consumption"].tolist()
-        heating_by_residents = initial_data["heating_by_residents"].tolist()
-        number_of_residents = initial_data["number_of_residents"].tolist()
-        water_consumption = initial_data["water_consumption"].tolist()
-        heating_by_devices = initial_data["inner_device_heat_gains"].tolist()
-
-        # average data, when time resolution of inputs is coarser than time resolution of simulation
-        if minutes_per_timestep > 1:
-            # power needs averaging, not sum
-            electricity_consumption = [
-                sum(electricity_consumption[n : n + minutes_per_timestep]) / minutes_per_timestep
-                for n in range(0, steps_desired_in_minutes, minutes_per_timestep)
-            ]
-            heating_by_devices = [
-                sum(heating_by_devices[n : n + minutes_per_timestep]) / minutes_per_timestep
-                for n in range(0, steps_desired_in_minutes, minutes_per_timestep)
-            ]
-            water_consumption = [
-                sum(water_consumption[n : n + minutes_per_timestep])
-                for n in range(0, steps_desired_in_minutes, minutes_per_timestep)
-            ]
-            heating_by_residents = [
-                sum(heating_by_residents[n : n + minutes_per_timestep]) / minutes_per_timestep
-                for n in range(0, steps_desired_in_minutes, minutes_per_timestep)
-            ]
-            number_of_residents = [
-                int(sum(number_of_residents[n : n + minutes_per_timestep]) / minutes_per_timestep)
-                for n in range(0, steps_desired_in_minutes, minutes_per_timestep)
-            ]
-
-        return OccupancySeries(
-            electricity_consumption=electricity_consumption,
-            heating_by_devices=heating_by_devices,
-            water_consumption=water_consumption,
-            heating_by_residents=heating_by_residents,
-            number_of_residents=number_of_residents,
+            window_end=self.my_simulation_parameters.end_date,
+            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
+            clipped_to_the_profile=self.window_clipped_to_the_profile,
+            source=f"The LoadProfileGenerator profile of {self.component_name} ({self.utsp_config.data_acquisition_mode.name})",
         )
 
     @staticmethod

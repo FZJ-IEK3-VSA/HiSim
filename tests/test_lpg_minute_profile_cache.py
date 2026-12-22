@@ -796,32 +796,3 @@ def test_an_entry_of_another_layout_is_refused(tmp_path: pathlib.Path) -> None:
 
     with pytest.raises(TypeError):
         UtspLpgConnector.read_cached_minute_profiles(str(entry_path))
-
-
-@pytest.mark.base
-def test_the_minute_values_are_residents_body_heat_and_powers_in_watt() -> None:
-    """Catches a wrong body heat per person, a lost factor of 1000 * 60, or series of different lengths.
-
-    Two persons at a high and one at a low activity level give 3 residents and 2 * 150 + 100 = 400 W; 0.001 kWh in
-    a minute is 60 W. The rows end with the shortest series, here the warm water's two minutes.
-    """
-    profile = LpgMinuteProfile(
-        start_time="2021-01-01T00:00:00",
-        persons_at_high_activity=[2.0, 0.0, 1.0],
-        persons_at_low_activity=[1.0, 2.0, 0.0],
-        electricity_per_minute_in_kwh=[0.001, 0.0, 0.002],
-        warm_water_per_minute_in_liter=[0.5, 0.0],
-        inner_device_heat_gains_per_minute_in_kwh=[0.0005, 0.0, 0.0],
-        flexibility={},
-        car_states={},
-        car_locations={},
-        driving_distances={},
-    )
-
-    minute_values = UtspLpgConnector.minute_values_of(profile)
-
-    assert minute_values["number_of_residents"].tolist() == [3.0, 2.0]
-    assert minute_values["heating_by_residents"].tolist() == [400.0, 200.0]
-    assert minute_values["electricity_consumption"].tolist() == pytest.approx([60.0, 0.0])
-    assert minute_values["water_consumption"].tolist() == [0.5, 0.0]
-    assert minute_values["inner_device_heat_gains"].tolist() == pytest.approx([30.0, 0.0])

@@ -292,6 +292,10 @@ variables.
 
 ## 6. Curated-dataset retrieval (`datasets.py`)
 
+*Superseded for the LPG on 2026-12-22 (`roadmap/preparation_phase_spec.md`, D5, D7, D24):* LPG profiles come from the
+backend's pylpg service or the local LPG, so `get_pregenerated_lpg_profile` and the LPG part of the prewarm command are
+not built, here and in phase 3 of §10. The weather part stands.
+
 Typed retrieval functions, one per dataset kind, used by the weather component and the LPG
 connector instead of hard-coded repo paths:
 

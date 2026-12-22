@@ -21,7 +21,7 @@ a file that moves to another package changes group with it. `hisim.components.sh
 | parameters | simulation parameters, post-processing options | leaves, infrastructure |
 | config | `hisim.config` | leaves |
 | contracts | `hisim.contracts` (the types that cross the seams; today the port energies) | leaves, config, parameters |
-| shared_code | `hisim.components.shared` (types and pure helpers several components use) | leaves, config |
+| shared_code | `hisim.components.shared` (types and pure helpers several components use) | leaves, config, lpg (the car hand-off passes on the LPG result's car records) |
 | lpg | `hisim.lpg` (the LoadProfileGenerator service layer: calcspecs, sources (the local pylpg and the backend's service), the profile store, local runs' working directories, seeds, time conversion, result records; no component) | leaves, config, infrastructure, preparation |
 | preparation | `hisim.preparation` (the preparation phase: steps, plan, the calculation's store of prepared series, the unsized view; runs before sizing and before any component exists) | leaves, config, infrastructure |
 | subcomponents | `hisim.subcomponents` | leaves, config, shared_code |

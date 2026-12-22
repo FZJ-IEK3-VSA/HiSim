@@ -24,7 +24,7 @@ from hisim.energy_system.path_resolver import PathResolver
 from hisim.energy_system.record import ConfigBlockWriter
 from hisim.energy_system.wiring import WiredSystem
 from hisim.lpg.calcspec import LpgCalcSpec
-from hisim.lpg.household_result import LpgMinuteProfile
+from hisim.lpg.household_result import LpgCarRecord, LpgHouseholdResult
 from hisim.lpg.store import LpgProfileStore
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessingoptions import PostProcessingOptions
@@ -570,7 +570,7 @@ class LocalLpgStandIn:
         """
         seen: List[LpgCalcSpec] = []
         minutes = cls.MINUTES_OF_THE_PROFILE
-        profile = LpgMinuteProfile(
+        profile = LpgHouseholdResult(
             start_time="2021-01-01T00:00:00",
             persons_at_high_activity=[1.0] * minutes,
             persons_at_low_activity=[0.0] * minutes,
@@ -578,19 +578,18 @@ class LocalLpgStandIn:
             electricity_without_flexible_appliances_per_minute_in_kwh=[0.0] * minutes,
             warm_water_per_minute_in_liter=[0.0] * minutes,
             inner_device_heat_gains_per_minute_in_kwh=[0.0] * minutes,
-            flexibility={},
-            car_states={},
-            car_locations={
-                "LoadTypeName": "Location - Car1",
-                "HouseKey": {"HouseholdName": "CHR01 Couple both at Work"},
-                "TimeResolution": "00:01:00",
-                "StartTime": "2021-01-01T00:00:00",
-                "Values": ["Home"] * minutes,
-            },
-            driving_distances={"Values": [0.0] * minutes},
+            cars=[
+                LpgCarRecord(
+                    car_name="Car1",
+                    household_name="CHR01 Couple both at Work",
+                    location_code_per_minute=[1] * minutes,
+                    driven_distance_per_minute_in_meter=[0.0] * minutes,
+                )
+            ],
+            flexibility_events=[],
         )
 
-        def results_of(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgMinuteProfile]:
+        def results_of(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgHouseholdResult]:
             del store
             seen.extend(calcspecs)
             return [profile for _calcspec in calcspecs]

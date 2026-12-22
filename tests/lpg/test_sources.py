@@ -16,7 +16,7 @@ from pylpg.lpgpythonbindings import CalcOption
 
 from hisim import utils
 from hisim.lpg.calcspec import LpgCalcSpec, LpgCatalogueReference
-from hisim.lpg.household_result import LpgMinuteProfile
+from hisim.lpg.household_result import LpgHouseholdResult
 from hisim.lpg.result_files import LpgResultFileNames, LpgResultFiles, LpgResultReader
 from hisim.lpg.sources import LocalPylpgSource, ShippedProfileSource
 from hisim.lpg.store import LpgProfileStore
@@ -64,7 +64,7 @@ def test_the_shipped_profile_is_found_where_hisimpath_lists_its_files() -> None:
     assert files.warm_water == shipped["water_consumption"]
     assert files.inner_device_heat_gains == shipped["heating_by_devices"]
     assert [files.high_activity, files.low_activity] == shipped["number_of_residents"]
-    assert (files.flexibility, files.car_states, files.car_locations, files.driving_distances) == ("", "", "", "")
+    assert (files.flexibility_events, files.cars) == ("", ())
     assert all(os.path.isfile(path) for path in (files.electricity, files.electricity_without_flexible_appliances))
 
 
@@ -273,10 +273,10 @@ def test_a_reader_that_fails_leaves_no_directory_while_its_exception_is_held(tmp
     batch = DirectoriesOnDisk(tmp_path)
     batch.install(monkeypatch)
 
-    def unreadable(files: LpgResultFiles) -> LpgMinuteProfile:
+    def unreadable(files: LpgResultFiles) -> LpgHouseholdResult:
         raise ValueError(f"{files.electricity} is cut off")
 
-    monkeypatch.setattr(LpgResultReader, "minute_profile", unreadable)
+    monkeypatch.setattr(LpgResultReader, "household_result", unreadable)
     store = LpgProfileStore(str(tmp_path), batch.source)
 
     with pytest.raises(ValueError, match="is cut off") as held:

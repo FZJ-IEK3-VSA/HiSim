@@ -50,7 +50,7 @@ class ShippedProfileRequest:
 class ShippedProfileSource:
     """Finds the result files of a LoadProfileGenerator profile shipped with HiSim or kept in an external directory.
 
-    A shipped profile has no flexibility and no car files, so those stay empty.
+    A shipped profile has no flexibility events and no cars, so those stay empty.
     """
 
     #: The profile read when a configuration names none.

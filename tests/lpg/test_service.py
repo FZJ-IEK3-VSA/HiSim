@@ -343,6 +343,8 @@ def test_a_read_that_breaks_off_is_sent_again(
     """Catches one dropped connection in half an hour of waiting failing a household, half a zip taken for the whole, or a silent repeat."""
     service = PylpgServiceStandIn(tmp_path / "service")
     service.disturbances = {request_name: [disturbance] * 3}
+    # A simulation of an earlier test in this process may have left the logger at a level that prints no warning.
+    monkeypatch.setattr(log.logger, "logging_level", log.LogPrio.WARNING)
     with service.install(monkeypatch) as source:
         profile = Batch.read(source, tmp_path / "cache", 1)[0]
 

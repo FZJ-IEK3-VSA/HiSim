@@ -71,7 +71,7 @@ class UtspLpgConnectorConfig(ConfigBase):
     #: Where the profile comes from: the shipped predefined one or a local LoadProfileGenerator.
     data_acquisition_mode: LpgDataAcquisitionMode
     #: The catalogue household to simulate, or one reference per apartment. In ``USE_LOCAL_LPG`` mode each household
-    #: is one calcspec, and the preparation phase seeds the calcspecs of a calculation 1, 2, 3, ... (D17), so two equal
+    #: is one calcspec, and the preparation phase seeds the calcspecs of a calculation 1, 2, 3, ..., so two equal
     #: households get different profiles.
     household: Union[JsonReference, List[JsonReference]]
     energy_intensity: EnergyIntensityType
@@ -89,14 +89,16 @@ class UtspLpgConnectorConfig(ConfigBase):
     cars: Optional[List[str]] = None
 
     def identity(self) -> str:
-        """Return a string that says which occupancy this is: everything that decides the LoadProfileGenerator run.
+        """Return a string that says which occupancy this is: everything the configuration states that changes its profile.
 
         The car component stores this string in its configuration, sized from the occupancy through the
-        sizing engine, so that its cache key includes which occupancy produced its driving profile. The
+        sizing engine, so that a recorded car names the occupancy whose driving profile it uses. The
         household name alone is not enough: the energy intensity, the travel-route and device sets, the
-        appliance flag and the predefined profile (name and file) all change the profile. The random seeds
-        are not part of it: the preparation phase numbers them by the household's position in the calculation
-        (D17), which one configuration does not know.
+        appliance flag and the predefined profile (name and file) all change the profile. The random seed
+        is not part of it, because the preparation phase numbers the households of the whole calculation and one
+        configuration does not know its position. Two equal occupancies of one calculation therefore have the
+        same identity and different profiles; the car's cache key hashes the driving profile itself, so
+        their cars do not share an entry.
         ``calculation_index_for_local_lpg`` is deliberately not part of it either: it selects the
         scratch directory a profile is computed in, not the profile's content, and parallel drivers
         vary it per worker slot.
@@ -324,7 +326,7 @@ class UtspLpgConnectorConfig(ConfigBase):
 
         Each household of a list is a calcspec of its own, equal households too. The calcspecs carry pylpg's default
         seed (:attr:`LpgCalcSpec.UNSEEDED_RANDOM_SEED`) until the preparation phase numbers them
-        (:meth:`LpgCalcSpec.numbered`, D17). The days are the run's calendar year (:meth:`lpg_request_days`); the
+        (:meth:`LpgCalcSpec.numbered`). The days are the run's calendar year (:meth:`lpg_request_days`); the
         run's window and timestep are not part of a calcspec, because they are applied when the run series are cut
         from the profile.
 

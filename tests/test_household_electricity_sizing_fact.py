@@ -506,7 +506,7 @@ def test_two_occupancies_share_one_source_and_two_households_keep_two(monkeypatc
 
     Two occupancies of the shipped profile share its one result whatever they are called. A generated profile is keyed
     by its calcspec, so the same occupancy in another building's calculation, where it is also the first computed
-    household and gets seed 1 (D17), shares one, and two households of the generator keep two.
+    household and gets seed 1, shares one, and two households of the generator keep two.
     """
     loads = _ProfileLoads(monkeypatch)
     first = UtspLpgConnectorConfig.for_household("OccupancyA", household=Households.CHR01_Couple_both_at_Work)

@@ -9,10 +9,10 @@ from two unrelated profiles and then asserted to be exactly 2x. Generating local
 test depend on nothing but this machine.
 
 Duplicated households in USE_LOCAL_LPG mode get distinct profiles: the preparation phase seeds the
-calcspecs of a calculation 1, 2, 3, ... (``roadmap/preparation_phase_spec.md`` D17), so a pair's first
-household has the seed of a single household and the second one of its own. Sums therefore scale with the
-household count within a stochastic band, and the summed peak lies strictly below N times the single-household peak (a coincidence
-factor below N) instead of lining up exactly.
+calcspecs of a calculation 1, 2, 3, ..., so a pair's first household has the seed of a single household
+and the second one of its own. Sums therefore scale with the household count within a stochastic band, and
+the summed peak lies strictly below N times the single-household peak (a coincidence factor below N) instead
+of lining up exactly.
 
 The local_lpg marker selects it, because it needs the local LoadProfileGenerator.
 """
@@ -61,18 +61,17 @@ OCCUPANCY_SERIES = (
     "number_of_residents",
 )
 
-#: The hash of a single CHR01 household's full-year 2021 series with seed 1 (D17), measured with the local LPG and the
-#: default configuration below (preparation phase PR 7). Another seed or a changed single-household loading path would
-#: move it.
+#: The hash of a single CHR01 household's full-year 2021 series with seed 1, measured with the local LPG and the
+#: default configuration below. Another seed or a changed single-household loading path would move it.
 SINGLE_CHR01_SERIES_SHA256 = "516b05cf6fde6215b53a4d190e124cda6aad030810c169178d99e093e9cac74a"
 
 #: Measured 2021 deviations of two CHR02 duplicates (seeds 1 and 2) from 2 x one household with the local LPG:
-#: electricity 0.31 %, device heat 0.33 %, water 0.83 %, resident heat 0.01 %, residents 0.07 % (PR 7; with the
-#: seeds before D17: 0.27 %, 1.03 %, 1.38 %, 0.19 %, 0.12 %). The 5 % band leaves wide headroom over both.
+#: electricity 0.31 %, device heat 0.33 %, water 0.83 %, resident heat 0.01 %, residents 0.07 %. Another pair of
+#: seeds measured up to 1.38 %. The 5 % band leaves wide headroom over both.
 DUPLICATE_YEARLY_SPREAD_BAND_RELATIVE = 0.05
 #: The LPG seed also chooses bodily-activity profiles, so even the resident count is not exactly additive;
-#: its measured 2021 deviation is 0.07 % (0.12 % with the seeds before D17), pinned here to 0.3 % to catch a dropped or
-#: mis-scaled household.
+#: its measured 2021 deviation is 0.07 % (0.12 % with another pair of seeds), pinned here to 0.3 % to catch a dropped
+#: or mis-scaled household.
 RESIDENT_COUNT_SPREAD_BAND_RELATIVE = 0.003
 
 
@@ -170,7 +169,7 @@ def test_a_single_household_profile_is_bit_identical_to_main(tmp_path: pathlib.P
     """Catches another seed or a changed request leaking into a single-household run.
 
     A single CHR01 household's full-year series hash is pinned to the value measured with seed 1, the seed of a
-    calculation's only computed household (D17), and a warm rebuild must reproduce the same series bit for bit.
+    calculation's only computed household, and a warm rebuild must reproduce the same series bit for bit.
     """
     occupancy, mode = build_lpg_utsp_connector(Households.CHR01_Couple_both_at_Work, tmp_path)
     assert mode == LpgDataAcquisitionMode.USE_LOCAL_LPG

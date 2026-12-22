@@ -112,15 +112,19 @@ def test_every_configuration_whose_requests_fail_is_listed_before_anything_is_pr
 
 
 class Numbering:
-    """A numbering function of the doubles: adds 100 times the request's position among all requests of the kind."""
+    """The numbering functions of the doubles.
 
-    @staticmethod
-    def positions(requests: Sequence[NumberRequest]) -> List[NumberRequest]:
+    They are class methods like ``LpgCalcSpec.numbered``: every access gives a new bound method, equal to the others but
+    not the same object, so two configuration classes naming one function must still be counted through together.
+    """
+
+    @classmethod
+    def positions(cls, requests: Sequence[NumberRequest]) -> List[NumberRequest]:
         """Return each request with its number raised by 100 times its position, counted from 1."""
         return [NumberRequest(request.number + 100 * position) for position, request in enumerate(requests, start=1)]
 
-    @staticmethod
-    def dropping(requests: Sequence[NumberRequest]) -> List[NumberRequest]:
+    @classmethod
+    def dropping(cls, requests: Sequence[NumberRequest]) -> List[NumberRequest]:
         """Return one request fewer than handed: a broken numbering function."""
         return list(requests)[1:]
 
@@ -145,6 +149,23 @@ def test_a_configuration_prepared_alone_before_refuses_numbers_that_its_position
     first, second = configuration(numbered, "First", 1), configuration(numbered, "Second", 2)
     store = PreparedSeriesStore()
     PreparationPhase.run([second], None, store)
+    PreparationPhase.run([second], None, store)
+
+    with pytest.raises(PreparationError, match="Second.*prepared earlier with other numbers"):
+        PreparationPhase.run([first, second], None, store)
+
+
+@pytest.mark.base
+def test_configurations_prepared_in_separate_calls_are_refused_when_the_whole_calculation_is_prepared() -> None:
+    """Catches two configurations prepared one by one both keeping the number 1, so that two equal households get one profile.
+
+    A Python setup calls ``Simulator.prepare_series`` once per occupancy; the simulator then hands the phase all of
+    them before the run, when none is left to prepare.
+    """
+    numbered = Configuration.with_steps(dataclasses.replace(Steps.numbers(Producer()), number_requests=Numbering.positions))
+    first, second = configuration(numbered, "First", 1), configuration(numbered, "Second", 1)
+    store = PreparedSeriesStore()
+    PreparationPhase.run([first], None, store)
     PreparationPhase.run([second], None, store)
 
     with pytest.raises(PreparationError, match="Second.*prepared earlier with other numbers"):

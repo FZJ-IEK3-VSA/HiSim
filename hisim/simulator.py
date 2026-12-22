@@ -392,7 +392,10 @@ class Simulator:
 
             my_sim.prepare_series([my_occupancy_config])
 
-        A configuration prepared already is left as it is, so :meth:`prepare_calculation` prepares only the rest.
+        A configuration prepared already is left as it is, so :meth:`prepare_calculation` prepares only the rest. The
+        households the LoadProfileGenerator computes are seeded 1, 2, 3, ... over the whole calculation, so a setup with
+        several occupancies hands them over in one call, in the order it adds them. Prepared one by one, both would have
+        seed 1; :meth:`prepare_calculation` then refuses the second.
 
         Args:
             configurations: the configurations to prepare, in the order whose LPG households are numbered.
@@ -400,7 +403,8 @@ class Simulator:
         Raises:
             ValueError: If simulation parameters are not initialized.
             PreparationPlanError: If the steps cannot be planned.
-            PreparationError: If a producer failed, listing every failed request of its kind.
+            PreparationError: If a producer failed, listing every failed request of its kind, or if a configuration
+                prepared earlier would now get other numbers.
         """
         # The attribute is only annotated until the parameters are set, so it is read with a default here.
         simulation_parameters = getattr(self, "_simulation_parameters", None)

@@ -128,8 +128,8 @@ What HiSim does with the LoadProfileGenerator that is not a component: the job d
 the store that answers a batch of calcspecs from the cache or the source and counts what it newly computed in
 `<cache>/lpg/newly_computed/<pid>.jsonl` (`store.py`; key = calcspec + code fingerprint of `result_files.py` and
 `household_result.py`; processes sharing a cache compute a household once, serialised by the lock files in
-`<cache>/lpg/locks/`), the working directories and binaries of a local run (`workspace.py`), the seeds of
-duplicated households, the conversion of the LPG's wall-clock minutes to standard time (`local_time.py`) and to run
+`<cache>/lpg/locks/`), the working directories and binaries of a local run (`workspace.py`), the
+conversion of the LPG's wall-clock minutes to standard time (`local_time.py`) and to run
 series (`run_series.py`). It imports no component, simulator or
 RenoVisor module (group `lpg` of `system_docs/module_graph.yaml`), because the preparation phase runs it before any
 component exists. The household component, `hisim/components/loadprofilegenerator_utsp_connector.py`, uses it
@@ -147,7 +147,9 @@ Python setup that sizes from a prepared result, and in `Simulator.prepare_calcul
 contribution names the kinds it reads (`FactContribution.prepared`) and reads them from `ContributionContext.prepared_series`;
 a component looks its results up in `self.prepared_series` in `i_prepare_simulation`. The household is the first user:
 its LPG results and its run series. A step may number its requests over the whole calculation
-(`PreparationStep.number_requests`): the LPG calcspecs get the seeds 1, 2, 3, ... in plan order (`LpgCalcSpec.numbered`).
+(`PreparationStep.number_requests`): the LPG calcspecs get the seeds 1, 2, 3, ... in plan order (`LpgCalcSpec.numbered`),
+so a Python setup with several households hands them to `Simulator.prepare_series` in one call; a household whose number a
+later call would change is refused.
 
 ### Connecting components
 Two ways to wire components together:

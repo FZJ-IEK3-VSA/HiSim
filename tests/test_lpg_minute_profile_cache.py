@@ -98,7 +98,7 @@ class FakeGenerator:
 class ApartmentGenerator:
     """Stands in for the whole computation: gives every calcspec a constant profile of its own and records the seeds.
 
-    A building of three apartments of one household type has the seeds 1, 2 and 3 (D17). The profile of the apartment
+    A building of three apartments of one household type has the seeds 1, 2 and 3. The profile of the apartment
     with seed ``s`` has ``s`` residents awake in every minute, ``s`` W of electricity and ``s`` l of warm water per
     minute, and its seed in its car and flexibility data, so the building's sum is 6 residents and 6 W in every minute,
     and an apartment counted twice or served another apartment's profile shows in the sum and in the car data.
@@ -470,7 +470,7 @@ def test_the_calcspec_names_the_household_the_year_the_intensity_and_the_release
 def test_a_mixed_list_seeds_every_household_upwards_equal_ones_too(tmp_path: pathlib.Path) -> None:
     """Catches a household of a list left unseeded, two households of a list given one seed, or one household skipped.
 
-    In ``[A, B, B]`` the seeds are 1, 2 and 3 (D17), so the three calcspecs, and their cache entries, all differ. B alone
+    In ``[A, B, B]`` the seeds are 1, 2 and 3, so the three calcspecs, and their cache entries, all differ. B alone
     has seed 1 and so shares no calcspec with the list's B households.
     """
     household_a = Households.CHR01_Couple_both_at_Work

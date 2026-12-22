@@ -84,7 +84,7 @@ class LpgCalcSpec:
     #: The seed a request carries when it sets none: pylpg's default of ``JsonCalcSpecification.RandomSeed``,
     #: which an unseeded request writes into its JSON (checked on a written request, 2026-12-21).
     UNSEEDED_RANDOM_SEED: ClassVar[int] = 0
-    #: The seed of a calculation's first calcspec (D17); the others count upwards from it.
+    #: The seed of a calculation's first calcspec; the others count upwards from it.
     FIRST_RANDOM_SEED: ClassVar[int] = 1
 
     #: The fields that together describe a household's mobility.
@@ -142,12 +142,13 @@ class LpgCalcSpec:
 
     @classmethod
     def numbered(cls, requests: Sequence[Any]) -> List[Any]:
-        """Return the requests with the calcspecs among them seeded 1, 2, 3, ... in their order: the seed rule of D17.
+        """Return the requests with the calcspecs among them seeded 1, 2, 3, ... in their order.
 
         Every calcspec is counted, equal ones too, so the profiles of one calculation are all different; any other
         request (a shipped profile) is returned as it is and not counted. The preparation phase hands over the
-        calcspecs of every household configuration in plan order, each configuration's household list from first to
-        last (``roadmap/preparation_phase_spec.md`` §4.7).
+        calcspecs of every household configuration in the order of the energy-system file or of the setup's list, each
+        configuration's household list from first to last. The same file therefore always gives the same seeds, and a
+        calculation with one computed household always gives it seed 1.
 
         Example: ``numbered([chr01, shipped, chr01])`` gives ``[chr01 with seed 1, shipped, chr01 with seed 2]``.
 

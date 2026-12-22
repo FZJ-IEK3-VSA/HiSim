@@ -2450,7 +2450,7 @@
       "retrieved": "2026-12-22",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation. Excerpt: \"Die Steuer betr\u00e4gt f\u00fcr jeden steuerpflichtigen Umsatz 19 Prozent der Bemessungsgrundlage\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_assessments. Excerpt: \"Die Steuer betr\u00e4gt f\u00fcr jeden steuerpflichtigen Umsatz 19 Prozent der Bemessungsgrundlage\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
@@ -2730,7 +2730,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_de_insulation. Excerpt: \"zwischen 500 und 1.000 EUR je lfd. Meter Hausumfang\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_assessments. Excerpt: \"zwischen 500 und 1.000 EUR je lfd. Meter Hausumfang\" Excerpt: \"Sachverst\u00e4ndigen-Begutachtung: 200 \u2013 500 EUR\""
     },
     {
       "id": "src_web_bauprofessor_schaumglasplatten",
@@ -2841,7 +2841,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_de_ventilation. Excerpt: \"Abluftanlage ohne WRG, Einfamilienhaus 140 m\u00b2 rund 3.000 Euro\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_ventilation, 2026-12-22_de_assessments. Excerpt: \"Abluftanlage ohne WRG, Einfamilienhaus 140 m\u00b2 rund 3.000 Euro\" Excerpt: \"L\u00fcftungskonzept, Ein- oder Zweifamilienhaus rund 300 bis 400 Euro\""
     },
     {
       "id": "src_web_enbw_blog_wohnen_modernisieren_und_bauen_fensterfalzluefter",
@@ -2903,6 +2903,107 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers Germany and Austria and more classes than this batch: a class whose two estimates disagree on any value, or rest on pages of far countries, is not committed. Service life, maintenance and embodied CO2 are one estimate for both countries. Before making the first estimate, the first estimator had seen both estimates of the Irish and Dutch rounds and the placeholder and migrated rows of Germany and Austria; the second was told to read no other file on the machine. Values an official page states are rated judgement like the rest, because no citation archive exists yet that could hold the page. No page seen only as a search result is used.",
       "estimate_batch": "2026-12-22_de_ventilation"
+    },
+    {
+      "id": "src_web_hausjournal_energieberater_kosten",
+      "citation": "hausjournal.net: Energieberater - \u27b1 Kosten & Tipps \u3010Update: 2022\u3011",
+      "url": "https://hausjournal.net/energieberater-kosten",
+      "publication_year": 2022,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_de_assessments. Excerpt: \"\u00fcbliche Stundens\u00e4tze liegen bei 50 \u2013 80 EUR\" Excerpt: \"F\u00fcr einen Blower Door Test sind bereits Kosten zwischen 300 und 500 EUR zus\u00e4tzlich zu rechnen.\""
+    },
+    {
+      "id": "src_web_greenox_group_sommerlicher_waermeschutznachweis",
+      "citation": "greenox-group.de: Sommerlicher W\u00e4rmeschutznachweis",
+      "url": "https://greenox-group.de/sommerlicher-waermeschutznachweis/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_de_assessments. Excerpt: \"Pr\u00fcff\u00e4hig f\u00fcr den Bauantrag \u2013 ab 650 \u20ac brutto\" Excerpt: \"Erste Wohneinheit 650 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_greenox_group_waermeschutznachweis_kosten",
+      "citation": "greenox-group.de: W\u00e4rmeschutz-Nachweis Kosten \u2013 Preise & M\u00f6glichkeiten",
+      "url": "https://greenox-group.de/waermeschutznachweis-kosten",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_de_assessments. Excerpt: \"150 \u20ac \u2013 600 \u20ac\" Excerpt: \"300 \u20ac \u2013 800 \u20ac\" Excerpt: \"650 \u20ac brutto f\u00fcr die erste Wohneinheit\""
+    },
+    {
+      "id": "src_web_greenox_group_wohnraumlueftung",
+      "citation": "greenox-group.de: Wohnrauml\u00fcftung: Funktion, Kosten & F\u00f6rderung 2026",
+      "url": "https://greenox-group.de/wohnraumlueftung/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_de_assessments. Excerpt: \"L\u00fcftungskonzept nach DIN 1946-6 (Ein- und Zweifamilienhaus) ca. 300\u2013400 \u20ac\" Excerpt: \"ca. 300\u2013400 \u20ac\""
+    },
+    {
+      "id": "src_web_sanier_bauen_bauantrag_das_lueftungskonzept_fuer_neubauten",
+      "citation": "sanier.de: Das L\u00fcftungskonzept f\u00fcr Neubauten",
+      "url": "https://www.sanier.de/bauen/bauantrag/das-lueftungskonzept-fuer-neubauten",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_de_assessments. Excerpt: \"zwischen 300 und 400 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_hausjournal_blower_door_test_kosten",
+      "citation": "hausjournal.net: Blower Door Test - \u27b1 Kosten & Tipps \u3010Update: 2022\u3011",
+      "url": "https://www.hausjournal.net/blower-door-test-kosten",
+      "publication_year": 2022,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_de_assessments. Excerpt: \"durchschnittlich zwischen 300 und 800 EUR\" Excerpt: \"Gesamtkosten 681,50 EUR\""
+    },
+    {
+      "id": "src_web_sanier_service_energieberater_blower_door_test",
+      "citation": "sanier.de: Energieberater Blower-Door-Test - sanier",
+      "url": "https://www.sanier.de/service/energieberater-blower-door-test",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_de_assessments. Excerpt: \"350\u2013600 \u20ac\" Excerpt: \"500\u2013900 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_clean_invoice_elektropruefung_kosten_und_kalkulation_elektro",
+      "citation": "clean-invoice.com: Elektropr\u00fcfung Kosten Preise f\u00fcr DGUV V3, E-Check | Clean Invoice",
+      "url": "https://www.clean-invoice.com/elektropruefung/kosten-und-kalkulation-elektropruefung",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_de_assessments. Excerpt: \"E-Check Wohnung 100\u2013250 \u20ac pauschal\" Excerpt: \"100\u2013250 \u20ac pauschal\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_sanier_elektroinstallation_e_check",
+      "citation": "sanier.de: Der E-Check - Das G\u00fctesiegel f\u00fcr gepr\u00fcfte Sicherheit",
+      "url": "https://www.sanier.de/elektroinstallation/e-check",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_de_assessments. Excerpt: \"Je nach Gr\u00f6\u00dfe und Ger\u00e4teanzahl kostet ein E-Check zwischen 120 und 250 Euro. Ein faires Angebot kann\" Excerpt: \"zwischen 120 und 250 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_22_de_assessments",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): prices of building assessments in Germany",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers Germany and Austria and more classes than this batch: a class whose two estimates disagree on any value, or rest on pages of far countries, is not committed. Service life, maintenance and embodied CO2 are one estimate for both countries. Before making the first estimate, the first estimator had seen both estimates of the Irish and Dutch rounds and the placeholder and migrated rows of Germany and Austria; the second was told to read no other file on the machine. Values an official page states are rated judgement like the rest, because no citation archive exists yet that could hold the page. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_de_assessments"
     }
   ]
 }

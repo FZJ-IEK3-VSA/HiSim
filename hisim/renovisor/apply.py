@@ -50,6 +50,7 @@ from hisim.renovisor.constants import (
 )
 from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.envelope import LayerNote, UValueComposer
+from hisim.renovisor.grant_thickness import GrantThickness
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request import (
     AccessLevel,
@@ -113,16 +114,17 @@ class Effects:
         self._house = house
         self._archetype = archetype
         self._layers: List[AddedLayer] = []
-        self._original_u_values: Dict[ThermalElement, float] = {}
+        #: Each element's U-value in the house as it is, before any layer of the package.
+        self.original_u_values: Dict[ThermalElement, float] = {}
         self._original_origins: Dict[ThermalElement, str] = {}
         self._written: List[str] = []
         self._removed: List[str] = []
         for element in ThermalElement:
             value = self.read(HousePaths.u_value(element))
             if isinstance(value, (int, float)) and not isinstance(value, bool):
-                self._original_u_values[element] = float(value)
+                self.original_u_values[element] = float(value)
             elif archetype is not None:
-                self._original_u_values[element] = archetype.u_value(element)
+                self.original_u_values[element] = archetype.u_value(element)
                 self._original_origins[element] = (
                     f"not in the request: TABULA {archetype.code}, {archetype.elements[element].origin}"
                 )
@@ -144,9 +146,10 @@ class Effects:
         """Return every house path a measure removed, in removal order."""
         return tuple(self._removed)
 
-    def original_u_value(self, element: ThermalElement) -> float:
-        """Return one element's U-value before any layer: the request's, else the TABULA row's."""
-        return self._original_u_values[element]
+    def u_value(self, element: ThermalElement) -> float:
+        """Return one element's U-value as the measures applied so far have left it."""
+        current = self.read(HousePaths.u_value(element))
+        return float(current) if _is_number(current) else self.original_u_values[element]
 
     def read(self, path: str) -> Any:
         """Return the value at one dotted house path, or ``None`` when the house lacks it."""
@@ -226,11 +229,8 @@ class Effects:
             existing = [existing]
         existing.append(layer.to_house())
         element[HousePaths.ADDED_INSULATION] = existing
-        current = element.get(HousePaths.U_VALUE)
-        if not isinstance(current, (int, float)) or isinstance(current, bool):
-            current = self._original_u_values[layer.element]
         composed = UValueComposer.compose(
-            float(current),
+            self.u_value(layer.element),
             [UValueComposer.resistance(layer.thickness_in_mm, layer.material.thermal_conductivity_w_mk)],
         )
         element[HousePaths.U_VALUE] = composed
@@ -245,7 +245,7 @@ class Effects:
             The sentence showing the starting U-value, every layer and the result, as
             :class:`hisim.renovisor.envelope.LayerNote` builds it.
         """
-        existing = self._original_u_values[element]
+        existing = self.original_u_values[element]
         layers = [
             (layer.measure_id, float(layer.thickness_in_mm), layer.material.asp_id,
              layer.material.thermal_conductivity_w_mk)
@@ -273,6 +273,8 @@ class MeasureContext:
         unmapped: The items it could not map, asked of the whitelist once the package is done.
         no_target_declared: Whether the function said that this occurrence leaves every HiSim
             target as it was (:meth:`declare_no_target`).
+        open_layers: The thickness of the insulation layers the package leaves open; ``None`` for an
+            occurrence the building already has, which adds no layer.
     """
 
     measure: Measure
@@ -280,6 +282,7 @@ class MeasureContext:
     line: MeasureLine
     unmapped: List[Tuple[Unmapped, OptionLine]] = field(default_factory=list)
     no_target_declared: bool = False
+    open_layers: Optional[GrantThickness] = None
 
     def option(self, name: str) -> Any:
         """Return one option value the request carried, or ``None`` when it did not."""
@@ -514,7 +517,7 @@ class MeasureRegistry:
         measure_id = context.measure.id
         spec = cls.INSULATION[measure_id]
         material = cls._material_of(context)
-        thickness, defaulted = cls._thickness_of(context, measure_id)
+        thickness, defaulted = cls._thickness_of(context, spec.element, material)
         layer = AddedLayer(
             element=spec.element,
             placement=spec.placement,
@@ -570,28 +573,27 @@ class MeasureRegistry:
     MINIMUM_FILL_IN_MM: ClassVar[int] = 1
 
     @classmethod
-    def _thickness_of(cls, context: MeasureContext, measure_id: str) -> Tuple[int, bool]:
+    def _thickness_of(cls, context: MeasureContext, element: ThermalElement, material: Material) -> Tuple[int, bool]:
         """Return the layer's thickness and whether the translator supplied it.
 
         A supplied thickness is always a ``defaulted`` line naming the value, since rule 6 forbids
         using a default silently. Every insulation measure but the cavity fill offers
         ``thickness_in_mm`` as an ``advanced`` option, so the line is the ordinary used/defaulted
         pair for them; an ``advanced`` option never changes the measure's own status
-        (:class:`MeasureStatusRules`). A default the specification proposes for review
-        (:attr:`LayerDefaults.PROPOSED_FOR_REVIEW`) says so on its line. A cavity fill states no
+        (:class:`MeasureStatusRules`). The supplied thickness is at least what the country's grant needs
+        (:class:`hisim.renovisor.grant_thickness.GrantThickness`). A cavity fill states no
         thickness since contract ``7df3b02``: its layer is the cavity's width times its extent
         (:meth:`_cavity_fill_of`).
         """
+        measure_id = context.measure.id
         if measure_id == "cavity_wall_insulation":
             return cls._cavity_fill_of(context), True
         given = context.option("thickness_in_mm")
         if isinstance(given, int) and not isinstance(given, bool):
             context.record("thickness_in_mm", ReportStatus.USED)
             return given, False
-        default = LayerDefaults.thickness_of(measure_id)
-        note = f"absent from the request; the translator's default for {measure_id} is {default} mm"
-        if measure_id in LayerDefaults.PROPOSED_FOR_REVIEW:
-            note = f"{note} ({LayerDefaults.PROPOSED_FOR_REVIEW[measure_id]})"
+        assert context.open_layers is not None, f"{measure_id} is planned, so apply() has to state the thickness rule"
+        default, note = context.open_layers.default_for(measure_id, material, context.effects.original_u_values[element])
         context.record("thickness_in_mm", ReportStatus.DEFAULTED, note)
         return default, True
 
@@ -1584,6 +1586,7 @@ def apply(
     MeasureRegistry.assert_complete()
     original = copy.deepcopy(dict(request.house_document))
     selected = list(enumerate(measures))
+    open_layers = GrantThickness.of(request.country, measures)
     lines: Dict[int, MeasureLine] = {}
     if not selected:
         working = copy.deepcopy(original)
@@ -1596,7 +1599,7 @@ def apply(
             contexts: List[Tuple[int, Measure, MeasureContext]] = []
             for index, measure in selected:
                 line = MeasureLine(id=measure.id)
-                context = MeasureContext(measure=measure, effects=effects, line=line)
+                context = MeasureContext(measure=measure, effects=effects, line=line, open_layers=open_layers)
                 MeasureRegistry.function_for(measure.id)(context)
                 _record_unseen_options(context)
                 line.status = MeasureStatusRules.of(line, line.status)

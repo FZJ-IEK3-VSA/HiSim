@@ -19,6 +19,7 @@ from typing import Any, ClassVar, Dict, Iterable, Mapping, Optional, Tuple, Type
 from hisim.economics.calculators.context_resolution import RegisterStatement
 from hisim.economics.facts import InstallationYearOrigin
 from hisim.economics.provenance import ParameterOrigin, StatedProvenance
+from hisim.renovisor.envelope import LayerAttributes
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import ThermalElement
 
@@ -384,7 +385,7 @@ class RequestCostOrigins:
                     raise ValueError(f"the technical attribute {name!r} of {subject!r} is none the translator publishes: {known}")
                 statement = cls.translator_computation(cls.TECHNICAL_ATTRIBUTE_COMPUTATIONS[name])
                 stated = options_by_measure.get(subject, {}).get(cls.U_VALUE_OPTION_KEY)
-                if name == cls.ACHIEVED_U_VALUE_ATTRIBUTE and stated is not None and stated == value:
+                if name == cls.ACHIEVED_U_VALUE_ATTRIBUTE and stated is not None and round(stated, LayerAttributes.DECIMALS) == value:
                     statement = cls.request_field(f"{InventoryPaths.package_measure_of(document, subject)}.options.{cls.U_VALUE_OPTION_KEY}")
                 origins.setdefault(subject, {})[name] = statement
         return origins

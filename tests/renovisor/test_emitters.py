@@ -744,8 +744,10 @@ class TestTheTranslatorRatesTheEmitters:
     def test_a_package_with_the_emitter_measure_sizes_new_emitters_to_its_own_load(self) -> None:
         """The probe pair's second half: the field stays AUTO, and the report states the rating its rule resolves to.
 
-        1.1 times the package's 11,587 W in the 21 °C rooms is 13,331 W at 20 °C for 55/45 °C radiators beside the
+        1.1 times the package's 11,439 W in the 21 °C rooms is 13,161 W at 20 °C for 55/45 °C radiators beside the
         package's heat pump (13,155 W at 70/55 °C before bead f080; 12,746 W, 1.1 L, before the 2026-12-08 amendment).
+        The package states no thickness, so its EPS is as thick as SEAI's grant needs; at the usual
+        100 mm the load was 11,587 W and the emitters 13,331 W.
         """
         system = translate(mockup([HEAT_PUMP_MEASURE, insulation(), NEW_RADIATORS]))
         package = realized(system)
@@ -755,7 +757,7 @@ class TestTheTranslatorRatesTheEmitters:
         assert EmitterRating.FIELD not in written
         assert written[EmitterDesignPoint.FIELD] == DesignSupplyClass.LOW_TEMPERATURE.name
         assert package["HeatDistributionController"].emitter_design_supply_class is DesignSupplyClass.LOW_TEMPERATURE
-        assert resolved == pytest.approx(13331.4, abs=0.1)
+        assert resolved == pytest.approx(13161.1, abs=0.1)
         rating = line(system, EmitterRating.REPORT_PATH)
         assert rating.value == pytest.approx(resolved)
         assert "1.1 x the package's heating load in rooms at 21 °C" in rating.note

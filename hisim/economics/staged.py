@@ -66,6 +66,7 @@ from hisim.economics.staged_charges import StageCharges
 from hisim.economics.staged_levy import StagedLevy, StagePurchases
 from hisim.economics.staged_operational import OperationalRebasing
 from hisim.economics.staged_register import StagedRegister
+from hisim.economics.staged_kept_layers import KeptLayers
 from hisim.economics.staged_side_figures import PlanSideFigures
 from hisim.economics.staged_years import StageYears
 from hisim.economics.results import (
@@ -929,10 +930,11 @@ class StagedEvaluator:
             raise StagedEvaluationError(self.COUNTRY_MESSAGE.format(country=parameters.country))
 
     def _validate_comparable(self, stages: Tuple[Stage, ...]) -> None:
-        """Refuse stages whose simulations describe different years or different periods.
+        """Refuse stages whose simulations describe different years, different periods or another layer of insulation that is kept.
 
         `simulation_year` (the weather year, and the price basis fallback) and `simulated_period_fraction` (the divisor
-        that turns a simulated period into a year) must agree across a plan; everything else may differ between stages.
+        that turns a simulated period into a year) must agree across a plan, and so must an insulation layer that two
+        stages share (`KeptLayers`); everything else may differ between stages.
 
         Args:
             stages: The plan as given.
@@ -940,15 +942,14 @@ class StagedEvaluator:
         Raises:
             StagedEvaluationError: Naming the stage, the field and the two values.
         """
+        changed_layer = KeptLayers.problem(stages)
+        if changed_layer is not None:
+            raise StagedEvaluationError(changed_layer)
         first = stages[0].inputs
         for index, stage in enumerate(stages[1:], start=1):
             for name, value, reference in (
                 ("simulation_year", stage.inputs.simulation_year, first.simulation_year),
-                (
-                    "simulated_period_fraction",
-                    stage.inputs.simulated_period_fraction,
-                    first.simulated_period_fraction,
-                ),
+                ("simulated_period_fraction", stage.inputs.simulated_period_fraction, first.simulated_period_fraction),
             ):
                 if value != reference:
                     raise StagedEvaluationError(

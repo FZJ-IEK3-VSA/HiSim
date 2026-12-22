@@ -1812,7 +1812,7 @@ class EconomicContextBuilder:
             if element is not None:
                 value = self._building.get(f"{element.value}{self.U_VALUE_SUFFIX}")
                 if isinstance(value, (int, float)) and not isinstance(value, bool):
-                    entry[self.U_VALUE_ATTRIBUTE] = float(value)
+                    entry[self.U_VALUE_ATTRIBUTE] = round(float(value), LayerAttributes.DECIMALS)
             if entry:
                 attributes[subject] = entry
         peak_power = self._peak_power_in_kwp()

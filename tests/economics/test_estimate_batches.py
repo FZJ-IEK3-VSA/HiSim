@@ -408,7 +408,7 @@ class TestLegacyPlaceholders:
     LEGACY_SOURCE_IDS_AT_INTRODUCTION = frozenset({"src_ai_estimates"})
     #: The committed values citing a legacy entry. A data pull request that replaces placeholders lowers it to the new
     #: count; it is never raised.
-    LEGACY_VALUE_CEILING = 374
+    LEGACY_VALUE_CEILING = 254
 
     def test_the_legacy_list_only_shrinks(self):
         """A new entry on the list would let a new AI estimate in without its batch file."""

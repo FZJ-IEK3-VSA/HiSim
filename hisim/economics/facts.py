@@ -213,8 +213,11 @@ class ComponentCostFacts:
         "purchase_cost_override_in_euro": "EUR",
     })
     #: The fields `stated_provenance` may state an origin for: the size (and with it the count), every override, and the
-    #: technical attributes, which subsidy conditions read.
+    #: technical attributes, which subsidy conditions read. One technical attribute may also be stated on its own, as
+    #: `attribute_field` names it.
     STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = ("size", *OVERRIDE_FIELDS, "technical_attributes")
+    #: The prefix of the key one technical attribute's statement is stored under, e.g. "technical_attributes.placement".
+    ATTRIBUTE_FIELD_PREFIX: ClassVar[str] = "technical_attributes."
     #: The source text of a size or count whose builder states no origin for it: the facts themselves state it.
     SIZE_STATED_IN_FACTS: ClassVar[str] = "stated in the subject's cost facts"
 
@@ -272,11 +275,27 @@ class ComponentCostFacts:
             json.dumps(self.technical_attributes)
         except (TypeError, ValueError) as err:
             raise ValueError("technical_attributes must be JSON-serializable.") from err
-        unknown = sorted(set(self.stated_provenance) - set(self.STATABLE_FIELDS))
+        unknown = sorted(
+            name
+            for name in self.stated_provenance
+            if name not in self.STATABLE_FIELDS and not (name.startswith(self.ATTRIBUTE_FIELD_PREFIX) and name != self.ATTRIBUTE_FIELD_PREFIX)
+        )
         if unknown:
-            raise ValueError(f"stated_provenance names {unknown}, which are no fields it may state; expected {list(self.STATABLE_FIELDS)}.")
+            raise ValueError(
+                f"stated_provenance names {unknown}, which are no fields it may state; expected {list(self.STATABLE_FIELDS)} "
+                f"or one technical attribute as {self.ATTRIBUTE_FIELD_PREFIX}<attribute>."
+            )
         if not all(isinstance(statement, StatedProvenance) for statement in self.stated_provenance.values()):
             raise ValueError("stated_provenance must map each field to a StatedProvenance.")
+
+    @classmethod
+    def attribute_field(cls, attribute: str) -> str:
+        """Return the `stated_provenance` key of one technical attribute, e.g. "technical_attributes.placement" for "placement".
+
+        A statement under this key covers that attribute alone and wins over the one under "technical_attributes",
+        which covers them all (`SubsidyInputRecords.fact_record`).
+        """
+        return f"{cls.ATTRIBUTE_FIELD_PREFIX}{attribute}"
 
     def override_record(self, subject: str, field_name: str, value: Union[UncertainValue, float]) -> ParameterProvenance:
         """Return the record of one override as the subject is priced with it, with the origin its builder states.
@@ -298,12 +317,24 @@ class ComponentCostFacts:
             subject, field_name, value, self.override_source, self.OVERRIDE_UNITS[field_name], self.stated_provenance.get(field_name)
         )
 
-    def size_records(self, subject: str) -> Tuple[ParameterProvenance, ParameterProvenance]:
+    def count_says_something(self) -> bool:
+        """Return whether the number of units tells a reader more than the size does.
+
+        Example: 140 m2 of facade insulation priced per m2 are the whole purchase, and "1 unit" of it says nothing; three
+        balconies of 5 m2 each, two heat pumps of 9 kW each, or a thing priced per piece (`Units.ANY`), are not described
+        without their number.
+
+        Returns:
+            False for a single unit measured in another unit than pieces, such as m2, kW, kWh or litres.
+        """
+        return self.count != 1 or self.size_unit is Units.ANY
+
+    def size_records(self, subject: str) -> Tuple[ParameterProvenance, ...]:
         """Return the records of the subject's size and count, with the origin the builder of the facts states for the size.
 
-        Example: a heat pump the bridge extracted at 9 kW is ``HeatPump.size`` = 9 kW and ``HeatPump.count`` = 1, both
-        SIMULATION_OUTPUT with the bridge's detail; facts a setup writes with no statement record both as
-        CONFIG_OVERRIDE, the source text `SIZE_STATED_IN_FACTS`. The count shares the size's statement, since whoever
+        Example: two heat pumps the bridge extracted at 9 kW are ``HeatPump.size`` = 9 kW and ``HeatPump.count`` = 2, both
+        SIMULATION_OUTPUT with the bridge's detail; a single one is its size alone (`count_says_something`). Facts a setup
+        writes with no statement are recorded as CONFIG_OVERRIDE, the source text `SIZE_STATED_IN_FACTS`. The count shares the size's statement, since whoever
         states how large a subject is states how many there are, but not its request pointer, which names the field of
         the size (`StatedProvenance.for_another_value`).
 
@@ -311,13 +342,14 @@ class ComponentCostFacts:
             subject: The cost subject the facts belong to.
 
         Returns:
-            The size record (unit: the size unit's value) and the count record (unit "1"), not yet interned.
+            The size record (unit: the size unit's value) and, where the count says something, the count record (unit
+                "1"), not yet interned.
         """
         statement = self.stated_provenance.get("size") or StatedProvenance(ParameterOrigin.CONFIG_OVERRIDE, source_text=self.SIZE_STATED_IN_FACTS)
-        return (
-            statement.record(f"{subject}.size", float(self.size), self.size_unit.value),
-            statement.for_another_value().record(f"{subject}.count", float(self.count), "1"),
-        )
+        size = statement.record(f"{subject}.size", float(self.size), self.size_unit.value)
+        if not self.count_says_something():
+            return (size,)
+        return (size, statement.for_another_value().record(f"{subject}.count", float(self.count), "1"))
 
     def is_not_installed(self) -> bool:
         """Return True when the component is configured at zero size, i.e. declared but not built.

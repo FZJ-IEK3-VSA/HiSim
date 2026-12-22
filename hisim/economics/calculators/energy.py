@@ -116,6 +116,10 @@ class StatedPrices:
     #: What a stated price's provenance record says it is, and where it came from.
     DETAIL: ClassVar[str] = "stated in the economics plan (parameters.energy_prices)"
 
+    #: The source text of a stated price whose builder states no origin for it: whoever built the economic parameters
+    #: stated it, in place of the database's price (CONFIG_OVERRIDE, cost provenance spec D20).
+    UNSTATED_ORIGIN_SOURCE_TEXT: ClassVar[str] = "stated in the economic parameters (parameters.energy_prices)"
+
     #: The source id the contract of a carrier with stated terms adds to its `source_ids`: a contract built in memory
     #: cites a source without a registry entry as `inline:<citation>` (`tariffs.py`). Its ledger records state
     #: `DETAIL` as their source text instead.
@@ -437,11 +441,12 @@ def priced_contract(
 def _stated_record(
     ledger: ProvenanceLedger, parameters: EconomicParameters, carrier: EnergyCarrier, field_name: str, value: UncertainValue, detail: str
 ) -> int:
-    """Record one stated price field and return its id: with the origin the parameters state, else as a REQUEST.
+    """Record one stated price field and return its id: with the origin the parameters state, else as a CONFIG_OVERRIDE.
 
     Example: a working price of 0.12 EUR/kWh the staged command's `--parameters` block states for NATURAL_GAS carries
-    that block's CONFIG_OVERRIDE statement (`EconomicParameters.stated_origins["energy_prices"]`); one nobody states is a
-    REQUEST citing `StatedPrices.DETAIL`, as a stated price is always the plan's.
+    that block's CONFIG_OVERRIDE statement (`EconomicParameters.stated_origins["energy_prices"]`); one whose origin
+    nobody states is a CONFIG_OVERRIDE citing `StatedPrices.UNSTATED_ORIGIN_SOURCE_TEXT`: whoever built the parameters
+    stated it in place of the database's price.
 
     Args:
         ledger: The evaluation's provenance ledger.
@@ -461,7 +466,12 @@ def _stated_record(
         return ledger.record(stated.record(parameter, value, unit, default_detail=detail))
     return ledger.record(
         ParameterProvenance(
-            parameter=parameter, value=value, origin=ParameterOrigin.REQUEST, detail=detail, unit=unit, source_text=StatedPrices.DETAIL
+            parameter=parameter,
+            value=value,
+            origin=ParameterOrigin.CONFIG_OVERRIDE,
+            detail=detail,
+            unit=unit,
+            source_text=StatedPrices.UNSTATED_ORIGIN_SOURCE_TEXT,
         )
     )
 

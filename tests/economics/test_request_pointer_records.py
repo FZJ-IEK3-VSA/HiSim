@@ -79,11 +79,11 @@ class TestTheRecord:
         with pytest.raises(ValueError, match="JSON Pointer"):
             ProvenanceLedger().record(record)
 
-    def test_the_pointer_is_written_last_and_read_back(self):
+    def test_the_pointer_is_written_before_the_stage_and_read_back(self):
         """`cost_provenance.json` gains the key; reading it back gives an equal record, so ids keep their records."""
         record = _request_statement().record("Envelope.size", 140.0, "m2")
         written = record.to_json()
-        assert list(written)[-1] == "request_pointer" and written["request_pointer"] == Pointers.AREA
+        assert list(written)[-2] == "request_pointer" and written["request_pointer"] == Pointers.AREA
         assert ParameterProvenance.from_json(json.loads(json.dumps(written))) == record
 
     def test_an_archived_record_without_the_key_reads_as_none(self):
@@ -129,9 +129,9 @@ class TestValuesAStatementCoversBesideItsOwn:
     """A statement covering more than its field records the others without its pointer."""
 
     def test_the_count_shares_the_sizes_statement_but_not_its_pointer(self):
-        """An envelope subject's size is the request's area; its count of 1 is no field of the request."""
+        """The size of three balconies is the request's area; their number is not the field the pointer names."""
         facts = ComponentCostFacts(
-            asset_class=ComponentType.WALL_EXTERNAL_INSULATION, size=140.0, size_unit=Units.SQUARE_METER, stated_provenance={"size": _request_statement()}
+            asset_class=ComponentType.WALL_EXTERNAL_INSULATION, size=5.0, size_unit=Units.SQUARE_METER, count=3, stated_provenance={"size": _request_statement()}
         )
         size, count = facts.size_records("external_insulation")
         assert (size.request_pointer, size.origin) == (Pointers.AREA, ParameterOrigin.REQUEST)

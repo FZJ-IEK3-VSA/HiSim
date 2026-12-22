@@ -162,6 +162,13 @@ class TestFactRecord:
         facts = replace(_heat_pump(), stated_provenance={"technical_attributes": REQUEST})
         assert SubsidyInputRecords.fact_record("HeatPump", facts, "technical_attributes.scop", 4.2).origin is ParameterOrigin.REQUEST
 
+    def test_one_attributes_own_statement_wins_over_the_one_for_all(self):
+        """A statement under ``technical_attributes.scop`` covers that attribute alone."""
+        computed = StatedProvenance(ParameterOrigin.CONFIG_OVERRIDE, source_text="the translator's computation")
+        facts = replace(_heat_pump(), stated_provenance={"technical_attributes": REQUEST, ComponentCostFacts.attribute_field("scop"): computed})
+        assert SubsidyInputRecords.fact_record("HeatPump", facts, "technical_attributes.scop", 4.2).source_text == "the translator's computation"
+        assert SubsidyInputRecords.fact_record("HeatPump", facts, "technical_attributes.refrigerant", "R290").origin is ParameterOrigin.REQUEST
+
     def test_an_int_fact_carries_its_unit_and_enters_the_ledger(self):
         """An int numeric fact gets its unit and enters the ledger cleanly."""
         record = SubsidyInputRecords.fact_record("HeatPump", _heat_pump(), "technical_attributes.scop", 4)
@@ -322,6 +329,27 @@ class TestStatedOrigins:
         facts = inputs.cost_facts[0].facts
         assert facts.technical_attributes == {"scop": 4.2, "refrigerant": "R290"}
         assert facts.stated_provenance["technical_attributes"] is REQUEST
+
+    def test_the_bridge_states_each_attribute_the_context_states_on_its_own(self):
+        """A per-attribute origin reaches the facts under the attribute's own key, beside the statement for all."""
+        inputs = EvaluationInputs(simulation_year=2026, simulated_period_fraction=1.0, cost_facts=[SubjectCostFacts("HeatPump", _heat_pump())])
+        context = EconomicContext(
+            technical_attributes_by_subject={"HeatPump": {"refrigerant": "R290"}}, technical_attribute_origins={"HeatPump": {"refrigerant": REQUEST}}
+        )
+        bridge._merge_context(inputs, context)  # pylint: disable=protected-access
+        assert inputs.cost_facts[0].facts.stated_provenance == {"technical_attributes.refrigerant": REQUEST}
+
+    def test_the_context_refuses_an_origin_of_an_attribute_it_does_not_publish(self):
+        """An origin without its attribute is a typo the context names."""
+        with pytest.raises(ValueError, match="HeatPump.scop"):
+            EconomicContext(technical_attributes_by_subject={"HeatPump": {"refrigerant": "R290"}}, technical_attribute_origins={"HeatPump": {"scop": REQUEST}})
+
+    def test_the_facts_accept_one_attributes_key_and_refuse_a_bare_prefix(self):
+        """``technical_attributes.<name>`` is a field the facts may state; the prefix alone is not."""
+        assert ComponentCostFacts.attribute_field("placement") == "technical_attributes.placement"
+        replace(_heat_pump(), stated_provenance={"technical_attributes.placement": REQUEST})
+        with pytest.raises(ValueError, match="technical_attributes."):
+            replace(_heat_pump(), stated_provenance={"technical_attributes.": REQUEST})
 
 
 class TestTheEntriesCiteTheirInputs:

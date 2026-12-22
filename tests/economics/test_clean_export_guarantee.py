@@ -19,7 +19,7 @@ from typing import Any, Dict, List
 
 import pytest
 
-from hisim.economics.calculators.energy import priced_contract
+from hisim.economics.calculators.energy import StatedPrices, priced_contract
 from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.catalog_entries import FeedInKind
@@ -250,15 +250,13 @@ class TestTheProvenance:
         assert not any(".ELECTRICITY@" in parameter for parameter in records)
 
     def test_a_stated_rate_cites_the_plan(self, database) -> None:
-        """A stated feed-in rate is a REQUEST record, beside the energy sold and the configured electricity rate."""
+        """A stated feed-in rate is a CONFIG_OVERRIDE of the parameters, beside the energy sold and the electricity rate."""
         stated = StatedEnergyPrice(working_price_in_euro_per_kwh=UncertainValue.exact(0.185))
         parameters = _parameters("IE", 2026, energy_prices={EnergyCarrier.ELECTRICITY_FEED_IN: stated})
         records = _cited_records(_evaluate(database, parameters))
-        assert {record.origin for record in records.values()} == {
-            ParameterOrigin.REQUEST,
-            ParameterOrigin.SIMULATION_OUTPUT,
-            ParameterOrigin.CONFIG_OVERRIDE,
-        }
+        assert {record.origin for record in records.values()} == {ParameterOrigin.SIMULATION_OUTPUT, ParameterOrigin.CONFIG_OVERRIDE}
+        rate = records["parameters.energy_prices.ELECTRICITY_FEED_IN.working_price_in_euro_per_kwh"]
+        assert rate.source_text == StatedPrices.UNSTATED_ORIGIN_SOURCE_TEXT
 
     def test_the_contract_cites_the_feed_in_sources(self, database) -> None:
         """The electricity contract carries the feed-in rate, so the assumptions table cites the row's sources too."""

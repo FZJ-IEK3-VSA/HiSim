@@ -21,6 +21,7 @@ from hisim.economics.actors import (
     AllocationContext,
     ModernizationLevyOutcome,
     ModernizationLevySubjectBasis,
+    TenancyFact,
     get_ruleset,
 )
 from hisim.economics.calculators.aggregation import (
@@ -32,6 +33,7 @@ from hisim.economics.calculators.aggregation import (
 from hisim.economics.calculators.annualization import annualize_optional
 from hisim.economics.calculators.context_resolution import (
     CostingInput,
+    DeviceCosting,
     installation_verdict,
     resolve_device,
     resolve_replaced_asset,
@@ -65,7 +67,7 @@ from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
 from hisim.economics import heat_flows
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase, CostDataError, SourceRegistry
-from hisim.economics.engine_defaults import EngineDefaults
+from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.facts import (
     BillingDeterminants,
     ComponentCostFacts,
@@ -767,7 +769,11 @@ class EconomicEvaluator:
             accumulate_embodied_co2(co2_result, subject, schedule.embodied_co2_addends)
             embodied_co2_ids = costing.input_ids.get(CostingInput.EMBODIED_CO2, ())
             if schedule.embodied_co2_addends and embodied_co2_ids:
-                co2_result.embodied_provenance_ids_by_subject[subject] = list(embodied_co2_ids)
+                # The mass counts every installation inside the horizon, so it rests on what dates them too.
+                horizon_id = EngineDefaults.record(ledger, params, EngineParameter.OBSERVATION_PERIOD)
+                co2_result.embodied_provenance_ids_by_subject[subject] = [
+                    *embodied_co2_ids, *costing.ids_of(*DeviceCosting.DATING_INPUTS), horizon_id
+                ]
             size = costing.facts.size * costing.facts.count
             if schedule.embodied_co2_addends and size:
                 # The factor and size behind the mass, so the CO2 section can state
@@ -870,6 +876,7 @@ class EconomicEvaluator:
                     parameters=params,
                     price_basis_year=price_basis_year,
                     cost_factor=(level.purchase(subject) if level.shifts else 1.0) * booked,
+                    cost_level_ids=level.purchase_level_ids(subject, subject in booked_price_levels),
                     financed_share=financed_share,
                     financing=perspective.financing,
                 )
@@ -1067,6 +1074,9 @@ class EconomicEvaluator:
             # on the timeline; whether a cap decided it is not, and the landlord statement has to
             # say so.
             levy_summary = _levy_summary(ruleset.modernization_levy_outcome(allocation_context))
+            if rented and inputs.living_area_in_m2 is not None:
+                # The change of the warm rent is stated per m2 of living area, with or without a levy.
+                ledger.record(TenancyFact.LIVING_AREA.record(inputs.living_area_in_m2, inputs.stated_origins.get(TenancyFact.LIVING_AREA.value)))
         EngineDefaults.require_registered(ledger, self.database.sources.entries, self.database.sources.file_name)
         heat_record = DeliveredHeatRecords.record_of(
             inputs.annual_heat_demand_in_kwh, inputs.annual_heat_demand(), inputs.simulated_period_fraction,

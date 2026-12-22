@@ -602,6 +602,8 @@ class StagedDocument:
             BandOrderError: If a band is not `min <= best <= max`.
             SubsidyReconciliationError: If an evaluation books support its `subsidies[]` rows do not award.
             MeasureWithoutRowError: If a measure a stage carries out has no `by_subject` row.
+            InputListError: If a figure cannot list its inputs.
+            InputLabelError: If an input cannot be named.
         """
         document = self.to_json()
         self.validate(document)

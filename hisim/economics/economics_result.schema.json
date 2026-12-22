@@ -920,7 +920,7 @@
             "null"
           ],
           "pattern": "^(/([^/~]|~[01])*)+$",
-          "description": "The JSON Pointer (RFC 6901) of the calculation-request field a REQUEST value was read from, e.g. `/package/measures/0/options/cost_per_m2`; null for every other origin and for a REQUEST value no single field states."
+          "description": "The JSON Pointer (RFC 6901) of the calculation-request field a REQUEST value was read from, e.g. `/package/measures/0/cost`; null for every other origin and for a REQUEST value no single field states."
         },
         "request_stage": {
           "type": [

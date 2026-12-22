@@ -288,7 +288,10 @@ class TestSizeRecords:
         assert {"devices_DE.HEAT_PUMP@2026.specific_investment", *size_ids} <= cited and ("HP.count" in cited) is (count > 1)
         assert result.ledger is not None and result.lifecycle_co2_result is not None
         embodied = [result.ledger.get(record_id).parameter for record_id in result.lifecycle_co2_result.embodied_provenance_ids_by_subject["HP"]]
-        assert embodied == ["devices_DE.HEAT_PUMP@2026.embodied_co2", *size_ids]
+        assert embodied == [
+            "devices_DE.HEAT_PUMP@2026.embodied_co2", *size_ids,
+            "devices_DE.HEAT_PUMP@2026.service_life_in_years", "parameters.observation_period_in_years",
+        ]
 
     def test_an_overridden_investment_still_cites_its_size_and_count(self, database):
         """A priced envelope measure multiplies its request band by its area and their number, so the investment cites both."""

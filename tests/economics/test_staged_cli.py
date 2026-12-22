@@ -23,12 +23,14 @@ from hisim.economics.calculators.energy import StatedPrices
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import effective_price_basis_year
 from hisim.economics.exports import ExportFileNames
+from hisim.economics.input_labels import InputLabelError
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.serialization import SerializationFileNames, write_inputs
 from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.economics.staged import StagedEvaluationError, StagedEvaluator, StagedResult
-from hisim.economics.staged_document import StagedDocument
+from hisim.economics.staged_document import BandOrderError, StagedDocument, SubsidyReconciliationError
 from hisim.economics.staged_cli import StagedCli
+from hisim.economics.staged_inputs import InputListError
 from hisim.economics.staged_parameters import ParameterKeys
 from hisim.economics.staged_record import EconomicsStageRecord, MainSubjectRule, StageRecordError
 from hisim.renovisor.economics import EconomicContextBuilder
@@ -231,29 +233,25 @@ def _arguments(workspace: Path, out: Path) -> List[str]:
 class TestADocumentTheEngineGotWrong:
     """A document that fails its own consistency checks is an engine failure, exit 3 (not 2).
 
-    :class:`~hisim.economics.staged_document.SubsidyReconciliationError` and
-    :class:`~hisim.economics.staged_document.BandOrderError` are ValueErrors, which ``main`` would
-    otherwise report as a mistyped invocation. The engine produces neither on purpose, so the check
-    is replaced by one that refuses: monkeypatching is the only way to reach the branch.
+    A consistency error, a figure without a list of its inputs and an input without a name are ValueErrors, which
+    ``main`` would otherwise report as a mistyped invocation. The engine produces none on purpose, so the step that
+    raises it is replaced by one that refuses: monkeypatching is the only way to reach the branch.
     """
 
-    @pytest.mark.parametrize("error_name", ["SubsidyReconciliationError", "BandOrderError"])
-    def test_it_exits_3_and_writes_nothing(self, workspace, monkeypatch, capsys, error_name):
+    @pytest.mark.parametrize("error, step", [
+        (SubsidyReconciliationError, "assert_subsidies_reconciled"), (BandOrderError, "assert_bands_ordered"), (InputListError, "to_json"), (InputLabelError, "to_json"),
+    ])
+    def test_it_exits_3_and_writes_nothing(self, workspace, monkeypatch, capsys, error, step):
         """The message reaches stderr, and ``--out`` is never written."""
-        from hisim.economics import staged_document
 
-        error = getattr(staged_document, error_name)
-
-        def refuse(_document) -> None:
+        def refuse(*_arguments) -> None:
             raise error("the engine contradicted itself")
 
-        check = "assert_subsidies_reconciled" if error_name == "SubsidyReconciliationError" else "assert_bands_ordered"
-        monkeypatch.setattr(StagedDocument, check, staticmethod(refuse))
+        monkeypatch.setattr(StagedDocument, step, refuse)
         out = workspace / "economics_result.json"
         assert main(_arguments(workspace, out)) == StagedCli.ENGINE_FAILED
         assert "the engine contradicted itself" in capsys.readouterr().err
-        assert not out.exists()
-        assert not (workspace / ExportFileNames.PROVENANCE_FILE_NAME).exists()
+        assert not out.exists() and not (workspace / ExportFileNames.PROVENANCE_FILE_NAME).exists()
 
 
 class TestTheStageArgument:

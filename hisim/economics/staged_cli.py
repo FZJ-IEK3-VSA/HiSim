@@ -26,6 +26,7 @@ from hisim.economics.calculators.energy import StatedPriceError
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import UnresolvableSubjectsError
 from hisim.economics.exports import ExportFileNames, write_provenance_ledgers
+from hisim.economics.input_labels import InputLabelError
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Perspective, load_default_bundle
 from hisim.economics.serialization import (
@@ -47,6 +48,7 @@ from hisim.economics.staged_document import (
     StagedDocument,
     SubsidyReconciliationError,
 )
+from hisim.economics.staged_inputs import InputListError
 from hisim.economics.staged_parameter_origins import StagedParameterOrigins
 from hisim.economics.staged_parameters import (
     ParameterKeys,
@@ -894,8 +896,8 @@ class StagedCli:
         progress.enter(Phase.WRITING)
         try:
             document.write(Path(args.out))
-        except (SubsidyReconciliationError, BandOrderError, MeasureWithoutRowError) as error:
-            # All three are ValueErrors, which `main` would report as a mistyped invocation (exit 2).
+        except (SubsidyReconciliationError, BandOrderError, MeasureWithoutRowError, InputListError, InputLabelError) as error:
+            # All of them are ValueErrors, which `main` would report as a mistyped invocation (exit 2).
             # They are engine errors, and write() refuses before the file exists.
             log.console(str(error), error=True)
             return cls.ENGINE_FAILED

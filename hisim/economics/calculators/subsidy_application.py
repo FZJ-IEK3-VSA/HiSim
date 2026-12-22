@@ -67,7 +67,8 @@ def nominal_support_from_entries(entries: Iterable[CashFlowEntry]) -> UncertainV
 
 
 def award_provenance_ids(
-    scheme_record_id: int, award: SubsidyAward, scheme: SubsidyScheme, costing: DeviceCosting, input_ids: Tuple[int, ...] = ()
+    scheme_record_id: int, award: SubsidyAward, scheme: SubsidyScheme, costing: DeviceCosting, input_ids: Tuple[int, ...] = (),
+    cost_level_ids: Tuple[int, ...] = (),
 ) -> Tuple[int, ...]:
     """Return the ledger ids the SUBSIDY entries of one award cite: the scheme, its inputs, and the cost it is a share of.
 
@@ -85,6 +86,7 @@ def award_provenance_ids(
         scheme: The awarding scheme, for its eligible-cost rules.
         costing: The measure's costing, holding the records of its purchase, its removal and its VAT rate.
         input_ids: The ids of the award's inputs besides the scheme and the costing.
+        cost_level_ids: The ids behind the price level the cost is valued at (`build_subsidy_flows`), cited with the cost.
 
     Returns:
         The distinct ids, ascending.
@@ -92,7 +94,7 @@ def award_provenance_ids(
     if award.eligible_basis_in_euro is None:
         return ProvenanceLedger.union_of_ids([(scheme_record_id,), input_ids])
     purchase_ids = costing.purchase_ids_by_category()
-    groups = [(scheme_record_id,), input_ids]
+    groups = [(scheme_record_id,), input_ids, cost_level_ids]
     groups += [purchase_ids[category] for category in scheme.eligible_cost.categories if category in purchase_ids]
     if scheme.eligible_cost.basis == "NET":
         groups.append(costing.ids_of(CostingInput.VAT_RATE))
@@ -100,7 +102,7 @@ def award_provenance_ids(
 
 
 def maximum_provenance_ids(
-    scheme_record_id: int, scheme: SubsidyScheme, costing: DeviceCosting, input_ids: Tuple[int, ...] = ()
+    scheme_record_id: int, scheme: SubsidyScheme, costing: DeviceCosting, input_ids: Tuple[int, ...] = (), cost_level_ids: Tuple[int, ...] = ()
 ) -> Tuple[int, ...]:
     """Return the ledger ids the maximum of one scheme for one measure cites: the scheme, its inputs, and the cost it is bounded by.
 
@@ -118,6 +120,7 @@ def maximum_provenance_ids(
         costing: The measure's costing, holding the records of its purchase and its VAT rate.
         input_ids: The ids of the maximum's other inputs: the answers, the energy a per-kWh payment is paid on, a soft
             loan's financed share.
+        cost_level_ids: The ids behind the price level the cost is valued at (`build_subsidy_flows`), cited with the cost.
 
     Returns:
         The distinct ids, ascending.
@@ -125,8 +128,9 @@ def maximum_provenance_ids(
     purchase_ids = costing.purchase_ids_by_category()
     groups = [(scheme_record_id,), input_ids]
     if isinstance(scheme.benefit, LoanTermsBenefit):
-        groups += list(purchase_ids.values())
+        groups += [*purchase_ids.values(), cost_level_ids]
     elif not isinstance(scheme.benefit, OperationalBenefit):
+        groups.append(cost_level_ids)
         groups += [purchase_ids[category] for category in scheme.eligible_cost.categories if category in purchase_ids]
         if scheme.eligible_cost.categories and scheme.eligible_cost.basis == "NET":
             groups.append(costing.ids_of(CostingInput.VAT_RATE))
@@ -141,6 +145,7 @@ def _record_maxima(
     ledger: ProvenanceLedger,
     energy_sold: Tuple[Dict[EnergyCarrier, float], float],
     financing: Optional[FinancingPlan],
+    cost_level_ids: Tuple[int, ...],
 ) -> None:
     """Record the inputs of every scheme maximum of one decision that states an amount and attach their ids.
 
@@ -156,6 +161,7 @@ def _record_maxima(
         ledger: The evaluation's ledger.
         energy_sold: The installation's annualized energy sold per carrier, in kWh/a, and the simulated period fraction.
         financing: The perspective's financing plan, or None for a cash perspective.
+        cost_level_ids: The ids behind the price level the cost is valued at.
     """
     for scheme_id, maximum in list(decision.maximum_by_scheme.items()):
         scheme = subsidy_catalog.scheme_by_id(scheme_id)
@@ -171,7 +177,7 @@ def _record_maxima(
             input_ids += (ledger.record(LoanTermRecords.plan_record(financing, LoanTerm.FINANCED_SHARE)),)
         scheme_record_id = subsidy_catalog.provenance_for_scheme(scheme, ledger, scheme.benefit_kind.value)
         decision.maximum_by_scheme[scheme_id] = replace(
-            maximum, provenance_ids=maximum_provenance_ids(scheme_record_id, scheme, costing, input_ids)
+            maximum, provenance_ids=maximum_provenance_ids(scheme_record_id, scheme, costing, input_ids, cost_level_ids)
         )
 
 
@@ -186,6 +192,7 @@ def build_subsidy_flows(
     parameters: EconomicParameters,
     price_basis_year: int,
     cost_factor: float = 1.0,
+    cost_level_ids: Tuple[int, ...] = (),
     financed_share: float = 1.0,
     financing: Optional[FinancingPlan] = None,
 ) -> SubsidyApplicationResult:
@@ -216,6 +223,8 @@ def build_subsidy_flows(
         cost_factor: Price level of year 0 relative to the price basis year for this purchase
             (`YearZeroPriceLevel.purchase`); 1.0 for a stated price. The solver sees the cost in year-0
             money.
+        cost_level_ids: The ledger id of the escalation rate `cost_factor` was computed with, cited by every amount
+            that depends on the cost; empty when the purchase is not escalated.
         financed_share: Share of the year-0 net investment the perspective's loan finances, in [0, 1]; 1.0 when the
             perspective buys for cash, so the solver values a repayment grant on the whole net measure cost.
         financing: The perspective's financing plan, whose financed share a soft loan's maximum cites; None for cash.
@@ -270,7 +279,7 @@ def build_subsidy_flows(
         financed_share=financed_share,
     )
     result.decision = decision
-    _record_maxima(decision, subsidy_catalog, costing, subsidy_context, ledger, (installation_energy_sold, simulated_period_fraction), financing)
+    _record_maxima(decision, subsidy_catalog, costing, subsidy_context, ledger, (installation_energy_sold, simulated_period_fraction), financing, cost_level_ids)
     for award in decision.applied:
         # The scheme's own provenance, minted by the catalog that loaded and resolved it.
         scheme = subsidy_catalog.scheme_by_id(award.scheme_id)
@@ -299,6 +308,7 @@ def build_subsidy_flows(
             scheme,
             costing,
             input_ids,
+            cost_level_ids,
         )
         if award.payout_kind == PayoutKind.UPFRONT_GRANT and award.upfront_amount.maximum > 0:
             result.entries.append(

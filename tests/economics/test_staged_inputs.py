@@ -227,7 +227,7 @@ class TestThePointers:
 
     @pytest.mark.parametrize("token, escaped", [("Investment & financing", "Investment & financing"), ("a/b", "a~1b"), ("a~b", "a~0b"), ("~/", "~0~1")])
     def test_a_token_is_escaped(self, token, escaped):
-        """"~" first, then "/"; resolving undoes it."""
+        """The "~" is escaped first, then the "/"; resolving undoes it."""
         assert StagedInputs.escaped(token) == escaped
         assert StagedInputs.resolved({token: 1}, f"/{escaped}") == 1
 

@@ -24,7 +24,8 @@ from hisim.economics.calculators.financing_application import (
 )
 from hisim.economics.financing import FinancingPlan, loan_flows, loan_principal_in_euro
 from hisim.economics.provenance import ProvenanceLedger
-from hisim.economics.staged import StagedEvaluator, _StageCharges
+from hisim.economics.staged import StagedEvaluator
+from hisim.economics.staged_charges import StageCharges
 from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 
@@ -149,7 +150,7 @@ class TestTheStagedLoan:
             subsidy_decisions=[],
             ledger=ProvenanceLedger(),
         )
-        charges = _StageCharges(charged={}, carried_over=set(), rates={}, default_rate=0.0)
+        charges = StageCharges(charged={}, carried_over=set(), rates={}, default_rate=0.0)
 
         flows = StagedEvaluator._stage_loan(  # pylint: disable=protected-access
             result, 3, charges, FinancingPlan(), None, HORIZON  # type: ignore[arg-type]

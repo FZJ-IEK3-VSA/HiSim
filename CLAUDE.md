@@ -147,8 +147,10 @@ files the results in the calculation's store (`store.py`, `PreparedSeriesStore`,
 `ConfigurationOutcome.attempt` for an energy-system file (a failure is `EF-4L`), in `Simulator.prepare_series` for a
 Python setup that sizes from a prepared result, and in `Simulator.prepare_calculation` for the rest. A sizing
 contribution names the kinds it reads (`FactContribution.prepared`) and reads them from `ContributionContext.prepared_series`;
-a component looks its results up in `self.prepared_series` in `i_prepare_simulation`. The household is the first user:
-its LPG results and its run series. A step may number its requests over the whole calculation
+a component looks its results up in `self.prepared_series` in `i_prepare_simulation`. The users so far: the
+household (its LPG results and its run series) and the weather (`WEATHER_SERIES`, the source's year,
+`hisim/components/weather/preparation.py`; the component publishes views of it to the SimRepository for the PV and
+the building). A step may number its requests over the whole calculation
 (`PreparationStep.number_requests`): the LPG calcspecs get the seeds 1, 2, 3, ... in plan order (`LpgCalcSpec.numbered`),
 so a Python setup with several households hands them to `Simulator.prepare_series` in one call; a household whose number a
 later call would change is refused.

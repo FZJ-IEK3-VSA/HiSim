@@ -29,6 +29,7 @@ from hisim.components.weather import calculation
 from hisim.components.weather.calculation import RelativeHumidity, WeatherDataSourceEnum, WeatherSeriesInputs
 from hisim.simulationparameters import SimulationParameters
 
+from tests import functions_for_testing as fft
 from tests.test_window_offset import write_era5_file
 
 __authors__ = "Noah Pflugradt"
@@ -165,8 +166,7 @@ def prepared_weather(
     """
     parameters.cache_dir_path = str(cache_directory)
     component: weather.Weather = weather.Weather(my_simulation_parameters=parameters, config=config)
-    component.set_sim_repo(sim_repository.SimRepository())
-    component.i_prepare_simulation()
+    fft.prepare_alone(component, sim_repository.SimRepository())
     for global_index, output in enumerate(component.get_outputs()):
         output.global_index = global_index
     return component
@@ -271,7 +271,7 @@ def test_the_component_publishes_the_humidity_of_every_data_source(
     assert component.relative_humidity_output.unit == lt.Units.PERCENT
     assert component.relative_humidity_output.load_type == lt.LoadTypes.HUMIDITY
     values = published_humidity(component, list(range(24)))
-    assert values == component.relative_humidity_list_in_percent[:24]
+    assert values == list(component.year_series.relative_humidity_in_percent[:24])
     assert all(0.0 <= value <= 100.0 for value in values)
     if data_source == WeatherDataSourceEnum.ERA5:
         assert values == [pytest.approx(80.0)] * 24
@@ -309,9 +309,8 @@ def test_a_july_window_reads_the_test_reference_years_rf_of_its_own_hour(
 
     assert component.window_offset_in_timesteps == 4344 * 60
     assert published_humidity(component, [30, 90]) == pytest.approx(file_humidity, abs=1e-9)
-    assert [component.temperature_list[4344 * 60 + 30], component.temperature_list[4344 * 60 + 90]] == pytest.approx(
-        file_temperature, abs=1e-9
-    )
+    temperatures = component.year_series.temperature_outside_in_celsius
+    assert [temperatures[4344 * 60 + 30], temperatures[4344 * 60 + 90]] == pytest.approx(file_temperature, abs=1e-9)
 
 
 @pytest.mark.base
@@ -338,12 +337,10 @@ def test_a_july_window_reads_the_dwd_quarter_hourly_humidity_of_its_own_row(
 
     assert published_humidity(component, [0, 15]) == pytest.approx(list(file_rows["relative_humidity"]), abs=1e-9)
     offset = component.window_offset_in_timesteps
-    assert [component.temperature_list[offset], component.temperature_list[offset + 15]] == pytest.approx(
-        list(file_rows["temperature"]), abs=1e-9
-    )
-    assert component.relative_humidity_list_in_percent[offset: offset + 16] != (
-        component.relative_humidity_list_in_percent[:16]
-    )
+    temperatures = component.year_series.temperature_outside_in_celsius
+    assert [temperatures[offset], temperatures[offset + 15]] == pytest.approx(list(file_rows["temperature"]), abs=1e-9)
+    humidity = component.year_series.relative_humidity_in_percent
+    assert list(humidity[offset: offset + 16]) != list(humidity[:16])
 
 
 @pytest.mark.base

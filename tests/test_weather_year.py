@@ -33,6 +33,7 @@ from hisim.energy_system.parameters_format import (
 )
 from hisim.simulationparameters import SimulationParameters, WeatherYearError
 from hisim import utils
+from tests import functions_for_testing as fft
 
 #: The shipped weather directory.
 WEATHER_DIRECTORY = pathlib.Path(utils.get_input_directory()) / "weather"
@@ -302,8 +303,7 @@ def prepared_weather(
     component = weather.Weather(my_simulation_parameters=parameters, config=config)
     repository = sim_repository.SimRepository()
     component.set_sim_repo(repository)
-    location_dict = weather.get_coordinates(filepath=config.source_path, source_enum=config.data_source)
-    entry = component.cache_entry(component.series_cache_key(component.build_calculation_inputs(location_dict)))
+    entry = fft.weather_cache_entry(config, parameters)
     labels = pd.date_range(
         parameters.start_date,
         periods=parameters.timesteps,
@@ -318,6 +318,7 @@ def prepared_weather(
 
     messages: List[str] = []
     monkeypatch.setattr(log, "information", lambda message, *args, **kwargs: messages.append(message))
+    fft.prepare_components(component)
     component.i_prepare_simulation()
     return repository, messages
 

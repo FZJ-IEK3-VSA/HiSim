@@ -34,6 +34,7 @@ from hisim.components.weather import calculation
 from hisim.components.weather.calculation import WeatherDataSourceEnum, WeatherSeriesInputs
 from hisim.simulationparameters import SimulationParameters
 from hisim.window_offset import WindowOffset, WindowOffsetError
+from tests import functions_for_testing as fft
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -249,6 +250,7 @@ def test_a_full_leap_year_of_weather_is_refused_when_the_weather_prepares(tmp_pa
         my_simulation_parameters=parameters, config=weather.WeatherConfig.preset_aachen("Weather")
     )
     component.set_sim_repo(sim_repository.SimRepository())
+    fft.prepare_components(component)
 
     with pytest.raises(WindowOffsetError, match="2020 is a leap year"):
         component.i_prepare_simulation()
@@ -508,8 +510,7 @@ def prepared_july_weather(cache_directory: pathlib.Path) -> weather.Weather:
     component: weather.Weather = weather.Weather(
         my_simulation_parameters=parameters, config=weather.WeatherConfig.preset_aachen("Weather")
     )
-    component.set_sim_repo(sim_repository.SimRepository())
-    component.i_prepare_simulation()
+    fft.prepare_alone(component, sim_repository.SimRepository())
     return component
 
 
@@ -539,8 +540,8 @@ def test_a_july_window_from_a_warm_cache_is_the_window_from_a_cold_one(
         assert len(cold_series) == 168
         assert list(cold_series) == list(warm.simulation_repository.get_entry(key)), key
     july_temperatures = cold.simulation_repository.get_entry(weather.Weather.RUN_WINDOW_TEMPERATURE_OUTSIDE)
-    assert list(july_temperatures) == cold.temperature_list[4344:4512]
-    assert list(july_temperatures) != cold.temperature_list[:168]
+    assert list(july_temperatures) == list(cold.year_series.temperature_outside_in_celsius[4344:4512])
+    assert list(july_temperatures) != list(cold.year_series.temperature_outside_in_celsius[:168])
 
 
 @pytest.mark.base
@@ -562,6 +563,7 @@ def test_a_july_window_feeds_july_into_the_weather_outputs_at_every_timestep(
 
     for timestep in (0, 1, 167):
         july.i_simulate(timestep, stsv, False)
-        assert stsv.values[july.air_temperature_output.global_index] == july.temperature_list[4344 + timestep]
-        assert stsv.values[july.ghi_output.global_index] == july.ghi_list[4344 + timestep]
-    assert july.temperature_list[4344:4347] != july.temperature_list[0:3]
+        assert stsv.values[july.air_temperature_output.global_index] == july.year_series.temperature_outside_in_celsius[4344 + timestep]
+        assert stsv.values[july.ghi_output.global_index] == july.year_series.global_horizontal_irradiance_in_watt_per_square_meter[4344 + timestep]
+    temperatures = july.year_series.temperature_outside_in_celsius
+    assert list(temperatures[4344:4347]) != list(temperatures[0:3])

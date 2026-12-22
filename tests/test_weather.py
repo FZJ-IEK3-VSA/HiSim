@@ -20,10 +20,12 @@ from hisim import sim_repository
 from hisim import component
 from hisim.components import weather
 from hisim.components.weather import calculation
+from hisim.components.weather.preparation import WeatherYearSeries
 from hisim.energy_system import expand_groups
 from hisim.energy_system.configure import configure_energy_system
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.loader import EnergySystemReader
+from hisim.preparation.phase import PreparationError
 from hisim.simulationparameters import SimulationParameters
 from hisim.config import DisplayConfig
 from tests import functions_for_testing as fft
@@ -49,8 +51,7 @@ def test_weather() -> None:
 
     # Add Global Index to component outputs.
     fft.add_global_index_of_components([my_weather])
-    my_weather.set_sim_repo(repo)
-    my_weather.i_prepare_simulation()
+    fft.prepare_alone(my_weather, repo)
     # Simulate.  The global_index is constant for the whole simulation, so
     # hoist the attribute lookup out of the 525 600-iteration loop.  A running
     # accumulator adds the per-timestep DNI values in the same left-to-right
@@ -102,12 +103,7 @@ def _build_weather_with_cache(
     )
     my_weather.set_sim_repo(sim_repository.SimRepository())
 
-    location_dict = weather.get_coordinates(
-        filepath=my_config.source_path, source_enum=my_config.data_source
-    )
-    entry = my_weather.cache_entry(
-        my_weather.series_cache_key(my_weather.build_calculation_inputs(location_dict))
-    )
+    entry = fft.weather_cache_entry(my_config, mysim)
     columns = [column for column in calculation.PRODUCED_COLUMNS if column != omitted_column]
     data = {col: [float(i) * 10 for i in range(24)] for col in columns}
     labels = pd.date_range("2021-01-01 00:00", periods=24, freq="h", name=calculation.ProducedFrame.INDEX_NAME)
@@ -153,16 +149,18 @@ def test_the_component_class_carries_the_package_as_its_public_name() -> None:
 
 
 @pytest.mark.base
-def test_the_component_reads_exactly_the_columns_the_producer_writes() -> None:
+def test_the_series_read_exactly_the_columns_the_producer_writes() -> None:
     """The frame has one schema, and both ends of it are the same list.
 
-    ``Weather.LIST_ATTRIBUTE_PER_COLUMN`` is what the component reads; ``PRODUCED_COLUMNS`` is what the
+    ``WeatherYearSeries.COLUMN_PER_SERIES`` is what the preparation step reads; ``PRODUCED_COLUMNS`` is what the
     producer writes. A column in one and not the other is either a series nothing reads or a read that
     fails mid-run, and both used to be possible because the reader spelled its columns out one literal
     at a time.
     """
-    assert set(weather.Weather.LIST_ATTRIBUTE_PER_COLUMN) == set(calculation.PRODUCED_COLUMNS)
-    assert len(set(weather.Weather.LIST_ATTRIBUTE_PER_COLUMN.values())) == len(calculation.PRODUCED_COLUMNS)
+    columns = list(WeatherYearSeries.COLUMN_PER_SERIES.values())
+    assert sorted(columns) == sorted(calculation.PRODUCED_COLUMNS)
+    fields = [field.name for field in dataclasses.fields(WeatherYearSeries)]
+    assert sorted(fields) == sorted(["standard_time_labels", *WeatherYearSeries.COLUMN_PER_SERIES])
 
 
 @pytest.mark.base
@@ -178,8 +176,9 @@ def test_weather_cache_missing_column_is_refused(
     """
     my_weather = _build_weather_with_cache(tmp_path, omitted_column="Pressure")
 
-    with pytest.raises(KeyError, match="Pressure") as refusal:
-        my_weather.i_prepare_simulation()
+    with pytest.raises(PreparationError, match="KeyError.*Pressure") as refusal:
+        fft.prepare_components(my_weather)
+    assert isinstance(refusal.value.__cause__, KeyError)
     assert str(tmp_path) in str(refusal.value)
 
 
@@ -189,8 +188,9 @@ def test_weather_cache_pressure_present_read_from_cache(
 ) -> None:
     """A cached weather file with a 'Pressure' column reads the cached values."""
     my_weather = _build_weather_with_cache(tmp_path)
+    fft.prepare_components(my_weather)
     my_weather.i_prepare_simulation()
-    assert my_weather.pressure_list == pytest.approx([float(i) * 10 for i in range(24)])
+    assert list(my_weather.year_series.pressure_in_hectopascal) == pytest.approx([float(i) * 10 for i in range(24)])
     assert my_weather.window_offset_in_timesteps == 0
 
 
@@ -199,20 +199,19 @@ def test_the_published_series_cover_the_run_window_and_not_the_source_year() -> 
     """The Weather publishes one value per timestep of the run, read from the row its window starts at.
 
     A one-day run at one-hour resolution starting on 1 January publishes the first 24 values of a
-    series that covers a year, and one whose window starts at row 4344 (1 July) the 24 from there; a
-    series exactly as long as the run is published as it is, without a copy, which is what keeps a
-    full-year run of minutes from duplicating eight series of 525 600 values.
+    series that covers a year, and one whose window starts at row 4344 (1 July) the 24 from there. Each
+    is a view of the series, which keeps a full-year run of minutes from holding eight series of
+    525 600 values twice.
     """
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
     owner = types.SimpleNamespace(my_simulation_parameters=parameters, window_offset_in_timesteps=0)
-    year_long = [float(hour) for hour in range(8760)]
-    first_day = [float(hour) for hour in range(24)]
-    assert weather.Weather.run_window_of(owner, year_long) == first_day  # type: ignore[arg-type]
-    day_long = year_long[:24]
-    assert weather.Weather.run_window_of(owner, day_long) is day_long  # type: ignore[arg-type]
+    year_long = np.arange(8760.0)
+    january_day = weather.Weather.run_window_of(owner, year_long)  # type: ignore[arg-type]
+    assert list(january_day) == [float(hour) for hour in range(24)]
     owner.window_offset_in_timesteps = 4344
-    july_day = [float(hour) for hour in range(4344, 4368)]
-    assert weather.Weather.run_window_of(owner, year_long) == july_day  # type: ignore[arg-type]
+    july_day = weather.Weather.run_window_of(owner, year_long)  # type: ignore[arg-type]
+    assert list(july_day) == [float(hour) for hour in range(4344, 4368)]
+    assert np.shares_memory(january_day, year_long) and np.shares_memory(july_day, year_long)
 
 
 @pytest.mark.base

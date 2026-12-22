@@ -1581,7 +1581,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
                 "although the weather artifact key was. The Building reads six series; a weather that "
                 "publishes fewer of them cannot drive it."
             )
-        return tuple(self.simulation_repository.get_entry(key))
+        # As Python floats, which the solar-gains producer computes with value by value.
+        return tuple(np.asarray(self.simulation_repository.get_entry(key)).tolist())
 
     def cache_entry(self, calculation_inputs: SolarGainsInputs) -> CacheEntry:
         """Look the produced series up in the cache under the key of the producer that makes it.

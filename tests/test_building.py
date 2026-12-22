@@ -67,8 +67,7 @@ def test_building() -> None:
     # Set Weather
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
     my_weather = weather.Weather(config=my_weather_config, my_simulation_parameters=my_simulation_parameters)
-    my_weather.set_sim_repo(repo)
-    my_weather.i_prepare_simulation()
+    fft.prepare_alone(my_weather, repo)
     t_four = time.perf_counter()
     log.profile(f"T3: {t_four - t_three}")
 
@@ -97,9 +96,7 @@ def test_building() -> None:
     my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
-    my_occupancy.set_sim_repo(repo)
-    fft.prepare_components(my_occupancy)
-    my_occupancy.i_prepare_simulation()
+    fft.prepare_alone(my_occupancy, repo)
     # Fake power delivered
     thermal_power_delivered_output = component.ComponentOutput(
         "FakeThermalDeliveryMachine",

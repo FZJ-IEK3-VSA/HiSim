@@ -39,6 +39,9 @@ class PreparedKind(enum.Enum):
     #: The run series of one occupancy: its households' profiles cut to the run's window, averaged to its timestep and
     #: summed. Held in memory, never cached.
     HOUSEHOLD_RUN_SERIES = "household_run_series"
+    #: The weather of a source's whole year at the run's timestep. The value is the artifact kind the weather's producer
+    #: always filed its entries under.
+    WEATHER_SERIES = "weather_series"
 
 
 @dataclass(frozen=True)

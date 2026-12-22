@@ -10,7 +10,7 @@ Two rules hold throughout:
 - **No fallback.** Whatever goes wrong raises :class:`LpgServiceError`. Nothing is computed locally instead, because a run
   that quietly takes minutes per household, or another release's profile, hides the fault.
 - **The key stays in the environment.** :class:`LpgServiceClient` reads it for each request, sends it only over
-  ``https`` in the ``X-Api-Key`` header, keeps it in no attribute, and blanks it out of every answer it reads.
+  ``https`` in the ``X-Api-Key`` header, keeps it in no attribute, and blanks it out of every answer and error it reads.
 """
 
 import contextlib
@@ -19,6 +19,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import socket
 import tempfile
 import time
@@ -137,10 +138,23 @@ class LpgServiceClient:
             raise LpgServiceError(f"{self.KEY_ENVIRONMENT_VARIABLE} holds a blank, a line break or a non-ASCII character, so it is no key.")
         return key
 
-    def without_key(self, text: str) -> str:
-        """Return a text of the service with the key, should it repeat it, replaced by :attr:`BLANKED_KEY`."""
-        key = os.environ.get(self.KEY_ENVIRONMENT_VARIABLE, "")
-        return text.replace(key, self.BLANKED_KEY) if key else text
+    @classmethod
+    def without_key(cls, text: str) -> str:
+        r"""Return a text with the key of the environment, should the text repeat it, replaced by :attr:`BLANKED_KEY`.
+
+        A JSON answer may hold a character of the key as an escape and a quoted address as a percent code, so each
+        character is found in every spelling. Example: the key ``a"b`` is blanked in ``unknown key a\"b``, in
+        ``unknown key a\u0022b`` and in ``/renoapi?key=a%22b``.
+
+        Args:
+            text: the text.
+
+        Returns:
+            str: the text without the key.
+        """
+        key = os.environ.get(cls.KEY_ENVIRONMENT_VARIABLE, "")
+        spellings = (rf"(?:\\?{re.escape(character)}|(?i:\\u{ord(character):04x}|%{ord(character):02x}))" for character in key)
+        return re.sub("".join(spellings), lambda _match: cls.BLANKED_KEY, text) if key else text
 
     def connection(self) -> http.client.HTTPConnection:
         """Return a new, unopened connection; the service takes one request per connection."""
@@ -171,6 +185,7 @@ class LpgServiceClient:
         if body is not None:
             headers["Content-Type"] = "application/json"
         with contextlib.closing(self.connection()) as connection:
+            failure: Optional[LpgServiceError] = None
             try:
                 connection.request(
                     method,
@@ -180,7 +195,9 @@ class LpgServiceClient:
                 )
                 answer = connection.getresponse()
             except (OSError, http.client.HTTPException) as error:
-                raise self.no_answer(method, path, error) from error
+                failure = self.no_answer(method, path, error)
+            if failure is not None:
+                raise failure  # not in the except block, which would chain the cause and with it words that may repeat the key
             if not 200 <= answer.status < 300:
                 raise self.refusal(method, path, answer.status, b"".join(self.pieces_of(answer, method, path)))
             yield answer
@@ -199,21 +216,38 @@ class LpgServiceClient:
         Raises:
             LpgServiceError: if the connection breaks or the next piece does not come in time.
         """
-        while True:
+        failure: Optional[LpgServiceError] = None
+        while failure is None:
             try:
                 piece = answer.read(self.PIECE_IN_BYTES)
             except (OSError, http.client.HTTPException) as error:
-                raise self.no_answer(method, path, error) from error
+                failure = self.no_answer(method, path, error)
+                continue
             if not piece:
                 return
             yield piece
+        raise failure  # not in the except block, as in answer_to
 
-    @staticmethod
-    def no_answer(method: str, path: str, error: Exception) -> LpgServiceError:
-        """Return the error for a request the service did not answer, or not to the end."""
+    @classmethod
+    def no_answer(cls, method: str, path: str, error: Exception) -> LpgServiceError:
+        """Return the error for a request the service did not answer, or not to the end.
+
+        The cause stands in the message, the key blanked out: ``http.client`` quotes a line it cannot read, and a server
+        may repeat the key in it.
+
+        Args:
+            method: the request's method.
+            path: the request's path.
+            error: what broke the request off.
+
+        Returns:
+            LpgServiceError: the error, not raised.
+        """
         return LpgServiceError(
-            f"{method} {path}: the pylpg service gave no complete answer ({type(error).__name__}: {error}). Jobs already "
-            "submitted go on there, and a new run finds their results."
+            cls.without_key(
+                f"{method} {path}: the pylpg service gave no complete answer ({type(error).__name__}: {error}). Jobs already "
+                "submitted go on there, and a new run finds their results."
+            )
         )
 
     def refusal(self, method: str, path: str, status: int, content: bytes) -> LpgServiceError:

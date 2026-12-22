@@ -1,15 +1,19 @@
 """Tests for the pylpg service source (hisim/lpg/service.py) against a local stand-in; nothing here reaches the real service."""
 
 import contextlib
+import http.client
 import io
 import json
 import os
 import pathlib
 import re
 import socket
+import socketserver
+import threading
 import traceback
 import types
-from typing import Any, ClassVar, Dict, List, Union, cast
+import urllib.parse
+from typing import Any, ClassVar, Dict, List, Optional, Union, cast
 
 import pytest
 from pylpg import lpg_execution
@@ -266,6 +270,71 @@ def test_a_missing_wrong_or_broken_key_fails_without_being_repeated(
     if key:
         for told in (failed.message, KeyWatch.told_by(failed.error), printed.out, printed.err, repr(vars(source.client))):
             assert key not in told and repr(key)[1:-1] not in told
+
+
+@pytest.mark.parametrize(
+    "repeated", ["{key}", "{json}", "{url}", "{unicode}", "{mixed}"],
+)
+def test_the_key_is_blanked_in_every_spelling(monkeypatch: pytest.MonkeyPatch, repeated: str) -> None:
+    """Catches the key told through a JSON escape or a percent code, which a search for the key itself passes over."""
+    key = 'r"v\\l+/<a.b>'
+    monkeypatch.setenv(LpgServiceClient.KEY_ENVIRONMENT_VARIABLE, key)
+    unicode_escapes = "".join(f"\\u{ord(character):04X}" for character in key)
+    spellings = {
+        "key": key, "json": json.dumps(key)[1:-1], "url": urllib.parse.quote(key, safe=""), "unicode": unicode_escapes,
+        "mixed": "".join(f"%{ord(character):02x}" if number % 2 else character for number, character in enumerate(key)),
+    }
+
+    assert LpgServiceClient.without_key(f"before {repeated.format(**spellings)} after") == "before <RENOVISOR_LPG_KEY> after"
+    assert LpgServiceClient.without_key("rvl and another text") == "rvl and another text"
+    monkeypatch.delenv(LpgServiceClient.KEY_ENVIRONMENT_VARIABLE)
+    assert LpgServiceClient.without_key("no key, no change") == "no key, no change"
+
+
+@pytest.mark.parametrize("job", [None, ScriptedJob(error={"type": "simulation_error", "message": 'the key was a"b\\c'})])
+def test_a_key_that_json_escapes_is_told_by_no_refusal_and_no_failed_job(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture, job: Optional[ScriptedJob]
+) -> None:
+    """Catches the key blanked in the answer's text only as it is, so that decoding the JSON brings it back."""
+    key = 'a"b\\c'
+    service = PylpgServiceStandIn(tmp_path / "service")
+    if job is not None:
+        monkeypatch.setattr(PylpgServiceStandIn, "KEY", key)
+        service.jobs = {1: job}
+    with service.install(monkeypatch) as source:
+        monkeypatch.setenv(LpgServiceClient.KEY_ENVIRONMENT_VARIABLE, key)
+        failed = Batch.failure(source, tmp_path / "cache", 1)
+
+    assert "key <RENOVISOR_LPG_KEY>" in failed.message or "key was <RENOVISOR_LPG_KEY>" in failed.message
+    assert failed.error is not None
+    printed = capfd.readouterr()
+    for told in (failed.message, KeyWatch.told_by(failed.error), printed.out, printed.err):
+        assert key not in told and json.dumps(key)[1:-1] not in told
+
+
+class RepeatingHandler(socketserver.StreamRequestHandler):
+    """Answers a request with the line that holds its key, which is no HTTP answer."""
+
+    def handle(self) -> None:
+        """Read the request's header and send the key back where a status belongs."""
+        for line in iter(self.rfile.readline, b"\r\n"):
+            if line.startswith(b"X-Api-Key: "):
+                self.wfile.write(line.removeprefix(b"X-Api-Key: "))
+
+
+def test_an_answer_that_is_none_and_repeats_the_key_is_told_without_it(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches ``http.client`` quoting the key from a line it cannot read, in the error or in the cause chained to it."""
+    service = PylpgServiceStandIn(tmp_path / "service")
+    with service.install(monkeypatch) as source, socketserver.TCPServer(("127.0.0.1", 0), RepeatingHandler) as server:
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+        port = server.server_address[1]
+        monkeypatch.setattr(LpgServiceClient, "connection", lambda client: http.client.HTTPConnection("127.0.0.1", port, timeout=10))
+        failed = Batch.failure(source, tmp_path / "cache", 1)
+        server.shutdown()
+
+    assert "gave no complete answer (BadStatusLine: <RENOVISOR_LPG_KEY>" in failed.message
+    assert failed.error is not None and failed.error.__cause__ is None and failed.error.__context__ is None
+    assert service.KEY not in KeyWatch.told_by(failed.error)
 
 
 def test_the_key_goes_with_every_https_request_and_nowhere_else(

@@ -6,6 +6,7 @@
     {
       "id": "IE_SEAI_ATTIC_DETACHED",
       "display_name": "SEAI attic insulation grant, detached house (EUR 2,000) [AI draft — needs examination]",
+      "short_name": "SEAI attic insulation grant, detached house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -80,6 +81,7 @@
     {
       "id": "IE_SEAI_ATTIC_ENHANCED_DETACHED",
       "display_name": "SEAI attic insulation grant, detached house, first-time buyer or welfare payment (EUR 2,500) [AI draft — needs examination]",
+      "short_name": "SEAI attic insulation grant, detached house, first-time buyer or welfare payment",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -168,6 +170,7 @@
     {
       "id": "IE_SEAI_ATTIC_SEMI_DETACHED",
       "display_name": "SEAI attic insulation grant, semi-detached or end-of-terrace house (EUR 1,500) [AI draft — needs examination]",
+      "short_name": "SEAI attic insulation grant, semi-detached or end-of-terrace house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -242,6 +245,7 @@
     {
       "id": "IE_SEAI_ATTIC_ENHANCED_SEMI_DETACHED",
       "display_name": "SEAI attic insulation grant, semi-detached or end-of-terrace house, first-time buyer or welfare payment (EUR 1,900) [AI draft — needs examination]",
+      "short_name": "SEAI attic insulation grant, semi-detached or end-of-terrace house, first-time buyer or welfare payment",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -330,6 +334,7 @@
     {
       "id": "IE_SEAI_ATTIC_MID_TERRACE",
       "display_name": "SEAI attic insulation grant, mid-terrace house (EUR 1,400) [AI draft — needs examination]",
+      "short_name": "SEAI attic insulation grant, mid-terrace house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -404,6 +409,7 @@
     {
       "id": "IE_SEAI_ATTIC_ENHANCED_MID_TERRACE",
       "display_name": "SEAI attic insulation grant, mid-terrace house, first-time buyer or welfare payment (EUR 1,800) [AI draft — needs examination]",
+      "short_name": "SEAI attic insulation grant, mid-terrace house, first-time buyer or welfare payment",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -492,6 +498,7 @@
     {
       "id": "IE_SEAI_ATTIC_APARTMENT",
       "display_name": "SEAI attic insulation grant, apartment (EUR 1,100) [AI draft — needs examination]",
+      "short_name": "SEAI attic insulation grant, apartment",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -566,6 +573,7 @@
     {
       "id": "IE_SEAI_ATTIC_ENHANCED_APARTMENT",
       "display_name": "SEAI attic insulation grant, apartment, first-time buyer or welfare payment (EUR 1,400) [AI draft — needs examination]",
+      "short_name": "SEAI attic insulation grant, apartment, first-time buyer or welfare payment",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -654,6 +662,7 @@
     {
       "id": "IE_SEAI_OSS_RAFTER_HOUSE",
       "display_name": "SEAI rafter insulation grant, One Stop Shop route, detached, semi-detached or end-of-terrace house (EUR 3,000) [AI draft — needs examination]",
+      "short_name": "SEAI rafter insulation grant, One Stop Shop route, detached, semi-detached or end-of-terrace house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -735,6 +744,7 @@
     {
       "id": "IE_SEAI_OSS_RAFTER_MID_TERRACE",
       "display_name": "SEAI rafter insulation grant, One Stop Shop route, mid-terrace house (EUR 2,000) [AI draft — needs examination]",
+      "short_name": "SEAI rafter insulation grant, One Stop Shop route, mid-terrace house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -813,6 +823,7 @@
     {
       "id": "IE_SEAI_OSS_RAFTER_APARTMENT",
       "display_name": "SEAI rafter insulation grant, One Stop Shop route, apartment (EUR 1,500) [AI draft — needs examination]",
+      "short_name": "SEAI rafter insulation grant, One Stop Shop route, apartment",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -891,6 +902,7 @@
     {
       "id": "IE_SEAI_CAVITY_WALL_DETACHED",
       "display_name": "SEAI cavity wall insulation grant, detached house (EUR 1,800) [AI draft — needs examination]",
+      "short_name": "SEAI cavity wall insulation grant, detached house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -970,6 +982,7 @@
     {
       "id": "IE_SEAI_CAVITY_WALL_WELFARE_DETACHED",
       "display_name": "SEAI cavity wall insulation grant, detached house, welfare payment (EUR 2,300) [AI draft — needs examination]",
+      "short_name": "SEAI cavity wall insulation grant, detached house, welfare payment",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -1054,6 +1067,7 @@
     {
       "id": "IE_SEAI_CAVITY_WALL_SEMI_DETACHED",
       "display_name": "SEAI cavity wall insulation grant, semi-detached or end-of-terrace house (EUR 1,300) [AI draft — needs examination]",
+      "short_name": "SEAI cavity wall insulation grant, semi-detached or end-of-terrace house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -1133,6 +1147,7 @@
     {
       "id": "IE_SEAI_CAVITY_WALL_WELFARE_SEMI_DETACHED",
       "display_name": "SEAI cavity wall insulation grant, semi-detached or end-of-terrace house, welfare payment (EUR 1,700) [AI draft — needs examination]",
+      "short_name": "SEAI cavity wall insulation grant, semi-detached or end-of-terrace house, welfare payment",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -1217,6 +1232,7 @@
     {
       "id": "IE_SEAI_CAVITY_WALL_MID_TERRACE",
       "display_name": "SEAI cavity wall insulation grant, mid-terrace house (EUR 850) [AI draft — needs examination]",
+      "short_name": "SEAI cavity wall insulation grant, mid-terrace house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -1296,6 +1312,7 @@
     {
       "id": "IE_SEAI_CAVITY_WALL_WELFARE_MID_TERRACE",
       "display_name": "SEAI cavity wall insulation grant, mid-terrace house, welfare payment (EUR 1,100) [AI draft — needs examination]",
+      "short_name": "SEAI cavity wall insulation grant, mid-terrace house, welfare payment",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -1380,6 +1397,7 @@
     {
       "id": "IE_SEAI_CAVITY_WALL_APARTMENT",
       "display_name": "SEAI cavity wall insulation grant, apartment (EUR 700) [AI draft — needs examination]",
+      "short_name": "SEAI cavity wall insulation grant, apartment",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -1459,6 +1477,7 @@
     {
       "id": "IE_SEAI_CAVITY_WALL_WELFARE_APARTMENT",
       "display_name": "SEAI cavity wall insulation grant, apartment, welfare payment (EUR 900) [AI draft — needs examination]",
+      "short_name": "SEAI cavity wall insulation grant, apartment, welfare payment",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -1543,6 +1562,7 @@
     {
       "id": "IE_SEAI_INTERNAL_WALL_DETACHED",
       "display_name": "SEAI internal wall insulation (dry lining) grant, detached house (EUR 4,500) [AI draft — needs examination]",
+      "short_name": "SEAI internal wall insulation (dry lining) grant, detached house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -1620,6 +1640,7 @@
     {
       "id": "IE_SEAI_INTERNAL_WALL_SEMI_DETACHED",
       "display_name": "SEAI internal wall insulation (dry lining) grant, semi-detached or end-of-terrace house (EUR 3,500) [AI draft — needs examination]",
+      "short_name": "SEAI internal wall insulation (dry lining) grant, semi-detached or end-of-terrace house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -1697,6 +1718,7 @@
     {
       "id": "IE_SEAI_INTERNAL_WALL_MID_TERRACE",
       "display_name": "SEAI internal wall insulation (dry lining) grant, mid-terrace house (EUR 2,000) [AI draft — needs examination]",
+      "short_name": "SEAI internal wall insulation (dry lining) grant, mid-terrace house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -1774,6 +1796,7 @@
     {
       "id": "IE_SEAI_INTERNAL_WALL_APARTMENT",
       "display_name": "SEAI internal wall insulation (dry lining) grant, apartment (EUR 1,500) [AI draft — needs examination]",
+      "short_name": "SEAI internal wall insulation (dry lining) grant, apartment",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -1851,6 +1874,7 @@
     {
       "id": "IE_SEAI_EXTERNAL_WALL_DETACHED",
       "display_name": "SEAI external wall insulation (the wrap) grant, detached house (EUR 8,000) [AI draft — needs examination]",
+      "short_name": "SEAI external wall insulation (the wrap) grant, detached house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -1923,6 +1947,7 @@
     {
       "id": "IE_SEAI_EXTERNAL_WALL_SEMI_DETACHED",
       "display_name": "SEAI external wall insulation (the wrap) grant, semi-detached or end-of-terrace house (EUR 6,000) [AI draft — needs examination]",
+      "short_name": "SEAI external wall insulation (the wrap) grant, semi-detached or end-of-terrace house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -1995,6 +2020,7 @@
     {
       "id": "IE_SEAI_EXTERNAL_WALL_MID_TERRACE",
       "display_name": "SEAI external wall insulation (the wrap) grant, mid-terrace house (EUR 3,500) [AI draft — needs examination]",
+      "short_name": "SEAI external wall insulation (the wrap) grant, mid-terrace house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -2067,6 +2093,7 @@
     {
       "id": "IE_SEAI_EXTERNAL_WALL_APARTMENT",
       "display_name": "SEAI external wall insulation (the wrap) grant, apartment (EUR 3,000) [AI draft — needs examination]",
+      "short_name": "SEAI external wall insulation (the wrap) grant, apartment",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -2139,6 +2166,7 @@
     {
       "id": "IE_SEAI_OSS_FLOOR",
       "display_name": "SEAI floor insulation grant, One Stop Shop route (EUR 3,500) [AI draft — needs examination]",
+      "short_name": "SEAI floor insulation grant, One Stop Shop route",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -2212,6 +2240,7 @@
     {
       "id": "IE_SEAI_WINDOWS_DETACHED",
       "display_name": "SEAI windows grant, complete upgrade, detached house (EUR 4,000) [AI draft — needs examination]",
+      "short_name": "SEAI windows grant, complete upgrade, detached house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -2289,6 +2318,7 @@
     {
       "id": "IE_SEAI_WINDOWS_SEMI_DETACHED",
       "display_name": "SEAI windows grant, complete upgrade, semi-detached or end-of-terrace house (EUR 3,000) [AI draft — needs examination]",
+      "short_name": "SEAI windows grant, complete upgrade, semi-detached or end-of-terrace house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -2366,6 +2396,7 @@
     {
       "id": "IE_SEAI_WINDOWS_MID_TERRACE",
       "display_name": "SEAI windows grant, complete upgrade, mid-terrace house (EUR 1,800) [AI draft — needs examination]",
+      "short_name": "SEAI windows grant, complete upgrade, mid-terrace house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -2443,6 +2474,7 @@
     {
       "id": "IE_SEAI_WINDOWS_APARTMENT",
       "display_name": "SEAI windows grant, complete upgrade, apartment (EUR 1,500) [AI draft — needs examination]",
+      "short_name": "SEAI windows grant, complete upgrade, apartment",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -2520,6 +2552,7 @@
     {
       "id": "IE_SEAI_EXTERNAL_DOORS",
       "display_name": "SEAI external doors grant (EUR 800 per door, assumes 2 doors) [AI draft — needs examination]",
+      "short_name": "SEAI external doors grant",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -2587,6 +2620,7 @@
     {
       "id": "IE_SEAI_HEAT_PUMP_UNIT_HOUSE",
       "display_name": "SEAI heat pump system grant, house (EUR 6,500) [AI draft — needs examination]",
+      "short_name": "SEAI heat pump system grant, house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -2668,6 +2702,7 @@
     {
       "id": "IE_SEAI_HEAT_PUMP_UNIT_APARTMENT",
       "display_name": "SEAI heat pump system grant, apartment (EUR 4,500) [AI draft — needs examination]",
+      "short_name": "SEAI heat pump system grant, apartment",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -2745,6 +2780,7 @@
     {
       "id": "IE_SEAI_HEAT_PUMP_CENTRAL_HEATING_HOUSE",
       "display_name": "SEAI central heating upgrade grant for a heat pump, house (EUR 2,000) [AI draft — needs examination]",
+      "short_name": "SEAI central heating upgrade grant for a heat pump, house",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -2833,6 +2869,7 @@
     {
       "id": "IE_SEAI_HEAT_PUMP_CENTRAL_HEATING_APARTMENT",
       "display_name": "SEAI central heating upgrade grant for a heat pump, apartment (EUR 1,000) [AI draft — needs examination]",
+      "short_name": "SEAI central heating upgrade grant for a heat pump, apartment",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -2917,6 +2954,7 @@
     {
       "id": "IE_SEAI_RENEWABLE_HEAT_BONUS",
       "display_name": "SEAI Renewable Heat Bonus for leaving fossil or electric heating (EUR 4,000) [AI draft — needs examination]",
+      "short_name": "SEAI Renewable Heat Bonus for leaving fossil or electric heating",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -2999,6 +3037,7 @@
     {
       "id": "IE_SEAI_HEAT_PUMP_TECHNICAL_ASSESSMENT",
       "display_name": "SEAI technical assessment (heat loss) for a heat pump (EUR 200) [AI draft — needs examination]",
+      "short_name": "SEAI technical assessment (heat loss) for a heat pump",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -3063,6 +3102,7 @@
     {
       "id": "IE_SEAI_SOLAR_PV",
       "display_name": "SEAI solar PV grant (EUR 700 per kWp up to 2 kWp, EUR 200 per further kWp up to 4 kWp, at most EUR 1,800) [AI draft — needs examination]",
+      "short_name": "SEAI solar PV grant",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -3141,6 +3181,7 @@
     {
       "id": "IE_SEAI_SOLAR_THERMAL",
       "display_name": "SEAI solar water heating grant (EUR 1,200) [AI draft — needs examination]",
+      "short_name": "SEAI solar water heating grant",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -3208,6 +3249,7 @@
     {
       "id": "IE_SEAI_OSS_MECHANICAL_VENTILATION",
       "display_name": "SEAI mechanical ventilation grant, One Stop Shop route (EUR 1,500) [AI draft — needs examination]",
+      "short_name": "SEAI mechanical ventilation grant, One Stop Shop route",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -3279,6 +3321,7 @@
     {
       "id": "IE_SEAI_OSS_AIR_TIGHTNESS",
       "display_name": "SEAI air tightness grant, One Stop Shop route (EUR 1,000) [AI draft — needs examination]",
+      "short_name": "SEAI air tightness grant, One Stop Shop route",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -3350,6 +3393,7 @@
     {
       "id": "IE_SEAI_WARMER_HOMES",
       "display_name": "SEAI Warmer Homes Scheme, fully funded upgrade (100 % of the eligible cost) [AI draft — needs examination]",
+      "short_name": "SEAI Warmer Homes Scheme, fully funded upgrade",
       "jurisdiction": {
         "country": "IE",
         "region": null
@@ -3480,6 +3524,7 @@
     {
       "id": "IE_HEULS_LOAN",
       "display_name": "Home Energy Upgrade Loan Scheme (3 % over up to 10 years) [AI draft — needs examination]",
+      "short_name": "Home Energy Upgrade Loan Scheme",
       "jurisdiction": {
         "country": "IE",
         "region": null

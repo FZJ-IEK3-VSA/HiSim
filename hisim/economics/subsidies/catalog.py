@@ -786,6 +786,9 @@ class SubsidyScheme:
     #: the schema; every renderer reads :attr:`label`, which falls back to the id, and `validate`
     #: warns about a scheme that ships without one.
     display_name: Optional[str] = None
+    #: The name without amount and draft marking, for the label of an input, whose value, `evidence_class` and `author`
+    #: stand beside it. Example: "SEAI heat pump system grant, house". None where the display name is short enough.
+    short_name: Optional[str] = None
     #: The evidence statement of a catalog-loaded scheme (class, author, band basis, sources), which its ledger
     #: records carry; None for a scheme defined in Python.
     evidence: Optional[EvidenceStatement] = None
@@ -798,6 +801,11 @@ class SubsidyScheme:
         catalog for.
         """
         return self.display_name or self.id
+
+    @property
+    def short_label(self) -> str:
+        """Return the name an input of the scheme is labelled with: the short name, or :attr:`label` when the catalog states none."""
+        return self.short_name or self.label
 
     def __post_init__(self) -> None:
         """Check that `benefit_kind` matches the typed payload class."""
@@ -987,6 +995,7 @@ class SubsidyCatalog:
                     payout_kind=PayoutKind(item.get("payout", {}).get("kind", "UPFRONT_GRANT")),
                     source_ids=source_ids,
                     display_name=item.get("display_name") or None,
+                    short_name=item.get("short_name") or None,
                     evidence=evidence.statement,
                 )
             )

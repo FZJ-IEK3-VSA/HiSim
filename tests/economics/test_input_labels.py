@@ -88,7 +88,7 @@ class TestOneLabelPerKindOfParameter:
             ("devices_IE.ELECTRICITY_METER@2026.specific_investment", 300.0, "EUR", "Electricity meter, price per device"),
             ("devices_IE.SPACE_HEATING_STORAGE@2026.embodied_co2", 0.6, "kg/liter", "Heating buffer tank, embodied CO2 per litre"),
             ("devices_IE.GAS_HEATER@2026.service_life_in_years", 18.0, "a", "Gas boiler, service life"),
-            ("devices_DE.HEAT_PUMP.specific_investment", 1600.0, "EUR/kW", "Heat pump, price per kW"),
+            ("devices_DE.HEAT_PUMP@2024.specific_investment", 1600.0, "EUR/kW", "Heat pump, price per kW"),
             ("energy_prices_IE.ELECTRICITY@2026.emission_factor_in_kg_per_kwh", 0.28, "kg/kWh", "Electricity, CO2 emission factor"),
             ("energy_prices_IE.ELECTRICITY_FEED_IN@2026.feed_in_kind", "MARKET_LINKED", None, "Electricity fed into the grid, kind of feed-in payment"),
             ("escalation_defaults_IE.carriers.ELECTRICITY", 0.02, "1/a", "Electricity, price escalation per year"),
@@ -136,6 +136,7 @@ class TestWhatCannotBeNamedIsRefused:
             ("devices_IE.PV@2026.no_such_field", 1.0, "1"),
             ("devices_IE.PV@2026.specific_investment", 900.0, "EUR/furlong"),
             ("devices_IE", 1.0, "1"),
+            ("devices_DE.HEAT_PUMP.specific_investment", 1600.0, "EUR/kW"),
             ("subsidy.UNKNOWN_SCHEME", UncertainValue.exact(100.0), "EUR"),
             ("subsidy.IE_SEAI_SOLAR_PV", 0.3, "1"),
             ("subsidy_context.applicant.shoe_size", 42.0, "1"),
@@ -385,7 +386,7 @@ class TestEveryRecordOfRealEvaluationsIsNamed:
         evaluator = EconomicEvaluator(CostDatabase(), parameters, subsidy_catalog=catalog)
         inputs: EvaluationInputs = _gas_inputs()
         subjects = SubjectNaming({facts.subject: facts.facts.asset_class for facts in inputs.cost_facts}, {})
-        labels = InputLabels(names, subjects, {scheme.id: scheme.display_name for scheme in catalog.schemes if scheme.display_name})
+        labels = InputLabels(names, subjects, {scheme.id: scheme.short_label for scheme in catalog.schemes if scheme.display_name})
         perspectives = list(PERSPECTIVES) + [
             Perspective(id="macro", installation_context=InstallationContext.BROWNFIELD, accounting=Accounting.MACROECONOMIC),
             Perspective(id="loan", installation_context=InstallationContext.BROWNFIELD, subsidy_mode=SubsidyMode.full(), financing=FinancingPlan()),

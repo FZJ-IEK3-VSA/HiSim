@@ -7,7 +7,7 @@ so that a reader can show it without a lookup file.
 
 A label is built from the parameter and the tables of ``input_names.json`` alone, never from text written per
 calculation: one text per field, one name per asset class, energy carrier and catalogue measure, and the subsidy
-schemes' own display names from their catalogue. A parameter the tables cannot name raises `InputLabelError`, so no
+schemes' own short names from their catalogue. A parameter the tables cannot name raises `InputLabelError`, so no
 input is published under a bare identifier. The tables are keyed by the segments of the parameter as the ledger spells
 them, so that a reader can translate the tables and rebuild every label in another language.
 """
@@ -203,12 +203,11 @@ class InputLabels:
     Args:
         names: The name tables.
         subjects: What the evaluation's cost subjects are priced as.
-        scheme_names: Subsidy scheme id -> the scheme's display name in its catalogue.
+        scheme_names: Subsidy scheme id -> the scheme's name in a label (`SubsidyScheme.short_label`).
     """
 
-    #: A device or energy price row's field, e.g. ``devices_IE.PV@2026.specific_investment``; a scenario overlay
-    #: spells the row without its year.
-    DATABASE_ROW: ClassVar[Pattern[str]] = re.compile(r"^(?P<file>devices|energy_prices)_[A-Z]{2}\.(?P<row>[A-Z0-9_]+)(?:@\d{4})?\.(?P<field>\w+)$")
+    #: A device or energy price row's field, e.g. ``devices_IE.PV@2026.specific_investment``. The year is part of every row.
+    DATABASE_ROW: ClassVar[Pattern[str]] = re.compile(r"^(?P<file>devices|energy_prices)_[A-Z]{2}\.(?P<row>[A-Z0-9_]+)@\d{4}\.(?P<field>\w+)$")
     #: A rate of a country's escalation defaults, e.g. ``escalation_defaults_IE.carriers.ELECTRICITY``.
     ESCALATION: ClassVar[Pattern[str]] = re.compile(r"^escalation_defaults_[A-Z]{2}\.(?P<group>carriers|asset_classes)\.(?P<row>[A-Z0-9_]+)$")
     #: A point of a CO2 price path, e.g. ``co2_price_paths.IE.central@2030`` or ``co2_price_paths.eu_shared.ets2_central@2030``.
@@ -343,7 +342,7 @@ class InputLabels:
         return self._names.text(NameTable.ALLOCATION_RULES, self.matched(self.ALLOCATION, parameter)["rule"])
 
     def _subsidy(self, record: ParameterProvenance, parameter: str) -> str:
-        """Name a subsidy scheme's award or benefit value: the scheme's display name and what the value is.
+        """Name a subsidy scheme's award or benefit value: the scheme's short name and what the value is.
 
         An award is recorded once as the scheme's kind of benefit (a text such as "LUMP_SUM") and once as its amount in
         euro; a soft loan's terms are values of its benefit.
@@ -351,7 +350,7 @@ class InputLabels:
         match = self.matched(self.SUBSIDY, parameter)
         scheme_id = match["scheme"]
         if scheme_id not in self._scheme_names:
-            raise InputLabelError(f"The subsidy scheme {scheme_id!r} has no display name in its catalogue.")
+            raise InputLabelError(f"The subsidy scheme {scheme_id!r} has no name in its catalogue.")
         scheme = self._scheme_names[scheme_id]
         if match["term"] is not None:
             term = self._names.text(NameTable.SUBSIDY_BENEFIT_TERMS, match["term"])

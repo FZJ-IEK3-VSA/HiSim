@@ -183,13 +183,12 @@ def test_calculate_control_signal_branches(target: float, expected: float) -> No
 @pytest.mark.base
 @pytest.mark.parametrize("target", [400.0, 500.0, 800.0, 1000.0, 1200.0])
 def test_calculate_control_signal_quadratic_matches_reference(target: float) -> None:
-    """The hoisted quadratic solution is bit-identical to the original formula.
+    """The control signal solves the part-load quadratic over the modulating band.
 
-    The refactor only caches invariants (input lookup, p_el_max, the efficiency
-    span, the discriminant/square root, the denominator); the arithmetic and
-    its evaluation grouping are unchanged. This locks that invariant in by
-    comparing against the original un-hoisted expression for targets in the
-    modulating region [p_el_min * eff_el_min, p_el_max * eff_el_max].
+    The electrical power is ``p_el_max * x * (eff_el_min + d_eff * x)``, so the
+    root numerator subtracts the constant term ``p_el_max * eff_el_min``. This
+    checks the solution against that reference for targets in the modulating
+    region [p_el_min * eff_el_min, p_el_max * eff_el_max].
     """
     setup = build_chp_system(operating_mode="electricity")
     chp = setup.chp
@@ -204,8 +203,8 @@ def test_calculate_control_signal_quadratic_matches_reference(target: float) -> 
     discriminant = (p_el_max * eff_el_min) ** 2 + 4 * (target * p_el_max * d_eff)
     sqrt_disc = math.sqrt(discriminant)
     denom = 2 * p_el_max * d_eff
-    x_1 = (-p_el_max - sqrt_disc) / denom
-    x_2 = (-p_el_max + sqrt_disc) / denom
+    x_1 = (-p_el_max * eff_el_min - sqrt_disc) / denom
+    x_2 = (-p_el_max * eff_el_min + sqrt_disc) / denom
     if 0 < x_1 < 1:
         if 0 < x_2 < 1:
             expected = x_2 if x_1 < x_2 else x_1
@@ -215,6 +214,26 @@ def test_calculate_control_signal_quadratic_matches_reference(target: float) -> 
         expected = x_2
 
     assert chp.calculate_control_signal(setup.stsv) == expected
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("target", [400.0, 500.0, 800.0, 1000.0, 1200.0])
+def test_chp_tracks_an_electrical_offer_across_the_modulating_band(target: float) -> None:
+    """Catches a wrong quadratic root or a minimum-power branch overriding the solved signal.
+
+    In the default ``both`` mode with an idle control input, a cold CHP offered a
+    target across [400, 1200] W must produce that target rather than zero or
+    full power.
+    """
+    setup = build_chp_system(operating_mode="both")
+    setup.stsv.values[setup.control_signal.global_index] = 0.0
+    setup.stsv.values[setup.massflow_input_temperature.global_index] = 50.0
+    setup.stsv.values[setup.electricity_target.global_index] = target
+
+    setup.chp.i_simulate(100, setup.stsv, False)
+
+    produced_in_watt = setup.stsv.values[setup.chp.el_power_channel.global_index]
+    assert produced_in_watt == pytest.approx(target, abs=1e-6)
 
 
 @pytest.mark.base

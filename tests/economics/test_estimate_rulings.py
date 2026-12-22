@@ -234,6 +234,8 @@ class TestCommittedRulings:
             ("correction", {"row": {"notes": None}}, "the note of its row does not say"),
             ("correction", {"notes": "Page opened."}, "does not quote the excerpt"),
             ("correction", {"url": None}, "holds no address"),
+            ("correction", {"url": ""}, "holds no address"),
+            ("correction", {"url": " "}, "holds no address"),
             ("correction", {"row": {"specific_investment": {"value": Example.raw()["estimates"][0]["value"], "per_unit": "kW"}}}, "differs from the estimate of batch"),
             ("owner_decision", {"provenance": {"author": "human"}}, "is one AI judgement from one batch"),
             ("owner_decision", {"provenance": {"source_ids": [Example.SOURCE_ID]}}, "does not cite the decision 'src_owner_decision_2027_01_20'"),

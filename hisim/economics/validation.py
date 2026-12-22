@@ -251,7 +251,7 @@ def _ruling_errors(database: CostDatabase, record: ParameterProvenance, estimate
             errors.append(f"{record.parameter} is corrected, but the note of its row does not say {EstimateCorrection.ROW_NOTE_PHRASE!r}.")
         for item in estimate.correction.evidence:
             source = entries[item.source_id]
-            if source.url is None or item.excerpt not in (source.notes or ""):
+            if not (source.url or "").strip() or item.excerpt not in (source.notes or ""):
                 errors.append(
                     f"{record.parameter}: the correction quotes {item.source_id!r}, whose registry entry holds no address or does not quote the excerpt {item.excerpt!r}."
                 )

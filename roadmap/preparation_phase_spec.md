@@ -397,7 +397,10 @@ configuration's step got.
   - **Failures.** A household whose submission, job or download fails, or whose job did not end within 35 minutes, is
     answered with a `FailedRequest`; the others are delivered and saved all the same, and the phase raises one error that
     lists the failures. Without a usable version (no key, no connection, another release) every household fails with that
-    reason. Nothing is retried, and nothing is computed locally instead.
+    reason. No failed job is submitted again, and nothing is computed locally instead.
+  - **Broken connections.** A `GET` (version, status, manifest, download) whose connection breaks, or which the proxy
+    answers with `502`, is sent again after 5, 20 and 60 s, each time with a warning in the log, but not beyond the
+    deadline of the batch. It changes nothing on the service. A submission is sent once.
   - **Request.** It is the local source's request without `PathToDatabase` and `CalcSpec.OutputDirectory`, built
     without the LPG's binaries.
   - **Key.** It is read from the environment for each request, sent only over `https`, stored in no attribute, and

@@ -242,8 +242,7 @@ class LpgResultReader:
         """Read one of the LoadProfileGenerator's JSON result files from its path.
 
         A file the source did not produce is an empty string and reads as an empty dictionary, which is how a
-        household without a car or without flexibility events shows. Single quotes in the path are read as double
-        quotes.
+        household without a car or without flexibility events shows.
 
         Args:
             result_file: the file's path, or an empty string.
@@ -251,8 +250,7 @@ class LpgResultReader:
         Returns:
             Union[Dict[str, Any], List[Any]]: the file's JSON object or list, or an empty dictionary.
         """
-        json_acceptable_string = result_file.replace("'", '"')
-        if json_acceptable_string == "":
+        if result_file == "":
             return {}
-        with open(json_acceptable_string, encoding="utf-8") as json_file:
+        with open(result_file, encoding="utf-8") as json_file:
             return cast(Union[Dict[str, Any], List[Any]], json.load(json_file))

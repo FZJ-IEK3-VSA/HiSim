@@ -204,3 +204,13 @@ def test_a_json_result_file_reads_as_its_content_and_a_missing_one_as_an_empty_d
 
     assert LpgResultReader.read_result_json("") == {}
     assert LpgResultReader.read_result_json(str(events)) == [{"Device": "Washing machine"}]
+
+
+@pytest.mark.base
+def test_a_json_result_file_in_a_folder_with_an_apostrophe_is_read(tmp_path: pathlib.Path) -> None:
+    """Catches the path being rewritten before it is opened, so that a run in such a folder does not find its files."""
+    events = tmp_path / "the owner's runs" / "events.json"
+    events.parent.mkdir()
+    events.write_text(json.dumps([{"Device": "Dishwasher"}]), encoding="utf-8")
+
+    assert LpgResultReader.read_result_json(str(events)) == [{"Device": "Dishwasher"}]

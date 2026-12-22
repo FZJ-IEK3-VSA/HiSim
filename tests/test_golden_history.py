@@ -52,6 +52,7 @@ from scripts.golden_kpi_renames import (
     FLEET_WIDE,
     KPI_RENAMES,
     PAIR_RENAMES,
+    MemberRenames,
     canonical_pair,
     kpi_renames_for,
 )
@@ -212,6 +213,38 @@ def test_a_changed_source_member_is_another_series(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr("scripts.golden_history.kpi_renames_for", lambda stem: {})
     history = _history([_floor_area(100.0), _floor_area(110.0, member="OtherBuilding")])
     assert len(history.panels) == 2
+
+
+def test_a_renamed_component_continues_its_series(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches the household's KPIs ending at the rename, or an old flat key refused because it fits both names."""
+    monkeypatch.setattr("scripts.golden_history.kpi_renames_for", lambda stem: {})
+    total = "Residents' total electricity consumption"
+    history = _history(
+        [
+            {f"BUI1.Residents.{total}": 1.0},
+            leaf_map(component(total, "UTSPConnector", 2.0, tag="Residents")),
+            leaf_map(component(total, "Household", 3.0, tag="Residents")),
+        ]
+    )
+    assert [(panel.kpi, panel.values) for panel in history.panels] == [(f"BUI1.Residents.{total} (Household)", (1.0, 2.0, 3.0))]
+
+
+def test_a_member_rename_reaches_the_names_built_from_it_and_only_the_kpi_it_names() -> None:
+    """Catches the energy manager's KPI about the household left behind, or a car's other KPIs moved with its distance."""
+    manager, priority = "L2EMSElectricityController", "Priority for Input_{}_ElectricalPowerConsumption_2"
+    assert MemberRenames.today(manager, priority.format("UTSPConnector")) == (manager, priority.format("Household"))
+    car = "Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0"
+    assert MemberRenames.today(car, "Distance driven") == ("CarDriving_1", "Distance driven")
+    assert MemberRenames.today(car, "Electricity demand for driving") == (car, "Electricity demand for driving")
+
+
+def test_every_renamed_member_is_gone_from_the_goldens_and_its_successor_is_there() -> None:
+    """Catches a rename declared with a name nothing carries, or one still in effect."""
+    leaves = [leaf for path in (REPO_ROOT / "golden_references").glob("*__*.json") for leaf in json.loads(path.read_text("utf-8")).values()]
+    carried = {(leaf["source"]["member"], leaf["name"]) for leaf in leaves if leaf["source"]}
+    for rename in MemberRenames.DECLARED:
+        assert any(member == rename.new and rename.kpi in (None, name) for member, name in carried), rename
+        assert not any(member == rename.old and rename.kpi in (None, name) for member, name in carried), rename
 
 
 def test_a_bare_flat_key_two_leaf_series_could_continue_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:

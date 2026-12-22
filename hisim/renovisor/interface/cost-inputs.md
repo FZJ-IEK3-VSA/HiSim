@@ -649,8 +649,9 @@ HiSim simulating it: `window_shading`, `window_thermal_covers`, `ventilation_sys
 reflective paint, and `vehicles` when a car is charged at home, fully or partly
 (`charging_location` `home` or `mixed`). A combustion car and a car charged at `work` change
 nothing at the home's meter; an electric car that states no location counts as charged at home.
-Each is still accepted and not acted on until its cost row exists, so the flag stays empty in
-every run until then.
+HiSim acts on such a measure, and the flag names it, once its cost database prices everything the
+measure can buy. Until then the measure is accepted, reported `not_implemented_yet` and never flagged;
+the image's capability document says which measures that are.
 
 ## 7. Measured on a real calculation
 

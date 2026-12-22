@@ -1,9 +1,8 @@
 """Tests for the cost subjects of the economics-only measures (``hisim/renovisor/economics_only_costs.py``).
 
 Every economics-only measure states what it buys, its size basis and its renewal rule. The tests take the measure-level
-entries out of ``not_implemented_yet.yaml`` to see the subjects, as the handler's tests do; with the committed list no
-stage acts on these measures and no calculation changes. The parts the house has are tested in
-``test_economics_only_house_parts.py``.
+entries out of ``not_implemented_yet.yaml`` to see the subjects of the listed ones too, as the handler's tests do. The
+parts the house has are tested in ``test_economics_only_house_parts.py``.
 """
 
 import copy

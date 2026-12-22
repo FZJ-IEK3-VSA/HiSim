@@ -282,13 +282,13 @@
   note: "Not read: the building's emitters are dated by its heat generator's installation year."
   tracked: hisim-9mma
 
-# A measure's `cost` block prices the envelope subject an insulation measure or a window or door
-# replacement creates (EconomicContextBuilder.PRICED_FROM_REQUEST). On every other measure it is
+# A measure's `cost` block prices the cost subject of an insulation measure, a window or door replacement,
+# air sealing and foundation insulation (EconomicContextBuilder.PRICED_FROM_REQUEST). On every other measure it is
 # accepted and not read; on the array it is in euro per kWp. The report line sits at the block's own
 # `package.measures[i].cost` path; the `[]` here stands for every measure of the package.
 - path: package.measures[].cost
-  note: HiSim prices this measure from its cost database; a request's cost block is used for envelope
-    measures only so far.
+  note: HiSim prices this measure from its cost database; a request's cost block is used only for insulation,
+    windows, doors and air sealing so far.
   tracked: hisim-5j3h
 
 # --- Measures -------------------------------------------------------------------------------

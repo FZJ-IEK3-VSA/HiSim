@@ -633,12 +633,13 @@ class Translator:
         return self._run_stages(request, original)
 
     def _cost_blocks(self, request: Request, house: Mapping[str, Any], report: MappingReport) -> None:
-        """Report every ``measures[i].cost`` block: used on an envelope measure, listed on any other.
+        """Report every ``measures[i].cost`` block: used where it prices the measure, listed on any other.
 
         The fail-loud stage walks the house, not the package, so a block nobody reads would pass
-        it silently. An envelope measure's block prices its cost subject; any other measure is
-        priced from HiSim's cost database, and its block is asked of ``not_implemented_yet.yaml``
-        like every other leaf the translator does not act on.
+        it silently. The block of an envelope measure, of air sealing and of foundation insulation
+        prices the measure's cost subject; any other measure is priced from HiSim's cost database,
+        and its block is asked of ``not_implemented_yet.yaml`` like every other leaf the translator
+        does not act on.
 
         Args:
             request: The validated request.

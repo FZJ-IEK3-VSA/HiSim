@@ -1,10 +1,13 @@
 """Tests for the two simulation parameters that say where the LoadProfileGenerator's households are computed."""
 
+import json
 import pathlib
+import sys
 from typing import Any
 
 import pytest
 
+from hisim import hisim_main
 from hisim.energy_system.errors import EnergySystemFormatError
 from hisim.energy_system.executor import SimulationParametersReader
 from hisim.energy_system.parameters_format import ParameterFileWriter, ParameterNormalisation
@@ -54,6 +57,39 @@ def test_a_file_names_the_source_and_the_address(tmp_path: pathlib.Path) -> None
 
     assert parameters.lpg_source is LpgSourceKind.PYLPG_SERVICE
     assert parameters.lpg_service_address == "unix:///run/renovisor/backend.sock"
+
+
+class PythonSetup:
+    """A Python setup without components and the ``*.simulation.json`` file it is run with."""
+
+    @staticmethod
+    def parameters(folder: pathlib.Path, monkeypatch: pytest.MonkeyPatch, **values: Any) -> SimulationParameters:
+        """Return the parameters ``hisim_main`` hands the setup function when the JSON file holds the values."""
+        monkeypatch.setattr(sys, "path", list(sys.path))  # hisim_main adds the setup's folders and leaves them there
+        setup = folder / "setup_without_components.py"
+        setup.write_text("def setup_function(my_sim, my_simulation_parameters=None):\n    my_sim.received = my_simulation_parameters\n", encoding="utf-8")
+        day = {"start_date": "2021-01-01T00:00:00", "end_date": "2021-01-02T00:00:00", "seconds_per_timestep": 900}
+        file = folder / "day.simulation.json"
+        file.write_text(json.dumps({**day, **values}), encoding="utf-8")
+        parameters = getattr(hisim_main.initialize_from_python(str(setup), my_simulation_parameters=str(file)), "received")
+        assert isinstance(parameters, SimulationParameters)
+        return parameters
+
+
+def test_the_json_file_of_a_python_setup_names_the_source_too(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches the name of a source accepted in a YAML file only: a JSON file is handed over value by value."""
+    assert PythonSetup.parameters(tmp_path, monkeypatch, lpg_source="PYLPG_SERVICE").lpg_source is LpgSourceKind.PYLPG_SERVICE
+    with pytest.raises(LpgServiceSettingsError, match=r"must be one of \['LOCAL_PYLPG', 'PYLPG_SERVICE'\], not 'UTSP'"):
+        PythonSetup.parameters(tmp_path, monkeypatch, lpg_source="UTSP")
+
+
+@pytest.mark.parametrize("source", ["", "pylpg_service", 1, ["LOCAL_PYLPG"]])
+def test_only_a_member_or_its_exact_name_is_a_source(source: Any) -> None:
+    """Catches a guess at what a misspelt name means, or an error that does not list the names."""
+    assert SimulationParameters.validated_lpg_source("LOCAL_PYLPG") is LpgSourceKind.LOCAL_PYLPG
+    assert SimulationParameters.validated_lpg_source(LpgSourceKind.PYLPG_SERVICE) is LpgSourceKind.PYLPG_SERVICE
+    with pytest.raises(LpgServiceSettingsError, match="LOCAL_PYLPG.*PYLPG_SERVICE"):
+        SimulationParameters.validated_lpg_source(source)
 
 
 @pytest.mark.parametrize(

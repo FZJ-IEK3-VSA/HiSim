@@ -70,7 +70,6 @@ from hisim.setup_rules.registry import SetupRuleRegistry
 from hisim.setup_rules.rule import RuleStage, SetupRuleViolation
 from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, ConfiguredDocument, LoadedDocument
 from hisim.setup_rules.wiring import UnconsumedSource
-from hisim.loadtypes import LpgSourceKind
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import (
     ComponentTraceSettings,
@@ -111,9 +110,6 @@ class SimulationParametersReader:
 
     #: Key holding the call recorder's settings, which arrive as a mapping (:class:`ComponentTraceSettings`).
     COMPONENT_TRACE_KEY: str = "component_trace"
-
-    #: Key holding who computes the LoadProfileGenerator's households, which arrives as a member name.
-    LPG_SOURCE_KEY: str = "lpg_source"
 
     @classmethod
     def read(cls, path: Path) -> SimulationParameters:
@@ -178,9 +174,6 @@ class SimulationParametersReader:
         try:
             if prepared.get(cls.COMPONENT_TRACE_KEY) is not None:
                 prepared[cls.COMPONENT_TRACE_KEY] = ComponentTraceSettings.from_mapping(prepared[cls.COMPONENT_TRACE_KEY])
-            source_name = prepared.get(cls.LPG_SOURCE_KEY)
-            if isinstance(source_name, str) and source_name in LpgSourceKind.__members__:
-                prepared[cls.LPG_SOURCE_KEY] = LpgSourceKind[source_name]
             return SimulationParameters(**prepared)
         except (
             TypeError, SimulationWindowError, WeatherYearError, PartLoadThresholdError, ComponentTraceSettingsError, LpgServiceSettingsError

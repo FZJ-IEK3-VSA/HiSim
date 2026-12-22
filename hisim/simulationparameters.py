@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import numbers
 import os
-from typing import Any, ClassVar, List, Optional, Sequence, Tuple
+from typing import Any, ClassVar, List, Optional, Sequence, Tuple, Union
 import enum
 import urllib.parse
 
@@ -219,7 +219,7 @@ class SimulationParameters:
         weather_year: Optional[int] = None,
         part_load_above_seconds: Optional[float] = None,
         component_trace: Optional[ComponentTraceSettings] = None,
-        lpg_source: Optional[LpgSourceKind] = None,
+        lpg_source: Optional[Union[LpgSourceKind, str]] = None,
         lpg_service_address: Optional[str] = None,
     ):
         """Initialize the SimulationParameters.
@@ -295,7 +295,8 @@ class SimulationParameters:
                 :mod:`hisim.component_trace`). ``None`` (the default) records nothing, and the simulator does not
                 import the recorder. Recording changes no result.
             lpg_source: Who computes the households the cache does not hold (:class:`~hisim.loadtypes.LpgSourceKind`):
-                the local LoadProfileGenerator or the backend's pylpg service. ``None`` (the default) means
+                the local LoadProfileGenerator or the backend's pylpg service, as a member or, from a parameters file, by its
+                name (``"PYLPG_SERVICE"``). ``None`` (the default) means
                 :attr:`DEFAULT_LPG_SOURCE`, the local one. The same household has the same profile from both, so the
                 choice is in no cache key. A shipped profile is read from its files whatever this says.
             lpg_service_address: Where the pylpg service is: ``https://host/prefix``, whose key comes from the environment
@@ -367,14 +368,26 @@ class SimulationParameters:
     DEFAULT_LPG_SERVICE_ADDRESS: ClassVar[str] = "https://its11205.its.kfa-juelich.de/renoapi"
 
     @classmethod
-    def validated_lpg_source(cls, lpg_source: Optional[LpgSourceKind]) -> LpgSourceKind:
-        """Return the source, :attr:`DEFAULT_LPG_SOURCE` for ``None``, or refuse what is no source.
+    def validated_lpg_source(cls, lpg_source: Optional[Union[LpgSourceKind, str]]) -> LpgSourceKind:
+        """Return the source, from its name too and :attr:`DEFAULT_LPG_SOURCE` for ``None``, or refuse what is no source.
+
+        A parameters file, YAML or JSON, holds the name; code passes the member. Example: ``"PYLPG_SERVICE"`` and
+        ``LpgSourceKind.PYLPG_SERVICE`` both give the member.
+
+        Args:
+            lpg_source: the source, its name or ``None``.
+
+        Returns:
+            LpgSourceKind: the source.
 
         Raises:
-            LpgServiceSettingsError: if it is not a member of :class:`~hisim.loadtypes.LpgSourceKind`.
+            LpgServiceSettingsError: if it is neither a member of :class:`~hisim.loadtypes.LpgSourceKind` nor a member's
+                name; the message lists the names.
         """
         if lpg_source is None:
             return cls.DEFAULT_LPG_SOURCE
+        if isinstance(lpg_source, str) and lpg_source in LpgSourceKind.__members__:
+            return LpgSourceKind[lpg_source]
         if not isinstance(lpg_source, LpgSourceKind):
             raise LpgServiceSettingsError(f"lpg_source must be one of {[kind.name for kind in LpgSourceKind]}, not {lpg_source!r}.")
         return lpg_source

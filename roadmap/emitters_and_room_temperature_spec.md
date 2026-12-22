@@ -10,7 +10,8 @@ emitter type and the heat generator, kept emitters keep theirs; §4.8, Appendix 
 §4.8.4: the translator writes the class for every origin, not for kept emitters alone) and 2026-12-14 (D12: kept
 emitters keep their design point also when the package replaces a heat pump by a boiler or district heating), and
 amended 2026-12-15 (the heat pump is rated at T_dd, without the 52 °C floor; bead
-hisim-renovisor-drop-52c-rating-floor-3c7r). PR 1 (#1310)
+hisim-renovisor-drop-52c-rating-floor-3c7r) and 2026-12-22 (D6: a T_dd outside 12 to 90 °C is refused; D14: the price of
+a kept heat pump). PR 1 (#1310)
 and PR 2 (#1315) are merged, the rating at the set temperature (#1339) too, and PR 3 (#1369) and PR 4 of §6 build D11 to D14. The step-length dependence of
 case B (§7, Appendix A.7) is understood and does not block this spec (owner, 2026-11-07). Owner: Noah. Epics:
 hisim-hydronics-fxix (beads hisim-s9h7, hisim-emitter-design-point-by-generator-f3c5),
@@ -146,6 +147,10 @@ not 1.4–3.8 K above it; the owner's three variants and their reasons are in §
 **D6 — a generator that cannot reach the emitters' need runs anyway, and the result flags it** (owner, 2026-11-03).
 RenoVisor compares packages, so a package with a heat pump on old 70/55 °C radiators is a result, not a refusal.
 Consequence: the underheating KPIs and the "generator cannot reach" flags of §4.5.
+*Amendment (owner, 2026-12-22, bead hisim-renovisor-drop-52c-rating-floor-3c7r):* a heat pump whose T_dd lies outside
+the 12 to 90 °C its assemblies declare for the rating flow temperature is refused with a translator error (exit 3)
+instead of being rated at the limit. The mockup's house did not reach the limit: kept 70/55 °C radiators in rooms at
+27 °C need 82.7 °C.
 
 **D7 — the delivered heat enters the building's air node, for every emitter type** (owner, 2026-11-03). Floor heat
 into the 5R1C mass node is not physical: +10 to +14 % yearly heat in the measurement (Appendix A.8); radiant shares
@@ -270,6 +275,11 @@ at max(T_dd, 52 °C) until hisim-heat-pump-model-rework-fpqz.5 replaces hplib's 
 35/28 °C under every generator; a stated `design_flow_temperature_in_celsius` is not read (Q2 of §9).
 *Amendment (owner, 2026-12-15, bead hisim-renovisor-drop-52c-rating-floor-3c7r):* with the sourced relative-capacity
 law in place, the 52 °C floor is dropped and the heat pump is rated at T_dd itself (§4.6).
+*Amendment (owner, 2026-12-22, same bead):* of the W35 and W55 outputs an existing heat pump states, the simulation
+takes the one nearer the package's T_dd, and the cost side the one nearer T_dd before any measure. A heat pump the
+package keeps is the same machine, so its renewal costs the same in the do-nothing reference and in a package that
+only changes the emitters. For example, 14 kW at W35 and 12 kW at W55 with new floor heating is simulated with 14 kW
+and priced at 12 kW.
 
 ## 3. Terms
 
@@ -613,8 +623,7 @@ occurred.
   writes T_dd itself; a floor-heated house rates at 35 °C. The T_dd line's note names the field and the value written
   there. The derived T_dd is checked against the heat pump assemblies' `flow_temperature_in_celsius` range,
   12 to 90 °C (the room set point's lower bound to the stated design-flow upper bound): a non-finite T_dd or one
-  below 12 °C fails the translation loudly, while T_dd above 90 °C clamps the rating temperature to 90 °C and keeps
-  T_dd itself un-clamped so flag (a) still fires per D6; the sourced capacity law extrapolates outside its 24 to
+  outside that range fails the translation (D6 as amended 2026-12-22); the sourced capacity law extrapolates outside its 24 to
   65 °C evidenced range and refuses a non-positive capacity rather than clamping it.
 - *Amended (owner, 2026-12-05):* a package that gives a house without a water circuit its first one (the base case
   is direct electric heating, the package brings a heat pump without the emitter measure) gets new emitters, rated

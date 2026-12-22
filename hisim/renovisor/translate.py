@@ -1593,7 +1593,6 @@ def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heatin
                 "the heat pump is rated at its emitters' design-day supply, which needs the emitters",
             )
         component = BaseFiles.generator_component(state.base_file_name)
-        supply = design_day.supply_temperature_in_celsius()
         rating_flow = design_day.rating_flow_temperature_in_celsius()
         target = Targets.describe(component, Targets.FLOW_TEMPERATURE)
         state.write(
@@ -1603,7 +1602,7 @@ def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heatin
             source="the emitters' design-day supply",
             note="the heat pump is rated at the supply its emitters need on the design day",
         )
-        state.report.defaulted(DesignDay.REPORT_PATH, supply, note=design_day.note(target), target=target)
+        state.report.defaulted(DesignDay.REPORT_PATH, rating_flow, note=design_day.note(target), target=target)
     if not state.present(path):
         return
     if heating.flow_temperature_in_celsius is None:

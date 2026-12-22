@@ -1,16 +1,13 @@
-"""Heat-pump design-day rating tests: no 52 °C floor, 90 °C upper clamp with flag (a), and baseline asset sizing.
+"""Heat-pump design-day rating tests: no 52 °C floor, a refusal outside 12 to 90 °C, and the kept heat pump's price.
 
-Bead ``hisim-renovisor-drop-52c-rating-floor-3c7r`` and owner decisions B1/B2:
-- Heat pumps rate at ``min(T_dd, 90 °C)`` without the former 52 °C floor; ``T_dd < 12 °C`` or non-finite fails loudly.
-- When ``T_dd > 90 °C``, the rating point is clamped to 90 °C while ``DesignDay.supply_temperature_in_celsius`` stays
-  un-clamped so flag (a) (``DesignDaySupply.cannot_reach``) still fires per emitter spec D6.
-- An untouched existing heat pump keeps its ``baseline_twin`` size in the economic register so its renewal cost is
-  identical in the do-nothing reference and an emitter-only retrofit plan.
+- A heat pump is rated at the emitters' design-day supply T_dd, without the former 52 °C floor; a T_dd that is not
+  finite or lies outside the assemblies' 12 to 90 °C fails loudly.
+- An untouched existing heat pump keeps its ``baseline_twin`` size in the economic register, so its renewal cost is
+  identical in the do-nothing reference and in a plan that only changes the emitters.
 """
 
 import copy
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, Dict, List, Mapping
 
 import pytest
@@ -19,7 +16,7 @@ from hisim.loadtypes import ComponentType, DesignSupplyClass, HeatDistributionSy
 from hisim.renovisor.apply import apply
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import RealizedTwin
-from hisim.renovisor.emitters import DesignDay, DesignDaySupply, EmitterOrigin, EmitterRating
+from hisim.renovisor.emitters import DesignDay, EmitterOrigin, EmitterRating
 from hisim.renovisor.request import Request
 from hisim.renovisor.translate import BaseFiles, TranslatedSystem, Translator
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
@@ -53,7 +50,7 @@ def _realized(system: TranslatedSystem) -> Dict[str, Any]:
 
 
 class TestDesignDayRatingBounds:
-    """``DesignDay.rating_flow_temperature_in_celsius`` drops the 52 °C floor and clamps > 90 °C."""
+    """``DesignDay.rating_flow_temperature_in_celsius`` has no 52 °C floor and refuses a T_dd outside 12 to 90 °C."""
 
     def test_a_heat_pump_is_rated_at_the_design_day_supply_without_a_floor(self) -> None:
         """No 52 °C floor: the rating point is T_dd itself, so floor-heated houses rate at 35 °C."""
@@ -93,54 +90,15 @@ class TestDesignDayRatingBounds:
 
         assert 12.0 < supply < DesignDay.MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS + 0.1
 
-    def test_a_derived_supply_above_90_clamps_rating_and_still_fires_flag_a(self) -> None:
-        """T_dd > 90 °C clamps the HP rating to 90 °C while keeping T_dd un-clamped so flag (a) fires (D6)."""
-        design_day = DesignDay(
-            100_000.0, 1_000.0, 20.0, HeatDistributionSystemType.RADIATOR, DesignSupplyClass.CONVENTIONAL
-        )
-        unclamped_t_dd = design_day.supply_temperature_in_celsius()
-        clamped_rating = design_day.rating_flow_temperature_in_celsius()
+    def test_a_derived_supply_above_the_assembly_range_is_refused(self) -> None:
+        """A T_dd above 90 °C stops the translation: the heat pump must not be rated silently at the limit instead."""
+        design_day = DesignDay(100_000.0, 1_000.0, 20.0, HeatDistributionSystemType.RADIATOR, DesignSupplyClass.CONVENTIONAL)
 
-        assert unclamped_t_dd > 90.0
-        assert clamped_rating == pytest.approx(DesignDay.MAXIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS)
-        note = design_day.note("HeatPump.config.flow_temperature_in_celsius")
-        assert f"{unclamped_t_dd:.1f} °C" in note
-        assert "written as min(T_dd, 90 °C) = 90.0 °C" in note
+        with pytest.raises(TranslatorError) as raised:
+            design_day.rating_flow_temperature_in_celsius()
 
-        realized_record = SimpleNamespace(
-            components={
-                "HeatDistributionController": SimpleNamespace(config={}, class_path="hisim.HeatDistributionController"),
-                "HeatingCurveController": SimpleNamespace(
-                    config={
-                        "building_heating_load_in_watt": 100_000.0,
-                        "emitter_design_load_in_watt": 1_000.0,
-                        "set_heating_temperature_for_building_in_celsius": 20.0,
-                        "heat_distribution_system_type": "RADIATOR",
-                        "emitter_design_supply_temperature_in_celsius": 70.0,
-                        "emitter_design_return_temperature_in_celsius": 55.0,
-                        "heating_reference_temperature_in_celsius": -7.0,
-                    },
-                    class_path="hisim.HeatingCurveController",
-                ),
-                HEAT_PUMP: SimpleNamespace(
-                    config={
-                        "model": "Generic",
-                        "group_id": 1,
-                        "heating_reference_temperature_in_celsius": -7.0,
-                        "flow_temperature_in_celsius": clamped_rating,
-                        "set_thermal_output_power_in_watt": 100_000.0,
-                    },
-                    class_path=f"hisim.components.more_advanced_heat_pump.heat_pump.{HEAT_PUMP}",
-                ),
-            }
-        )
-        flag_a = DesignDaySupply.of_realized(realized_record, HEAT_PUMP)
-
-        assert flag_a is not None
-        assert flag_a.required_supply_temperature_in_celsius == pytest.approx(unclamped_t_dd)
-        assert flag_a.required_supply_temperature_in_celsius > 90.0
-        assert flag_a.maximal_supply_temperature_in_celsius == pytest.approx(75.0)
-        assert flag_a.cannot_reach() is True
+        assert "outside the heat pump assemblies' flow_temperature_in_celsius range [12, 90] °C" in raised.value.message
+        assert design_day.supply_temperature_in_celsius() > 90.0
 
 
 class TestFloorHeatingAndBaselineAssetSizing:
@@ -221,3 +179,4 @@ class TestFloorHeatingAndBaselineAssetSizing:
         assert plan_old.size == pytest.approx(ref_old.size)
         assert line is not None and line.value == pytest.approx(12.0)
         assert "the rated output the request states, power_w55_in_watt" in (line.note or "")
+        assert "costs the same with and without the package" in (line.note or "")

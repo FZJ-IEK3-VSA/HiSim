@@ -132,7 +132,7 @@ class HeatedZoneDay:
         self.building = Building(
             config=OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME), my_simulation_parameters=parameters
         )
-        self.building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
+        OneDaySnapshot.hand_over_the_synthetic_day(self.building)
         self.source_outputs = OneDaySnapshot.wire_synthetic_inputs(self.building)
         for channel_name, source_output in self.source_outputs.items():
             # The balance finds an input port's column by the source the wiring recorded, as a run's connection does.

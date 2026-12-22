@@ -62,12 +62,6 @@ class Systems:
     preset: aachen
 """
 
-    #: A second weather station, for the one rule that needs two sources of the same port.
-    OTHER_WEATHER: ClassVar[str] = """  other_weather:
-    class: hisim.components.weather.Weather
-    preset: aachen
-"""
-
     #: A building taking the weather, the room thermostat's band and the heating curve's heating season through its
     #: declared defaults. Its remaining inputs — the occupancy's heat gains, the heat distribution's delivered power —
     #: are optional, so with the weather, a thermostat and a heating curve it is a complete, wireable system.
@@ -417,29 +411,27 @@ def test_an_input_fed_by_two_sources_is_rejected(tmp_path: Path) -> None:
     """
     entries = (
         Systems.WEATHER
-        + Systems.OTHER_WEATHER
-        + """  building:
+        + """  thermostat:
+    class: hisim.components.room_thermostat.RoomThermostat
+    preset: reference_band
+  building:
     class: hisim.components.building.Building
     preset: german_single_family_home
-    sizing_sources:
-      weather_identity: weather.weather_identity
-      heating_reference_temperature_in_celsius: weather.heating_reference_temperature_in_celsius
     inputs:
       - weather
       - input: TemperatureOutside
-        from: other_weather.TemperatureOutside
+        from: thermostat.SetHeatingTemperatureInCelsius
 """
     )
-    # Two weathers make both of the building's weather facts ambiguous -- the weather identity and the
-    # design temperature the weather owns since D-21 -- and sizing runs before wiring, so the fixture
-    # names a source for each: this test is about the second feed, not about which weather sizes it.
+    # The second source is no weather: a building beside two weathers is refused before the wiring, by the
+    # preparation phase, which cannot say from which of them to compute its solar gains.
 
     with pytest.raises(EnergySystemWiringError) as failure:
         Systems.build(entries, tmp_path)
 
     assert failure.value.error_id.value == "EF-26"
     assert "building.TemperatureOutside" in str(failure.value)
-    assert "other_weather" in str(failure.value) and "weather.TemperatureOutside" in str(failure.value)
+    assert "thermostat.SetHeatingTemperatureInCelsius" in str(failure.value) and "weather.TemperatureOutside" in str(failure.value)
 
 
 @pytest.mark.base

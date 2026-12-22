@@ -73,7 +73,7 @@ rules:
         # store writes its count of newly computed profiles
         # (<cache>/lpg/newly_computed/).
         - /hisim/caching/
-        - /hisim/components/building/building.py
+        - /hisim/components/building/preparation.py
         - /hisim/components/generic_car.py
         - /hisim/components/generic_pv_system/preparation.py
         - /hisim/components/solar_thermal_system.py

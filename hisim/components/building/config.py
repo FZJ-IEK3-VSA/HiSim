@@ -2,7 +2,8 @@
 
 Holds ``BuildingConfig`` with its named default preset, its TABULA constructor and the sizing
 facts it contributes to every other component of a scenario. The physics behind those facts is
-``BuildingInformation`` in ``information.py``, which the contribution calls.
+``BuildingInformation`` in ``information.py``, which the contribution calls. It also declares the building's
+preparation step, whose functions are in ``preparation.py``.
 """
 
 # pylint: disable=cyclic-import
@@ -15,6 +16,9 @@ from typing import ClassVar, Optional, Tuple
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt
+from hisim.components.building import solar_gains
+from hisim.components.building.preparation import SolarGainsStep
+from hisim.components.building.solar_gains import SolarGainsInputs
 from hisim.config import (
     ComponentID,
     ConfigBase,
@@ -29,6 +33,7 @@ from hisim.config import (
     preset,
     sized_field,
 )
+from hisim.preparation.step import PreparationStep, PreparedKind
 
 
 def _technical_room_location_of_the_tabula_row(ctx: SizingContext, own: OwnFields) -> lt.InstallationLocation:
@@ -229,6 +234,20 @@ class BuildingConfig(ConfigBase):
                 "technical_room_location",
             ),
             compute=sizing_facts,
+        ),
+    )
+
+    #: The building's one preparation step (``roadmap/preparation_phase_spec.md`` §4.2): the solar gains through its windows
+    #: over the run's window, computed from the prepared weather, keyed by the producer's code and inputs and filed in
+    #: the cache.
+    PREPARATION_STEPS: ClassVar[Tuple[PreparationStep, ...]] = (
+        PreparationStep(
+            kind=PreparedKind.BUILDING_SOLAR_GAIN_SERIES,
+            reads=(PreparedKind.WEATHER_SERIES,),
+            requests_of=SolarGainsStep.requests_of,
+            produce_missing=SolarGainsStep.produce_missing,
+            key_module=solar_gains,
+            filed_request_types=(SolarGainsInputs,),
         ),
     )
 

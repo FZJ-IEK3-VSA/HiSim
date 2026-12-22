@@ -372,7 +372,7 @@ def test_prepare_warms_an_empty_cache_so_that_a_second_preparation_computes_noth
     assert "lpg_household_result: 1 cache entries" in capsys.readouterr().out
     assert len(computed) == 1
     lines = {line["kind"]: line["entries"] for line in json.loads((out / PreparationManifest.FILE_NAME).read_text(encoding="utf-8"))}
-    assert sorted(lines) == ["lpg_household_result", "pv_series", "weather_series"]
+    assert sorted(lines) == ["building_solar_gains", "lpg_household_result", "pv_series", "weather_series"]
     for [entry] in lines.values():
         assert Path(entry["cache_file"]).is_file() and Path(entry["cache_file"]).parent == cache
     assert lines["lpg_household_result"][0]["key"] == LpgProfileStore.key_of(computed[0]).digest

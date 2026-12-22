@@ -280,7 +280,9 @@ Enforcement, in the run and in a test:
 Checked on today's code: the weather and the connector have no sized field; the PV system's are `power_in_watt`,
 `installation_location` and `weather_identity`; the building's are `heating_reference_temperature_in_celsius`,
 `technical_room_location` and `weather_identity`; the car's is `occupancy_identity`. None of them enters today's
-producer requests.
+producer requests. The building's windows needed one change for it (PR 14): `BuildingInformation` reads the outside
+design temperature for the heating load, so the step asks `BuildingInformation.window_geometries_of`, which runs only
+the pipeline's first two steps, the TABULA row and the areas.
 
 ### 4.5 Cache keys (proposed)
 
@@ -311,12 +313,14 @@ producer requests.
     household result.
   - Weather, PV and solar gains: no miss expected, because the request classes and producer modules stay as they
     are. Each of the three PRs asserts the key digest of one fixed request before and after. The weather's keys did
-    not move (PR 12), and neither did the PV system's (PR 13).
+    not move (PR 12), and neither did the PV system's (PR 13) or the solar gains' (PR 14).
   - **To correct in the next PR that moves these keys anyway.** A package's `__init__.py` is part of the key of its
     producer, so PR 12 and PR 13 left two of them as they were. In `hisim/components/weather/__init__.py` the docstring
     still says that `weather.py` looks the cache up; that moved to `preparation.py`. In
     `hisim/components/generic_pv_system/__init__.py` it says the same of `pv_system.py`, and the names `read_pv_series`
     and `write_pv_series` still point there, so `pv_system.py` imports them from `preparation.py` only to pass them on.
+    `hisim/components/building/solar_gains.py` and `hisim/components/generic_pv_system/calculation.py` still say that the
+    weather component publishes the weather's key to the SimRepository for them; the phase hands it to the steps.
 
 ### 4.6 How results reach components (proposed)
 
@@ -327,6 +331,10 @@ configuration's step got.
   PreparedKind.WEATHER_SERIES)` in `i_prepare_simulation`. The simulator hands the store to every component it
   adds, as it hands over the SimRepository. A missing result raises `SeriesNotPreparedError` naming component and
   kind; nothing is computed as a fallback.
+- Since PR 14 nothing in `hisim/` reads the weather's whole-series entries: `Weather.RUN_WINDOW_*`,
+  `Weather.SERIES_ARTIFACT_KEY` and the 24 h temperature forecast are published for no reader. PR 15 removes them. The
+  weather's location and its year, small values that B9 allows, have no reader in `hisim/` either; whether they go too
+  is PR 15's to decide.
 - A component never reads another component's result. What the PV step needs from the weather it gets in the
   phase, through `upstream`. The SimRepository entries for whole series (`Weather.RUN_WINDOW_*`,
   `SERIES_ARTIFACT_KEY`, `CarProfileHandover`) are deleted, and principle B9 of
@@ -570,6 +578,21 @@ configuration's step got.
 - **Keys.** The digest of one fixed weather, PV and solar-gains request is the same before and after its PR.
 
 ## 7. Measured results
+
+**What the building's step changes (PR 14).** `basic_household` over the whole of 2021 at 60 s, warm cache, three runs
+each, one process at a time:
+
+| | before | after |
+|---|---|---|
+| Highest memory from the end of the preparation to the 100th timestep | 548 to 553 MB | 443 MB |
+| Memory at the 100th timestep | 455 to 460 MB | 443 MB |
+| Highest memory of the whole run | 2,495 MB | 2,494 MB |
+
+The building used to copy six weather series into tuples in the first timestep, also when its gains were in the cache.
+Now only a miss copies them, in the preparation. The run time does not change.
+
+RenoVisor's `windows` measure changes the windows' U-value only, so all stages of a house share one series of solar gains
+today. A stage with other window areas or another solar transmittance gets its own.
 
 **What the PV system's step changes (PR 13).** `basic_household` with six PV systems of five different orientations,
 modules or inverters, over the whole of 2021 at 60 s, warm cache, three runs each, one process at a time:

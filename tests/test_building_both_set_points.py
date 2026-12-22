@@ -133,7 +133,7 @@ def run_synthetic_day(
         OneDaySnapshot.config_for(OneDaySnapshot.SCALED_VARIANT_NAME), both_set_points_every_step=both_set_points_every_step
     )
     building = Building(config=config, my_simulation_parameters=OneDaySnapshot.simulation_parameters())
-    building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
+    OneDaySnapshot.hand_over_the_synthetic_day(building)
     source_outputs = OneDaySnapshot.wire_synthetic_inputs(building, OneDaySnapshot.SCALED_VARIANT_NAME)
     fft.add_global_index_of_components([*source_outputs.values(), building])
     stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs.values(), building]))

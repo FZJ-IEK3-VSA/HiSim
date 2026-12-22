@@ -46,7 +46,7 @@ from hisim import utils
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.simulationparameters import SimulationParameters
-from tests.functions_for_testing import add_global_index_of_components, get_number_of_outputs, prepare_alone
+from tests.functions_for_testing import add_global_index_of_components, get_number_of_outputs, prepare_together
 
 # Path to the system setup module and its recorded energy-system twin, resolved
 # relative to the repository root so the tests work regardless of the working directory.
@@ -82,7 +82,6 @@ def test_building_simulates_without_occupancy_connections() -> None:
     my_weather = weather.Weather(
         config=my_weather_config, my_simulation_parameters=my_simulation_parameters
     )
-    prepare_alone(my_weather, repo)
 
     # Building — default German single-family home, no occupancy component
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
@@ -99,8 +98,7 @@ def test_building_simulates_without_occupancy_connections() -> None:
     my_building = building.Building(
         config=my_building_config, my_simulation_parameters=my_simulation_parameters
     )
-    my_building.set_sim_repo(repo)
-    my_building.i_prepare_simulation()
+    prepare_together(repo, my_weather, my_building)
 
     # Connect weather channels (mandatory inputs) — but deliberately leave
     # occupancy_heat_gain_channel and device_heat_gain_channel unconnected.

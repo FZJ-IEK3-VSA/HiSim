@@ -7,7 +7,8 @@ carries a fingerprint of its own source, so a change to the way the series is co
 served from a cache written before it (the #628 cache finding, and ``roadmap/cache_service_spec.md`` §3).
 The preparation phase runs it before sizing (:mod:`hisim.components.weather.preparation`), and the component
 looks the finished series up. What is left here is the component around that series -- its outputs, the location entry, the 24 h
-temperature forecast and the series over the run's window the Building reads.
+temperature forecast and the series over the run's window, which nothing in HiSim reads any more (they go with
+PR 15 of ``roadmap/preparation_phase_spec.md`` §9).
 """
 
 from typing import Any, ClassVar, FrozenSet, List, Optional
@@ -102,9 +103,7 @@ class Weather(DataSourceComponent):
 
     # Keys under which this component publishes its series over the run's window -- the simulated
     # period, one value per timestep -- into the per-simulation repository
-    # (``self.simulation_repository``). They live here, on the writer, so that the reader -- the solar
-    # gains of the Building -- imports the name instead of repeating a string
-    # literal that could drift away from the writer's. Each series starts at the run's start, also for
+    # (``self.simulation_repository``). Each series starts at the run's start, also for
     # a run that does not start on 1 January; see run_window_of.
     RUN_WINDOW_TEMPERATURE_OUTSIDE: str = "weather_run_window_temperature_outside_in_celsius"
     RUN_WINDOW_DIFFUSE_HORIZONTAL_IRRADIANCE: str = (
@@ -355,10 +354,9 @@ class Weather(DataSourceComponent):
         self.window_offset_in_timesteps = self.year_series.run_window_offset(self.my_simulation_parameters)
 
         # Publish the weather series over the run's window into this simulation's repository,
-        # unconditionally. The Building needs the whole window rather than the current timestep: it
-        # computes its solar gains from it in the first timestep.
-        # What is published are views of the prepared arrays, not copies, until the Building takes the
-        # series in the preparation phase itself (preparation spec §9, PR 14 and 15).
+        # unconditionally, as views of the prepared arrays, not copies. The PV system and the Building
+        # take the series in the preparation phase, so nothing in HiSim reads these entries any more;
+        # they go with the sizing fact ``weather_identity`` (preparation spec §9, PR 15).
         # It is the per-simulation repository, created by the Simulator and cleared when the run
         # ends, so no array outlives the run that computed it and a second simulation in the same
         # process cannot read this one's weather.

@@ -295,7 +295,7 @@ corrections:
       averages the U-values of a facade by area, so the wall as built would appear as 0.73 instead of 2.56 W/m2K
       (AB.01), the refurbished one as worse than that, and a planned insulation would start from the diluted value.
     source: >-
-      Columns A_Wall_2, Code_Wall_2, U_Wall_2 and b_Transmission_Wall_2 of the same rows. Not yet decided by the owner.
+      Columns A_Wall_2, Code_Wall_2, U_Wall_2 and b_Transmission_Wall_2 of the same rows. Owner decision of 2026-12-22.
     columns:
       A_Wall_2:
         ES.ME.AB.01.Gen.ReEx.001.001: {table: 918, corrected: 0}

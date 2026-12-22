@@ -229,8 +229,9 @@ def _ruling_errors(database: CostDatabase, record: ParameterProvenance, estimate
 
     A corrected value stands in a device or price row whose note says that no second estimate confirms the correction,
     and every excerpt that proves the error stands in the notes of a registry entry with the page's address. A decided
-    value cites, beside the batch, the registry entry of the decision, an EXPERT_ESTIMATE of author `human` whose
-    citation says that deciding was no check of the sources. A value without a decision cites no such entry.
+    value has the author `human` and cites, beside the batch, the registry entry of the decision, an EXPERT_ESTIMATE of
+    author `human` whose citation says that deciding was no check of the sources. A value without a decision cites no
+    such entry.
 
     Args:
         database: The loaded cost database, for its source registry.
@@ -258,6 +259,8 @@ def _ruling_errors(database: CostDatabase, record: ParameterProvenance, estimate
     if estimate.owner_decision is not None:
         decision_id = estimate.owner_decision.source_id
         source = entries[decision_id]
+        if record.author != EvidenceAuthor.HUMAN:
+            errors.append(f"{record.parameter} was decided by the owner, so its author must be human.")
         if decision_id not in record.source_ids:
             errors.append(f"{record.parameter} was decided by the owner, but does not cite the decision {decision_id!r}.")
         if source.kind != "EXPERT_ESTIMATE" or source.authorship.author != EvidenceAuthor.HUMAN or OwnerDecision.CITATION_PHRASE not in source.citation:
@@ -266,7 +269,7 @@ def _ruling_errors(database: CostDatabase, record: ParameterProvenance, estimate
 
 
 def _check_committed_estimates(database: CostDatabase, batches: Dict[str, EstimateBatch], report: ValidationReport) -> Set[Tuple[str, str]]:
-    """Check every committed value that is an AI estimate or cites a batch against its batch, errors into `report`.
+    """Check every committed value that is an AI estimate or cites a batch or an owner decision against its batch, errors into `report`.
 
     Returns:
         The ``(batch name, parameter)`` pairs whose estimate a committed value cites.
@@ -279,15 +282,19 @@ def _check_committed_estimates(database: CostDatabase, batches: Dict[str, Estima
     used: Set[Tuple[str, str]] = set()
     for record in records:
         names = [name for name in (registry.entries[source_id].estimate_batch for source_id in record.source_ids) if name is not None]
-        is_ai_estimate = record.evidence_class == EvidenceClass.JUDGEMENT and record.author in CommittedEstimates.AI_AUTHORS
+        is_judgement = record.evidence_class == EvidenceClass.JUDGEMENT
+        is_ai_estimate = is_judgement and record.author in CommittedEstimates.AI_AUTHORS
         if not names:
             if is_ai_estimate and not CommittedEstimates.LEGACY_SOURCE_IDS & set(record.source_ids):
                 report.errors.append(f"{record.parameter} is an AI estimate that cites no estimate batch; an AI estimate is committed only with its batch file.")
-            continue
-        if len(names) > 1 or not is_ai_estimate:
-            report.errors.append(f"{record.parameter} cites estimate batches {names}; a value citing a batch is one AI judgement from one batch.")
+            if any(OwnerDecision.CITATION_PHRASE in registry.entries[source_id].citation for source_id in record.source_ids):
+                report.errors.append(f"{record.parameter} cites a decision of the owner, but not the batch that holds the estimates decided about.")
             continue
         estimate = batches[names[0]].estimates.get(record.parameter) if names[0] in batches else None
+        is_decided = is_judgement and estimate is not None and estimate.owner_decision is not None
+        if len(names) > 1 or not (is_ai_estimate or is_decided):
+            report.errors.append(f"{record.parameter} cites estimate batches {names}; it must be one AI judgement from one batch, or the owner's decision about it.")
+            continue
         if estimate is None:
             if names[0] in batches:
                 report.errors.append(f"{record.parameter} cites estimate batch {names[0]}, which states no estimate of it.")

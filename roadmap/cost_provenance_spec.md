@@ -609,15 +609,15 @@ blocks that state another value, which the committed value must then equal
 | the two estimates | agree | may disagree; `agrees` states it |
 | holds | the error, the original value, the corrected value, the calculation, and per page its registry id and the excerpt that proves the error | the decided value with its band, the date, the owner's wording, the registry id of the decision |
 | refused when | the corrected best estimate lies outside either band, the band grows, the original value is not the first estimate, a text is missing, or the registry entry has no address or does not quote the excerpt | the wording is missing, the date lies before the batch, or the registry entry is not an `EXPERT_ESTIMATE` of author `human` whose citation says "a decision, not a check of the sources" |
-| the row | its note says that no second estimate confirms the correction | the value cites the batch and the decision |
+| the row | its note says that no second estimate confirms the correction | the value has the author `human` and cites the batch and the decision |
 
 An exact estimate, such as a VAT rate, has no band, so its correction is always the owner's case. Both blocks exist for
 fields of device and energy price rows only: the rates of an escalation table and the points of a CO2 price path share
 one statement of sources, so a single number of them cannot cite a decision, and the loader refuses the block.
 
-A decided value keeps the author `ai`. The author `human` would fit the words "who set the value" (§3), but published
-KPIs count `human` and `ai_checked_by_human` as reviewed (`hisim/renovisor/interface/cost-inputs.md`), and choosing
-between two estimates is no check of their sources (D12). The cited decision shows the person's part.
+A decided value has the author `human`, because a person set it (§3). It is not `ai_checked_by_human`: choosing between
+two estimates is no check of their sources (D12), and the cited decision says so. Published KPIs count a `human` value
+as reviewed (`hisim/renovisor/interface/cost-inputs.md`).
 
 Until bead
 hisim-cost-citation-checks-6doj adds excerpts, `sources_read` names registry ids without `#excerpt`. The procedure

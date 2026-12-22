@@ -172,10 +172,9 @@ class OwnerDecision:
     """The value the project owner chose for an item two AI estimates did not settle.
 
     `wording` is the owner's decision in the owner's words, `source_id` the registry entry of the decision (kind
-    EXPERT_ESTIMATE, author `human`). The committed value cites that entry beside the batch, so a published input list
-    shows that a person decided the number, and the entry's citation says that deciding was no check of the sources
-    (`CITATION_PHRASE`). The value itself keeps the author `ai`: published results count a value of author `human` or
-    `ai_checked_by_human` as reviewed, which a decision between two estimates is not.
+    EXPERT_ESTIMATE, author `human`). The committed value has the author `human` too, because a person set it, and cites
+    that entry beside the batch. The entry's citation says that deciding was no check of the sources
+    (`CITATION_PHRASE`), so a published input list shows both.
     """
 
     value: UncertainValue

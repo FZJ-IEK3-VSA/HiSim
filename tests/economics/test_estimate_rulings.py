@@ -29,6 +29,7 @@ class Ruling:
     PAGE_ID = "src_web_tax_office_example"
     DECISION_ID = "src_owner_decision_2027_01_20"
     EXCERPT = "Relaying the tiles is taxed at the general rate."
+    CHECK = {"by": "A. Person", "on": "2027-01-21", "what": "the page against the value"}
     ROW_NOTE = "The price was corrected for a wrong VAT rule; no second estimate confirms the correction."
 
     @classmethod
@@ -95,7 +96,7 @@ class Ruling:
             if block == "correction":
                 pv_row["notes"] = cls.ROW_NOTE
             else:
-                pv_row["provenance"]["specific_investment"].update(source_ids=[Example.SOURCE_ID, cls.DECISION_ID])
+                pv_row["provenance"]["specific_investment"].update(author="human", source_ids=[Example.SOURCE_ID, cls.DECISION_ID])
             pv_row.update(row or {})
             pv_row["provenance"]["specific_investment"].update(provenance or {})
 
@@ -256,7 +257,10 @@ class TestCommittedRulings:
             ("correction", {"url": ""}, "holds no address"),
             ("correction", {"url": " "}, "holds no address"),
             ("correction", {"row": {"specific_investment": {"value": Example.raw()["estimates"][0]["value"], "per_unit": "kW"}}}, "differs from the estimate of batch"),
-            ("owner_decision", {"provenance": {"author": "human"}}, "is one AI judgement from one batch"),
+            ("correction", {"provenance": {"author": "human"}}, "it must be one AI judgement from one batch"),
+            ("owner_decision", {"provenance": {"author": "ai"}}, "was decided by the owner, so its author must be human"),
+            ("owner_decision", {"provenance": {"author": "ai_checked_by_human", "checked": Ruling.CHECK}}, "so its author must be human"),
+            ("owner_decision", {"provenance": {"source_ids": [Ruling.DECISION_ID]}}, "but not the batch that holds the estimates"),
             ("owner_decision", {"provenance": {"source_ids": [Example.SOURCE_ID]}}, "does not cite the decision 'src_owner_decision_2027_01_20'"),
             (
                 "correction",

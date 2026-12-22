@@ -332,7 +332,7 @@ class TestRepositoryCheck:
             lambda devices: _example_row(devices)["provenance"]["service_life_in_years"].update(author="human"),
         )
         errors, _ = _errors(directory)
-        assert len(errors) == 1 and "is one AI judgement from one batch" in errors[0]
+        assert len(errors) == 1 and "it must be one AI judgement from one batch" in errors[0]
 
     def test_a_new_ai_estimate_entry_without_a_batch_fails(self, tmp_path):
         """Only the legacy entry may be an AI estimate without a batch file; a second one would reopen the loophole."""

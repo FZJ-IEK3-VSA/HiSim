@@ -62,6 +62,10 @@ class TestTable:
 
         assert {region.climate_zone for region in WeatherRegions.BY_COUNTRY["ES"]} <= set(listed)
 
+    def test_the_countries_with_weather_are_those_of_both_tables(self) -> None:
+        """Ireland and the Netherlands by country, Spain by region."""
+        assert WeatherRegions.countries_with_weather() == {"IE", "NL", "ES"}
+
     def test_a_country_is_in_one_of_the_two_tables_only(self) -> None:
         """Two design temperatures for one dwelling would be a contradiction."""
         assert not set(WeatherRegions.BY_COUNTRY) & set(DesignTemperatures.BY_COUNTRY)
@@ -113,7 +117,7 @@ class TestProblems:
         assert not WeatherRegions.problems("IE", location)
 
     def test_spain_is_still_refused_as_a_country_and_only_that(self) -> None:
-        """Its houses and prices are missing, so a complaint about the region would mislead."""
+        """Its prices are missing, so a complaint about the region would mislead."""
         document = baseline()
         document["home_inventory"]["location"] = {"country_code": "ES"}
 
@@ -124,7 +128,7 @@ class TestProblems:
 
     def test_the_request_check_asks_for_the_region_once_the_country_is_accepted(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The refusal Spain gets the day it is accepted."""
-        monkeypatch.setattr(SemanticChecks, "accepted_countries", classmethod(lambda cls: ("ES", "IE", "NL")))
+        monkeypatch.setattr(SemanticChecks, "NOT_SERVED_YET", {})
         document = baseline()
         document["home_inventory"]["location"] = {"country_code": "ES"}
 

@@ -56,7 +56,11 @@ ships with every image (owner decision of 2026-12-05).
   1000, the layer that added to the unrenovated part gives the row's U-value,
   because those rows' `R` is 1/U of the whole renovated part; the
   `IE.N.SFH.10` `003` floor, whose row keeps U 0.30, gets no occurrence.
-  (§5.5, §10.2) Open: an installations block (not now), prefill vs show
+  (§5.5, §10.2)
+- 2026-12-22 (owner): Spain is served with TABULA's Mediterranean houses
+  (`ES.ME.…`) and HiSim's corrections of their rows, once its prices are in;
+  until then `ES` stays under `unsupported_countries`. The optional keys `note`
+  (country) and `tabula_row_notes` (variant) tell the user. (§5.9) Open: an installations block (not now), prefill vs show
   (the frontend's). (§10.3)
 
 ## Reading map

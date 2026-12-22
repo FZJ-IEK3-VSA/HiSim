@@ -4,7 +4,8 @@
 #   note     one sentence for the report of a simulation that uses a corrected row
 #   reason   what is wrong with the row, and how the corrected value follows
 #   source   where the corrected value and the reason come from
-#   columns  column -> TABULA code -> the value in the table and the corrected one
+#   columns  column -> TABULA code -> the value in the table and the corrected one: a number, or a measure code as text,
+#            where "0" is the table's word for no measure
 # The table's value is repeated, so a new export of the table cannot be corrected unseen: loading fails when the two
 # differ. A corrected value equal to the table's confirms the value where HiSim would otherwise take it as missing.
 # A remark changes nothing: it is a note on rows whose values are kept although they look unusual.
@@ -107,6 +108,37 @@ corrections:
         ES.ME.TH.04.Gen.ReEx.001.003: {table: 0.74, corrected: 0.85}
         ES.ME.TH.05.Gen.ReEx.001.002: {table: 0.765, corrected: 1.311}
         ES.ME.TH.05.Gen.ReEx.001.003: {table: 1.066, corrected: 1.311}
+      Code_Measure_Floor_1:
+        ES.ME.AB.01.Gen.ReEx.001.002: {table: ES.Window.WindowReplacement.01, corrected: "0"}
+        ES.ME.AB.01.Gen.ReEx.001.003: {table: ES.Window.DoubleWindow.01, corrected: "0"}
+        ES.ME.AB.02.Gen.ReEx.001.002: {table: ES.Window.WindowReplacement.01, corrected: "0"}
+        ES.ME.AB.02.Gen.ReEx.001.003: {table: ES.Window.RollerShutterBox.01, corrected: "0"}
+        ES.ME.AB.03.Gen.ReEx.001.002: {table: ES.Window.WindowReplacement.01, corrected: "0"}
+        ES.ME.AB.03.Gen.ReEx.001.003: {table: ES.Window.DoubleWindow.01, corrected: "0"}
+        ES.ME.AB.04.Gen.ReEx.001.002: {table: ES.Window.WindowReplacement.01, corrected: "0"}
+        ES.ME.AB.04.Gen.ReEx.001.003: {table: ES.Window.RollerShutterBox.01, corrected: "0"}
+        ES.ME.AB.05.Gen.ReEx.001.002: {table: ES.Window.WindowReplacement.01, corrected: "0"}
+        ES.ME.AB.05.Gen.ReEx.001.003: {table: ES.Window.RollerShutterBox.01, corrected: "0"}
+        ES.ME.MFH.01.Gen.ReEx.001.002: {table: ES.Window.WindowReplacement.01, corrected: "0"}
+        ES.ME.MFH.01.Gen.ReEx.001.003: {table: ES.Window.DoubleWindow.01, corrected: "0"}
+        ES.ME.MFH.02.Gen.ReEx.001.002: {table: ES.Window.WindowReplacement.01, corrected: "0"}
+        ES.ME.MFH.02.Gen.ReEx.001.003: {table: ES.Window.RollerShutterBox.01, corrected: "0"}
+        ES.ME.MFH.03.Gen.ReEx.001.002: {table: ES.Window.WindowReplacement.01, corrected: "0"}
+        ES.ME.MFH.03.Gen.ReEx.001.003: {table: ES.Window.DoubleWindow.01, corrected: "0"}
+        ES.ME.MFH.04.Gen.ReEx.001.002: {table: ES.Window.WindowReplacement.01, corrected: "0"}
+        ES.ME.MFH.04.Gen.ReEx.001.003: {table: ES.Window.RollerShutterBox.01, corrected: "0"}
+        ES.ME.MFH.05.Gen.ReEx.001.002: {table: ES.Window.RollerShutterBox.01, corrected: "0"}
+        ES.ME.MFH.05.Gen.ReEx.001.003: {table: ES.Window.WindowReplacement.03, corrected: "0"}
+        ES.ME.TH.01.Gen.ReEx.001.002: {table: ES.Window.WindowReplacement.01, corrected: "0"}
+        ES.ME.TH.01.Gen.ReEx.001.003: {table: ES.Window.DoubleWindow.01, corrected: "0"}
+        ES.ME.TH.02.Gen.ReEx.001.002: {table: ES.Window.WindowReplacement.01, corrected: "0"}
+        ES.ME.TH.02.Gen.ReEx.001.003: {table: ES.Window.DoubleWindow.01, corrected: "0"}
+        ES.ME.TH.03.Gen.ReEx.001.002: {table: ES.Window.WindowReplacement.01, corrected: "0"}
+        ES.ME.TH.03.Gen.ReEx.001.003: {table: ES.Window.DoubleWindow.01, corrected: "0"}
+        ES.ME.TH.04.Gen.ReEx.001.002: {table: ES.Window.WindowReplacement.01, corrected: "0"}
+        ES.ME.TH.04.Gen.ReEx.001.003: {table: ES.Window.RollerShutterBox.01, corrected: "0"}
+        ES.ME.TH.05.Gen.ReEx.001.002: {table: ES.Window.WindowReplacement.01, corrected: "0"}
+        ES.ME.TH.05.Gen.ReEx.001.003: {table: ES.Window.RollerShutterBox.01, corrected: "0"}
   - id: advanced_window_not_worse_than_the_usual_one
     note: >-
       The advanced refurbishment gets the window of the usual one; the TABULA row gives it a worse window.
@@ -148,6 +180,55 @@ corrections:
         ES.ME.SFH.01.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
         ES.ME.TH.04.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
         ES.ME.TH.05.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
+      Code_Measure_Window_1:
+        ES.ME.AB.01.Gen.ReEx.001.003: {table: ES.Window.DoubleWindow.01, corrected: ES.Window.WindowReplacement.01}
+        ES.ME.AB.02.Gen.ReEx.001.003: {table: ES.Window.RollerShutterBox.01, corrected: ES.Window.WindowReplacement.01}
+        ES.ME.AB.03.Gen.ReEx.001.003: {table: ES.Window.DoubleWindow.01, corrected: ES.Window.WindowReplacement.01}
+        ES.ME.AB.04.Gen.ReEx.001.003: {table: ES.Window.RollerShutterBox.01, corrected: ES.Window.WindowReplacement.01}
+        ES.ME.AB.05.Gen.ReEx.001.003: {table: ES.Window.RollerShutterBox.01, corrected: ES.Window.WindowReplacement.01}
+        ES.ME.MFH.01.Gen.ReEx.001.003: {table: ES.Window.DoubleWindow.01, corrected: ES.Window.WindowReplacement.01}
+        ES.ME.MFH.02.Gen.ReEx.001.003: {table: ES.Window.RollerShutterBox.01, corrected: ES.Window.WindowReplacement.01}
+        ES.ME.MFH.03.Gen.ReEx.001.003: {table: ES.Window.DoubleWindow.01, corrected: ES.Window.WindowReplacement.01}
+        ES.ME.MFH.04.Gen.ReEx.001.003: {table: ES.Window.RollerShutterBox.01, corrected: ES.Window.WindowReplacement.01}
+        ES.ME.SFH.01.Gen.ReEx.001.003: {table: ES.Window.RollerShutterBox.01, corrected: ES.Window.WindowReplacement.01}
+        ES.ME.SFH.02.Gen.ReEx.001.003: {table: ES.Window.DoubleWindow.01, corrected: ES.Window.WindowReplacement.01}
+        ES.ME.SFH.03.Gen.ReEx.001.003: {table: ES.Window.DoubleWindow.01, corrected: ES.Window.WindowReplacement.01}
+        ES.ME.SFH.04.Gen.ReEx.001.003: {table: ES.Window.DoubleWindow.01, corrected: ES.Window.WindowReplacement.01}
+        ES.ME.SFH.05.Gen.ReEx.001.003: {table: ES.Window.DoubleWindow.01, corrected: ES.Window.WindowReplacement.01}
+        ES.ME.TH.01.Gen.ReEx.001.003: {table: ES.Window.DoubleWindow.01, corrected: ES.Window.WindowReplacement.01}
+        ES.ME.TH.02.Gen.ReEx.001.003: {table: ES.Window.DoubleWindow.01, corrected: ES.Window.WindowReplacement.01}
+        ES.ME.TH.03.Gen.ReEx.001.003: {table: ES.Window.DoubleWindow.01, corrected: ES.Window.WindowReplacement.01}
+        ES.ME.TH.04.Gen.ReEx.001.003: {table: ES.Window.RollerShutterBox.01, corrected: ES.Window.WindowReplacement.01}
+        ES.ME.TH.05.Gen.ReEx.001.003: {table: ES.Window.RollerShutterBox.01, corrected: ES.Window.WindowReplacement.01}
+      R_Measure_Window_1:
+        ES.ME.AB.01.Gen.ReEx.001.003: {table: 0.29, corrected: 0.54}
+        ES.ME.AB.02.Gen.ReEx.001.003: {table: 0.18, corrected: 0.54}
+        ES.ME.AB.03.Gen.ReEx.001.003: {table: 0.29, corrected: 0.54}
+        ES.ME.AB.04.Gen.ReEx.001.003: {table: 0.18, corrected: 0.54}
+        ES.ME.AB.05.Gen.ReEx.001.003: {table: 0.18, corrected: 0.54}
+        ES.ME.MFH.01.Gen.ReEx.001.003: {table: 0.29, corrected: 0.54}
+        ES.ME.MFH.02.Gen.ReEx.001.003: {table: 0.18, corrected: 0.54}
+        ES.ME.MFH.03.Gen.ReEx.001.003: {table: 0.29, corrected: 0.54}
+        ES.ME.MFH.04.Gen.ReEx.001.003: {table: 0.18, corrected: 0.54}
+        ES.ME.SFH.01.Gen.ReEx.001.003: {table: 0.18, corrected: 0.54}
+        ES.ME.SFH.02.Gen.ReEx.001.003: {table: 0.29, corrected: 0.54}
+        ES.ME.SFH.03.Gen.ReEx.001.003: {table: 0.29, corrected: 0.54}
+        ES.ME.SFH.04.Gen.ReEx.001.003: {table: 0.29, corrected: 0.54}
+        ES.ME.SFH.05.Gen.ReEx.001.003: {table: 0.29, corrected: 0.54}
+        ES.ME.TH.01.Gen.ReEx.001.003: {table: 0.29, corrected: 0.54}
+        ES.ME.TH.02.Gen.ReEx.001.003: {table: 0.29, corrected: 0.54}
+        ES.ME.TH.03.Gen.ReEx.001.003: {table: 0.29, corrected: 0.54}
+        ES.ME.TH.04.Gen.ReEx.001.003: {table: 0.18, corrected: 0.54}
+        ES.ME.TH.05.Gen.ReEx.001.003: {table: 0.18, corrected: 0.54}
+      g_gl_n_Measure_Window_1:
+        ES.ME.AB.02.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
+        ES.ME.AB.04.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
+        ES.ME.AB.05.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
+        ES.ME.MFH.02.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
+        ES.ME.MFH.04.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
+        ES.ME.SFH.01.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
+        ES.ME.TH.04.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
+        ES.ME.TH.05.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
   - id: window_area_summed_over_the_directions
     note: >-
       The window area is the sum of the areas the TABULA row states per direction; its total is missing.
@@ -168,6 +249,10 @@ corrections:
         ES.ME.MFH.05.Gen.ReEx.001.001: {table: 0, corrected: 0.85}
         ES.ME.MFH.05.Gen.ReEx.001.002: {table: 0, corrected: 0.85}
         ES.ME.MFH.05.Gen.ReEx.001.003: {table: 0, corrected: 0.7}
+      A_Calc_Window_1:
+        ES.ME.MFH.05.Gen.ReEx.001.001: {table: 0, corrected: 153.69}
+        ES.ME.MFH.05.Gen.ReEx.001.002: {table: 0, corrected: 153.69}
+        ES.ME.MFH.05.Gen.ReEx.001.003: {table: 0, corrected: 153.69}
   - id: usual_window_not_worse_than_as_built
     note: >-
       The usual refurbishment keeps the window as built; the TABULA row gives it a worse one.
@@ -180,6 +265,8 @@ corrections:
     columns:
       U_Actual_Window_1:
         ES.ME.MFH.05.Gen.ReEx.001.002: {table: 5.7, corrected: 3.37}
+      Code_Measure_Window_1:
+        ES.ME.MFH.05.Gen.ReEx.001.002: {table: ES.Window.RollerShutterBox.01, corrected: "0"}
   - id: zero_thermal_bridges_confirmed
     note: >-
       The thermal-bridge surcharge of 0 is taken as the TABULA row states it, not replaced by HiSim's 0.1 W/(m2 K).
@@ -199,6 +286,31 @@ corrections:
         ES.ME.SFH.06.Gen.ReEx.001.003: {table: 0, corrected: 0}
         ES.ME.TH.06.Gen.ReEx.001.001: {table: 0, corrected: 0}
         ES.ME.TH.06.Gen.ReEx.001.003: {table: 0, corrected: 0}
+  - id: party_wall_outside_the_envelope
+    note: >-
+      The walls to the neighbouring buildings are left out of the facade: the TABULA row gives them no construction and
+      no heat loss, and still insulates them when the house is refurbished.
+    reason: >-
+      Wall_2 of these types has a transmission factor b_Transmission_Wall_2 of 0, no wall code and a U-value of 0. HiSim
+      averages the U-values of a facade by area, so the wall as built would appear as 0.73 instead of 2.56 W/m2K
+      (AB.01), the refurbished one as worse than that, and a planned insulation would start from the diluted value.
+    source: >-
+      Columns A_Wall_2, Code_Wall_2, U_Wall_2 and b_Transmission_Wall_2 of the same rows. Not yet decided by the owner.
+    columns:
+      A_Wall_2:
+        ES.ME.AB.01.Gen.ReEx.001.001: {table: 918, corrected: 0}
+        ES.ME.AB.01.Gen.ReEx.001.002: {table: 918, corrected: 0}
+        ES.ME.AB.01.Gen.ReEx.001.003: {table: 918, corrected: 0}
+        ES.ME.MFH.02.Gen.ReEx.001.001: {table: 170.6, corrected: 0}
+        ES.ME.MFH.02.Gen.ReEx.001.002: {table: 170.6, corrected: 0}
+        ES.ME.MFH.02.Gen.ReEx.001.003: {table: 170.6, corrected: 0}
+      A_Calc_Wall_2:
+        ES.ME.AB.01.Gen.ReEx.001.001: {table: 918, corrected: 0}
+        ES.ME.AB.01.Gen.ReEx.001.002: {table: 918, corrected: 0}
+        ES.ME.AB.01.Gen.ReEx.001.003: {table: 918, corrected: 0}
+        ES.ME.MFH.02.Gen.ReEx.001.001: {table: 170.6, corrected: 0}
+        ES.ME.MFH.02.Gen.ReEx.001.002: {table: 170.6, corrected: 0}
+        ES.ME.MFH.02.Gen.ReEx.001.003: {table: 170.6, corrected: 0}
 
 remarks:
   - id: well_insulating_adobe_wall

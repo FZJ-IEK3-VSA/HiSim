@@ -10,7 +10,7 @@ province (``48`` is Bizkaia).
 """
 
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
+from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 from hisim.components.weather.config import LocationEnum
 from hisim.renovisor.constants import DesignTemperatures
@@ -80,6 +80,11 @@ class WeatherRegions:
             WeatherRegion("ES-Z", "Zaragoza", LocationEnum.ES_Z, -1.1, IDAE, "D"),
         ),
     }
+
+    @classmethod
+    def countries_with_weather(cls) -> FrozenSet[str]:
+        """Return the countries HiSim has a station and a design temperature for, one per country or one per region."""
+        return frozenset(DesignTemperatures.BY_COUNTRY) | frozenset(cls.BY_COUNTRY)
 
     @classmethod
     def codes(cls, country: str) -> Tuple[str, ...]:

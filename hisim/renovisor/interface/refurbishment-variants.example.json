@@ -633,7 +633,7 @@
     {
       "country_code": "ES",
       "problem_code": "location.country.unsupported",
-      "note": "'ES' has no TABULA '.N.' building typology, reviewed design temperature or weather station in HiSim, so no archetype can be chosen for a dwelling there"
+      "note": "a dwelling in 'ES' cannot be calculated yet: HiSim has house types and weather for Spain, but no prices"
     }
   ]
 }

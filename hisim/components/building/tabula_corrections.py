@@ -9,7 +9,7 @@ corrected values into the table as it is read. No code knows a single row.
 import os
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any, Mapping, Tuple
+from typing import Any, Dict, Mapping, Tuple, Union
 
 import pandas as pd
 import yaml
@@ -28,15 +28,15 @@ class CorrectedCell:
     Args:
         building_code: The row, e.g. ``"ES.ME.SFH.04.Gen.ReEx.001.003"``.
         column: The column, e.g. ``"U_Actual_Roof_1"``.
-        table_value: The value the published table has, in the column's own unit.
+        table_value: The value the published table has: a number in the column's own unit, or a measure code.
         corrected_value: The value HiSim reads. Equal to ``table_value``, it confirms the table's value where HiSim
             would otherwise take it as missing.
     """
 
     building_code: str
     column: str
-    table_value: float
-    corrected_value: float
+    table_value: Union[float, str]
+    corrected_value: Union[float, str]
 
 
 @dataclass(frozen=True)
@@ -105,7 +105,7 @@ class TabulaCorrections:
                             raise TabulaCorrectionError(f"two corrections name {column} of {code}")
                         seen.add((code, column))
                         codes[code] = None
-                        cells.append(CorrectedCell(code, column, float(values["table"]), float(values["corrected"])))
+                        cells.append(CorrectedCell(code, column, TabulaCorrections.value_of(values["table"]), TabulaCorrections.value_of(values["corrected"])))
                 notes.append(RowNote(entry["id"], " ".join(entry["note"].split()), tuple(codes)))
         return TabulaCorrections(tuple(cells), tuple(notes))
 
@@ -129,14 +129,54 @@ class TabulaCorrections:
             where = f"{cell.column} of {cell.building_code}"
             if cell.building_code not in index_of_code or cell.column not in table.columns:
                 raise TabulaCorrectionError(f"the TABULA table has no {where}, which the corrections file corrects")
-            found = float(table.at[index_of_code[cell.building_code], cell.column])
-            if found != cell.table_value:
-                raise TabulaCorrectionError(
-                    f"the TABULA table states {found} in {where}, the corrections file expects {cell.table_value}; "
-                    "compare the new table with the file before using it"
-                )
+            found = self.value_of(table.at[index_of_code[cell.building_code], cell.column])
+            self._require_table_value(cell, found)
             corrected.at[index_of_code[cell.building_code], cell.column] = cell.corrected_value
         return corrected
+
+    def applied_to_text_row(self, row: Mapping[str, str]) -> Dict[str, str]:
+        """Return a copy of one row, read as text from the CSV file, with its corrected values in place.
+
+        Example: the row of ``ES.ME.SFH.04.Gen.ReEx.001.003`` has ``"4,170"`` in ``U_Actual_Roof_1`` and gets
+        ``"0,46"``. The numbers keep the table's decimal comma, so a reader of the text needs no second case.
+
+        Args:
+            row: The row as :class:`csv.DictReader` gives it, with its code in ``Code_BuildingVariant``.
+
+        Returns:
+            The corrected copy; the argument is not changed.
+
+        Raises:
+            TabulaCorrectionError: If the row lacks a corrected column or has another value there than the file states.
+        """
+        corrected = dict(row)
+        for cell in self.cells:
+            if cell.building_code != row["Code_BuildingVariant"]:
+                continue
+            if cell.column not in row:
+                raise TabulaCorrectionError(f"the TABULA table has no {cell.column}, which the corrections file corrects")
+            text = row[cell.column]
+            self._require_table_value(cell, text if isinstance(cell.table_value, str) else float(text.replace(",", ".")))
+            value = cell.corrected_value
+            corrected[cell.column] = value if isinstance(value, str) else f"{value:g}".replace(".", ",")
+        return corrected
+
+    @staticmethod
+    def value_of(raw: Any) -> Union[float, str]:
+        """Return a cell's value as the corrections compare it: a text stays a text, any number becomes a float.
+
+        Example: ``4`` gives ``4.0``; the measure code ``"0"``, which the table writes for no measure, stays ``"0"``.
+        """
+        return raw if isinstance(raw, str) else float(raw)
+
+    @staticmethod
+    def _require_table_value(cell: CorrectedCell, found: Union[float, str]) -> None:
+        """Refuse a table whose value at a corrected cell is not the one the corrections file states."""
+        if found != cell.table_value:
+            raise TabulaCorrectionError(
+                f"the TABULA table states {found} in {cell.column} of {cell.building_code}, the corrections file expects "
+                f"{cell.table_value}; compare the new table with the file before using it"
+            )
 
     def states(self, building_code: str, column: str) -> bool:
         """Return whether the file states the value of one cell, so that a 0 in it is a value and not a gap.

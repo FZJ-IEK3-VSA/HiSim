@@ -1033,7 +1033,8 @@ def _report_variant(state: _TranslationState, code: BuildingCode, archetype: Arc
     The variant is a whole row (§3.3.2): besides the U-values of the elements the inventory leaves
     out, the ``Building`` reads the row's air infiltration and thermal-bridge surcharge, which no
     request field sets. The line names both, with the variant they came from, so a reader sees
-    why two requests with the same U-values but different statuses simulate different houses.
+    why two requests with the same U-values but different statuses simulate different houses. Where HiSim corrects
+    the row, or a value of it is unusual, the line ends with those notes (:attr:`BuildingCode.row_notes`).
     """
     path = InventoryPaths.RETROFIT_STATUS
     target = Targets.describe_constructor(Targets.BUILDING, "for_tabula_code", "building_code")
@@ -1042,7 +1043,7 @@ def _report_variant(state: _TranslationState, code: BuildingCode, archetype: Arc
         f"(n_air_infiltration) and thermal-bridge surcharge "
         f"{archetype.thermal_bridging_surcharge_in_watt_per_m2_per_kelvin:g} W/(m2K) (delta_U_ThermalBridging) the "
         "Building reads whatever U-values the request states"
-    )
+    ) + "".join(f". {note.rstrip('.')}" for note in code.row_notes)
     stated = state.house.building.retrofit_status
     if stated is not None:
         if code.variant_note is not None:

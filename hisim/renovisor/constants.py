@@ -247,7 +247,8 @@ class DesignTemperatures:
     #: * ``NL``: -10.0 -- the Dutch design temperature (NEN 5060 / ISSO 51). TO BE REVIEWED
     #:
     #: ES has no entry: its design temperatures are one per region
-    #: (:attr:`hisim.renovisor.weather_regions.WeatherRegions.BY_COUNTRY`), and Spain is refused until its prices exist.
+    #: (:attr:`hisim.renovisor.weather_regions.WeatherRegions.BY_COUNTRY`), and Spain is refused until its prices exist
+    #: (``SemanticChecks.NOT_SERVED_YET``).
     BY_COUNTRY: ClassVar[Dict[str, float]] = {"IE": -3.0, "NL": -10.0}
 
 

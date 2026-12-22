@@ -120,6 +120,41 @@ class TestApplyingThem:
         with pytest.raises(TabulaCorrectionError, match="has no U_Actual_Roof_1 of XX.01"):
             corrections.applied_to(table_of(4.17).rename(columns={"U_Actual_Roof_1": "Roof"}))
 
+    def test_a_text_row_is_corrected_with_a_decimal_comma(self) -> None:
+        """The row of the CSV file has ``4,170`` and gets ``0,46``; other rows are copied as they are."""
+        corrections = TabulaCorrections.from_document(DOCUMENT)
+        row = {"Code_BuildingVariant": "XX.01", "U_Actual_Roof_1": "4,170"}
+        other = {"Code_BuildingVariant": "XX.02", "U_Actual_Roof_1": "4,170"}
+
+        assert corrections.applied_to_text_row(row)["U_Actual_Roof_1"] == "0,46"
+        assert row["U_Actual_Roof_1"] == "4,170"
+        assert corrections.applied_to_text_row(other) == other
+
+    def test_a_text_row_with_another_value_or_without_the_column_is_refused(self) -> None:
+        """The same rule as for the whole table."""
+        corrections = TabulaCorrections.from_document(DOCUMENT)
+
+        with pytest.raises(TabulaCorrectionError, match="states 0.5 in U_Actual_Roof_1 of XX.01"):
+            corrections.applied_to_text_row({"Code_BuildingVariant": "XX.01", "U_Actual_Roof_1": "0,5"})
+        with pytest.raises(TabulaCorrectionError, match="has no U_Actual_Roof_1"):
+            corrections.applied_to_text_row({"Code_BuildingVariant": "XX.01"})
+
+    @pytest.mark.parametrize("raw, value", [(4, 4.0), (0.46, 0.46), ("0", "0"), ("ES.Window.WindowReplacement.01", "ES.Window.WindowReplacement.01")])
+    def test_a_measure_code_stays_text_and_a_number_becomes_a_float(self, raw: Any, value: Any) -> None:
+        """``"0"`` is the table's word for no measure, not the number."""
+        assert TabulaCorrections.value_of(raw) == value
+        assert isinstance(TabulaCorrections.value_of(raw), type(value))
+
+    def test_a_measure_code_is_corrected_in_both_readings(self) -> None:
+        """A code is compared and replaced as text."""
+        document = copy.deepcopy(DOCUMENT)
+        document["corrections"][0]["columns"] = {"Code_Measure_Floor_1": {"XX.01": {"table": "XX.Window.01", "corrected": "0"}}}
+        corrections = TabulaCorrections.from_document(document)
+        row = {"Code_BuildingVariant": "XX.01", "Code_Measure_Floor_1": "XX.Window.01"}
+
+        assert corrections.applied_to(pd.DataFrame([row]))["Code_Measure_Floor_1"].tolist() == ["0"]
+        assert corrections.applied_to_text_row(row)["Code_Measure_Floor_1"] == "0"
+
 
 @pytest.mark.base
 class TestTheShippedCorrections:
@@ -154,12 +189,14 @@ class TestTheShippedCorrections:
         assert insulated["U_Actual_Roof_1"].tolist() == insulated["U_Measure_Roof_1"].tolist()
 
     def test_no_floor_is_insulated_with_a_window(self) -> None:
-        """A row whose floor measure is a window measure has the floor of the existing state."""
+        """A row whose floor measure is a window measure in the table has none, and the floor of the existing state."""
         frame = BuildingInformation.read_housing_reference_dataframe().set_index("Code_BuildingVariant")
-        rows = frame[frame["Code_Measure_Floor_1"].astype(str).str.contains("Window")]
+        published = published_table().set_index("Code_BuildingVariant")
+        rows = published[published["Code_Measure_Floor_1"].astype(str).str.contains("Window")]
 
         assert len(rows) == 30
         for code in rows.index:
+            assert frame.at[code, "Code_Measure_Floor_1"] == "0"
             assert frame.at[code, "U_Actual_Floor_1"] == frame.at[f"{code[:-3]}001", "U_Actual_Floor_1"]
 
     @pytest.mark.parametrize("band", SPANISH_BANDS)
@@ -168,6 +205,23 @@ class TestTheShippedCorrections:
         built, usual, advanced = (building_of(spanish_code(band, variant)).max_thermal_building_demand_in_watt for variant in ("001", "002", "003"))
 
         assert built > usual > advanced
+
+    def test_the_advanced_window_is_the_usual_one_with_its_measure(self) -> None:
+        """Measure code, added resistance and solar transmittance of the window follow its U-value, in all 19 rows."""
+        frame = BuildingInformation.read_housing_reference_dataframe().set_index("Code_BuildingVariant")
+        (rows,) = [entry.building_codes for entry in TabulaCorrections.shipped().notes if entry.identifier == "advanced_window_not_worse_than_the_usual_one"]
+
+        assert len(rows) == 19
+        for code in rows:
+            for column in ("Code_Measure_Window_1", "R_Measure_Window_1", "g_gl_n_Measure_Window_1", "U_Actual_Window_1"):
+                assert frame.at[code, column] == frame.at[f"{code[:-3]}002", column], (code, column)
+
+    def test_a_party_wall_is_no_facade(self) -> None:
+        """``AB.01`` as built has the 2.56 W/(m2 K) of its outer wall, not the average with 918 m2 of party wall."""
+        facade = building_of(spanish_code("AB.01", "001")).element_values()["wall"]
+
+        assert facade.u_value_in_watt_per_m2_per_kelvin == pytest.approx(2.56)
+        assert facade.adjustment_factor == 1.0
 
     def test_the_windows_stated_by_direction_are_the_total(self) -> None:
         """``MFH.05`` has 153.69 m2 of windows on 747.7 m2 of floor, and its solar transmittance with them."""

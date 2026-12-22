@@ -4188,6 +4188,732 @@
         }
       },
       "notes": "AI estimate of batch 2026-12-22_at_roof_coverings (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_at_roof_coverings.json). Final household price incl. VAT, before subsidies, per m2 of flat roof, with new waterproofing. The first estimate derives it from the German price with Eurostat's price levels and checks it against Austrian pages."
+    },
+    {
+      "component_type": "SHADING_OUTSIDE_AUTOMATED_IN_WALL",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 280.0,
+          "best_estimate": 480.0,
+          "max": 800.0
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.005,
+        "best_estimate": 0.014,
+        "max": 0.03
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 22.0,
+      "embodied_co2": {
+        "value": 68.0,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.2,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_at_window_shading (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_at_window_shading.json). Final household price incl. VAT, before subsidies, per m2 of window. The building work for a box in an existing wall is judgement; the pages price shutters in front of the window. The first estimate derives it from the German price with Eurostat's price levels; the second also had Austrian pages."
+    },
+    {
+      "component_type": "SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 315.0,
+          "best_estimate": 515.0,
+          "max": 835.0
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.005,
+        "best_estimate": 0.014,
+        "max": 0.03
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 22.0,
+      "embodied_co2": {
+        "value": 72.0,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.2,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_at_window_shading (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_at_window_shading.json). Final household price incl. VAT, before subsidies, per m2 of window. The building work for a box in an existing wall is judgement; the pages price shutters in front of the window. The first estimate derives it from the German price with Eurostat's price levels; the second also had Austrian pages."
+    },
+    {
+      "component_type": "SHADING_OUTSIDE_MANUAL_IN_WALL",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 175.0,
+          "best_estimate": 340.0,
+          "max": 585.0
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.003,
+        "best_estimate": 0.008,
+        "max": 0.02
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 24.0,
+      "embodied_co2": {
+        "value": 59.0,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.2,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_at_window_shading (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_at_window_shading.json). Final household price incl. VAT, before subsidies, per m2 of window. The building work for a box in an existing wall is judgement; the pages price shutters in front of the window. The first estimate derives it from the German price with Eurostat's price levels; the second also had Austrian pages."
+    },
+    {
+      "component_type": "SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 210.0,
+          "best_estimate": 375.0,
+          "max": 620.0
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.003,
+        "best_estimate": 0.008,
+        "max": 0.02
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 24.0,
+      "embodied_co2": {
+        "value": 63.0,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.2,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_at_window_shading (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_at_window_shading.json). Final household price incl. VAT, before subsidies, per m2 of window. The building work for a box in an existing wall is judgement; the pages price shutters in front of the window. The first estimate derives it from the German price with Eurostat's price levels; the second also had Austrian pages."
+    },
+    {
+      "component_type": "SHADING_INSIDE_MANUAL",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 24.0,
+          "best_estimate": 60.0,
+          "max": 145.0
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.001,
+        "best_estimate": 0.005,
+        "max": 0.015
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 14.0,
+      "embodied_co2": {
+        "value": 6.0,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.2,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_at_window_shading (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_at_window_shading.json). Final household price incl. VAT, before subsidies, per m2 of window. No Austrian page prices it: both estimates derive it from the German price with Eurostat's price levels, so their agreement confirms only that arithmetic. The second estimate rests on bau.de alone, a page partly written by an AI."
+    },
+    {
+      "component_type": "SHADING_INSIDE_AUTOMATIC",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 75.0,
+          "best_estimate": 155.0,
+          "max": 305.0
+        },
+        "per_unit": "m2"
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.003,
+        "best_estimate": 0.012,
+        "max": 0.03
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 12.0,
+      "embodied_co2": {
+        "value": 12.0,
+        "per_unit": "m2"
+      },
+      "vat_rate": 0.2,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_22_at_window_shading"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-22_at_window_shading (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_at_window_shading.json). Final household price incl. VAT, before subsidies, per m2 of window. No Austrian page prices it: both estimates derive it from the German price with Eurostat's price levels, so their agreement confirms only that arithmetic."
     }
   ]
 }

@@ -156,6 +156,13 @@ with human sources. Consequence: no result changes through the lookup; German re
 placeholders until each is replaced; a derived row inherits the unknown VAT status of its 2024 operand (bead
 hisim-cost-data-l07.4). A lookup that prefers better evidence was rejected: it needs an order between the classes,
 which D4 avoids. Bead hisim-cost-de-2026-index-derived-3oj5.
+**Changed on 2026-12-22** (owner: "Yes, new 2026 prices"): the German placeholders are replaced by new estimates for
+2026 by the procedure of §4.7, two blind estimates per value, not by the 2024 values times a price index. The reason:
+several 2024 values lie 40 to 70 % below newer pages (a gas boiler for 10 kW 5,760 EUR against 16,800 in the cost
+functions of the housing institute IWU), so an index would carry an old error into 2026. The round covers the 19 classes,
+the German energy prices of 2026 that cite the placeholder, and the Austrian heat generators, whose rows of 2025 look
+as old. The rows of 2024 (Germany) and 2025 (Austria) stay, so calculations for those years do not move. The
+placeholders for 2026 and 2035 go. The rule of the lookup stays.
 
 **D11 — An AI judgement estimate is recorded in one batch file per estimate batch under
 `hisim/cost_database/estimates/`: date, model, the brief, the sources read with their excerpts, the reasoning per
@@ -641,7 +648,7 @@ Order of work:
    the input carries in the RenoVisor reference runs. The one run measured so far (§7) gives, for Ireland: heat pump
    32.6 %, electricity price 23.9 %, feed-in 11.3 % (sourced, to be re-read), heat distribution 10.1 %, buffer
    storage 7.9 %, photovoltaics 6.6 %, external insulation 5.2 % (request band), hot-water cylinder 2.3 %. For
-   Germany the first pull requests are the index-derived 2026 rows of D10 (bead
+   Germany the 2026 rows are estimated anew instead of derived with an index (D10 as changed on 2026-12-22, bead
    hisim-cost-de-2026-index-derived-3oj5). The removal costs of boilers and oil tanks (D8, bead
    hisim-cost-removal-boiler-oil-tank-6q9x) belong to this group.
 3. **The gaps**, in the same order of weight: envelope installed prices where `materials.yaml` has none (§4.8); the
@@ -799,7 +806,7 @@ Epic hisim-cost-provenance-k3r5 (P2, `economics`, under hisim-economics-engine-c
 | hisim-cost-field-data-intake-mdvd (P3, `external`) | D2, §4.3: the pilot partners' aggregate format agreed and the first delivery loaded as anonymous field data | – |
 | hisim-cost-reread-human-sources-hc87 (P2) | Step 5: the existing human sources re-read, excerpts and copies stored, values re-rated, `price_scope` confirmed | – |
 | hisim-cost-data-l07.7 (P2, existing) | Step 5: the July placeholders of DE and IE replaced | – |
-| hisim-cost-de-2026-index-derived-3oj5 (P2) | Step 5, D10: German 2026 placeholders replaced by index-derived rows | – |
+| hisim-cost-de-2026-index-derived-3oj5 (P2) | Step 5, D10 as changed: German 2026 placeholders and Austrian generators replaced by new estimates for 2026 | – |
 | hisim-cost-removal-boiler-oil-tank-6q9x (P2) | Step 5, D8: removal costs of boilers and oil tanks | – |
 | hisim-envelope-cost-overlay-k5sy (P2) | D9: the envelope overlay, its use in the translator, the retirement test, the first rows, and the amendment of the September decisions in `roadmap/renovisor/challenges.md` | – |
 | hisim-envelope-overlay-offer-materials-team-j8l3 (P3, `external`) | D9: the materials team checks the doubtful entries of `materials.yaml` | – |

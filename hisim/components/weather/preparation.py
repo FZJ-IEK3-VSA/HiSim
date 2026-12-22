@@ -21,6 +21,7 @@ from hisim.caching import CacheClient, CacheKey
 from hisim.components.weather import calculation
 from hisim.components.weather.calculation import ProducedFrame, WeatherSeriesInputs, WeatherSourceFiles
 from hisim.simulationparameters import SimulationParameters
+from hisim.window_offset import WindowOffset
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -68,6 +69,8 @@ class WeatherYearSeries:
     each series has 525 600 values, 4.2 MB, and the thirteen take 55 MB.
     """
 
+    #: What the series were read from, for the error of :meth:`run_window_offset`: the data file and its source.
+    source: str
     #: Each row's label in the source's standard time; what the run's window is looked up in.
     standard_time_labels: pd.DatetimeIndex
     direct_normal_irradiance_in_watt_per_square_meter: np.ndarray
@@ -104,7 +107,7 @@ class WeatherYearSeries:
     }
 
     @classmethod
-    def of_frame(cls, frame: pd.DataFrame, origin: str) -> "WeatherYearSeries":
+    def of_frame(cls, frame: pd.DataFrame, origin: str, source: str) -> "WeatherYearSeries":
         """Take the series out of the produced frame, the same way for a cache hit and a fresh computation.
 
         A column that is not there is refused rather than filled in. An entry filed under a producer key was written by
@@ -114,6 +117,7 @@ class WeatherYearSeries:
         Args:
             frame: the frame from the cache or from the producer.
             origin: where the frame came from, the cache entry's path or the producer, named in an error.
+            source: the data file and its source, kept as :attr:`source`.
 
         Returns:
             WeatherYearSeries: the series.
@@ -142,7 +146,30 @@ class WeatherYearSeries:
             array = frame[column].to_numpy(dtype=float)
             array.setflags(write=False)
             arrays[series] = array
-        return cls(standard_time_labels=frame.index, **arrays)
+        return cls(source=source, standard_time_labels=frame.index, **arrays)
+
+    def run_window_offset(self, simulation_parameters: SimulationParameters) -> int:
+        """Return the row of the series the run's timestep 0 reads.
+
+        The run's window is the ``timesteps`` rows from there. Example: 0 for a run from 1 January, 4344 for a run
+        from 1 July 2021 at 3600 s.
+
+        Args:
+            simulation_parameters: the run's parameters, for its start, length and timestep.
+
+        Returns:
+            int: the row.
+
+        Raises:
+            WindowOffsetError: if the series do not cover the window, as a source of 365 days does not cover a leap year.
+        """
+        return WindowOffset.resolve(
+            labels=self.standard_time_labels,
+            window_start=simulation_parameters.start_date,
+            timesteps=simulation_parameters.timesteps,
+            seconds_per_timestep=simulation_parameters.seconds_per_timestep,
+            source=f"The weather series of {self.source}",
+        )
 
 
 class WeatherSeriesStep:
@@ -214,6 +241,7 @@ class WeatherSeriesStep:
         Returns:
             WeatherYearSeries: the series.
         """
+        source = f"{request.source_path} ({request.data_source.value})"
         key = CacheKey.for_producer(calculation.ARTIFACT_KIND, calculation, request)
         entry = CacheClient.from_environment().lookup_producer(key, simulation_parameters.cache_locations())
         if entry.exists:
@@ -226,9 +254,9 @@ class WeatherSeriesStep:
                 index_col=ProducedFrame.INDEX_NAME,
                 parse_dates=[ProducedFrame.INDEX_NAME],
             )
-            return WeatherYearSeries.of_frame(frame, str(entry.path))
+            return WeatherYearSeries.of_frame(frame, str(entry.path), source)
         log.information(f"Weather series cache miss: computing it and filing it at {entry.path}")
         frame = calculation.produce_weather_series(request)
         with entry.writing() as temporary_cache_filepath:
             frame.to_csv(temporary_cache_filepath)
-        return WeatherYearSeries.of_frame(frame, "the weather producer")
+        return WeatherYearSeries.of_frame(frame, "the weather producer", source)

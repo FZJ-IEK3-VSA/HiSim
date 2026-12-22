@@ -42,6 +42,9 @@ class PreparedKind(enum.Enum):
     #: The weather of a source's whole year at the run's timestep. The value is the artifact kind the weather's producer
     #: always filed its entries under.
     WEATHER_SERIES = "weather_series"
+    #: An array's AC, DC and solar power divided by its peak power, over the run's window. The value is the artifact kind
+    #: the PV producer always filed its entries under.
+    PV_POWER_RATIO_SERIES = "pv_series"
 
 
 @dataclass(frozen=True)

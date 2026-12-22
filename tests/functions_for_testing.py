@@ -3,6 +3,7 @@ import dataclasses
 from types import SimpleNamespace
 from typing import Any, ClassVar, List, Optional, Sequence, Tuple, Type
 
+import numpy as np
 import pandas as pd
 import yaml
 
@@ -10,6 +11,7 @@ from hisim.caching import CacheClient, CacheEntry, CacheKey
 from hisim.component import ComponentOutput
 from hisim.components.example_component import ExampleComponentConfig
 from hisim.components.weather import WeatherConfig
+from hisim.components.weather.preparation import WeatherYearSeries
 from hisim.config import ComponentID, SizingContext
 from hisim.energy_system.classes import ClassBinder
 from hisim.energy_system.codec import ConfigValueCodec
@@ -475,19 +477,51 @@ def prepare_components(*components: Any) -> PreparedSeriesStore:
     return store
 
 
-def prepare_alone(component: Any, repository: SimRepository) -> None:
-    """Prepares a component built outside a simulator as the simulator does: its repository, its series, its own preparation.
+def prepare_together(repository: SimRepository, *components: Any) -> None:
+    """Prepares components built outside a simulator as the simulator does: the repository, the series, their own preparation.
 
-    Example: ``prepare_alone(weather, SimRepository())`` runs the weather's step and publishes the series, so that
-    a PV system of the test with the same repository can read them.
+    Example: ``prepare_together(SimRepository(), weather, pv_system)`` runs the weather's step and the array's, which
+    reads it, and then both components' ``i_prepare_simulation``.
+
+    Args:
+        repository: the repository all of them share.
+        components: the components of one calculation, in the order the simulator would prepare them.
+    """
+    for component in components:
+        component.set_sim_repo(repository)
+    prepare_components(*components)
+    for component in components:
+        component.i_prepare_simulation()
+
+
+def prepare_alone(component: Any, repository: SimRepository) -> None:
+    """Prepares one component that reads no other's series, a weather or an occupancy, by :func:`prepare_together`.
 
     Args:
         component: the component.
         repository: the repository it publishes to.
     """
-    component.set_sim_repo(repository)
-    prepare_components(component)
-    component.i_prepare_simulation()
+    prepare_together(repository, component)
+
+
+def synthetic_weather_year(rows: int, seconds_per_timestep: int = 3600, first_irradiance: float = 100.0) -> WeatherYearSeries:
+    """Return a prepared weather from 1 January 2021 whose sun stands in the south at 45° and whose other series rise by one per row.
+
+    Args:
+        rows: the number of timesteps.
+        seconds_per_timestep: the length of one.
+        first_irradiance: the first value of the rising series, the irradiances and the temperature among them.
+
+    Returns:
+        WeatherYearSeries: the series.
+    """
+    constant = {"azimuth_in_degrees": 180.0, "apparent_zenith_in_degrees": 45.0, "direct_normal_irradiance_extra_in_watt_per_square_meter": 1400.0}
+    arrays = {
+        name: np.full(rows, constant[name]) if name in constant else first_irradiance + np.arange(float(rows))
+        for name in WeatherYearSeries.COLUMN_PER_SERIES
+    }
+    labels = pd.date_range("2021-01-01", periods=rows, freq=f"{seconds_per_timestep}s")
+    return WeatherYearSeries(source="a synthetic sky", standard_time_labels=labels, **arrays)
 
 
 def weather_cache_entry(config: WeatherConfig, parameters: SimulationParameters) -> CacheEntry:

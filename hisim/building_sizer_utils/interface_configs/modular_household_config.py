@@ -338,13 +338,35 @@ class ModularHouseholdConfig(SystemSetupConfigBase):
         return household_config
 
     def get_hash(self) -> int:
-        """Generate a hash for ModularHouseholdConfig."""
+        """Generate a round-trip-stable hash for ModularHouseholdConfig.
+
+        JSON has no distinct integer and floating-point representation once decoded into a typed
+        dataclass field, so an in-memory integer such as the default PV angles and the float it
+        comes back as after a JSON round trip would serialize differently. Canonicalizing every
+        integral number to an integer makes a config and the same config read from its own file
+        hash alike while preserving large integer values and signed zero.
+        """
         household_config = ModularHouseholdConfig(
             energy_system_config_=self.energy_system_config_, archetype_config_=self.archetype_config_
         )
-        config_str = json.dumps(household_config.to_dict())
+        config_str = json.dumps(_canonical_value_for_hashing(household_config.to_dict()))
         config_str_hash = hash(config_str)
         return config_str_hash
+
+
+def _canonical_value_for_hashing(value: Any) -> Any:
+    """Return a JSON-ready copy of a config value with every integral number represented as an int."""
+    if isinstance(value, bool) or value is None:
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else value
+    if isinstance(value, dict):
+        return {key: _canonical_value_for_hashing(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_canonical_value_for_hashing(item) for item in value]
+    return value
 
 
 def read_in_configs(pathname: Optional[str]) -> Optional[ModularHouseholdConfig]:

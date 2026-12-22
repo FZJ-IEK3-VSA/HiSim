@@ -206,6 +206,110 @@ def test_get_hash_discriminates_variants() -> None:
 
 
 @pytest.mark.base
+@pytest.mark.parametrize(
+    "factory_name",
+    [name for name, _ in HOUSEHOLD_FACTORIES],
+    ids=[name for name, _ in HOUSEHOLD_FACTORIES],
+)
+def test_get_hash_is_stable_across_json_round_trip(
+    factory_name: str, tmp_path: Path
+) -> None:
+    """A config and the same config read back from JSON hash identically.
+
+    ``pv_azimuth`` and ``pv_tilt`` used to default to ints while a JSON round trip returned
+    floats, so the default config and its own file hashed differently in the building sizer.
+    """
+    written = getattr(ModularHouseholdConfig, factory_name)()
+    config_path = tmp_path / f"{factory_name}.json"
+    config_path.write_text(written.to_json(), encoding="utf8")  # type: ignore[attr-defined]
+
+    read_back = read_in_configs(str(config_path))
+
+    assert read_back is not None
+    assert read_back.get_hash() == written.get_hash()
+
+
+@pytest.mark.base
+def test_get_hash_treats_int_and_float_numbers_alike() -> None:
+    """Numeric representation differences do not change the hash of otherwise equal configs."""
+    int_angles = ModularHouseholdConfig(
+        energy_system_config_=system_config.EnergySystemConfig(),
+        archetype_config_=archetype_config.ArcheTypeConfig(
+            building_code="DE.N.SFH.05.Gen.ReEx.001.002",
+            pv_azimuth=180,
+            pv_tilt=30,
+        ).resolved(),
+    )
+    float_angles = ModularHouseholdConfig(
+        energy_system_config_=system_config.EnergySystemConfig(),
+        archetype_config_=archetype_config.ArcheTypeConfig(
+            building_code="DE.N.SFH.05.Gen.ReEx.001.002",
+            pv_azimuth=180.0,
+            pv_tilt=30.0,
+        ).resolved(),
+    )
+
+    assert int_angles.get_hash() == float_angles.get_hash()
+
+
+@pytest.mark.base
+def test_get_hash_treats_signed_zero_alike() -> None:
+    """Negative zero and zero represent the same number and hash alike."""
+    def config_with_azimuth(pv_azimuth: float) -> ModularHouseholdConfig:
+        return ModularHouseholdConfig(
+            energy_system_config_=system_config.EnergySystemConfig(),
+            archetype_config_=archetype_config.ArcheTypeConfig(
+                building_code="DE.N.SFH.05.Gen.ReEx.001.002",
+                pv_azimuth=pv_azimuth,
+            ).resolved(),
+        )
+
+    assert config_with_azimuth(-0.0).get_hash() == config_with_azimuth(0).get_hash()
+
+
+@pytest.mark.base
+def test_get_hash_discriminates_numeric_fields() -> None:
+    """Configs differing only in a numeric field hash differently."""
+    def config_with(
+        *,
+        pv_azimuth: float = 180,
+        share_of_maximum_pv_potential: float = 0.5,
+        construction_year: int = 1964,
+    ) -> ModularHouseholdConfig:
+        return ModularHouseholdConfig(
+            energy_system_config_=system_config.EnergySystemConfig(
+                share_of_maximum_pv_potential=share_of_maximum_pv_potential,
+            ),
+            archetype_config_=archetype_config.ArcheTypeConfig(
+                building_code="DE.N.SFH.05.Gen.ReEx.001.002",
+                pv_azimuth=pv_azimuth,
+                construction_year=construction_year,
+            ).resolved(),
+        )
+
+    baseline = config_with()
+    assert baseline.get_hash() != config_with(pv_azimuth=181).get_hash()
+    assert baseline.get_hash() != config_with(share_of_maximum_pv_potential=1.0).get_hash()
+    assert baseline.get_hash() != config_with(construction_year=1965).get_hash()
+
+
+@pytest.mark.base
+def test_get_hash_preserves_large_and_huge_integers() -> None:
+    """Integer canonicalization keeps precision above 2**53 and does not overflow huge ints."""
+    def config_with_construction_year(construction_year: int) -> ModularHouseholdConfig:
+        return ModularHouseholdConfig(
+            energy_system_config_=system_config.EnergySystemConfig(),
+            archetype_config_=archetype_config.ArcheTypeConfig(
+                building_code="DE.N.SFH.05.Gen.ReEx.001.002",
+                construction_year=construction_year,
+            ).resolved(),
+        )
+
+    assert config_with_construction_year(2**53).get_hash() != config_with_construction_year(2**53 + 1).get_hash()
+    assert isinstance(config_with_construction_year(10**400).get_hash(), int)
+
+
+@pytest.mark.base
 def test_get_hash_with_empty_config_returns_int() -> None:
     """A ``ModularHouseholdConfig`` with both sub-configs ``None`` still hashes to an ``int``."""
     cfg = ModularHouseholdConfig()

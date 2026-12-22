@@ -77,8 +77,13 @@ class TestTheShippedFile:
         assert not [row.key for row in overlay.rows if EnvelopeCostOverlay.team_rows_covering(row, measure_costs)]
 
     def test_its_measures_are_the_envelope_measures_the_request_block_prices(self) -> None:
-        """The 14 insulation measures, windows and doors; the block's two other measures have rows in the cost database."""
-        assert EconomicContextBuilder.PRICED_FROM_REQUEST - EnvelopeCostOverlay.MEASURES == {"shallow_air_tightness_measures", "external_foundation_insulation"}
+        """The 14 insulation measures, windows and doors; the block's other measures have rows in the cost database."""
+        assert EconomicContextBuilder.PRICED_FROM_REQUEST - EnvelopeCostOverlay.MEASURES == {
+            "external_foundation_insulation",
+            "facade_surface",
+            "roof_covering",
+            "shallow_air_tightness_measures",
+        }
         assert len(EnvelopeCostOverlay.MEASURES) == 16
 
 

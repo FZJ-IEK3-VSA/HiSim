@@ -32,7 +32,6 @@ from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Seque
 
 from hisim import loadtypes as lt
 from hisim.components.room_thermostat import RoomThermostatConfig
-from hisim.components.weather.config import LocationEnum
 from hisim.config import concrete
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
@@ -42,7 +41,7 @@ from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, 
 from hisim.renovisor.apply_types import RatingLine
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
 from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, HouseDesignCondition
-from hisim.renovisor.constants import BatteryLaw, BuildingDefaults, DesignTemperatures, OccupancyMode, PredefinedHousehold, RoofDefaults, StorageDefaults
+from hisim.renovisor.constants import BatteryLaw, BuildingDefaults, OccupancyMode, PredefinedHousehold, RoofDefaults, StorageDefaults
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
 from hisim.renovisor.report import MappingReport
@@ -55,6 +54,7 @@ from hisim.renovisor.vocabulary import (
     RetrofitStatus,
     ThermalElement,
 )
+from hisim.renovisor.weather_regions import WeatherSite
 from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist
 from hisim.loadtypes import HeatDistributionSystemType
 from hisim.renovisor.translate_editor import (
@@ -1160,61 +1160,48 @@ def _element(state: _TranslationState, element: ThermalElement, archetype: Arche
 
 
 def _weather(state: _TranslationState) -> None:
-    """Point the weather at the dwelling's own country, and label the array with it too.
+    """Point the weather at the dwelling's own station, and label the array with it too.
 
     The recorded entry carries a complete configuration naming Aachen's files and Aachen's -7 °C
     design temperature; the station's own constructor knows where every catalogue station's data
-    lives and takes the country's design temperature as an argument, so the recorded location,
-    path, reader and design temperature all go. The photovoltaic array carries the same name as a
+    lives and takes the design temperature as an argument, so the recorded location,
+    path, reader and design temperature all go. Which station and which temperature is
+    :class:`~hisim.renovisor.weather_regions.WeatherSite`'s answer. The photovoltaic array carries the same name as a
     label, which is written so that a Dublin array does not read ``AACHEN`` in the file that ran.
     """
     country = state.request.country.value
-    if country not in LocationEnum.__members__:
-        raise TranslateError(
-            f"no weather station of LocationEnum is named '{country}'",
-            "the request validation and HiSim's station catalogue disagree, which the request "
-            "validation should have caught",
-        )
-    design_temperature = DesignTemperatures.BY_COUNTRY.get(country)
-    if design_temperature is None:
-        raise TranslateError(
-            f"no reviewed outside design temperature for country '{country}'",
-            "Weather.for_location requires one since the weather owns that sizing fact (HiSim #771); add the "
-            "country to DesignTemperatures.BY_COUNTRY with its source rather than sizing for Aachen's -7 °C",
-        )
+    site = WeatherSite.of(country, state.request.document[InventoryPaths.ROOT]["location"])
     state.swap(
         ConstructorSwaps.WEATHER,
-        {"location": country, "heating_reference_temperature_in_celsius": design_temperature},
-        source=InventoryPaths.COUNTRY,
+        {"location": site.station, "heating_reference_temperature_in_celsius": site.design_temperature_in_celsius},
+        source=site.path,
         note=(
-            f"the recorded Aachen configuration became for_location({country}); its location, "
+            f"the recorded Aachen configuration became for_location({site.station}); its location, "
             "source_path, data_source and heating_reference_temperature_in_celsius were removed"
         ),
     )
     state.write(
         Targets.PV,
         Targets.LOCATION,
-        country,
-        source=InventoryPaths.COUNTRY,
+        site.station,
+        source=site.path,
         note="the array's own label, which the recorded file carried as AACHEN",
     )
     state.report.defaulted(
         Translator.DESIGN_TEMPERATURE_PATH,
-        design_temperature,
+        site.design_temperature_in_celsius,
         note=(
-            f"not a request field: the reviewed outside design temperature of {country} (DesignTemperatures.BY_COUNTRY, "
-            "to be reviewed), handed to the weather, which owns that sizing fact and hands it to the building"
+            f"not a request field: {site.design_temperature_origin}, "
+            "handed to the weather, which owns that sizing fact and hands it to the building"
         ),
         target=Targets.describe_constructor(
             Targets.WEATHER, "for_location", "heating_reference_temperature_in_celsius"
         ),
     )
-    state.report.used(
-        InventoryPaths.COUNTRY,
-        Targets.describe_constructor(Targets.WEATHER, "for_location", "location"),
-        value=country,
-        note="one weather station per country; Open-Meteo's hourly weather of 2019 (CC BY 4.0, https://open-meteo.com/)",
-    )
+    station_target = Targets.describe_constructor(Targets.WEATHER, "for_location", "location")
+    if site.path != InventoryPaths.COUNTRY:
+        state.report.used(InventoryPaths.COUNTRY, station_target, value=country, note=f"the country's weather station is selected by {site.path}")
+    state.report.used(site.path, station_target, value=site.value, note=site.note)
 
 
 def _design_condition(state: _TranslationState) -> HouseDesignCondition:

@@ -89,8 +89,9 @@ class ProblemCode(str, Enum):
     ``heat_distribution.type_of_system.unsupported``, and dropped v1's
     ``added_insulation.not_allowed``, ``hot_water.conflicting_volumes`` and
     ``tabula.variant_conflict``, whose leaves are gone. HiSim adds the codes of its own checks:
-    ``heating.set_point.not_below_emitter_return`` (owner decision of 2026-12-08) and
-    ``heat_distribution.no_water_circuit`` (owner decision of 2026-12-14), among others.
+    ``heating.set_point.not_below_emitter_return`` (owner decision of 2026-12-08),
+    ``heat_distribution.no_water_circuit`` (owner decision of 2026-12-14) and
+    ``location.region.unsupported`` (owner decision of 2026-12-22), among others.
     """
 
     KEY_UNKNOWN = "key.unknown"
@@ -110,6 +111,7 @@ class ProblemCode(str, Enum):
     MEASURE_OPTION_VALUE_UNKNOWN = "measure.option.value.unknown"
     MATERIAL_UNKNOWN = "material.unknown"
     LOCATION_COUNTRY_UNSUPPORTED = "location.country.unsupported"
+    LOCATION_REGION_UNSUPPORTED = "location.region.unsupported"
     TABULA_UNRESOLVABLE = "tabula.unresolvable"
     MEASURE_COST_BAND_INVALID = "measure.cost.band_invalid"
     HEATING_SCOP_NOT_A_HEAT_PUMP = "heating.scop.not_a_heat_pump"
@@ -132,7 +134,7 @@ class Problem:
             ``package.measures[2].options.type_of_system``.
         code: Which kind of problem it is.
         message: One sentence a person can read, naming the value and what is wrong with it.
-        accepted: For an unknown enum value or material, an unsupported country, an unsupported heat
+        accepted: For an unknown enum value or material, an unsupported country, a missing or unsupported region, an unsupported heat
             generator or emitter and an unsupported contract version, the values that would have been
             accepted; ``None`` for every other code.
     """
@@ -2760,20 +2762,19 @@ class SemanticChecks:
         from hisim.renovisor.constants import DesignTemperatures  # pylint: disable=import-outside-toplevel
         from hisim.renovisor.tabula import TabulaIndex  # pylint: disable=import-outside-toplevel
 
-        return tuple(
-            sorted(
-                member.value
-                for member in Country
-                if member.value in TabulaIndex.countries() and member.value in DesignTemperatures.BY_COUNTRY
-            )
-        )
+        return tuple(sorted(member.value for member in Country if member.value in TabulaIndex.countries() and member.value in DesignTemperatures.BY_COUNTRY))
 
     @classmethod
     def _country(cls, inventory: Mapping[str, Any]) -> List[Problem]:
-        """Refuse a country HiSim has no TABULA typology, design temperature or weather station for."""
+        """Refuse a country HiSim has no TABULA typology, design temperature or weather station for, or a region it has no weather for.
+
+        The region is checked in an accepted country only: a refused country's houses cannot be simulated in any region.
+        """
+        from hisim.renovisor.weather_regions import WeatherRegions  # pylint: disable=import-outside-toplevel
+
         country = _read(inventory, "location.country_code")
         if country is None or country in cls.accepted_countries():
-            return []
+            return [] if country is None else WeatherRegions.problems(country, inventory["location"])
         return [
             Problem(
                 path=InventoryPaths.COUNTRY,

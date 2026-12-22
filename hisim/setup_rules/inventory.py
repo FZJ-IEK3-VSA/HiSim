@@ -1251,7 +1251,7 @@ class Inventory:
                 "a household occupancy: one household per connector (more through the LPG); a predefined profile exists; a car's driving names one car of one "
                 "household of one occupancy; a car runs on electricity or diesel"
             ),
-            lives="hisim/components/loadprofilegenerator_utsp_connector.py; car_driving.py:CarDrivingStep.car_of; generic_car.py:CarConfig",
+            lives="hisim/components/lpg_household.py; car_driving.py:CarDrivingStep.car_of; generic_car.py:CarConfig",
         ),
         RuleRecord(
             rule_id="house.substation_dhw_share", nature=RuleNature.BUILDING, when="per step", enforcement="E",

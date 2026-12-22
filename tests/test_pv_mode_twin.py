@@ -54,7 +54,7 @@ class SpringWeek:
         """Run the twin over :attr:`WINDOW` at one step length in ``work`` and return its results, one column per output."""
         text = (cls.ROOT / "energy_systems" / f"{cls.TWIN}.energy_system.yaml").read_text(encoding="utf-8")
         energy_system = work / f"{cls.TWIN}.energy_system.yaml"
-        energy_system.write_text(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+        energy_system.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
         parameters = work / "spring.simulation.yaml"
         start, end = cls.WINDOW
         parameters.write_text(

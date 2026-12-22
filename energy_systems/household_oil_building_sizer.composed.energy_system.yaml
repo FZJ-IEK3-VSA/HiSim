@@ -43,10 +43,10 @@ components:
     optional-bind: {temperature_modifier: control}
   UTSPConnector:
     order: 3
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
     config:
-      data_acquisition_mode: USE_LOCAL_LPG
+      data_acquisition_mode: USE_COMPUTED_PROFILE
   Weather:
     order: 4
     class: hisim.components.weather.Weather

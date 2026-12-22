@@ -2824,7 +2824,7 @@ class SimpleDHWStorage(SimpleWaterStorage):
         self.add_default_connections(self.get_default_connections_from_more_advanced_heat_pump())
         self.add_default_connections(self.get_default_connections_from_generic_dhw_boiler())
         self.add_default_connections(self.get_default_connections_from_district_heating())
-        self.add_default_connections(self.get_default_connections_from_utsp())
+        self.add_default_connections(self.get_default_connections_from_lpg_household())
         self.add_default_connections(self.get_default_connections_from_solar_thermal_system())
         self.add_default_connections(self.get_default_connections_from_electric_heating())
 
@@ -2855,21 +2855,21 @@ class SimpleDHWStorage(SimpleWaterStorage):
         )
         return connections
 
-    def get_default_connections_from_utsp(
+    def get_default_connections_from_lpg_household(
         self,
     ) -> List[cp.ComponentConnection]:
         """Get advanced het pump default connections."""
 
         # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.loadprofilegenerator_utsp_connector"
+        component_module_name = "hisim.components.lpg_household"
         component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "UtspLpgConnector")
+        component_class = getattr(component_module, "LpgHousehold")
         connections = []
-        utsp_classname = component_class.get_classname()
+        household_classname = component_class.get_classname()
         connections.append(
             cp.ComponentConnection(
                 SimpleDHWStorage.WaterConsumption,
-                utsp_classname,
+                household_classname,
                 component_class.WaterConsumption,
             )
         )

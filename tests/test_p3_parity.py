@@ -31,7 +31,7 @@ import yaml
 
 from hisim.config.channels import ResolvedDynamicConnection
 from hisim.energy_system.parity import WiringParityHarness, WiringSnapshot
-from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnector, UtspLpgConnectorConfig
+from hisim.components.lpg_household import LpgHousehold, LpgHouseholdConfig
 from hisim.components.weather import Weather, WeatherConfig
 from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
@@ -166,13 +166,13 @@ class Rig:
     #: only setup in the fleet that grows those two.
     PARTICIPANT_CANARIES: ClassVar[Mapping[str, Tuple[str, ...]]] = {
         "household_heatpump_solar_thermal_building_sizer": (
-            "ElectricityToOrFromGridOfUtspLpgConnector_1",
+            "ElectricityToOrFromGridOfLpgHousehold_1",
             "ElectricityToOrFromGridOfSHMoreAdvancedHeatPumpHPLib_2",
             "ElectricityToOrFromGridOfDHWMoreAdvancedHeatPumpHPLib_3",
             "ElectricityToOrFromGridOfSolarThermalSystem_4",
         ),
         "household_electric_heating_building_sizer": (
-            "ElectricityToOrFromGridOfUtspLpgConnector_1",
+            "ElectricityToOrFromGridOfLpgHousehold_1",
             "ElectricityToOrFromGridOfSHElectricHeating_2",
             "ElectricityToOrFromGridOfDHWElectricHeating_3",
         ),
@@ -432,8 +432,8 @@ def test_the_july_window_reads_july_not_january(tmp_path: Path) -> None:
         repository = SimRepository()
         weather = Weather(config=WeatherConfig.preset_aachen("Weather"), my_simulation_parameters=parameters)
         fft.prepare_alone(weather, repository)
-        occupancy = UtspLpgConnector(
-            my_simulation_parameters=parameters, config=UtspLpgConnectorConfig.preset_couple_both_at_work("Occupancy")
+        occupancy = LpgHousehold(
+            my_simulation_parameters=parameters, config=LpgHouseholdConfig.preset_couple_both_at_work("Occupancy")
         )
         fft.prepare_components(occupancy)
         occupancy.i_prepare_simulation()

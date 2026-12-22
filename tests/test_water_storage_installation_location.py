@@ -362,7 +362,7 @@ class PinnedTwin:
 
         root = Path(__file__).resolve().parent.parent
         text = (root / "energy_systems" / f"{twin}.energy_system.yaml").read_text(encoding="utf-8")
-        document = yaml.safe_load(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"))
+        document = yaml.safe_load(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"))
         if location is not None:
             for pinned in cls.PINNED:
                 document["components"][pinned].setdefault("config", {})["installation_location"] = location.name

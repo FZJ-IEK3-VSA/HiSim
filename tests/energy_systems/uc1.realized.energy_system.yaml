@@ -13,7 +13,7 @@ components:
       heating_reference_temperature_in_celsius: -7.0
       predictive_control: false
   occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     config: # built from preset: couple_both_at_work
       data_acquisition_mode: USE_PREDEFINED_PROFILE
       household:

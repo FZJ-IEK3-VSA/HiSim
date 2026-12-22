@@ -1,7 +1,7 @@
 """Tests for the occupancy's cache of the LoadProfileGenerator's minute profile, through the profile store.
 
 The occupancy describes each household the LoadProfileGenerator computes by a calcspec
-(:meth:`UtspLpgConnectorConfig.calcspecs_of_the_households`) and asks the profile store (:class:`hisim.lpg.store.LpgProfileStore`)
+(:meth:`LpgHouseholdConfig.calcspecs_of_the_households`) and asks the profile store (:class:`hisim.lpg.store.LpgProfileStore`)
 for their minute profiles: the whole requested year, one value per wall-clock minute. Every run cuts its window and
 timestep from the profile when it reads it, so the generator runs once per calcspec, not once per window and
 resolution. These tests pin that the generator runs once, that a profile served from the cache gives the same series
@@ -27,10 +27,10 @@ from pylpg.lpgdata import EnergyIntensityType, Households
 
 from hisim import utils
 from hisim.caching import CacheEntry, CacheEntryMetadata
-from hisim.components.loadprofilegenerator_utsp_connector import (
+from hisim.components.lpg_household import (
     LpgDataAcquisitionMode,
-    UtspLpgConnector,
-    UtspLpgConnectorConfig,
+    LpgHousehold,
+    LpgHouseholdConfig,
 )
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgCarRecord, LpgFlexibilityEvent, LpgHouseholdResult
@@ -272,9 +272,9 @@ class Runs:
     @classmethod
     def config(
         cls,
-        mode: LpgDataAcquisitionMode = LpgDataAcquisitionMode.USE_LOCAL_LPG,
+        mode: LpgDataAcquisitionMode = LpgDataAcquisitionMode.USE_COMPUTED_PROFILE,
         household: Optional[object] = None,
-    ) -> UtspLpgConnectorConfig:
+    ) -> LpgHouseholdConfig:
         """Return an occupancy of CHR01, or of ``household``, in ``mode``.
 
         Args:
@@ -282,16 +282,16 @@ class Runs:
             household: a household reference or a list of them; CHR01 when omitted.
 
         Returns:
-            UtspLpgConnectorConfig: the configuration.
+            LpgHouseholdConfig: the configuration.
         """
-        return UtspLpgConnectorConfig.for_household(
+        return LpgHouseholdConfig.for_household(
             "Occupancy",
             Households.CHR01_Couple_both_at_Work if household is None else household,  # type: ignore[arg-type]  # a reference or a list
             data_acquisition_mode=mode,
         )
 
     @classmethod
-    def occupancy(cls, parameters: SimulationParameters, config: Optional[UtspLpgConnectorConfig] = None) -> UtspLpgConnector:
+    def occupancy(cls, parameters: SimulationParameters, config: Optional[LpgHouseholdConfig] = None) -> LpgHousehold:
         """Build an occupancy and prepare it in a store of its own, outside a run.
 
         Args:
@@ -299,16 +299,16 @@ class Runs:
             config: the occupancy's configuration; CHR01 from the local generator when omitted.
 
         Returns:
-            UtspLpgConnector: the occupancy.
+            LpgHousehold: the occupancy.
         """
-        occupancy: UtspLpgConnector = UtspLpgConnector(
+        occupancy: LpgHousehold = LpgHousehold(
             my_simulation_parameters=parameters, config=cls.config() if config is None else config
         )
         fft.prepare_components(occupancy)
         return occupancy
 
     @staticmethod
-    def entries(occupancy: UtspLpgConnector) -> List[CacheEntry]:
+    def entries(occupancy: LpgHousehold) -> List[CacheEntry]:
         """Return the cache entry of every calcspec of an occupancy, in list order.
 
         Args:
@@ -318,10 +318,10 @@ class Runs:
             List[CacheEntry]: the entries.
         """
         store = LpgProfileStore(occupancy.my_simulation_parameters.cache_locations(), LocalPylpgSource(base_calculation_index=1))
-        return [store.entry_of(calcspec) for calcspec in Runs.calcspecs(occupancy.my_simulation_parameters, occupancy.utsp_config)]
+        return [store.entry_of(calcspec) for calcspec in Runs.calcspecs(occupancy.my_simulation_parameters, occupancy.household_config)]
 
     @staticmethod
-    def calcspecs(parameters: SimulationParameters, config: UtspLpgConnectorConfig) -> List[LpgCalcSpec]:
+    def calcspecs(parameters: SimulationParameters, config: LpgHouseholdConfig) -> List[LpgCalcSpec]:
         """Return the calcspecs of an occupancy, numbered as the preparation phase numbers an occupancy alone, without reading its profile.
 
         Args:
@@ -331,10 +331,10 @@ class Runs:
         Returns:
             List[LpgCalcSpec]: one calcspec per household.
         """
-        return LpgCalcSpec.numbered(UtspLpgConnectorConfig.calcspecs_of_the_households(config, parameters))
+        return LpgCalcSpec.numbered(LpgHouseholdConfig.calcspecs_of_the_households(config, parameters))
 
     @staticmethod
-    def series(occupancy: UtspLpgConnector) -> List[list]:
+    def series(occupancy: LpgHousehold) -> List[list]:
         """Return the five series an occupancy publishes, from its prepared run series, as lists of Python numbers.
 
         Args:
@@ -492,7 +492,7 @@ def test_a_duplicate_list_reaches_the_generator_with_the_seeds_one_two_three_and
     occupancy = Runs.occupancy(parameters, Runs.config(household=[household, household, household]))
 
     assert generator.seeds == [1, 2, 3]
-    assert [calcspec.random_seed for calcspec in Runs.calcspecs(parameters, occupancy.utsp_config)] == [1, 2, 3]
+    assert [calcspec.random_seed for calcspec in Runs.calcspecs(parameters, occupancy.household_config)] == [1, 2, 3]
     assert len({entry.path for entry in Runs.entries(occupancy)}) == 3
 
 

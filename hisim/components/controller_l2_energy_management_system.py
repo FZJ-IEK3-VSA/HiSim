@@ -595,7 +595,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         # connect_with_dynamic_connections_list, and only for a class the system setup built. The
         # methods used to create their target outputs as a side effect of being asked, which gave
         # every controller the ports of every device it could ever meet (F-1).
-        self.add_dynamic_default_connections(self.get_default_connections_from_utsp_occupancy())
+        self.add_dynamic_default_connections(self.get_default_connections_from_lpg_household())
         self.add_dynamic_default_connections(self.get_default_connections_from_pv_system())
         self.add_dynamic_default_connections(self.get_default_connections_from_more_advanced_heat_pump())
         self.add_dynamic_default_connections(self.get_default_connections_from_heat_pump_controller_space_heating())
@@ -631,22 +631,22 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
 
         return dynamic_connections
 
-    def get_default_connections_from_utsp_occupancy(
+    def get_default_connections_from_lpg_household(
         self,
     ):
         """Get the default connections from the LoadProfileGenerator occupancy."""
 
-        from hisim.components.loadprofilegenerator_utsp_connector import (  # pylint: disable=import-outside-toplevel
-            UtspLpgConnector,
+        from hisim.components.lpg_household import (  # pylint: disable=import-outside-toplevel
+            LpgHousehold,
         )
 
         dynamic_connections = []
-        occupancy_class_name = UtspLpgConnector.get_classname()
+        occupancy_class_name = LpgHousehold.get_classname()
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=UtspLpgConnector,
+                source_component_class=LpgHousehold,
                 source_class_name=occupancy_class_name,
-                source_component_field_name=UtspLpgConnector.ElectricalPowerConsumption,
+                source_component_field_name=LpgHousehold.ElectricalPowerConsumption,
                 source_load_type=lt.LoadTypes.ELECTRICITY,
                 source_unit=lt.Units.WATT,
                 source_tags=[lt.ComponentType.RESIDENTS, lt.InandOutputType.ELECTRICITY_CONSUMPTION_EMS_CONTROLLED],

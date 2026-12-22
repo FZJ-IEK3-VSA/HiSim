@@ -14,7 +14,7 @@ from hisim.config import ComponentID, SizingContext, concrete
 from hisim.energy_port import EnergyPort
 from hisim.components import heating_curve
 from hisim.components import room_thermostat
-from hisim.components import loadprofilegenerator_utsp_connector
+from hisim.components import lpg_household
 from hisim.components import weather
 from hisim.components import (
     building,
@@ -125,8 +125,8 @@ def test_house(
     )
 
     # Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
 

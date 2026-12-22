@@ -25,7 +25,7 @@ components:
     preset: aachen                          # lookup class: one preset (Aachen), else `constructor: {for_location: …}`
 
   occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work             # CHR01 couple both at work
 
   room_thermostat:

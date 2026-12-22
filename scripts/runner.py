@@ -122,10 +122,10 @@ class SetupConfig:
         """Whether this setup computes a household with the local LoadProfileGenerator.
 
         The answer is read from the setup's recorded energy system (:func:`resolve_twin_path`),
-        not from running it: a household is a ``UtspLpgConnector`` entry, and it is computed
+        not from running it: a household is a ``LpgHousehold`` entry, and it is computed
         locally when its configuration, preset and ``config`` block applied, has the data
-        acquisition mode ``USE_LOCAL_LPG``. Example: ``household_gas_building_sizer`` records
-        ``data_acquisition_mode: USE_LOCAL_LPG`` on its ``UTSPConnector`` and is recognised;
+        acquisition mode ``USE_COMPUTED_PROFILE``. Example: ``household_gas_building_sizer`` records
+        ``data_acquisition_mode: USE_COMPUTED_PROFILE`` on its ``UTSPConnector`` and is recognised;
         ``basic_household`` uses its preset's shipped profile (``USE_PREDEFINED_PROFILE``) and is
         not. Such a setup computes the household's whole calendar year on a cache miss, whatever
         its run's window (:meth:`ChildRuns.lpg_year_allowance_in_seconds`).
@@ -147,9 +147,9 @@ class SetupConfig:
         if not (repo_root / self.path).exists():
             return False
         # Imported here so the pure helpers stay importable without the HiSim execution stack.
-        from hisim.components.loadprofilegenerator_utsp_connector import (
+        from hisim.components.lpg_household import (
             LpgDataAcquisitionMode,
-            UtspLpgConnectorConfig,
+            LpgHouseholdConfig,
         )
         from hisim.energy_system.classes import validate_classes
         from hisim.energy_system.configure import EntryConfigurator
@@ -167,9 +167,9 @@ class SetupConfig:
         expanded, _ = expand_groups(model)
         resolver = PathResolver.default()
         for binding in validate_classes(expanded):
-            if issubclass(binding.config_class, UtspLpgConnectorConfig):
+            if issubclass(binding.config_class, LpgHouseholdConfig):
                 _, config = EntryConfigurator(binding, resolver, expanded.addresses.get(binding.name)).build()
-                if config.data_acquisition_mode is LpgDataAcquisitionMode.USE_LOCAL_LPG:
+                if config.data_acquisition_mode is LpgDataAcquisitionMode.USE_COMPUTED_PROFILE:
                     return True
         return False
 

@@ -8,7 +8,7 @@ substituted a shipped profile for a *different* household, so the ratios below w
 from two unrelated profiles and then asserted to be exactly 2x. Generating locally makes the
 test depend on nothing but this machine.
 
-Duplicated households in USE_LOCAL_LPG mode get distinct profiles: the preparation phase seeds the
+Duplicated households in USE_COMPUTED_PROFILE mode get distinct profiles: the preparation phase seeds the
 calcspecs of a calculation 1, 2, 3, ... (``roadmap/preparation_phase_spec.md`` D17), so a pair's first
 household has the seed of a single household and the second one of its own. Sums therefore scale with the
 household count within a stochastic band, and the summed peak lies strictly below N times the single-household peak (a coincidence
@@ -37,11 +37,11 @@ from pylpg.lpgdata import (
 from pylpg.lpgpythonbindings import JsonReference
 
 from hisim import log
-from hisim.components import loadprofilegenerator_utsp_connector
-from hisim.components.loadprofilegenerator_utsp_connector import (
+from hisim.components import lpg_household
+from hisim.components.lpg_household import (
     LpgDataAcquisitionMode,
-    UtspLpgConnector,
-    UtspLpgConnectorConfig,
+    LpgHousehold,
+    LpgHouseholdConfig,
 )
 from hisim.caching import CacheEntry
 from hisim.config import ComponentID
@@ -75,7 +75,7 @@ DUPLICATE_YEARLY_SPREAD_BAND_RELATIVE = 0.05
 RESIDENT_COUNT_SPREAD_BAND_RELATIVE = 0.003
 
 
-def series_of(occupancy: UtspLpgConnector) -> List[list]:
+def series_of(occupancy: LpgHousehold) -> List[list]:
     """Return the five published series of an occupancy, in the order of :data:`OCCUPANCY_SERIES`.
 
     Args:
@@ -87,7 +87,7 @@ def series_of(occupancy: UtspLpgConnector) -> List[list]:
     return [getattr(occupancy, name).tolist() for name in OCCUPANCY_SERIES]
 
 
-def cache_entries_of(occupancy: UtspLpgConnector) -> List[CacheEntry]:
+def cache_entries_of(occupancy: LpgHousehold) -> List[CacheEntry]:
     """Return the cache entry of every household of an occupancy, in list order.
 
     Args:
@@ -97,11 +97,11 @@ def cache_entries_of(occupancy: UtspLpgConnector) -> List[CacheEntry]:
         List[CacheEntry]: one entry per calcspec.
     """
     store = LpgProfileStore(occupancy.my_simulation_parameters.cache_locations(), LocalPylpgSource(base_calculation_index=1))
-    calcspecs = LpgCalcSpec.numbered(UtspLpgConnectorConfig.calcspecs_of_the_households(occupancy.utsp_config, occupancy.my_simulation_parameters))
+    calcspecs = LpgCalcSpec.numbered(LpgHouseholdConfig.calcspecs_of_the_households(occupancy.household_config, occupancy.my_simulation_parameters))
     return [store.entry_of(calcspec) for calcspec in calcspecs]
 
 
-def series_hash(occupancy: UtspLpgConnector) -> str:
+def series_hash(occupancy: LpgHousehold) -> str:
     """Return the SHA-256 hash of an occupancy's five published series.
 
     Args:
@@ -127,16 +127,16 @@ def test_occupancy_scaling_with_local_lpg(tmp_path: pathlib.Path) -> None:
     duplicate profiles.
     """
     household = Households.CHR02_Couple_30_64_age_with_work
-    one, single_mode = build_lpg_utsp_connector(household, tmp_path)
-    assert single_mode == LpgDataAcquisitionMode.USE_LOCAL_LPG
+    one, single_mode = build_lpg_household(household, tmp_path)
+    assert single_mode == LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
     single_sums = {name: sum(getattr(one, name).tolist()) for name in OCCUPANCY_SERIES}
     assert all(value > 0 for value in single_sums.values()), f"baseline series must be non-zero: {single_sums}"
     single_peak = max(one.electricity_consumption)
     assert single_peak > 0, "baseline electricity peak must be non-zero"
 
     household_list = [household, household]
-    two, pair_mode = build_lpg_utsp_connector(household_list, tmp_path)
-    assert pair_mode == LpgDataAcquisitionMode.USE_LOCAL_LPG
+    two, pair_mode = build_lpg_household(household_list, tmp_path)
+    assert pair_mode == LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
     pair_sums = {name: sum(getattr(two, name).tolist()) for name in OCCUPANCY_SERIES}
     assert all(value > 0 for value in pair_sums.values()), f"pair series must be non-zero: {pair_sums}"
 
@@ -171,11 +171,11 @@ def test_a_single_household_profile_is_bit_identical_to_main(tmp_path: pathlib.P
     A single CHR01 household's full-year series hash is pinned to the value measured with seed 1, the seed of a
     calculation's only computed household (D17), and a warm rebuild must reproduce the same series bit for bit.
     """
-    occupancy, mode = build_lpg_utsp_connector(Households.CHR01_Couple_both_at_Work, tmp_path)
-    assert mode == LpgDataAcquisitionMode.USE_LOCAL_LPG
+    occupancy, mode = build_lpg_household(Households.CHR01_Couple_both_at_Work, tmp_path)
+    assert mode == LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
 
     assert series_hash(occupancy) == SINGLE_CHR01_SERIES_SHA256
-    warm, _ = build_lpg_utsp_connector(Households.CHR01_Couple_both_at_Work, tmp_path)
+    warm, _ = build_lpg_household(Households.CHR01_Couple_both_at_Work, tmp_path)
     assert series_of(warm) == series_of(occupancy)
 
 
@@ -189,8 +189,8 @@ def test_duplicate_household_profiles_differ_and_reproduce_across_processes(tmp_
     reproduce the full-year series bit for bit.
     """
     household = Households.CHR01_Couple_both_at_Work
-    cold, mode = build_lpg_utsp_connector([household, household], tmp_path)
-    assert mode == LpgDataAcquisitionMode.USE_LOCAL_LPG
+    cold, mode = build_lpg_household([household, household], tmp_path)
+    assert mode == LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
     entries = cache_entries_of(cold)
     assert len({entry.path for entry in entries}) == 2, "a household list is one calcspec and one cache entry per household"
 
@@ -207,7 +207,7 @@ def test_duplicate_household_profiles_differ_and_reproduce_across_processes(tmp_
         f"duplicate yearly sums differ by {relative_spread:.1%}, outside the {DUPLICATE_YEARLY_SPREAD_BAND_RELATIVE:.0%} band"
     )
 
-    warm, _ = build_lpg_utsp_connector([household, household], tmp_path)
+    warm, _ = build_lpg_household([household, household], tmp_path)
     assert series_of(warm) == series_of(cold)
     expected_hash = series_hash(cold)
 
@@ -220,8 +220,8 @@ def test_duplicate_household_profiles_differ_and_reproduce_across_processes(tmp_
         "import sys\n"
         "from pathlib import Path\n"
         "from pylpg.lpgdata import Households\n"
-        "from tests.test_lpg_connector_scaling_with_local_lpg import build_lpg_utsp_connector, cache_entries_of, series_hash\n"
-        "occupancy, _ = build_lpg_utsp_connector("
+        "from tests.test_lpg_connector_scaling_with_local_lpg import build_lpg_household, cache_entries_of, series_hash\n"
+        "occupancy, _ = build_lpg_household("
         "[Households.CHR01_Couple_both_at_Work, Households.CHR01_Couple_both_at_Work], Path(sys.argv[1]))\n"
         "print('CACHE_ENTRIES=' + str(len(cache_entries_of(occupancy))))\n"
         "print('SERIES_HASH=' + series_hash(occupancy))\n"
@@ -244,14 +244,14 @@ def test_duplicate_household_profiles_differ_and_reproduce_across_processes(tmp_
     assert list((child_directory / "cache").iterdir()), "the cold child run must have written its cache entry"
 
 
-def build_lpg_utsp_connector(
+def build_lpg_household(
     households: JsonReference | List[JsonReference],
     directory: pathlib.Path,
 ) -> Tuple[
-    loadprofilegenerator_utsp_connector.UtspLpgConnector,
-    loadprofilegenerator_utsp_connector.LpgDataAcquisitionMode,
+    lpg_household.LpgHousehold,
+    lpg_household.LpgDataAcquisitionMode,
 ]:
-    """Build an ``UtspLpgConnector`` for the given household reference(s) in a full-year run.
+    """Build an ``LpgHousehold`` for the given household reference(s) in a full-year run.
 
     The cache and simulated results live under ``directory`` so a test never writes into the repository.
 
@@ -261,7 +261,7 @@ def build_lpg_utsp_connector(
 
     Returns:
         A tuple of:
-        - The constructed ``UtspLpgConnector`` instance with its profile built.
+        - The constructed ``LpgHousehold`` instance with its profile built.
         - data_acquisition_mode_after_initialization: The ``LpgDataAcquisitionMode`` the connector
           holds after initialization; it is always the configured mode.
     """
@@ -272,7 +272,7 @@ def build_lpg_utsp_connector(
     transportation_device_set = TransportationDeviceSets.Bus_and_one_30_km_h_Car
     charging_station_set = ChargingStationSets.Charging_At_Home_with_11_kW
     energy_intensity = EnergyIntensityType.EnergySaving
-    data_acquisition_mode = LpgDataAcquisitionMode.USE_LOCAL_LPG
+    data_acquisition_mode = LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
 
     my_simulation_parameters = SimulationParameters(
         start_date=datetime.datetime(year, 1, 1),
@@ -283,7 +283,7 @@ def build_lpg_utsp_connector(
         cache_dir_path=str(directory / "cache"),
     )
 
-    my_occupancy_config = UtspLpgConnectorConfig(
+    my_occupancy_config = LpgHouseholdConfig(
         component_id=ComponentID(name="UTSPConnector"),
         data_acquisition_mode=data_acquisition_mode,
         household=households,
@@ -293,12 +293,12 @@ def build_lpg_utsp_connector(
         energy_intensity=energy_intensity,
     )
 
-    my_occupancy = UtspLpgConnector(
+    my_occupancy = LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
     my_occupancy.set_sim_repo(SimRepository())
     fft.prepare_components(my_occupancy)
     my_occupancy.i_prepare_simulation()
-    my_occupancy_data_acquisition_mode_after_initialization = my_occupancy.utsp_config.data_acquisition_mode
+    my_occupancy_data_acquisition_mode_after_initialization = my_occupancy.household_config.data_acquisition_mode
 
     return my_occupancy, my_occupancy_data_acquisition_mode_after_initialization

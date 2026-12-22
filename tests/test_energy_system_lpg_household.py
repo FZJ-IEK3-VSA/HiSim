@@ -33,9 +33,9 @@ from pylpg.lpgdata import (
     TravelRouteSets,
 )
 
-from hisim.components.loadprofilegenerator_utsp_connector import (
+from hisim.components.lpg_household import (
     LpgDataAcquisitionMode,
-    UtspLpgConnectorConfig,
+    LpgHouseholdConfig,
 )
 from hisim.energy_system import dump_energy_system, parse_energy_system
 from hisim.energy_system.codec import ConfigValueCodec
@@ -73,7 +73,7 @@ class References:
     )
 
     @classmethod
-    def deliberately_unusual(cls) -> UtspLpgConnectorConfig:
+    def deliberately_unusual(cls) -> LpgHouseholdConfig:
         """Builds an occupancy whose four references all differ from the preset's.
 
         Every reference is chosen away from the default so that a round trip which quietly
@@ -82,11 +82,11 @@ class References:
         Returns:
             The configuration.
         """
-        return UtspLpgConnectorConfig.for_household(
+        return LpgHouseholdConfig.for_household(
             cls.NAME,
             household=Households.CHR03_Family_1_child_both_at_work,
             # No profile for this household is shipped, so it is one the LPG has to compute.
-            data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG,
+            data_acquisition_mode=LpgDataAcquisitionMode.USE_COMPUTED_PROFILE,
             travel_route_set=TravelRouteSets.Travel_Route_Set_for_30km_Commuting_Distance,
             transportation_device_set=TransportationDeviceSets.Bus_and_two_30_km_h_Cars,
             charging_station_set=ChargingStationSets.Charging_At_Home_with_03_7_kW,
@@ -121,7 +121,7 @@ def test_a_named_constructors_catalogue_references_survive_the_record_round_trip
     """
     written = References.deliberately_unusual()
 
-    read_back = fft.round_trip_config_block(written, UtspLpgConnectorConfig, References.NAME)
+    read_back = fft.round_trip_config_block(written, LpgHouseholdConfig, References.NAME)
 
     References.assert_same(written, read_back)
 
@@ -162,8 +162,8 @@ def test_the_realized_record_of_the_shipped_household_reads_its_occupancy_back(t
 
     reread = parse_energy_system(record_path)
     block = reread.components[References.NAME].config
-    read_back = UtspLpgConnectorConfig.from_dict(
-        ConfigValueCodec(UtspLpgConnectorConfig).to_deserializer_payload(
+    read_back = LpgHouseholdConfig.from_dict(
+        ConfigValueCodec(LpgHouseholdConfig).to_deserializer_payload(
             dict(block), "components.occupancy.config", References.NAME
         )
         | {ConfigBlockWriter.IDENTITY_FIELD: built.configured.config_of(References.NAME).component_id.to_dict()}
@@ -184,14 +184,14 @@ def test_the_predefined_mode_refuses_a_household_whose_profile_is_not_shipped() 
     that can compute it, because the author's next step is to pick one of them.
     """
     with pytest.raises(ValueError) as refused:
-        UtspLpgConnectorConfig.for_household(
+        LpgHouseholdConfig.for_household(
             "occupancy", household=Households.CHR03_Family_1_child_both_at_work
         )
 
     message = str(refused.value)
     assert "CHR03 Family, 1 child, both at work" in message
     assert "CHR01 Couple both at Work" in message
-    assert LpgDataAcquisitionMode.USE_LOCAL_LPG.value in message
+    assert LpgDataAcquisitionMode.USE_COMPUTED_PROFILE.value in message
 
 
 @pytest.mark.base
@@ -204,7 +204,7 @@ def test_the_predefined_mode_refuses_several_households() -> None:
     apartments, not the household, are the reason the mode cannot serve them.
     """
     with pytest.raises(ValueError) as refused:
-        UtspLpgConnectorConfig.for_household(
+        LpgHouseholdConfig.for_household(
             "occupancy",
             household=[Households.CHR01_Couple_both_at_Work, Households.CHR01_Couple_both_at_Work],
         )
@@ -221,15 +221,15 @@ def test_a_computed_household_keeps_its_reference_and_names_no_profile() -> None
     household it does not simulate, and would be what the run silently falls back to if the
     generator failed.
     """
-    config = UtspLpgConnectorConfig.for_household(
+    config = LpgHouseholdConfig.for_household(
         "occupancy",
         household=Households.CHR03_Family_1_child_both_at_work,
-        data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG,
+        data_acquisition_mode=LpgDataAcquisitionMode.USE_COMPUTED_PROFILE,
     )
 
     assert config.household is Households.CHR03_Family_1_child_both_at_work
     assert config.name_of_predefined_loadprofile is None
-    assert config.data_acquisition_mode is LpgDataAcquisitionMode.USE_LOCAL_LPG
+    assert config.data_acquisition_mode is LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
 
 
 @pytest.mark.base
@@ -240,9 +240,9 @@ def test_the_shipped_household_is_the_one_the_preset_builds() -> None:
     a profile were added or removed without the preset following, the class would advertise a
     default that the predefined mode cannot serve.
     """
-    assert UtspLpgConnectorConfig.predefined_households() == ("CHR01 Couple both at Work",)
+    assert LpgHouseholdConfig.predefined_households() == ("CHR01 Couple both at Work",)
 
-    preset = UtspLpgConnectorConfig.preset_couple_both_at_work("occupancy")
+    preset = LpgHouseholdConfig.preset_couple_both_at_work("occupancy")
 
     assert preset.name_of_predefined_loadprofile == "CHR01 Couple both at Work"
     assert preset.data_acquisition_mode is LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE

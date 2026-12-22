@@ -22,13 +22,13 @@ partners:
   UTSPConnector:
     # The residents: they draw hot water, the energy manager ranks their consumption and the meter measures it;
     # their yearly electricity sizes a battery.
-    serves: [{partner: UtspLpgConnector}, {observed_by: L2GenericEnergyManagementSystem},
+    serves: [{partner: LpgHousehold}, {observed_by: L2GenericEnergyManagementSystem},
              {observed_by: ElectricityMeter}, {fact: household_electricity_consumption_in_kwh_per_year}]
     component:
-      class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+      class: hisim.components.lpg_household.LpgHousehold
       preset: couple_both_at_work
       config:
-        data_acquisition_mode: USE_LOCAL_LPG
+        data_acquisition_mode: USE_COMPUTED_PROFILE
   Building:
     # The house whose facts the members' sizing laws read, heated by the space heating of its system: its `heating`
     # port reads the one heat distribution or direct electric heater beside it, as the Building of a composed file

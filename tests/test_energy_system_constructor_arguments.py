@@ -50,9 +50,9 @@ from hisim.components.controller_l2_ptx_energy_management_system import (
 )
 from hisim.components.csvloader import CSVLoaderConfig
 from hisim.components.generic_electrolyzer_h2 import ElectrolyzerConfig
-from hisim.components.loadprofilegenerator_utsp_connector import (
+from hisim.components.lpg_household import (
     LpgDataAcquisitionMode,
-    UtspLpgConnectorConfig,
+    LpgHouseholdConfig,
 )
 from hisim.components.weather import LocationEnum, WeatherConfig, WeatherDataSourceEnum
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor
@@ -93,7 +93,7 @@ BUILDING_ENTRY = """  Building:
 #: One LPG household as a mapping onto ``JsonReference``, in the predefined mode that reads
 #: the profile from disk.
 OCCUPANCY_ENTRY = """  Occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     constructor:
       for_household:
         household:
@@ -106,10 +106,10 @@ OCCUPANCY_ENTRY = """  Occupancy:
 #: disk and refuses a list, so a multi-apartment household is only meaningful in a computing
 #: mode — which is what makes this the fixture for the list case.
 MULTI_APARTMENT_ENTRY = """  Occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     constructor:
       for_household:
-        data_acquisition_mode: USE_LOCAL_LPG
+        data_acquisition_mode: USE_COMPUTED_PROFILE
         household:
           - Name: CHR01 Couple both at Work
             Guid:
@@ -322,12 +322,12 @@ def test_an_enum_argument_may_be_written_as_the_members_value() -> None:
 
     A ``config`` block accepts both the member name and the member value, because HiSim's
     enums spell the two alike often enough that an author cannot know which one applies. A
-    constructor argument has to accept both for the same reason: ``use_local_lpg`` is the value
-    of ``LpgDataAcquisitionMode.USE_LOCAL_LPG`` and reads as naturally as the shouted member name.
+    constructor argument has to accept both for the same reason: ``use_computed_profile`` is the value
+    of ``LpgDataAcquisitionMode.USE_COMPUTED_PROFILE`` and reads as naturally as the shouted member name.
     """
-    origins = origins_of(MULTI_APARTMENT_ENTRY.replace("USE_LOCAL_LPG", "use_local_lpg"))
+    origins = origins_of(MULTI_APARTMENT_ENTRY.replace("USE_COMPUTED_PROFILE", "use_computed_profile"))
 
-    assert origins["Occupancy"].data_acquisition_mode is LpgDataAcquisitionMode.USE_LOCAL_LPG
+    assert origins["Occupancy"].data_acquisition_mode is LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
 
 
 @pytest.mark.base
@@ -340,7 +340,7 @@ def test_a_mapping_argument_is_rebuilt_by_the_class_it_is_written_onto() -> None
     """
     origins = origins_of(OCCUPANCY_ENTRY)
 
-    assert origins["Occupancy"] == UtspLpgConnectorConfig.for_household(
+    assert origins["Occupancy"] == LpgHouseholdConfig.for_household(
         "Occupancy", household=HOUSEHOLD
     )
 
@@ -355,10 +355,10 @@ def test_a_list_argument_is_decoded_item_by_item() -> None:
     """
     origins = origins_of(MULTI_APARTMENT_ENTRY)
 
-    assert origins["Occupancy"] == UtspLpgConnectorConfig.for_household(
+    assert origins["Occupancy"] == LpgHouseholdConfig.for_household(
         "Occupancy",
         household=[HOUSEHOLD, HOUSEHOLD],
-        data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG,
+        data_acquisition_mode=LpgDataAcquisitionMode.USE_COMPUTED_PROFILE,
     )
 
 
@@ -500,7 +500,7 @@ def test_a_scalar_where_a_nested_object_belongs_is_refused_naming_the_shape() ->
     with pytest.raises(EnergySystemBindingError) as raised:
         origins_of(
             """  Occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     constructor:
       for_household:
         household: CHR01 Couple both at Work

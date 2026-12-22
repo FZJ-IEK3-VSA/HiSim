@@ -12,7 +12,7 @@ from typing import ClassVar
 import pytest
 from pylpg.lpgdata import Households
 
-from hisim.components.loadprofilegenerator_utsp_connector import LpgDataAcquisitionMode, UtspLpgConnectorConfig
+from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.store import LpgProfileStore
 from hisim.lpg.sources import ShippedProfileRequest, ShippedProfileSource
@@ -41,30 +41,30 @@ class Runs:
 
 def test_a_shipped_profile_is_requested_by_its_name_and_files() -> None:
     """Catches a predefined occupancy requesting a calcspec, or a shipped profile that does not exist passing the phase."""
-    config = UtspLpgConnectorConfig.preset_couple_both_at_work("Occupancy")
+    config = LpgHouseholdConfig.preset_couple_both_at_work("Occupancy")
     name = config.name_of_predefined_loadprofile
     assert name is not None
-    [request] = UtspLpgConnectorConfig.lpg_requests_of(config, Runs.PARAMETERS, {})
+    [request] = LpgHouseholdConfig.lpg_requests_of(config, Runs.PARAMETERS, {})
 
     assert request == ShippedProfileRequest(name, ShippedProfileSource.result_files(name, config.predefined_loadprofile_filepaths))
     with pytest.raises(KeyError, match="NoSuchHousehold"):
-        UtspLpgConnectorConfig.lpg_requests_of(dataclasses.replace(config, name_of_predefined_loadprofile="NoSuchHousehold"), Runs.PARAMETERS, {})
+        LpgHouseholdConfig.lpg_requests_of(dataclasses.replace(config, name_of_predefined_loadprofile="NoSuchHousehold"), Runs.PARAMETERS, {})
 
 
 def test_a_computed_occupancy_requests_one_calcspec_per_household_and_refuses_a_calculation_index() -> None:
     """Catches a household list requested as one calcspec, or the retired calculation index silently ignored."""
-    config = UtspLpgConnectorConfig.for_household(
+    config = LpgHouseholdConfig.for_household(
         "Occupancy",
         household=[Households.CHR01_Couple_both_at_Work, Households.CHR01_Couple_both_at_Work],
-        data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG,
+        data_acquisition_mode=LpgDataAcquisitionMode.USE_COMPUTED_PROFILE,
     )
 
-    requests = UtspLpgConnectorConfig.lpg_requests_of(config, Runs.PARAMETERS, {})
+    requests = LpgHouseholdConfig.lpg_requests_of(config, Runs.PARAMETERS, {})
 
-    assert requests == list(UtspLpgConnectorConfig.calcspecs_of_the_households(config, Runs.PARAMETERS))
+    assert requests == list(LpgHouseholdConfig.calcspecs_of_the_households(config, Runs.PARAMETERS))
     assert [request.random_seed for request in requests if isinstance(request, LpgCalcSpec)][0] == LpgCalcSpec.UNSEEDED_RANDOM_SEED
     with pytest.raises(ValueError, match="calculation_index_for_local_lpg=3, which is no longer read"):
-        UtspLpgConnectorConfig.lpg_requests_of(dataclasses.replace(config, calculation_index_for_local_lpg=3), Runs.PARAMETERS, {})
+        LpgHouseholdConfig.lpg_requests_of(dataclasses.replace(config, calculation_index_for_local_lpg=3), Runs.PARAMETERS, {})
 
 
 def test_the_run_series_request_names_the_households_results_the_window_and_the_timestep() -> None:
@@ -72,11 +72,11 @@ def test_the_run_series_request_names_the_households_results_the_window_and_the_
 
     The household always publishes the electricity with the washing machine and the dishwasher (D12).
     """
-    config = UtspLpgConnectorConfig.preset_couple_both_at_work("Occupancy")
+    config = LpgHouseholdConfig.preset_couple_both_at_work("Occupancy")
     first, second = object(), object()
     upstream = {PreparedKind.LPG_HOUSEHOLD_RESULT: (PreparedResult(key="a", result=first), PreparedResult(key="b", result=second))}
 
-    [request] = UtspLpgConnectorConfig.run_series_requests_of(config, Runs.PARAMETERS, upstream)
+    [request] = LpgHouseholdConfig.run_series_requests_of(config, Runs.PARAMETERS, upstream)
 
     assert request.lpg_result_keys == ("a", "b")
     assert request.minute_profiles == (first, second)
@@ -88,12 +88,12 @@ def test_the_run_series_request_names_the_households_results_the_window_and_the_
 def test_the_phase_seeds_the_households_of_every_configuration_upwards_in_plan_order(monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches the seeds counted per configuration instead of over the calculation, a shipped profile counted, or a
     second preparation of the same configurations giving other seeds (D17)."""
-    computed = UtspLpgConnectorConfig.for_household(
-        "Pair", household=[Households.CHR01_Couple_both_at_Work] * 2, data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG
+    computed = LpgHouseholdConfig.for_household(
+        "Pair", household=[Households.CHR01_Couple_both_at_Work] * 2, data_acquisition_mode=LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
     )
-    shipped = UtspLpgConnectorConfig.preset_couple_both_at_work("Shipped")
-    single = UtspLpgConnectorConfig.for_household(
-        "Single", household=Households.CHR02_Couple_30_64_age_with_work, data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG
+    shipped = LpgHouseholdConfig.preset_couple_both_at_work("Shipped")
+    single = LpgHouseholdConfig.for_household(
+        "Single", household=Households.CHR02_Couple_30_64_age_with_work, data_acquisition_mode=LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
     )
     seen = LocalLpgStandIn.install(monkeypatch, 4_658.0)
 

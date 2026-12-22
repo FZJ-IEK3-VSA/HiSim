@@ -134,7 +134,7 @@ appliance, no guid), the working directories and binaries of a local run (`works
 duplicated households, the conversion of the LPG's wall-clock minutes to standard time (`local_time.py`) and to run
 series (`run_series.py`). It imports no component, simulator or
 RenoVisor module (group `lpg` of `system_docs/module_graph.yaml`), because the preparation phase runs it before any
-component exists. The household component, `hisim/components/loadprofilegenerator_utsp_connector.py`, uses it
+component exists. The household component, `hisim/components/lpg_household.py`, uses it
 through its preparation steps.
 
 ### Preparation phase (`hisim/preparation/`)

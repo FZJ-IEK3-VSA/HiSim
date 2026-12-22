@@ -124,10 +124,10 @@ imports:
 - {importer: "hisim.components.heating_meter", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiTagEnumClass", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.idealized_electric_heater", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.idealized_electric_heater", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiEntry", count: 1, bead: "hisim-seam-contracts-3f1a"}
-- {importer: "hisim.components.loadprofilegenerator_utsp_connector", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}
-- {importer: "hisim.components.loadprofilegenerator_utsp_connector", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiEntry", count: 1, bead: "hisim-seam-contracts-3f1a"}
-- {importer: "hisim.components.loadprofilegenerator_utsp_connector", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiHelperClass", count: 1, bead: "hisim-seam-contracts-3f1a"}
-- {importer: "hisim.components.loadprofilegenerator_utsp_connector", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiTagEnumClass", count: 1, bead: "hisim-seam-contracts-3f1a"}
+- {importer: "hisim.components.lpg_household", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}
+- {importer: "hisim.components.lpg_household", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiEntry", count: 1, bead: "hisim-seam-contracts-3f1a"}
+- {importer: "hisim.components.lpg_household", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiHelperClass", count: 1, bead: "hisim-seam-contracts-3f1a"}
+- {importer: "hisim.components.lpg_household", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiTagEnumClass", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.more_advanced_heat_pump.controller_dhw", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.more_advanced_heat_pump.controller_dhw", imported: "hisim.postprocessing.kpi_computation.kpi_structure", name: "KpiEntry", count: 1, bead: "hisim-seam-contracts-3f1a"}
 - {importer: "hisim.components.more_advanced_heat_pump.controller_space_heating", imported: "hisim.economics.facts", name: "CostRelevance", count: 1, bead: "hisim-seam-contracts-3f1a"}
@@ -330,7 +330,7 @@ string_imports:
 - {importer: "hisim.components.simple_water_storage", imported: "hisim.components.generic_district_heating", name: "*", count: 1, bead: "hisim-repo-cleanup-o6a.15"}
 - {importer: "hisim.components.simple_water_storage", imported: "hisim.components.generic_electric_heating", name: "*", count: 1, bead: "hisim-repo-cleanup-o6a.15"}
 - {importer: "hisim.components.simple_water_storage", imported: "hisim.components.heat_distribution_system", name: "*", count: 1, bead: "hisim-repo-cleanup-o6a.15"}
-- {importer: "hisim.components.simple_water_storage", imported: "hisim.components.loadprofilegenerator_utsp_connector", name: "*", count: 1, bead: "hisim-repo-cleanup-o6a.15"}
+- {importer: "hisim.components.simple_water_storage", imported: "hisim.components.lpg_household", name: "*", count: 1, bead: "hisim-repo-cleanup-o6a.15"}
 - {importer: "hisim.components.simple_water_storage", imported: "hisim.components.more_advanced_heat_pump.heat_pump", name: "*", count: 2, bead: "hisim-repo-cleanup-o6a.15"}
 - {importer: "hisim.components.simple_water_storage", imported: "hisim.components.solar_thermal_system", name: "*", count: 1, bead: "hisim-repo-cleanup-o6a.15"}
 - {importer: "hisim.postprocessing.postprocessing_main", imported: "<dynamic>", name: "*", count: 1, bead: "hisim-repo-cleanup-o6a.15"}

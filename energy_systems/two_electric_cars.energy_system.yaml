@@ -7,10 +7,10 @@ description: >-
   how each car names its driving in the LoadProfileGenerator's result of the household; it has no building.
 components:
   Occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
     config:
-      data_acquisition_mode: USE_LOCAL_LPG
+      data_acquisition_mode: USE_COMPUTED_PROFILE
       transportation_device_set:
         Name: Bus and two 30 km/h Cars
         Guid:

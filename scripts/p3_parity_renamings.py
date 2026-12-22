@@ -389,8 +389,8 @@ class DeclaredPortRenamings:
             #
             # The occupancy, weight 1, in all eleven EMS sizers. It is the one pair whose halves
             # name the participant differently: the legacy prefix carries the connector's class
-            # name, ``UtspLpgConnector``, while the twins call the instance ``UTSPConnector``.
-            "ElectricityToOrFromGridOfUtspLpgConnector_1": (
+            # name, ``LpgHousehold``, while the twins call the instance ``UTSPConnector``.
+            "ElectricityToOrFromGridOfLpgHousehold_1": (
                 "DispatchForUTSPConnector_ElectricalPowerConsumption"
             ),
             # The hplib heat pump's two controlled draws, space heating on weight 2 and domestic

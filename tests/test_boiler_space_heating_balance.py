@@ -75,7 +75,7 @@ class BoilerTwinDay:
         """
         text = (cls.ROOT / "energy_systems" / f"{twin}.energy_system.yaml").read_text(encoding="utf-8")
         energy_system = work / f"{twin}.energy_system.yaml"
-        energy_system.write_text(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+        energy_system.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
         start, end = cls.WINDOW
         values = {
             "start_date": start,

@@ -728,7 +728,7 @@ def test_occupancy_cache_entries_follow_hisim_cache_directories(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Fast check that occupancy cache entries resolve inside ``HISIM_CACHE_DIRECTORIES`` without a cluster override."""
-    from hisim.components import loadprofilegenerator_utsp_connector as lpg_connector
+    from hisim.components import lpg_household as lpg_connector
     from hisim.lpg.sources import LocalPylpgSource
     from hisim.lpg.store import LpgProfileStore
 
@@ -737,9 +737,9 @@ def test_occupancy_cache_entries_follow_hisim_cache_directories(
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
     assert parameters.cache_locations().directories == (str(cache_directory),)
 
-    config = lpg_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    config.data_acquisition_mode = lpg_connector.LpgDataAcquisitionMode.USE_LOCAL_LPG
-    [calcspec] = lpg_connector.UtspLpgConnectorConfig.calcspecs_of_the_households(config, parameters)
+    config = lpg_connector.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    config.data_acquisition_mode = lpg_connector.LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
+    [calcspec] = lpg_connector.LpgHouseholdConfig.calcspecs_of_the_households(config, parameters)
     entry = LpgProfileStore(parameters.cache_locations(), LocalPylpgSource(base_calculation_index=1)).entry_of(calcspec)
     assert Path(entry.path).parent == cache_directory
 

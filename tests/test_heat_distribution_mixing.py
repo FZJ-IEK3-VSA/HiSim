@@ -459,7 +459,7 @@ class FloorHeatingRuns:
         work.mkdir(parents=True, exist_ok=True)
         text = cls.TWIN.read_text(encoding="utf-8")
         energy_system = work / "twin.energy_system.yaml"
-        energy_system.write_text(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE") if predefined_profile else text, encoding="utf-8")
+        energy_system.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE") if predefined_profile else text, encoding="utf-8")
         start, end = window
         parameters = work / "run.simulation.yaml"
         parameters.write_text(

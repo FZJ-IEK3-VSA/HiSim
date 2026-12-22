@@ -2,7 +2,7 @@
 
 This setup pairs a :class:`~hisim.components.building.Building` with
 :class:`~hisim.components.weather.Weather`, the residents of a
-:class:`~hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector`, a
+:class:`~hisim.components.lpg_household.LpgHousehold`, a
 :class:`~hisim.components.simple_air_conditioner.SimpleAirConditioner`, its
 :class:`~hisim.components.simple_air_conditioner.SimpleAirConditionerController` and an
 :class:`~hisim.components.electricity_meter.ElectricityMeter` for the electricity the residents
@@ -20,7 +20,7 @@ from typing import Optional, Any
 
 from hisim.simulator import SimulationParameters
 from hisim.components import weather
-from hisim.components import loadprofilegenerator_utsp_connector
+from hisim.components import lpg_household
 from hisim.config import SizingContext
 from hisim.components import building
 from hisim.components import heating_curve
@@ -125,10 +125,10 @@ def setup_function(
     # Build Occupancy
     # The residents of the other household building-sizer setups: the archetype's LPG households, computed by the
     # local LoadProfileGenerator. Their heat gains reach the building through its default connections.
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy_config.data_acquisition_mode = loadprofilegenerator_utsp_connector.LpgDataAcquisitionMode.USE_LOCAL_LPG
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy_config.data_acquisition_mode = lpg_household.LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
     my_occupancy_config.household = lpg_households
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
 

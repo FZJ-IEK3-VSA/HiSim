@@ -23,7 +23,7 @@ import pytest
 from pylpg.lpgdata import EnergyIntensityType, Households
 
 from hisim.components.generic_pv_system import PVSystemConfig
-from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnectorConfig
+from hisim.components.lpg_household import LpgHouseholdConfig
 from hisim.config import ComponentID
 
 __authors__ = "Noah Pflugradt"
@@ -91,7 +91,7 @@ def test_where_the_generator_works_does_not_change_the_occupancys_key() -> None:
     Catches: a machine's own setting in the key, an absolute path or the generator's working directory, so that
     no entry computed on one machine is ever found on another.
     """
-    baseline = UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
+    baseline = LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
     elsewhere = dataclasses.replace(baseline, calculation_index_for_local_lpg=4242)
 
     assert Keys.of(baseline) == Keys.of(elsewhere)
@@ -105,7 +105,7 @@ def test_what_decides_the_occupancy_profile_still_moves_its_key() -> None:
     Catches: an over-eager view that clears a field the profile depends on, which would hand one
     household's profile to another.
     """
-    baseline = UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
+    baseline = LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
 
     other_household = Households.CHR02_Couple_30_64_age_with_work
     assert Keys.of(baseline) != Keys.of(dataclasses.replace(baseline, household=other_household))
@@ -121,7 +121,7 @@ def test_the_base_rule_survives_an_override() -> None:
     Catches: a hook design that lets a subclass bypass the base rule, so the occupancy key becomes
     house-specific again.
     """
-    in_house_a = UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
+    in_house_a = LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
     in_house_b = dataclasses.replace(
         in_house_a, component_id=dataclasses.replace(in_house_a.component_id, building="BUI2")
     )
@@ -137,7 +137,7 @@ def test_the_view_never_touches_the_live_configuration() -> None:
 
     Catches: an override that assigns into ``self``, so that asking for a key changes the run.
     """
-    occupancy = UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
+    occupancy = LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
     occupancy.calculation_index_for_local_lpg = 4242
 
     Keys.of(occupancy)

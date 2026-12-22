@@ -26,7 +26,7 @@ from hisim import loadtypes as lt
 from hisim import utils
 from hisim.components import building
 from hisim.components import electricity_meter
-from hisim.components import loadprofilegenerator_utsp_connector
+from hisim.components import lpg_household
 from hisim.components import weather
 from hisim.config import SizingContext
 from hisim.sim_repository import SimRepository
@@ -258,9 +258,9 @@ def test_a_household_run_puts_no_series_into_the_run_repository(
     )
     # Build Occupancy
     my_occupancy_config = (
-        loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
+        lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
     )
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
 

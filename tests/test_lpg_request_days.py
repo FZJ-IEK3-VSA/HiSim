@@ -14,10 +14,10 @@ from typing import List
 import pytest
 from pylpg.lpgdata import Households
 
-from hisim.components.loadprofilegenerator_utsp_connector import (
+from hisim.components.lpg_household import (
     LpgDataAcquisitionMode,
-    UtspLpgConnector,
-    UtspLpgConnectorConfig,
+    LpgHousehold,
+    LpgHouseholdConfig,
 )
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.sim_repository import SimRepository
@@ -75,7 +75,7 @@ def test_a_request_names_the_whole_year_in_iso_8601(
     """
     parameters = parameters_of(start, days, tmp_path)
 
-    assert UtspLpgConnectorConfig.lpg_request_days(parameters) == requested
+    assert LpgHouseholdConfig.lpg_request_days(parameters) == requested
 
 
 @pytest.mark.base
@@ -90,13 +90,13 @@ def test_every_window_of_one_year_names_the_same_request_in_the_calcspec(tmp_pat
     year = parameters_of(datetime.datetime(2021, 1, 1), 365, tmp_path)
     next_year = parameters_of(datetime.datetime(2022, 1, 1), 7, tmp_path)
 
-    config = UtspLpgConnectorConfig.for_household(
-        "Occupancy", Households.CHR01_Couple_both_at_Work, data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG
+    config = LpgHouseholdConfig.for_household(
+        "Occupancy", Households.CHR01_Couple_both_at_Work, data_acquisition_mode=LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
     )
 
     def calcspecs_of(parameters: SimulationParameters) -> List[LpgCalcSpec]:
         """Return the occupancy's calcspecs for a run with ``parameters``."""
-        return list(UtspLpgConnectorConfig.calcspecs_of_the_households(config, parameters))
+        return list(LpgHouseholdConfig.calcspecs_of_the_households(config, parameters))
 
     [calcspec] = calcspecs_of(week)
     assert (calcspec.first_day, calcspec.last_day) == ("2021-01-01", "2022-01-01")
@@ -118,7 +118,7 @@ class LocalOccupancy:
     )
 
     @classmethod
-    def build(cls, start: datetime.datetime, days: int, directory: pathlib.Path) -> UtspLpgConnector:
+    def build(cls, start: datetime.datetime, days: int, directory: pathlib.Path) -> LpgHousehold:
         """Return an occupancy of CHR01 for a run of ``days`` days from ``start``, computed by the local LPG.
 
         Each call runs the local LoadProfileGenerator for the whole of the run's year, about two minutes.
@@ -129,14 +129,14 @@ class LocalOccupancy:
             directory: where the run writes and caches.
 
         Returns:
-            UtspLpgConnector: the occupancy, its profiles read.
+            LpgHousehold: the occupancy, its profiles read.
         """
-        config = UtspLpgConnectorConfig.for_household(
+        config = LpgHouseholdConfig.for_household(
             "Occupancy",
             Households.CHR01_Couple_both_at_Work,
-            data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG,
+            data_acquisition_mode=LpgDataAcquisitionMode.USE_COMPUTED_PROFILE,
         )
-        occupancy: UtspLpgConnector = UtspLpgConnector(
+        occupancy: LpgHousehold = LpgHousehold(
             my_simulation_parameters=parameters_of(start, days, directory), config=config
         )
         occupancy.set_sim_repo(SimRepository())
@@ -146,21 +146,21 @@ class LocalOccupancy:
 
 
 @pytest.fixture(name="occupancy_of_2021", scope="module")
-def fixture_occupancy_of_2021(tmp_path_factory: pytest.TempPathFactory) -> UtspLpgConnector:
+def fixture_occupancy_of_2021(tmp_path_factory: pytest.TempPathFactory) -> LpgHousehold:
     """Return the full-year 2021 occupancy of CHR01 from the local LPG, computed once for the module's tests.
 
     Args:
         tmp_path_factory: pytest's factory of temporary directories.
 
     Returns:
-        UtspLpgConnector: the full-year occupancy.
+        LpgHousehold: the full-year occupancy.
     """
     return LocalOccupancy.build(datetime.datetime(2021, 1, 1), 365, tmp_path_factory.mktemp("year"))
 
 
 @pytest.mark.local_lpg
 def test_a_week_reads_the_first_week_of_the_year_the_local_generator_simulates(
-    occupancy_of_2021: UtspLpgConnector, tmp_path: pathlib.Path
+    occupancy_of_2021: LpgHousehold, tmp_path: pathlib.Path
 ) -> None:
     """Catches a short run that gets another household than the same days of a full-year run.
 
@@ -181,7 +181,7 @@ def test_a_week_reads_the_first_week_of_the_year_the_local_generator_simulates(
 
 @pytest.mark.local_lpg
 def test_a_july_week_reads_the_same_days_of_the_year_the_local_generator_simulates(
-    occupancy_of_2021: UtspLpgConnector, tmp_path: pathlib.Path
+    occupancy_of_2021: LpgHousehold, tmp_path: pathlib.Path
 ) -> None:
     """Catches a mid-year run that reads other minutes of the year than the full-year run calls its days.
 

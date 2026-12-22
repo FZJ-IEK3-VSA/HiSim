@@ -9,7 +9,7 @@ from hisim.components import (
     electricity_meter,
     gas_meter,
     heat_distribution_system,
-    loadprofilegenerator_utsp_connector,
+    lpg_household,
     simple_water_storage,
 )
 from hisim.components import weather
@@ -94,8 +94,8 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
     )
 
     # Build occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
 

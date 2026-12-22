@@ -3,7 +3,7 @@
 
 from typing import Optional
 from hisim.simulator import SimulationParameters, Simulator
-from hisim.components import loadprofilegenerator_utsp_connector
+from hisim.components import lpg_household
 from hisim.components import weather
 from hisim.components import generic_pv_system
 from hisim.components import building
@@ -80,8 +80,8 @@ def setup_function(
     )
     my_building = building.Building(config=my_building_config, my_simulation_parameters=my_simulation_parameters)
     # Build Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
 

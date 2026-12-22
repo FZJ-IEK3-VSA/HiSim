@@ -58,7 +58,7 @@ import pandas as pd
 
 from hisim import component as cp
 from hisim.components.building import Building
-from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnector
+from hisim.components.lpg_household import LpgHousehold
 from hisim.components.weather import Weather
 from hisim.energy_system.parity import ResultComparison
 from hisim.simulationparameters import SimulationParameters
@@ -286,7 +286,7 @@ class ColumnTiers:
     #: for the building. They are the profiles a window has to reproduce.
     FIXED_EXACT: ClassVar[Mapping[type, Optional[Tuple[str, ...]]]] = {
         Weather: None,
-        UtspLpgConnector: None,
+        LpgHousehold: None,
         Building: (Building.SolarGainThroughWindows,),
     }
 

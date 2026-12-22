@@ -41,7 +41,7 @@ interface:
                       # the heated zone (HeatToHeatedZoneInWatt) through its HEAT_TO_BUILDING selector
     outside_air:      {into: [DHWStorage], partner: Weather}
                       # the outside air the cylinder loses against when it stands outdoors; wired in every location
-    hot_water_demand: {into: [DHWStorage], partner: UtspLpgConnector}
+    hot_water_demand: {into: [DHWStorage], partner: LpgHousehold}
     circuit:          {circuit: dhw, member: DHWStorage}
                       # binds heating.dhw: supply leg and pump are the generator's, the return leg this cylinder's
   provides:

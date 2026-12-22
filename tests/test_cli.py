@@ -79,7 +79,7 @@ class Fixtures:
     HEATING_CURVE_CONFIG: ClassVar[str] = "hisim.components.heating_curve.HeatingCurveControllerConfig"
 
     #: The household, the one class with preparation steps.
-    HOUSEHOLD_CONFIG: ClassVar[str] = "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig"
+    HOUSEHOLD_CONFIG: ClassVar[str] = "hisim.components.lpg_household.LpgHouseholdConfig"
 
     #: A recorded file whose one occupancy computes its household with the local LoadProfileGenerator.
     COMPUTED_HOUSEHOLD: ClassVar[Path] = (

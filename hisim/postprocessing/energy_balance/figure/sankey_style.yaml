@@ -26,14 +26,14 @@ kinds:
   undeclared:                {title: "undeclared", color: "#c9c9c9"}
   # consumers
   Building:                  {title: "Building", color: "#9c89b8"}
-  UtspLpgConnector:          {title: "Household", color: "#84a59d"}
+  LpgHousehold:          {title: "Household", color: "#84a59d"}
   Battery:                   {title: "Battery", color: "#90be6d"}
   CarBattery:                {title: "Car battery", color: "#6a994e"}
   Car:                       {title: "Car", color: "#4f7f52"}
 
 port_names:
   PVSystem.ElectricityOutput: "PV electricity (AC)"
-  UtspLpgConnector.ElectricalPowerConsumption: "Household electricity"
+  LpgHousehold.ElectricalPowerConsumption: "Household electricity"
   SimpleAirConditioner.ElectricalPowerConsumption: "Air-conditioner electricity"
   ElectricityFromGridInWatt: "Grid import"
   ElectricityToGridInWatt: "Grid export"

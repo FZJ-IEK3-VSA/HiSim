@@ -11,7 +11,7 @@ description: A household with a south and a west array, a battery and the self-c
 components:
   UTSPConnector:
     order: 1
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   Weather:
     order: 2

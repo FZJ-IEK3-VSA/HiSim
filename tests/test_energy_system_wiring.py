@@ -27,9 +27,9 @@ import pytest
 from hisim import loadtypes as lt
 from hisim.components.electricity_meter import ElectricityMeter, ElectricityMeterConfig
 from hisim.dynamic_component import DynamicComponent
-from hisim.components.loadprofilegenerator_utsp_connector import (
-    UtspLpgConnector,
-    UtspLpgConnectorConfig,
+from hisim.components.lpg_household import (
+    LpgHousehold,
+    LpgHouseholdConfig,
 )
 from hisim.energy_system.channels import FeedRequest
 from hisim.energy_system.document import RawDocument
@@ -92,7 +92,7 @@ class Systems:
     #: An occupancy profile, the household's only electrical consumer and the meter's one
     #: participant.
     OCCUPANCY: ClassVar[str] = """  occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
 """
 
@@ -658,7 +658,7 @@ def test_a_configuration_the_preparation_cannot_prepare_is_rejected_at_its_entry
     refusal (``EF-33``) is pinned in ``tests/rules/test_wiring.py``.
     """
     entries = """  occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
     config:
       name_of_predefined_loadprofile: NoSuchHousehold
@@ -682,9 +682,9 @@ def test_a_derived_port_name_colliding_with_an_existing_one_is_rejected() -> Non
     produces one.
     """
     parameters = SimulationParameters.one_day_only(2021, 900)
-    occupancy = UtspLpgConnector(
+    occupancy = LpgHousehold(
         my_simulation_parameters=parameters,
-        config=UtspLpgConnectorConfig.preset_couple_both_at_work("occupancy"),
+        config=LpgHouseholdConfig.preset_couple_both_at_work("occupancy"),
     )
     meter = ElectricityMeter(
         my_simulation_parameters=parameters,
@@ -700,7 +700,7 @@ def test_a_derived_port_name_colliding_with_an_existing_one_is_rejected() -> Non
     feed = FeedRequest(
         consumer="meter",
         source="occupancy",
-        output=UtspLpgConnector.ElectricalPowerConsumption,
+        output=LpgHousehold.ElectricalPowerConsumption,
         component_type=None,
         flow_tags=(lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED,),
         weight=FeedRequest.MONITORED_ONLY_WEIGHT,

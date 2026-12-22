@@ -192,7 +192,7 @@ class PilotWireFormat:
         "EMSConfig": ("optimize_own_consumption",),
         "BuildingConfig": ("german_single_family_home",),
         "WeatherConfig": ("aachen",),
-        "UtspLpgConnectorConfig": ("couple_both_at_work",),
+        "LpgHouseholdConfig": ("couple_both_at_work",),
         "ElectricityMeterConfig": ("standard",),
         "PVSystemConfig": ("rooftop",),
         "BatteryConfig": ("sized_to_pv",),
@@ -260,7 +260,7 @@ class PilotWireFormat:
         "EMSConfig": (),
         "BuildingConfig": ("for_tabula_code",),
         "WeatherConfig": ("for_location", "for_data_file"),
-        "UtspLpgConnectorConfig": ("for_household",),
+        "LpgHouseholdConfig": ("for_household",),
         "ElectricityMeterConfig": (),
         "PVSystemConfig": (),
         "BatteryConfig": (),
@@ -377,7 +377,7 @@ class PilotWireFormat:
         "SimpleDHWStorageConfig": (),
         "SimpleHotWaterStorageConfig": ("storage_heat_capacity_in_joule_per_kelvin",),
         "WeatherConfig": ("heating_reference_temperature_in_celsius",),
-        "UtspLpgConnectorConfig": ("household_electricity_consumption_in_kwh_per_year",),
+        "LpgHouseholdConfig": ("household_electricity_consumption_in_kwh_per_year",),
         "ElectricityMeterConfig": (),
         "GenericBoilerControllerConfig": (),
         "GenericHeatPumpConfig": (),
@@ -459,7 +459,7 @@ def test_the_scan_finds_the_converted_classes(scan):
         "EMSConfig",
         "BuildingConfig",
         "WeatherConfig",
-        "UtspLpgConnectorConfig",
+        "LpgHouseholdConfig",
         "ElectricityMeterConfig",
         "PVSystemConfig",
         "BatteryConfig",
@@ -718,7 +718,7 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
         HeatDistributionControllerConfig,
     )
     from hisim.components.generic_pv_system import PVSystemConfig
-    from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnectorConfig
+    from hisim.components.lpg_household import LpgHouseholdConfig
     from hisim.components.idealized_electric_heater import IdealizedHeaterConfig
     from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
     from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHWConfig
@@ -765,7 +765,7 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
         "BuildingConfig": BuildingConfig,
         "PVSystemConfig": PVSystemConfig,
         "WeatherConfig": WeatherConfig,
-        "UtspLpgConnectorConfig": UtspLpgConnectorConfig,
+        "LpgHouseholdConfig": LpgHouseholdConfig,
         "ElectricityMeterConfig": ElectricityMeterConfig,
         "BatteryConfig": BatteryConfig,
         "GasMeterConfig": GasMeterConfig,

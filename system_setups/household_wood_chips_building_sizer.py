@@ -8,7 +8,7 @@ from hisim.simulator import SimulationParameters
 from hisim.config import ContributionContext, SizingContext, concrete
 from hisim.components import heating_curve
 from hisim.components import room_thermostat
-from hisim.components import loadprofilegenerator_utsp_connector
+from hisim.components import lpg_household
 from hisim.components import weather
 from hisim.components import generic_pv_system
 from hisim.components import building
@@ -219,11 +219,11 @@ def setup_function(
     # Mode and households stay explicit fields rather than for_household()
     # arguments: the constructor also clears name_of_predefined_loadprofile once the generator
     # computes the household, and that name is part of the recorded occupancy identity.
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy_config.data_acquisition_mode = loadprofilegenerator_utsp_connector.LpgDataAcquisitionMode.USE_LOCAL_LPG
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy_config.data_acquisition_mode = lpg_household.LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
     my_occupancy_config.household = lpg_households
 
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
 
@@ -467,7 +467,7 @@ def setup_function(
         my_advanced_battery_config = advanced_battery_bslib.BatteryConfig.preset_sized_to_pv("Battery").resolve(
             SizingContext(
                 household_electricity_consumption_in_kwh_per_year=(
-                    loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.household_electricity_facts(
+                    lpg_household.LpgHouseholdConfig.household_electricity_facts(
                         my_occupancy_config,
                         ContributionContext(
                             simulation_year=my_simulation_parameters.year,

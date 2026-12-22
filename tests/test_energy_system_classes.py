@@ -359,7 +359,7 @@ def test_an_old_file_that_states_a_removed_household_field_is_refused_by_name(li
         validate_classes(
             Systems.of(
                 f"""  household:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
     config:
       {line}
@@ -369,7 +369,7 @@ def test_an_old_file_that_states_a_removed_household_field_is_refused_by_name(li
 
     field = line.split(":", maxsplit=1)[0]
     assert raised.value.error_id is EnergySystemErrorId.UNKNOWN_CONFIG_FIELD
-    assert f"'household' sets '{field}', which is no field of UtspLpgConnectorConfig" in str(raised.value)
+    assert f"'household' sets '{field}', which is no field of LpgHouseholdConfig" in str(raised.value)
     with pytest.raises(EnergySystemFormatError, match="names no registered path variable. Valid path variables: cache, cwd, inputs"):
         PathResolver.default().resolve("${utsp_results}")
 
@@ -502,9 +502,9 @@ def test_a_sizing_source_for_the_runs_year_is_refused() -> None:
     The occupancy's yearly electricity reads the run's year, which no component provides and no line can point at,
     so ``simulation_year`` is no fact the occupancy reads as far as a file is concerned, and the schema offers no key.
     """
-    from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnectorConfig
+    from hisim.components.lpg_household import LpgHouseholdConfig
 
-    assert "simulation_year" not in facts_read_by(UtspLpgConnectorConfig)
+    assert "simulation_year" not in facts_read_by(LpgHouseholdConfig)
     with pytest.raises(EnergySystemBindingError) as raised:
         validate_classes(
             Systems.of(
@@ -512,7 +512,7 @@ def test_a_sizing_source_for_the_runs_year_is_refused() -> None:
     class: hisim.components.weather.Weather
     preset: aachen
   occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
     sizing_sources:
       simulation_year: weather.simulation_year

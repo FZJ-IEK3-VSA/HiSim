@@ -107,7 +107,7 @@ components:
     class: hisim.components.weather.Weather
     preset: aachen
   occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   pv:
     class: hisim.components.generic_pv_system.PVSystem
@@ -557,7 +557,7 @@ def test_a_chp_controller_no_manager_offers_to_is_refused_at_build(tmp_path: Pat
         1,
     )
     path = tmp_path / "chp_without_offer.energy_system.yaml"
-    path.write_text(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+    path.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
 
     with pytest.raises(EnergySystemWiringError) as caught:
         build_energy_system(path, Household.parameters(tmp_path))
@@ -610,7 +610,7 @@ def test_a_chp_without_its_controller_is_refused_at_build(tmp_path: Path) -> Non
         assert old in text
         text = text.replace(old, new, 1)
     path = tmp_path / "chp_without_controller.energy_system.yaml"
-    path.write_text(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+    path.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
 
     with pytest.raises(EnergySystemWiringError) as caught:
         build_energy_system(path, Household.parameters(tmp_path))
@@ -667,7 +667,7 @@ def test_two_swapped_dispatch_targets_are_refused(tmp_path: Path) -> None:
     text = text.replace("target_component: BatteryController2", "target_component: BatteryController1")
     text = text.replace("target_component: SWAPPED", "target_component: BatteryController2")
     path = tmp_path / "two_batteries.energy_system.yaml"
-    path.write_text(text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+    path.write_text(text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
 
     with pytest.raises(EnergySystemWiringError) as caught:
         build_energy_system(path, Household.parameters(tmp_path))

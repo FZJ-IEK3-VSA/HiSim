@@ -143,10 +143,10 @@ class LocalPylpgSource:
     #: profile is not a degraded version of the requested household but a different one, so whoever switches to it
     #: has to know that the numbers stop being comparable (roadmap/pylpg_flakiness.md F1).
     FAILURE_GUIDANCE: ClassVar[str] = (
-        "Occupancy profile could not be obtained in USE_LOCAL_LPG mode; the underlying error follows this message.\n"
+        "Occupancy profile could not be obtained in USE_COMPUTED_PROFILE mode; the underlying error follows this message.\n"
         "\n"
-        "USE_LOCAL_LPG generates the profile locally with pylpg. If it cannot run here, set\n"
-        "data_acquisition_mode on UtspLpgConnectorConfig to\n"
+        "USE_COMPUTED_PROFILE generates the profile locally with pylpg. If it cannot run here, set\n"
+        "data_acquisition_mode on LpgHouseholdConfig to\n"
         "  USE_PREDEFINED_PROFILE - use a shipped profile; NOTE this is a DIFFERENT household\n"
         "                           and results are not comparable with computed ones."
     )

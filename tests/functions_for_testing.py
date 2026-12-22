@@ -460,7 +460,7 @@ def prepare_components(*components: Any) -> PreparedSeriesStore:
 
     Example::
 
-        occupancy = UtspLpgConnector(config=config, my_simulation_parameters=parameters)
+        occupancy = LpgHousehold(config=config, my_simulation_parameters=parameters)
         prepare_components(occupancy)
         occupancy.i_prepare_simulation()
 
@@ -542,7 +542,7 @@ def weather_cache_entry(config: WeatherConfig, parameters: SimulationParameters)
 class LocalLpgStandIn:
     """Answers every household the local LoadProfileGenerator would compute with a constant profile of a stated yearly sum.
 
-    A test of a setup or a file in ``USE_LOCAL_LPG`` mode installs it so the preparation phase stays fast, offline and
+    A test of a setup or a file in ``USE_COMPUTED_PROFILE`` mode installs it so the preparation phase stays fast, offline and
     writes no cache entry: the profile store's ``results_of`` is replaced, so neither the cache nor the generator is
     asked. The profile covers 366 days from 1 January 00:00 on the wall clock, as the generator's profile of a year does,
     so the yearly electricity fact of a common year is the stated sum. It reports the two cars of the set ``Bus and two

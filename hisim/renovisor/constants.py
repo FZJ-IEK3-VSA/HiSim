@@ -302,9 +302,9 @@ class OccupancyMode(str, Enum):
 
         The energy-system file carries enum member names, so the translator writes the name
         rather than the member: ``USE_PREDEFINED_PROFILE`` reads a shipped profile from disk and
-        ``USE_LOCAL_LPG`` computes one with the binary in the image.
+        ``USE_COMPUTED_PROFILE`` computes one with the binary in the image.
         """
-        return "USE_PREDEFINED_PROFILE" if self is OccupancyMode.PREDEFINED_CHR01 else "USE_LOCAL_LPG"
+        return "USE_PREDEFINED_PROFILE" if self is OccupancyMode.PREDEFINED_CHR01 else "USE_COMPUTED_PROFILE"
 
 
 class PredefinedHousehold:

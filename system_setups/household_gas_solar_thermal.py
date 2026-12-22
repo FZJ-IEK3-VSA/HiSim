@@ -20,7 +20,7 @@ from hisim.components import (
     gas_meter,
     generic_boiler,
     heat_distribution_system,
-    loadprofilegenerator_utsp_connector,
+    lpg_household,
     simple_water_storage,
     solar_thermal_system,
 )
@@ -142,8 +142,8 @@ def setup_function(
     )
 
     # Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config,
         my_simulation_parameters=my_simulation_parameters,
     )
@@ -302,7 +302,7 @@ def setup_function(
     # Connect Component Inputs with Outputs
 
     # The occupancy is not fed to the electricity meter here. The meter declares that exact
-    # connection itself (electricity_meter.py, get_default_connections_from_utsp_occupancy) and is
+    # connection itself (electricity_meter.py, get_default_connections_from_lpg_household) and is
     # registered with connect_automatically below, so wiring it by hand as well fed one source into
     # one meter twice -- and hisim/simulator.py does not de-duplicate, so the sum really was taken
     # twice. That is what made the relative electricity demand exceed 100 % and stopped the KPI run.

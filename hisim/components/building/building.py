@@ -21,7 +21,7 @@ from hisim.components.building.information import BuildingInformation
 from hisim.components.building.preparation import SolarGainSeries
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.room_thermostat import RoomThermostat
-from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnector
+from hisim.components.lpg_household import LpgHousehold
 from hisim.components.weather import Weather
 from hisim.loadtypes import OutputPostprocessingRules
 from hisim.preparation.step import PreparedKind
@@ -720,7 +720,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         # Add and get default connections
 
         self.add_default_connections(self.get_default_connections_from_weather())
-        self.add_default_connections(self.get_default_connections_from_utsp_occupancy())
+        self.add_default_connections(self.get_default_connections_from_lpg_household())
         self.add_default_connections(self.get_default_connections_from_hds())
         self.add_default_connections(self.get_default_connections_from_electric_heater())
         self.add_default_connections(self.get_default_connections_from_heating_curve())
@@ -863,25 +863,25 @@ class Building(DynamicComponent, cp.PhysicsComponent):
 
         return connections
 
-    def get_default_connections_from_utsp_occupancy(
+    def get_default_connections_from_lpg_household(
         self,
     ):
         """Get the default connections from the LoadProfileGenerator occupancy."""
 
         connections = []
-        utsp_classname = UtspLpgConnector.get_classname()
+        household_classname = LpgHousehold.get_classname()
         connections.append(
             cp.ComponentConnection(
                 Building.HeatingByResidents,
-                utsp_classname,
-                UtspLpgConnector.HeatingByResidents,
+                household_classname,
+                LpgHousehold.HeatingByResidents,
             )
         )
         connections.append(
             cp.ComponentConnection(
                 Building.HeatingByDevices,
-                utsp_classname,
-                UtspLpgConnector.HeatingByDevices,
+                household_classname,
+                LpgHousehold.HeatingByDevices,
             )
         )
         return connections

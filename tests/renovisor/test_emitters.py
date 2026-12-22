@@ -991,7 +991,7 @@ class TestTheResultReadsFlagAFromTheWrittenRecord:
         applied = apply(request, request.measures, whitelist)
         system = Translator(BASE_FILES, whitelist).translate(request, applied)
         energy_system = tmp_path / system.file_name
-        energy_system.write_text(system.yaml_text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+        energy_system.write_text(system.yaml_text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
         parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
         parameters.result_directory = str(tmp_path / "results")
         write_records(build_energy_system(energy_system, parameters), str(tmp_path))

@@ -16,7 +16,7 @@ from hisim import component as cp
 from hisim.components import car_driving
 from hisim.components.car_driving import CarDriving, CarDrivingConfig, CarDrivingSeries, CarDrivingStep, CarNotFoundError
 from hisim.components.generic_car_profile import CarProfileInputs, produce_car_profile
-from hisim.components.loadprofilegenerator_utsp_connector import LpgDataAcquisitionMode, UtspLpgConnectorConfig
+from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
 from hisim.energy_system.executor import build_energy_system
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgCarRecord, LpgHouseholdResult
@@ -109,13 +109,13 @@ class House:
         return parameters
 
     @staticmethod
-    def flats() -> List[UtspLpgConnectorConfig]:
+    def flats() -> List[LpgHouseholdConfig]:
         """Return the two occupancies; their households get the seeds 1 for ``FlatA``, 2 and 3 for ``FlatB``."""
         household = Households.CHR01_Couple_both_at_Work
-        computed = LpgDataAcquisitionMode.USE_LOCAL_LPG
+        computed = LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
         return [
-            UtspLpgConnectorConfig.for_household("FlatA", household=household, data_acquisition_mode=computed),
-            UtspLpgConnectorConfig.for_household("FlatB", household=[household, household], data_acquisition_mode=computed),
+            LpgHouseholdConfig.for_household("FlatA", household=household, data_acquisition_mode=computed),
+            LpgHouseholdConfig.for_household("FlatB", household=[household, household], data_acquisition_mode=computed),
         ]
 
     @classmethod
@@ -174,7 +174,7 @@ def test_a_reference_to_an_occupancy_that_does_not_exist_is_refused(tmp_path: Pa
 
 def test_a_shipped_household_has_no_car(tmp_path: Path) -> None:
     """Catches a car beside a shipped profile, which carries no cars, running without driving."""
-    occupancy = UtspLpgConnectorConfig.preset_couple_both_at_work("Occupancy")
+    occupancy = LpgHouseholdConfig.preset_couple_both_at_work("Occupancy")
     driving = CarDrivingConfig.for_car("CarDriving", "Occupancy", "Car 1")
     with pytest.raises(PreparationError, match="Its cars: none; only a household the LoadProfileGenerator computes"):
         PreparationPhase.run([occupancy, driving], House.parameters(tmp_path), PreparedSeriesStore())

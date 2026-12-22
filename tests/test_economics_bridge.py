@@ -62,7 +62,7 @@ from hisim.components import (
     electricity_meter,
     generic_pv_system,
     idealized_electric_heater,
-    loadprofilegenerator_utsp_connector,
+    lpg_household,
     weather,
 )
 from hisim.postprocessingoptions import PostProcessingOptions
@@ -137,8 +137,8 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
         config=my_building_config,
         my_simulation_parameters=my_simulation_parameters,
     )
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
-        config=loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector"),
+    my_occupancy = lpg_household.LpgHousehold(
+        config=lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector"),
         my_simulation_parameters=my_simulation_parameters,
     )
     my_electricity_meter = electricity_meter.ElectricityMeter(

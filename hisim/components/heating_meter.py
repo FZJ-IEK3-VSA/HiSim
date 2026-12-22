@@ -220,7 +220,6 @@ class HeatingMeter(DynamicComponent, cp.MeterComponent):
         heat_distribution_class_name = "HeatDistribution"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=heat_distribution_class_name,
                 source_class_name=heat_distribution_class_name,
                 source_component_field_name="ThermalPowerDelivered",
                 source_load_type=lt.LoadTypes.HEATING,
@@ -240,7 +239,6 @@ class HeatingMeter(DynamicComponent, cp.MeterComponent):
         hp_class_name = "MoreAdvancedHeatPumpHPLib"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=hp_class_name,
                 source_class_name=hp_class_name,
                 source_component_field_name="ThermalOutputPowerTotalHeatpump",
                 source_load_type=lt.LoadTypes.HEATING,

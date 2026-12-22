@@ -614,7 +614,6 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         pv_class_name = "PVSystem"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=pv_class_name,
                 source_class_name=pv_class_name,
                 source_component_field_name="ElectricityOutput",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
@@ -638,7 +637,6 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         occupancy_class_name = "UtspLpgConnector"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=occupancy_class_name,
                 source_class_name=occupancy_class_name,
                 source_component_field_name="ElectricalPowerConsumption",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
@@ -666,7 +664,6 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         more_advanced_heat_pump_class_name = "MoreAdvancedHeatPumpHPLib"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=more_advanced_heat_pump_class_name,
                 source_class_name=more_advanced_heat_pump_class_name,
                 source_component_field_name="ElectricalInputPowerSH",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
@@ -688,7 +685,6 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         )
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=more_advanced_heat_pump_class_name,
                 source_class_name=more_advanced_heat_pump_class_name,
                 source_component_field_name="ElectricalInputPowerDHW",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
@@ -722,7 +718,6 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         ):
             dynamic_connections.append(
                 dynamic_component.DynamicComponentConnection(
-                    source_component_class=more_advanced_heat_pump_class_name,
                     source_class_name=more_advanced_heat_pump_class_name,
                     source_component_field_name=field_name,
                     source_load_type=lt.LoadTypes.ELECTRICITY,
@@ -745,7 +740,6 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         space_heating_controller_class_name = "MoreAdvancedHeatPumpHPLibControllerSpaceHeating"
         return [
             dynamic_component.DynamicComponentConnection(
-                source_component_class=space_heating_controller_class_name,
                 source_class_name=space_heating_controller_class_name,
                 source_component_field_name="OwnNeedElectricalPowerInWatt",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
@@ -767,7 +761,6 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         dhw_controller_class_name = "MoreAdvancedHeatPumpHPLibControllerDHW"
         return [
             dynamic_component.DynamicComponentConnection(
-                source_component_class=dhw_controller_class_name,
                 source_class_name=dhw_controller_class_name,
                 source_component_field_name="ChargesWithoutRaise",
                 source_load_type=lt.LoadTypes.ANY,
@@ -786,7 +779,6 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         electric_heater_class_name = "ElectricHeating"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=electric_heater_class_name,
                 source_class_name=electric_heater_class_name,
                 source_component_field_name="ElectricOutputShPower",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
@@ -808,7 +800,6 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         )
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=electric_heater_class_name,
                 source_class_name=electric_heater_class_name,
                 source_component_field_name="ElectricOutputDhwPower",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
@@ -839,7 +830,6 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         advanced_battery_class_name = "Battery"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=advanced_battery_class_name,
                 source_class_name=advanced_battery_class_name,
                 source_component_field_name="AcBatteryPowerUsed",
                 source_load_type=lt.LoadTypes.ELECTRICITY,
@@ -855,7 +845,6 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         ):
             dynamic_connections.append(
                 dynamic_component.DynamicComponentConnection(
-                    source_component_class=advanced_battery_class_name,
                     source_class_name=advanced_battery_class_name,
                     source_component_field_name=field_name,
                     source_load_type=lt.LoadTypes.ELECTRICITY,
@@ -876,7 +865,6 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         solar_thermal_class_name = "SolarThermalSystem"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=solar_thermal_class_name,
                 source_class_name=solar_thermal_class_name,
                 source_component_field_name="ElectricityConsumptionOutput",
                 source_load_type=lt.LoadTypes.ELECTRICITY,

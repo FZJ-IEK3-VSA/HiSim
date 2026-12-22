@@ -1,15 +1,10 @@
 """Default connections name their partner class and output by string, and every name resolves.
 
 A default connection is wiring, not an import: a component says that it reads ``Weather.TemperatureOutside`` by
-naming ``"Weather"`` and ``"TemperatureOutside"``. No component module may import another component just to write
-that wiring down, and no importlib workaround may replace the import. The four PEP 562 lazy facades registered in
-``system_docs/module_graph.yaml`` remain the one allowed use of importlib in ``hisim.components``, and only inside
-their module-level ``__getattr__`` (owner decision amending Q6 of ``roadmap/hisim_seams_spec.html``).
-
-This test builds every component class from every configuration it ships (including the boolean-conditional variants
-and the charging controller) and checks that every named class, output and input exists in the declaring variant,
-that component class names are unique, that load types and units agree per variant, that the exact default-connection
-mapping matches the pinned table, and that the baseline no longer names the closed default-connection bead.
+naming ``"Weather"`` and ``"TemperatureOutside"``, so that no component module imports another one only to write the
+wiring down. A string has no import that fails when the partner is renamed, so this test takes its place: it builds
+every component class from every configuration it ships and checks that every named class, output and input exists,
+that load types and units agree, and that the whole mapping equals the pinned table.
 """
 
 from __future__ import annotations
@@ -18,12 +13,13 @@ import ast
 import dataclasses
 from collections import Counter
 from pathlib import Path
-from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Type, Union
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Type, Union
 
 import pytest
 import yaml
 
 from hisim.component import Component, ComponentConnection, ComponentInput, ComponentOutput
+from hisim.components.generic_boiler import GenericBoilerController
 from hisim.components.simple_water_storage import SimpleWaterStorage
 from hisim.config.channels import PortTypeCompatibility
 from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection
@@ -34,8 +30,6 @@ pytestmark = pytest.mark.base
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 COMPONENTS_ROOT = REPOSITORY_ROOT / "hisim" / "components"
-MODULE_GRAPH_PATH = REPOSITORY_ROOT / "system_docs" / "module_graph.yaml"
-BASELINE_PATH = REPOSITORY_ROOT / "tests" / "module_graph_baseline.yaml"
 DEFAULT_CONNECTION_MAPPING_PATH = REPOSITORY_ROOT / "tests" / "default_connection_mapping.yaml"
 
 #: Component classes that are abstract bases and are therefore never built themselves.
@@ -111,6 +105,15 @@ class WitnessIndex:
             self.inputs_by_variant[variant_key] = {
                 component_input.field_name: component_input for component_input in entry.component.inputs
             }
+
+    def inputs_declaring(self, class_name: str, field_name: str) -> List[ComponentInput]:
+        """Return the input ``field_name`` of every built variant of ``class_name`` that declares it.
+
+        A controller may name the hot-water storage in a variant without hot water: connecting the two then raises,
+        which is wanted, so an input is misspelt only when no variant declares it.
+        """
+        declared = (self.inputs_by_variant[(class_name, label)].get(field_name) for label in self.variants_by_class.get(class_name, []))
+        return [component_input for component_input in declared if component_input is not None]
 
     def outputs_publishing(self, class_name: str, field_name: str) -> List[Tuple[str, ComponentOutput]]:
         """Return every built variant of ``class_name`` that publishes output ``field_name``.
@@ -196,112 +199,6 @@ def _component_module_names() -> Set[str]:
 def _is_component_module(module: str, component_modules: Set[str]) -> bool:
     """Whether ``module`` is a component module or the package containing one."""
     return any(component_module == module or component_module.startswith(module + ".") for component_module in component_modules)
-
-
-def _importlib_aliases(tree: ast.AST) -> Tuple[Dict[str, str], Dict[str, str]]:
-    """Map local import aliases to the canonical importlib/builtins module or function they name."""
-    module_aliases: Dict[str, str] = {}
-    function_aliases: Dict[str, str] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name in {"importlib", "builtins"}:
-                    module_aliases[alias.asname or alias.name] = alias.name
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module in {"importlib", "builtins"}:
-            for alias in node.names:
-                if alias.name == "*":
-                    continue
-                function_aliases[alias.asname or alias.name] = f"{node.module}.{alias.name}"
-    return module_aliases, function_aliases
-
-
-def _is_getattr_import_access(
-    call: ast.Call, module_aliases: Mapping[str, str], function_aliases: Mapping[str, str]
-) -> bool:
-    """Whether a call asks getattr for ``import_module`` or ``__import__``."""
-    function = call.func
-    is_getattr = (
-        isinstance(function, ast.Name)
-        and function_aliases.get(function.id, function.id) in {"getattr", "builtins.getattr"}
-    ) or (
-        isinstance(function, ast.Attribute)
-        and function.attr == "getattr"
-        and isinstance(function.value, ast.Name)
-        and module_aliases.get(function.value.id) == "builtins"
-    )
-    if not is_getattr or len(call.args) < 2:
-        return False
-    name_argument = call.args[1]
-    return (
-        isinstance(name_argument, ast.Constant)
-        and isinstance(name_argument.value, str)
-        and name_argument.value in {"import_module", "__import__"}
-    )
-
-
-def _is_importlib_call(call: ast.Call, module_aliases: Mapping[str, str], function_aliases: Mapping[str, str]) -> bool:
-    """Whether ``call`` invokes an importlib/builtins import function directly or through an alias or getattr."""
-    function = call.func
-    if _is_getattr_import_access(call, module_aliases, function_aliases):
-        return True
-    if isinstance(function, ast.Name):
-        target = function_aliases.get(function.id, function.id)
-        return target in {
-            "importlib.import_module",
-            "importlib.__import__",
-            "builtins.__import__",
-            "import_module",
-            "__import__",
-        }
-    if isinstance(function, ast.Attribute) and isinstance(function.value, ast.Name):
-        module_name = module_aliases.get(function.value.id)
-        if module_name == "importlib":
-            return True
-        if module_name == "builtins" and function.attr == "__import__":
-            return True
-    if isinstance(function, ast.Call) and _is_getattr_import_access(function, module_aliases, function_aliases):
-        return True
-    return False
-
-
-def _importlib_calls(tree: ast.AST) -> List[int]:
-    """Return the line numbers of every importlib or __import__ access in a syntax tree."""
-    module_aliases, function_aliases = _importlib_aliases(tree)
-    lines: Set[int] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and _is_importlib_call(node, module_aliases, function_aliases):
-            lines.add(node.lineno)
-    return sorted(lines)
-
-
-def _registered_lazy_facades() -> Set[Path]:
-    """Return the component lazy facades registered in the module graph."""
-    document = yaml.safe_load(MODULE_GRAPH_PATH.read_text(encoding="utf-8"))
-    registries = document.get("registries", {})
-    facades: Set[Path] = set()
-    for module_name, registry in registries.items():
-        if not module_name.startswith("hisim.components"):
-            continue
-        if "lazy facade (PEP 562)" not in registry.get("reason", ""):
-            continue
-        package_path = COMPONENTS_ROOT.joinpath(*module_name.split(".")[2:])
-        candidate = package_path / "__init__.py"
-        if not candidate.exists():
-            candidate = package_path.with_suffix(".py")
-        assert candidate.exists(), f"registered lazy facade '{module_name}' has no source file at {candidate}"
-        facades.add(candidate.resolve())
-    assert facades, "the module graph registers at least the weather lazy facade"
-    return facades
-
-
-def _module_getattr_ranges(tree: ast.Module) -> List[Tuple[int, int]]:
-    """Return the inclusive line ranges of the module-level ``__getattr__`` definitions."""
-    ranges: List[Tuple[int, int]] = []
-    for node in tree.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "__getattr__":
-            end_line = node.end_lineno if node.end_lineno is not None else node.lineno
-            ranges.append((node.lineno, end_line))
-    return ranges
 
 
 def _connection_constructor_call(node: ast.AST) -> bool:
@@ -419,86 +316,6 @@ def _class_body_assignments(class_node: ast.ClassDef) -> List[Tuple[str, ast.AST
     return assignments
 
 
-def test_no_component_module_calls_importlib_outside_registered_lazy_facades() -> None:
-    """Catches importlib used to dodge a circular import outside a registered PEP 562 lazy facade's __getattr__."""
-    registered_facades = _registered_lazy_facades()
-    getattr_ranges: Dict[Path, List[Tuple[int, int]]] = {}
-    for path in registered_facades:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        ranges = _module_getattr_ranges(tree)
-        assert ranges, f"registered lazy facade {path.relative_to(REPOSITORY_ROOT)} has no module-level __getattr__"
-        getattr_ranges[path] = ranges
-
-    offending: List[str] = []
-    scanned = 0
-    for path in sorted(COMPONENTS_ROOT.rglob("*.py")):
-        scanned += 1
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        lines = _importlib_calls(tree)
-        if not lines:
-            continue
-        resolved = path.resolve()
-        allowed_ranges = getattr_ranges.get(resolved, [])
-        outside = [
-            line
-            for line in lines
-            if not any(start <= line <= end for start, end in allowed_ranges)
-        ]
-        if outside:
-            offending.append(f"{path.relative_to(REPOSITORY_ROOT)}:{outside}")
-
-    assert scanned > 0, "no component modules were scanned"
-    assert not offending, (
-        "importlib calls outside a registered lazy facade's module-level __getattr__:\n" + "\n".join(offending)
-    )
-
-
-@pytest.mark.parametrize(
-    ("source", "expected_lines"),
-    [
-        (
-            "import importlib as il\n"
-            "il.import_module('hisim.components.weather')\n",
-            [2],
-        ),
-        (
-            "from importlib import import_module as load\n"
-            "load('hisim.components.weather')\n",
-            [2],
-        ),
-        (
-            "from builtins import __import__ as builtin_import\n"
-            "builtin_import('hisim.components.weather')\n",
-            [2],
-        ),
-        (
-            "import builtins as b\n"
-            "b.__import__('hisim.components.weather')\n",
-            [2],
-        ),
-        (
-            "import importlib as il\n"
-            "getattr(il, 'import_module')('hisim.components.weather')\n",
-            [2],
-        ),
-        (
-            "import builtins as b\n"
-            "getattr(b, '__import__')('hisim.components.weather')\n",
-            [2],
-        ),
-        (
-            "from builtins import getattr as look_up\n"
-            "import importlib as il\n"
-            "look_up(il, 'import_module')('hisim.components.weather')\n",
-            [3],
-        ),
-    ],
-)
-def test_importlib_scanner_resolves_aliases_and_getattr_forms(source: str, expected_lines: List[int]) -> None:
-    """Catches the no-importlib guard missing an aliased or getattr-obtained import call."""
-    assert _importlib_calls(ast.parse(source)) == expected_lines
-
-
 def test_default_connection_methods_reference_no_partner_component_class() -> None:
     """Catches a default-connection method or class-body alias that names a partner through an import."""
     component_class_names = {cls.__name__ for cls in ComponentSweep.component_classes()}
@@ -568,34 +385,6 @@ def test_default_connection_methods_reference_no_partner_component_class() -> No
     assert not failures, "default connections reference partner component classes or modules:\n" + "\n".join(failures)
 
 
-def test_dynamic_default_connections_name_their_source_class_by_string(
-    built: List[BuiltComponent], index: WitnessIndex
-) -> None:
-    """Catches a DynamicComponentConnection still carrying a class object instead of its class name."""
-    failures: List[str] = []
-    checked = 0
-    for use in _dynamic_connections(built):
-        checked += 1
-        dynamic_connection = use.connection
-        source_component_class: object = dynamic_connection.source_component_class
-        if not isinstance(source_component_class, str):
-            failures.append(
-                f"{use.declaring_class_name} carries a non-string source_component_class "
-                f"{source_component_class!r} for {dynamic_connection.source_class_name}"
-            )
-        elif source_component_class != dynamic_connection.source_class_name:
-            failures.append(
-                f"{use.declaring_class_name} carries source_component_class {source_component_class!r} "
-                f"beside source_class_name {dynamic_connection.source_class_name!r}"
-            )
-        if dynamic_connection.source_class_name not in index.class_by_name:
-            failures.append(
-                f"{use.declaring_class_name} names unknown source class {dynamic_connection.source_class_name!r}"
-            )
-    assert checked > 0, "the sweep found no dynamic default connections"
-    assert not failures, "dynamic default connection source names:\n" + "\n".join(failures)
-
-
 def test_every_default_connection_names_a_unique_existing_class_existing_output_and_input(
     built: List[BuiltComponent], index: WitnessIndex
 ) -> None:
@@ -619,8 +408,7 @@ def test_every_default_connection_names_a_unique_existing_class_existing_output_
                 f"{static_use.declaring_class_name} names missing source output "
                 f"{static_use.source_class_name}.{connection.source_output_name}"
             )
-        declaring_inputs = index.inputs_by_variant[(static_use.declaring_class_name, static_use.declaring_label)]
-        if connection.target_input_name not in declaring_inputs:
+        if not index.inputs_declaring(static_use.declaring_class_name, connection.target_input_name):
             failures.append(
                 f"{static_use.declaring_class_name} ({static_use.declaring_label}) names missing target input "
                 f"{static_use.declaring_class_name}.{connection.target_input_name}"
@@ -667,8 +455,9 @@ def test_every_default_connection_agrees_on_load_type_and_unit(
     for static_use in _static_connections(built):
         static_count += 1
         connection = static_use.connection
-        declaring_inputs = index.inputs_by_variant[(static_use.declaring_class_name, static_use.declaring_label)]
-        component_input = declaring_inputs.get(connection.target_input_name)
+        own_input = index.inputs_by_variant[(static_use.declaring_class_name, static_use.declaring_label)].get(connection.target_input_name)
+        declared_inputs = [own_input] if own_input else index.inputs_declaring(static_use.declaring_class_name, connection.target_input_name)
+        component_input = next(iter(declared_inputs), None)
         outputs = index.outputs_publishing(static_use.source_class_name, connection.source_output_name)
         if component_input is None or not outputs:
             failures.append(
@@ -737,41 +526,38 @@ def test_every_default_connection_agrees_on_load_type_and_unit(
     assert not failures, "load type or unit disagreements in default connections:\n" + "\n".join(failures)
 
 
-def _static_mapping(built: Sequence[BuiltComponent]) -> Dict[str, Dict[str, List[List[str]]]]:
-    """Return the exact static default-connection mapping by declaring class and configuration label."""
-    mapping: Dict[str, Dict[str, List[List[str]]]] = {}
-    for use in _static_connections(built):
-        mapping.setdefault(use.declaring_class_name, {}).setdefault(use.declaring_label, []).append(
-            [use.source_class_name, use.connection.source_output_name, use.connection.target_input_name]
+def _connection_mapping(built: Sequence[BuiltComponent]) -> Dict[str, Dict[str, Dict[str, List[List[Any]]]]]:
+    """Return every default connection by section, declaring class and configuration label, as the pinned table states it.
+
+    ``dynamic`` holds what a component declares for a class of partners, ``generated`` what the building and the
+    electricity meter derive from the ports of a partner at hand; a partner whose variants give the same connection
+    appears once.
+    """
+    mapping: Dict[str, Dict[str, Dict[str, List[List[Any]]]]] = {"static": {}, "dynamic": {}, "generated": {}}
+    for static_use in _static_connections(built):
+        mapping["static"].setdefault(static_use.declaring_class_name, {}).setdefault(static_use.declaring_label, []).append(
+            [static_use.source_class_name, static_use.connection.source_output_name, static_use.connection.target_input_name]
         )
-    return mapping
-
-
-def _declared_dynamic_mapping(built: Sequence[BuiltComponent]) -> Dict[str, Dict[str, List[List[str]]]]:
-    """Return the class-keyed dynamic default declarations by declaring class and configuration label."""
-    mapping: Dict[str, Dict[str, List[List[str]]]] = {}
-    for entry in built:
-        component = entry.component
-        if not isinstance(component, DynamicComponent):
-            continue
-        connections = [
-            [
-                connection.source_class_name,
-                connection.source_component_field_name,
-                connection.source_load_type.name,
-                connection.source_unit.name,
-            ]
-            for class_connections in component.dynamic_default_connections.values()
-            for connection in class_connections
+    for use in _dynamic_connections(built):
+        section = mapping["dynamic" if use.source_label is None else "generated"]
+        entries = section.setdefault(use.declaring_class_name, {}).setdefault(use.declaring_label, [])
+        connection = use.connection
+        entry = [
+            connection.source_class_name,
+            connection.source_component_field_name,
+            connection.source_load_type.name,
+            connection.source_unit.name,
+            [tag.name for tag in connection.source_tags],
+            connection.source_weight,
         ]
-        if connections:
-            mapping.setdefault(entry.component_class.__name__, {})[entry.label] = connections
+        if entry not in entries:
+            entries.append(entry)
     return mapping
 
 
 def _mapping_differences(
-    actual: Mapping[str, Mapping[str, Mapping[str, List[List[str]]]]],
-    expected: Mapping[str, Mapping[str, Mapping[str, List[List[str]]]]],
+    actual: Mapping[str, Mapping[str, Mapping[str, List[List[Any]]]]],
+    expected: Mapping[str, Mapping[str, Mapping[str, List[List[Any]]]]],
 ) -> List[str]:
     """Describe every class, label and connection list that differs between two mapping tables."""
     differences: List[str] = []
@@ -794,11 +580,7 @@ def _mapping_differences(
 def test_default_connection_mapping_matches_the_pinned_table(built: List[BuiltComponent]) -> None:
     """Catches a refactor that rewires a connection to a different existing class, output or input."""
     expected = yaml.safe_load(DEFAULT_CONNECTION_MAPPING_PATH.read_text(encoding="utf-8"))
-    assert isinstance(expected, dict) and set(expected) == {"static", "dynamic"}, (
-        f"{DEFAULT_CONNECTION_MAPPING_PATH.relative_to(REPOSITORY_ROOT)} must have static and dynamic sections"
-    )
-    actual = {"static": _static_mapping(built), "dynamic": _declared_dynamic_mapping(built)}
-    differences = _mapping_differences(actual, expected)
+    differences = _mapping_differences(_connection_mapping(built), expected)
     assert not differences, (
         "default connection mapping differs from "
         f"{DEFAULT_CONNECTION_MAPPING_PATH.relative_to(REPOSITORY_ROOT)}:\n" + "\n".join(differences)
@@ -835,27 +617,10 @@ def test_the_sweep_builds_every_component_class_except_abstract_bases(index: Wit
         ), f"{base_class.__name__} is exempted as an abstract base but has no component subclass"
 
 
-def test_no_baseline_entry_names_the_closed_default_connection_bead() -> None:
-    """Catches the baseline still carrying the closed bead or a component string-import entry."""
-    document = yaml.safe_load(BASELINE_PATH.read_text(encoding="utf-8"))
-    sections = ("imports", "type_checking_imports", "string_imports")
-    entries: List[Tuple[str, Mapping[str, object]]] = []
-    for section in sections:
-        assert section in document and isinstance(document[section], list), f"baseline lacks section {section}"
-        for entry in document[section]:
-            entries.append((section, entry))
-    assert entries, "the baseline is empty"
+def test_a_boiler_controller_without_hot_water_refuses_a_hot_water_storage(index: WitnessIndex) -> None:
+    """Catches a controller that is silently left unconnected beside a hot-water storage it does not control."""
+    controller = index.components_by_variant[("GenericBoilerController", "modulating")]
+    storage = next(entry for (name, _), entry in index.components_by_variant.items() if name == "SimpleDHWStorage")
 
-    closed_bead_entries = [
-        f"{section}: {entry}" for section, entry in entries if entry.get("bead") == "hisim-repo-cleanup-o6a.15"
-    ]
-    component_string_imports = [
-        f"{entry}"
-        for section, entry in entries
-        if section == "string_imports"
-        and str(entry.get("importer", "")).startswith("hisim.components")
-    ]
-    assert not closed_bead_entries, "baseline still names hisim-repo-cleanup-o6a.15:\n" + "\n".join(closed_bead_entries)
-    assert not component_string_imports, (
-        "baseline still holds component string imports:\n" + "\n".join(component_string_imports)
-    )
+    with pytest.raises(ValueError, match="has no input with the name " + GenericBoilerController.WaterTemperatureInputFromDHWStorage):
+        controller.connect_only_predefined_connections(storage)

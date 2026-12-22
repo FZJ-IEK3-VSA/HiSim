@@ -5,9 +5,9 @@
 # Update stale entries with `python scripts/check_file_size.py --write-allowlist` (it deletes or lowers, never adds).
 files:
 - {file: "hisim/components/air_conditioner.py", count: 827, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/building/building.py", count: 1631, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/controller_l2_energy_management_system.py", count: 1214, bead: "hisim-repo-cleanup-o6a"}
-- {file: "hisim/components/generic_boiler.py", count: 2231, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/building/building.py", count: 1630, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/controller_l2_energy_management_system.py", count: 1202, bead: "hisim-repo-cleanup-o6a"}
+- {file: "hisim/components/generic_boiler.py", count: 2230, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/generic_district_heating.py", count: 1008, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/generic_electric_heating.py", count: 798, bead: "hisim-repo-cleanup-o6a"}
 - {file: "hisim/components/heat_distribution_system.py", count: 1308, bead: "hisim-repo-cleanup-o6a"}

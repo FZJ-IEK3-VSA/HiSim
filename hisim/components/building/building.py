@@ -1023,7 +1023,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         channel = self.get_channel(self.DEVICE_HEAT_CHANNEL)
         return [
             DynamicComponentConnection(
-                source_component_class=source_component.get_classname(),
                 source_class_name=source_component.get_classname(),
                 source_component_field_name=output.field_name,
                 source_load_type=output.load_type,

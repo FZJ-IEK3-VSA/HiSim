@@ -304,7 +304,6 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
         heat_source_class_name = "DistrictHeating"
         dynamic_connections.append(
             DynamicComponentConnection(
-                source_component_class=heat_source_class_name,
                 source_class_name=heat_source_class_name,
                 source_component_field_name="ThermalOutputShEnergy",
                 source_load_type=lt.LoadTypes.HEATING,
@@ -317,7 +316,6 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
         )
         dynamic_connections.append(
             DynamicComponentConnection(
-                source_component_class=heat_source_class_name,
                 source_class_name=heat_source_class_name,
                 source_component_field_name="ThermalOutputDhwEnergy",
                 # DHW heat carries the WARM_WATER energy domain (LoadTypes rule 3),
@@ -342,7 +340,6 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
         heat_source_class_name = "GenericBoiler"
         dynamic_connections.append(
             DynamicComponentConnection(
-                source_component_class=heat_source_class_name,
                 source_class_name=heat_source_class_name,
                 source_component_field_name="EnergyDemandSh",
                 # The boiler types its energy-demand outputs by fuel carrier (oil,
@@ -357,7 +354,6 @@ class FuelMeter(DynamicComponent, cp.MeterComponent):
         )
         dynamic_connections.append(
             DynamicComponentConnection(
-                source_component_class=heat_source_class_name,
                 source_class_name=heat_source_class_name,
                 source_component_field_name="EnergyDemandDhw",
                 source_load_type=lt.LoadTypes.ANY,

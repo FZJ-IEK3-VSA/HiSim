@@ -374,7 +374,6 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         gas_heater_class_name = "GenericBoiler"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=gas_heater_class_name,
                 source_class_name=gas_heater_class_name,
                 source_component_field_name="EnergyDemandSh",
                 source_load_type=self.gas_loadtype,
@@ -385,7 +384,6 @@ class GasMeter(DynamicComponent, cp.MeterComponent):
         )
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=gas_heater_class_name,
                 source_class_name=gas_heater_class_name,
                 source_component_field_name="EnergyDemandDhw",
                 source_load_type=self.gas_loadtype,

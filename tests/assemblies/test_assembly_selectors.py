@@ -204,7 +204,6 @@ class FakeComponent:
 def declared_feed(source_class: str, output: str, tags: List[Any], weight: int) -> DynamicComponentConnection:
     """One dynamic default connection of an observer from a source class's output."""
     return DynamicComponentConnection(
-        source_component_class=source_class,
         source_class_name=source_class,
         source_component_field_name=output,
         source_load_type=lt.LoadTypes.ELECTRICITY,

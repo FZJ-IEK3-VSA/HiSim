@@ -1069,7 +1069,6 @@ class MockAggregator(DynamicComponent):
         self.add_dynamic_default_connections(
             [
                 DynamicComponentConnection(
-                    source_component_class=source.__name__,
                     source_class_name=source.__name__,
                     source_component_field_name=name,
                     source_load_type=load_type,

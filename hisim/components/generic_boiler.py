@@ -2890,8 +2890,8 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         )
 
         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
-        if self.config.with_domestic_hot_water_preparation:
-            self.add_default_connections(self.get_default_connections_from_dhw_storage())
+        # also without hot water: a hot-water storage beside such a controller is a wiring fault, and connecting it raises
+        self.add_default_connections(self.get_default_connections_from_dhw_storage())
         self.add_default_connections(self.get_default_connections_from_heating_curve())
         self.add_default_connections(self.get_default_connections_from_generic_boiler())
 

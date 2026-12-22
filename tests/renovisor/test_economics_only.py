@@ -1,4 +1,4 @@
-"""Tests for the economics-only handler (``hisim/renovisor/economics_only.py``, bead hisim-economics-only-handler-v3k8).
+"""Tests for the economics-only handler (``hisim/renovisor/economics_only.py``).
 
 A measure priced in the lifecycle economics only writes no HiSim target, reports the economics as its target, and
 states whether its energy effect is missing from the figures. While ``not_implemented_yet.yaml`` lists such a measure
@@ -12,7 +12,7 @@ import pytest
 
 from hisim.renovisor.apply import AppliedPackage, MeasureContext, MeasureRegistry, apply
 from hisim.renovisor.contract import ContractFiles
-from hisim.renovisor.economics_only import EconomicsOnly, EconomicsOnlySpec
+from hisim.renovisor.economics_only import EconomicsOnly, EconomicsOnlySpec, UnsimulatedOccurrence
 from hisim.renovisor.request import CatalogueTable, Measure, Request
 from hisim.renovisor.vocabulary import EnergyEffect, ReportStatus
 from hisim.renovisor.whitelist import ItemKind, Whitelist, WhitelistEntry
@@ -45,9 +45,9 @@ def option_lines(applied: AppliedPackage) -> Dict[str, Tuple[ReportStatus, Any]]
 
 @pytest.mark.base
 class TestTheSpecs:
-    """The table names catalogue measures and options, and classifies each measure as the owner decided."""
+    """The table names catalogue measures and options, and says of each measure whether it changes energy use."""
 
-    #: The measures that change no energy use (owner, 2026-12-21; bead hisim-price-zero-energy-measures-c9p1).
+    #: The measures that change no energy use, but for an occurrence their condition picks out.
     ZERO_ENERGY = {
         "facade_surface",
         "roof_covering",
@@ -58,7 +58,10 @@ class TestTheSpecs:
         "airtightness_test",
         "overheating_risk_assessment",
         "electrical_grid_capacity_check",
+        "vehicles",
     }
+    #: The measures with a condition, and the option it reads.
+    CONDITIONAL = {"roof_covering": "reflective_paint", "vehicles": "cars"}
 
     def test_every_spec_names_a_catalogue_measure(self) -> None:
         """A spec for a measure the catalogue lacks would bind a function nobody calls."""
@@ -66,13 +69,19 @@ class TestTheSpecs:
 
     @pytest.mark.parametrize("measure_id", sorted(EconomicsOnly.SPECS))
     def test_every_option_a_spec_reads_is_an_option_of_its_measure(self, measure_id: str) -> None:
-        """``priced_by`` and ``not_simulated_when`` name options the catalogue gives the measure."""
-        spec = EconomicsOnly.SPECS[measure_id]
-        names = [*spec.priced_by, *(name for name, _value in spec.not_simulated_when)]
+        """``priced_by`` names options the catalogue gives the measure."""
+        names = EconomicsOnly.SPECS[measure_id].priced_by
 
         assert [name for name in names if CatalogueTable.option(measure_id, name) is None] == []
 
-    def test_the_zero_energy_measures_are_the_owners_nine(self) -> None:
+    def test_a_condition_reads_an_option_of_its_measure(self) -> None:
+        """Only the roof covering and the vehicles have a condition, and each reads an option the catalogue has."""
+        conditional = {measure_id for measure_id, spec in EconomicsOnly.SPECS.items() if spec.not_simulated_when is not None}
+
+        assert conditional == set(self.CONDITIONAL)
+        assert all(CatalogueTable.option(measure_id, name) is not None for measure_id, name in self.CONDITIONAL.items())
+
+    def test_every_measure_but_the_zero_energy_ones_changes_energy_use(self) -> None:
         """Every other spec measure changes energy use that HiSim does not simulate."""
         zero = {measure_id for measure_id, spec in EconomicsOnly.SPECS.items() if spec.energy_effect is EnergyEffect.NONE}
 
@@ -88,7 +97,7 @@ class TestTheSpecs:
 class TestTheEffectOfAnOccurrence:
     """`EconomicsOnlySpec.effect_of`: an option value can make a measure's energy effect missing."""
 
-    SPEC = EconomicsOnlySpec(EnergyEffect.NONE, ("type_of_system", "reflective_paint"), (("reflective_paint", True),))
+    SPEC = EconomicsOnly.SPECS["roof_covering"]
 
     @pytest.mark.parametrize(
         "options, expected",
@@ -99,15 +108,54 @@ class TestTheEffectOfAnOccurrence:
             ({"reflective_paint": True}, EnergyEffect.NOT_SIMULATED),
         ],
     )
-    def test_a_matching_pair_makes_the_effect_not_simulated(self, options: Dict[str, Any], expected: EnergyEffect) -> None:
-        """Only the stated pair switches the effect; any other value keeps the spec's own."""
+    def test_an_occurrence_the_condition_picks_out_is_not_simulated(self, options: Dict[str, Any], expected: EnergyEffect) -> None:
+        """Only a reflective paint switches the roof covering's effect; anything else keeps the spec's own."""
         assert self.SPEC.effect_of(options) is expected
 
     def test_a_spec_of_not_simulated_stays_not_simulated(self) -> None:
-        """Without pairs, the spec's own effect is returned whatever the options say."""
-        spec = EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), ())
+        """Without a condition, the spec's own effect is returned whatever the options say."""
+        spec = EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), None)
 
         assert spec.effect_of({"reflective_paint": False}) is EnergyEffect.NOT_SIMULATED
+
+
+@pytest.mark.base
+class TestTheConditions:
+    """`UnsimulatedOccurrence`: which occurrences of a measure change energy use."""
+
+    #: The records of one car each.
+    HOME = {"drivetrain": "electric", "charging_location": "home"}
+    MIXED = {"drivetrain": "electric", "charging_location": "mixed"}
+    WORK = {"drivetrain": "electric", "charging_location": "work"}
+    DIESEL = {"drivetrain": "diesel"}
+
+    @pytest.mark.parametrize("options, expected", [({"reflective_paint": True}, True), ({"reflective_paint": False}, False), ({}, False)])
+    def test_paints_the_roof_reflectively(self, options: Dict[str, Any], expected: bool) -> None:
+        """Only a stated reflective paint does."""
+        assert UnsimulatedOccurrence.paints_the_roof_reflectively(options) is expected
+
+    @pytest.mark.parametrize(
+        "cars, expected",
+        [
+            ([HOME], True),
+            ([MIXED], True),
+            ([WORK], False),
+            ([DIESEL], False),
+            ([{"drivetrain": "gasoline"}], False),
+            ([DIESEL, WORK], False),
+            ([DIESEL, WORK, MIXED], True),
+            ([{"drivetrain": "electric"}], True),
+            ([{"charging_location": "work"}], False),
+            ([], False),
+        ],
+    )
+    def test_charges_a_car_at_home(self, cars: List[Dict[str, Any]], expected: bool) -> None:
+        """One car charged at home, fully or partly or without saying where, is enough; fuel cars and cars charged at work are not."""
+        assert UnsimulatedOccurrence.charges_a_car_at_home({"cars": cars}) is expected
+
+    def test_no_stated_cars_charge_nothing(self) -> None:
+        """An occurrence without the option ``cars`` names no car."""
+        assert UnsimulatedOccurrence.charges_a_car_at_home({}) is False
 
 
 @pytest.mark.base
@@ -134,6 +182,19 @@ class TestTheHandler:
         assert line.note == EconomicsOnly.NOTES[EnergyEffect.NOT_SIMULATED]
         assert line.targets == [EconomicsOnly.TARGET]
         assert option_lines(applied) == {"extent": (ReportStatus.USED, EconomicsOnly.PRICED_BY_NOTE)}
+
+    @pytest.mark.parametrize("location, status, effect", [
+        ("home", ReportStatus.APPROXIMATED, EnergyEffect.NOT_SIMULATED),
+        ("work", ReportStatus.USED, EnergyEffect.NONE),
+    ])
+    def test_where_a_car_is_charged_decides_its_effect(self, location: str, status: ReportStatus, effect: EnergyEffect) -> None:
+        """``vehicles``: an electric car charged at home draws on the home's meter, one charged at work does not."""
+        cars = [{"drivetrain": "electric", "charging_location": location}]
+
+        applied = applied_alone({"id": "vehicles", "options": {"cars": cars}}, without_measure_entries("vehicles"))
+
+        assert applied.measures[0].status is status
+        assert applied.measures[0].note == EconomicsOnly.NOTES[effect]
 
     def test_an_option_value_switches_the_effect_and_an_unread_option_goes_to_the_list(self) -> None:
         """``roof_covering`` with reflective paint is NOT_SIMULATED; ``condition`` is no price input and is listed."""
@@ -173,7 +234,7 @@ class TestTheHandler:
 
 @pytest.mark.base
 class TestTheBinding:
-    """`EconomicsOnly.handler` and `EconomicsOnly.bind` compose the registry's functions."""
+    """`EconomicsOnly.bind` puts the handler behind the registry's functions."""
 
     def test_bind_wraps_every_spec_measure_and_keeps_the_rest(self) -> None:
         """A function of another measure is kept as it is; the input mapping is not changed."""
@@ -198,7 +259,7 @@ class TestTheBinding:
             """Record the call and the line's status at that moment."""
             calls.append(context.line.status.value)
 
-        handle = EconomicsOnly.handler(EconomicsOnly.SPECS["window_thermal_covers"], house_state)
+        handle = EconomicsOnly.bind({"window_thermal_covers": house_state})["window_thermal_covers"]
         monkeypatch.setitem(MeasureRegistry.BY_ID, "window_thermal_covers", handle)
 
         applied = applied_alone({"id": "window_thermal_covers", "options": {}}, without_measure_entries("window_thermal_covers"))
@@ -207,9 +268,10 @@ class TestTheBinding:
         assert applied.measures[0].status is ReportStatus.APPROXIMATED
 
     def test_the_registry_binds_the_handler_behind_every_spec_measure(self) -> None:
-        """No spec measure keeps a bare function: each registry entry is the handler's closure."""
+        """No spec measure keeps a bare function: each registry entry is the handler with the measure's spec."""
         unbound = [
-            measure_id for measure_id in EconomicsOnly.SPECS if MeasureRegistry.BY_ID[measure_id].__qualname__ != "EconomicsOnly.handler.<locals>.handle"
+            measure_id for measure_id, spec in EconomicsOnly.SPECS.items()
+            if getattr(MeasureRegistry.BY_ID[measure_id], "keywords", {}).get("spec") is not spec
         ]
 
         assert unbound == []

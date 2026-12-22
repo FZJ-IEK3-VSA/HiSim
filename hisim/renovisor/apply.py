@@ -773,7 +773,7 @@ class MeasureRegistry:
         """Record the ventilation type in the house; HiSim reads the air-change rate from the TABULA row.
 
         A type the house block has no word for (``intermittent_extract_ventilation``,
-        ``passive_stack_ventilation``, contract ``12da9bb``) is not written. The measure is economics-only
+        ``passive_stack_ventilation``) is not written. The measure is economics-only
         (:class:`~hisim.renovisor.economics_only.EconomicsOnly`), whose handler reports the type.
         """
         ventilation = context.option("type_of_system")
@@ -940,8 +940,8 @@ class MeasureRegistry:
     def temperature_control_system(cls, context: MeasureContext) -> None:
         """Record the heating control in the house; the recorded base files have no night-setback group.
 
-        A type the house block has no word for (``energy_management_system``, contract ``12da9bb``) is not
-        written. The measure is economics-only, whose handler reports the type.
+        A type the house block has no word for (``energy_management_system``) is not written. The measure is
+        economics-only, whose handler reports the type.
         """
         control = context.option("type_of_system")
         if control in {member.value for member in TemperatureControl}:

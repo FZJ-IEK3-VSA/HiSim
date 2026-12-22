@@ -352,13 +352,13 @@ class PartialReason(str, Enum):
 
 
 class EnergyEffect(str, Enum):
-    """Whether a measure priced in the lifecycle economics only changes energy use in reality (owner, 2026-12-21).
+    """Whether a measure priced in the lifecycle economics only changes energy use in reality.
 
     ``NONE`` -- the measure changes no energy use, so pricing it without a simulation target is exact: a facade
     render, a consumer unit, an assessment. ``NOT_SIMULATED`` -- it does change energy use, but HiSim has no physics
-    for it yet, so its cost is counted and its savings are left out: a ventilation system, hydraulic balancing,
-    window shading. Every economics-only measure states one of the two; there is no default, because a forgotten
-    statement would hide missing savings.
+    for it yet, so its cost is counted and its effect on energy use is left out: hydraulic balancing lowers the use,
+    an air conditioner raises it. Every economics-only measure states one of the two; there is no default, because a
+    forgotten statement would hide the missing effect.
     """
 
     NONE = "none"

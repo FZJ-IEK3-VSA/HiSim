@@ -2,7 +2,7 @@
 
 Some catalogue measures change nothing the simulation models (a facade render, a consumer unit, an assessment), and
 some change energy use in reality but have no physics in HiSim yet (a ventilation system, hydraulic balancing).
-Owner decision of 2026-12-21: both are priced, so every catalogue measure gets a cost. Such a measure is
+Both are priced, because a plan that leaves a measure's cost out looks cheaper than it is. Such a measure is
 *economics-only*: its handler writes no HiSim component, reports the measure as handled for the economics, and states
 whether its energy effect is missing from the figures.
 
@@ -17,7 +17,8 @@ happens together with the measure's cost row.
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, Mapping, Optional, Tuple
+from functools import partial
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, FrozenSet, Mapping, Optional, Tuple
 
 from hisim.renovisor.vocabulary import EnergyEffect, ReportStatus
 
@@ -25,25 +26,63 @@ if TYPE_CHECKING:
     from hisim.renovisor.apply import MeasureContext
 
 
+class UnsimulatedOccurrence:
+    """The conditions under which one occurrence of a measure changes energy use, where the measure alone does not say."""
+
+    #: The drivetrains that draw nothing from the home.
+    COMBUSTION_DRIVETRAINS: ClassVar[FrozenSet[str]] = frozenset({"gasoline", "diesel"})
+    #: The charging location of a car the home does not charge.
+    CHARGED_ELSEWHERE: ClassVar[str] = "work"
+
+    @staticmethod
+    def paints_the_roof_reflectively(options: Mapping[str, Any]) -> bool:
+        """Return whether a roof covering is painted reflectively, which keeps the summer sun out of the house.
+
+        Example: ``{"reflective_paint": True}`` is True; False or no statement is False.
+
+        Args:
+            options: The options the ``roof_covering`` occurrence states.
+        """
+        return options.get("reflective_paint") is True
+
+    @classmethod
+    def charges_a_car_at_home(cls, options: Mapping[str, Any]) -> bool:
+        """Return whether the home charges one of the household's cars, fully or partly.
+
+        Example: an electric car charged at ``home`` or ``mixed`` is True; a diesel car, or an electric car charged at
+        ``work``, is False. The catalogue makes both fields optional: a car that states neither a combustion engine
+        nor a charging location elsewhere counts as charged at home, because its electricity may be missing.
+
+        Args:
+            options: The options the ``vehicles`` occurrence states; ``cars`` holds one record per car.
+        """
+        return any(
+            car.get("drivetrain") not in cls.COMBUSTION_DRIVETRAINS and car.get("charging_location") != cls.CHARGED_ELSEWHERE
+            for car in options.get("cars") or ()
+        )
+
+
 @dataclass(frozen=True)
 class EconomicsOnlySpec:
     """How one economics-only measure is handled.
 
     Example: ``roof_covering`` is ``EconomicsOnlySpec(EnergyEffect.NONE, priced_by=("type_of_system",
-    "reflective_paint"), not_simulated_when=(("reflective_paint", True),))``. A new covering changes no energy use,
-    but a reflective paint does, and HiSim does not simulate it.
+    "reflective_paint"), not_simulated_when=UnsimulatedOccurrence.paints_the_roof_reflectively)``. A new covering
+    changes no energy use, but a reflective paint does, and HiSim does not simulate it.
 
     Args:
-        energy_effect: Whether the measure changes energy use in reality; no default (owner, 2026-12-21).
+        energy_effect: Whether the measure changes the home's energy use in reality; no default, because a forgotten
+            statement would hide a missing effect.
         priced_by: The options the economics reads to choose the measure's price or size, each reported ``used``.
             An option outside it is left to ``not_implemented_yet.yaml``, as every option nobody maps is.
-        not_simulated_when: ``(option, value)`` pairs that make the energy effect ``NOT_SIMULATED`` whatever
-            *energy_effect* says; empty for a measure whose effect does not depend on an option.
+        not_simulated_when: Whether an occurrence that states the given options has the energy effect
+            ``NOT_SIMULATED`` whatever *energy_effect* says; ``None`` for a measure whose effect does not depend on
+            its options.
     """
 
     energy_effect: EnergyEffect
     priced_by: Tuple[str, ...]
-    not_simulated_when: Tuple[Tuple[str, Any], ...]
+    not_simulated_when: Optional[Callable[[Mapping[str, Any]], bool]]
 
     def effect_of(self, options: Mapping[str, Any]) -> EnergyEffect:
         """Return the energy effect of one occurrence, given the options it states.
@@ -54,11 +93,10 @@ class EconomicsOnlySpec:
             options: The options the occurrence states.
 
         Returns:
-            ``NOT_SIMULATED`` when one pair of :attr:`not_simulated_when` matches, else :attr:`energy_effect`.
+            ``NOT_SIMULATED`` when :attr:`not_simulated_when` holds for the options, else :attr:`energy_effect`.
         """
-        for name, value in self.not_simulated_when:
-            if name in options and options[name] == value:
-                return EnergyEffect.NOT_SIMULATED
+        if self.not_simulated_when is not None and self.not_simulated_when(options):
+            return EnergyEffect.NOT_SIMULATED
         return self.energy_effect
 
 
@@ -85,55 +123,58 @@ class EconomicsOnly:
         EnergyEffect.NOT_SIMULATED: (
             "economics-only: no simulation target; priced in the lifecycle economics. The measure changes energy use, "
             "but HiSim does not simulate its effect yet, so the energy figures, the net present value and the payback "
-            "leave out its savings"
+            "leave that effect out"
         ),
     }
 
     #: The note of an option in :attr:`EconomicsOnlySpec.priced_by`.
     PRICED_BY_NOTE: ClassVar[str] = "read by the lifecycle economics to choose the measure's price or size"
 
-    #: Every economics-only measure. The nine of ``NONE`` change no energy use; every other one changes energy use
-    #: and has a physics bead in ``not_implemented_yet.yaml``.
+    #: Every economics-only measure. The first group changes no energy use, but for an occurrence its condition picks
+    #: out; every other measure does, and ``not_implemented_yet.yaml`` tracks the physics it lacks.
     SPECS: ClassVar[Dict[str, EconomicsOnlySpec]] = {
-        # Changes no energy use (bead hisim-price-zero-energy-measures-c9p1).
-        "facade_surface": EconomicsOnlySpec(EnergyEffect.NONE, ("finish", "hydrophobic_coating"), ()),
-        "roof_covering": EconomicsOnlySpec(EnergyEffect.NONE, ("type_of_system", "reflective_paint"), (("reflective_paint", True),)),
-        "consumer_unit": EconomicsOnlySpec(EnergyEffect.NONE, (), ()),
-        "hygrothermal_assessment": EconomicsOnlySpec(EnergyEffect.NONE, ("includes_mould_growth",), ()),
-        "ventilation_concept": EconomicsOnlySpec(EnergyEffect.NONE, (), ()),
-        "wooden_beam_end_survey": EconomicsOnlySpec(EnergyEffect.NONE, (), ()),
-        "airtightness_test": EconomicsOnlySpec(EnergyEffect.NONE, (), ()),
-        "overheating_risk_assessment": EconomicsOnlySpec(EnergyEffect.NONE, (), ()),
-        "electrical_grid_capacity_check": EconomicsOnlySpec(EnergyEffect.NONE, (), ()),
-        # Changes energy use; HiSim has no physics for it yet (bead hisim-price-unsimulated-energy-measures-h2w5).
-        "window_shading": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("type_of_system", "area_in_m2"), ()),
-        "window_thermal_covers": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), ()),
-        "ventilation_system": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("type_of_system",), ()),
-        "shallow_air_tightness_measures": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), ()),
-        "diy_sealing_of_air_leaks": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), ()),
-        "chimney_removal": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("extent",), ()),
-        "dehumidifier": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("type_of_system",), ()),
-        "hydraulic_balancing": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), ()),
-        "radiator_reflector_panels": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), ()),
-        "low_energy_lighting": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), ()),
-        "white_appliances": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), ()),
-        # The rating points would size the unit by its cooling capacity nearest 35 °C (§3.3.6); no twin has an
-        # air-conditioner group yet, so the capacity sizes the price only.
-        "air_conditioners": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("type_of_system", "cooling_rating_points"), ()),
-        "temperature_control_system": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("type_of_system",), ()),
-        # A behaviour change: costless, its savings missing.
-        "optimize_behaviour_for_self_consumption_of_pv": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), ()),
-        "other_electricity_generation": EconomicsOnlySpec(
-            EnergyEffect.NOT_SIMULATED, ("rated_power_wind_in_watt", "rated_power_hydro_in_watt"), ()
+        # Changes no energy use.
+        "facade_surface": EconomicsOnlySpec(EnergyEffect.NONE, ("finish", "hydrophobic_coating"), None),
+        "roof_covering": EconomicsOnlySpec(
+            EnergyEffect.NONE, ("type_of_system", "reflective_paint"), UnsimulatedOccurrence.paints_the_roof_reflectively
         ),
-        "external_foundation_insulation": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("material",), ()),
-        # Priced as the home charger of each electric car charged at home (owner, 2026-12-21), never the car.
-        "vehicles": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("cars",), ()),
+        "consumer_unit": EconomicsOnlySpec(EnergyEffect.NONE, (), None),
+        "hygrothermal_assessment": EconomicsOnlySpec(EnergyEffect.NONE, ("includes_mould_growth",), None),
+        "ventilation_concept": EconomicsOnlySpec(EnergyEffect.NONE, (), None),
+        "wooden_beam_end_survey": EconomicsOnlySpec(EnergyEffect.NONE, (), None),
+        "airtightness_test": EconomicsOnlySpec(EnergyEffect.NONE, (), None),
+        "overheating_risk_assessment": EconomicsOnlySpec(EnergyEffect.NONE, (), None),
+        "electrical_grid_capacity_check": EconomicsOnlySpec(EnergyEffect.NONE, (), None),
+        # Priced as the home charger of each electric car charged at home, never the car. Only such a car changes the
+        # home's energy use.
+        "vehicles": EconomicsOnlySpec(EnergyEffect.NONE, ("cars",), UnsimulatedOccurrence.charges_a_car_at_home),
+        # Changes energy use; HiSim has no physics for it yet.
+        "window_shading": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("type_of_system", "area_in_m2"), None),
+        "window_thermal_covers": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), None),
+        "ventilation_system": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("type_of_system",), None),
+        "shallow_air_tightness_measures": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), None),
+        "diy_sealing_of_air_leaks": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), None),
+        "chimney_removal": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("extent",), None),
+        "dehumidifier": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("type_of_system",), None),
+        "hydraulic_balancing": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), None),
+        "radiator_reflector_panels": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), None),
+        "low_energy_lighting": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), None),
+        "white_appliances": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), None),
+        # The rating points state the unit's cooling capacity per outside temperature; no base file has an
+        # air conditioner yet, so the capacity sizes the price only.
+        "air_conditioners": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("type_of_system", "cooling_rating_points"), None),
+        "temperature_control_system": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("type_of_system",), None),
+        # A behaviour change: costless, its energy effect missing.
+        "optimize_behaviour_for_self_consumption_of_pv": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, (), None),
+        "other_electricity_generation": EconomicsOnlySpec(
+            EnergyEffect.NOT_SIMULATED, ("rated_power_wind_in_watt", "rated_power_hydro_in_watt"), None
+        ),
+        "external_foundation_insulation": EconomicsOnlySpec(EnergyEffect.NOT_SIMULATED, ("material",), None),
     }
 
     @classmethod
-    def apply(cls, context: "MeasureContext", spec: EconomicsOnlySpec) -> None:
-        """Handle one occurrence of an economics-only measure.
+    def apply(cls, context: "MeasureContext", spec: EconomicsOnlySpec, house_state: Optional[Callable[["MeasureContext"], None]]) -> None:
+        """Handle one occurrence of an economics-only measure, after recording what it says about the house.
 
         The occurrence names :attr:`TARGET` and declares that it writes no HiSim target. Its line gets the status
         and the note of its energy effect (:meth:`EconomicsOnlySpec.effect_of`). Every option of
@@ -144,7 +185,11 @@ class EconomicsOnly:
         Args:
             context: The occurrence's context; its line is filled in.
             spec: The measure's spec from :attr:`SPECS`.
+            house_state: The function that records what the measure says about the house, e.g. the window covers that
+                ``building.window.thermocover`` states; ``None`` when the house model holds nothing of it.
         """
+        if house_state is not None:
+            house_state(context)
         effect = spec.effect_of(context.measure.options)
         context.declare_no_target()
         context.target(cls.TARGET)
@@ -154,32 +199,6 @@ class EconomicsOnly:
         for name in spec.priced_by:
             if name in context.measure.options and name not in recorded:
                 context.record(name, ReportStatus.USED, cls.PRICED_BY_NOTE)
-
-    @classmethod
-    def handler(
-        cls, spec: EconomicsOnlySpec, house_state: Optional[Callable[["MeasureContext"], None]]
-    ) -> Callable[["MeasureContext"], None]:
-        """Return the registry function of one economics-only measure.
-
-        Example: ``handler(SPECS["window_thermal_covers"], MeasureRegistry.window_thermal_covers)`` first writes
-        ``building.window.thermocover`` and then applies the handler.
-
-        Args:
-            spec: The measure's spec.
-            house_state: The function that records what the measure says about the house, or ``None`` when the
-                house model holds nothing of it.
-
-        Returns:
-            A function of one :class:`~hisim.renovisor.apply.MeasureContext`.
-        """
-
-        def handle(context: "MeasureContext") -> None:
-            """Record the house state, if any, then handle the occurrence for the economics."""
-            if house_state is not None:
-                house_state(context)
-            cls.apply(context, spec)
-
-        return handle
 
     @classmethod
     def bind(cls, functions: Mapping[str, Callable[["MeasureContext"], None]]) -> Dict[str, Callable[["MeasureContext"], None]]:
@@ -197,5 +216,5 @@ class EconomicsOnly:
         """
         bound = dict(functions)
         for measure_id, spec in cls.SPECS.items():
-            bound[measure_id] = cls.handler(spec, functions.get(measure_id))
+            bound[measure_id] = partial(cls.apply, spec=spec, house_state=functions.get(measure_id))
         return bound

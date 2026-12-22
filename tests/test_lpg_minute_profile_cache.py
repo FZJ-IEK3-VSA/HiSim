@@ -22,7 +22,7 @@ import os
 import pathlib
 import subprocess
 import sys
-from typing import ClassVar, Dict, List, Optional, Sequence
+from typing import ClassVar, Dict, List, Optional
 
 import pytest
 from pylpg.lpgdata import EnergyIntensityType, Households
@@ -163,14 +163,18 @@ class ApartmentGenerator:
             monkeypatch: pytest's monkeypatch fixture.
         """
 
-        def computed_profiles_of(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> List[LpgMinuteProfile]:
-            """Record each calcspec's guid and return its profile."""
-            del store, cache_directory
-            guids = [self.GUID_OF_SEED[calcspec.random_seed] for calcspec in calcspecs]
-            self.requested_guids.extend(guids)
-            return [self.profile_of(guid) for guid in guids]
+        def compute(store: LpgProfileStore, missing: Dict[LpgCalcSpec, CacheEntry], cache_directory: str) -> Dict[LpgCalcSpec, LpgMinuteProfile]:
+            """Record each calcspec's guid, cache its profile and return it."""
+            del cache_directory
+            answers = {}
+            for calcspec, entry in missing.items():
+                guid = self.GUID_OF_SEED[calcspec.random_seed]
+                self.requested_guids.append(guid)
+                answers[calcspec] = self.profile_of(guid)
+                store.write_entry(entry, answers[calcspec])
+            return answers
 
-        monkeypatch.setattr(LpgProfileStore, "computed_profiles_of", computed_profiles_of)
+        monkeypatch.setattr(LpgProfileStore, "compute", compute)
 
 
 class SeededFakeGenerator:

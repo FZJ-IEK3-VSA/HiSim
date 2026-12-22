@@ -164,7 +164,7 @@ class UtspLpgConnectorConfig(ConfigBase):
         prepared ``LPG_HOUSEHOLD_RESULT`` (``ctx.prepared_series``), one minute profile per household, lays each onto the
         whole calendar year whatever the run's window, clipped to the minutes the profile delivers, and sums the
         households in list order. It always sums the electricity with the flexible appliances, because the fact means
-        the household's whole electricity, whoever books it (``roadmap/preparation_phase_spec.md``, D20). A leap year
+        the household's whole electricity, whoever books it. A leap year
         sums what the profile has: the shipped profiles have 365 days, so a leap year sums them from 1 January to
         30 December, about the same kWh as any other year; a profile the LoadProfileGenerator computes covers the whole
         requested year and is summed over all its 366 days.
@@ -290,8 +290,8 @@ class UtspLpgConnectorConfig(ConfigBase):
             )
         ]
 
-    #: The household's two preparation steps (``roadmap/preparation_phase_spec.md`` §4.2): its LPG results, keyed by
-    #: calcspec and the reader's code (D16), and its run series, summed over the households and held in memory (D11).
+    #: The household's two preparation steps: its LPG results, keyed by
+    #: calcspec and the reader's code, and its run series, summed over the households and held in memory.
     PREPARATION_STEPS: ClassVar[Tuple[PreparationStep, ...]] = (
         PreparationStep(
             kind=PreparedKind.LPG_HOUSEHOLD_RESULT,

@@ -6,7 +6,7 @@ LPG package, :mod:`hisim.lpg.household_result`, which the producer layering acce
 """
 
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, List, Mapping, Sequence, Tuple, Type, cast
+from typing import Any, ClassVar, List, Mapping, Optional, Sequence, Tuple, Type, cast
 
 from hisim.config import ComponentID
 from hisim.lpg import household_result
@@ -32,13 +32,14 @@ class Producer:
     """Answers each request with ten times its number, or a failure for the numbers in :attr:`failing`, and records every call."""
 
     failing: Tuple[int, ...] = ()
+    error: Optional[Exception] = None
     calls: List[List[int]] = field(default_factory=list)
 
     def __call__(self, requests: Sequence[NumberRequest], simulation_parameters: Any) -> List[Any]:
         """Answer the requests and record their numbers."""
         del simulation_parameters
         self.calls.append([request.number for request in requests])
-        return [FailedRequest(f"{request.number} failed") if request.number in self.failing else request.number * 10 for request in requests]
+        return [FailedRequest(f"{request.number} failed", self.error) if request.number in self.failing else request.number * 10 for request in requests]
 
 
 def numbers_of(config: Any, simulation_parameters: Any, upstream: Mapping[PreparedKind, Tuple[PreparedResult, ...]]) -> List[NumberRequest]:

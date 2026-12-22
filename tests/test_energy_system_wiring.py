@@ -661,8 +661,8 @@ def test_a_configuration_the_preparation_cannot_prepare_is_rejected_at_its_entry
 
     A configuration can be complete, correctly typed and still impossible — a load profile that
     does not exist — and the author needs to be told which entry of which file caused it. The
-    preparation phase reads the profile before anything is sized or built
-    (``roadmap/preparation_phase_spec.md``), so it refuses the entry (``EF-4L``); a constructor's
+    preparation phase reads the profile before anything is sized or built,
+    so it refuses the entry (``EF-4L``); a constructor's
     refusal (``EF-33``) is pinned in ``tests/rules/test_wiring.py``.
     """
     entries = """  occupancy:

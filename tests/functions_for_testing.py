@@ -449,7 +449,7 @@ def prepare_components(*components: Any) -> PreparedSeriesStore:
     """Runs the preparation phase for components built outside a simulator and hands each of them the store.
 
     A test that calls ``i_prepare_simulation()`` on a bare component calls this first, because the component looks its
-    series up in the calculation's prepared series (``roadmap/preparation_phase_spec.md`` §5); the simulator does the
+    series up in the calculation's prepared series; the simulator does the
     same for the components it adds. The phase runs with the first component's simulation parameters.
 
     Example::

@@ -6,7 +6,7 @@ profile -- a different household. The run then finished, exited zero and produce
 plausible indicators that no downstream check could distinguish from the requested household's.
 These tests pin the replacement behaviour from both ends: the exception has to reach the caller,
 and the configuration object has to come back holding exactly what its author put in it. Since the
-preparation phase (``roadmap/preparation_phase_spec.md``) the profile is loaded there, which raises
+preparation phase the profile is loaded there, which raises
 one ``PreparationError`` naming every household it could not prepare, chained to the original
 exception, so the original still reaches the caller as the error's ``__cause__``.
 
@@ -96,7 +96,7 @@ def test_local_lpg_failure_propagates_instead_of_swapping_the_household(
     simulation_parameters.cache_directories = [str(tmp_path)]
 
     occupancy = lpg_connector.UtspLpgConnector(config=config, my_simulation_parameters=simulation_parameters)
-    with pytest.raises(PreparationError, match="UTSPConnector: UnreachableProfileSourceError") as failure:
+    with pytest.raises(PreparationError, match="UTSPConnector: CHR01 Couple both at Work: UnreachableProfileSourceError") as failure:
         fft.prepare_components(occupancy)
 
     assert isinstance(failure.value.__cause__, UnreachableProfileSourceError), "the original exception is the cause"

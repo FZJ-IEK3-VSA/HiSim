@@ -15,13 +15,13 @@ contributions in ``SIZING_CONTRIBUTIONS``::
 
 A step's ``requests_of`` sees the configuration through an :class:`UnsizedConfigView`, which refuses every sized field:
 the phase runs before sizing, and a result that depended on sizing could not be shared between two systems that
-differ only in what the sizing gave them (``roadmap/preparation_phase_spec.md`` §4.4).
+differ only in what the sizing gave them.
 """
 
 import enum
 from dataclasses import dataclass
 from types import ModuleType
-from typing import Any, Callable, ClassVar, FrozenSet, Mapping, Sequence, Tuple
+from typing import Any, Callable, ClassVar, FrozenSet, Mapping, Optional, Sequence, Tuple
 
 from hisim.caching.keys import CacheKey
 from hisim.config import sizable_fields
@@ -37,7 +37,7 @@ class PreparedKind(enum.Enum):
     #: One household's minute profile of a calendar year, as the LoadProfileGenerator wrote it, or a shipped profile.
     LPG_HOUSEHOLD_RESULT = "lpg_household_result"
     #: The run series of one occupancy: its households' profiles cut to the run's window, averaged to its timestep and
-    #: summed. Held in memory, never cached (D11).
+    #: summed. Held in memory, never cached.
     HOUSEHOLD_RUN_SERIES = "household_run_series"
 
 
@@ -66,6 +66,8 @@ class FailedRequest:
 
     #: The producer's message, naming what failed.
     message: str
+    #: The exception behind the failure, so the phase's error can be raised from it; ``None`` if there was none.
+    error: Optional[Exception] = None
 
 
 @dataclass(frozen=True)
@@ -89,7 +91,7 @@ class PreparationStep:
     requests_of: Callable[[Any, Any, Mapping[PreparedKind, Tuple[PreparedResult, ...]]], Sequence[Any]]
     produce_missing: Callable[[Sequence[Any], Any], Sequence[Any]]
     #: The module whose import closure is fingerprinted into the key (:meth:`CacheKey.for_producer`): the producer's,
-    #: or for the LPG the reader's (D16), so only an edit to what decides the result moves the key.
+    #: or for the LPG the reader's, so only an edit to what decides the result moves the key.
     key_module: ModuleType
     #: The kinds whose results the step needs; the whole dependency declaration.
     reads: Tuple[PreparedKind, ...] = ()
@@ -166,8 +168,7 @@ class UnsizedConfigView:
             kind: PreparedKind = object.__getattribute__(self, "_kind")
             raise PreparationReadsSizedFieldError(
                 f"The preparation step {kind.name} of {type(config).__name__} reads the sized field '{name}'. A step reads "
-                "only what the file or the preset states, because the phase runs before sizing "
-                "(roadmap/preparation_phase_spec.md §4.4)."
+                "only what the file or the preset states, because the phase runs before sizing."
             )
         return getattr(config, name)
 

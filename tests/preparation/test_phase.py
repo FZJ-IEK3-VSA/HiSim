@@ -6,7 +6,7 @@ from typing import Any, List, Sequence
 import pytest
 
 from hisim.preparation.phase import PreparationError, PreparationPhase
-from hisim.preparation.step import PreparedKind
+from hisim.preparation.step import FailedRequest, PreparedKind
 from hisim.preparation.store import PreparedSeriesStore
 from tests.preparation.doubles import Configuration, NumberRequest, Producer, Steps, configuration, numbers_of
 
@@ -49,13 +49,15 @@ def test_a_second_run_prepares_only_what_is_not_prepared_yet() -> None:
 @pytest.mark.base
 def test_every_failed_request_of_a_kind_is_listed_in_one_error_and_nothing_is_assigned() -> None:
     """Catches the phase stopping at the first failure, a later kind run after a failure, or a failed kind half assigned."""
+    failure = RuntimeError("no generator")
     sums = Producer()
-    occupancy = Configuration.with_steps(Steps.numbers(Producer(failing=(2, 3))), Steps.sums(sums))
+    occupancy = Configuration.with_steps(Steps.numbers(Producer(failing=(2, 3), error=failure)), Steps.sums(sums))
     store = PreparedSeriesStore()
     with pytest.raises(PreparationError) as raised:
         PreparationPhase.run([configuration(occupancy, "First", 1, 2), configuration(occupancy, "Second", 3)], None, store)
     assert raised.value.kind is PreparedKind.LPG_HOUSEHOLD_RESULT
     assert raised.value.failures == (("First", "2 failed"), ("Second", "3 failed"))
+    assert raised.value.__cause__ is failure
     assert not store.is_prepared("First", PreparedKind.LPG_HOUSEHOLD_RESULT) and sums.calls == []
 
 
@@ -66,7 +68,7 @@ def test_produce_files_the_answers_and_lists_the_failures_and_a_raising_producer
     failures = PreparationPhase.produce(
         PreparedKind.LPG_HOUSEHOLD_RESULT, Producer(failing=(2,)), {"k1": ("First", NumberRequest(1)), "k2": ("Second", NumberRequest(2))}, None, store
     )
-    assert failures == [("Second", "2 failed")]
+    assert failures == [("Second", FailedRequest("2 failed"))]
     assert store.holds("k1") and not store.holds("k2")
 
     def unreachable(requests: Sequence[NumberRequest], simulation_parameters: Any) -> List[Any]:

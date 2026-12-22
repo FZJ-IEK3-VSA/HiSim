@@ -50,7 +50,7 @@ groups:
   lpg:
     description: the LoadProfileGenerator service layer (calcspecs, sources, the profile store, local runs' working directories, seeds, time conversion, result records); not a component, so the preparation phase can run it before any component exists
     modules: [hisim.lpg]
-    may_import: [leaves, physics_constants, config, infrastructure]
+    may_import: [leaves, physics_constants, config, infrastructure, preparation]
   preparation:
     description: the preparation phase (steps, plan, the calculation's store of prepared series, the unsized view); runs before sizing and before any component exists
     modules: [hisim.preparation]

@@ -44,7 +44,7 @@ class SummedOccupancySeries:
     """The five series an occupancy publishes, summed over its households, as read-only arrays of one value per timestep.
 
     A component keeps a reference to these arrays, not a copy; they are marked read-only so that no reader can change
-    them for another (``roadmap/preparation_phase_spec.md`` §4.6).
+    them for another.
     """
 
     #: The electrical power the households draw, in W.

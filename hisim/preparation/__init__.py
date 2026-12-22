@@ -4,7 +4,7 @@ A configuration class declares its preparation work in ``PREPARATION_STEPS`` (:c
 The phase (:class:`hisim.preparation.phase.PreparationPhase`) runs every declared step of a calculation's configurations
 in the order of what each step reads, fetches the misses of one kind in one call, and files every result in the
 calculation's store (:class:`hisim.preparation.store.PreparedSeriesStore`), where a component looks up its own results
-in ``i_prepare_simulation``. The design is ``roadmap/preparation_phase_spec.md`` §4.
+in ``i_prepare_simulation``.
 
 Import rule: a module of this package may import numpy, the configuration layer (``hisim.config``), the caches
 (``hisim.caching``) and the leaves, but nothing of the component model, the simulator or a component package. The rule

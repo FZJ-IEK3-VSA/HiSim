@@ -16,9 +16,10 @@ from pylpg.lpgpythonbindings import CalcOption
 
 from hisim import utils
 from hisim.lpg.calcspec import LpgCalcSpec, LpgCatalogueReference
-from hisim.lpg.result_files import LpgResultFileNames
+from hisim.lpg.result_files import LpgResultFileNames, LpgResultFiles
 from hisim.lpg.sources import LocalPylpgSource, ShippedProfileSource
 from hisim.lpg.workspace import PylpgWorkspace
+from hisim.preparation.step import FailedRequest
 from tests.lpg.test_calcspec import chr01_calcspec
 
 __authors__ = "Noah Pflugradt"
@@ -188,9 +189,8 @@ def test_a_batch_computes_each_calcspec_in_a_directory_of_its_own_and_releases_t
     source = LocalPylpgSource(base_calculation_index=3)
 
     with source.result_files_of([chr01_calcspec(), chr01_calcspec(random_seed=1)], str(tmp_path)) as files:
-        assert [entry.electricity for entry in files] == [
-            os.path.join(str(tmp_path / f"C{index}"), LpgResultFileNames.ELECTRICITY) for index in computed
-        ]
+        electricity_files = [entry.electricity for entry in files if isinstance(entry, LpgResultFiles)]
+        assert electricity_files == [os.path.join(str(tmp_path / f"C{index}"), LpgResultFileNames.ELECTRICITY) for index in computed]
         assert not released
 
     assert computed == [PylpgWorkspace.calculation_index(3, 0), PylpgWorkspace.calculation_index(3, 1)]
@@ -199,26 +199,27 @@ def test_a_batch_computes_each_calcspec_in_a_directory_of_its_own_and_releases_t
 
 
 @pytest.mark.base
-def test_a_failed_calculation_raises_unchanged_and_still_releases_the_directories(
+def test_a_failed_calculation_is_answered_with_its_error_and_the_next_household_is_computed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Catches a failure swallowed or re-wrapped by the batch, or the directories of a failed batch left behind."""
-
-    class CalculationFailed(RuntimeError):
-        """The failure the stand-in calculation raises."""
-
+    """Catches a failure that ends the batch or loses its exception, or the directories of a failed batch left behind."""
+    failure = RuntimeError("the generator died")
     released: List[List[int]] = []
 
     def result_folder_of(source: LocalPylpgSource, calculation_index: int, calcspec: LpgCalcSpec, cache_directory: str) -> str:
-        """Claim the index and fail, as a calculation that dies partway does."""
-        del calcspec, cache_directory
+        """Claim the index and fail for the household without a seed, as a calculation that dies partway does."""
+        del cache_directory
         source.claimed_calculation_indices.append(calculation_index)
-        raise CalculationFailed("the generator died")
+        if calcspec.random_seed != 1:
+            raise failure
+        return str(tmp_path)
 
     monkeypatch.setattr(LocalPylpgSource, "result_folder_of", result_folder_of)
     monkeypatch.setattr(PylpgWorkspace, "release", classmethod(lambda cls, indices, root: released.append(list(indices))))
 
-    with pytest.raises(CalculationFailed):
-        with LocalPylpgSource(base_calculation_index=3).result_files_of([chr01_calcspec()], str(tmp_path)):
-            pass
-    assert released == [[PylpgWorkspace.calculation_index(3, 0)]]
+    with LocalPylpgSource(base_calculation_index=3).result_files_of([chr01_calcspec(), chr01_calcspec(random_seed=1)], str(tmp_path)) as answers:
+        assert list(answers) == [
+            FailedRequest("CHR01 Couple both at Work: RuntimeError: the generator died", failure),
+            LpgResultFileNames.in_folder(str(tmp_path)),
+        ]
+    assert released == [[PylpgWorkspace.calculation_index(3, 0), PylpgWorkspace.calculation_index(3, 1)]]

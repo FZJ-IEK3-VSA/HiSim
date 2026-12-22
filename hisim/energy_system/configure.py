@@ -182,7 +182,7 @@ class ConfigurationOutcome:
         Example: a file whose boiler writes ``seasonal_efficiency: very high`` and whose storage writes
         ``${nowhere}/profile.csv`` gives two refusals, no preparation and no sizing; a file whose entries all build
         gives the sizing kernel's outcome, its failure included. Between the two, with a run, the preparation phase
-        prepares every configuration's series (``roadmap/preparation_phase_spec.md`` §4.1).
+        prepares every configuration's series.
 
         Args:
             model: The energy system, after group expansion and validation.
@@ -643,7 +643,7 @@ def configure_energy_system(
     The configuring and sizing stage of the lifecycle in one call, because they are one unit from
     outside: the configurations are only meaningful once they are sized, and the sizing can
     only run once they all exist. With a run, the preparation phase prepares every configuration's
-    fixed input series between the two (``roadmap/preparation_phase_spec.md`` §4.1), so a fact
+    fixed input series between the two, so a fact
     summed over a profile reads the prepared profile. The binding rules of the configured file and the sizing rules
     of the setup rules judge the result. On return every configuration is complete, the report
     says where each computed number came from, and the warnings list the providers nobody read.

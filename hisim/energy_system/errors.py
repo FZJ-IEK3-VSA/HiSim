@@ -79,7 +79,7 @@ class EnergySystemErrorId(enum.Enum):
     kernel one-to-one, ``EF-4J`` its refusal of a group of fields its class sizes together stated
     only in part (a battery's capacity without its inverter power), with ``EF-4X`` for a kernel
     failure that matches none of them; ``EF-4L`` refuses a preparation phase that failed, which runs
-    just before the sizing (``roadmap/preparation_phase_spec.md`` §4.3). The
+    just before the sizing. The
     ``EF-6x`` band closes the list with the two ways writing a run record can fail, neither
     of which an author can cause: a record that is not fully concrete, and a re-execution
     that did not reproduce the record it was handed.
@@ -648,7 +648,7 @@ class EnergySystemPreparationError(EnergySystemCatalogueError):
 
     Raised before the sizing, from the phase's own error, whose message is kept: it lists every request of the
     failing kind with its configuration and the producer's message, so two households the LoadProfileGenerator could
-    not compute are named in one refusal (``roadmap/preparation_phase_spec.md`` §4.3).
+    not compute are named in one refusal.
     """
 
 

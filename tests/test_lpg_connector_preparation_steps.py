@@ -1,7 +1,7 @@
 """Tests for the occupancy's two preparation steps: what each requests of the preparation phase.
 
 The occupancy declares ``LPG_HOUSEHOLD_RESULT``, its households' minute profiles, and ``HOUSEHOLD_RUN_SERIES``, the
-series it publishes, cut from them (``roadmap/preparation_phase_spec.md`` §4.2). These tests pin the requests of each
+series it publishes, cut from them. These tests pin the requests of each
 step and the guids that make duplicated households distinct; what the producers do with the requests is tested in
 ``tests/lpg/test_store.py`` and ``tests/lpg/test_run_series.py``.
 """

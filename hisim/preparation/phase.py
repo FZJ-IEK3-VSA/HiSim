@@ -110,11 +110,12 @@ class PreparationPhase:
                     missing.setdefault(id(planned.step.produce_missing), {}).setdefault(key, (planned.configuration_name, request))
         if refused:
             raise PreparationError(kind, refused) from first_refusal
-        failures: List[Tuple[str, str]] = []
+        failures: List[Tuple[str, FailedRequest]] = []
         for producer_id, requests_by_key in missing.items():
             failures.extend(cls.produce(kind, producers[producer_id], requests_by_key, simulation_parameters, store))
         if failures:
-            raise PreparationError(kind, failures)
+            first_error = next((failed.error for _, failed in failures if failed.error is not None), None)
+            raise PreparationError(kind, [(name, failed.message) for name, failed in failures]) from first_error
         for planned, keys in keys_of:
             store.assign(planned.configuration_name, kind, keys)
 
@@ -125,12 +126,12 @@ class PreparationPhase:
         requests_by_key: Dict[str, Tuple[str, Any]],
         simulation_parameters: Any,
         store: PreparedSeriesStore,
-    ) -> List[Tuple[str, str]]:
+    ) -> List[Tuple[str, FailedRequest]]:
         """Hand the misses of one producer over in one call, file what it answers and return what failed.
 
-        A producer that raises fails every request it was handed: each is listed with its configuration and the
-        exception, and the error is raised from that exception. Example: the local LoadProfileGenerator stops at the
-        first household it cannot compute, so every household of the call is listed.
+        A producer answers a request it cannot compute with a ``FailedRequest`` and goes on with the others, so only
+        that request's configuration is named. A producer that raises fails every request it was handed: each is listed
+        with its configuration and the exception, and the error is raised from that exception.
 
         Args:
             kind: the kind, for the error.
@@ -140,7 +141,7 @@ class PreparationPhase:
             store: the calculation's store, which receives the results.
 
         Returns:
-            One ``(configuration name, message)`` per request the producer answered with a ``FailedRequest``.
+            One ``(configuration name, failed request)`` per request the producer answered with a ``FailedRequest``.
 
         Raises:
             PreparationError: if the producer raised, chained to its exception.
@@ -156,10 +157,10 @@ class PreparationPhase:
             ) from error
         if len(answers) != len(keys):
             raise ValueError(f"The producer of {kind.name} answered {len(answers)} of {len(keys)} requests.")
-        failures: List[Tuple[str, str]] = []
+        failures: List[Tuple[str, FailedRequest]] = []
         for key, answer in zip(keys, answers):
             if isinstance(answer, FailedRequest):
-                failures.append((requests_by_key[key][0], answer.message))
+                failures.append((requests_by_key[key][0], answer))
             else:
                 store.file(key, answer)
         return failures

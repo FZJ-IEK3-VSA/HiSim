@@ -210,7 +210,7 @@ class Simulator:
         self.simulation_repository: sim_repository.SimRepository = (
             simulation_repository if simulation_repository is not None else sim_repository.SimRepository()
         )
-        #: The calculation's prepared series (``roadmap/preparation_phase_spec.md`` §4.6), dropped with the simulator.
+        #: The calculation's prepared series, dropped with the simulator.
         self.prepared_series: PreparedSeriesStore = prepared_series if prepared_series is not None else PreparedSeriesStore()
         self.results_data_frame: pd.DataFrame
         self.iteration_logging_path: str = ""
@@ -392,8 +392,7 @@ class Simulator:
 
             my_sim.prepare_series([my_occupancy_config])
 
-        A configuration prepared already is left as it is, so :meth:`prepare_calculation` prepares only the rest
-        (``roadmap/preparation_phase_spec.md`` §4.1, D14).
+        A configuration prepared already is left as it is, so :meth:`prepare_calculation` prepares only the rest.
 
         Args:
             configurations: the configurations to prepare, in the order whose LPG households are numbered.

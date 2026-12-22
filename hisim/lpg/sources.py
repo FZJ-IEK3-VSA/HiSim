@@ -18,7 +18,7 @@ import datetime
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar, Iterator, List, Optional, Sequence, Tuple
+from typing import ClassVar, Iterator, List, Optional, Sequence, Tuple, Union
 
 from pylpg import lpg_execution
 from pylpg.lpgdata import HouseTypes
@@ -28,6 +28,7 @@ from hisim import log, utils
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.result_files import LpgResultFileNames, LpgResultFiles
 from hisim.lpg.workspace import PylpgWorkspace
+from hisim.preparation.step import FailedRequest
 
 
 @dataclass(frozen=True)
@@ -157,37 +158,55 @@ class LocalPylpgSource:
         self.claimed_calculation_indices: List[int] = []
 
     @contextlib.contextmanager
-    def result_files_of(self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> Iterator[List[LpgResultFiles]]:
-        """Compute the calcspecs one after another and yield the paths of their result files, in their order.
+    def result_files_of(
+        self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str
+    ) -> Iterator[Iterator[Union[LpgResultFiles, FailedRequest]]]:
+        """Yield the answers to the calcspecs, in their order; each household is computed when its answer is taken.
 
-        The files lie in the calculations' working directories, which are deleted when the block ends, so the
-        caller reads them inside it. Example::
+        The caller can therefore save a household before the next one is computed. The files lie in the calculations'
+        working directories, which are deleted when the block ends, so the caller reads them inside it. Example::
 
-            with source.result_files_of(calcspecs, cache_directory) as result_files:
-                profiles = [LpgResultReader.minute_profile(files) for files in result_files]
+            with source.result_files_of(calcspecs, cache_directory) as answers:
+                for calcspec, answer in zip(calcspecs, answers):
+                    ...  # read and save the household, or note its failure
 
         Args:
             calcspecs: the households to compute.
             cache_directory: the cache directory the binaries are installed in and the calculations compute below.
 
         Yields:
-            List[LpgResultFiles]: the paths of each calcspec's result files.
+            Iterator: per calcspec the paths of its result files, or the failure of its computation (:meth:`answer_of`).
         """
         try:
-            yield [
-                LpgResultFileNames.in_folder(
-                    self.result_folder_of(
-                        PylpgWorkspace.calculation_index(self.base_calculation_index, ordinal), calcspec, cache_directory
-                    )
-                )
+            yield (
+                self.answer_of(PylpgWorkspace.calculation_index(self.base_calculation_index, ordinal), calcspec, cache_directory)
                 for ordinal, calcspec in enumerate(calcspecs)
-            ]
+            )
         finally:
             # Runs whether the batch succeeded, raised or was interrupted. The directories are resolved from the
             # indices claimed, which are known before each calculation starts, so a failure leaves no debris for
             # the next run to trip over.
             PylpgWorkspace.release(self.claimed_calculation_indices, PylpgWorkspace.work_root(cache_directory))
             self.claimed_calculation_indices.clear()
+
+    def answer_of(self, calculation_index: int, calcspec: LpgCalcSpec, cache_directory: str) -> Union[LpgResultFiles, FailedRequest]:
+        """Compute one calcspec and return the paths of its result files, or its failure, so the batch goes on.
+
+        Example: the second of three households dies in the generator; its answer is a ``FailedRequest`` naming the
+        household and the generator's error, and the third is computed all the same.
+
+        Args:
+            calculation_index: the index of the calculation's working directory.
+            calcspec: the household to compute.
+            cache_directory: the cache directory the binaries are installed in and the calculation computes below.
+
+        Returns:
+            Union[LpgResultFiles, FailedRequest]: the paths, or the failure with its exception.
+        """
+        try:
+            return LpgResultFileNames.in_folder(self.result_folder_of(calculation_index, calcspec, cache_directory))
+        except Exception as error:  # pylint: disable=broad-except  # whatever failed, the other households are computed
+            return FailedRequest(f"{calcspec.household.name}: {type(error).__name__}: {error}", error)
 
     def result_folder_of(self, calculation_index: int, calcspec: LpgCalcSpec, cache_directory: str) -> str:
         """Compute one calcspec, serialised against every other calculation of this installation, and return its result folder.

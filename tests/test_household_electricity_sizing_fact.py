@@ -3,7 +3,7 @@
 The occupancy contributes ``household_electricity_consumption_in_kwh_per_year``, the sum of its own load profile over
 the whole calendar year the run simulates. The sizing step gets that year from the run (``simulation_year``), and the
 occupancy computes the sum only when a law reads it, from the minute profile the preparation phase prepared before the
-sizing (``roadmap/preparation_phase_spec.md``). These tests pin the value on the shipped CHR01 profile, that a short
+sizing. These tests pin the value on the shipped CHR01 profile, that a short
 window still gives the full year, that a leap year sums the days the source delivers, that a sizing which reads no such
 fact does not compute it, that a run's configuration hands its parameters to the phase and the sizing, and what sizing
 without a run does.
@@ -18,7 +18,7 @@ counts its cars before the run prepares the occupancy, and that an occupancy the
 import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Sequence
+from typing import Any, ClassVar, Dict, List, Sequence, Union
 
 import pandas as pd
 import pytest
@@ -38,6 +38,7 @@ from hisim.components.loadprofilegenerator_utsp_connector import (
 from hisim.config import ComponentID, ConfigBase, ConfigSizingError, ContributionContext, DisplayConfig, Sizable, Size, SizingContext, SizingFactEngine, sized_field
 from hisim.energy_system import executor as executor_module
 from hisim.energy_system.configure import configure_energy_system
+from hisim.caching.client import CacheEntry
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgMinuteProfile
 from hisim.lpg.result_files import LpgResultReader
@@ -48,7 +49,7 @@ from hisim.energy_system.executor import EnergySystemExecutor
 from hisim.energy_system.loader import EnergySystemReader, load_energy_system, parse_energy_system
 from hisim.energy_system.sizing_bridge import resolve_sizing
 from hisim.preparation.phase import PreparationPhase
-from hisim.preparation.step import PreparedKind
+from hisim.preparation.step import FailedRequest, PreparedKind
 from hisim.preparation.store import PreparedSeriesStore, SeriesNotPreparedError
 from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
@@ -343,7 +344,7 @@ class _ProfileLoads:
     The occupancy reads a shipped profile with :meth:`LpgResultReader.minute_profile` and the minute profiles of the
     households the generator computes with :meth:`LpgProfileStore.results_of` (from its cache entries or the
     generator). Both are wrapped, so a test sees how often a run loads what, and the generator is replaced by a constant
-    profile per calcspec (:meth:`LpgProfileStore.computed_profiles_of`).
+    profile per calcspec (:meth:`LpgProfileStore.compute`).
     """
 
     #: The minutes of a generated profile: three days from 1 January 2021, which the one-day runs here read.
@@ -366,18 +367,21 @@ class _ProfileLoads:
             minute_profile: LpgMinuteProfile = read_minute_profile(result_files)
             return minute_profile
 
-        def counted_request(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgMinuteProfile]:
+        def counted_request(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[Union[LpgMinuteProfile, FailedRequest]]:
             self.requests_loaded += 1
-            minute_profiles: List[LpgMinuteProfile] = results_of(store, calcspecs)
-            return minute_profiles
+            return results_of(store, calcspecs)
 
-        def generate(_store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec], _cache_directory: str) -> List[LpgMinuteProfile]:
-            self.generator_runs.extend(calcspec.household.name for calcspec in calcspecs)
-            return [_constant_profile(days=3) for _calcspec in calcspecs]
+        def generate(
+            _store: LpgProfileStore, missing: Dict[LpgCalcSpec, CacheEntry], _cache_directory: str
+        ) -> Dict[LpgCalcSpec, Union[LpgMinuteProfile, FailedRequest]]:
+            self.generator_runs.extend(calcspec.household.name for calcspec in missing)
+            for entry in missing.values():
+                LpgProfileStore.write_entry(entry, _constant_profile(days=3))
+            return {calcspec: _constant_profile(days=3) for calcspec in missing}
 
         monkeypatch.setattr(LpgResultReader, "minute_profile", counted_read)
         monkeypatch.setattr(LpgProfileStore, "results_of", counted_request)
-        monkeypatch.setattr(LpgProfileStore, "computed_profiles_of", generate)
+        monkeypatch.setattr(LpgProfileStore, "compute", generate)
 
 
 def _generated(
@@ -524,7 +528,7 @@ def test_the_preparation_hands_the_cars_the_prepared_profile(monkeypatch: pytest
     """Catches the car handover running before the series are read, or missing the car data of the prepared profile."""
     loads = _ProfileLoads(monkeypatch)
     with_car = dataclasses.replace(_constant_profile(days=3), car_states={"car": "states"})
-    monkeypatch.setattr(LpgProfileStore, "computed_profiles_of", lambda _store, calcspecs, _cache_directory: [with_car for _ in calcspecs])
+    monkeypatch.setattr(LpgProfileStore, "compute", lambda _store, missing, _cache_directory: dict.fromkeys(missing, with_car))
     config = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache", monkeypatch)
     store = _prepared_store([config], 2021)
     handed: List[Any] = []
@@ -580,7 +584,7 @@ def test_a_setup_counting_its_cars_before_the_run_loads_the_profile_once(
     the preparation all take the profile from the prepared series and load nothing.
     """
     loads = _ProfileLoads(monkeypatch)
-    monkeypatch.setattr(LpgProfileStore, "computed_profiles_of", lambda _store, calcspecs, _cache_directory: [_profile_with_a_car() for _ in calcspecs])
+    monkeypatch.setattr(LpgProfileStore, "compute", lambda _store, missing, _cache_directory: {calcspec: _profile_with_a_car() for calcspec in missing})
     config = _generated("Occupancy", Households.CHR01_Couple_both_at_Work, tmp_path / "cache", monkeypatch)
     store = _prepared_store([config], 2021)
     assert loads.requests_loaded == 1, "the phase loads the profile"

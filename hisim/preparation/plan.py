@@ -27,8 +27,7 @@ class PreparationPlan:
     plan runs the LPG kind first, and binds the run series to the occupancy's own LPG results.
 
     - **Binding.** A step that reads a kind is bound to its own configuration when that declares the kind, and
-      otherwise to the one configuration of the calculation that does. No provider, or several, fails the plan
-      (``roadmap/preparation_phase_spec.md`` §4.3, D15).
+      otherwise to the one configuration of the calculation that does. No provider, or several, fails the plan.
     - **Order.** The kinds are sorted topologically by what they read, in the order they first appear among the
       configurations; within a kind the configurations keep the order they were given. A cycle fails the plan.
     """
@@ -108,7 +107,7 @@ class PreparationPlan:
             raise PreparationPlanError(
                 f"The preparation step {reader.step.kind.name} of {reader.configuration_name} reads {kind.name}, which "
                 f"{'no configuration provides' if not candidates else 'several configurations provide: ' + ', '.join(candidates)}. "
-                "A read needs exactly one provider (roadmap/preparation_phase_spec.md §4.3)."
+                "A read needs exactly one provider."
             )
         return candidates[0]
 

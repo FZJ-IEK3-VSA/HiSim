@@ -194,8 +194,8 @@ class ContributionContext(SizingContext):
     :class:`SizingContext`. Its facts are the ones the contribution declares it reads; the prepared series are not a
     fact, so no law reads them and no ``sizing_sources`` line names them. They are the calculation's
     ``hisim.preparation.store.PreparedSeriesStore``, which the preparation phase filled before the sizing, and a
-    contribution reads only its own configuration's results there, the kinds its ``FactContribution.prepared`` names
-    (``roadmap/preparation_phase_spec.md`` §4.9). Example: the occupancy's yearly electricity sums its prepared
+    contribution reads only its own configuration's results there, the kinds its ``FactContribution.prepared`` names.
+    Example: the occupancy's yearly electricity sums its prepared
     household results. Sizing without a run gives ``None``.
     """
 

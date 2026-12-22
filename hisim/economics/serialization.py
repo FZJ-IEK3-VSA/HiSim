@@ -106,6 +106,7 @@ def facts_to_json(facts: ComponentCostFacts) -> dict:
         "override_source": facts.override_source,
         "lifetime_is_engine_fallback": facts.lifetime_is_engine_fallback,
         "price_is_unknown": facts.price_is_unknown,
+        "renewal_priced_by_successor": facts.renewal_priced_by_successor,
         "lifetime_of_asset_class": facts.lifetime_of_asset_class.name if facts.lifetime_of_asset_class else None,
         "own_register_entry": facts.own_register_entry,
         "share_of_energy_sold": facts.share_of_energy_sold,
@@ -144,6 +145,8 @@ def facts_from_json(raw: dict) -> ComponentCostFacts:
         override_source=raw.get("override_source"),
         lifetime_is_engine_fallback=bool(raw.get("lifetime_is_engine_fallback", False)),
         price_is_unknown=bool(raw.get("price_is_unknown", False)),
+        # Optional key; a file written before the rule existed holds none, and its parts keep an unknown price.
+        renewal_priced_by_successor=bool(raw.get("renewal_priced_by_successor", False)),
         lifetime_of_asset_class=(
             ComponentType[raw["lifetime_of_asset_class"]] if raw.get("lifetime_of_asset_class") else None
         ),

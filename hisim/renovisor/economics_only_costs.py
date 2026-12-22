@@ -639,7 +639,8 @@ class EconomicsOnlyCosts:
             stated["investment_cost_override_in_euro"] = band.investment_provenance(InventoryPaths.package_measure_of(self._request.document, measure_id))
         return ComponentCostFacts(
             asset_class=asset_class, size=sized.size, size_unit=sized.size_unit, count=sized.count, own_register_entry=True,
-            one_off=part.renewal is Renewal.ONE_OFF, stated_provenance=stated, **overrides,
+            one_off=part.renewal is Renewal.ONE_OFF, renewal_priced_by_successor=part.renewal in self.COUNTERPART_RULES,
+            stated_provenance=stated, **overrides,
         )
 
     @staticmethod

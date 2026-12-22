@@ -145,11 +145,18 @@ class TestTheKeptPart:
             "existing_facade_surface", "existing_roof_covering", "existing_consumer_unit", "existing_low_energy_lighting", "existing_white_appliances",
         }
 
+    def test_windows_and_doors_may_be_renewed_at_a_plan_s_price_and_insulation_may_not(self) -> None:
+        """A facade without insulation has none to renew, so the price of a new layer is no price of its renewal."""
+        kept = EconomicsOnlyPlan.context(EconomicsOnlyPlan.request({}), Whitelist.load()).context.extra_cost_facts
+        flags = {part.subject: part.facts.renewal_priced_by_successor for part in kept if part.subject.startswith("envelope_")}
+
+        assert flags == {"envelope_facade": False, "envelope_roof": False, "envelope_floor": False, "envelope_window": True, "envelope_door": True}
+
     def test_a_kept_part_without_a_row_is_unpriced_and_names_the_row(self) -> None:
         """Its renewal costs an unknown amount, which the note must say instead of a silent zero."""
         facts, _assets, result = built(request_with(), RowsFor(), ["consumer_unit"])
 
-        assert facts["existing_consumer_unit"].price_is_unknown
+        assert facts["existing_consumer_unit"].price_is_unknown and facts["existing_consumer_unit"].renewal_priced_by_successor
         assert "existing_consumer_unit" in result.unpriced_subjects
         assert "no row for CONSUMER_UNIT in IE" in result.subject_notes["existing_consumer_unit"]
 

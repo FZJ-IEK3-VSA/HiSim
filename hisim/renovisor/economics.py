@@ -75,7 +75,7 @@ from hisim.renovisor.cost_origins import InstallationYearStatement, RequestCostB
 from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
 from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
 from hisim.renovisor.envelope_cost_overlay import EnvelopeCostOverlay, EnvelopePrice
-from hisim.renovisor.layers import SimulatedEnvelope, positive_number
+from hisim.renovisor.layers import BasementInsulationArea, SimulatedEnvelope, positive_number
 from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import CatalogueTable, House, Request
 from hisim.renovisor.inventory import InventoryPaths
@@ -1669,10 +1669,11 @@ class EconomicContextBuilder:
     ) -> SubjectCostFacts:
         """One envelope measure as a cost subject, with its price or with the absence of one.
 
-        Every subject is sized with the area the Building simulates (:meth:`_element_area`), and a
-        priced one's ``override_source`` says where the price stands and whether the request
-        stated that area or the TABULA row supplied it. The price is the request's cost block, else
-        the row of HiSim's envelope cost overlay for the measure's material (:meth:`_measure_price`).
+        Every subject is sized with the area the Building simulates (:meth:`_element_area`), but a
+        basement measure with the area its walls are assumed to have (:class:`BasementInsulationArea`),
+        which the mapping report and the subject's note say. A priced one's ``override_source`` says where the
+        price stands and whether the request stated that area, the TABULA row supplied it or it is assumed. The price
+        is the request's cost block, else the row of HiSim's envelope cost overlay for the measure's material (:meth:`_measure_price`).
         A measure without a price stays unpriced whatever its area.
 
         **A measure on an element the house does not have is refused**, priced or not (owner
@@ -1713,10 +1714,16 @@ class EconomicContextBuilder:
         result.subjects[measure_id] = measure_id
         # The area's origin, and for a priced measure the origin of its price.
         stated: Dict[str, StatedProvenance] = {"size": self._area_statement(element)}
+        basement: Optional[BasementInsulationArea] = None
+        if measure_id in BasementInsulationArea.COVERS_THE_FLOOR:
+            basement = BasementInsulationArea.of(measure_id, area, self._envelope.exposed_edge_length_in_m(self._house.building.number_of_storeys))
+            area, stated["size"] = basement.area_in_m2, basement.statement()
+            result.approximations.append((BasementInsulationArea.report_path(measure_id), area, basement.note))
+            result.subject_notes[measure_id] = basement.note
         unpriced = price is None
         if price is None:
             result.unpriced_subjects.append(measure_id)
-            result.subject_notes[measure_id] = self.UNPRICED_NOTE
+            result.subject_notes[measure_id] = self.UNPRICED_NOTE if basement is None else f"{self.UNPRICED_NOTE}; {basement.note}"
             investment = UncertainValue.exact(0.0)
         else:
             stated["investment_cost_override_in_euro"] = price.statement
@@ -1724,17 +1731,13 @@ class EconomicContextBuilder:
         return SubjectCostFacts(
             subject=measure_id,
             facts=ComponentCostFacts(
-                asset_class=asset_class,
-                size=float(area),
-                size_unit=Units.SQUARE_METER,
-                investment_cost_override_in_euro=investment,
-                installation_cost_override_in_euro=UncertainValue.exact(0.0),
-                override_source=self.UNPRICED_NOTE if price is None else price.override_source(self._area_origin(element)),
+                asset_class=asset_class, size=float(area), size_unit=Units.SQUARE_METER,
+                investment_cost_override_in_euro=investment, installation_cost_override_in_euro=UncertainValue.exact(0.0),
+                override_source=self.UNPRICED_NOTE if price is None else price.override_source(stated["size"].detail or ""),
                 # Unknown, like the money: never the cost database's estimate (hisim-hq4z).
                 embodied_co2_override_in_kg=0.0 if unpriced else None,
                 # The zero is a placeholder: a fixed-amount grant is not capped at it (#77).
-                price_is_unknown=unpriced,
-                stated_provenance=stated,
+                price_is_unknown=unpriced, stated_provenance=stated,
             ),
         )
 
@@ -2130,10 +2133,6 @@ class EconomicContextBuilder:
             TABULA row without windows, say.
         """
         return self._envelope.area_of(element)
-
-    def _area_origin(self, element: ThermalElement) -> str:
-        """Where one element's area came from, in the words an ``override_source`` carries (`RequestCostOrigins`)."""
-        return RequestCostOrigins.area_origin(element, self._envelope.stated_area(element) is not None)
 
     def _area_statement(self, element: ThermalElement) -> StatedProvenance:
         """Where one element's area came from, as the ledger records the envelope subject's size with it."""

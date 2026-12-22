@@ -55,7 +55,6 @@ from hisim.economics.financing import FinancingPlan
 from hisim.economics.facts import (
     ComponentCostFacts,
     ExistingAsset,
-    ExistingAssetRegister,
     InstallationYearOrigin,
     QuotedPurchase,
 )
@@ -65,6 +64,7 @@ from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 from hisim.economics.staged_charges import StageCharges
 from hisim.economics.staged_operational import OperationalRebasing
+from hisim.economics.staged_register import StagedRegister
 from hisim.economics.staged_side_figures import PlanSideFigures
 from hisim.economics.results import (
     AnywayCredit,
@@ -1301,11 +1301,12 @@ class StagedEvaluator:
     def split_increments(cls, stages: Sequence[Stage]) -> Tuple[Stage, ...]:
         """Return the plan with every enlargement of a kept subject carried as a subject of its own.
 
-        An increment is the extra size a later stage adds to a subject it keeps (e.g. a larger PV array under the same
-        asset class, not newly replaced and not grown from zero). That stage keeps the unit it had at its old size and
-        buys one `IncrementSubjects` subject per enlargement at the increment's size. Later stages holding the subject
-        at that size carry the same pieces, so each ages on its own schedule; a stage that drops, replaces or shrinks
-        the subject carries it whole again. A subject shrunk and grown again is split again.
+        An increment is the extra quantity (size times count) a later stage adds to a subject it keeps, e.g. a larger PV
+        array or a second home charger under the same asset class, not newly replaced and not grown from zero. That
+        stage keeps what it had and buys one `IncrementSubjects` subject per enlargement for the quantity added. Later
+        stages holding the subject at that quantity carry the same pieces, so each ages on its own schedule; a stage
+        that drops, replaces or shrinks the subject carries it whole again. A subject shrunk and grown again is split
+        again.
 
         Pricing of the pieces:
 
@@ -1315,10 +1316,10 @@ class StagedEvaluator:
         - The new increment takes the enlarging stage's facts at its own size: a database-priced subject by the
           database law for that size (device cost `specific x size` or `specific x size^exponent`, plus fixed
           installation and planning cost). An `investment_cost_override_in_euro` or embodied-CO2 override is taken per
-          unit of the stage's whole size times the increment's size. `installation_cost_override_in_euro` and
+          unit of the stage's whole quantity times the increment's. `installation_cost_override_in_euro` and
           `purchase_cost_override_in_euro` go to the increment whole.
 
-        Every piece states its share of the energy sold (`share_of_energy_sold`, its size over the whole), on which
+        Every piece states its share of the energy sold (`share_of_energy_sold`, its quantity over the whole), on which
         per-kWh subsidies are paid, and every increment sets `own_register_entry`.
 
         Args:
@@ -1331,17 +1332,17 @@ class StagedEvaluator:
         held: Dict[str, List[SubjectCostFacts]] = {}
         for index, stage in enumerate(stages):
             previous = {facts.subject: facts.facts for facts in stages[index - 1].inputs.cost_facts} if index else {}
-            replaced = cls._newly_replaced_classes(tuple(stages), index) if index else frozenset()
+            replaced = cls._newly_replaced_subjects(tuple(stages), index) if index else frozenset()
             pieces: Dict[str, List[SubjectCostFacts]] = {}
             cost_facts: List[SubjectCostFacts] = []
             for subject_facts in stage.inputs.cost_facts:
                 subject, facts = subject_facts.subject, subject_facts.facts
                 before = previous.get(subject)
-                if before is None or subject not in held or cls._held_whole(before, facts, replaced):
+                if before is None or subject not in held or subject in replaced or cls._held_whole(before, facts):
                     pieces[subject] = [subject_facts]
-                elif facts.size > before.size:
+                elif facts.size * facts.count > before.size * before.count:
                     increment = IncrementSubjects.name(subject, index)
-                    pieces[subject] = held[subject] + [cls._increment_facts(subject_facts, increment, before.size)]
+                    pieces[subject] = held[subject] + [cls._increment_facts(subject_facts, increment, before)]
                 elif len(held[subject]) > 1:
                     pieces[subject] = held[subject]
                 else:
@@ -1362,34 +1363,38 @@ class StagedEvaluator:
         return tuple(split)
 
     @staticmethod
-    def _held_whole(before: ComponentCostFacts, facts: ComponentCostFacts, replaced: FrozenSet[ComponentType]) -> bool:
+    def _held_whole(before: ComponentCostFacts, facts: ComponentCostFacts) -> bool:
         """Return whether a subject the stage before also had is one unit again rather than grown pieces.
 
-        True when it is bought whole (another class, a newly replaced class, grown from size zero) or shrunk.
+        True when it is of another class, grown from size zero, or shrunk: its quantity, size times count, is smaller.
         """
         return (
             before.asset_class != facts.asset_class
-            or facts.asset_class in replaced
             or before.size <= 0.0
-            or facts.size < before.size
+            or facts.size * facts.count < before.size * before.count
         )
 
     @staticmethod
-    def _increment_facts(subject_facts: SubjectCostFacts, name: str, size_before: float) -> SubjectCostFacts:
+    def _increment_facts(subject_facts: SubjectCostFacts, name: str, before: ComponentCostFacts) -> SubjectCostFacts:
         """Return the increment one stage buys of a subject it enlarges, priced as `split_increments` describes.
+
+        The increment is the quantity added, size times count, in as many units as the count grew by, or in the stage's
+        count when no unit was added. Example: a second 11 kW charger is one unit of 11 kW; one of 11 kW grown to two of
+        22 kW is one unit of 33 kW; an array grown from 5 to 8 kWp is one unit of 3 kWp.
 
         Args:
             subject_facts: The enlarging stage's facts for the whole subject.
             name: The increment's subject name (`IncrementSubjects`).
-            size_before: The subject's size in the stage before.
+            before: The subject's facts in the stage before.
 
         Returns:
-            The stage's facts at the increment's size, with whole-subject investment and embodied-CO2 overrides taken
-                per unit of size, and `own_register_entry` set.
+            The stage's facts at the increment's size and count, with the investment override (per unit) and the
+                embodied-CO2 override (of the whole subject) scaled to the quantity added, and `own_register_entry` set.
         """
         facts = subject_facts.facts
-        size = facts.size - size_before
-        per_unit = size / facts.size
+        quantity = facts.size * facts.count - before.size * before.count
+        count = facts.count - before.count if facts.count > before.count else facts.count
+        size = quantity / count
         investment = facts.investment_cost_override_in_euro
         embodied = facts.embodied_co2_override_in_kg
         return SubjectCostFacts(
@@ -1397,8 +1402,9 @@ class StagedEvaluator:
             replace(
                 facts,
                 size=size,
-                investment_cost_override_in_euro=investment.scale(per_unit) if investment is not None else None,
-                embodied_co2_override_in_kg=embodied * per_unit if embodied is not None else None,
+                count=count,
+                investment_cost_override_in_euro=investment.scale(size / facts.size) if investment is not None else None,
+                embodied_co2_override_in_kg=embodied * (quantity / (facts.size * facts.count)) if embodied is not None else None,
                 own_register_entry=True,
             ),
         )
@@ -1409,8 +1415,8 @@ class StagedEvaluator:
 
         Args:
             subject_facts: The stage's facts for the whole subject.
-            pieces: The pieces' facts in order (the original unit first), each at its own size; the sizes sum to the
-                subject's. The last is the stage's own increment when it enlarges the subject.
+            pieces: The pieces' facts in order (the original unit first), each at its own size and count; their
+                quantities sum to the subject's. The last is the stage's own increment when it enlarges the subject.
 
         Returns:
             The facts unchanged for a one-piece subject, else one record per piece stating its share of the energy
@@ -1418,9 +1424,9 @@ class StagedEvaluator:
         """
         if len(pieces) == 1:
             return [subject_facts]
-        whole = subject_facts.facts.size
+        whole = subject_facts.facts.size * subject_facts.facts.count
         return [
-            SubjectCostFacts(piece.subject, replace(piece.facts, share_of_energy_sold=piece.facts.size / whole))
+            SubjectCostFacts(piece.subject, replace(piece.facts, share_of_energy_sold=piece.facts.size * piece.facts.count / whole))
             for piece in pieces
         ]
 
@@ -1468,7 +1474,7 @@ class StagedEvaluator:
         the split plan (`split_increments`), where an enlarged subject is carried over at its old size and its
         increment is new and charged whole.
 
-        Anything the stage's inventory newly declares replaced (`_newly_replaced_classes`) is bought whole, however
+        Anything the stage's inventory newly declares replaced (`_newly_replaced_subjects`) is bought whole, however
         large the old one was: a heating measure replacing a 430-litre buffer with a 970-litre one buys a 970-litre
         vessel. The stage's own evaluation already prices it so, with the old unit's removal and written-off book value.
         Without this rule a same-class replacement of equal or smaller size would be free.
@@ -1484,11 +1490,11 @@ class StagedEvaluator:
         if index == 0:
             return {subject: 1.0 for subject in current}
         previous = {facts.subject: facts.facts for facts in stages[index - 1].inputs.cost_facts}
-        replaced = cls._newly_replaced_classes(stages, index)
+        replaced = cls._newly_replaced_subjects(stages, index)
         charged: Dict[str, float] = {}
         for subject, facts in current.items():
             before = previous.get(subject)
-            if before is None or before.asset_class != facts.asset_class or facts.asset_class in replaced:
+            if before is None or before.asset_class != facts.asset_class or subject in replaced:
                 charged[subject] = 1.0
                 continue
             if before.size <= 0.0:
@@ -1522,6 +1528,30 @@ class StagedEvaluator:
             }
 
         return frozenset(declared(stages[index]) - declared(stages[index - 1]))
+
+    @classmethod
+    def _newly_replaced_subjects(cls, stages: Tuple[Stage, ...], index: int) -> FrozenSet[str]:
+        """Return the subjects of stage `index` that are bought anew because its inventory newly declares them replaced.
+
+        The inventory describes the house before the plan, so only a subject the house has had in every stage since the
+        reference can be one of its assets. Example: the plan adds an energy management system in year 2 beside the
+        house's battery controller, of the same class. When a stage replaces the controller in year 5, the controller is
+        bought anew and the system is not.
+
+        Args:
+            stages: The plan as given.
+            index: The stage, at least 1.
+
+        Returns:
+            The subjects of a newly replaced class (`_newly_replaced_classes`) that every earlier stage has too.
+        """
+        classes = cls._newly_replaced_classes(stages, index)
+        house = set.intersection(*({facts.subject for facts in stage.inputs.cost_facts} for stage in stages[:index]))
+        return frozenset(
+            facts.subject
+            for facts in stages[index].inputs.cost_facts
+            if facts.facts.asset_class in classes and facts.subject in house
+        )
 
     @classmethod
     def _carried_over_subjects(
@@ -1560,13 +1590,10 @@ class StagedEvaluator:
         """Return stage `index`'s inputs with the register of every earlier stage's purchases merged in.
 
         This is all of the ageing across stages. The register (the list of existing assets the engine treats as already
-        installed) holds the house inventory minus what an earlier stage tore out, plus one `ExistingAsset` with origin
-        `STAGE` per subject an earlier stage paid for, installed in that stage's calendar year `plan_year_zero +
-        from_year`. The engine's brownfield logic then schedules replacements, residual values and removal costs. The
-        one fact the engine cannot derive is such a purchase's age (`stated_age_in_years`), since it would otherwise
-        floor it to new: it is `-from_year_j` when this stage keeps the purchase of stage `j` (its first replacement
-        falls in `from_year_j + L`), and `from_year - from_year_j` when this stage replaces it. Stage 0 is returned
-        unchanged and adds nothing to later registers.
+        installed) holds what an earlier stage bought and what is left of the house inventory, each entry bound to the
+        part of this stage it belongs to (`StagedRegister`); a part without an entry is bought. The engine's brownfield
+        logic then schedules replacements, residual values and removal costs. Stage 0 is returned unchanged and adds
+        nothing to later registers.
 
         Args:
             stages: The plan as given.
@@ -1581,73 +1608,15 @@ class StagedEvaluator:
         stage = stages[index]
         if index == 0:
             return stage.inputs
-        facts_by_subject = {facts.subject: facts.facts for facts in stage.inputs.cost_facts}
-        newly_charged_classes = {
-            facts_by_subject[subject].asset_class
-            for subject in self._charged_subjects(stages, index)
-            if subject in facts_by_subject and not facts_by_subject[subject].own_register_entry
-        }
-        installed_classes: Set[ComponentType] = set()
-        aged: Dict[str, ExistingAsset] = {}
-        # Stage 0 is the house as it is: what it "charges" is the reference's own year-0 booking,
-        # not a purchase the plan makes, and its equipment is already in the inventory register
-        # with its real installation year. Letting it age in here would re-date a 2010 boiler to
-        # the plan's year 0, so the heat pump that replaces it would write off a nearly new
-        # asset as sunk cost. Only stages 1.. put anything into the building.
-        for earlier in range(1, index):
-            earlier_facts = {facts.subject: facts.facts for facts in stages[earlier].inputs.cost_facts}
-            for subject, share in charged_by_stage[earlier].items():
-                facts = earlier_facts.get(subject)
-                if facts is None:
-                    continue
-                del share  # the register records the asset, not the share that was paid for it
-                if facts.size <= 0.0:
-                    # A charged subject of size 0 is a device that was declared and not installed
-                    # (`ComponentCostFacts` allows the zero and means exactly that), and
-                    # `ExistingAsset` refuses a size of zero. Nothing was put in the building, so
-                    # nothing ages into the next stage's register.
-                    continue
-                if facts.own_register_entry:
-                    # An increment ages on an entry bound to it, beside the unit it
-                    # enlarged, which it neither hides nor replaces. It leaves with that unit: a
-                    # stage that no longer carries it has replaced, shrunk or removed the subject.
-                    if subject in facts_by_subject:
-                        aged[subject] = ExistingAsset(
-                            asset_class=facts.asset_class,
-                            size=facts.size,
-                            size_unit=facts.size_unit,
-                            installation_year=plan_year_zero + stages[earlier].from_year,
-                            is_functional=True,
-                            installation_year_origin=InstallationYearOrigin.STAGE,
-                            stated_age_in_years=-stages[earlier].from_year,
-                            subject=subject,
-                        )
-                    continue
-                installed_classes.add(facts.asset_class)
-                replaced = subject not in facts_by_subject and facts.asset_class in newly_charged_classes
-                aged[subject] = ExistingAsset(
-                    asset_class=facts.asset_class,
-                    size=facts.size,
-                    size_unit=facts.size_unit,
-                    installation_year=plan_year_zero + stages[earlier].from_year,
-                    is_functional=True,
-                    replaced_by_asset_classes=[facts.asset_class] if replaced else [],
-                    installation_year_origin=InstallationYearOrigin.STAGE,
-                    # Replaced: written off in the year this stage starts. Kept: its replacements
-                    # stay on the plan's own years, so it is aged at plan year 0 -- negative, and
-                    # replaced one service life after it was bought.
-                    stated_age_in_years=(
-                        stage.from_year - stages[earlier].from_year if replaced else -stages[earlier].from_year
-                    ),
-                )
-        assets = [
-            asset
-            for asset in self._inventory(stage.inputs)
-            if asset.asset_class not in installed_classes
-            and not installed_classes.intersection(asset.replaced_by_asset_classes)
-        ]
-        assets.extend(aged[subject] for subject in sorted(aged))
-        return replace(stage.inputs, existing_assets=ExistingAssetRegister(assets=assets))
+        until_now = stages[: index + 1]
+        register = StagedRegister.of_stage(
+            [item.inputs for item in until_now],
+            [item.from_year for item in until_now],
+            [*charged_by_stage, self._charged_subjects(stages, index)],
+            self._newly_replaced_classes(stages, index),
+            plan_year_zero,
+        )
+        return replace(stage.inputs, existing_assets=register)
 
     @staticmethod
     def _inventory(inputs: EvaluationInputs) -> List[ExistingAsset]:

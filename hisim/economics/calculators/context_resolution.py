@@ -445,14 +445,16 @@ def installation_verdict(
     ageing toward its like-for-like replacement. The evaluator uses this before pricing to learn which asset classes an
     evaluation installs (the subsidy conditions' `package.*` fields).
 
-    A register entry bound to a subject (`ExistingAsset.subject`) is seen only by that subject, and a subject with
-    `own_register_entry` sees no other entry; a staged plan's increment on a kept subject uses its own entry.
+    The register is asked by name first: a subject with entries bound to it (`ExistingAsset.subject`) sees only those,
+    and no other subject sees them. Any other subject is answered by its asset class from the entries bound to nobody,
+    as in the register of a house, except one with `own_register_entry`, which is then bought. Example: with an entry
+    bound to "facade_north", "facade_south" of the same class is a new investment.
 
     Args:
         asset_class: The subject's asset class.
         context: The perspective's installation context.
         register: The existing-asset register, or None for a greenfield run.
-        subject: The subject asked about; only compared with bound entries.
+        subject: The subject asked about; compared with the names entries are bound to.
         own_register_entry: The subject's `ComponentCostFacts.own_register_entry`.
 
     Returns:
@@ -465,11 +467,9 @@ def installation_verdict(
     kept_asset: Optional[ExistingAsset] = None
     is_new_investment = True
     if register is not None:
-        visible = [
-            asset
-            for asset in register.assets
-            if (asset.subject == subject if own_register_entry else asset.subject is None)
-        ]
+        visible = [asset for asset in register.assets if asset.subject is not None and asset.subject == subject]
+        if not visible and not own_register_entry:
+            visible = [asset for asset in register.assets if asset.subject is None]
         register = ExistingAssetRegister(assets=visible)
     if context == InstallationContext.BROWNFIELD and register is not None:
         replaced = [asset for asset in register.assets if asset_class in asset.replaced_by_asset_classes]

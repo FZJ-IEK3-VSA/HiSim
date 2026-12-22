@@ -160,9 +160,16 @@ data covers — the one clamp `effective_price_basis_year` applies to the CLI an
 — and `origins.price_basis_year` says `plan_start_year`. The plan's year 0 is `plan_start_year`, else
 the price basis year: every asset the house already has is aged at it (its replacements, the book
 value a measure writes off), and a subject a stage buys counts as installed in year 0 + the stage's
-`from_year`, which is its published `installation_year` (hisim-dutz, hisim-nl6j). A stage that
-enlarges a subject the house keeps (5 kWp from stage 1, 8 kWp in stage 2) buys the increment as a
-purchase of its own, the subject `<subject>#increment_stage<k>` (`IncrementSubjects`, hisim-1y0m):
+`from_year`, which is its published `installation_year` (hisim-dutz, hisim-nl6j). Across stages the
+parts are told apart by their subject, not by their asset class (`staged_register.StagedRegister`):
+facade_south, bought in year 4 beside facade_north of year 1, is paid for, ages and is renewed on its
+own. A part a new part of its class takes the place of is written off once, by one successor; a removed
+part answers for no later one. The house's inventory names no subjects, so its entries stay with the
+parts the reference has, and a new part of the same class beside them is bought. Where the house's part
+leaves and a new part of its class arrives in the same stage without a declared replacement
+(`replaced_by_asset_classes`), the entry still means "kept" and the new part is not charged. A stage that
+enlarges a subject the house keeps (5 kWp from stage 1, 8 kWp in stage 2), or has more units of it (a
+second home charger), buys the increment, the added size times count, as a purchase of its own, the subject `<subject>#increment_stage<k>` (`IncrementSubjects`, hisim-1y0m):
 priced as a new unit of that size by the database's law (device cost for 3 kWp plus the entry's
 fixed installation and planning cost; an investment override states no law, so the increment takes
 the stage's per-unit figure times its size), escalated to the stage's year, replaced on its own life,
@@ -409,6 +416,7 @@ simulation in shadow mode).
 | `staged.py` | `Stage`, `StagedResult`, `StagedEvaluator`: one renovation plan spread over several years, priced as a **splice** of per-stage evaluations, with each earlier stage's equipment ageing into the next stage's register. Adds no money of its own -- a plan of one stage equals `EconomicEvaluator` entry for entry. |
 | `staged_side_figures.py` | `PlanSideFigures`: the plan's figures outside its timeline -- its CO2 accounting and the ids of its sunk cost and of the heat its levelized cost of heat divides by -- composed from the per-stage results by the stage active in each year. |
 | `staged_operational.py` | `OperationalRebasing`: how a staged plan books the per-kWh subsidy payments of a subject a later stage splits into pieces, each on its size share of the active stage's energy sold, citing both. |
+| `staged_register.py` | `StagedRegister`: the register a later stage of a plan is evaluated with, every entry bound to the one part (subject) that is this asset or replaces it. |
 | `staged_document.py` | `economics_result.json`: one staged plan in the shape a frontend draws from -- eight cost groups in a fixed order, per-subject build-up with the measure and the stage that bought it (and, per row, the investment each stage booked), annual series with markers, subsidies, financing and the comparison against doing nothing. Every document is validated against `economics_result.schema.json`, which ships beside it. |
 | `staged_inputs.py` | The inputs of every figure of `economics_result.json` (schema 14): `value_inputs` maps a figure's JSON Pointer to the ids of the `cost_provenance.json` records it was computed from, `input_values` lists those records with their English labels, `input_sources` the sources they cite. Refuses a document with a band that has no list. Also says which stage made a loan instalment or a subsidy decision (`PlanAttribution`). |
 | `serialization.py` | `economic_inputs.json` round-trip — post-hoc re-pricing without re-simulation (§4.6). |
@@ -710,7 +718,8 @@ Three envelope-specific mechanics, all data-driven:
   `ExistingAssetRegister` with `replaced_by_asset_classes` naming the measure's class (also
   when both are e.g. `WINDOWS_TRIPLE_GLAZED`) — the measure is then charged as an investment and the dead
   element's avoided like-for-like replacement is credited. Without the `replaced_by`
-  declaration, a same-class register entry still means "kept".
+  declaration, a same-class register entry still means "kept" (in a staged plan, for the part it
+  belongs to).
 - **`energy_related_cost_share`** (coupled costs / Ohnehin-Kosten): when < 1 and the element
   was due anyway, the credit becomes `(1 − share) × gross` — the scaffolding/render share that
   would have been spent regardless — *replacing* the like-for-like credit so the two never

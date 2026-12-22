@@ -854,7 +854,7 @@ class StagedDocument:
         envelope element whose renewal falls after the horizon books nothing and has no pivot row. Its row here states
         its lifetime and installation year with `unpriced: true`. A costless subject with cost facts (the battery's
         energy-management controller) gets one the same way with `unpriced: false`. All bands are exact zeros, so no
-        sum changes. The subjects are those of `stages[0]` on the reference and of every active stage on the plan.
+        sum changes. The subjects are those of `stages[0]` on the reference and of every stage installed within the horizon on the plan.
 
         Args:
             result: The evaluation the rows go into.
@@ -865,7 +865,7 @@ class StagedDocument:
             The rows, unsorted.
         """
         zero = UncertainValue.exact(0.0)
-        indices = sorted(set(self._result.active_stage_by_year)) if staged else [0]
+        indices = sorted(set(self._result.installed_stage_by_year)) if staged else [0]
         facts_by_subject: Dict[str, ComponentCostFacts] = {}
         for index in indices:
             if index < len(self._result.stages):
@@ -1527,7 +1527,7 @@ class StagedDocument:
 
         Keyed by `(scheme id, subject, stage)`, since one scheme can fund two measures and one subject can be bought in
         one stage and enlarged in another. The stage is the one whose decision awarded the entry
-        (`StagedResult.stage_of_timeline_entry`), falling back to the stage active in the entry's year; None on the
+        (`StagedResult.stage_of_timeline_entry`), falling back to the last stage installed in the entry's year; None on the
         reference. A soft loan's repayment grant is keyed under `FinancingConstants.FINANCING_SUBJECT`. Amounts come
         from the scoped timeline; the full timeline is walked only because the stage map is indexed by it.
         """
@@ -1544,7 +1544,7 @@ class StagedDocument:
             if staged:
                 stage = self._result.stage_of_timeline_entry(position)
                 if stage is None:
-                    stage = self._result.stage_of_year(entry.year)
+                    stage = self._result.installed_stage_by_year[entry.year]
             by_year = amounts.setdefault((entry.subsidy_scheme_id, entry.subject, stage), {})
             by_year[entry.year] = by_year.get(entry.year, UncertainValue.exact(0.0)) + entry.amount_in_euro
         return amounts
@@ -1589,7 +1589,7 @@ class StagedDocument:
             by_year = service.get(year, {})
             loans.append(
                 {
-                    "stage": self._result.stage_of_year(year) if staged else 0,
+                    "stage": self._result.installed_stage_by_year[year] if staged else 0,
                     "principal_in_euro": (disbursed[year]).per_slot().negated().envelope().per_slot().to_band(),
                     "rate": plan.nominal_interest_rate,
                     "term_years": plan.term_in_years,

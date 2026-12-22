@@ -388,7 +388,7 @@ priced run of §7, reference / plan.
 | Pointer | What it covers | Ids |
 |---|---|---|
 | `/<e>/totals/npv_in_euro`, `.../equivalent_annual_cost_in_euro`, `.../monthly_equivalent_cost_in_euro` | each headline figure; every cash flow of the evaluation, plus every record of the interest rate and the horizon that discount them | 80 / 89 |
-| `/<e>/totals/levelized_cost_of_heat_in_euro_per_kwh` | as the net present value, plus the heat delivered per year it divides by (on the plan: of every stage active in some year) | |
+| `/<e>/totals/levelized_cost_of_heat_in_euro_per_kwh` | as the net present value, plus the heat delivered per year it divides by (on the plan: of every stage the house is run in for some year) | |
 | `/<e>/totals/monthly_cost_year1_in_euro` | the cash flows of year 1 | |
 | `/<e>/totals/investment_year0_in_euro` | the purchases of year 0 | `[]` / 30 |
 | `/<e>/totals/sunk_cost_written_off_in_euro` | per replaced asset its price, size, number of units, service life and installation year | `[]` / 16 |
@@ -599,7 +599,7 @@ input lists, carried in the same versions because neither is released yet.
 | `economics_result.json` | top level, after `unpriced_investment` | `energy_effect_not_simulated`: `null` without such a measure, else the measures and the figures that leave their effect out (`$defs/energyEffectNotSimulated`) |
 
 ```jsonc
-// economics_result.json, a plan with hydraulic balancing in a stage that starts in year 4
+// economics_result.json, a plan with hydraulic balancing in a stage of year 3, whose first full year is year 4
 "energy_effect_not_simulated": {
   "code": "energy_effect_not_simulated",
   "measure_ids": ["hydraulic_balancing"],
@@ -617,16 +617,19 @@ input lists, carried in the same versions because neither is released yet.
 **Which figures.** `figures` lists JSON Pointers; a pointer covers everything beneath it.
 `series` lists the years of the annual series: the figure `member` of every row from
 `from_year` to `to_year` is marked, the rows being the years 0, 1, 2, ... A figure is marked
-exactly when it rests on simulated energy of a year in which such a measure is in the house:
+exactly when it rests on simulated energy of a year in which the house is run with such a measure.
+That starts in the year after the purchase: a stage is paid for in its `from_year` and changes the
+energy use, the running costs and the CO2 from the next year on, for every `from_year`, and
+`annual[].stage` is the stage the house is run in during the year. The marked figures are:
 
 - **The totals and splits** of an evaluation: net present value, equivalent annual and monthly
   cost, levelized cost of heat, and the groups, categories, payers and carrier rows of
   `by_subject` that hold energy cash flows; the operational and lifecycle CO2.
 - **The figures of year 1** (`energy_year1`, the year-1 monthly cost, the year-1 CO2 and the
-  year-1 differences) only if the measure is in place in year 1.
+  year-1 differences) only if the measure's stage starts in year 0.
 - **The reference** only for a measure of stage 0, which is part of the house without the plan.
 - **The differences** of `comparison`, the payback year and the change of the warm rent included
-  (the tenant pays the energy bill), from the first year in which the plan has left stage 0.
+  (the tenant pays the energy bill), from the year after the first stage starts.
   Before, both sides are the same house and lack the same effect, which cancels.
 - **Never** an investment, a subsidy, a loan, a standing charge or embodied CO2, and never a
   figure that is `null` for want of a price. A plan that never pays back states `null` too and

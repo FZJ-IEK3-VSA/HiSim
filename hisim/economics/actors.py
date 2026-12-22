@@ -473,7 +473,7 @@ class RentIncrease:
     def largest(increases: Sequence["RentIncrease"], horizon_years: int) -> Optional[ModernizationLevyOutcome]:
         """Return all increases together in the last year they are highest, or None when none is paid within the horizon.
 
-        Example: 384 euro from year 1 and 187 euro from year 4 on are 571 euro.
+        Example: 384 euro from year 1 and 187 euro from year 5 on are 571 euro.
         """
         paid = [[increase.outcome for increase in increases if increase.is_paid_in(year)] for year in range(horizon_years, 0, -1)]
         together = [ModernizationLevyOutcome.together(outcomes) for outcomes in paid if outcomes]

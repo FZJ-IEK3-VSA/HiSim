@@ -69,15 +69,15 @@ class TestTheStaticParts:
 class TestRebasing:
     """`OperationalRebasing.rebasing`: the factor of each rebased year and the records behind it."""
 
-    def test_stage_ones_payment_is_rebased_to_five_eighths_from_year_two(self, result):
-        """Years 0 and 1 are stage 1's own; from year 2 the 5 kWp unit is paid on 5/8 of stage 2's energy."""
+    def test_stage_ones_payment_is_rebased_to_five_eighths_from_year_three(self, result):
+        """Years 0 to 2 are stage 1's own; from year 3, after the purchase of year 2, the 5 kWp unit is paid on 5/8 of stage 2's energy."""
         ledger = ProvenanceLedger()
         stages = [stage.inputs for stage in result.stages]
         stage_two = replace(stages[2], cost_facts=[replace(item, facts=replace(item.facts, share_of_energy_sold=5 / 8)) for item in stages[2].cost_facts])
         rebased = OperationalRebasing.rebasing([stages[0], stages[1], stage_two], 1, {(PV, SCHEME): EnergyCarrier.ELECTRICITY}, result.active_stage_by_year, ledger)
         payments = rebased[(PV, SCHEME)]
-        assert sorted(payments) == list(range(2, SyntheticPlan.HORIZON + 1))
-        payment = payments[2]
+        assert sorted(payments) == list(range(3, SyntheticPlan.HORIZON + 1))
+        payment = payments[3]
         assert isinstance(payment, RebasedPayment) and payment.factor == pytest.approx(5 / 8)
         assert {ledger.get(record_id).parameter for record_id in payment.provenance_ids} == {f"{PV}.share_of_energy_sold", "simulation.ELECTRICITY.energy_sold"}
 

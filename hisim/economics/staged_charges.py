@@ -32,8 +32,8 @@ class StageCharges:
             stage's evaluation.
         operational_rebased: `(subject, scheme id)` -> plan year -> the factor an operational payment is booked with and
             the records it cites, for years whose active stage carries the subject in pieces; absent otherwise.
-        leaves_house_in: Subject -> the plan year a later stage buys it whole again or drops it, ending its operational
-            payments; absent for a subject that stays to the horizon.
+        leaves_house_in: Subject -> the plan year a later stage buys it whole again or drops it, the last one with an
+            operational payment; absent for a subject that stays to the horizon.
         rate_ids: Subject -> the ledger id of its rate in `rates`, which every amount escalated at it cites.
     """
 

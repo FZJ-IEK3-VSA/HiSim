@@ -67,7 +67,9 @@ with every image (owner decision of 2026-12-05).
   (every other row `false`), and the top-level `energy_effect_not_simulated` names the measures,
   the JSON Pointers of the figures that leave their effect out (`figures`) and the marked years
   of the annual series (`series`), or is `null`. A figure is marked exactly when it rests on
-  simulated energy of a year in which the measure is in the house; a measure of stage 0 marks
+  simulated energy of a year in which the house is run with the measure, that is from the year
+  after its stage starts (a stage is paid for in its `from_year` and saves from the next year on,
+  which `annual[].stage` states); a measure of stage 0 marks
   the reference too; an investment is never marked. Nothing is withheld.
 - (§5.2) Render a headline figure grouped by `by_subject` row; the union of the rows'
   lists equals the total's list.

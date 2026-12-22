@@ -727,8 +727,8 @@ figures that simulating the effect would change (`figures`) and the marked years
 series (`series`): `{"code": "energy_effect_not_simulated", "measure_ids": [...], "figures": [...],
 "series": [{"series": "/plan/annual", "member": "/by_group/Energy", "from_year": 4, "to_year": 20},
 ...], "note": "..."}`, `null` without such a measure. A figure is marked when it rests on simulated
-energy of a year in which the measure is in the house, so an investment never is, a year-1 figure
-only if the measure is in place in year 1, and the reference only for a measure of stage 0
+energy of a year in which the house is run with the measure, so an investment never is, a year-1 figure
+only if the measure's stage starts in year 0, and the reference only for a measure of stage 0
 (`hisim/economics/staged_energy_effect.py`; the full rule: `interface/cost-inputs.md` §6.1). No
 figure is withheld. The measures come from the mapping report's `energy_effect_not_simulated`
 through each stage's record; while `not_implemented_yet.yaml` lists every such measure, none is
@@ -761,6 +761,14 @@ one is stated, and clamped to the earliest year the country's device data covers
 says `"price_basis_year": "plan_start_year"`.
 The plan's year 0 is `plan_start_year`, else the price basis year: the house's own equipment is aged
 at it, and what a stage buys counts as installed in year 0 + the stage's `from_year`.
+
+A stage is paid for in its `from_year` and saves energy from the year after, for every `from_year`: a
+stage of year 0 saves from year 1, one of year 4 from year 5. Until then the energy bill, the running
+costs, the CO2 and the heat are those of the stage before, which `annual[].stage` names, while the
+purchase is in the totals and the `events` of the start year. What a stage replaces is not renewed in
+its start year any more. A stage in the last year of the horizon is paid for and keeps its residual
+value, but saves nothing. A landlord's rent increase also begins the year after the purchase, and it
+stays when the next stage starts.
 
 `energy_prices` states what the household pays in year 1, per carrier (`ELECTRICITY`,
 `NATURAL_GAS`, `HEATING_OIL`, `PELLETS`, `WOOD_CHIPS`, `DISTRICT_HEATING`, `HYDROGEN`, `DIESEL`, and

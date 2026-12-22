@@ -67,9 +67,15 @@ equals `EconomicEvaluator` on that stage, entry for entry" holds by construction
    `LifecycleCostResult` each, `per_stage`).
 2. Build the plan's `CashFlowTimeline` from the per-stage timelines: for year `y`, take every
    **operating** entry (energy, maintenance, fixed operation, feed-in, CO₂ price, replacement
-   reserve) from the stage active in `y`. The modernisation levy is not among them: a landlord's rent
-   increase is permanent, so each stage's purchases create an increase of their own, which starts with
-   the stage and lasts to the horizon (or for the rule's `duration_in_years`) whatever stage is active
+   reserve) from the stage active in `y`. A stage is paid in `from_year_k` and is the active stage
+   from `from_year_k + 1` on, for every `k`, as a purchase of year 0 saves from year 1; year 0 shows
+   the last stage with `from_year` 0 (`staged_years.StageYears`). In year `from_year_k` the house is
+   still run as stage `k-1`. `REPLACEMENT` entries follow the stage *installed* instead, the last one
+   with `from_year <= y`: a part that stage `k` replaces is not renewed in `from_year_k`, and one that
+   stays is renewed once. A stage at the horizon is paid, never active, and its parts earn their
+   residual value; one at `horizon + 1` is the "never" plan. The modernisation levy is not among them: a landlord's rent
+   increase is permanent, so each stage's purchases create an increase of their own, which starts the
+   year after the stage and lasts to the horizon (or for the rule's `duration_in_years`) whatever stage is active
    later. The statutory caps hold for all increases that begin within `cap_window_in_years` (six)
    together. `LifecycleCostResult.modernization_levy` of the plan states all increases together, in the
    last year they are highest.

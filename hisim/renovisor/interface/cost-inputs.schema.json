@@ -750,7 +750,7 @@
           "items": {"type": "string"}
         },
         "figures": {
-          "description": "The JSON Pointers of the figures the missing effect would change. A pointer covers everything beneath it. A figure is named when it rests on simulated energy of a year in which such a measure is in the house, so a year-1 figure is named only when the measure is in place in year 1, and a figure of the reference only when the measure is part of stage 0. A difference of `comparison` is named when it rests on a year in which the plan has left stage 0; before, both sides lack the same effect. No investment is ever named, and no figure that is null for want of a price. Empty when no published figure rests on the affected energy.",
+          "description": "The JSON Pointers of the figures the missing effect would change. A pointer covers everything beneath it. A figure is named when it rests on simulated energy of a year in which the house is run with such a measure, from the year after its stage starts on, so a year-1 figure is named only when that stage starts in year 0, and a figure of the reference only when the measure is part of stage 0. A difference of `comparison` is named when it rests on a year in which the house is run in a stage after stage 0; before, both sides lack the same effect. No investment is ever named, and no figure that is null for want of a price. Empty when no published figure rests on the affected energy.",
           "type": "array",
           "items": {"type": "string"}
         },

@@ -309,7 +309,7 @@ class TestTheRegister:
         with pytest.raises(RequestError):
             Request.parse(document)
 
-        leaves = {path: value for path, value, _note in EconomicContextBuilder.stated_leaves(document)}
+        leaves = {path: value for path, value, _note in EconomicContextBuilder.stated_leaves(document, Whitelist.load())}
         assert leaves["home_inventory.already_performed_measures.heating_system.installation_year"] == 2008
         assert isinstance(leaves["home_inventory.already_performed_measures.heating_system.installation_year"], int)
 
@@ -626,7 +626,7 @@ class TestTheMappingReportHalf:
 
     def test_the_stated_leaves_carry_the_dated_boiler_and_the_applicant_the_mockup_states(self) -> None:
         """Covered before the fail-loud stage: the mockup's dated boiler and its main_residence answer."""
-        leaves = EconomicContextBuilder.stated_leaves(_mockup())
+        leaves = EconomicContextBuilder.stated_leaves(_mockup(), Whitelist.load())
 
         assert leaves == [
             (
@@ -643,7 +643,7 @@ class TestTheMappingReportHalf:
         document["home_inventory"]["building_config"]["envelope_details"]["facade"]["installation_year"] = 1995
         document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"faces": [{"power_in_watt": 4000, "installation_year": 2015}]}
 
-        paths = [path for path, _value, _note in EconomicContextBuilder.stated_leaves(document)]
+        paths = [path for path, _value, _note in EconomicContextBuilder.stated_leaves(document, Whitelist.load())]
 
         assert paths == [
             "home_inventory.already_performed_measures.heating_system.installation_year",
@@ -849,7 +849,7 @@ class TestTheSubsidyContext:
         document = _mockup()
         document["applicant"] = {"role": "tenant", "household_size": 3, "main_residence": False}
 
-        leaves = {path: value for path, value, _note in EconomicContextBuilder.stated_leaves(document)}
+        leaves = {path: value for path, value, _note in EconomicContextBuilder.stated_leaves(document, Whitelist.load())}
 
         assert {path: value for path, value in leaves.items() if path.startswith("applicant.")} == {
             "applicant.role": "tenant",
@@ -1097,7 +1097,7 @@ class TestTheTechnicalAttributes:
             generator_component="MoreAdvancedHeatPumpHPLib",
             heating_reference_temperature_in_celsius=MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS,
         ).build().context.technical_attributes_by_subject
-        leaves = EconomicContextBuilder.stated_leaves(document)
+        leaves = EconomicContextBuilder.stated_leaves(document, Whitelist.load())
 
         assert attributes["external_insulation"] and leaves
         assert all("scop" not in key for entry in attributes.values() for key in entry)

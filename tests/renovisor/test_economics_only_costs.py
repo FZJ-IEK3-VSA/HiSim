@@ -1,13 +1,14 @@
 """Tests for the cost subjects of the economics-only measures (``hisim/renovisor/economics_only_costs.py``).
 
-Bead hisim-economics-only-cost-facts-x4n6: every economics-only measure states what it buys, its size basis and its
-renewal rule. The tests take the measure-level entries out of ``not_implemented_yet.yaml`` to see the subjects, as the
-handler's tests do; with the committed list no stage acts on these measures and no calculation changes.
+Every economics-only measure states what it buys, its size basis and its renewal rule. The tests take the measure-level
+entries out of ``not_implemented_yet.yaml`` to see the subjects, as the handler's tests do; with the committed list no
+stage acts on these measures and no calculation changes. The parts the house has are tested in
+``test_economics_only_house_parts.py``.
 """
 
 import copy
 import math
-from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 import pytest
 
@@ -82,20 +83,28 @@ def request_with(
     return Request.parse(document)
 
 
-def acting_on_everything() -> Whitelist:
-    """The committed list without its measure-level entries of the economics-only measures."""
-    return Whitelist([entry for entry in Whitelist.load().entries() if not (entry.kind is ItemKind.MEASURE and entry.item in EconomicsOnly.SPECS)])
+def acting_on(*measure_ids: str) -> Whitelist:
+    """Return the committed list as it is once *measure_ids* are implemented: without their measure-level entries."""
+    return Whitelist([entry for entry in Whitelist.load().entries() if not (entry.kind is ItemKind.MEASURE and entry.item in measure_ids)])
 
 
-def built(request: Request, database: Optional[CostDatabase] = None) -> Tuple[Dict[str, ComponentCostFacts], List[ExistingAsset], EconomicContextResult]:
-    """Build the economics-only subjects of *request* with the measures acted on.
+def built(
+    request: Request, database: Optional[CostDatabase] = None, also_implemented: Sequence[str] = ()
+) -> Tuple[Dict[str, ComponentCostFacts], List[ExistingAsset], EconomicContextResult]:
+    """Build the economics-only subjects of *request*, with the measures of its package implemented.
+
+    Args:
+        request: The request.
+        database: The cost database, the shipped one when None.
+        also_implemented: Further measures off the list, whose part of the house is then kept and renewed.
 
     Returns:
         ``(facts by subject, register entries, result)``.
     """
-    applied = apply(request, request.measures, acting_on_everything())
+    whitelist = acting_on(*also_implemented, *(measure.id for measure in request.measures))
+    applied = apply(request, request.measures, whitelist)
     result = EconomicContextResult(context=EconomicContext())
-    subjects, assets = EconomicsOnlyCosts(request, applied, House.envelope(), House.FLOOR_AREA_IN_M2, database).build(result)
+    subjects, assets = EconomicsOnlyCosts(request, applied, House.envelope(), House.FLOOR_AREA_IN_M2, database, whitelist).build(result)
     return {item.subject: item.facts for item in subjects}, assets, result
 
 
@@ -122,11 +131,11 @@ class TestTheTable:
         assert set(EconomicsOnlyCosts.COSTS) == set(EconomicsOnly.SPECS)
 
     @pytest.mark.parametrize("measure_id", sorted(EconomicsOnlyCosts.COSTS))
-    def test_every_option_a_part_reads_is_priced_by_its_spec(self, measure_id: str) -> None:
-        """The handler reports an option ``used`` only if it is in ``priced_by``; the costs read nothing else."""
+    def test_the_spec_s_priced_options_are_exactly_the_ones_a_part_reads(self, measure_id: str) -> None:
+        """The report calls every ``priced_by`` option ``used``: the foundation insulation's material was, and nothing read it."""
         read = {name for part in EconomicsOnlyCosts.COSTS[measure_id].parts for name in (part.choice.option, part.when, part.option) if name}
 
-        assert read <= set(EconomicsOnly.SPECS[measure_id].priced_by)
+        assert read == set(EconomicsOnly.SPECS[measure_id].priced_by)
 
     @pytest.mark.parametrize(
         "measure_id, part",
@@ -166,6 +175,98 @@ class TestTheTable:
         }
 
         assert band_priced - listed - EconomicContextBuilder.PRICED_FROM_REQUEST == set()
+
+
+class TestWhatEachMeasureBuys:
+    """Every measure, with typical options, against what it buys written out by hand."""
+
+    #: The areas of the mockup's Building in m2: its windows, and a 1 m strip along the four sides of its 152.04 m2 floor.
+    WINDOW_AREA_IN_M2 = 35.29
+    FOUNDATION_STRIP_AREA_IN_M2 = 49.32
+    ROOF_AREA_IN_M2 = 152.04
+
+    #: Measure -> its options and what they buy: (subject, asset class, size, unit, count, bought once only).
+    PURCHASES: Dict[str, Tuple[Dict[str, Any], List[Tuple[str, ComponentType, float, Units, int, bool]]]] = {
+        "facade_surface": (
+            {"finish": "ventilated_facade", "hydrophobic_coating": True},
+            [("facade_surface", ComponentType.VENTILATED_FACADE, 173.0, Units.SQUARE_METER, 1, False),
+             ("facade_surface.hydrophobic_coating", ComponentType.FACADE_HYDROPHOBIC_COATING, 173.0, Units.SQUARE_METER, 1, False)],
+        ),
+        "roof_covering": (
+            {"type_of_system": "metal", "reflective_paint": True},
+            [("roof_covering", ComponentType.ROOF_COVERING_METAL, ROOF_AREA_IN_M2, Units.SQUARE_METER, 1, False),
+             ("roof_covering.reflective_paint", ComponentType.ROOF_REFLECTIVE_PAINT, ROOF_AREA_IN_M2, Units.SQUARE_METER, 1, False)],
+        ),
+        "consumer_unit": ({}, [("consumer_unit", ComponentType.CONSUMER_UNIT, 1.0, Units.ANY, 1, False)]),
+        "hygrothermal_assessment": (
+            {"includes_mould_growth": True},
+            [("hygrothermal_assessment", ComponentType.HYGROTHERMAL_ASSESSMENT, 1.0, Units.ANY, 1, True),
+             ("hygrothermal_assessment.includes_mould_growth", ComponentType.MOULD_GROWTH_ASSESSMENT, 1.0, Units.ANY, 1, True)],
+        ),
+        "ventilation_concept": ({}, [("ventilation_concept", ComponentType.VENTILATION_CONCEPT, 1.0, Units.ANY, 1, True)]),
+        "wooden_beam_end_survey": ({}, [("wooden_beam_end_survey", ComponentType.WOODEN_BEAM_END_SURVEY, 1.0, Units.ANY, 1, True)]),
+        "airtightness_test": ({}, [("airtightness_test", ComponentType.AIRTIGHTNESS_TEST, 1.0, Units.ANY, 1, True)]),
+        "overheating_risk_assessment": ({}, [("overheating_risk_assessment", ComponentType.OVERHEATING_RISK_ASSESSMENT, 1.0, Units.ANY, 1, True)]),
+        "electrical_grid_capacity_check": (
+            {}, [("electrical_grid_capacity_check", ComponentType.ELECTRICAL_GRID_CAPACITY_CHECK, 1.0, Units.ANY, 1, True)]
+        ),
+        "window_shading": (
+            {"type_of_system": "inside_automatic", "area_in_m2": 12.5},
+            [("window_shading", ComponentType.SHADING_INSIDE_AUTOMATIC, 12.5, Units.SQUARE_METER, 1, False)],
+        ),
+        "window_thermal_covers": (
+            {}, [("window_thermal_covers", ComponentType.WINDOW_THERMAL_COVERS, WINDOW_AREA_IN_M2, Units.SQUARE_METER, 1, False)]
+        ),
+        "ventilation_system": (
+            {"type_of_system": "mechanical_extract"},
+            [("ventilation_system", ComponentType.MECHANICAL_EXTRACT_VENTILATION, 1.0, Units.ANY, 1, False)],
+        ),
+        "shallow_air_tightness_measures": (
+            {}, [("shallow_air_tightness_measures", ComponentType.AIR_SEALING, 140.0, Units.SQUARE_METER, 1, False)]
+        ),
+        "diy_sealing_of_air_leaks": ({}, [("diy_sealing_of_air_leaks", ComponentType.DIY_AIR_LEAK_SEALING, 1.0, Units.ANY, 1, True)]),
+        "chimney_removal": ({"extent": "internal"}, [("chimney_removal", ComponentType.CHIMNEY_REMOVAL_INTERNAL, 1.0, Units.ANY, 1, True)]),
+        "dehumidifier": (
+            {"type_of_system": "ventilating_dehumidifier"}, [("dehumidifier", ComponentType.DEHUMIDIFIER_VENTILATING, 1.0, Units.ANY, 1, False)]
+        ),
+        "hydraulic_balancing": ({}, [("hydraulic_balancing", ComponentType.HYDRAULIC_BALANCING, 1.0, Units.ANY, 1, True)]),
+        "radiator_reflector_panels": ({}, [("radiator_reflector_panels", ComponentType.RADIATOR_REFLECTOR_PANELS, 1.0, Units.ANY, 1, False)]),
+        "low_energy_lighting": ({}, [("low_energy_lighting", ComponentType.LOW_ENERGY_LIGHTING, 1.0, Units.ANY, 1, False)]),
+        "white_appliances": ({}, [("white_appliances", ComponentType.WHITE_APPLIANCES, 1.0, Units.ANY, 1, False)]),
+        "air_conditioners": (
+            {"type_of_system": "vrf", "cooling_rating_points": [{"outdoor_temperature_in_celsius": 35, "efficiency": 3.0, "capacity_in_watt": 7000}]},
+            [("air_conditioners", ComponentType.AIR_CONDITIONER_VRF, 7.0, Units.KILOWATT, 1, False)],
+        ),
+        "temperature_control_system": (
+            {"type_of_system": "smart_heating_control_system"},
+            [("temperature_control_system", ComponentType.SMART_HEATING_CONTROLS, 1.0, Units.ANY, 1, False)],
+        ),
+        "optimize_behaviour_for_self_consumption_of_pv": ({}, []),
+        "other_electricity_generation": (
+            {"rated_power_wind_in_watt": 2500, "rated_power_hydro_in_watt": 4000},
+            [("other_electricity_generation.wind", ComponentType.WINDTURBINE, 2.5, Units.KILOWATT, 1, False),
+             ("other_electricity_generation.hydro", ComponentType.SMALL_HYDRO_TURBINE, 4.0, Units.KILOWATT, 1, False)],
+        ),
+        "external_foundation_insulation": (
+            {}, [("external_foundation_insulation", ComponentType.GROUND_EXTERNAL_INSULATION, FOUNDATION_STRIP_AREA_IN_M2, Units.SQUARE_METER, 1, False)]
+        ),
+        "vehicles": (
+            {"cars": [{"drivetrain": "electric", "charging_location": "home"}, {"drivetrain": "electric", "charging_location": "mixed"}]},
+            [("vehicles", ComponentType.HOME_CHARGER, 1.0, Units.ANY, 2, False)],
+        ),
+    }
+
+    @pytest.mark.parametrize("measure_id", sorted(EconomicsOnlyCosts.COSTS))
+    def test_a_measure_buys_what_is_written_here(self, measure_id: str) -> None:
+        """A wrong class, unit, area or number of units in the table is a wrong price of the measure."""
+        options, purchases = self.PURCHASES[measure_id]
+        facts, _assets, _result = built(request_with({"id": measure_id, "options": options}))
+        bought = [
+            (subject, item.asset_class, round(item.size, 2), item.size_unit, item.count, item.one_off)
+            for subject, item in facts.items() if not subject.startswith(CostPart.EXISTING_PREFIX)
+        ]
+
+        assert bought == purchases
 
 
 class TestTheSizeBases:
@@ -211,7 +312,7 @@ class TestTheSizeBases:
         """Foundation insulation covers 4 x sqrt(ground floor area) x 1.0 m."""
         floor = House.envelope().area_of(ThermalElement.FLOOR)
         assert floor is not None
-        facts = facts_of({"id": "external_foundation_insulation", "options": {"material": "xps_rigid_board"}}, general={"basement": "none"})
+        facts = facts_of({"id": "external_foundation_insulation"}, general={"basement": "none"})
 
         assert facts.size == pytest.approx(4.0 * math.sqrt(floor) * 1.0)
 
@@ -274,7 +375,7 @@ class TestTheSizeBases:
     def test_a_measure_on_an_element_the_house_lacks_is_refused(self) -> None:
         """The envelope's rule: thermal covers for windows the house does not have are a wrong request."""
         request = request_with({"id": "window_thermal_covers"})
-        applied = apply(request, request.measures, acting_on_everything())
+        applied = apply(request, request.measures, acting_on("window_thermal_covers"))
         without_windows = SimulatedEnvelope({**House.BUILDING, "window_area_in_m2": 0.0}, House.DESIGN_TEMPERATURE_IN_CELSIUS)
         with pytest.raises(TranslatorError, match="the house has none"):
             EconomicsOnlyCosts(request, applied, without_windows, House.FLOOR_AREA_IN_M2).build(EconomicContextResult(context=EconomicContext()))
@@ -360,6 +461,18 @@ class TestThePrice:
         assert facts.stated_provenance["investment_cost_override_in_euro"].request_pointer == "/package/measures/5/cost"
         assert not facts.price_is_unknown
 
+    def test_a_band_prices_a_class_without_a_row(self) -> None:
+        """The missing row made the subject unpriced although the request states 20 to 40 EUR/m2; only its life and CO2 are missing."""
+        facts, _assets, result = built(request_with({"id": "facade_surface", "options": {"finish": "render_full_height"}, "cost": House.BAND}), RowsFor())
+        render, note = facts["facade_surface"], result.subject_notes["facade_surface"]
+
+        assert render.investment_cost_override_in_euro is not None
+        assert render.investment_cost_override_in_euro.best_estimate == pytest.approx(5190.0)
+        assert not render.price_is_unknown and result.unpriced_subjects == []
+        assert (render.lifetime_override_in_years, render.lifetime_is_engine_fallback, render.embodied_co2_override_in_kg) == (20.0, True, 0.0)
+        assert "service life is the engine's fallback of 20 years" in note and "embodied CO2" in note
+        assert "investment of zero" not in note
+
     def test_a_class_with_a_row_is_priced_by_the_row(self) -> None:
         """Air sealing has an Irish row: the facts carry no price of their own."""
         facts = facts_of({"id": "shallow_air_tightness_measures"})
@@ -420,6 +533,14 @@ class TestTheEngine:
         for subject, item in facts.items():
             assert self.resolve(subject, item).device_cost.maximum == 0.0
 
+    def test_the_engine_books_a_band_without_a_row(self) -> None:
+        """No row for the render in the shipped data: the engine books the band's 3,460 to 6,920 EUR and no maintenance."""
+        facts = facts_of({"id": "facade_surface", "options": {"finish": "render_full_height"}, "cost": House.BAND})
+        costing = self.resolve("facade_surface", facts)
+
+        assert (costing.device_cost.minimum, costing.device_cost.maximum) == pytest.approx((3460.0, 6920.0))
+        assert costing.maintenance_rate.maximum == 0.0
+
     def test_a_registered_ventilation_system_is_replaced_and_its_removal_priced(self) -> None:
         """A heat-recovery system of 2010 the house has is the asset the new one replaces."""
         entry = {"id": "ventilation_system", "options": {"type_of_system": "mechanical_ventilation_with_heat_recovery"}}
@@ -439,7 +560,9 @@ class TestTheBuilder:
     def build(request: Request, whitelist: Whitelist) -> EconomicContextResult:
         """Build the whole context of *request* under *whitelist*."""
         applied = apply(request, request.measures, whitelist)
-        return EconomicContextBuilder(request, applied, dict(House.BUILDING), heating_reference_temperature_in_celsius=House.DESIGN_TEMPERATURE_IN_CELSIUS).build()
+        return EconomicContextBuilder(
+            request, applied, dict(House.BUILDING), heating_reference_temperature_in_celsius=House.DESIGN_TEMPERATURE_IN_CELSIUS, whitelist=whitelist
+        ).build()
 
     def test_a_listed_measure_has_no_subject_so_no_calculation_changes(self) -> None:
         """With the committed list both measures are ``not_implemented_yet``: no subject, no fact, no register entry."""
@@ -449,7 +572,7 @@ class TestTheBuilder:
 
     def test_an_acted_on_measure_s_subject_is_in_the_context(self) -> None:
         """Without the entries both subjects are cost facts of the context, each named by its measure."""
-        result = self.build(request_with(*self.ENTRIES), acting_on_everything())
+        result = self.build(request_with(*self.ENTRIES), acting_on("consumer_unit", "shallow_air_tightness_measures"))
         subjects = {item.subject for item in result.context.extra_cost_facts}
 
         assert {"consumer_unit", "shallow_air_tightness_measures"} <= subjects

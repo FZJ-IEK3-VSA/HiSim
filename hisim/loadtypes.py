@@ -623,7 +623,7 @@ class ComponentType(str, enum.Enum):
     HEAT_PUMP_BUILDING = "HeatPumpBuilding"  # Heatpump for heating the house
     HEAT_PUMP_DHW = "HeatPumpDHW"  # heatpump for heating domnestic hot water
 
-    # The parts an economics-only measure buys (hisim/renovisor/economics_only_costs.py, bead hisim-economics-only-cost-facts-x4n6):
+    # The parts an economics-only measure buys (hisim/renovisor/economics_only_costs.py):
     # a facade finish and a roof covering, each in m2 of its element, and the add-ons priced beside them.
     FACADE_RENDER = "FacadeRender"
     FACADE_IMPERVIOUS_CLADDING = "FacadeImperviousCladding"
@@ -681,7 +681,7 @@ class ComponentType(str, enum.Enum):
     TRADITIONAL_THERMOSTATS = "TraditionalThermostats"
     SMART_HEATING_CONTROLS = "SmartHeatingControls"
     SMALL_HYDRO_TURBINE = "SmallHydroTurbine"
-    # The wallbox and its installation for one electric car charged at home; never the car (owner, 2026-12-21).
+    # The wallbox and its installation for one electric car charged at home; never the car, which a household buys with or without a renovation.
     HOME_CHARGER = "HomeCharger"
 
 

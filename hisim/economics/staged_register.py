@@ -68,6 +68,8 @@ class StagedRegister:
       one: the new part is bought and the old one written off. One old part is replaced by one new part, in the order of
       the cost facts. Without a new part of the class it is removed.
     - A part the house had before the plan is answered by the inventory by asset class, as on the reference.
+    - An inventory entry bound to a part by name answers that part and no other, until an earlier stage bought the part.
+      Example: the house's old roof covering is bound to "roof_covering", the measure that replaces it.
     - A new part replaces the inventory entries that declare its class as their replacement. A kept inventory entry of
       its class answers it only if no other part has a claim to it (`unclaimed`); otherwise the new part is bought.
     """
@@ -117,11 +119,14 @@ class StagedRegister:
             replacing[part.facts.asset_class] += 1
             entries.append(part.entry(successor, plan_year_zero, replaced_in_year=from_years[-1]))
 
-        answered = kept | {entry.subject for entry in entries}
         register = inputs[-1].existing_assets
         inventory = register.assets if register is not None else []
+        bought_before: Set[str] = set().union(*charged_by_stage[1:-1])
+        entries.extend(asset for asset in inventory if asset.subject in current and asset.subject not in bought_before)
+        answered = kept | {entry.subject for entry in entries}
         # What an earlier purchase replaced has left the house; a class declared only now has replaced nothing yet.
-        standing = [asset for asset in inventory if not installed_classes.intersection(asset.replaced_by_asset_classes) - newly_replaced]
+        unbound = [asset for asset in inventory if asset.subject is None]
+        standing = [asset for asset in unbound if not installed_classes.intersection(asset.replaced_by_asset_classes) - newly_replaced]
         for asset_class in dict.fromkeys(facts.asset_class for facts in current.values()):
             declared = [asset for asset in standing if asset_class in asset.replaced_by_asset_classes]
             same_class = [asset for asset in standing if asset.asset_class is asset_class]

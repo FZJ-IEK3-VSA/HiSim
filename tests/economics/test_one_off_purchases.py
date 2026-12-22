@@ -1,8 +1,8 @@
-"""A one-off purchase is booked once and never renewed (`ComponentCostFacts.one_off`, bead hisim-economics-only-cost-facts-x4n6).
+"""A one-off purchase is booked once and never renewed (`ComponentCostFacts.one_off`).
 
 An assessment, a survey or the removal of a chimney is bought once: nothing wears out, so the engine books no
 replacement at the end of a service life and credits no residual value at the horizon, whatever life the cost row
-states. Every other subject keeps the replacement and residual rules of §3.6. The rule holds in a single evaluation
+states. Every other subject keeps the replacement and residual rules of a device. The rule holds in a single evaluation
 (`build_investment_schedule`) and in a staged plan, whose residual values are recomputed on the spliced timeline
 (`StagedEvaluator._residual_entries`).
 """

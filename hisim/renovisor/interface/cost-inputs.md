@@ -333,8 +333,9 @@ of `asset_classes` therefore states both beside its key:
 To name a row, find the entry whose `result_value` equals the row's `asset_class` and show its
 `name`; the values are unique, and every asset class a result can state has an entry. A row
 `envelope_<element>` is a kept element, named by `envelope_elements[<element>]`, since its
-asset class is only the product it would be renewed with. A row of kind `carrier` is named by
-`carriers[<subject>]`, and a measure's row without an asset class by `measures[<measure_id>]`.
+asset class is only the product it would be renewed with. A row `existing_<measure_id>`, such as
+`existing_roof_covering`, is a part the house has and no measure renews; it is named by its asset
+class like any other row. A row of kind `carrier` is named by `carriers[<subject>]`, and a measure's row without an asset class by `measures[<measure_id>]`.
 The rows the engine adds itself (`financing`, `replacement reserve`, `co2 damage`) have no
 asset class and no table; their subject is readable. A translation replaces `name` and keeps
 `result_value`.

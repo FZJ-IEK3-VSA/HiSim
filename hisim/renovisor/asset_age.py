@@ -20,18 +20,18 @@ from hisim.renovisor.simulation import SimulationSetup
 class UnknownAge:
     """How old an existing device is when the request does not say: half-way through its life.
 
-    Owner decision of 2026-09-26. A device whose ``installation_year`` the request leaves out is
+    A device whose ``installation_year`` the request leaves out is
     assumed to be at **mid-life**: installed in the price basis year less half its service life,
-    rounded to whole years, and never before the building's construction year. The earlier default,
-    "as old as the house", made every undated boiler, buffer and meter of a 1975 house fifty years
-    old, i.e. worn out, so the do-nothing reference replaced all of it in year 1 and the anyway
-    credit of every replacement was the whole like-for-like price. Mid-life is the expectation for
+    rounded to whole years, and never before the building's construction year. Taking it
+    "as old as the house" instead would make every undated boiler, buffer and meter of a 1975 house fifty years
+    old, i.e. worn out, so the do-nothing reference would replace all of it in year 1 and the anyway
+    credit of every replacement would be the whole like-for-like price. Mid-life is the expectation for
     a device of unknown age in a house that is being kept running.
 
     It applies to the heat generator, the devices of :class:`DeviceAssets` and the equipment of
-    :class:`TwinEquipment`, and since 2026-09-27 to the five envelope elements too (hisim-ryw1):
-    the reference renews the fabric at the end of its life, and "as old as the building" put every
-    element of an old house in year 1 at once.
+    :class:`TwinEquipment`, to the five envelope elements and to the building parts an economics-only
+    measure renews: the reference renews them at the end of their life, and "as old as the building"
+    would put every one of an old house in year 1 at once.
 
     Both inputs are the engine's own. The price basis year is the one the run prices at
     (:func:`~hisim.economics.evaluator.effective_price_basis_year` for the calculation's country and

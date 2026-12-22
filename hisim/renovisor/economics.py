@@ -79,7 +79,7 @@ from hisim.renovisor.report import MappingReport
 from hisim.renovisor.request import CatalogueTable, House, Measure, Request
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, TabulaBuildingType, ThermalElement
-from hisim.renovisor.whitelist import TranslatorError
+from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
 
 @dataclass(frozen=True)
@@ -645,6 +645,8 @@ class EconomicContextBuilder:
             the new emitters' class -- and which of the equipment components the run has, so a
             subject is stamped with its measure only where it exists. ``None`` stands for the
             baseline twin.
+        whitelist: The parsed ``not_implemented_yet.yaml`` *applied* was made with; the committed one
+            when omitted. A part of the house whose measure it lists stays out of the economics.
     """
 
     #: The request field naming when a device or an element was installed (E-spec §7), on the
@@ -856,8 +858,10 @@ class EconomicContextBuilder:
         heating_reference_temperature_in_celsius: Optional[float] = None,
         baseline_twin: Optional[RealizedTwin] = None,
         plan_twin: Optional[RealizedTwin] = None,
+        whitelist: Optional[Whitelist] = None,
     ) -> None:
         """Store the inputs; nothing is read until :meth:`build`."""
+        self._whitelist = whitelist if whitelist is not None else Whitelist.load()
         self._baseline_twin = baseline_twin
         self._plan_twin = plan_twin if plan_twin is not None else baseline_twin
         self._request = request
@@ -885,7 +889,7 @@ class EconomicContextBuilder:
         """
         result = EconomicContextResult(context=EconomicContext())
         existing_heating = self._generator_asset(result)
-        only_facts, only_assets = EconomicsOnlyCosts(self._request, self._applied, self._envelope, self._floor_area()).build(result)
+        only_facts, only_assets = EconomicsOnlyCosts(self._request, self._applied, self._envelope, self._floor_area(), whitelist=self._whitelist).build(result)
         register = ExistingAssetRegister(assets=[*self._register_assets(result, existing_heating), *only_assets])
         facts = self._envelope_cost_facts(result)
         kept_elements, living_area = self._kept_element_facts(result), self._living_area(result)
@@ -904,7 +908,7 @@ class EconomicContextBuilder:
         )
         self._record_device_subjects(result)
         MeasureSubjects.record(self._applied, result)
-        result.replaces_subjects = self._replaces_subjects(result, facts, register)
+        result.replaces_subjects.update(self._replaces_subjects(result, facts, register))
         return result
 
     # ------------------------------------------------------------------ the stated leaves
@@ -956,11 +960,12 @@ class EconomicContextBuilder:
         return InventoryPaths.occurrence_option(occurrence, cls.INSTALLATION_YEAR_KEY)
 
     @classmethod
-    def stated_leaves(cls, document: Mapping[str, Any]) -> List[Tuple[str, Any, str]]:
+    def stated_leaves(cls, document: Mapping[str, Any], whitelist: Whitelist) -> List[Tuple[str, Any, str]]:
         """The economics-only leaves one request states, with the value and the report note.
 
-        The installation years and the ``applicant`` block feed the economic context and no
-        simulation component. The heat pump's rated SCOP is not one of them: it describes the pump
+        The installation years, the parts of the house an economics-only measure may renew
+        (:meth:`EconomicsOnlyCosts.stated_leaves`) and the ``applicant`` block feed the economic
+        context and no simulation component. The heat pump's rated SCOP is not one of them: it describes the pump
         in the house, which no subsidy is ever decided for, and it is physics (renovisorissues #8).
         The translator records them *before* its stages run -- the fail-loud stage that accounts for
         every leftover leaf runs inside the translation, while the builder, which needs the
@@ -969,6 +974,7 @@ class EconomicContextBuilder:
 
         Args:
             document: The validated request.
+            whitelist: The list the translation asks; a leaf of a measure it lists as a whole is not read.
 
         Returns:
             One ``(request path, value, sentence)`` per stated leaf: the inventory's in path order,
@@ -977,7 +983,7 @@ class EconomicContextBuilder:
         leaves: List[Tuple[str, Any, str]] = []
         inventory = document.get(InventoryPaths.ROOT, {})
         if isinstance(inventory, Mapping):
-            leaves.extend(cls._stated_inventory_years(inventory))
+            leaves.extend([*cls._stated_inventory_years(inventory), *EconomicsOnlyCosts.stated_leaves(document, whitelist)])
         applicant = document.get(cls.APPLICANT_KEY)
         if isinstance(applicant, Mapping):
             for name in (cls.APPLICANT_ROLE_KEY, *cls.APPLICANT_FIELDS):
@@ -1229,7 +1235,7 @@ class EconomicContextBuilder:
             block = self._raw_original.get(device.house_block)
             if not isinstance(block, Mapping):
                 continue
-            stated = self._as_positive_float(block.get(device.size_key) if device.size_key else None)
+            stated = positive_number(block.get(device.size_key) if device.size_key else None)
             # The request's unit is not always the register's: the array's field is in watts and
             # the cost database prices photovoltaics per kilowatt, so the row carries the factor
             # between them.
@@ -2148,20 +2154,4 @@ class EconomicContextBuilder:
 
     def _floor_area(self) -> Optional[float]:
         """The conditioned floor area the translated building carries, or ``None``."""
-        return self._as_positive_float(self._building.get(self.FLOOR_AREA_KEY))
-
-    @staticmethod
-    def _as_positive_float(value: Any) -> Optional[float]:
-        """One raw request or config value as a positive number, or ``None``.
-
-        What to do when the answer is ``None`` is the caller's decision and differs per call site,
-        which is why the helper returns the absence rather than a substitute for it; the shape
-        check itself is :func:`~hisim.renovisor.layers.positive_number`.
-
-        Args:
-            value: Whatever the request or the translated config carried.
-
-        Returns:
-            The value as a float, or ``None`` when it is not a positive number.
-        """
-        return positive_number(value)
+        return positive_number(self._building.get(self.FLOOR_AREA_KEY))

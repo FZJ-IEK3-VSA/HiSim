@@ -362,13 +362,12 @@ class TestEuroPerKilowattHourBasis:
 
     #: The as-published wood-chip quotes in EUR/t (min, best estimate, max), with the words each shipped row's
     #: notes state them in, per (country, years). The legacy rows are degenerate bands.
+    #: The Irish row is not here: SEAI itself states its price per kWh.
     WOOD_CHIP_QUOTES_IN_EUR_PER_TON = (
         ("DE", (2018, 2019, 2020, 2021, 2022, 2023, 2024, 2050), "96 EUR/t", (96.0, 96.0, 96.0)),
         ("AT", (2025, 2040), "307.02 EUR/t", (307.02, 307.02, 307.02)),
         ("DE", (2026,), "90/120/160 (min/best_estimate/max) EUR/t", (90.0, 120.0, 160.0)),
         ("DE", (2035,), "100/140/190 (min/best_estimate/max) EUR/t", (100.0, 140.0, 190.0)),
-        ("IE", (2026,), "120/160/210 (min/best_estimate/max) EUR/t", (120.0, 160.0, 210.0)),
-        ("IE", (2035,), "130/175/230 (min/best_estimate/max) EUR/t", (130.0, 175.0, 230.0)),
     )
     #: The AI-estimate rows' as-published emission factor, per tonne of chips.
     WOOD_CHIP_AI_EMISSION_IN_KG_PER_TON = 80.0

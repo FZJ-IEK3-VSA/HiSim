@@ -553,12 +553,16 @@ class TestTheNaturalGasEmissionFactors:
     NET_FACTORS_IN_KG_PER_KWH_NCV = {
         **{("DE", year): 0.24 for year in (2018, 2019, 2020, 2021, 2022, 2024, 2050)},
         ("DE", 2023): 0.247,
-        **{(country, year): 0.20 for country in ("DE", "IE") for year in (2026, 2035)},
+        **{("DE", year): 0.20 for year in (2026, 2035)},
     }
 
     #: The factors a source states per kWh of GCV itself, taken unconverted: Umweltbundesamt AT REP-0888, Erdgas
-    #: (fossil) (Brennwert), 181 + 44 upstream = 225 g CO2-eq/kWh.
-    GROSS_FACTORS_IN_KG_PER_KWH_GCV = {("AT", 2025): 0.225, ("AT", 2040): 0.225}
+    #: (fossil) (Brennwert), 181 + 44 upstream = 225 g CO2-eq/kWh; SEAI IE conversion factors, natural gas (GCV),
+    #: 184.7 g CO2/kWh from combustion in 2025.
+    GROSS_FACTORS_IN_KG_PER_KWH_GCV = {("AT", 2025): 0.225, ("AT", 2040): 0.225, ("IE", 2026): 0.1847}
+
+    #: The words by which the notes of a row say that its factor is the source's own figure per kWh of GCV, by country.
+    GROSS_FACTOR_WORDS = {"AT": "Brennwert", "IE": "SEAI's own figure per kWh of GCV"}
 
     @staticmethod
     def _natural_gas_rows(database):
@@ -587,11 +591,11 @@ class TestTheNaturalGasEmissionFactors:
             assert rows[key].emission_factor_in_kg_per_kwh == round(net_factor / gross_over_net, 4), key
 
     def test_a_gcv_factor_is_the_sources_own_figure(self, database):
-        """The Austrian rows ship the source's Brennwert figure, and their notes say so."""
+        """The Austrian and Irish rows ship the source's own figure per kWh of GCV, and their notes say so."""
         rows = self._natural_gas_rows(database)
         for key, gross_factor in self.GROSS_FACTORS_IN_KG_PER_KWH_GCV.items():
             assert rows[key].emission_factor_in_kg_per_kwh == pytest.approx(gross_factor), key
-            assert "Brennwert" in rows[key].notes, key
+            assert self.GROSS_FACTOR_WORDS[key[0]] in rows[key].notes, key
 
     def test_every_natural_gas_row_states_its_conversion_in_its_notes(self, database):
         """The notes name the decision, so a reader of the data file finds why the factor differs from its source."""

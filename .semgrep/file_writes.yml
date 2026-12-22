@@ -69,7 +69,8 @@ rules:
         # hisim.caching.atomic_cache_write; the LoadProfileGenerator's binaries are installed and
         # its calculations computed below the cache directory (PylpgWorkspace.binary_root and
         # PylpgWorkspace.work_root), where the local source writes each calculation's request
-        # (calcspec.json) and the profile store its count of newly computed profiles
+        # (calcspec.json), the service source unpacks the results it downloads there and the profile
+        # store writes its count of newly computed profiles
         # (<cache>/lpg/newly_computed/).
         - /hisim/caching/
         - /hisim/components/building/building.py
@@ -77,6 +78,7 @@ rules:
         - /hisim/components/generic_pv_system/pv_system.py
         - /hisim/components/solar_thermal_system.py
         - /hisim/components/weather/weather.py
+        - /hisim/lpg/service.py
         - /hisim/lpg/sources.py
         - /hisim/lpg/store.py
         - /hisim/lpg/workspace.py

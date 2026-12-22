@@ -73,6 +73,7 @@ class RecordingSource(LocalPylpgSource):
         """Record the batch's seeds and yield one set of files per calcspec, each naming its seed."""
         self.batches.append([calcspec.random_seed for calcspec in calcspecs])
         self.cache_directories.append(cache_directory)
+        self.newly_computed = list(calcspecs)
         yield (LpgResultFiles(str(calcspec.random_seed), "", "", "", "", "") for calcspec in calcspecs)
 
     @staticmethod

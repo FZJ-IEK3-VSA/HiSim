@@ -352,6 +352,19 @@ configuration's step got.
   `RENOVISOR_LPG_KEY`, and a run that has a miss to submit fails when it is unset. `unix://`: no key. All misses
   are submitted, then polled until a deadline; each zip is checked against the manifest's sha256 and unpacked
   below the cache directory. A 504 is a failed job and is not retried (bead `hisim-lpg-service-mode-r6b2`).
+  As built in PR 9 (`hisim/lpg/service.py`):
+  - **Release.** The version of the channel `prod` must run the release the calcspecs name (`lpg_version` of its
+    `/measures`), else the batch is refused before anything is submitted. The manifest of every result must state
+    that release and the calcspec's seed.
+  - **Failures.** Failed jobs, 504s and jobs that did not end within 35 minutes are reported in one error once all
+    others have ended. A missing or wrong key, no connection, and any other refusal end the batch at once. Nothing
+    is retried, and nothing is computed locally instead.
+  - **Request.** It is the local source's request without `PathToDatabase` and `CalcSpec.OutputDirectory`, built
+    without the LPG's binaries.
+  - **Key.** It is read from the environment for each request, sent only over `https`, stored in no attribute, and
+    blanked out of every answer before anything of it reaches an error or a log.
+  - **Disk.** Only the files the reader reads are unpacked, about 0.1 of 3.5 GB; one household is on disk at a time.
+    None of them lies below `Temporary Files/`, which the service leaves out of its zip.
 - **The source (D9).** `SimulationParameters.lpg_source` chooses `LocalPylpgSource` or `PylpgServiceSource` for
   every calcspec of the calculation; the default is `LOCAL_PYLPG`, so a run without a key works as today. The
   shipped profile is read by `ShippedProfileSource` whatever the field says. The component's
@@ -517,7 +530,12 @@ configuration's step got.
 - **Seeds.** Unit tests of `LpgCalcSpec.numbered`: one household gets 1; a list of two equal households gets 1 and
   2; two configurations are counted through; a shipped profile is skipped; the same input gives the same seeds.
 - **Parity of the service.** The same calcspec from `LocalPylpgSource` and `PylpgServiceSource` gives the same
-  `LpgHouseholdResult` (bead `r6b2`'s acceptance).
+  `LpgHouseholdResult` (bead `r6b2`'s acceptance), bit for bit, with one exception: the guids in the `Device` record
+  of each flexibility event (`flexibility[].Device...Guid.StrVal`). The LPG draws them anew in every run, so two local
+  runs differ in them too (§7). HiSim reads none of them. `scripts/compare_lpg_profiles.py` compares two cache entries
+  by this rule. The tests of PR 9 run against a local stand-in and prove that both sources send the same request and
+  that no value is lost on the way; that the two LPG builds give the same numbers needs one comparison with the real
+  service (§11).
 - **Goldens.** Every PR marked "no number changes" in §9 passes the golden gate without a re-bless. The
   `CarDriving` PR is verified by a script that compares every value of the renamed keys.
 - **The plan.** Unit tests of `PreparationPlan`: order from `reads`, the own configuration before another
@@ -555,6 +573,10 @@ column is the spread between two seeds on 10.10.0 (0 and 1), the yardstick of §
   2 GB of JSON). The run time is the same, about two minutes a household.
 - Since bead `hisim-lpg-delete-working-directories-q3vd` the local source keeps one working directory at a time: a
   batch of two households peaks at 4.8 GB instead of 9.6 GB.
+- HiSim's request for CHR01 with a car gives 168 MB of zipped results (3.5 GB unpacked), measured on a local run packed
+  as the backend's guide describes. The service fails a job above 190 MB. CHR05, a family with three children and two
+  cars, gives 204 MB and would fail there. Without `CalcOption.JsonHouseholdSumFiles`, whose files HiSim does not
+  read, it is 184 MB, and the series of CHR01 stay the same bit for bit. HiSim still asks for the option.
 - Two runs of one calcspec give the same series, car data and flexibility events bit for bit, except for the guids in
   the events' `Device` records (instance, category, class, load type, location), which the LPG draws anew in each run.
 
@@ -704,6 +726,10 @@ service).
   a fixed seed, although the field's docstring speaks of -1. PR 4 confirmed it on a written request: the JSON of
   pylpg 0.1.1's unseeded default settings holds `"RandomSeed": 0` (`tests/lpg/test_calcspec.py`), and CHR01 computed
   afresh with the seed 0 stated gives the series of the unseeded request bit for bit.
-- Whether LPG 11.0.0 from pylpg 0.2.0's wheel and from the backend's pylpg commit `4538014e` are the same build.
+- Whether LPG 11.0.0 from pylpg 0.2.0's wheel and from the backend's pylpg commit `4538014e` are the same build. The
+  release check of §4.7 compares version numbers, which cannot tell two builds of one release apart. The first
+  comparison with the real service settles it.
+- Whether the service's answers have the form its guide of 2026-12-21 describes; the stand-in of PR 9 is built from
+  that guide.
 - Whether the backend wants a progress line for the preparation phase of a RenoVisor run.
 - No run time or memory was measured for this spec.

@@ -23,11 +23,13 @@ from hisim import log
 from hisim.caching.client import CacheClient, CacheEntry
 from hisim.caching.keys import CacheKey
 from hisim.caching.locations import CacheLocations
+from hisim.loadtypes import LpgSourceKind
 from hisim.lpg import result_files
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgMinuteProfile
 from hisim.lpg.result_files import LpgResultReader
-from hisim.lpg.sources import LocalPylpgSource, ShippedProfileRequest
+from hisim.lpg.service import LpgServiceClient, PylpgServiceSource
+from hisim.lpg.sources import LocalPylpgSource, LpgSource, ShippedProfileRequest
 from hisim.lpg.workspace import PylpgWorkspace
 
 
@@ -46,19 +48,7 @@ class LpgProfileStore:
     #: Where below a cache directory the count of newly computed profiles is kept.
     NEWLY_COMPUTED_DIRECTORY: ClassVar[Tuple[str, ...]] = ("lpg", "newly_computed")
 
-    #: Logged beside a failure of the local LoadProfileGenerator, never in place of its traceback. The predefined
-    #: profile is not a degraded version of the requested household but a different one, so whoever switches to it
-    #: has to know that the numbers stop being comparable (roadmap/pylpg_flakiness.md F1).
-    UNREACHABLE_SOURCE_GUIDANCE: ClassVar[str] = (
-        "Occupancy profile could not be obtained in USE_LOCAL_LPG mode; the underlying error follows this message.\n"
-        "\n"
-        "USE_LOCAL_LPG generates the profile locally with pylpg. If it cannot run here, set\n"
-        "data_acquisition_mode on UtspLpgConnectorConfig to\n"
-        "  USE_PREDEFINED_PROFILE - use a shipped profile; NOTE this is a DIFFERENT household\n"
-        "                           and results are not comparable with computed ones."
-    )
-
-    def __init__(self, cache_locations: Union[CacheLocations, str, Sequence[str]], source: LocalPylpgSource) -> None:
+    def __init__(self, cache_locations: Union[CacheLocations, str, Sequence[str]], source: LpgSource) -> None:
         """Bind the store to the cache it reads and writes and to the source that computes its misses.
 
         Args:
@@ -98,8 +88,8 @@ class LpgProfileStore:
         """Return the minute profile of every calcspec, in their order: cached ones read, the others computed together.
 
         Equal calcspecs are looked up and computed once. The misses go to the source in one call, are read from
-        their result files, written to the cache and counted (:meth:`count_newly_computed`). A failure of the source
-        is raised unchanged.
+        their result files and written to the cache; those the source newly computed are counted
+        (:meth:`count_newly_computed`). A failure of the source is raised unchanged.
 
         Args:
             calcspecs: the households, in any order, duplicates allowed.
@@ -118,10 +108,14 @@ class LpgProfileStore:
             log.information(f"LPG data is not in the cache; {len(misses)} profiles are computed by {self.source.NAME}.")
             # The misses' entries all lie in the first writable cache directory, where the source computes too.
             cache_directory = os.path.dirname(entries[misses[0]].path)
-            for calcspec, profile in zip(misses, self.computed_profiles_of(misses, cache_directory)):
+            try:
+                computed = self.computed_profiles_of(misses, cache_directory)
+            finally:
+                # Also when the batch failed: what was computed for it was computed.
+                self.count_newly_computed(cache_directory, self.source.newly_computed)
+            for calcspec, profile in zip(misses, computed):
                 self.write_entry(entries[calcspec], profile)
                 profiles[calcspec] = profile
-            self.count_newly_computed(cache_directory, misses)
         return [profiles[calcspec] for calcspec in calcspecs]
 
     @classmethod
@@ -131,16 +125,15 @@ class LpgProfileStore:
         """Return the minute profile of every request, in their order: the preparation phase's producer of household results.
 
         The calcspecs are answered together by a store on the run's cache directories (:meth:`results_of`), whose
-        misses the local LoadProfileGenerator computes in working directories numbered from
-        :meth:`hisim.lpg.workspace.PylpgWorkspace.default_base_index`. A shipped profile is read from its files. A
-        failure of the source is raised unchanged, after :attr:`UNREACHABLE_SOURCE_GUIDANCE` was logged.
+        misses the source of the run's parameters computes (:meth:`source_for`). A shipped profile is read from its files.
+        A failure of the source is raised unchanged, after its ``FAILURE_GUIDANCE`` was logged; no other source steps in.
 
         Example: ``produce_household_results([calcspec_of_chr01, ShippedProfileRequest(...)], parameters)`` gives the
         computed CHR01 and the shipped profile, in that order.
 
         Args:
             requests: the households, calcspecs and shipped profiles in any order.
-            simulation_parameters: the run's ``SimulationParameters``, for its cache directories.
+            simulation_parameters: the run's ``SimulationParameters``, for its cache directories and its source.
 
         Returns:
             List[LpgMinuteProfile]: one profile per request, in the order given.
@@ -148,18 +141,36 @@ class LpgProfileStore:
         calcspecs = [request for request in requests if isinstance(request, LpgCalcSpec)]
         computed: Iterator[LpgMinuteProfile] = iter(())
         if calcspecs:
-            store = cls(simulation_parameters.cache_locations(), LocalPylpgSource(PylpgWorkspace.default_base_index()))
+            store = cls(simulation_parameters.cache_locations(), cls.source_for(simulation_parameters))
             try:
                 computed = iter(store.results_of(calcspecs))
             except Exception:
                 # Unwrapped on purpose: the original exception and its traceback reach the caller untouched, with the
                 # guidance printed beside it rather than instead of it.
-                log.error(cls.UNREACHABLE_SOURCE_GUIDANCE)
+                log.error(store.source.FAILURE_GUIDANCE)
                 raise
         return [
             next(computed) if isinstance(request, LpgCalcSpec) else LpgResultReader.minute_profile(request.result_files)
             for request in requests
         ]
+
+    @staticmethod
+    def source_for(simulation_parameters: Any) -> LpgSource:
+        """Return the source that computes a run's households, as ``SimulationParameters.lpg_source`` says (D9).
+
+        Example: with ``LOCAL_PYLPG``, the default, it is the local LoadProfileGenerator, in working directories numbered
+        from :meth:`hisim.lpg.workspace.PylpgWorkspace.default_base_index`; with ``PYLPG_SERVICE`` the backend's service at
+        ``lpg_service_address``. Nothing is computed or sent yet, so a run whose households are all cached needs no key.
+
+        Args:
+            simulation_parameters: the run's ``SimulationParameters``.
+
+        Returns:
+            LpgSource: the source.
+        """
+        if simulation_parameters.lpg_source is LpgSourceKind.PYLPG_SERVICE:
+            return PylpgServiceSource(LpgServiceClient(simulation_parameters.lpg_service_address))
+        return LocalPylpgSource(PylpgWorkspace.default_base_index())
 
     def computed_profiles_of(self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> List[LpgMinuteProfile]:
         """Have the source compute the calcspecs, reading each one's minute profile before the source goes on to the next.
@@ -183,14 +194,16 @@ class LpgProfileStore:
 
         Args:
             cache_directory: the cache directory the profiles were computed for.
-            calcspecs: the newly computed households.
+            calcspecs: the newly computed households; without any, nothing is written.
 
         Returns:
             str: the path of the count, ``<cache>/lpg/newly_computed/<process id>.jsonl``.
         """
         directory = os.path.join(cache_directory, *self.NEWLY_COMPUTED_DIRECTORY)
-        os.makedirs(directory, exist_ok=True)
         path = os.path.join(directory, f"{os.getpid()}.jsonl")
+        if not calcspecs:
+            return path
+        os.makedirs(directory, exist_ok=True)
         with open(path, "a", encoding="utf-8") as count:
             for calcspec in calcspecs:
                 line = {"calcspec": json.loads(calcspec.canonical_json()), "source": self.source.NAME}

@@ -18,7 +18,7 @@ import datetime
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, Generator, Iterator, List, Optional, Sequence, Tuple, cast
+from typing import Any, ClassVar, Generator, Iterator, List, Optional, Protocol, Sequence, Tuple, cast
 
 from pylpg import lpg_execution
 from pylpg.lpgdata import HouseTypes
@@ -111,6 +111,22 @@ class ShippedProfileSource:
         )
 
 
+class LpgSource(Protocol):
+    """What the profile store asks of a source that computes households: the local pylpg or the backend's service."""
+
+    #: The source's name, as the store's count of newly computed profiles records it.
+    NAME: ClassVar[str]
+    #: Logged beside a failure of the source, never in place of it.
+    FAILURE_GUIDANCE: ClassVar[str]
+    #: The calcspecs of the last batch that were computed for it, also when the batch failed afterwards.
+    newly_computed: List[LpgCalcSpec]
+
+    def result_files_of(
+        self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str
+    ) -> contextlib.AbstractContextManager[Iterator[LpgResultFiles]]:
+        """Hand over the paths of each calcspec's result files in turn; each set is readable until the next is asked for."""
+
+
 class LocalPylpgSource:
     """Computes households with the LoadProfileGenerator installed below the cache directory, one after another.
 
@@ -122,6 +138,18 @@ class LocalPylpgSource:
 
     #: The source's name, as the store's count of newly computed profiles records it.
     NAME: ClassVar[str] = "LOCAL_PYLPG"
+
+    #: Logged beside a failure of the local LoadProfileGenerator, never in place of its traceback. The predefined
+    #: profile is not a degraded version of the requested household but a different one, so whoever switches to it
+    #: has to know that the numbers stop being comparable (roadmap/pylpg_flakiness.md F1).
+    FAILURE_GUIDANCE: ClassVar[str] = (
+        "Occupancy profile could not be obtained in USE_LOCAL_LPG mode; the underlying error follows this message.\n"
+        "\n"
+        "USE_LOCAL_LPG generates the profile locally with pylpg. If it cannot run here, set\n"
+        "data_acquisition_mode on UtspLpgConnectorConfig to\n"
+        "  USE_PREDEFINED_PROFILE - use a shipped profile; NOTE this is a DIFFERENT household\n"
+        "                           and results are not comparable with computed ones."
+    )
 
     #: The house every household is computed in: one without any infrastructure, so only the household consumes.
     HOUSE_TYPE: ClassVar[str] = HouseTypes.HT23_No_Infrastructure_at_all
@@ -155,6 +183,8 @@ class LocalPylpgSource:
         self.base_calculation_index = base_calculation_index
         #: Every index whose working directory this source has claimed and not yet released.
         self.claimed_calculation_indices: List[int] = []
+        #: The calcspecs of the last batch that were computed, all of them unless the batch failed (:class:`LpgSource`).
+        self.newly_computed: List[LpgCalcSpec] = []
 
     @contextlib.contextmanager
     def result_files_of(self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> Iterator[Iterator[LpgResultFiles]]:
@@ -174,6 +204,7 @@ class LocalPylpgSource:
         Yields:
             Iterator[LpgResultFiles]: one set of paths per calcspec, each computed when it is asked for.
         """
+        self.newly_computed = []
         # Closed here and not left to the garbage collector: a reader's exception keeps the suspended iterator alive
         # through its traceback, and with it the working directory.
         with contextlib.closing(self.files_one_calcspec_at_a_time(calcspecs, cache_directory)) as result_files:
@@ -194,7 +225,9 @@ class LocalPylpgSource:
         for ordinal, calcspec in enumerate(calcspecs):
             calculation_index = PylpgWorkspace.calculation_index(self.base_calculation_index, ordinal)
             try:
-                yield LpgResultFileNames.in_folder(self.result_folder_of(calculation_index, calcspec, cache_directory))
+                result_folder = self.result_folder_of(calculation_index, calcspec, cache_directory)
+                self.newly_computed.append(calcspec)
+                yield LpgResultFileNames.in_folder(result_folder)
             finally:
                 # Runs whether the files were read, the calculation raised or the iterator was closed. The directory
                 # is resolved from the index claimed, which is known before the calculation starts, so a failure

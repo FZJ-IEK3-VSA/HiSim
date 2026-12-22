@@ -8,6 +8,7 @@ enum and ``LOGGING_DEFAULT_LEVEL`` constants, and :func:`hisim.log.console`
 """
 
 import io
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -181,3 +182,29 @@ def test_console_rejects_positional_options_and_conflicting_error_and_stream() -
         console_fn("oops", stream)  # pylint: disable=too-many-function-args
     with pytest.raises(ValueError, match="error=True"):
         log.console("conflict", error=True, stream=stream)
+
+
+@pytest.mark.base
+def test_every_message_carries_the_time_it_was_logged(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """The console and the log file show the UTC time of the call, also for a message buffered before ``setup``."""
+
+    class Clock(datetime):
+        """A clock the test sets."""
+
+        current = datetime(2026, 12, 22, 16, 8, 31, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, tz: Any = None) -> Any:
+            """Return the set time; the logger must ask for UTC."""
+            assert tz is timezone.utc
+            return cls.current
+
+    monkeypatch.setattr(log, "datetime", Clock)
+    logger = log.Logger()
+    logger.log(LogPrio.INFORMATION, "buffered")
+    Clock.current = datetime(2026, 12, 22, 16, 9, 0, tzinfo=timezone.utc)
+    logger.setup(str(tmp_path))
+    logger.log(LogPrio.WARNING, "written")
+
+    assert capsys.readouterr().out == "IFO:2026-12-22 16:08:31 buffered\nWRN:2026-12-22 16:09:00 written\n"
+    assert (tmp_path / "hisim_simulation.log").read_text(encoding="utf-8") == "2026-12-22 16:08:31 buffered\n2026-12-22 16:09:00 written\n"

@@ -38,7 +38,6 @@ def get_input_directory() -> str:
 # Retrieves hisim directory absolute path
 hisim_abs_path = os.path.dirname(os.path.abspath(inspect.getfile(inspect.currentframe())))  # type: ignore
 hisim_inputs = os.path.join(hisim_abs_path, "inputs")
-hisim_results = os.path.join(hisim_abs_path, "results")
 hisim_postprocessing_img = os.path.join(hisim_abs_path, "postprocessing", "report")  # noqa
 
 HISIMPATH: Dict[str, Any] = {
@@ -46,7 +45,6 @@ HISIMPATH: Dict[str, Any] = {
     "cache_dir": os.path.join(hisim_abs_path, "inputs", "cache"),
     "cache_indices": os.path.join(hisim_abs_path, "inputs", "cache", "cache_indices.json"),
     "cfg": os.path.join(hisim_abs_path, "inputs", "cfg.json"),
-    "utsp_results": hisim_results,
     "housing": os.path.join(hisim_inputs, "housing", "data_processed", "episcope-tabula.csv"),
     "housing_reference_temperatures": os.path.join(
         hisim_inputs,

@@ -418,7 +418,8 @@ def test_a_profile_from_the_cache_gives_the_series_of_the_cold_run(tmp_path: pat
     assert generator.runs == 1
     assert_bit_identical(Runs.series(warm), Runs.series(cold))
     assert warm.car_data_dict == cold.car_data_dict == {"car_states": [{}], "car_locations": [{}], "driving_distances": [{}]}
-    assert warm.flexibility_data_dict == cold.flexibility_data_dict == {"flexibility": [{}]}
+    assert [profile.flexibility for profile in warm.computed_minute_profiles()] == [{}]
+    assert warm.computed_minute_profiles() == cold.computed_minute_profiles()
 
 
 @pytest.mark.base
@@ -441,13 +442,13 @@ def test_the_calcspec_names_nothing_of_the_runs_window_timestep_or_threshold(tmp
 
 
 @pytest.mark.base
-def test_the_calcspec_names_the_household_the_year_the_intensity_and_the_release_but_not_the_appliance_flag(
+def test_the_calcspec_names_the_household_the_year_the_intensity_and_the_release(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Catches one household's or one year's profile served for another, or the two appliance variants cached twice.
+    """Catches one household's or one year's profile served for another, for want of a part of the calcspec.
 
     The calcspec states the household, its energy intensity, the year's days, the seed and the LoadProfileGenerator
-    release. Both electricity variants are in one entry, so the appliance flag is not part of it.
+    release.
     """
     week = Runs.parameters(tmp_path, days=7, seconds_per_timestep=60)
     next_year = Runs.parameters(tmp_path, days=7, seconds_per_timestep=60, start=datetime.datetime(2022, 1, 1))
@@ -463,7 +464,6 @@ def test_the_calcspec_names_the_household_the_year_the_intensity_and_the_release
         dataclasses.replace(config, energy_intensity=EnergyIntensityType.EnergyIntensive),
     ):
         assert Runs.calcspecs(week, other_config) != [calcspec]
-    assert Runs.calcspecs(week, dataclasses.replace(config, profile_with_washing_machine_and_dishwasher=False)) == [calcspec]
 
 
 @pytest.mark.base
@@ -619,4 +619,4 @@ def test_a_household_missing_from_the_cache_after_hits_is_counted_once(tmp_path:
         "car_locations": seed_of_each_apartment,
         "driving_distances": seed_of_each_apartment,
     }
-    assert partial.flexibility_data_dict == {"flexibility": seed_of_each_apartment}
+    assert [profile.flexibility for profile in partial.computed_minute_profiles()] == seed_of_each_apartment

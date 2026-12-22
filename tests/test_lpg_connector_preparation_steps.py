@@ -66,8 +66,11 @@ def test_a_computed_occupancy_requests_one_calcspec_per_household_and_refuses_a_
         UtspLpgConnectorConfig.lpg_requests_of(dataclasses.replace(config, calculation_index_for_local_lpg=3), Runs.PARAMETERS, {})
 
 
-def test_the_run_series_request_names_the_households_results_the_window_the_timestep_and_the_appliance_flag() -> None:
-    """Catches a run series keyed without the window, the timestep or a household, or carrying another occupancy's profiles."""
+def test_the_run_series_request_names_the_households_results_the_window_and_the_timestep() -> None:
+    """Catches a run series keyed without the window, the timestep or a household, or carrying another occupancy's profiles.
+
+    The household always publishes the electricity with the washing machine and the dishwasher.
+    """
     config = UtspLpgConnectorConfig.preset_couple_both_at_work("Occupancy")
     first, second = object(), object()
     upstream = {PreparedKind.LPG_HOUSEHOLD_RESULT: (PreparedResult(key="a", result=first), PreparedResult(key="b", result=second))}
@@ -78,7 +81,7 @@ def test_the_run_series_request_names_the_households_results_the_window_the_time
     assert request.minute_profiles == (first, second)
     assert (request.year, request.window_start, request.window_end) == (2021, "2021-01-01T00:00:00", "2021-01-02T00:00:00")
     assert request.seconds_per_timestep == 900
-    assert request.with_flexible_appliances is config.profile_with_washing_machine_and_dishwasher
+    assert request.with_flexible_appliances is True
 
 
 def test_the_phase_seeds_the_households_of_every_configuration_upwards_in_plan_order(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -43,10 +43,6 @@ from hisim.lpg.workspace import PylpgWorkspace
 from hisim.preparation.step import PreparationStep, PreparedKind
 from hisim.preparation.store import SeriesNotPreparedError
 
-# Constants for warm water fallback values used in i_simulate
-DEFAULT_WW_TEMPERATURE_INPUT: float = 40.45  # °C - default warm water temperature fallback
-DEFAULT_WW_MASS_INPUT: float = 9.3  # kg/s - default warm water mass input fallback
-
 
 class LpgDataAcquisitionMode(enum.Enum):
     """Set LPG Data Acquisition Mode."""
@@ -78,23 +74,17 @@ class UtspLpgConnectorConfig(ConfigBase):
     travel_route_set: Optional[JsonReference]
     transportation_device_set: Optional[JsonReference]
     charging_station_set: Optional[JsonReference]
-    profile_with_washing_machine_and_dishwasher: bool
-    predictive_control: bool
-    #: Where the result file is written. Not part of the cache key; see
-    #: :meth:`_clear_non_key_fields`.
-    result_dir_path: str
     name_of_predefined_loadprofile: Optional[str] = "CHR01 Couple both at Work"
     predefined_loadprofile_filepaths: Optional[str] = None
     calculation_index_for_local_lpg: Optional[int] = None
-    cars: Optional[List[str]] = None
 
     def identity(self) -> str:
         """Return a string that says which occupancy this is: everything the configuration states that changes its profile.
 
         The car component stores this string in its configuration, sized from the occupancy through the
         sizing engine, so that a recorded car names the occupancy whose driving profile it uses. The
-        household name alone is not enough: the energy intensity, the travel-route and device sets, the
-        appliance flag and the predefined profile (name and file) all change the profile. The random seed
+        household name alone is not enough: the energy intensity, the travel-route and device sets and
+        the predefined profile (name and file) all change the profile. The random seed
         is not part of it, because the preparation phase numbers the households of the whole calculation and one
         configuration does not know its position. Two equal occupancies of one calculation therefore have the
         same identity and different profiles; the car's cache key hashes the driving profile itself, so
@@ -107,7 +97,7 @@ class UtspLpgConnectorConfig(ConfigBase):
         and readable; the string is written into every recorded energy-system file.
 
         Returns:
-            str: the acquisition mode, household names, energy intensity, the three sets, the appliance flag,
+            str: the acquisition mode, household names, energy intensity, the three sets,
             the predefined profile name and the predefined profile file, separated by ``/``.
         """
         households = self.household if isinstance(self.household, list) else [self.household]
@@ -118,7 +108,6 @@ class UtspLpgConnectorConfig(ConfigBase):
             self._reference_name(self.travel_route_set),
             self._reference_name(self.transportation_device_set),
             self._reference_name(self.charging_station_set),
-            "with-appliances" if self.profile_with_washing_machine_and_dishwasher else "no-appliances",
             str(self.name_of_predefined_loadprofile) if self.name_of_predefined_loadprofile else "-",
             os.path.basename(str(self.predefined_loadprofile_filepaths)) if self.predefined_loadprofile_filepaths else "-",
         ]
@@ -267,13 +256,14 @@ class UtspLpgConnectorConfig(ConfigBase):
         and 900; the producer cuts both profiles to the week and sums them in list order.
 
         Args:
-            config: the configuration, as the phase's unsized view, for the appliance flag.
+            config: the configuration, as the phase's unsized view; unused, as it decides only the LPG results.
             simulation_parameters: the run's parameters.
             upstream: the occupancy's own ``LPG_HOUSEHOLD_RESULT`` results, in list order.
 
         Returns:
             One request.
         """
+        del config
         lpg_results = upstream[PreparedKind.LPG_HOUSEHOLD_RESULT]
         return [
             HouseholdRunSeriesRequest(
@@ -282,7 +272,7 @@ class UtspLpgConnectorConfig(ConfigBase):
                 window_start=simulation_parameters.start_date.isoformat(),
                 window_end=simulation_parameters.end_date.isoformat(),
                 seconds_per_timestep=simulation_parameters.seconds_per_timestep,
-                with_flexible_appliances=config.profile_with_washing_machine_and_dishwasher,
+                with_flexible_appliances=True,
                 minute_profiles=tuple(prepared.result for prepared in lpg_results),
             )
         ]
@@ -477,11 +467,9 @@ class UtspLpgConnectorConfig(ConfigBase):
         return name
 
     def _clear_non_key_fields(self, view: "UtspLpgConnectorConfig") -> None:
-        """Clear the fields that only place the run from the copy hashed into the occupancy cache key.
+        """Clear the field that only places the run from the copy hashed into the occupancy cache key.
 
-        ``result_dir_path`` (where the result file is written) and ``calculation_index_for_local_lpg``
-        (which working directory the generator used) do not change the profile. The first is an absolute path that
-        differs between machines, which is why an occupancy entry computed on one machine was never found on another.
+        ``calculation_index_for_local_lpg`` (which working directory the generator used) does not change the profile.
         Every other field stays key material, including ``predefined_loadprofile_filepaths``: an external profile
         directory decides the result, and it is machine-specific by nature, so an entry computed from one is not
         portable.
@@ -489,7 +477,6 @@ class UtspLpgConnectorConfig(ConfigBase):
         Args:
             view: the copy to adjust.
         """
-        view.result_dir_path = ""
         view.calculation_index_for_local_lpg = None
 
     @constructor(note="the household catalogue of the LoadProfileGenerator")
@@ -542,7 +529,6 @@ class UtspLpgConnectorConfig(ConfigBase):
             data_acquisition_mode=data_acquisition_mode,
             name_of_predefined_loadprofile=cls.predefined_profile_of(household, data_acquisition_mode),
             household=household,
-            result_dir_path=utils.HISIMPATH["utsp_results"],
             energy_intensity=energy_intensity,
             travel_route_set=(
                 travel_route_set
@@ -559,8 +545,6 @@ class UtspLpgConnectorConfig(ConfigBase):
                 if charging_station_set is not None
                 else ChargingStationSets.Charging_At_Home_with_11_kW
             ),
-            profile_with_washing_machine_and_dishwasher=True,
-            predictive_control=False,
         )
 
 
@@ -568,24 +552,15 @@ class UtspLpgConnector(cp.DataSourceComponent):
     """Component that provides data from the LoadProfileGenerator.
 
     This component provides the heating generated, the electricity and water consumed
-    by the residents. Furthermore, transportation and device flexibility data is stored
-    in separate files, configurable via the config object.
+    by the residents, and it publishes the driving profiles of their cars. The electricity
+    always includes the washing machine and the dishwasher.
     The data is computed by a local LoadProfileGenerator, which simulates the specified
     household, or read from a profile shipped with the repository.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
 
-    # Inputs
-    WW_MassInput: str = "WarmWaterMassInput"  # kg/s
-    WW_TemperatureInput: str = "WarmWaterTemperatureInput"  # °C
-
     # Outputs
-    WW_MassOutput: str = "MassOutput"  # kg/s
-    WW_TemperatureOutput: str = "TemperatureOutput"  # °C
-    EnergyDischarged: str = "EnergyDischarged"  # W
-    DemandSatisfied: str = "DemandSatisfied"  # 0 or 1
-
     NumberOfResidents: str = "NumberOfResidents"
     HeatingByResidents: str = "HeatingByResidents"
     HeatingByDevices: str = "HeatingByDevices"
@@ -596,8 +571,6 @@ class UtspLpgConnector(cp.DataSourceComponent):
     BodyHeatToBuildingInWatt: str = "BodyHeatToBuildingInWatt"
     #: The appliances' electricity that does not heat the building, in W: consumption minus device heat gains.
     ApplianceElectricityNotReleasedIndoorsInWatt: str = "ApplianceElectricityNotReleasedIndoorsInWatt"
-
-    Electricity_Demand_Forecast_24h: str = "Electricity_Demand_Forecast_24h"
 
     # Similar components to connect to:
     # None
@@ -635,22 +608,6 @@ class UtspLpgConnector(cp.DataSourceComponent):
 
         # dummy value as long as there is no way to consider multiple households in one house
         self.scaling_factor_according_to_number_of_apartments: float = 1.0
-
-        # Inputs - Not Mandatory
-        self.ww_mass_input_channel: cp.ComponentInput = self.add_input(
-            self.component_name,
-            self.WW_MassInput,
-            lt.LoadTypes.WARM_WATER,
-            lt.Units.KG_PER_SEC,
-            False,
-        )
-        self.ww_temperature_input_channel: cp.ComponentInput = self.add_input(
-            self.component_name,
-            self.WW_TemperatureInput,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
-            False,
-        )
 
         self.number_of_residents_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
@@ -780,52 +737,6 @@ class UtspLpgConnector(cp.DataSourceComponent):
 
     def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
         """Sets the current output values with the series read in the preparation (:meth:`i_prepare_simulation`)."""
-        if self.ww_mass_input_channel.source_output is not None:
-            # ww demand
-            ww_temperature_demand = HouseholdWarmWaterDemandConfig.ww_temperature_demand
-
-            # From Thermal Energy Storage
-            ww_mass_input_per_sec = stsv.get_input_value(self.ww_mass_input_channel)  # kg/s
-            # ww_mass_input = ww_mass_input_per_sec * self.seconds_per_timestep           # kg
-            ww_mass_input: float = ww_mass_input_per_sec
-            ww_temperature_input = stsv.get_input_value(self.ww_temperature_input_channel)  # °C
-
-            # Information import
-            freshwater_temperature = HouseholdWarmWaterDemandConfig.freshwater_temperature
-            temperature_difference_cold = HouseholdWarmWaterDemandConfig.temperature_difference_cold
-            energy_losses = 0
-            specific_heat = 4180 / 3600
-
-            ww_energy_demand = (
-                specific_heat * self.water_consumption[timestep] * (ww_temperature_demand - freshwater_temperature)
-            )
-
-            if ww_energy_demand > 0 and (ww_mass_input == 0 and ww_temperature_input == 0):
-                # nothing published yet --> placeholder values: the first pass of step 0 starts from zeros, so this
-                # connector reads 0 from a warm-water storage later in the order, which has not published yet; every
-                # later step starts from the values the previous step converged to (the simulator's warm start)
-                ww_temperature_input = DEFAULT_WW_TEMPERATURE_INPUT
-                ww_mass_input = DEFAULT_WW_MASS_INPUT
-
-            # Warm water is provided by the warmwater stoage.
-            # The household needs water at a certain temperature. To get the correct temperature the amount of water from
-            # the wws is regulated and is depending on the temperature provided by the wws. The backflowing water to wws
-            # is cooled down to the temperature of (freshwater+temperature_difference_cold) --> ww_temperature_output.
-            if ww_energy_demand > 0:
-                # heating up the freshwater. The mass is consistent
-                energy_discharged = ww_energy_demand + energy_losses
-                ww_temperature_output: float = freshwater_temperature + temperature_difference_cold
-                ww_mass_input = energy_discharged / (
-                    PhysicsConfig.get_properties_for_energy_carrier(
-                        energy_carrier=lt.LoadTypes.WATER
-                    ).specific_heat_capacity_in_joule_per_kg_per_kelvin
-                    * (ww_temperature_input - ww_temperature_output)
-                )
-            else:
-                ww_temperature_output = ww_temperature_input
-                ww_mass_input = 0
-                energy_discharged = 0
-
         stsv.set_output_value(self.number_of_residents_channel, self.number_of_residents[timestep])
         stsv.set_output_value(self.heating_by_residents_channel, self.heating_by_residents[timestep])
         stsv.set_output_value(self.heating_by_devices_channel, self.heating_by_devices[timestep])
@@ -840,13 +751,6 @@ class UtspLpgConnector(cp.DataSourceComponent):
             self.electricity_consumption[timestep] * self.my_simulation_parameters.seconds_per_timestep / 3600,
         )
         stsv.set_output_value(self.water_consumption_channel, self.water_consumption[timestep])
-
-        if self.config.predictive_control:
-            last_forecast_timestep = int(timestep + 24 * 3600 / self.my_simulation_parameters.seconds_per_timestep)
-            if last_forecast_timestep > len(self.electricity_consumption):
-                last_forecast_timestep = len(self.electricity_consumption)
-            demandforecast = self.electricity_consumption[timestep:last_forecast_timestep]
-            self.simulation_repository.set_entry(self.Electricity_Demand_Forecast_24h, demandforecast)
 
     @property
     def car_data_dict(self) -> Dict[str, Any]:
@@ -867,15 +771,6 @@ class UtspLpgConnector(cp.DataSourceComponent):
             "car_locations": [minute_profile.car_locations for minute_profile in minute_profiles],
             "driving_distances": [minute_profile.driving_distances for minute_profile in minute_profiles],
         }
-
-    @property
-    def flexibility_data_dict(self) -> Dict[str, Any]:
-        """The flexibility events the LoadProfileGenerator reported, one entry per computed household; empty for a shipped profile.
-
-        Raises:
-            SeriesNotPreparedError: if the occupancy's configuration did not pass the preparation phase.
-        """
-        return {"flexibility": [minute_profile.flexibility for minute_profile in self.computed_minute_profiles()]}
 
     def computed_minute_profiles(self) -> Tuple[LpgMinuteProfile, ...]:
         """Return the prepared minute profiles of the households the LoadProfileGenerator computed; none for a shipped profile.

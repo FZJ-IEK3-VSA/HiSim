@@ -181,7 +181,8 @@ imports nothing from components or the simulator. All cache behavior — local p
 writes, key construction, remote tiers, dataset retrieval, configuration — lives here.
 `utils.get_cache_file` becomes a thin delegating wrapper (kept for backward compatibility,
 same signature, same `(exists, path)` return) *(retired 2026-12-17 under bead
-`hisim-caching-hi1.11`; `utils.get_cache_entry` remains for the LPG connector)*.
+`hisim-caching-hi1.11`; its successor `utils.get_cache_entry` was deleted on 2026-12-22 with its last caller, the LPG
+connector's own cache)*.
 
 ```
 hisim/caching/

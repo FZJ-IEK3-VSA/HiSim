@@ -8,14 +8,12 @@ from functools import lru_cache
 from functools import reduce as freduce
 from functools import wraps
 from timeit import default_timer as timer
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 import copy
 
 import psutil
 
 from hisim import log
-from hisim.caching import CacheClient, CacheEntry
-from hisim.simulationparameters import CacheLocations, SimulationParameters
 
 __authors__ = "Noah Pflugradt, Vitor Hugo Bellotto Zago"
 __copyright__ = "Copyright 2021-2022, FZJ-IEK-3 "
@@ -232,44 +230,6 @@ def load_smart_appliance(name: str) -> Any:  # noqa
         KeyError: if ``name`` is not a key in the file.
     """
     return copy.deepcopy(_load_smart_appliances_file()[name])
-
-
-def get_cache_entry(
-    component_key: str,
-    key_material: str,
-    my_simulation_parameters: SimulationParameters,
-    cache_dir_path: Optional[str] = None,
-) -> CacheEntry:
-    """Return the cache entry named after ``key_material``: where it is or will be, and whether a valid one exists.
-
-    The entry's filename is ``<component_key>_<sha256 of key_material>.cache``; the lookup itself -- filename,
-    validation of an existing entry against its ``.meta`` file -- is :meth:`hisim.caching.CacheClient.lookup_across`.
-    This function decides which directories are read. For example, a run whose parameters list no cache
-    directories and with no ``HISIM_CACHE_DIRECTORIES`` set reads and writes its ``cache_dir_path``.
-
-    The locations are the ``cache_dir_path`` argument when it is given, else
-    ``my_simulation_parameters.cache_locations()`` -- the parameters' own list, else the list in
-    ``HISIM_CACHE_DIRECTORIES``, else the single ``cache_dir_path``, read in order and written to the first
-    writable directory (hisim-renovisor-translator-epc.22). The argument wins over the environment so that a
-    test pointing at its own directory keeps working on a machine where the variable is set.
-
-    Args:
-        component_key: filename prefix, today the component's instance name.
-        key_material: the string that identifies what produced the entry; its hash names the file, and
-            :meth:`hisim.caching.CacheEntry.writing` records it beside the entry.
-        my_simulation_parameters: provides the default cache locations.
-        cache_dir_path: optional directory override; see the order above.
-
-    Returns:
-        CacheEntry: the entry, with ``exists`` True only for a validated hit. Write it through
-            :meth:`hisim.caching.CacheEntry.writing`, never to its path directly.
-    """
-    client = CacheClient.from_environment()
-    # The explicit argument outranks the parameter list and the environment, which are then not
-    # consulted. A test pointing at its own directory keeps working on a machine where
-    # HISIM_CACHE_DIRECTORIES is set.
-    locations = CacheLocations([cache_dir_path]) if cache_dir_path is not None else my_simulation_parameters.cache_locations()
-    return client.lookup_across(component_key, key_material, locations)
 
 
 def load_export_load_profile_generator(target: str) -> Dict[str, List[str]]:  # noqa

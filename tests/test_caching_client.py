@@ -1,7 +1,7 @@
-"""Tests for :mod:`hisim.caching.client` and for ``hisim.utils.get_cache_entry`` delegating to it.
+"""Tests for :mod:`hisim.caching.client`.
 
 Two things are pinned: the client's local tier derives the filename, reads and validates entries and
-discards stale ones as the lookup helper does, and importing the cache package pulls in no component,
+discards stale ones, and importing the cache package pulls in no component,
 simulator or simulation-parameters module. The second is checked in a fresh interpreter.
 """
 
@@ -14,7 +14,6 @@ from typing import ClassVar
 
 import pytest
 
-from hisim import utils
 from hisim.caching import CacheClient, CacheEntryMetadata, CacheSettings, CacheSettingsError
 from hisim.simulationparameters import SimulationParameters
 
@@ -159,56 +158,27 @@ def test_lookup_uses_exactly_the_directory_it_is_given(tmp_path: pathlib.Path) -
 
 
 @pytest.mark.base
-def test_get_cache_entry_returns_exactly_the_path_it_always_did(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The lookup helper keeps the cache filename unchanged.
+def test_an_entry_is_filed_under_the_hash_of_its_key_material(tmp_path: pathlib.Path) -> None:
+    """The cache filename is unchanged, and an entry written to it is found again.
 
     The expected path is computed here from the published rule (digest of the key material under the
     component key), not asked of the client, so this test would notice the client changing the rule.
     """
-    # The suite-wide conftest fixture already clears the variable; repeated here so this test stays
-    # hermetic on its own -- it asserts the exact default-directory path, which the variable would move.
-    monkeypatch.delenv(CacheSettings.Variables.DIRECTORIES, raising=False)
-
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
     parameters.cache_dir_path = str(tmp_path)
     material = Given.KEY_MATERIAL
     expected = tmp_path / f"demo_{hashlib.sha256(material.encode('utf-8')).hexdigest()}.cache"
+    client = Given.client(tmp_path)
 
-    entry = utils.get_cache_entry("demo", material, parameters)
+    entry = client.lookup_across("demo", material, parameters.cache_locations())
 
     assert not entry.exists
     assert entry.path == str(expected)
 
     with entry.writing() as temporary_path:
         pathlib.Path(temporary_path).write_text(Given.PAYLOAD, encoding="utf-8")
-    found = utils.get_cache_entry("demo", material, parameters)
+    found = client.lookup_across("demo", material, parameters.cache_locations())
     assert found.exists and found.path == entry.path
-
-
-@pytest.mark.base
-def test_an_explicit_directory_argument_outranks_the_environment(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A caller that names a directory gets that directory, whatever ``HISIM_CACHE_DIRECTORIES`` says.
-
-    Every test that points ``get_cache_entry`` at its own ``tmp_path`` relies on this; without it a
-    developer's variable would make those tests write into the developer's cache. Without the argument,
-    the variable replaces the parameters' default ``cache_dir_path``.
-
-    Catches: the environment silently redirecting an explicit request.
-    """
-    monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(tmp_path / "env"))
-    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-    parameters.cache_dir_path = str(tmp_path / "params")
-    explicit = tmp_path / "explicit"
-
-    from_argument = utils.get_cache_entry("demo", Given.KEY_MATERIAL, parameters, cache_dir_path=str(explicit))
-    from_environment = utils.get_cache_entry("demo", Given.KEY_MATERIAL, parameters)
-
-    assert from_argument.path.startswith(str(explicit))
-    assert from_environment.path.startswith(str(tmp_path / "env"))
 
 
 @pytest.mark.base
@@ -250,21 +220,21 @@ class TestAPlainRunReadsTheVariable:
     def test_a_miss_lands_in_the_first_writable_directory_and_a_later_hit_is_read(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """``get_cache_entry`` over the variable's list: a miss names the first entry, a hit in the second is read.
+        """A lookup over the variable's list: a miss names the first entry, a hit in the second is read.
 
-        Catches: the variable reaching the parameters but not the lookup of a component's cache file.
+        Catches: the variable reaching the parameters but not the lookup of a cache file.
         """
         first, second = tmp_path / "first", tmp_path / "second"
         monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, os.pathsep.join([str(first), str(second)]))
         parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
         material = Given.KEY_MATERIAL
 
-        entry = utils.get_cache_entry("demo", material, parameters)
+        entry = Given.client(tmp_path).lookup_across("demo", material, parameters.cache_locations())
         assert not entry.exists and entry.path.startswith(str(first))
 
         with Given.client(tmp_path).lookup("demo", material, str(second)).writing() as temporary_path:
             pathlib.Path(temporary_path).write_text(Given.PAYLOAD, encoding="utf-8")
-        found = utils.get_cache_entry("demo", material, parameters)
+        found = Given.client(tmp_path).lookup_across("demo", material, parameters.cache_locations())
         assert found.exists and found.path.startswith(str(second))
 
     def test_the_parameters_own_list_outranks_the_variable(
@@ -295,8 +265,6 @@ class TestAPlainRunReadsTheVariable:
 
         with pytest.raises(CacheSettingsError, match=name):
             parameters.cache_locations()
-        with pytest.raises(CacheSettingsError, match=name):
-            utils.get_cache_entry("demo", Given.KEY_MATERIAL, parameters)
 
 
 @pytest.mark.base

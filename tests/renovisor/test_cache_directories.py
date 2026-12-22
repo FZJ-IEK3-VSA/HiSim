@@ -133,36 +133,6 @@ def test_a_bare_directory_keeps_its_meaning(tmp_path: pathlib.Path) -> None:
     assert entry.path.startswith(str(only))
 
 
-def test_get_cache_entry_reads_a_later_directory_and_writes_the_first(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The ``get_cache_entry`` (LPG occupancy) path: a hit in the volume is read, a miss lands in the seed."""
-    from hisim.utils import get_cache_entry
-
-    seed, volume = tmp_path / "seed", tmp_path / "volume"
-    monkeypatch.delenv(CacheSettings.Variables.DIRECTORIES, raising=False)
-    key_material = '{"probe": 1}'
-    parameters = Given.parameters([str(seed), str(volume)])
-    entry = get_cache_entry(Given.COMPONENT_KEY, key_material, parameters)
-    assert entry.exists is False
-    assert entry.path.startswith(str(seed))
-
-    # Land a valid entry in the volume under the same key, through the client.
-    client = Given.client()
-    landed = client.lookup(
-        Given.COMPONENT_KEY,
-        key_material,
-        str(volume),
-    )
-    with landed.writing() as temporary_path:
-        with open(temporary_path, "w", encoding="utf-8") as handle:
-            handle.write(Given.PAYLOAD)
-
-    found = get_cache_entry(Given.COMPONENT_KEY, key_material, parameters)
-    assert found.exists is True
-    assert found.path.startswith(str(volume))
-
-
 class TestAReadOnlySeed:
     """The bead's done-when: a read-only seed directory plus a writable one (hisim-renovisor-translator-epc.22).
 

@@ -20,8 +20,7 @@ from typing import Any, Callable, ClassVar, List, Optional
 
 import pytest
 
-from hisim import utils
-from hisim.caching import CacheEntry, CacheEntryMetadata, atomic_cache_write
+from hisim.caching import CacheClient, CacheEntry, CacheEntryMetadata, atomic_cache_write
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -182,8 +181,6 @@ def test_atomic_cache_write_leaves_no_debris_when_the_write_fails(tmp_path: path
 class CacheKeyFixture:
     """A key material plus the simulation parameters a cache lookup is made with.
 
-    ``get_cache_entry`` needs a key material string and a ``SimulationParameters``; building a
-    real component configuration would drag half the component layer into a test about file naming.
     Keeping the pair in one object lets each test derive the entry path, write an entry, tamper with
     its metadata and look it up again without repeating six lines of setup.
     """
@@ -200,16 +197,12 @@ class CacheKeyFixture:
         self.simulation_parameters.cache_dir_path = str(cache_directory)
 
     def lookup(self) -> CacheEntry:
-        """Asks ``get_cache_entry`` whether this key has an entry, and where it would live.
+        """Asks the client whether this key has an entry, and where it would live.
 
         Returns:
             CacheEntry: the entry with its advisory ``exists`` flag and absolute path.
         """
-        return utils.get_cache_entry(
-            component_key="MetadataDemo",
-            key_material=self.KEY_MATERIAL,
-            my_simulation_parameters=self.simulation_parameters,
-        )
+        return CacheClient.from_environment().lookup_across("MetadataDemo", self.KEY_MATERIAL, self.simulation_parameters.cache_locations())
 
     def write_entry(self, contents: str, effective_cache_key_string: Optional[str] = None) -> str:
         """Writes an entry for this key, optionally lying about the inputs that produced it.
@@ -292,7 +285,7 @@ def test_an_entry_whose_metadata_disagrees_with_its_name_is_discarded(tmp_path: 
 def test_the_metadata_lands_before_the_data(tmp_path: pathlib.Path) -> None:
     """The data file is the last thing to appear, so no observer can see an unvalidatable entry.
 
-    ``get_cache_entry`` decides an entry exists by looking at the data file. If the data landed first,
+    A lookup decides an entry exists by looking at the data file. If the data landed first,
     a crash or a concurrent reader in the gap would find an entry with no metadata -- which the rules
     above then delete, throwing away a perfectly good computation. The reverse order can only leave
     an orphan metadata file, which nothing looks at.

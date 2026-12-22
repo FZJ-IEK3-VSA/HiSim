@@ -209,14 +209,38 @@ class LpgServiceClient:
         spellings = (rf"(?:\\?{re.escape(character)}|(?i:\\u{ord(character):04x}|%{ord(character):02x}))" for character in key)
         return re.sub("".join(spellings), lambda _match: cls.BLANKED_KEY, text) if key else text
 
-    def connection(self) -> http.client.HTTPConnection:
-        """Return a new, unopened connection; the service takes one request per connection."""
+    def connection(self, timeout_in_seconds: float) -> http.client.HTTPConnection:
+        """Return a new, unopened connection that waits so long for each answer; the service takes one request per connection."""
         if self.uses_socket:
-            return UnixSocketConnection(self.base_path, self.REQUEST_TIMEOUT_IN_SECONDS)
-        return http.client.HTTPSConnection(self.host, timeout=self.REQUEST_TIMEOUT_IN_SECONDS)
+            return UnixSocketConnection(self.base_path, timeout_in_seconds)
+        return http.client.HTTPSConnection(self.host, timeout=timeout_in_seconds)
+
+    @classmethod
+    def timeout_in_seconds(cls, until: Optional[float]) -> float:
+        """Return how long a request may wait for the service: :attr:`REQUEST_TIMEOUT_IN_SECONDS`, or the time left if that is less.
+
+        Example: 40 s before ``until`` a request waits 40 s, not 300 s.
+
+        Args:
+            until: the moment (``time.monotonic``) the request must have ended, or ``None``.
+
+        Returns:
+            float: the time, in seconds.
+
+        Raises:
+            LpgServiceError: if no time is left.
+        """
+        if until is None:
+            return cls.REQUEST_TIMEOUT_IN_SECONDS
+        left_in_seconds = until - time.monotonic()
+        if left_in_seconds <= 0:
+            raise LpgServiceError("The time to wait for the pylpg service is over, so the request was not sent.")
+        return min(cls.REQUEST_TIMEOUT_IN_SECONDS, left_in_seconds)
 
     @contextlib.contextmanager
-    def answer_to(self, method: str, path: str, body: Optional[Dict[str, Any]] = None) -> Iterator[http.client.HTTPResponse]:
+    def answer_to(
+        self, method: str, path: str, body: Optional[Dict[str, Any]] = None, until: Optional[float] = None
+    ) -> Iterator[http.client.HTTPResponse]:
         """Send one request and hand over its answer, which is read inside the block, if it is a success.
 
         A redirect is not followed: the key goes to the configured host only.
@@ -225,6 +249,7 @@ class LpgServiceClient:
             method: ``GET`` or ``POST``.
             path: the request's path below the service's address.
             body: the JSON object to send, if any.
+            until: the moment (``time.monotonic``) the wait for the answer ends at the latest, or ``None``.
 
         Yields:
             http.client.HTTPResponse: the unread answer, its status 200 to 299.
@@ -237,7 +262,7 @@ class LpgServiceClient:
             headers["X-Api-Key"] = self.key()
         if body is not None:
             headers["Content-Type"] = "application/json"
-        with contextlib.closing(self.connection()) as connection:
+        with contextlib.closing(self.connection(self.timeout_in_seconds(until))) as connection:
             failure: Optional[LpgServiceError] = None
             try:
                 connection.request(
@@ -319,13 +344,22 @@ class LpgServiceClient:
         advice = self.ADVICE.get(status, "")
         return LpgServiceError(f"{method} {path}: the pylpg service answered {status}: {words or '(no text)'}{' ' + advice if advice else ''}")
 
-    def call(self, method: str, path: str, body: Optional[Dict[str, Any]] = None) -> ServiceAnswer:
+    def call(self, method: str, path: str, body: Optional[Dict[str, Any]] = None, until: Optional[float] = None) -> ServiceAnswer:
         """Send one request and return its status and JSON object, the key blanked out.
+
+        Args:
+            method: the request's method.
+            path: the request's path.
+            body: the JSON object to send, if any.
+            until: the moment (``time.monotonic``) the wait for the answer ends at the latest, or ``None``.
+
+        Returns:
+            ServiceAnswer: the answer.
 
         Raises:
             LpgServiceError: as :meth:`answer_to`, or if the answer is not a JSON object.
         """
-        with self.answer_to(method, path, body) as answer:
+        with self.answer_to(method, path, body, until) as answer:
             text = self.without_key(b"".join(self.pieces_of(answer, method, path)).decode("utf-8", errors="replace"))
         try:
             content = json.loads(text)
@@ -431,7 +465,8 @@ class PylpgServiceSource:
     #: How long to wait between two rounds of asking for the open jobs, in seconds.
     POLL_INTERVAL_IN_SECONDS: ClassVar[float] = 5.0
 
-    #: How long to wait for all jobs of a batch, in seconds. A little more than the 30 minutes after which the
+    #: How long to wait for all jobs of a batch, in seconds, from the first request on; no question for a job outlasts it.
+    #: The download of a job that ended in time is not bound by it. A little more than the 30 minutes after which the
     #: worker's socket answers 504, so that the service's own reason is what a run reports.
     DEADLINE_IN_SECONDS: ClassVar[float] = 2100.0
 
@@ -489,11 +524,11 @@ class PylpgServiceSource:
             return
         end = time.monotonic() + self.DEADLINE_IN_SECONDS
         try:
-            version = self.version_for({calcspec.lpg_release for calcspec in calcspecs})
+            version = self.version_for({calcspec.lpg_release for calcspec in calcspecs}, end)
         except LpgServiceError as error:
             jobs = [ServiceJob(calcspec, {}, failure=str(error)) for calcspec in calcspecs]
         else:
-            jobs = [self.submitted(version, calcspec) for calcspec in calcspecs]
+            jobs = [self.submitted(version, calcspec, end) for calcspec in calcspecs]
         # Beside the working directories of local runs: the CI cache keeps neither.
         root = PylpgWorkspace.work_root(cache_directory)
         root.mkdir(parents=True, exist_ok=True)
@@ -524,13 +559,14 @@ class PylpgServiceSource:
             return FailedRequest(f"{job.household}: {type(error).__name__}: {error}", error)
         return LpgResultFileNames.in_folder(str(folder))
 
-    def version_for(self, releases: Set[str]) -> str:
+    def version_for(self, releases: Set[str], end: float) -> str:
         """Return the pylpg version of :attr:`CHANNEL`, if it runs the release the calcspecs name.
 
-        Example: ``version_for({"LPG11.0.0"})`` gives ``"pylpg-20261221-1"``, whose ``lpg_version`` is ``11.0.0``.
+        Example: ``version_for({"LPG11.0.0"}, end)`` gives ``"pylpg-20261221-1"``, whose ``lpg_version`` is ``11.0.0``.
 
         Args:
             releases: the LoadProfileGenerator releases the calcspecs name, one in every real batch.
+            end: the moment (``time.monotonic``) the wait for the batch ends.
 
         Returns:
             str: the version's name.
@@ -539,8 +575,10 @@ class PylpgServiceSource:
             LpgServiceError: if the channel names no version or the version runs another release. The profiles would be
                 filed under a release that did not compute them.
         """
-        version = ServiceAnswer.word_in(ServiceAnswer.object_in(self.client.call("GET", f"{self.ROUTE}/versions").content, "channels"), self.CHANNEL)
-        release = f"LPG{self.client.call('GET', f'{self.ROUTE}/{version}/measures').content.get('lpg_version')}"
+        versions = self.client.call("GET", f"{self.ROUTE}/versions", until=end).content
+        version = ServiceAnswer.word_in(ServiceAnswer.object_in(versions, "channels"), self.CHANNEL)
+        measures = self.client.call("GET", f"{self.ROUTE}/{version}/measures", until=end).content
+        release = f"LPG{measures.get('lpg_version')}"
         if releases != {release}:
             raise LpgServiceError(
                 f"The pylpg service's version {version} runs {release}, but the households ask for {', '.join(sorted(releases))}, "
@@ -574,7 +612,7 @@ class PylpgServiceSource:
         del content["CalcSpec"]["OutputDirectory"]
         return content
 
-    def submitted(self, version: str, calcspec: LpgCalcSpec) -> ServiceJob:
+    def submitted(self, version: str, calcspec: LpgCalcSpec, end: float) -> ServiceJob:
         """Submit one calcspec and return its job, counting it if the service has to compute it.
 
         A submission that fails is a failed job: its household is answered with the reason, and the others are submitted.
@@ -582,12 +620,13 @@ class PylpgServiceSource:
         Args:
             version: the pylpg version.
             calcspec: the household.
+            end: the moment (``time.monotonic``) the wait for the batch ends.
 
         Returns:
             ServiceJob: the job.
         """
         try:
-            answer = self.client.call("POST", f"{self.ROUTE}/{version}/simulations", {"parameters": self.request_json_of(calcspec)})
+            answer = self.client.call("POST", f"{self.ROUTE}/{version}/simulations", {"parameters": self.request_json_of(calcspec)}, end)
             ServiceAnswer.word_in(answer.content, "status")
         except LpgServiceError as error:
             return ServiceJob(calcspec, {}, failure=str(error))
@@ -614,19 +653,24 @@ class PylpgServiceSource:
         while job.is_open and time.monotonic() < end:
             time.sleep(self.POLL_INTERVAL_IN_SECONDS)
             for open_job in [one for one in jobs if one.is_open]:
-                self.update(open_job)
+                if time.monotonic() >= end:
+                    return
+                self.update(open_job, end)
 
-    def update(self, job: ServiceJob) -> None:
+    def update(self, job: ServiceJob, end: float) -> None:
         """Ask the service for a job's status once.
 
         Args:
-            job: the open job, which gets the new description, or its failure if the service cannot be asked.
+            job: the open job, which gets the new description, or its failure if the service cannot be asked. It stays open
+                if the answer did not come before the wait for the batch ended.
+            end: the moment (``time.monotonic``) the wait for the batch ends.
         """
         try:
-            answer = self.client.call("GET", job.link("self"))
+            answer = self.client.call("GET", job.link("self"), until=end)
             ServiceAnswer.word_in(answer.content, "status")
         except LpgServiceError as error:
-            job.failure = str(error)
+            if time.monotonic() < end:
+                job.failure = str(error)
             return
         job.description = {**job.description, **answer.content}
 

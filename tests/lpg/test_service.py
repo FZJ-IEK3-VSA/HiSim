@@ -2,6 +2,7 @@
 
 import contextlib
 import http.client
+import http.server
 import io
 import json
 import os
@@ -10,6 +11,7 @@ import re
 import socket
 import socketserver
 import threading
+import time
 import traceback
 import types
 import urllib.parse
@@ -183,6 +185,38 @@ def test_a_job_that_does_not_end_in_time_fails_with_where_it_stands(tmp_path: pa
     assert isinstance(answers[0], FailedRequest)
     assert "(seed 1): LpgServiceError: not ended after 0.2 s (status running, queue_position 3, workers_active 0; job job-1" in answers[0].message
     assert isinstance(answers[1], LpgMinuteProfile), "the second job ended in time"
+
+
+@pytest.mark.parametrize("asking_takes_in_seconds", [0.15, 30.0])
+def test_the_wait_for_a_batch_ends_in_time_also_within_a_round_of_questions(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, asking_takes_in_seconds: float
+) -> None:
+    """Catches the deadline looked at between two rounds only, or one slow answer waited for beyond it.
+
+    A round over eight jobs of 0.15 s takes 1.2 s; the one answer of 30 s would hold a request for the 300 s it may take.
+    """
+    monkeypatch.setattr(PylpgServiceSource, "DEADLINE_IN_SECONDS", 0.5)
+    service = PylpgServiceStandIn(tmp_path / "service")
+    seeds = range(1, 9)
+    service.jobs = {seed: ScriptedJob(polls_until_it_ends=None, asking_takes_in_seconds=asking_takes_in_seconds) for seed in seeds}
+    with service.install(monkeypatch) as source:
+        monkeypatch.setattr(http.server.ThreadingHTTPServer, "block_on_close", False)
+        started = time.monotonic()
+        answers = Batch.answers(source, tmp_path / "cache", *seeds)
+        waited_in_seconds = time.monotonic() - started
+
+    assert waited_in_seconds < 1.0
+    assert all(isinstance(answer, FailedRequest) and "not ended after 0.5 s (status" in answer.message for answer in answers)
+    assert service.submissions_and_polls().count("ask 8") == 0
+
+
+def test_a_request_waits_no_longer_than_the_time_left() -> None:
+    """Catches a request sent when the time is over, or one given more than the longest wait."""
+    assert LpgServiceClient.timeout_in_seconds(None) == LpgServiceClient.REQUEST_TIMEOUT_IN_SECONDS == 300.0
+    assert LpgServiceClient.timeout_in_seconds(time.monotonic() + 1000) == 300.0
+    assert 39.0 < LpgServiceClient.timeout_in_seconds(time.monotonic() + 40) <= 40.0
+    with pytest.raises(LpgServiceError, match="is over, so the request was not sent"):
+        LpgServiceClient.timeout_in_seconds(time.monotonic() - 1)
 
 
 def test_a_service_that_does_not_answer_fails_the_batch(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -389,7 +423,7 @@ def test_an_answer_that_is_none_and_repeats_the_key_is_told_without_it(tmp_path:
     with service.install(monkeypatch) as source, socketserver.TCPServer(("127.0.0.1", 0), RepeatingHandler) as server:
         threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         port = server.server_address[1]
-        monkeypatch.setattr(LpgServiceClient, "connection", lambda client: http.client.HTTPConnection("127.0.0.1", port, timeout=10))
+        monkeypatch.setattr(LpgServiceClient, "connection", lambda client, timeout_in_seconds: http.client.HTTPConnection("127.0.0.1", port, timeout=timeout_in_seconds))
         failed = Batch.failure(source, tmp_path / "cache", 1)
         server.shutdown()
 
@@ -427,8 +461,8 @@ def test_only_https_and_unix_addresses_are_used() -> None:
     """Catches a key sent over plain ``http``."""
     with pytest.raises(ValueError, match="over https or unix, not over 'http'"):
         LpgServiceClient("http://pylpg.invalid/renoapi")
-    connection = LpgServiceClient(PylpgServiceStandIn.HTTPS_ADDRESS).connection()
-    assert type(connection).__name__ == "HTTPSConnection" and connection.host == "pylpg.invalid"
+    connection = LpgServiceClient(PylpgServiceStandIn.HTTPS_ADDRESS).connection(7.0)
+    assert type(connection).__name__ == "HTTPSConnection" and (connection.host, connection.timeout) == ("pylpg.invalid", 7.0)
 
 
 @pytest.mark.parametrize("link", [None, "https://elsewhere.invalid/job-1"])

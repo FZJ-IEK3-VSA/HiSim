@@ -15,6 +15,7 @@ import pathlib
 import socketserver
 import tempfile
 import threading
+import time
 import zipfile
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Dict, Iterator, List, Optional, Tuple
@@ -52,6 +53,8 @@ class ScriptedJob:
     manifest: Dict[str, Any] = field(default_factory=dict)
     #: Fields of the job's description replaced in the answer to the submission.
     submission: Dict[str, Any] = field(default_factory=dict)
+    #: How long the service takes to answer a question for the job, in seconds.
+    asking_takes_in_seconds: float = 0.0
     #: Fields of the job's description replaced in the answers to the questions for it.
     description: Dict[str, Any] = field(default_factory=dict)
 
@@ -152,6 +155,7 @@ class PylpgServiceStandIn:
     def status_of(self, seed: int) -> Tuple[int, bytes]:
         """Tell how far a job is, as its script says."""
         job = self.jobs[seed]
+        time.sleep(job.asking_takes_in_seconds)
         if job.asking_answers is not None:
             return self.problem(job.asking_answers, f"job-{seed} waited 30 minutes for a worker")
         self.polls[seed] = self.polls.get(seed, 0) + 1
@@ -237,5 +241,7 @@ class PylpgServiceStandIn:
         monkeypatch.setenv(LpgServiceClient.KEY_ENVIRONMENT_VARIABLE, self.KEY)
         with self.running(http.server.ThreadingHTTPServer, ("127.0.0.1", 0)) as server:
             port = server.server_address[1]
-            monkeypatch.setattr(LpgServiceClient, "connection", lambda client: http.client.HTTPConnection("127.0.0.1", port, timeout=10))
+            monkeypatch.setattr(
+                LpgServiceClient, "connection", lambda client, timeout_in_seconds: http.client.HTTPConnection("127.0.0.1", port, timeout=timeout_in_seconds)
+            )
             yield PylpgServiceSource(LpgServiceClient(self.HTTPS_ADDRESS))

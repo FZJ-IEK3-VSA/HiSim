@@ -32,6 +32,7 @@ from hisim.component import SingleTimeStepValues
 from hisim.components import weather
 from hisim.components.weather import calculation
 from hisim.components.weather.calculation import WeatherDataSourceEnum, WeatherSeriesInputs
+from hisim.components.weather.preparation import WeatherYearSeries
 from hisim.simulationparameters import SimulationParameters
 from hisim.window_offset import WindowOffset, WindowOffsetError
 from tests import functions_for_testing as fft
@@ -518,10 +519,10 @@ def prepared_july_weather(cache_directory: pathlib.Path) -> weather.Weather:
 def test_a_july_window_from_a_warm_cache_is_the_window_from_a_cold_one(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The same July week prepared twice over one cache directory publishes the same series, read from row 4344.
+    """The same July week prepared twice over one cache directory has the same series, read from row 4344.
 
     The first preparation computes the year and files it; the second reads it back. Both resolve the
-    window to row 4344 and publish the 168 values from there, and those are not January's.
+    window to row 4344, and the 168 values from there are not January's.
 
     Catches: a window lost on the way through the cache -- labels not written or not read back, which
     would resolve a warm run to another row or refuse it -- and the window not moving at all.
@@ -531,17 +532,12 @@ def test_a_july_window_from_a_warm_cache_is_the_window_from_a_cold_one(
     warm = prepared_july_weather(tmp_path)
 
     assert cold.window_offset_in_timesteps == warm.window_offset_in_timesteps == 4344
-    for key in (
-        weather.Weather.RUN_WINDOW_TEMPERATURE_OUTSIDE,
-        weather.Weather.RUN_WINDOW_GLOBAL_HORIZONTAL_IRRADIANCE,
-        weather.Weather.RUN_WINDOW_APPARENT_ZENITH,
-    ):
-        cold_series = cold.simulation_repository.get_entry(key)
-        assert len(cold_series) == 168
-        assert list(cold_series) == list(warm.simulation_repository.get_entry(key)), key
-    july_temperatures = cold.simulation_repository.get_entry(weather.Weather.RUN_WINDOW_TEMPERATURE_OUTSIDE)
-    assert list(july_temperatures) == list(cold.year_series.temperature_outside_in_celsius[4344:4512])
-    assert list(july_temperatures) != list(cold.year_series.temperature_outside_in_celsius[:168])
+    for name in WeatherYearSeries.COLUMN_PER_SERIES:
+        cold_window = getattr(cold.year_series, name)[4344:4512]
+        assert len(cold_window) == 168
+        assert cold_window.tobytes() == getattr(warm.year_series, name)[4344:4512].tobytes(), name
+    temperatures = cold.year_series.temperature_outside_in_celsius
+    assert list(temperatures[4344:4512]) != list(temperatures[:168])
 
 
 @pytest.mark.base
@@ -550,9 +546,9 @@ def test_a_july_window_feeds_july_into_the_weather_outputs_at_every_timestep(
 ) -> None:
     """The per-timestep outputs of a July week read row 4344 + t, not row t.
 
-    The published window is pinned above; this pins the other path the weather serves, the outputs
+    The window's row is pinned above; this pins the outputs
     other components are wired to. Catches: ``i_simulate`` dropping the window offset, which would hand
-    every wired consumer January's temperature and irradiance while the published series say July.
+    every wired consumer January's temperature and irradiance while the PV system computes with July's.
     """
     monkeypatch.delenv(CacheSettings.Variables.DIRECTORIES, raising=False)
     july = prepared_july_weather(tmp_path)

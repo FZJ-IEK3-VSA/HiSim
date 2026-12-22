@@ -171,17 +171,15 @@ def test_the_run_window_starts_at_the_row_of_the_runs_start_and_a_missing_one_na
         series.run_window_offset(SimulationParameters.one_week_only(year=2021, seconds_per_timestep=3600))
 
 
-def test_the_component_keeps_the_prepared_series_and_publishes_views_of_them(tmp_path: pathlib.Path) -> None:
-    """Catches the year held twice: by the store and the component, or by the component and the SimRepository."""
+def test_the_component_keeps_the_prepared_series_and_publishes_nothing(tmp_path: pathlib.Path) -> None:
+    """Catches the year held twice, by the store and the component, or put into the SimRepository, where nothing reads it."""
     simulator, weather = Given.simulator(LocationEnum.AACHEN, 3.0, tmp_path / "cache", tmp_path / "results")
 
     simulator.prepare_calculation()
 
     [prepared] = simulator.prepared_series.prepared_results_for("Weather", PreparedKind.WEATHER_SERIES)
     assert weather.year_series is prepared.result
-    published = weather.simulation_repository.get_entry(Weather.RUN_WINDOW_TEMPERATURE_OUTSIDE)
-    assert np.shares_memory(published, prepared.result.temperature_outside_in_celsius) and not published.flags.writeable
-    assert weather.simulation_repository.get_entry(Weather.SERIES_ARTIFACT_KEY) == prepared.key
+    assert not weather.simulation_repository.entries
 
 
 def test_a_weather_whose_configuration_was_not_prepared_is_refused() -> None:
@@ -213,7 +211,7 @@ def test_two_calculations_in_one_process_never_see_each_others_weather(tmp_path:
     """Catches a store, a repository or a class attribute shared by two simulators, as in the stages of a RenoVisor run.
 
     Two simulators over two stations, whose components have the same name, are prepared one after the other and then
-    stepped alternately. Each publishes and simulates its own series throughout, and only its own.
+    stepped alternately. Each keeps and simulates its own series throughout, and only its own.
     """
     first, aachen = Given.simulator(LocationEnum.AACHEN, 1.0, tmp_path / "cache", tmp_path / "first")
     second, seville = Given.simulator(LocationEnum.SEVILLE, 500.0, tmp_path / "cache", tmp_path / "second")
@@ -223,10 +221,10 @@ def test_two_calculations_in_one_process_never_see_each_others_weather(tmp_path:
 
     assert first.prepared_series is not second.prepared_series
     for weather, first_value in ((aachen, 1.0), (seville, 500.0), (aachen, 1.0)):
-        assert list(weather.simulation_repository.get_entry(Weather.RUN_WINDOW_TEMPERATURE_OUTSIDE)) == [first_value + hour for hour in range(24)]
+        assert list(weather.year_series.temperature_outside_in_celsius) == [first_value + hour for hour in range(24)]
     assert not np.shares_memory(aachen.year_series.temperature_outside_in_celsius, seville.year_series.temperature_outside_in_celsius)
-    keys = {weather.simulation_repository.get_entry(Weather.SERIES_ARTIFACT_KEY) for weather in (aachen, seville)}
-    assert len(keys) == 2
+    keys = [simulator.prepared_series.prepared_results_for("Weather", PreparedKind.WEATHER_SERIES)[0].key for simulator in (first, second)]
+    assert keys[0] != keys[1]
     values = [SingleTimeStepValues(len(simulator.all_outputs)) for simulator in (first, second)]
     for hour in range(24):
         for weather, stsv, first_value in ((aachen, values[0], 1.0), (seville, values[1], 500.0)):

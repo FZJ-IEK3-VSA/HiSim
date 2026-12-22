@@ -57,14 +57,13 @@ def member_id(name: str, instance: str) -> ComponentID:
     return ComponentID(name, path=(AddressStep("first", instance),))
 
 
-def pv_member(instance: str, power_in_watt: float, weather_config: weather.WeatherConfig) -> generic_pv_system.PVSystemConfig:
+def pv_member(instance: str, power_in_watt: float) -> generic_pv_system.PVSystemConfig:
     """A rooftop PV system named ``PVSystem``, imported as ``pv``/``instance``, that publishes its 24 h forecast."""
     return dataclasses.replace(
         generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem"),
         component_id=ComponentID("PVSystem", path=(AddressStep("pv", instance),)),
         power_in_watt=power_in_watt,
         installation_location=lt.InstallationLocation.OUTDOORS,
-        weather_identity=weather_config.identity(),
         predictive_control=True,
         prediction_horizon=3600,
         source_weight=1 if instance == "east" else 2,
@@ -158,9 +157,8 @@ def test_a_channel_declared_under_the_plain_name_of_a_member_is_refused(declare:
 def test_two_pv_members_each_find_their_own_production_for_their_opex() -> None:
     """Catches a component looking up its own result column by its plain name, which finds no column or a sibling's."""
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
-    weather_config = weather.WeatherConfig.preset_aachen("Weather")
-    east = generic_pv_system.PVSystem(my_simulation_parameters=parameters, config=pv_member("east", 5000.0, weather_config))
-    west = generic_pv_system.PVSystem(my_simulation_parameters=parameters, config=pv_member("west", 3000.0, weather_config))
+    east = generic_pv_system.PVSystem(my_simulation_parameters=parameters, config=pv_member("east", 5000.0))
+    west = generic_pv_system.PVSystem(my_simulation_parameters=parameters, config=pv_member("west", 3000.0))
     all_outputs = [*east.outputs, *west.outputs]
     energy_in_watt_hour = {east.component_name: 2000.0, west.component_name: 7000.0}
     results = pd.DataFrame(
@@ -180,7 +178,7 @@ def test_two_pv_members_under_different_imports_never_share_a_repository_key() -
     weather_config = weather.WeatherConfig.preset_aachen("Weather")
     the_weather = weather.Weather(config=weather_config, my_simulation_parameters=parameters)
     members = [
-        generic_pv_system.PVSystem(my_simulation_parameters=parameters, config=pv_member(instance, power, weather_config))
+        generic_pv_system.PVSystem(my_simulation_parameters=parameters, config=pv_member(instance, power))
         for instance, power in (("east", 5000.0), ("west", 3000.0))
     ]
     shared = SimRepository()

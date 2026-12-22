@@ -527,7 +527,7 @@ class Component:
                     f"{len(unresolved)} field(s):\n{cfg.describe_auto_fields(my_config)}\n"
                     "Call .resolve(ctx) with a SizingContext or set the fields explicitly -- for an "
                     "identity field, from its provider, e.g. "
-                    "config.weather_identity = my_weather_config.identity()."
+                    "config.occupancy_identity = my_occupancy_config.identity()."
                 )
             # The runtime name and the structured identity are one string: the name prefixes
             # every output and result column, the identity's key is what a KPI source, an

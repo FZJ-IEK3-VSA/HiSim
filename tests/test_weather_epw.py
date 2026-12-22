@@ -164,7 +164,6 @@ def test_the_catalogue_station_names_the_shipped_file_and_its_reader() -> None:
     assert pathlib.Path(config.source_path) == Denver.PATH
     assert config.data_source == WeatherDataSourceEnum.EPW
     assert config.location == "Denver Intl AP"
-    assert config.identity() == "Denver Intl AP/EPW/weather/EPW/Denver_Intl_AP/725650TYCST.epw"
     assert calculation.WeatherSourceFiles.SUFFIXES[WeatherDataSourceEnum.EPW] == ("",)
     assert calculation.WeatherSourceFiles.data_years(config.data_source, config.source_path) is None
 
@@ -224,7 +223,6 @@ def test_the_weather_component_reads_a_denver_day_from_the_catalogue(denver_day:
     series = denver_day.year_series
     assert series.standard_time_labels[0] == pd.Timestamp("2021-01-01 00:00")
     assert len(series.standard_time_labels) == 8760
-    assert len(denver_day.run_window_of(series.temperature_outside_in_celsius)) == 24
     # The first hour's mean: 85 % from the padded midnight to the 00:30 sample, then the line towards the
     # 83 % of hour 2 at 01:30, of which the hour covers the first 30 of 60 minutes (mean offset 14.5/60).
     expected_first_hour_in_percent = 85.0 + (83.0 - 85.0) * 14.5 / 120.0

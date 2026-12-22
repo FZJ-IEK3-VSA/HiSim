@@ -73,7 +73,6 @@ def test_building() -> None:
     # Set Residence
     my_residence_config = building.BuildingConfig.preset_german_single_family_home("Building")
 
-    my_residence_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field (D-21), so it is resolved before the component is built.
     my_residence_config = my_residence_config.resolve(

@@ -73,13 +73,11 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
     # Build Basic Components
 
     # Build Building
-    # The weather config is created first: the building and PV configs copy its identity
-    # (weather_identity) and must have it before those components are built. The weather
-    # component itself is still added further down, so the simulator's component order is unchanged.
+    # The weather config is created first, because the building is sized for the same place's design
+    # temperature. The weather component itself is added further down.
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
 
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
-    my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field, so it is resolved before the archetype lookup runs on the config.
     my_building_config = my_building_config.resolve(
@@ -113,7 +111,6 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
     my_photovoltaic_system_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").resolve(
         SizingContext(
             roof_area_in_m2=my_building_information.roof_area_in_m2,
-            weather_identity=my_weather_config.identity(),
             technical_room_location=concrete(my_building_config.technical_room_location),
         )
     )

@@ -108,7 +108,6 @@ def test_house(
     my_photovoltaic_system_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").resolve(
         SizingContext(
             roof_area_in_m2=120,
-            weather_identity=my_weather_config.identity(),
             technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
         )
     )
@@ -119,7 +118,6 @@ def test_house(
 
     # Build Building
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
-    my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field (D-21), so it is resolved before the component is built.
     my_building_config = my_building_config.resolve(

@@ -39,7 +39,7 @@ pytestmark = pytest.mark.base
 # declaration is read from.
 ADOPTED_COMPONENTS = [
     ("hisim.components.generic_pv_system", "PVSystem", "PVSystemConfig", "preset_rooftop", "config", ("PVSystem",),
-     {"roof_area_in_m2": 168.9, "weather_identity": "Aachen", "technical_room_location": InstallationLocation.UNHEATED_SPACE}),
+     {"roof_area_in_m2": 168.9, "technical_room_location": InstallationLocation.UNHEATED_SPACE}),
     ("hisim.components.advanced_battery_bslib", "Battery", "BatteryConfig", "preset_sized_to_pv", "battery_config",
      ("Battery",), {
          "household_electricity_consumption_in_kwh_per_year": 4000.0,

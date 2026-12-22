@@ -84,11 +84,12 @@ component whose class inherits none or more than one.
 7. **Shared mechanisms stay generic.** Helpers such as `MixedNode.step` or the part-load iteration know nothing
    about a particular component.
 8. **Units are in the names** (AGENTS.md, "Guidelines for coding").
-9. **The SimRepository shares data that exists before the time loop.** Whole series for a precomputation (the
-   weather's year for the PV system and the building's solar gains), profiles (the occupancy's driving profiles
-   for the cars) and their digests for chained cache keys. The producer declares the keys as class constants and
-   writes them in `i_prepare_simulation`; readers use those constants. A value that changes from step to step goes
-   through a port, never through the repository.
+9. **The SimRepository shares small values that exist before the time loop.** A whole series does not go through it:
+   a component that computes from another's series, as the PV system does from the weather's, declares a preparation
+   step that reads it (`PREPARATION_STEPS`, `roadmap/preparation_phase_spec.md` §4.2). One exception is left, the
+   occupancy's driving profiles for the cars, until the car has its own step (PR 17 of that spec). The producer
+   declares the keys as class constants and writes them in `i_prepare_simulation`; readers use those constants. A
+   value that changes from step to step goes through a port, never through the repository.
 10. **One sign convention per port kind.** Every port kind has one sign convention, stated in its output's
     description (for example: positive means energy into the component). A signed net value never goes into an
     output whose name means one direction ("production", "consumption"). Existing outputs are aligned when they

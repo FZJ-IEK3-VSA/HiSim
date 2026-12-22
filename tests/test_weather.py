@@ -9,7 +9,6 @@ import importlib
 import math
 import pathlib
 import pickle
-import types
 from typing import Any, Dict
 
 import numpy as np
@@ -192,26 +191,6 @@ def test_weather_cache_pressure_present_read_from_cache(
     my_weather.i_prepare_simulation()
     assert list(my_weather.year_series.pressure_in_hectopascal) == pytest.approx([float(i) * 10 for i in range(24)])
     assert my_weather.window_offset_in_timesteps == 0
-
-
-@pytest.mark.base
-def test_the_published_series_cover_the_run_window_and_not_the_source_year() -> None:
-    """The Weather publishes one value per timestep of the run, read from the row its window starts at.
-
-    A one-day run at one-hour resolution starting on 1 January publishes the first 24 values of a
-    series that covers a year, and one whose window starts at row 4344 (1 July) the 24 from there. Each
-    is a view of the series, which keeps a full-year run of minutes from holding eight series of
-    525 600 values twice.
-    """
-    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-    owner = types.SimpleNamespace(my_simulation_parameters=parameters, window_offset_in_timesteps=0)
-    year_long = np.arange(8760.0)
-    january_day = weather.Weather.run_window_of(owner, year_long)  # type: ignore[arg-type]
-    assert list(january_day) == [float(hour) for hour in range(24)]
-    owner.window_offset_in_timesteps = 4344
-    july_day = weather.Weather.run_window_of(owner, year_long)  # type: ignore[arg-type]
-    assert list(july_day) == [float(hour) for hour in range(4344, 4368)]
-    assert np.shares_memory(january_day, year_long) and np.shares_memory(july_day, year_long)
 
 
 @pytest.mark.base

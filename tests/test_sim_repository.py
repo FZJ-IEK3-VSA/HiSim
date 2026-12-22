@@ -198,17 +198,15 @@ def test_clear_on_fresh_empty_repo_does_not_raise() -> None:
 # The repository in a real run
 # --------------------------------------------------------------------------- #
 @utils.measure_execution_time
-def test_household_run_publishes_the_weather_series_into_the_run_repository(
+def test_a_household_run_puts_no_series_into_the_run_repository(
     my_simulation_parameters: Optional[SimulationParameters] = None,
 ) -> None:  # noqa: too-many-statements
-    """Check that a real run exchanges its weather series through the run's own repository.
+    """Check that a real run leaves its series in the prepared series and out of the run's repository.
 
-    The CRUD tests above drive :class:`SimRepository` directly; this one drives it the way a
-    simulation does. A Weather/occupancy/Building household publishes the Weather's series over the
-    run's window -- one value per timestep of the run, not the year the weather file covers -- into
-    the repository the ``Simulator`` owns, under the key names the ``Weather`` class exposes, and
-    that is where the PV system and the Building read them. Nothing here is process-global: the
-    repository belongs to this ``Simulator`` and is cleared when its run ends.
+    The CRUD tests above drive :class:`SimRepository` directly; this one looks at it the way a
+    simulation uses it. A Weather/occupancy/Building household used to publish the weather's series
+    there for the Building to read. Catches: a series published again beside the prepared one, which
+    nothing reads.
     """
 
     # =========================================================================================================================================================
@@ -246,7 +244,6 @@ def test_household_run_publishes_the_weather_series_into_the_run_repository(
     )
     # Build Building
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
-    my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field (D-21), so it is resolved before the component is built.
     my_building_config = my_building_config.resolve(
@@ -353,15 +350,10 @@ def test_household_run_publishes_the_weather_series_into_the_run_repository(
 
     my_sim.run_all_timesteps()
 
-    # The Weather publishes its eight series over the run's window into the repository the
-    # Simulator owns, which is where the PV system and the Building read them. Two are asserted by
-    # name: indexing the key proves it is there, and a series of exactly one value per timestep
-    # proves the Weather pushed its computed values for this run's window rather than an empty
-    # entry or the whole year of its source. The count is the eight series plus the weather
-    # location the report region is read from.
-    assert len(published[weather.Weather.RUN_WINDOW_TEMPERATURE_OUTSIDE]) == my_simulation_parameters.timesteps
-    assert len(published[weather.Weather.RUN_WINDOW_AZIMUTH]) == my_simulation_parameters.timesteps
-    assert len(published) >= 9
+    # No whole series goes through the repository: they are in the calculation's prepared series, which the
+    # components read in the preparation phase (principle B9). A weather, an occupancy without a car and a building
+    # publish nothing at all.
+    assert not published
 
 
 def test_the_simulator_uses_the_repository_its_caller_created() -> None:

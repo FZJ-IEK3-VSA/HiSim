@@ -98,8 +98,8 @@ def setup_function(
     heating_reference_temperature = heating_reference_temperatures.set_index("Location").loc[
         "ES", "HeatingReferenceTemperature"
     ]
-    # The weather config is created first: the building config copies its identity (weather_identity)
-    # and must have it before the building is built. The weather component is still added below.
+    # The weather config is created first, because the building is sized for the same place's design
+    # temperature. The weather component itself is added further down.
     my_weather_config = weather.WeatherConfig.for_location(
         "Weather", weather.LocationEnum.SEVILLE, heating_reference_temperature
     )
@@ -111,7 +111,6 @@ def setup_function(
     my_building_config.absolute_conditioned_floor_area_in_m2 = None
     my_building_config.initial_internal_temperature_in_celsius = 22
     my_building_config.enable_opening_windows = False
-    my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field, so it is resolved before the component is built.
     my_building_config = my_building_config.resolve(
@@ -202,7 +201,6 @@ def setup_function(
         predictive_control=False,
         prediction_horizon=None,
     )
-    my_photovoltaic_system_config.weather_identity = my_weather_config.identity()
     # The inverter stands in the building's technical room.
     my_photovoltaic_system_config = my_photovoltaic_system_config.resolve(
         SizingContext(technical_room_location=concrete(my_building_config.technical_room_location))

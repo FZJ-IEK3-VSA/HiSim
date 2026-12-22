@@ -288,21 +288,20 @@ def test_the_years_are_read_once_per_file_state(tmp_path: pathlib.Path, monkeypa
 
 def prepared_weather(
     tmp_path: pathlib.Path, location: Any, year: int, monkeypatch: pytest.MonkeyPatch
-) -> tuple:
+) -> List[str]:
     """Run ``i_prepare_simulation`` of a weather over ``location`` in ``year``, from a filed cache entry.
 
     The series come from a small frame filed under the component's own key, so that the test measures
-    what the preparation publishes and logs rather than waiting for the producer.
+    what the preparation logs rather than waiting for the producer.
 
     Returns:
-        The repository and the INFO messages logged.
+        The INFO messages logged.
     """
     parameters = one_day(year=year)
     parameters.cache_dir_path = str(tmp_path)
     config = weather.WeatherConfig.for_location("Weather", location, -10.0)
     component = weather.Weather(my_simulation_parameters=parameters, config=config)
-    repository = sim_repository.SimRepository()
-    component.set_sim_repo(repository)
+    component.set_sim_repo(sim_repository.SimRepository())
     entry = fft.weather_cache_entry(config, parameters)
     labels = pd.date_range(
         parameters.start_date,
@@ -320,36 +319,33 @@ def prepared_weather(
     monkeypatch.setattr(log, "information", lambda message, *args, **kwargs: messages.append(message))
     fft.prepare_components(component)
     component.i_prepare_simulation()
-    return repository, messages
+    return messages
 
 
 @pytest.mark.base
 def test_a_2021_run_over_a_2019_file_says_so_at_info(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The mismatch is one INFO line, and the file's year is what the run's weather is published as."""
+    """The mismatch is one INFO line."""
     monkeypatch.setattr(log, "warning", lambda *args, **kwargs: pytest.fail("the mismatch is not a warning"))
-    repository, messages = prepared_weather(tmp_path, weather.LocationEnum.DE, 2021, monkeypatch)
+    messages = prepared_weather(tmp_path, weather.LocationEnum.DE, 2021, monkeypatch)
 
     notes = [message for message in messages if "by position" in message]
     assert notes == [
         "weather of 2019 laid onto 2021 by position; set weather_year to select a year (hisim-weather-year-wps1.3)"
     ]
-    assert repository.get_entry(weather.Weather.WEATHER_YEAR_EFFECTIVE_KEY) == 2019
 
 
 @pytest.mark.base
 def test_a_run_in_the_files_own_year_says_nothing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A 2019 run over a 2019 file is what the file is, and is not remarked on."""
-    repository, messages = prepared_weather(tmp_path, weather.LocationEnum.DE, 2019, monkeypatch)
+    messages = prepared_weather(tmp_path, weather.LocationEnum.DE, 2019, monkeypatch)
     assert not [message for message in messages if "by position" in message]
-    assert repository.get_entry(weather.Weather.WEATHER_YEAR_EFFECTIVE_KEY) == 2019
 
 
 @pytest.mark.base
 def test_a_test_reference_year_has_no_weather_year(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A TRY belongs to no year: nothing is remarked on and the effective year is None."""
-    repository, messages = prepared_weather(tmp_path, weather.LocationEnum.AACHEN, 2021, monkeypatch)
+    """A TRY belongs to no year: nothing is remarked on."""
+    messages = prepared_weather(tmp_path, weather.LocationEnum.AACHEN, 2021, monkeypatch)
     assert not [message for message in messages if "by position" in message]
-    assert repository.get_entry(weather.Weather.WEATHER_YEAR_EFFECTIVE_KEY) is None
 
 
 @pytest.mark.base
@@ -362,24 +358,5 @@ def test_an_unreadable_year_leaves_an_unset_run_as_it_was(
         raise ValueError("no year column 'Year'")
 
     monkeypatch.setattr(calculation.WeatherSourceFiles, "data_years", classmethod(unreadable))
-    repository, messages = prepared_weather(tmp_path, weather.LocationEnum.DE, 2021, monkeypatch)
-    assert repository.get_entry(weather.Weather.WEATHER_YEAR_EFFECTIVE_KEY) is None
+    messages = prepared_weather(tmp_path, weather.LocationEnum.DE, 2021, monkeypatch)
     assert [message for message in messages if "no readable year" in message]
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
-    "weather_year, declared, expected",
-    [
-        (None, None, None),
-        (None, frozenset({2019}), 2019),
-        (None, frozenset({2019, 2020}), None),
-        (2018, frozenset({2019}), 2018),
-        (2018, None, 2018),
-    ],
-)
-def test_the_effective_weather_year(
-    weather_year: Optional[int], declared: Optional[frozenset], expected: Optional[int]
-) -> None:
-    """A set weather year wins; otherwise the file's single year; otherwise nothing."""
-    assert weather.Weather.effective_weather_year(weather_year, declared) == expected

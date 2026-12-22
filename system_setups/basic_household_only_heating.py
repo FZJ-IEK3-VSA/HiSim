@@ -67,11 +67,10 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
         )
     my_sim.set_simulation_parameters(my_simulation_parameters)
 
-    # Build Building. The weather config comes first because the building config copies its identity
-    # (weather_identity); the weather component itself is added further down.
+    # Build Building. The weather config comes first, because the building is sized for the same place's
+    # design temperature; the weather component itself is added further down.
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
-    my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field, so it is resolved before the component is built.
     my_building_config = my_building_config.resolve(

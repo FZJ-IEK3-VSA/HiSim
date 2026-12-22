@@ -8,12 +8,14 @@ from the TABULA building derivation (:meth:`BuildingDescription.from_tabula`).
 
 Every class checks its own fields when it is built and refuses a wrong value by field name and value: a number must be
 an ``int`` or a ``float`` and finite (a ``bool`` is refused, nothing is coerced), and it must lie in the range its class
-declares.
+declares. Reading a description from a dictionary (``from_dict``) checks the written values first, so a text, a
+``bool``, ``None`` or 1.5 apartments is refused there too and not converted to the field's type.
 """
 
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar, Mapping, Optional, Tuple
+from dataclasses import dataclass, fields, is_dataclass
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Callable, ClassVar, Mapping, Optional, Tuple, Type, TypeVar, get_args, get_origin, get_type_hints
 
 from dataclasses_json import Undefined, dataclass_json
 
@@ -92,6 +94,138 @@ def require_a_number_in_range(owner: str, field_name: str, value: object, allowe
         raise ValueError(f"{owner}.{field_name} must be {allowed}, not {value!r}")
 
 
+def require_a_number(owner: str, field_name: str, value: object) -> None:
+    """Refuse a field's value by name unless it is a finite ``int`` or ``float``, whatever its size.
+
+    For example, ``require_a_number("ElementDescription", "area_in_m2", "100")`` raises a ``TypeError`` that names
+    ``ElementDescription.area_in_m2``, the value ``'100'`` and its type ``str``.
+
+    Raises:
+        TypeError: If the value is a ``bool``, ``None``, a string or anything else that is not an ``int`` or a ``float``.
+        ValueError: If the number is not finite.
+    """
+    require_a_number_in_range(owner, field_name, value, Range(-math.inf))
+
+
+def require_a_number_or_none(owner: str, field_name: str, value: object) -> None:
+    """Refuse a field's value by name unless it is ``None`` or a finite number: a field that may be left open.
+
+    Raises:
+        TypeError: If the value is a ``bool``, a string or anything else that is neither ``None`` nor a number.
+        ValueError: If the number is not finite.
+    """
+    if value is not None:
+        require_a_number(owner, field_name, value)
+
+
+def require_an_integer(owner: str, field_name: str, value: object) -> None:
+    """Refuse a field's value by name unless it is an ``int``; a ``bool`` and a float such as 2.0 are refused.
+
+    Raises:
+        TypeError: If the value is not an ``int``.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"{owner}.{field_name} must be an integer, not {value!r} of type {type(value).__name__}")
+
+
+def require_a_text(owner: str, field_name: str, value: object) -> None:
+    """Refuse a field's value by name unless it is a string.
+
+    Raises:
+        TypeError: If the value is not a ``str``.
+    """
+    if not isinstance(value, str):
+        raise TypeError(f"{owner}.{field_name} must be a text, not {value!r} of type {type(value).__name__}")
+
+
+#: The check a written value must pass for each annotation a description field can have, before ``from_dict``
+#: converts it. A nested description class and a tuple of them are walked into and have no entry here.
+WRITTEN_VALUE_CHECKS: Mapping[object, Callable[[str, str, object], None]] = MappingProxyType(
+    {
+        float: require_a_number,
+        Optional[float]: require_a_number_or_none,
+        int: require_an_integer,
+        str: require_a_text,
+    }
+)
+
+
+def refuse_written_values_of_the_wrong_type(description_class: type, written: object, path: str) -> None:
+    """Refuse a dictionary whose values ``from_dict`` would otherwise convert to the field types without a word.
+
+    ``dataclasses_json`` passes every written value through ``int()``, ``float()`` or ``str()`` before it builds the
+    class, so the checks of ``__post_init__`` never see the value as written: 1.5 apartments would arrive as 1,
+    ``True`` as the area 1.0, the text ``"100"`` as the number 100 and the source 123 as ``"123"``. This check reads
+    the dictionary first and walks into every element and window. An ``int`` where a float belongs passes, because it
+    is that number. A key no field has is left to ``from_dict``, which refuses it.
+
+    For example, ``{"area_in_m2": "100", "u_value_in_watt_per_m2_per_kelvin": 1.8}`` checked as an
+    ``ElementDescription`` at the path ``"BuildingDescription.door"`` raises a ``TypeError`` that names
+    ``BuildingDescription.door.area_in_m2``, the value ``'100'`` and its type ``str``.
+
+    Args:
+        description_class: The description class the dictionary is to be read as.
+        written: The dictionary as written, for example parsed from a YAML file.
+        path: Where the dictionary stands, for the message: the class name, then the field names down to it.
+
+    Raises:
+        TypeError: If a value is not of the kind its field holds: no dictionary where a class belongs, no list where
+            the windows belong, no number, integer or text where one belongs.
+        ValueError: If the dictionary lacks a field of the class, or a number is not finite.
+        NotImplementedError: If a field has an annotation this check knows no rule for.
+    """
+    if not isinstance(written, Mapping):
+        raise TypeError(
+            f"{path} must be a mapping with the fields of {description_class.__name__}, not {written!r} of type {type(written).__name__}"
+        )
+    missing = [field.name for field in fields(description_class) if field.name not in written]
+    if missing:
+        raise ValueError(f"{path} must state {', '.join(missing)}")
+    annotations = get_type_hints(description_class)
+    for field in fields(description_class):
+        annotation, value = annotations[field.name], written[field.name]
+        if is_dataclass(annotation) and isinstance(annotation, type):
+            refuse_written_values_of_the_wrong_type(annotation, value, f"{path}.{field.name}")
+        elif get_origin(annotation) is tuple:
+            if not isinstance(value, (list, tuple)):
+                raise TypeError(f"{path}.{field.name} must be a list, not {value!r} of type {type(value).__name__}")
+            for index, item in enumerate(value):
+                refuse_written_values_of_the_wrong_type(get_args(annotation)[0], item, f"{path}.{field.name}[{index}]")
+        elif annotation in WRITTEN_VALUE_CHECKS:
+            WRITTEN_VALUE_CHECKS[annotation](path, field.name, value)
+        else:
+            raise NotImplementedError(f"{path}.{field.name} has the annotation {annotation!r}, for which no check of a written value exists")
+
+
+DescriptionClass = TypeVar("DescriptionClass")
+
+
+def checking_written_values(description_class: Type[DescriptionClass]) -> Type[DescriptionClass]:
+    """Make the ``from_dict`` of a description class check the written values before it converts them; a class decorator.
+
+    It stands above ``dataclass_json``, which adds the converting ``from_dict``, and puts
+    :func:`refuse_written_values_of_the_wrong_type` in front of it. For example,
+    ``ElementDescription.from_dict({"area_in_m2": True, "u_value_in_watt_per_m2_per_kelvin": 1.8})`` then raises a
+    ``TypeError`` naming ``ElementDescription.area_in_m2`` and builds no element with the area 1.0.
+
+    Args:
+        description_class: A description class that ``dataclass_json`` has given its ``from_dict``.
+
+    Returns:
+        The same class, its ``from_dict`` now checking first.
+    """
+    converting_from_dict: Callable[..., DescriptionClass] = getattr(description_class, "from_dict")
+
+    def from_dict(cls: Type[DescriptionClass], written: object, *, infer_missing: bool = False) -> DescriptionClass:
+        """Return the description a dictionary states, refusing a value that is not of the kind its field holds."""
+        refuse_written_values_of_the_wrong_type(cls, written, cls.__name__)
+        return converting_from_dict(written, infer_missing=infer_missing)
+
+    setattr(description_class, "from_dict", classmethod(from_dict))
+    return description_class
+
+
+@checking_written_values
 @dataclass_json(undefined=Undefined.RAISE)
 @dataclass(frozen=True)
 class ElementDescription:
@@ -119,6 +253,7 @@ class ElementDescription:
             require_a_number_in_range(type(self).__name__, field_name, getattr(self, field_name), allowed)
 
 
+@checking_written_values
 @dataclass_json(undefined=Undefined.RAISE)
 @dataclass(frozen=True)
 class OpaqueElementDescription(ElementDescription):
@@ -138,6 +273,7 @@ class OpaqueElementDescription(ElementDescription):
     }
 
 
+@checking_written_values
 @dataclass_json(undefined=Undefined.RAISE)
 @dataclass(frozen=True)
 class WindowDescription:
@@ -193,6 +329,7 @@ class WindowDescription:
         require_a_number_in_range(owner, "azimuth_angle_in_degrees", self.azimuth_angle_in_degrees, Ranges.AZIMUTH_IN_DEGREES)
 
 
+@checking_written_values
 @dataclass_json(undefined=Undefined.RAISE)
 @dataclass(frozen=True)
 class BuildingDescription:
@@ -273,8 +410,7 @@ class BuildingDescription:
             ValueError: If the source is empty, or a number is not finite or outside its range.
         """
         owner = type(self).__name__
-        if not isinstance(self.source, str):
-            raise TypeError(f"{owner}.source must be a text, not {self.source!r} of type {type(self.source).__name__}")
+        require_a_text(owner, "source", self.source)
         if not self.source.strip():
             raise ValueError(f"{owner}.source must name where the numbers come from, not {self.source!r}")
         for field_name, element_class in self.ELEMENT_CLASSES.items():
@@ -285,11 +421,7 @@ class BuildingDescription:
             raise TypeError(f"{owner}.solar_windows must be a tuple of WindowDescription, not {self.solar_windows!r}")
         for field_name, allowed in self.RANGES.items():
             require_a_number_in_range(owner, field_name, getattr(self, field_name), allowed)
-        if isinstance(self.number_of_apartments, bool) or not isinstance(self.number_of_apartments, int):
-            raise TypeError(
-                f"{owner}.number_of_apartments must be an integer, not {self.number_of_apartments!r} "
-                f"of type {type(self.number_of_apartments).__name__}"
-            )
+        require_an_integer(owner, "number_of_apartments", self.number_of_apartments)
         if self.number_of_apartments < 1:
             raise ValueError(f"{owner}.number_of_apartments must be >= 1, not {self.number_of_apartments!r}")
 

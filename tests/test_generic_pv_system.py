@@ -1,10 +1,12 @@
 """Test for generic pv system."""
 
 import dataclasses
-from typing import Dict, List, Optional
+import math
+from typing import Any, Dict, List, Optional
 
 import pytest
 from tests import functions_for_testing as fft
+from tests.test_pv_preparation import Given
 from hisim import sim_repository
 from hisim import component
 from hisim import loadtypes as lt
@@ -106,8 +108,8 @@ def test_photovoltaic_sandia() -> None:
 
     Configures a PVSystem using a Hanwha HSL60P6-PA-4-250T module and an ABB
     MICRO-0.25 inverter from the SANDIA databases, wires it to an Aachen weather
-    component, and asserts the electricity output (~334.88 W) and energy output
-    at timestep 655.
+    component, and asserts the electricity output (~334.88 W, less the default system
+    loss of 14 %) and energy output at timestep 655.
     """
     my_pvs_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     my_pvs_config.module_name = "Hanwha HSL60P6-PA-4-250T [2013]"
@@ -117,7 +119,7 @@ def test_photovoltaic_sandia() -> None:
     my_pvs_config.power_in_watt = 10 * 1e3
     my_pvs_config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
     _run_pv_at_timestep_655(
-        pvs_config=my_pvs_config, expected_power_w=334.8800144821672
+        pvs_config=my_pvs_config, expected_power_w=334.8800144821672 * 0.86
     )
 
 
@@ -127,7 +129,7 @@ def test_photovoltaic_cec() -> None:
 
     Configures a PVSystem using the default CEC module behind the generic PVWatts inverter,
     wires it to an Aachen weather component, and asserts the electricity output
-    (~326.22 W) and energy output at timestep 655. The named Enphase IQ8P microinverters gave
+    (~326.22 W, less the default system loss of 14 %) and energy output at timestep 655. The named Enphase IQ8P microinverters gave
     340.55 W here (-4.21 %): at this low-light step the array's DC power is about 3.9 % of its peak,
     where the PVWatts curve's part-load efficiency is lower than the microinverter's.
     """
@@ -135,7 +137,7 @@ def test_photovoltaic_cec() -> None:
     my_pvs_config.power_in_watt = 10 * 1e3
     my_pvs_config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
     _run_pv_at_timestep_655(
-        pvs_config=my_pvs_config, expected_power_w=326.22140586672265
+        pvs_config=my_pvs_config, expected_power_w=326.22140586672265 * 0.86
     )
 
 
@@ -434,13 +436,14 @@ class PvBalance:
 
     @classmethod
     def outputs_per_step(
-        cls, installation_location: lt.InstallationLocation, integrate_inverter: bool = True
+        cls, installation_location: lt.InstallationLocation, integrate_inverter: bool = True, **fields: Any
     ) -> List[Dict[str, float]]:
         """Simulate a 10 kWp default rooftop array and return its outputs, by field name, in every step read.
 
         Args:
             installation_location: Where the array's inverter stands.
             integrate_inverter: Whether the inverter is simulated.
+            fields: Other fields of the configuration, by name.
 
         Returns:
             One mapping from output field name to value, in W, per step.
@@ -453,7 +456,7 @@ class PvBalance:
         config.power_in_watt = 10000.0
         config.integrate_inverter = integrate_inverter
         config.installation_location = installation_location
-        my_pvs = generic_pv_system.PVSystem(config=config, my_simulation_parameters=parameters)
+        my_pvs = generic_pv_system.PVSystem(config=dataclasses.replace(config, **fields), my_simulation_parameters=parameters)
         fft.prepare_together(repo, my_weather, my_pvs)
         fft.add_global_index_of_components([my_weather, my_pvs])
         stsv = component.SingleTimeStepValues(fft.get_number_of_outputs([my_weather, my_pvs]))
@@ -489,6 +492,58 @@ def test_the_array_closes_with_the_sun_the_ac_power_and_both_losses_in_every_ste
         idle = pv.HeatLossInWatt if installation_location.releases_into_heated_zone else pv.HeatToHeatedZoneInWatt
         assert values[idle] == 0.0
     assert max(values[pv.HeatToHeatedZoneInWatt] + values[pv.HeatLossInWatt] for values in steps) > 100.0
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("mode", [mode for mode in Given.MODES if mode != "parameters fetched online"])
+def test_the_system_loss_reduces_the_electricity_in_every_mode(mode: str) -> None:
+    """With 14 % loss every step gives 86 % of the DC and AC power without it, on the same sun, and the balance still closes.
+
+    The fifth mode differs only in where the parameters come from, and needs the internet.
+
+    Catches: a loss applied in one pvlib model only, to one of the two powers, to the sun, or twice.
+    """
+    pv = generic_pv_system.PVSystem
+    fields = Given.MODES[mode]
+    lossless = PvBalance.outputs_per_step(lt.InstallationLocation.OUTDOORS, system_loss_in_percent=0.0, **fields)
+    default = PvBalance.outputs_per_step(lt.InstallationLocation.OUTDOORS, **fields)
+
+    assert max(values[pv.ElectricityOutput] for values in lossless) > 5000.0
+    for without, with_loss in zip(lossless, default, strict=True):
+        assert with_loss[pv.ElectricityOutput] == pytest.approx(0.86 * without[pv.ElectricityOutput], abs=1e-9)
+        assert with_loss[pv.DcPowerInWatt] == pytest.approx(0.86 * without[pv.DcPowerInWatt], abs=1e-9)
+        assert with_loss[pv.SolarPowerOnModulesInWatt] == without[pv.SolarPowerOnModulesInWatt]
+        assert with_loss[pv.SolarPowerOnModulesInWatt] == pytest.approx(
+            with_loss[pv.ElectricityOutput] + with_loss[pv.ModuleLossInWatt] + with_loss[pv.HeatLossInWatt], abs=1e-9
+        )
+
+
+@pytest.mark.base
+def test_the_default_system_loss_is_the_product_of_its_sourced_parts() -> None:
+    """PVWatts V5, Table 6: eight parts in percent, multiplied as Eqn. 9 says and rounded to 14 %."""
+    parts_in_percent = {
+        "soiling": 2.0,
+        "shading": 3.0,
+        "mismatch": 2.0,
+        "wiring": 2.0,
+        "connections": 0.5,
+        "light-induced degradation": 1.5,
+        "nameplate rating": 1.0,
+        "availability": 3.0,
+    }
+    total_in_percent = 100.0 * (1.0 - math.prod(1.0 - part / 100.0 for part in parts_in_percent.values()))
+
+    assert generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").system_loss_in_percent == round(total_in_percent) == 14.0
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("impossible_loss_in_percent", [-1.0, 100.0, 140.0, float("nan")])
+def test_a_system_loss_that_is_no_loss_is_refused(impossible_loss_in_percent: float) -> None:
+    """A negative loss would invent electricity, and one of 100 % or more an array that yields nothing or consumes."""
+    config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
+
+    with pytest.raises(ValueError, match="system loss is a percentage from 0 to below 100"):
+        dataclasses.replace(config, system_loss_in_percent=impossible_loss_in_percent)
 
 
 @pytest.mark.base

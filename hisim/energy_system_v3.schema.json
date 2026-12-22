@@ -4215,6 +4215,9 @@
                   "share_of_maximum_pv_potential": {
                     "type": "number"
                   },
+                  "system_loss_in_percent": {
+                    "type": "number"
+                  },
                   "load_module_data": {
                     "type": "boolean"
                   },

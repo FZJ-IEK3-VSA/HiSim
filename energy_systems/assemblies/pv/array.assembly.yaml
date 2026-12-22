@@ -76,4 +76,4 @@ tests:
       # more peak power, more yield on the same weather; PV production is a derived KPI (no member, spec §9.4)
   expect:
     - {kpi: PV production, min: 3, max: 7}
-      # 4.8 kWh measured at the defaults (the whole roof of the test building) on a January day
+      # about 4.1 kWh at the defaults (the whole roof of the test building) on a January day: 4.8 less 14 % system loss

@@ -666,8 +666,7 @@ class PylpgWorkspace:
     def calculation_index(cls, base_index: int, household_ordinal: int) -> int:
         """Derives the calculation index for one household of a request from the run's base index.
 
-        A request for several households needs several directories at once, because the result files
-        of all of them are read after the last calculation finishes. Numbering them consecutively
+        Each household of a request is computed in a directory of its own. Numbering them consecutively
         from the base index would be wrong with a process-derived base: process ids are handed out in
         sequence, so two runs started back to back would overlap immediately. Striding by
         :attr:`HOUSEHOLDS_PER_BASE_INDEX` keeps each base index's block to itself.

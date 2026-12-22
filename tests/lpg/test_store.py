@@ -13,7 +13,9 @@ import math
 import multiprocessing
 import os
 import pathlib
+import signal
 import sys
+import tempfile
 import threading
 import time
 from multiprocessing.synchronize import Event as ProcessEvent
@@ -412,6 +414,57 @@ def test_a_process_killed_while_computing_leaves_its_household_free(tmp_path: pa
 
     assert call.profiles() == [profile_of_seed(5)]
     assert newly_computed_seeds(tmp_path) == [5]
+
+
+class SourceWithAWorkingDirectory(RecordingSource):
+    """A source that computes for ever in a directory of its own, which it deletes at the end."""
+
+    @contextlib.contextmanager
+    def result_files_of(
+        self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str
+    ) -> Iterator[Iterator[Union[LpgResultFiles, FailedRequest]]]:
+        """Create the directory and wait in it until the process is ended."""
+        with tempfile.TemporaryDirectory(prefix="service_", dir=cache_directory):
+            time.sleep(StoreCall.TIME_LIMIT_IN_SECONDS)
+            yield iter(())
+
+
+def compute_in_a_directory(cache_directory: pathlib.Path) -> None:
+    """Miss household 5 and compute it until the test ends the process."""
+    LpgProfileStore(str(cache_directory), SourceWithAWorkingDirectory()).results_of([chr01_calcspec(5)])
+
+
+@pytest.mark.base
+def test_a_terminated_process_leaves_no_working_directory(tmp_path: pathlib.Path) -> None:
+    """Catches the directory of a run a batch system stops left in the cache, where nobody deletes it."""
+    process = multiprocessing.get_context("spawn").Process(target=compute_in_a_directory, args=(tmp_path,))
+    process.start()
+    give_up = time.monotonic() + StoreCall.TIME_LIMIT_IN_SECONDS
+    while not list(tmp_path.glob("service_*")) and time.monotonic() < give_up:
+        time.sleep(0.01)
+    assert list(tmp_path.glob("service_*")), "the computation never began"
+    process.terminate()
+    process.join(StoreCall.TIME_LIMIT_IN_SECONDS)
+
+    assert process.exitcode == 143
+    assert not list(tmp_path.glob("service_*"))
+
+
+@pytest.mark.base
+def test_the_termination_signal_is_the_callers_again_after_the_block() -> None:
+    """Catches the handler left behind for the whole run, or another program's handler replaced."""
+    before = signal.getsignal(signal.SIGTERM)
+    try:
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        with LpgProfileStore.leaving_on_termination():
+            assert signal.getsignal(signal.SIGTERM) is not signal.SIG_DFL
+        assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        with LpgProfileStore.leaving_on_termination():
+            assert signal.getsignal(signal.SIGTERM) is signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGTERM, before)
 
 
 @pytest.mark.base

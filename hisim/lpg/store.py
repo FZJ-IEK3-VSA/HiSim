@@ -19,6 +19,8 @@ their files.
 import contextlib
 import json
 import os
+import signal
+import threading
 from typing import Any, ClassVar, Dict, Iterator, List, Sequence, Tuple, Union
 
 from hisim import log
@@ -231,7 +233,7 @@ class LpgProfileStore:
         """
         log.information(f"LPG data is not in the cache; {len(missing)} profiles are asked of {self.source.NAME}.")
         answers: Dict[LpgCalcSpec, Union[LpgMinuteProfile, FailedRequest]] = {}
-        with self.source.result_files_of(list(missing), cache_directory) as answers_of_the_source:
+        with self.leaving_on_termination(), self.source.result_files_of(list(missing), cache_directory) as answers_of_the_source:
             for (calcspec, entry), answer in zip(missing.items(), answers_of_the_source):
                 if isinstance(answer, FailedRequest):
                     answers[calcspec] = answer
@@ -241,6 +243,32 @@ class LpgProfileStore:
                 self.count_household(cache_directory, calcspec)
                 answers[calcspec] = profile
         return answers
+
+    @staticmethod
+    @contextlib.contextmanager
+    def leaving_on_termination() -> Iterator[None]:
+        """Turn a termination signal during the block into an ordinary end of the process, so that the source tidies up.
+
+        ``SIGTERM``, which a batch system or a container sends to stop a run, ends Python at once and would leave the source's
+        working directory in the cache, up to 5 GB. In the block it raises ``SystemExit`` with the exit code 143, the shell's
+        code for this signal, which runs every ``finally`` on the way out. A handler somebody else set stays, and outside
+        the main thread, where Python sets no handlers, nothing changes.
+
+        Raises:
+            SystemExit: when the signal arrives.
+        """
+        if threading.current_thread() is not threading.main_thread() or signal.getsignal(signal.SIGTERM) is not signal.SIG_DFL:
+            yield
+            return
+
+        def leave(signal_number: int, _frame: Any) -> None:
+            raise SystemExit(128 + signal_number)
+
+        signal.signal(signal.SIGTERM, leave)
+        try:
+            yield
+        finally:
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
 
     def count_household(self, cache_directory: str, calcspec: LpgCalcSpec) -> str:
         """Append one line for a calcspec the source delivered to this process's count below the cache directory.

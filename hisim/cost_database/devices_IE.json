@@ -10035,6 +10035,246 @@
         }
       },
       "notes": "AI estimate of batch 2026-12-21_ie_chimney_removal (two blind estimates; brief, sources and reasoning in estimates/2026-12-21_ie_chimney_removal.json). Final household price incl. VAT, before grants, for one chimney breast on both floors; the stack above the roof stays. The structural engineer, the approval and making good are in the price. No Irish price was found; it rests on British guides. Decided by the project owner, without a check of the sources: the price, planning cost; the batch file holds both estimates. Pounds are converted at an assumed 1.15 EUR; the rate of December 2026 is about 1.19."
+    },
+    {
+      "component_type": "CONSUMER_UNIT",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 8000,
+          "best_estimate": 13200,
+          "max": 22000
+        },
+        "per_unit": null
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": {
+        "min": 0.001,
+        "best_estimate": 0.002,
+        "max": 0.005
+      },
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 35,
+      "embodied_co2": {
+        "value": 500,
+        "per_unit": null
+      },
+      "vat_rate": 0.135,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey",
+            "src_owner_decision_2026_12_22",
+            "src_web_bark_en_ie_pro_handbook_hub_what_should_i_charge_as_an_elect"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-21_ie_consumer_unit_and_beam_survey (two blind estimates; brief, sources and reasoning in estimates/2026-12-21_ie_consumer_unit_and_beam_survey.json). Final household price incl. VAT, before grants, for one house: a new consumer unit and new wiring of the circuits behind it. The price is the Bark guide's 11,600 EUR without VAT for a comprehensive rewire of a three-bedroom semi-detached house, plus 13.5 % VAT. Decided by the project owner, without a check of the sources: the price; the batch file holds both estimates."
+    },
+    {
+      "component_type": "WOODEN_BEAM_END_SURVEY",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 500,
+          "best_estimate": 1000,
+          "max": 2200
+        },
+        "per_unit": null
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": 0,
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 10,
+      "embodied_co2": {
+        "value": 0,
+        "per_unit": null
+      },
+      "vat_rate": 0.23,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey"
+          ],
+          "band_basis": "judgement"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey"
+          ]
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey",
+            "src_owner_decision_2026_12_22"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "judgement",
+          "author": "ai",
+          "source_ids": [
+            "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "judgement",
+          "author": "human",
+          "source_ids": [
+            "src_expert_engine_defaults"
+          ]
+        }
+      },
+      "notes": "AI estimate of batch 2026-12-21_ie_consumer_unit_and_beam_survey (two blind estimates; brief, sources and reasoning in estimates/2026-12-21_ie_consumer_unit_and_beam_survey.json). Final household price incl. VAT, before grants, for one survey with a written report. No Irish price was found; it is built up from a British guide to damp surveys and a day on site. Decided by the project owner, without a check of the sources: embodied CO2; the batch file holds both estimates. Pounds are converted at an assumed 1.15 EUR; the rate of December 2026 is about 1.19."
     }
   ]
 }

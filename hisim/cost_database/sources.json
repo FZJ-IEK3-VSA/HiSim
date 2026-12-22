@@ -898,7 +898,7 @@
       "retrieved": "2026-12-21",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the estimator for the first estimate of the hygrothermal assessment and the electrical grid capacity check in batch 2026-12-21_ie_assessments. Excerpt: \"Location \u2013 Electricians in Dublin and major cities tend to charge higher rates (\u20ac65\u2013\u20ac150/hr).\" Excerpt: \"Electrical safety check & certification \u20ac550 \u20ac250\u2013\u20ac1,200\""
+      "notes": "Page opened by the estimator for the first estimate of the hygrothermal assessment and the electrical grid capacity check in batch 2026-12-21_ie_assessments. Excerpt: \"Location \u2013 Electricians in Dublin and major cities tend to charge higher rates (\u20ac65\u2013\u20ac150/hr).\" Excerpt: \"Electrical safety check & certification \u20ac550 \u20ac250\u2013\u20ac1,200\" Page opened by the first estimator for batch 2026-12-21_ie_consumer_unit_and_beam_survey. Excerpt: \"3 Bed House Rewire \u20ac8,000\u2013\u20ac12,000 \u20ac10,500 ... These estimates are for labour only, excluding materials and VAT.\""
     },
     {
       "id": "src_web_insulation_gb_en_knowledge_articles_what_to_consider_assessi",
@@ -1189,7 +1189,7 @@
       "retrieved": "2026-12-21",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls. Excerpt: \"Generally, the reduced rate of Value-Added Tax (VAT) applies to construction services.\" Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"reduced rate of Value-Added Tax (VAT) applies to construction services. The supply of constr\" Page opened by the first estimator for batches 2026-12-21_ie_coating_and_roof_paint, 2026-12-21_ie_outside_shading_and_window_covers, 2026-12-21_ie_passive_ventilation_and_air_leaks, 2026-12-21_ie_dehumidifiers_and_air_conditioners, 2026-12-21_ie_balancing_lighting_and_wind, 2026-12-21_ie_chimney_removal."
+      "notes": "Page opened by the first estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls. Excerpt: \"Generally, the reduced rate of Value-Added Tax (VAT) applies to construction services.\" Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"reduced rate of Value-Added Tax (VAT) applies to construction services. The supply of constr\" Page opened by the first estimator for batches 2026-12-21_ie_coating_and_roof_paint, 2026-12-21_ie_outside_shading_and_window_covers, 2026-12-21_ie_passive_ventilation_and_air_leaks, 2026-12-21_ie_dehumidifiers_and_air_conditioners, 2026-12-21_ie_balancing_lighting_and_wind, 2026-12-21_ie_chimney_removal, 2026-12-21_ie_consumer_unit_and_beam_survey. Excerpt: \"Generally, the reduced rate of Value-Added Tax (VAT) applies to construction services. ... building, electrical, plumbing, plastering, heating, painting, roofing, flooring and other construction related services.\""
     },
     {
       "id": "src_web_homebuilding_advice_house_rendering_costs",
@@ -8749,6 +8749,67 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch. The two estimates disagree on at least one value of every class here; the project owner decided those. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices and the placeholder rows of July 2026; the second was told to read no other file on the machine. No page seen only as a search result is used.",
       "estimate_batch": "2026-12-21_ie_chimney_removal"
+    },
+    {
+      "id": "src_web_irishexaminer_sponsored_arid_40028369_html",
+      "citation": "irishexaminer.com: Irish Examiner (sponsored, 7 Aug 2020), QS Michael Walsh on renovation costs",
+      "url": "https://www.irishexaminer.com/sponsored/arid-40028369.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_consumer_unit_and_beam_survey. Excerpt: \"strip the property of the existing electrical installation, at a cost of about \u20ac500 ... the rewiring of the entire house will cost in the region of \u20ac9,000 to \u20ac10,000.\" Excerpt: \"the rewiring of the entire house will cost in the region of \u20ac9,000 to \u20ac10,000. ... A good rule of thumb is to allow around \u20ac120 per light or socket point.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_cost_replacing_fuse_box_consume",
+      "citation": "checkatrade.com: Consumer Unit Replacement Cost (UK) | Checkatrade",
+      "url": "https://www.checkatrade.com/blog/cost-guides/cost-replacing-fuse-box-consumer-unit/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_consumer_unit_and_beam_survey. Excerpt: \"Typically around \u00a3485 for a populated 10-way RCBO consumer unit, including installation\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_revenue_en_vat_vat_on_property_and_construction_construction_3",
+      "citation": "revenue.ie: Revenue: Construction services (VAT)",
+      "url": "https://www.revenue.ie/en/vat/vat-on-property-and-construction/construction-services/index.aspx",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_consumer_unit_and_beam_survey. Excerpt: \"Generally, the reduced rate of Value-Added Tax (VAT) applies to construction services.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_bark_en_ie_pro_handbook_hub_what_should_i_charge_as_an_elect",
+      "citation": "bark.com: Electrician rates in Ireland: 2026 pricing guide for professionals | Bark",
+      "url": "https://www.bark.com/en/ie/pro-handbook-hub/what-should-i-charge-as-an-electrician-in-ireland/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the agent that prepared the owner's decision for batch 2026-12-21_ie_consumer_unit_and_beam_survey. Excerpt: \"Note: All prices in this guide exclude VAT unless stated otherwise.\" Excerpt: \"House rewiring cost by scope, 3-bed semi (EUR, excluding VAT)\" Excerpt: \"Comprehensive rewire (full strip-out, new consumer unit, full compliance) \u20ac11,600\""
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_damp_survey_cost",
+      "citation": "checkatrade.com: Damp Survey Cost in 2026 | Checkatrade",
+      "url": "https://www.checkatrade.com/blog/cost-guides/damp-survey-cost/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_consumer_unit_and_beam_survey. Excerpt: \"A damp survey typically costs around \u00a3250 for a two-bedroom flat, \u00a3400 for a three-bedroom terraced house or \u00a3500 for a four-bedroom detached house, excluding VAT.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_21_ie_consumer_unit_and_beam_survey",
+      "citation": "AI estimate (Claude Opus 5.5, 2026-12-21): installed prices of a new consumer unit with rewiring and of a survey of wooden beam ends in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch. The two estimates disagree on at least one value of every class here; the project owner decided those. The first estimate was made after the second, by a fresh agent that saw neither. Pages seen only as search results, never opened: https://www.boards.ie/discussion/2057778138/rewiring-costs, https://www.boards.ie/discussion/comment/123711851, https://carlowelectricalservices.pages.dev/blog/house-rewire-cost-ireland/, https://www.timberwise.co.uk/our-services/damp-and-timber-reports/, https://expert-zoom.com/gb/news/wood-rot-woodworm-timber-home-repair-uk-2026, https://www.mybuilder.com/damp-proofing/price-guides/dry-rot-treatment-cost.",
+      "estimate_batch": "2026-12-21_ie_consumer_unit_and_beam_survey"
     }
   ]
 }

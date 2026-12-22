@@ -746,11 +746,3 @@
   note: No HiSim parameter for the age of a new insulation layer.
   tracked: hisim-9mma
 
-- measure: consumer_unit
-  note: A consumer unit draws no energy the simulation models.
-  deliberate: A fuse board carries no energy flow; its cost, if any, is the frontend's to price.
-
-- measure: wooden_beam_end_survey
-  note: An assessment informs the plan and changes nothing the simulation models.
-  deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.
-

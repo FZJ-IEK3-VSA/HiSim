@@ -305,24 +305,16 @@ def test_the_dwd_15min_reader_lays_the_whole_file_onto_the_year() -> None:
 
 
 @pytest.mark.base
-def test_a_utc_source_whose_last_sample_is_before_midnight_refuses_a_minutely_full_year(tmp_path: pathlib.Path) -> None:
-    """The quarter-hourly NSRDB file ends at 23:45, so its one-minute frame lacks the year's last 14 minutes.
+def test_a_utc_source_whose_last_sample_is_before_midnight_covers_a_minutely_full_year(tmp_path: pathlib.Path) -> None:
+    """The quarter-hourly NSRDB file ends at 23:45, and that sample is held to the year's last minute.
 
-    A full minutely year is refused at the lookup, naming the missing end, instead of failing at
-    timestep 525 586; at 900 s the same file covers the year.
+    The one-minute frame used to lack the last 14 minutes, so a full minutely year was refused.
     """
     one_minute = one_minute_index(WeatherDataSourceEnum.NSRDB_15MIN, tmp_path)
 
-    with pytest.raises(WindowOffsetError, match="ends before the run does"):
-        WindowOffset.resolve(
-            calculation.timestep_labels(one_minute, 60), datetime.datetime(2021, 1, 1), 525600, 60, "the source"
-        )
-    assert (
-        WindowOffset.resolve(
-            calculation.timestep_labels(one_minute, 900), datetime.datetime(2021, 1, 1), 35040, 900, "the source"
-        )
-        == 0
-    )
+    for seconds_per_timestep, timesteps in ((60, 525600), (900, 35040)):
+        labels = calculation.timestep_labels(one_minute, seconds_per_timestep)
+        assert WindowOffset.resolve(labels, datetime.datetime(2021, 1, 1), timesteps, seconds_per_timestep, "the source") == 0
 
 
 @pytest.mark.base

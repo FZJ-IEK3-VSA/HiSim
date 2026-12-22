@@ -49,11 +49,11 @@ class RulingFields:
         """Return a band ``{"min", "best_estimate", "max"}`` or a single number as an `UncertainValue`.
 
         Raises:
-            CostDataError: If the band is malformed or its three values are not in order.
+            CostDataError: If a value is missing or no number, such as null, or the three values are not in order.
         """
         try:
             return UncertainValue.from_json(raw, context=context)
-        except ValueError as err:
+        except (ValueError, TypeError) as err:
             raise CostDataError(f"{context}: {err}") from err
 
 

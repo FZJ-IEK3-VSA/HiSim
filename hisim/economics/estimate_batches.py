@@ -25,7 +25,7 @@ from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Tupl
 from hisim.economics.calculators.escalation import EscalationRecords
 from hisim.economics.catalog_entries import CostDataError, DeviceEntry, EnergyPriceEntry
 from hisim.economics.database import CostDatabase
-from hisim.economics.estimate_rulings import EstimateCorrection, OwnerDecision
+from hisim.economics.estimate_rulings import EstimateCorrection, OwnerDecision, RulingFields
 from hisim.economics.evidence_vocabulary import EvidenceAuthor
 from hisim.economics.provenance import ParameterProvenance
 from hisim.economics.sources import EvidenceStatement, SourceRegistry
@@ -70,10 +70,7 @@ class AgentEstimate:
             raise CostDataError(f"{context} must be an object {{value, sources_read, reasoning}}, got {raw!r}.")
         if set(raw.keys()) != cls.KEYS:
             raise CostDataError(f"{context} must hold exactly {sorted(cls.KEYS)}, got {sorted(raw.keys())}.")
-        try:
-            value = UncertainValue.from_json(raw["value"], context=f"{context}.value")
-        except ValueError as err:
-            raise CostDataError(f"{context}.value: {err}") from err
+        value = RulingFields.band(raw["value"], f"{context}.value")
         sources_read = raw["sources_read"]
         if not isinstance(sources_read, list) or not all(isinstance(source_id, str) and source_id for source_id in sources_read):
             raise CostDataError(f"{context}.sources_read must be a list of registry source ids, got {sources_read!r}.")

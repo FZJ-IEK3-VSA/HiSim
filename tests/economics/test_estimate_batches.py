@@ -155,6 +155,7 @@ class TestBatchLoader:
             (lambda raw: raw["estimates"][0].update(parameter=""), "parameter must be a non-empty text"),
             (lambda raw: raw["estimates"][0].update(value={"min": 1, "best_estimate": 2}), "must have 'min', 'best_estimate' and 'max'"),
             (lambda raw: raw["estimates"][0].update(value={"min": 3, "best_estimate": 2, "max": 4}), r"\.value"),
+            (lambda raw: raw["estimates"][0].update(value={"min": None, "best_estimate": 2, "max": 4}), r"specific_investment\)\.value: float"),
             (lambda raw: raw["estimates"][0].update(sources_read="src_ai_estimates"), "must be a list of registry source ids"),
             (lambda raw: raw["estimates"][0].update(sources_read=["src_ai_estimates#p3"]), "cites excerpts"),
             (lambda raw: raw["estimates"][0].update(reasoning=""), "reasoning must be a non-empty text"),

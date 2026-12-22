@@ -125,6 +125,12 @@ class TestRulingFields:
         with pytest.raises(CostDataError, match="value"):
             RulingFields.band({"min": 3, "best_estimate": 2, "max": 4}, "value")
 
+    @pytest.mark.parametrize("no_number", [None, [900], "many"])
+    def test_a_band_value_that_is_no_number_is_refused_with_its_location(self, no_number):
+        """A null or a list must not end the repository check with a traceback that names no field."""
+        with pytest.raises(CostDataError, match=r"^correction\.value: "):
+            RulingFields.band({"min": no_number, "best_estimate": 900, "max": 1150}, "correction.value")
+
 
 class TestCorrection:
     """A correction is loaded only for a proven error, inside both bands."""

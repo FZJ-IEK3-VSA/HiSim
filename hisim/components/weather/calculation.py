@@ -452,9 +452,13 @@ PRODUCED_COLUMNS: Tuple[str, ...] = (
 #: Source: owner decision of 2026-12-10.
 PREVIOUS_DAYS_AVERAGE_WINDOW_IN_DAYS: int = 3
 
-#: The widest UTC offset a weather file's ``Time Zone`` can plausibly state, in hours. Real zones run
+#: The widest UTC offset a weather file's header can plausibly state, in hours. Real zones run
 #: from UTC-12 to UTC+14; a numeric value beyond +/-14 is a corrupt or foreign header, not a clock.
 MAX_TIME_ZONE_OFFSET_IN_HOURS: float = 14.0
+
+#: How far German standard time (MEZ) is ahead of UTC, in hours. The DWD's ten-minute and quarter-hourly files are of
+#: German stations and stand in UTC, which their headers do not say.
+GERMAN_STANDARD_TIME_OFFSET_IN_HOURS: float = 1.0
 
 
 class ProducedFrame:
@@ -660,9 +664,7 @@ def interpolate(pd_database: Any, year: int, pad_start_with_first_sample: bool =
 
     The hourly sources label each hour at its middle, 00:30 to 23:30, in their station's time zone,
     which the series' index carries; the padding is placed at midnight and at 23:59 of that zone
-    (Berlin for the German and the hourly NSRDB sources, a fixed UTC offset for an EPW; the
-    quarter-hourly NSRDB sources are aligned to UTC by their header's ``Time Zone`` in
-    :func:`read_nsrdb_15min_data`), so the
+    (Berlin for the German test reference years, a fixed UTC offset for the hourly NSRDB files and an EPW), so the
     one-minute series always starts at the station's own 1 January 00:00. A zero is prepended at midnight
     (the first sample instead when ``pad_start_with_first_sample`` is set: a zero is the irradiance of
     the night before, but a relative humidity of zero would be air drier than any outdoor air, and a
@@ -843,7 +845,7 @@ class StationHeader:
     EPW_LABELS: ClassVar[Tuple[str, str, str]] = ("City", "Latitude", "Longitude")
 
     #: How many lines of a ``.dat`` file the header is looked for in; the station block is at the top.
-    DAT_HEADER_LINES: ClassVar[int] = 3
+    DAT_HEADER_LINES: ClassVar[int] = 5
 
     @classmethod
     def read(cls, filepath: str, source_enum: WeatherDataSourceEnum) -> Dict[str, Any]:
@@ -1139,19 +1141,31 @@ def read_epw_data(filepath: str, year: int) -> pd.DataFrame:
 
 
 def read_nsrdb_data(filepath: str, year: int) -> pd.DataFrame:
-    """Reads a set of NSRDB data.
+    """Reads a set of hourly NSRDB data, in the place's standard time.
+
+    The rows stand in UTC and are labelled at the middle of their hour. The header's line ``Normalzeit`` states the
+    place's standard time as hours ahead of UTC, for example ``Normalzeit : UTC+1`` for Madrid.
 
     Args:
         filepath: the source path without extension; the data is in the ``.dat`` beside it.
         year: the simulated year.
 
     Returns:
-        pd.DataFrame: the hourly raw frame.
+        pd.DataFrame: the hourly raw frame, from 1 January 00:30 in the place's standard time.
+
+    Raises:
+        ValueError: if the header states no standard time, or an impossible one.
     """
+    offset_label = "Normalzeit"
+    stated_standard_time = StationHeader.read_dat_header(filepath + ".dat").get(offset_label)
+    place_offset_in_hours = standard_time_offset_in_hours(
+        None if stated_standard_time is None else stated_standard_time.removeprefix("UTC"), label=offset_label, filepath=filepath + ".dat"
+    )
     # get data
-    data = pd.read_csv(filepath + ".dat", sep=",", skiprows=list(range(0, 11)))
-    data = data.drop(data.index[8761:8772])
-    data.index = pd.date_range(f"{year}-01-01 00:30:00", periods=8760, freq="h", tz="Europe/Berlin")
+    data = pd.read_csv(filepath + ".dat", sep=",", skiprows=11)
+    data = in_standard_time(
+        data, year, rows_offset_in_hours=0.0, place_offset_in_hours=place_offset_in_hours, minutes_to_first_label=30
+    )
     data = data.rename(
         columns={
             "DHI": "DHI",
@@ -1170,125 +1184,113 @@ def read_nsrdb_data(filepath: str, year: int) -> pd.DataFrame:
     return data
 
 
-def _nsrdb_15min_utc_frame(
-    data: pd.DataFrame, year: int, time_zone_offset_in_hours: float, filepath: str
-) -> pd.DataFrame:
-    """Lay an NSRDB 15-minute file's rows onto the simulated year in UTC.
+def standard_time_offset_in_hours(stated_offset: Optional[str], *, label: str, filepath: str) -> float:
+    """Return how far a clock named in a weather file's header is ahead of UTC, in hours, outside daylight saving.
 
-    The file's rows are local standard time, at the offset its header states in ``Time Zone``: rows in
-    UTC+1 start an hour before the year in UTC, so the first hour is dropped, and the last hour the
-    file does not reach is filled by repeating the hour before it. A UTC file keeps its rows and index
-    unchanged, and a negative offset is handled symmetrically by repeating the first hour at the start.
+    Example: ``"1"`` under the NSRDB label ``Local Time Zone`` of Amsterdam is 1.0.
 
     Args:
-        data: the rows read from the file, without a time index.
-        year: the simulated year.
-        time_zone_offset_in_hours: the header's ``Time Zone`` in hours from UTC.
-        filepath: the file, for error messages.
+        stated_offset: what the header states; ``None`` when it has no such entry.
+        label: the entry's name in the header, for the error.
+        filepath: the file, for the error.
 
     Returns:
-        pd.DataFrame: the same rows, indexed from 1 January 00:00 to 31 December 23:45 UTC.
+        float: the offset in hours, a whole number.
 
     Raises:
-        ValueError: if the file does not hold a 365-day quarter-hourly year, its time zone is not a
-            whole number of hours from UTC or lies outside +/-14 hours, or no row falls inside the
-            simulated UTC year.
+        ValueError: if the header lacks the entry, or it is not a whole number of hours between -14 and 14.
     """
-    rows_per_year = 24 * 4 * 365
-    if len(data) != rows_per_year:
+    if stated_offset is None:
         raise ValueError(
-            f"The NSRDB 15-minute weather file {filepath!r} holds {len(data)} rows, not the {rows_per_year} "
-            "of a 365-day year at quarter-hourly resolution."
+            f"The weather file {filepath!r} states no {label!r} in its header. Its rows can only be laid onto the place's own "
+            "day with it: the hours its standard time is ahead of UTC, for example 1 for Spain and 0 for Ireland."
         )
-    target_index = pd.date_range(f"{year}-01-01 00:00:00", periods=rows_per_year, freq="900s", tz="UTC")
-    # float.is_integer() returns False for NaN and +/-inf too, so this rejects non-finite offsets
-    # without adding a finiteness check to the hot-path module scan.
-    if not time_zone_offset_in_hours.is_integer():
+    try:
+        offset_in_hours = float(stated_offset)
+    except ValueError:
+        offset_in_hours = math.nan
+    # float.is_integer() is False for NaN and the infinities too.
+    if not offset_in_hours.is_integer() or abs(offset_in_hours) > MAX_TIME_ZONE_OFFSET_IN_HOURS:
         raise ValueError(
-            f"The NSRDB 15-minute weather file {filepath!r} states Time Zone "
-            f"{time_zone_offset_in_hours!r}, which is not a whole number of hours from UTC."
+            f"The weather file {filepath!r} states {label} {stated_offset!r}, which is not a whole number of hours from UTC "
+            f"between -{MAX_TIME_ZONE_OFFSET_IN_HOURS:g} and {MAX_TIME_ZONE_OFFSET_IN_HOURS:g}."
         )
-    if abs(time_zone_offset_in_hours) > MAX_TIME_ZONE_OFFSET_IN_HOURS:
-        raise ValueError(
-            f"The NSRDB 15-minute weather file {filepath!r} states Time Zone "
-            f"{time_zone_offset_in_hours!r}, outside the plausible range of "
-            f"+/-{MAX_TIME_ZONE_OFFSET_IN_HOURS:g} hours from UTC."
-        )
-    if time_zone_offset_in_hours == 0:
-        data.index = target_index
-        return data
-    local_index = pd.date_range(f"{year}-01-01 00:00:00", periods=rows_per_year, freq="900s")
-    utc_index = (local_index - pd.Timedelta(hours=time_zone_offset_in_hours)).tz_localize("UTC")
-    data.index = utc_index
-    inside = data.loc[target_index[0]:target_index[-1]].copy()
-    if inside.empty:
-        raise ValueError(
-            f"The NSRDB 15-minute weather file {filepath!r} states Time Zone "
-            f"{time_zone_offset_in_hours!r}, which leaves no row inside the UTC year {year}."
-        )
-    first_position = int(target_index.get_loc(inside.index[0]))
-    last_position = int(target_index.get_loc(inside.index[-1]))
-    missing_head = first_position
-    missing_tail = rows_per_year - 1 - last_position
-    pieces = []
-    if missing_head:
-        first_hour = inside.iloc[:4]
-        for hour_back in range(missing_head // 4, 0, -1):
-            repeated = first_hour.copy()
-            repeated.index = first_hour.index - pd.Timedelta(hours=hour_back)
-            pieces.append(repeated)
-    pieces.append(inside)
-    if missing_tail:
-        last_hour = inside.iloc[-4:]
-        for hour_forward in range(1, missing_tail // 4 + 1):
-            repeated = last_hour.copy()
-            repeated.index = last_hour.index + pd.Timedelta(hours=hour_forward)
-            pieces.append(repeated)
-    aligned = pd.concat(pieces)
-    if not aligned.index.equals(target_index):
-        raise ValueError(
-            f"The NSRDB 15-minute weather file {filepath!r} states Time Zone "
-            f"{time_zone_offset_in_hours!r}, which does not align its rows to the UTC year {year}."
-        )
-    return aligned
+    return offset_in_hours
+
+
+def in_standard_time(
+    rows: pd.DataFrame, year: int, *, rows_offset_in_hours: float, place_offset_in_hours: float, minutes_to_first_label: int = 0
+) -> pd.DataFrame:
+    """Lay a year of evenly spaced rows onto the simulated year in the place's standard time.
+
+    The household of a run lives by the clock of its place, without daylight saving, and timestep 0 is its midnight of
+    1 January. The weather has to stand in the same clock, or the sun rises at the wrong hour of the household's day. The
+    labels carry their offset from UTC, so the sun position calculated for them is that of the right instant.
+
+    A row keeps its instant. Rows that stand in UTC begin at 01:00 for a place at UTC+1; the hour before is that of
+    31 December 23:00 UTC of the year before, which the file does not hold. The last hour of the file's own
+    31 December, which falls into the next year, takes its place.
+
+    Example: with rows in UTC for a place at UTC+1, the row of 21 June 11:30 UTC is labelled 21 June 12:30+01:00.
+
+    Args:
+        rows: the rows in the file's order, a whole number of them per hour, from 1 January on. Their index is not read.
+        year: the simulated year.
+        rows_offset_in_hours: how far the clock the rows stand in is ahead of UTC.
+        place_offset_in_hours: how far the place's standard time is ahead of UTC.
+        minutes_to_first_label: where the first row stands, in minutes after midnight: 30 for hourly means labelled at the
+            middle of their hour.
+
+    Returns:
+        pd.DataFrame: the same rows, turned by the difference of the two clocks and labelled in the place's standard time.
+
+    Raises:
+        ValueError: if the rows are not a whole year.
+    """
+    rows_per_hour = next((len(rows) // hours for hours in (365 * 24, 366 * 24) if len(rows) and len(rows) % hours == 0), None)
+    if rows_per_hour is None:
+        raise ValueError(f"The {len(rows)} rows of the weather file are not a year of 365 or 366 days with the same number of rows in every hour.")
+    turn = int((place_offset_in_hours - rows_offset_in_hours) * rows_per_hour)
+    turned = rows.iloc[(np.arange(len(rows)) - turn) % len(rows)].copy()
+    turned.index = pd.date_range(
+        pd.Timestamp(f"{year}-01-01", tz=datetime.timezone(datetime.timedelta(hours=place_offset_in_hours)))
+        + pd.Timedelta(minutes=minutes_to_first_label),
+        periods=len(rows),
+        freq=pd.Timedelta(hours=1) / rows_per_hour,
+    )
+    return turned
 
 
 def read_nsrdb_15min_data(filepath: str, year: int) -> pd.DataFrame:
-    """Reads a set of NSRDB data in 15 min resolution, indexed in UTC.
+    """Reads a set of NSRDB data in 15 min resolution, in the place's standard time.
 
-    The header's ``Time Zone`` (not ``Local Time Zone``) states the offset the rows are stamped in:
-    among the shipped files, Potsdam carries ``Time Zone=0`` and ``Local Time Zone=1`` while its
-    irradiance closes only at UTC (0), whereas Amsterdam and Stockholm carry ``Time Zone=1`` and
-    close only after shifting from UTC+1 to UTC. The reader converts the rows to UTC, laying them
-    onto the simulated calendar year: a UTC+1 file's first hour falls before the year and is dropped,
-    and its missing last hour repeats the hour before it.
+    The header states two offsets from UTC: ``Time Zone`` is the clock the rows stand in, ``Local Time Zone`` the
+    place's standard time. The two agree in the files of Amsterdam and Stockholm; the rows of every other shipped file
+    stand in UTC. :func:`in_standard_time` turns the rows from the one to the other.
 
     Args:
         filepath: the data file.
         year: the simulated year.
 
     Returns:
-        pd.DataFrame: the quarter-hourly raw frame, indexed in UTC from 1 January 00:00.
+        pd.DataFrame: the quarter-hourly raw frame, from 1 January 00:00 in the place's standard time.
 
     Raises:
-        ValueError: if the header lacks ``Time Zone`` or its value is not a number, or the file is not
-            a 365-day quarter-hourly year.
+        ValueError: if the header lacks one of the offsets or states an impossible one, or the file is not a 365-day
+            quarter-hourly year.
     """
     header = StationHeader.read_csv_header(filepath)
-    if "Time Zone" not in header:
-        raise ValueError(
-            f"The NSRDB 15-minute weather file {filepath!r} states no 'Time Zone' in its header; its rows "
-            "cannot be converted to UTC without it."
-        )
-    try:
-        time_zone_offset_in_hours = float(header["Time Zone"])
-    except ValueError as error:
-        raise ValueError(
-            f"The NSRDB 15-minute weather file {filepath!r} states Time Zone {header['Time Zone']!r}, "
-            "which is not a number of hours from UTC."
-        ) from error
+    rows_offset_in_hours, place_offset_in_hours = (
+        standard_time_offset_in_hours(header.get(label), label=label, filepath=filepath) for label in ("Time Zone", "Local Time Zone")
+    )
     data = pd.read_csv(filepath, encoding="utf-8", skiprows=[0, 1])
-    data = _nsrdb_15min_utc_frame(data, year, time_zone_offset_in_hours, filepath)
+    rows_per_year = 24 * 4 * 365
+    if len(data) != rows_per_year:
+        raise ValueError(
+            f"The NSRDB 15-minute weather file {filepath!r} holds {len(data)} rows, not the {rows_per_year} "
+            "of a 365-day year at quarter-hourly resolution."
+        )
+    data = in_standard_time(data, year, rows_offset_in_hours=rows_offset_in_hours, place_offset_in_hours=place_offset_in_hours)
     data = data.rename(
         columns={
             "Temperature": "T",
@@ -1300,7 +1302,7 @@ def read_nsrdb_15min_data(filepath: str, year: int) -> pd.DataFrame:
 
 
 def read_dwd_10min_data(filepath: str, year: int) -> pd.DataFrame:
-    """Reads a set of DWD data in 10 min resolution.
+    """Reads a set of DWD data in 10 min resolution. Its rows stand in UTC; the frame stands in German standard time.
 
     https://github.com/earthobservations/wetterdienst/tree/main
 
@@ -1336,15 +1338,15 @@ def read_dwd_10min_data(filepath: str, year: int) -> pd.DataFrame:
     data["direct_horizontal_irradiance"] = data["GHI"] - data["DHI"]
     data["DNI"] = calculate_direct_normal_irradiance_in_watt_per_square_meter(data["direct_horizontal_irradiance"], longitude_in_degrees, latitude_in_degrees)
 
-    return data
+    return in_standard_time(data, year, rows_offset_in_hours=0.0, place_offset_in_hours=GERMAN_STANDARD_TIME_OFFSET_IN_HOURS)
 
 
 def read_dwd_15min_data(filepath: str, year: int) -> pd.DataFrame:
-    """Reads a set of DWD data in 15 min resolution.
+    """Reads a set of DWD data in 15 min resolution. Its rows stand in UTC; the frame stands in German standard time.
 
     https://github.com/earthobservations/wetterdienst/tree/main
 
-    The index has one quarter hour per row of the file, from 1 January 00:00 UTC of the simulated year,
+    The index has one quarter hour per row of the file, from 1 January 00:00 of the simulated year,
     like the other readers lay their file onto the year by position. It used to have one per quarter
     hour of the run instead, so any run whose span was not the file's raised a length mismatch, and
     no window could be sliced out of the frame.
@@ -1383,11 +1385,11 @@ def read_dwd_15min_data(filepath: str, year: int) -> pd.DataFrame:
     data["direct_horizontal_irradiance"] = data["GHI"] - data["DHI"]
     data["DNI"] = calculate_direct_normal_irradiance_in_watt_per_square_meter(data["direct_horizontal_irradiance"], longitude_in_degrees, latitude_in_degrees)
 
-    return data
+    return in_standard_time(data, year, rows_offset_in_hours=0.0, place_offset_in_hours=GERMAN_STANDARD_TIME_OFFSET_IN_HOURS)
 
 
 def read_era5_data(filepath: str, year: int) -> pd.DataFrame:
-    """Read an hourly export in the time convention of the ERA5 reanalysis as a half-hourly raw frame in UTC.
+    """Read an hourly export in the time convention of the ERA5 reanalysis as a half-hourly raw frame in local standard time.
 
     https://cds.climate.copernicus.eu/cdsapp#!/dataset/reanalysis-era5-single-levels?tab=overview
 
@@ -1404,18 +1406,26 @@ def read_era5_data(filepath: str, year: int) -> pd.DataFrame:
     The hour from 23:00 on 31 December is stamped in the next year, which the file does not hold. The row of
     1 January 00:00 takes its place: it is the same hour a year earlier.
 
+    The finished rows are laid onto the place's own day by :func:`in_standard_time`.
+
     Args:
-        filepath: the data file. Its first row names the columns ``location``, ``longitude`` and ``latitude``, its second
-            row holds their values, and the hourly rows follow below a column header of their own.
+        filepath: the data file. Its first row names the columns ``location``, ``longitude``, ``latitude`` and
+            ``utc_offset_in_hours``, the hours the place's standard time is ahead of UTC. The second row holds their values,
+            and the hourly rows, stamped in UTC, follow below a column header of their own.
         year: the simulated year.
 
     Returns:
-        pd.DataFrame: the raw frame with the columns of :data:`RAW_COLUMNS`, indexed in UTC from 1 January 00:00 to
-        31 December 23:30.
+        pd.DataFrame: the raw frame with the columns of :data:`RAW_COLUMNS`, from 1 January 00:00 to 31 December 23:30 in the
+        place's standard time.
 
     Raises:
-        ValueError: if the rows are not the full hours of a 365-day year in order, from 1 January 00:00.
+        ValueError: if the header states no offset or an impossible one, or the rows are not the full hours of a 365-day year
+            in order, from 1 January 00:00.
     """
+    offset_label = "utc_offset_in_hours"
+    place_offset_in_hours = standard_time_offset_in_hours(
+        StationHeader.read_csv_header(filepath).get(offset_label), label=offset_label, filepath=filepath
+    )
     longitude_in_degrees, latitude_in_degrees = read_station_coordinates(filepath)
     data = pd.read_csv(filepath, encoding="utf-8", skiprows=[0, 1])
     hours_of_a_year = pd.date_range("2019-01-01", periods=365 * 24, freq="h")
@@ -1441,7 +1451,8 @@ def read_era5_data(filepath: str, year: int) -> pd.DataFrame:
     )
     frame = pd.concat([at_the_stamp, irradiances[["GHI", "DHI", "DNI"]]], axis="columns").reindex(half_hours)
     # Linear interpolation fills the gaps between two samples; the year's first and last half hour take the nearest one.
-    return frame.interpolate(method="linear", limit_direction="both")
+    frame = frame.interpolate(method="linear", limit_direction="both")
+    return in_standard_time(frame, year, rows_offset_in_hours=0.0, place_offset_in_hours=place_offset_in_hours)
 
 
 def calculate_direct_normal_irradiance_in_watt_per_square_meter(

@@ -1,5 +1,5 @@
-location,longitude,latitude
-Girona airport,2.763,41.912
+location,longitude,latitude,utc_offset_in_hours
+Girona airport,2.763,41.912,1
 year,month,day,hour,minute,temperature,relative_humidity,pressure,wind_speed,wind_direction,global_irradiance,direct_irradiance
 2019,1,1,0,0,8.6,57,1012.0,0.41,284,0.0,0.0
 2019,1,1,1,0,5.2,75,1012.0,1.12,280,0.0,0.0

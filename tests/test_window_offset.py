@@ -23,6 +23,7 @@ import datetime
 import pathlib
 from typing import Any, Dict
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -68,12 +69,12 @@ class ShippedSources:
     RAW_FIRST_LABEL: Dict[WeatherDataSourceEnum, str] = {
         WeatherDataSourceEnum.DWD_TRY: "2021-01-01 00:30:00+01:00",
         WeatherDataSourceEnum.NSRDB: "2021-01-01 00:30:00+01:00",
-        WeatherDataSourceEnum.NSRDB_15MIN: "2021-01-01 00:00:00+00:00",
-        WeatherDataSourceEnum.DWD_10MIN: "2021-01-01 00:00:00+00:00",
-        WeatherDataSourceEnum.DWD_15MIN: "2021-01-01 00:00:00+00:00",
+        WeatherDataSourceEnum.NSRDB_15MIN: "2021-01-01 00:00:00+01:00",
+        WeatherDataSourceEnum.DWD_10MIN: "2021-01-01 00:00:00+01:00",
+        WeatherDataSourceEnum.DWD_15MIN: "2021-01-01 00:00:00+01:00",
         WeatherDataSourceEnum.ERA5: "2021-01-01 00:00:00+00:00",
         WeatherDataSourceEnum.EPW: "2021-01-01 00:30:00-07:00",
-        WeatherDataSourceEnum.OPEN_METEO: "2021-01-01 00:00:00+00:00",
+        WeatherDataSourceEnum.OPEN_METEO: "2021-01-01 00:00:00+01:00",
     }
 
     #: The first label of the one-minute frame the producer computes from: the hourly sources are
@@ -81,12 +82,12 @@ class ShippedSources:
     DELIVERED_FIRST_LABEL: Dict[WeatherDataSourceEnum, str] = {
         WeatherDataSourceEnum.DWD_TRY: "2021-01-01 00:00:00+01:00",
         WeatherDataSourceEnum.NSRDB: "2021-01-01 00:00:00+01:00",
-        WeatherDataSourceEnum.NSRDB_15MIN: "2021-01-01 00:00:00+00:00",
-        WeatherDataSourceEnum.DWD_10MIN: "2021-01-01 00:00:00+00:00",
-        WeatherDataSourceEnum.DWD_15MIN: "2021-01-01 00:00:00+00:00",
+        WeatherDataSourceEnum.NSRDB_15MIN: "2021-01-01 00:00:00+01:00",
+        WeatherDataSourceEnum.DWD_10MIN: "2021-01-01 00:00:00+01:00",
+        WeatherDataSourceEnum.DWD_15MIN: "2021-01-01 00:00:00+01:00",
         WeatherDataSourceEnum.ERA5: "2021-01-01 00:00:00+00:00",
         WeatherDataSourceEnum.EPW: "2021-01-01 00:00:00-07:00",
-        WeatherDataSourceEnum.OPEN_METEO: "2021-01-01 00:00:00+00:00",
+        WeatherDataSourceEnum.OPEN_METEO: "2021-01-01 00:00:00+01:00",
     }
 
     @classmethod
@@ -133,7 +134,7 @@ def write_era5_file(tmp_path: pathlib.Path) -> str:
     )
     path = tmp_path / "era5_2021.csv"
     with open(path, "w", encoding="utf-8") as stream:
-        stream.write("location,longitude,latitude\nSomewhere,6.08,50.77\n")
+        stream.write("location,longitude,latitude,utc_offset_in_hours\nSomewhere,6.08,50.77,0\n")
         rows.to_csv(stream, index=False)
     return str(path)
 
@@ -304,7 +305,7 @@ def test_the_dwd_15min_reader_lays_the_whole_file_onto_the_year() -> None:
     raw = calculation.read_dwd_15min_data(path, 2024)
 
     assert len(raw.index) == 366 * 96
-    assert raw.index[-1] == pd.Timestamp("2024-12-31 23:45", tz="UTC")
+    assert raw.index[-1] == pd.Timestamp("2024-12-31 23:45+01:00")
 
 
 @pytest.mark.base
@@ -321,11 +322,8 @@ def test_a_utc_source_whose_last_sample_is_before_midnight_covers_a_minutely_ful
 
 
 @pytest.mark.base
-def test_a_zone_zero_nsrdb_15min_file_keeps_its_frame_bit_for_bit() -> None:
-    """A file whose header says Time Zone 0 gets exactly the frame the reader produced before.
-
-    The old reader stamped every row onto a UTC index by position. For a UTC file the header conversion
-    must be a no-op, value for value and label for label.
+def test_a_utc_file_of_a_place_in_utc_keeps_its_frame_bit_for_bit() -> None:
+    """Dublin stands in UTC in both senses, so its frame is the file's rows by position, value for value and label for label.
     """
     path = ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/Dublin/165308_53.37_-6.26_2019.csv"
     source = pd.read_csv(path, encoding="utf-8", skiprows=[0, 1])
@@ -354,56 +352,36 @@ def test_a_zone_zero_nsrdb_15min_file_keeps_its_frame_bit_for_bit() -> None:
     ],
     ids=["Amsterdam", "Stockholm"],
 )
-def test_a_utc_plus_one_nsrdb_file_drops_the_hour_before_the_year_and_repeats_its_last_hour(
-    relative_path: str,
-) -> None:
-    """A Time Zone 1 file's rows are shifted an hour earlier to UTC, then aligned to the full year.
-
-    The rows are local time, so local 00:00 on 1 January is 23:00 on 31 December before the UTC year and
-    is dropped; the last hour the file never reaches is filled by repeating the hour before it.
-    """
+def test_a_file_in_its_places_standard_time_keeps_its_rows(relative_path: str) -> None:
+    """Amsterdam's and Stockholm's rows stand in UTC+1, the places' standard time, so none is moved, dropped or repeated."""
     path = ShippedSources.WEATHER_DIRECTORY / relative_path
     source = pd.read_csv(path, encoding="utf-8", skiprows=[0, 1])
-    renamed = source.rename(
-        columns={
-            "Temperature": "T",
-            "Wind Speed": "Wspd",
-            calculation.RelativeHumidity.FILE_COLUMNS[WeatherDataSourceEnum.NSRDB_15MIN]: (
-                calculation.RelativeHumidity.COLUMN
-            ),
-        }
-    )
-    expected = pd.concat([renamed.iloc[4:], renamed.iloc[-4:]], ignore_index=True)
 
     raw = calculation.read_nsrdb_15min_data(str(path), 2019)
 
-    assert raw.index[0] == pd.Timestamp("2019-01-01 00:00", tz="UTC")
-    assert raw.index[-1] == pd.Timestamp("2019-12-31 23:45", tz="UTC")
-    assert len(raw.index) == 24 * 4 * 365
-    pd.testing.assert_frame_equal(raw.reset_index(drop=True), expected)
+    assert str(raw.index[0]) == "2019-01-01 00:00:00+01:00"
+    assert str(raw.index[-1]) == "2019-12-31 23:45:00+01:00"
+    assert raw["GHI"].tolist() == source["GHI"].tolist()
+    assert raw["T"].tolist() == source["Temperature"].tolist()
 
 
 @pytest.mark.base
+@pytest.mark.parametrize("label", ["Time Zone", "Local Time Zone"])
 @pytest.mark.parametrize("time_zone", ["not-a-number", "nan", "inf", "-inf", "1.5", "15", "-15", "24", "8760"])
 def test_the_nsrdb_15min_reader_refuses_a_malformed_or_implausible_time_zone(
-    tmp_path: pathlib.Path, time_zone: str
+    tmp_path: pathlib.Path, time_zone: str, label: str
 ) -> None:
-    """A corrupt ``Time Zone`` header is refused by name instead of fabricating a year or crashing.
-
-    Catches: accepting non-finite or fractional offsets, accepting any whole-hour offset (which repeats
-    a boundary hour until the index fills the year), and an offset past the year end (which raised a
-    bare IndexError after emptying the slice).
-    """
+    """A corrupt offset in the header, the rows' or the place's, is refused by name instead of turning the year by it."""
     source = ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/Dublin/165308_53.37_-6.26_2019.csv"
     lines = source.read_text(encoding="utf-8").splitlines()
     names = lines[0].split(",")
     values = lines[1].split(",")
-    values[names.index("Time Zone")] = time_zone
+    values[names.index(label)] = time_zone
     lines[1] = ",".join(values)
     target = tmp_path / f"nsrdb_time_zone_{time_zone}.csv"
     target.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    with pytest.raises(ValueError, match="Time Zone") as error:
+    with pytest.raises(ValueError, match=f"states {label}") as error:
         calculation.read_nsrdb_15min_data(str(target), 2019)
 
     assert str(target) in str(error.value)
@@ -411,27 +389,124 @@ def test_the_nsrdb_15min_reader_refuses_a_malformed_or_implausible_time_zone(
 
 
 @pytest.mark.base
-def test_a_utc_minus_one_nsrdb_file_repeats_its_first_hour_and_drops_its_last_hour(
-    tmp_path: pathlib.Path,
+class TestInStandardTime:
+    """:func:`calculation.in_standard_time`, on rows whose value is the hour they stand at in their own clock."""
+
+    @staticmethod
+    def hours_seen(rows_per_hour: int, rows_offset: float, place_offset: float, days: int = 365) -> pd.Series:
+        """Return the turned year: per label, the hour of the year of the row it got."""
+        rows = pd.DataFrame({"hour": [row / rows_per_hour for row in range(days * 24 * rows_per_hour)]})
+        return calculation.in_standard_time(rows, 2024 if days == 366 else 2019, rows_offset_in_hours=rows_offset, place_offset_in_hours=place_offset)["hour"]
+
+    @pytest.mark.parametrize("rows_per_hour", [1, 2, 4, 6])
+    @pytest.mark.parametrize("rows_offset, place_offset", [(0, 1), (0, 2), (1, 0), (0, -7), (1, 1), (0, 0)])
+    def test_every_row_keeps_its_instant(self, rows_per_hour: int, rows_offset: float, place_offset: float) -> None:
+        """At the place's noon of 21 June the rows' own clock is behind by the difference of the two offsets."""
+        hours = self.hours_seen(rows_per_hour, rows_offset, place_offset)
+        noon = hours.loc[pd.Timestamp("2019-06-21 12:00").tz_localize(hours.index.tz)]
+
+        assert noon == 171 * 24 + 12 - (place_offset - rows_offset)
+        assert hours.index[0].utcoffset() == datetime.timedelta(hours=place_offset)
+        assert (hours.index[0].hour, hours.index[-1].hour) == (0, 23)
+
+    def test_the_hour_the_file_does_not_hold_is_that_of_its_own_31_december(self) -> None:
+        """For UTC rows of a place at UTC+1, 1 January 00:00 gets the file's last hour and 01:00 its first."""
+        hours = self.hours_seen(1, 0, 1)
+
+        assert hours.iloc[:3].tolist() == [8759.0, 0.0, 1.0]
+        assert hours.iloc[-1] == 8758.0
+
+    def test_a_leap_year_and_a_mid_hour_label(self) -> None:
+        """366 days keep their 31 December, and an hourly mean stands at the middle of its hour."""
+        hours = self.hours_seen(4, 0, 1, days=366)
+        assert str(hours.index[-1]) == "2024-12-31 23:45:00+01:00"
+
+        means = calculation.in_standard_time(
+            pd.DataFrame({"value": range(8760)}), 2019, rows_offset_in_hours=0, place_offset_in_hours=1, minutes_to_first_label=30
+        )
+        assert str(means.index[0]) == "2019-01-01 00:30:00+01:00"
+
+    @pytest.mark.parametrize("rows", [0, 96, 8759])
+    def test_rows_that_are_no_year_are_refused(self, rows: int) -> None:
+        """Turning a day or an incomplete year would put its end at its beginning."""
+        with pytest.raises(ValueError, match=f"The {rows} rows of the weather file are not a year"):
+            calculation.in_standard_time(pd.DataFrame({"value": range(rows)}), 2019, rows_offset_in_hours=0, place_offset_in_hours=1)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("stated, expected", [("1", 1.0), ("+2", 2.0), ("-7.0", -7.0), ("0", 0.0)])
+def test_a_stated_offset_is_read(stated: str, expected: float) -> None:
+    """The headers spell an offset as a whole number of hours, with or without a sign."""
+    assert calculation.standard_time_offset_in_hours(stated, label="Time Zone", filepath="file") == expected
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("stated", [None, "", "CET", "nan", "1.5", "15"])
+def test_a_missing_or_impossible_offset_is_refused(stated: Any) -> None:
+    """The error names the file and the entry it needs."""
+    with pytest.raises(ValueError, match="'?file.csv'? states.*Time Zone"):
+        calculation.standard_time_offset_in_hours(stated, label="Time Zone", filepath="file.csv")
+
+
+@pytest.mark.base
+def test_an_hourly_nsrdb_file_without_its_standard_time_is_refused(tmp_path: pathlib.Path) -> None:
+    """The hourly files say nothing else about their clock, so a file without the line cannot be placed."""
+    text = (ShippedSources.WEATHER_DIRECTORY / "NSRDB/Madrid/Madrid.dat").read_text(encoding="utf-8")
+    (tmp_path / "Madrid.dat").write_text(text.replace("Normalzeit        : UTC+1", ""), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="states no 'Normalzeit' in its header"):
+        calculation.read_nsrdb_data(str(tmp_path / "Madrid"), 2019)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "data_source, relative_path, noon_of_21_june",
+    [
+        (WeatherDataSourceEnum.DWD_TRY, "test-reference-years_1995-2012_1-location/data_processed/aachen_center", "12:37"),
+        (WeatherDataSourceEnum.NSRDB, "NSRDB/Madrid/Madrid", "13:16"),
+        (WeatherDataSourceEnum.NSRDB, "NSRDB/Athens/Athens", "12:27"),
+        (WeatherDataSourceEnum.NSRDB_15MIN, "NSRDB_15min/Dublin/165308_53.37_-6.26_2019.csv", "12:27"),
+        (WeatherDataSourceEnum.NSRDB_15MIN, "NSRDB_15min/Amsterdam/469536_52.37_4.90_2019.csv", "12:42"),
+        (WeatherDataSourceEnum.NSRDB_15MIN, "NSRDB_15min/Nicosia/1809004_35.17_33.38_2019.csv", "11:48"),
+        (WeatherDataSourceEnum.DWD_10MIN, "dwd_10min_data/dwd_10min_2021-2022_AACHEN_6.08_50.77.csv", "12:37"),
+        (WeatherDataSourceEnum.DWD_15MIN, "dwd_15min_data/dwd_15min_2024_Duesseldorf_6.7686_51.2960.csv", "12:35"),
+        (WeatherDataSourceEnum.EPW, "EPW/Denver_Intl_AP/725650TYCST.epw", "12:00"),
+        (WeatherDataSourceEnum.OPEN_METEO, "open_meteo/spain/bilbao-airport_43.298_-2.906_2019.csv", "13:13"),
+    ],
+)
+def test_the_sun_stands_highest_at_the_places_own_solar_noon(
+    data_source: WeatherDataSourceEnum, relative_path: str, noon_of_21_june: str
 ) -> None:
-    """A negative Time Zone offset shifts rows forward to UTC, padding the first hour and dropping the overflow."""
-    source = ShippedSources.WEATHER_DIRECTORY / "NSRDB_15min/Dublin/165308_53.37_-6.26_2019.csv"
-    lines = source.read_text(encoding="utf-8").splitlines()
-    names = lines[0].split(",")
-    values = lines[1].split(",")
-    values[names.index("Time Zone")] = "-1"
-    lines[1] = ",".join(values)
-    target = tmp_path / "nsrdb_utc_minus_1.csv"
-    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    """Every source delivers the sun in the place's standard time, and shines most when the sun stands highest.
 
-    raw = calculation.read_nsrdb_15min_data(str(target), 2019)
-    baseline = calculation.read_nsrdb_15min_data(str(source), 2019)
-    expected = pd.concat([baseline.iloc[:4], baseline.iloc[:-4]], ignore_index=True)
+    The noon follows from the place's longitude alone: 12:00 less four minutes per degree east of its zone's meridian, plus
+    two minutes on 21 June. The irradiance of the clearest days is centred on it within 25 minutes; the hour between UTC and
+    UTC+1 would show in either.
+    """
+    path = str(ShippedSources.WEATHER_DIRECTORY / relative_path)
+    place = calculation.get_coordinates(path, data_source)
+    year = 2024 if data_source == WeatherDataSourceEnum.DWD_15MIN else 2019
+    series = calculation.produce_weather_series(
+        WeatherSeriesInputs(
+            data_source=data_source,
+            source_content_hash="0" * 64,
+            year=year,
+            seconds_per_timestep=300,
+            latitude_in_degrees=float(place["latitude"]),
+            longitude_in_degrees=float(place["longitude"]),
+            source_path=path,
+        )
+    )
+    noon = series.loc[f"{year}-06-21", "altitude"].idxmax()
+    expected_noon = pd.Timestamp(f"{year}-06-21 {noon_of_21_june}")
+    assert abs(noon - expected_noon) <= pd.Timedelta(minutes=5)
 
-    assert raw.index[0] == pd.Timestamp("2019-01-01 00:00", tz="UTC")
-    assert raw.index[-1] == pd.Timestamp("2019-12-31 23:45", tz="UTC")
-    assert len(raw.index) == 24 * 4 * 365
-    pd.testing.assert_frame_equal(raw.reset_index(drop=True), expected)
+    sun = series["GHI"].to_numpy()[: 365 * 288].reshape(365, 288)
+    height = np.sin(np.radians(series["altitude"].to_numpy()[: 365 * 288])).clip(0.0).reshape(365, 288)
+    clearest = np.argsort(-sun.sum(axis=1) / height.sum(axis=1))[:40]
+    minutes = np.arange(288) * 5
+    centre_of_sun, centre_of_height = ((day[clearest] * minutes).sum(axis=1) / day[clearest].sum(axis=1) for day in (sun, height))
+    assert abs((centre_of_sun - centre_of_height).mean()) < 25.0
 
 
 @pytest.mark.base
@@ -483,8 +558,8 @@ def test_the_dst_phase_pins_on_the_delivered_aachen_frame(tmp_path: pathlib.Path
 
 
 @pytest.mark.base
-def test_a_utc_source_resolves_july_without_a_daylight_saving_correction(tmp_path: pathlib.Path) -> None:
-    """A UTC source has no daylight saving: 1 July is 181 days of quarter hours after 1 January, 17 376."""
+def test_a_quarter_hourly_source_resolves_july_without_a_daylight_saving_correction(tmp_path: pathlib.Path) -> None:
+    """A fixed standard time has no daylight saving: 1 July is 181 days of quarter hours after 1 January, 17 376."""
     one_minute = one_minute_index(WeatherDataSourceEnum.NSRDB_15MIN, tmp_path)
     labels = calculation.timestep_labels(one_minute, 900)
 

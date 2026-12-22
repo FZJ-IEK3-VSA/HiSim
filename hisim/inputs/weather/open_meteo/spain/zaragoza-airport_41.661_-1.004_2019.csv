@@ -1,5 +1,5 @@
-location,longitude,latitude
-Zaragoza airport,-1.004,41.661
+location,longitude,latitude,utc_offset_in_hours
+Zaragoza airport,-1.004,41.661,1
 year,month,day,hour,minute,temperature,relative_humidity,pressure,wind_speed,wind_direction,global_irradiance,direct_irradiance
 2019,1,1,0,0,4.6,58,1000.1,4.14,233,0.0,0.0
 2019,1,1,1,0,4.0,56,999.7,4.38,235,0.0,0.0

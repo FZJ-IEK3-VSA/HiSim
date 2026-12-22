@@ -326,8 +326,8 @@ def test_a_july_window_reads_the_dwd_quarter_hourly_humidity_of_its_own_row(
 ) -> None:
     """A minutely July week from the Duesseldorf file publishes its ``relative_humidity`` of the July rows.
 
-    The file of 2024 is laid onto 2021 by position, one quarter hour per row from 1 January 00:00 UTC,
-    so 1 July 2021 00:00 is the file's row 17376 and 00:15 its row 17377 -- the same rows the
+    The file of 2024 is laid onto 2021 by position. Its rows stand in UTC and the run in German standard time, an hour
+    ahead, so 1 July 2021 00:00 is the file's row of 30 June 23:00, 17372, and 00:15 its row 17373 -- the same rows the
     temperature is read from.
 
     Catches: a sub-hourly humidity read from another row than the temperature, and a window that
@@ -340,7 +340,7 @@ def test_a_july_window_reads_the_dwd_quarter_hourly_humidity_of_its_own_row(
     component = prepared_weather(
         config, SimulationParameters.one_week_july(year=2021, seconds_per_timestep=60), tmp_path
     )
-    file_rows = pd.read_csv(path, skiprows=[0, 1]).iloc[[17376, 17377]]
+    file_rows = pd.read_csv(path, skiprows=[0, 1]).iloc[[17372, 17373]]
 
     assert published_humidity(component, [0, 15]) == pytest.approx(list(file_rows["relative_humidity"]), abs=1e-9)
     offset = component.window_offset_in_timesteps
@@ -376,7 +376,7 @@ def test_a_file_without_humidity_is_refused_with_the_column_it_lacks(tmp_path: p
     Catches: a missing humidity silently filled with a constant or with zeros.
     """
     path = tmp_path / "dwd_15min_without_humidity.csv"
-    rows = pd.date_range("2021-01-01", periods=96, freq="15min")
+    rows = pd.date_range("2021-01-01", periods=365 * 96, freq="15min")
     frame = pd.DataFrame(
         {
             "year": rows.year,
@@ -404,5 +404,5 @@ def test_a_file_without_humidity_is_refused_with_the_column_it_lacks(tmp_path: p
     with open(path, "w", encoding="utf-8") as stream:
         stream.write("location,longitude,latitude\nSomewhere,6.08,50.77\n")
         frame.to_csv(stream, index=False)
-    with pytest.raises(ValueError, match="outside 0.0 to 100.0 % at 1 of 96 rows"):
+    with pytest.raises(ValueError, match="outside 0.0 to 100.0 % at 1 of 35040 rows"):
         calculation.read_source_data(inputs_for(WeatherDataSourceEnum.DWD_15MIN, str(path)))

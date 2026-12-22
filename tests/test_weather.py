@@ -491,11 +491,10 @@ def test_every_shipped_nsrdb_15min_file_closes_its_irradiance_balance(weather_fi
 def test_the_nsrdb_time_zone_handling_moves_the_weather_cache_key(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The reader's time-zone line is in the producer fingerprint, so old Amsterdam/Stockholm cache entries are not hit.
+    """The line that lays rows onto standard time is in the producer fingerprint, so old cache entries are not hit.
 
-    The series cache key is built from the producer's source closure. If the line that reads ``Time Zone``
-    is not part of what changes when the reader changes, a cache written when every file was labelled UTC
-    would still be served for the two UTC+1 cities.
+    The series cache key is built from the producer's source closure. If this line were not part of it, a cache
+    written while the rows still stood in UTC would be served for every place that does not.
     """
     probe = ProducerCopy(
         tmp_path,
@@ -506,9 +505,9 @@ def test_the_nsrdb_time_zone_handling_moves_the_weather_cache_key(
     before = probe.code_fingerprint()
     source = probe.source(ProducerCopy.PRODUCER)
     edited = source.replace(
-        'time_zone_offset_in_hours = float(header["Time Zone"])',
-        "time_zone_offset_in_hours = 0.0",
+        "turn = int((place_offset_in_hours - rows_offset_in_hours) * rows_per_hour)",
+        "turn = 0",
     )
-    assert edited != source, "the time-zone line moved; point this test at the line that reads it"
+    assert edited != source, "the line moved; point this test at the line that turns the rows"
     probe.write(ProducerCopy.PRODUCER, edited)
     assert probe.code_fingerprint() != before

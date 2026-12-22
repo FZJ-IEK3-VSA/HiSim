@@ -190,7 +190,7 @@ class BatchEstimate:
         return cls(parameter=raw["parameter"], unit=raw["unit"], first=first, second=second, correction=correction, owner_decision=owner_decision)
 
     def states(self, value: Union[UncertainValue, float]) -> bool:
-        """Return whether a committed value is the one the entry states (`committed`): the whole band for a band, the best estimate for a number.
+        """Return whether a value of the database equals the band `committed` of this entry.
 
         A field the database stores as a band (a price) must equal the estimate's minimum, best estimate and maximum.
         A field it stores as one number (a service life, an emission factor) must equal the best estimate; the band

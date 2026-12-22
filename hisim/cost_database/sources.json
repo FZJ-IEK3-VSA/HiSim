@@ -1611,7 +1611,7 @@
       "retrieved": "2026-12-21",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_home_charger. Excerpt: \"an average measure of 9kgCO2e per kg of product weight\""
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_home_charger. Excerpt: \"an average measure of 9kgCO2e per kg of product weight\" Page opened by the first estimator for batch 2026-12-22_de_ventilation. Excerpt: \"the average is 9kgCO2e/kg (excluding refrigerant)\""
     },
     {
       "id": "src_web_42watt_magazin_rollladenkasten_daemmen",
@@ -2349,7 +2349,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Average plastics (mixed stream) \u2014 Module A1-A3 cradle-to-gate, primary virgin production (embodied carbon)\" Excerpt: \"XPS \u2014 extruded polystyrene \u2014 Module A1-A3 (embodied carbon) 93.84 kg CO2e per m3 CO\u2082e OEKOBAUDAT_2024\" Page opened by the first estimator for batch 2026-12-22_de_insulation. Excerpt: \"EPS \u2014 expanded polystyrene \u2014 Module A1-A3 (embodied carbon) 59.81 kg CO2e per m\" Excerpt: \"Mineral wool \u2014 stone wool \u2014 Module A1-A3 (embodied carbon) 44.12 kg CO2e per m\" Excerpt: \"Cement \u2014 average (Germany) \u2014 Module A1-A3 (embodied carbon) 0.553 kg CO2e per k\" Excerpt: \"PUR/PIR \u2014 polyurethane / polyisocyanurate \u2014 Module A1-A3 (embodied carbon) 98.8 kg CO2e per m\" Excerpt: \"Mineral wool \u2014 glass wool \u2014 Module A1-A3 (embodied carbon) 1.345 kg CO2e per k\" Excerpt: \"Insulating glazing unit \u2014 triple-pane \u2014 Module A1-A3 (embodied carbon) 57.01 kg CO2e per q\""
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Average plastics (mixed stream) \u2014 Module A1-A3 cradle-to-gate, primary virgin production (embodied carbon)\" Excerpt: \"XPS \u2014 extruded polystyrene \u2014 Module A1-A3 (embodied carbon) 93.84 kg CO2e per m3 CO\u2082e OEKOBAUDAT_2024\" Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation. Excerpt: \"EPS \u2014 expanded polystyrene \u2014 Module A1-A3 (embodied carbon) 59.81 kg CO2e per m\" Excerpt: \"Mineral wool \u2014 stone wool \u2014 Module A1-A3 (embodied carbon) 44.12 kg CO2e per m\" Excerpt: \"Cement \u2014 average (Germany) \u2014 Module A1-A3 (embodied carbon) 0.553 kg CO2e per k\" Excerpt: \"PUR/PIR \u2014 polyurethane / polyisocyanurate \u2014 Module A1-A3 (embodied carbon) 98.8 kg CO2e per m\" Excerpt: \"Mineral wool \u2014 glass wool \u2014 Module A1-A3 (embodied carbon) 1.345 kg CO2e per k\" Excerpt: \"Insulating glazing unit \u2014 triple-pane \u2014 Module A1-A3 (embodied carbon) 57.01 kg CO2e per q\" Excerpt: \"Aluminium \u2014 extruded profile (cradle-to-gate, primary feedstock) \u2014 Module A1-A3 (embodied carbon) 10.48 kg CO2e per k\""
     },
     {
       "id": "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
@@ -2450,7 +2450,7 @@
       "retrieved": "2026-12-22",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_de_insulation. Excerpt: \"Die Steuer betr\u00e4gt f\u00fcr jeden steuerpflichtigen Umsatz 19 Prozent der Bemessungsgrundlage\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation. Excerpt: \"Die Steuer betr\u00e4gt f\u00fcr jeden steuerpflichtigen Umsatz 19 Prozent der Bemessungsgrundlage\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
@@ -2460,7 +2460,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_de_insulation. Excerpt: \"151,44 \u20ac\" Excerpt: \"115,48 \u2217 x\" Excerpt: \"4,39 \u20ac\" Excerpt: \"115,48 \u2217 x \u2212(0,32)\" Excerpt: \"56,54 \u20ac\" Excerpt: \"4,01 \u20ac\" Excerpt: \"260,53 \u20ac\" Excerpt: \"4,78 \u20ac\" Excerpt: \"6,20 \u20ac\" Excerpt: \"1,77 \u20ac\" Excerpt: \"49,22 \u20ac\" Excerpt: \"2,00 \u20ac\" Excerpt: \"57,48 \u2217 x \u2212(0,191)\" Excerpt: \"92,13 \u2217 x \u2212(0,191)\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation. Excerpt: \"151,44 \u20ac\" Excerpt: \"115,48 \u2217 x\" Excerpt: \"4,39 \u20ac\" Excerpt: \"115,48 \u2217 x \u2212(0,32)\" Excerpt: \"56,54 \u20ac\" Excerpt: \"4,01 \u20ac\" Excerpt: \"260,53 \u20ac\" Excerpt: \"4,78 \u20ac\" Excerpt: \"6,20 \u20ac\" Excerpt: \"1,77 \u20ac\" Excerpt: \"49,22 \u20ac\" Excerpt: \"2,00 \u20ac\" Excerpt: \"57,48 \u2217 x \u2212(0,191)\" Excerpt: \"92,13 \u2217 x \u2212(0,191)\" Excerpt: \"1728,88 \u2217 x\" Excerpt: \"1728,88 \u2217 x \u2212(0,78)\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_solar_fassadendaemmung_kosten",
@@ -2490,7 +2490,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_de_insulation. Excerpt: \"Diese lagen im August 2026 um 6,0 % \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation. Excerpt: \"Diese lagen im August 2026 um 6,0 % \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_destatis_de_presse_pressemitteilungen_2025_10_pd25_369_61261",
@@ -2500,7 +2500,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_de_insulation. Excerpt: \"Diese lagen im August 2025 um 3,8 % \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation. Excerpt: \"Diese lagen im August 2025 um 3,8 % \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_destatis_de_presse_pressemitteilungen_2024_10_pd24_388_61261",
@@ -2510,7 +2510,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_de_insulation. Excerpt: \"Diese lagen im August 2024 um 3,7 % \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation. Excerpt: \"Diese lagen im August 2024 um 3,7 % \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_nachhaltigesbauen_fileadmin_pdf_nutzungsdauer_bauteile_bnb_n",
@@ -2560,7 +2560,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_de_insulation. Excerpt: \"Diese lagen im August 2024 um 3,7% \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation. Excerpt: \"Diese lagen im August 2024 um 3,7% \u00fcber denen des Vorjahresmonats.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_nachhaltigesbauen_fileadmin_pdf_baustoff_gebauededaten_bnb_n",
@@ -2580,7 +2580,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_de_insulation. Excerpt: \"Polystyrol expandiert (EPS)\" Excerpt: \"Steinwolle\" Excerpt: \"Zementputz\" Excerpt: \"Glaswolle\" Excerpt: \"Gipskartonplatte\" Excerpt: \"Stahlblech, verzinkt\" Excerpt: \"Polyurethan (PUR/PIR)\" Excerpt: \"Tonziegel\" Excerpt: \"Weichfaserplatte\" Excerpt: \"Polystyrol extrudiert (XPS)\" Excerpt: \"Dichtungsbahn bitumin\u00f6s\" Excerpt: \"3-IV Verglasung (Glasfl\u00e4che)\" Excerpt: \"Fensterrahmen Holz (Rahmenfl\u00e4che)\" Excerpt: \"Fensterrahmen Kunststoff/PVC (Rahmenfl\u00e4che)\" Excerpt: \"Silicon-Fugenmasse\" Excerpt: \"Kautschukdichtungsmasse\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation. Excerpt: \"Polystyrol expandiert (EPS)\" Excerpt: \"Steinwolle\" Excerpt: \"Zementputz\" Excerpt: \"Glaswolle\" Excerpt: \"Gipskartonplatte\" Excerpt: \"Stahlblech, verzinkt\" Excerpt: \"Polyurethan (PUR/PIR)\" Excerpt: \"Tonziegel\" Excerpt: \"Weichfaserplatte\" Excerpt: \"Polystyrol extrudiert (XPS)\" Excerpt: \"Dichtungsbahn bitumin\u00f6s\" Excerpt: \"3-IV Verglasung (Glasfl\u00e4che)\" Excerpt: \"Fensterrahmen Holz (Rahmenfl\u00e4che)\" Excerpt: \"Fensterrahmen Kunststoff/PVC (Rahmenfl\u00e4che)\" Excerpt: \"Silicon-Fugenmasse\" Excerpt: \"Kautschukdichtungsmasse\" Excerpt: \"Abluftanlage K\u00fcche und Bad\" Excerpt: \"Polyvinylchlorid (PVC)\""
     },
     {
       "id": "src_web_co2online_modernisieren_und_bauen_daemmung_innendaemmung",
@@ -2832,6 +2832,77 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers Germany and Austria and more classes than this batch: a class whose two estimates disagree on any value, or rest on pages of far countries, is not committed. Service life, maintenance and embodied CO2 are one estimate for both countries. Before making the first estimate, the first estimator had seen both estimates of the Irish and Dutch rounds and the placeholder and migrated rows of Germany and Austria; the second was told to read no other file on the machine. Values an official page states are rated judgement like the rest, because no citation archive exists yet that could hold the page. No page seen only as a search result is used.",
       "estimate_batch": "2026-12-22_de_insulation"
+    },
+    {
+      "id": "src_web_solar_p_21760",
+      "citation": "solar.red: L\u00fcftung mit W\u00e4rmer\u00fcckgewinnung: Kosten, F\u00f6rderung 2026",
+      "url": "https://solar.red/?p=21760",
+      "publication_year": 2020,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_de_ventilation. Excerpt: \"Abluftanlage ohne WRG, Einfamilienhaus 140 m\u00b2 rund 3.000 Euro\""
+    },
+    {
+      "id": "src_web_enbw_blog_wohnen_modernisieren_und_bauen_fensterfalzluefter",
+      "citation": "enbw.com: Fensterfalzl\u00fcfter: Sinnvoll oder nicht? | EnBW",
+      "url": "https://www.enbw.com/blog/wohnen/modernisieren-und-bauen/fensterfalzluefter-wie-sinnvoll-sind-die-kleinen-helferlein/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_de_ventilation. Excerpt: \"zwischen 200 und 300 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_clean_invoice_lexikon_fensterfalzluefter",
+      "citation": "clean-invoice.com: Fensterfalzl\u00fcfter \u2013 Funktion, Einbau & Kosten | Clean Invoice",
+      "url": "https://www.clean-invoice.com/lexikon/fensterfalzluefter",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_de_ventilation. Excerpt: \"80\u2013200 \u20ac + Einbau\" Excerpt: \"Fensterfalzl\u00fcfter (Material) 15 \u2013 40 \u20ac\" Excerpt: \"Einbau Fachbetrieb 30 \u2013 60 \u20ac\" Excerpt: \"15 \u2013 40 \u20ac\" Excerpt: \"30 \u2013 60 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_schwaebisch_hall_kosten_bauen_sanieren_kosten_haustechnik_ko",
+      "citation": "schwaebisch-hall.de: Was kostet eine L\u00fcftungsanlage im Haus?",
+      "url": "https://www.schwaebisch-hall.de/kosten-bauen-sanieren/kosten-haustechnik/kosten-lueftungsanlage.html",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_de_ventilation. Excerpt: \"Kosten L\u00fcftungsger\u00e4t, dezentral, Abluft, pro St\u00fcck ca. 460 \u20ac\""
+    },
+    {
+      "id": "src_web_energie_fachberater_heizung_lueftung_lueftung_klima_lueftung",
+      "citation": "energie-fachberater.de: Was kostet eine L\u00fcftungsanlage? - ENERGIE-FACHBERATER",
+      "url": "https://www.energie-fachberater.de/heizung-lueftung/lueftung-klima/lueftung/was-kostet-eine-lueftungsanlage.php",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_de_ventilation. Excerpt: \"Die Kosten einer dezentralen Abluftanlage belaufen sich auf rund 1.500 bis 2.000 Euro.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_clean_invoice_lexikon_abluftventilator",
+      "citation": "clean-invoice.com: Abluftventilator \u2013 Typen, Leistung & Einbau | Lexikon | Clean Invoice",
+      "url": "https://www.clean-invoice.com/lexikon/abluftventilator",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_de_ventilation. Excerpt: \"200 \u2013 500 \u20ac\" Excerpt: \"80 \u2013 200 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_22_de_ventilation",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of ventilation systems in Germany",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers Germany and Austria and more classes than this batch: a class whose two estimates disagree on any value, or rest on pages of far countries, is not committed. Service life, maintenance and embodied CO2 are one estimate for both countries. Before making the first estimate, the first estimator had seen both estimates of the Irish and Dutch rounds and the placeholder and migrated rows of Germany and Austria; the second was told to read no other file on the machine. Values an official page states are rated judgement like the rest, because no citation archive exists yet that could hold the page. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_de_ventilation"
     }
   ]
 }

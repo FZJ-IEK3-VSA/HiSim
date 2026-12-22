@@ -1,7 +1,9 @@
 # Spec: every HiSim run prepares its fixed input series in one phase before sizing
 
-Status: draft. D1 to D21 are decided (owner, 2026-12-21); what §4 says beyond them is proposed and becomes a decision
-when the owner agrees; nothing is built. Owner: Noah Pflugradt. Epic: `hisim-preparation-phase-de29` under `hisim-caching-hi1` (§9).
+Status: built, in the 19 pull requests of §9, which are open as one stack; PR 10 (CI on the service) is
+still a draft (§11). D1 to D21 are decided (owner, 2026-12-21). §1 describes HiSim before the epic, with the
+names of that time. What §4 marks as proposed was not decided by the owner one by one; it was built that way, and "as
+built" marks where the code differs from the proposal. Owner: Noah Pflugradt. Epic: `hisim-preparation-phase-de29` under `hisim-caching-hi1` (§9).
 Builds on: `roadmap/cache_service_spec.md` (producer keys, §3 and §12), the UTSP removal (#1552), renovisorissues #146
 (the backend's pylpg service).
 
@@ -74,7 +76,8 @@ D8 to D21 are the owner's answers of 2026-12-21 to the questions Q1 to Q11 and Q
 **D8 — Every name that says "UTSP" is renamed, in two names-only PRs** (owner, 2026-12-21). First the class
 `UtspLpgConnector` and its module; then the instance name `UTSPConnector`, with a golden update that a script
 proves value-equal. As built (PR 18): `hisim.components.lpg_household.LpgHousehold` with `LpgHouseholdConfig`, and the mode
-`USE_COMPUTED_PROFILE` for `USE_LOCAL_LPG`, beside `USE_PREDEFINED_PROFILE`. The path variable `${utsp_results}` and the field `result_dir_path` are deleted. Both PRs stay
+`USE_COMPUTED_PROFILE` for `USE_LOCAL_LPG`, beside `USE_PREDEFINED_PROFILE`. As built (PR 19): the instance is named
+`Household`; an energy manager's port names and KPIs that contain the name follow it. The path variable `${utsp_results}` and the field `result_dir_path` are deleted. Both PRs stay
 apart from the pylpg 0.2.0 re-bless, so that renamed keys and moved numbers can be told apart.
 
 **D9 — `SimulationParameters` says how a household is computed; the component states only which household**
@@ -109,6 +112,7 @@ that returns declares its step then. This narrows D1's list.
 
 **D14 — For a Python setup the simulator prepares at the start of the run** (owner, 2026-12-21). A setup calls
 `Simulator.prepare_series` earlier only when its sizing reads a prepared result; one setup is edited.
+*As built (PR 5):* eleven setups call it, the building sizers that size a home battery from the household's electricity.
 
 **D15 — A system with several providers of one prepared kind is refused until a file needs it** (owner,
 2026-12-21). No `prepared_sources` block is added to the file format now.
@@ -192,9 +196,9 @@ One class, `PreparationPhase` in a new package `hisim/preparation/`, with one en
   configurations, before any sizing" exists that the framework could own. The simulator therefore prepares what is
   not yet prepared when the run starts. A step reads no sized field (§4.4), so its result is the same before and
   after sizing. A setup whose sizing reads a prepared result calls `my_sim.prepare_series([...])` before it
-  sizes; today that is one setup, `household_heatpump_car_building_sizer.py` (the battery) (D14).
-- **RenoVisor.** No change in `hisim/renovisor/run.py`: the run goes through the executor. `translate.py` asks the
-  LPG store for CHR01's yearly electricity instead of constructing a connector.
+  sizes: the eleven building sizers with a home battery, the car's also to learn which cars its household has (D14).
+- **RenoVisor.** No change in `hisim/renovisor/run.py`: the run goes through the executor. `translate.py` runs
+  the household's two steps for CHR01's daily electricity instead of constructing a connector.
 - **`CalculationScope` and the write guard.** The phase runs inside the calculation's scope like the rest of the
   run. It writes only into the cache directories, which the registry already allows: cache entries through
   `hisim.caching`, the pylpg working directories and the unpacked service zips below the first writable cache
@@ -213,8 +217,10 @@ class PVSystemConfig(ConfigBase):
         PreparationStep(
             kind=PreparedKind.PV_POWER_RATIO_SERIES,
             reads=(PreparedKind.WEATHER_SERIES,),
-            requests_of=calculation.pv_series_requests_of,
-            produce_missing=calculation.produce_pv_series_for,
+            requests_of=PvSeriesStep.requests_of,
+            produce_missing=PvSeriesStep.produce_missing,
+            key_module=calculation,
+            filed_request_types=(PvSeriesInputs,),
         ),
     )
 ```
@@ -224,12 +230,16 @@ class PVSystemConfig(ConfigBase):
 - `requests_of(config, simulation_parameters, upstream)`: returns the step's requests, usually one. `config` is
   the unsized view of §4.4; `upstream` maps each kind in `reads` to the provider's key and result. A household
   list returns one calcspec per household.
-- `produce_missing(requests)`: computes the results of all requests of this kind that neither the store nor the
+- `produce_missing(requests, simulation_parameters)`: computes the results of all requests of this kind that neither the store nor the
   cache holds, in one call. For the weather this is a loop; for the LPG it is "submit all, then wait" (D3). The
   phase has no LPG-specific code.
 - `number_requests(requests)`, optional: receives all requests of the kind in plan order (§4.3) before their keys
   are computed, and returns them completed. The LPG kind uses it to give the calcspecs their seeds (D17), which
   depend on a calcspec's position in the calculation and so cannot come from one configuration alone.
+- `key_module`: the module whose code fingerprint is part of the key (§4.5).
+- `filed_request_types`: the requests whose results the producer files in the cache, for the manifest (§4.8).
+- `provider_name_of(config)`, optional: the component whose results the step reads, where the configuration names it
+  (§4.3).
 
 A class without the constant has no preparation work. `hisim energy-system describe <class>` prints the steps
 beside the presets and sizing laws.
@@ -238,8 +248,8 @@ The steps this spec builds:
 
 | Kind | Declared by | Reads | Request | Result |
 |---|---|---|---|---|
-| `LPG_HOUSEHOLD_RESULT` | the household connector's configuration | – | one `LpgCalcSpec` per household, numbered (D17); for the shipped profile its name and the content hash of its files | `LpgHouseholdResult`: the minute profile of the calendar year with the electricity in both variants (with and without the flexible appliances), the cars and the flexibility events as typed records |
-| `HOUSEHOLD_RUN_SERIES` | the same configuration | its own LPG results | their keys in list order, the year, `seconds_per_timestep`, the window's start, the number of timesteps | the run series, summed over the households, with the electricity in both variants (§4.10); held in memory, not filed in the cache (D11) |
+| `LPG_HOUSEHOLD_RESULT` | the household's configuration | – | one `LpgCalcSpec` per household, numbered (D17); for the shipped profile its name and the content hash of its files | `LpgHouseholdResult`: the minute profile of the calendar year with the electricity in both variants (with and without the flexible appliances), the cars and the flexibility events as typed records |
+| `HOUSEHOLD_RUN_SERIES` | the same configuration | its own LPG results | their keys in list order, the year, `seconds_per_timestep`, the window's start and end, whether the flexible appliances are included | the run series, summed over the households, with the electricity of the variant asked for, which is always the one with the appliances until the device component comes (§4.10); held in memory, not filed in the cache (D11) |
 | `WEATHER_SERIES` | `WeatherConfig` | – | `WeatherSeriesInputs`, unchanged | the year's series |
 | `PV_POWER_RATIO_SERIES` | `PVSystemConfig` | weather | `PvSeriesInputs`, unchanged | AC, DC and solar power ratios over the window (dimensionless) |
 | `BUILDING_SOLAR_GAIN_SERIES` | `BuildingConfig` | weather | `SolarGainsInputs`, unchanged | the solar gains through windows over the window, in W |
@@ -256,7 +266,8 @@ main reads a wind series.
   kind and the candidates. This is the sizing engine's rule for a fact with one provider. No recorded file has two
   weathers or a car beside two occupancies. Several providers are refused until a file needs them (D15); the
   first such file is expected with the multi-zone building, when a car stands beside one occupancy per unit. Since PR 17
-  a car's step is bound to the occupancy its configuration names, so several occupancies are no obstacle for it.
+  a car's step is bound to the occupancy its configuration names (`CarDrivingConfig.occupancy_name`), so several
+  occupancies are no obstacle for it.
 - **Order.** `PreparationPlan` sorts the kinds topologically by `reads`: `LPG_HOUSEHOLD_RESULT` and
   `WEATHER_SERIES` first, then the kinds that read them. Within a kind the configurations keep the order they were
   given: the order of the entries in the expanded energy-system file, or the order of the list a Python setup
@@ -283,18 +294,17 @@ Enforcement, in the run and in a test:
   `sized_field` through it raises `PreparationReadsSizedFieldError`, naming class, field and step. The view is
   used in both modes, so a Python setup that prepares after sizing obeys the same rule.
 - One generic test, `tests/test_preparation_declarations.py`, walks every `ConfigBase` subclass that declares
-  `PREPARATION_STEPS`, builds each preset and calls each step's `requests_of` with stub upstream results. It fails
+  `PREPARATION_STEPS`, builds each preset, or what its constructor builds, and calls each step's `requests_of` with stub upstream results. It fails
   for a step that raises, for a `reads` entry no class provides, and for a request that is not a frozen dataclass
   with canonical JSON.
 
-Checked on today's code: the weather and the connector have no sized field; the PV system's are `power_in_watt`,
-`installation_location` and `weather_identity`; the building's are `heating_reference_temperature_in_celsius`,
-`technical_room_location` and `weather_identity`; the car's is `occupancy_identity`. None of them enters today's
-producer requests. The building's windows needed one change for it (PR 14): `BuildingInformation` reads the outside
+Checked on the code: the weather, the household and the car's driving have no sized field; the PV system's are
+`power_in_watt` and `installation_location`; the building's are `heating_reference_temperature_in_celsius` and
+`technical_room_location`. None of them enters a producer request. The building's windows needed one change for it (PR 14): `BuildingInformation` reads the outside
 design temperature for the heating load, so the step asks `BuildingInformation.window_geometries_of`, which runs only
 the pipeline's first two steps, the TABULA row and the areas.
 
-### 4.5 Cache keys (proposed)
+### 4.5 Cache keys
 
 - **Producer kinds** (weather, PV, solar gains, car driving): unchanged scheme of the cache
   service spec §3, `sha256(kind : code fingerprint : third-party fingerprint : request JSON)`. A request names
@@ -319,10 +329,10 @@ the pipeline's first two steps, the TABULA row and the areas.
     events become typed records (PR 16). Locally each miss is one LPG run per household and year. The service computes
     every profile once, when it is warmed for PR 10; the miss of PR 16 is a download there, because the calcspec, and
     with it the request, did not change. PR 16 also renamed the record and took out of the three fingerprinted
-    files every name that PR 17 to 19 change, so none of them has to move this key.
+    files every name that PR 17 to 19 change, so none of them moved this key.
   - Car driving series: missed once already in PR 1, once more in PR 16 (the producer reads the record's location
-    codes) and a last time in PR 17 (the request names the LPG result's key). Cheap: seconds per car. The miss of PR 1: the producer's code fingerprint hashes the name and source of
-    every module it imports and of the packages above them, and the LPG time conversion moved from
+    codes) and a last time in PR 17 (the request names the LPG result's key). Cheap: seconds per car. The miss of
+    PR 1: the producer's code fingerprint hashes the name and source of every module it imports and of the packages above them, and the LPG time conversion moved from
     `hisim/components/shared/lpg_local_time.py` to `hisim/lpg/local_time.py`. For the same reason
     `hisim/lpg/__init__.py` stays import-free and lists no module: every producer that imports a module of
     `hisim/lpg/` fingerprints it, so an edit there moves the keys of the car series and, from PR 4, of every LPG
@@ -356,16 +366,16 @@ configuration's step got.
 - A component never reads another component's result. What the PV step needs from the weather it gets in the
   phase, through `upstream`. The SimRepository entries for whole series (`Weather.RUN_WINDOW_*`,
   `SERIES_ARTIFACT_KEY`, `CarProfileHandover`) are deleted, and principle B9 of
-  `system_docs/component_design_principles.md` is narrowed to small values that exist before the time loop (the
-  weather's location and year). The guideline changes in the PR that removes the last such entry.
+  `system_docs/component_design_principles.md` is narrowed to small values that exist before the time loop (PR 15, its
+  last exception removed in PR 17).
 - Results are numpy arrays marked read-only. A component keeps a reference, not a copy. The weather's result is
   `WeatherYearSeries` (PR 12).
 - `hisim/preparation/` may import `hisim.config`, `hisim.caching` and numpy; never `hisim.component`, the
   simulator or a component package. `hisim/lpg/` may import pandas, numpy and pylpg, and the groups the group
   `lpg` of `system_docs/module_graph.yaml` lists: the leaves (`hisim.log`, `hisim.window_offset`, ...), the
   physics constants, the configuration layer and the infrastructure (`hisim.caching`, the write guard); nothing of
-  the component model, the components, the simulator or `hisim.renovisor`. Both become groups in
-  `system_docs/module_graph.yaml`; `lpg` is one since PR 1.
+  the component model, the components, the simulator or `hisim.renovisor`. Both are groups in
+  `system_docs/module_graph.yaml`.
 
 ### 4.7 The LPG in the phase: batch, service, cap (proposed, within D3 to D7)
 
@@ -430,8 +440,9 @@ configuration's step got.
   count across configurations. A building with one household component per unit, in the order of today's list,
   gets the same seeds and so the same profiles as the list gives; only the sum moves from the component to the
   building's aggregating input (`hisim-declarative-systems-b3b.29`). Two things are then needed that this spec
-  does not build: naming a car's occupancy among several (D15), and choosing the provider of
-  `household_electricity_consumption_in_kwh_per_year`, which the sizing engine's `sizing_sources` already does.
+  does not build: the aggregating input, and choosing the provider of
+  `household_electricity_consumption_in_kwh_per_year`, which the sizing engine's `sizing_sources` already does. Naming a
+  car's occupancy among several is built (PR 17).
 - **Releases.** Read from the packages: pylpg 0.1.1, which HiSim pinned until PR 8, downloads `LPG10.10.0`
   (`loadprofilegenerator.de/setup/LPG10.10.0_linux.zip`); pylpg 0.2.0, pinned since PR 8, downloads LPG 11.0.0
   (GitHub release `v11.0.0`, `LPG11.0.0_linux_simengine.zip`). The backend's service runs pylpg commit `4538014e` with LPG 11.0.0,
@@ -448,7 +459,7 @@ configuration's step got.
   the artifacts. It fails when the distinct calcspecs the service newly computed in the whole workflow run exceed
   the cap (5; 10 in the nightly workflow), or when the workflow run holds a local computation other than the one
   of the smoke test, and prints the calcspecs and tests.
-- **Tests (D21).**
+- **Tests (D21).** Built in PR 10, whose branch is not below this one.
   - `SimulationParameters.lpg_source` gets its default from a class constant, `LOCAL_PYLPG`, so a plain run
     without a key works as today. `tests/conftest.py` sets the constant to `PYLPG_SERVICE` for the session; no
     test states the source itself, and no environment variable chooses it.
@@ -456,7 +467,7 @@ configuration's step got.
     names the test and the calcspec. The closing job is the second check, for a subprocess the fixture does not
     reach.
   - The marker `local_lpg` is carried by exactly one new test: CHR01, one household, one year, computed by the
-    local pylpg into an empty cache directory, asserting that the five required result files are read. A test of
+    local pylpg into an empty cache directory, asserting that the six required result files are read. A test of
     the suite itself fails when a second test carries the marker.
   - The six tests that carry the marker today move to the service or go:
     `test_occupancy_scaling_with_local_lpg`, `test_a_single_household_profile_is_bit_identical_to_main` and
@@ -467,7 +478,7 @@ configuration's step got.
     `test_building_sizer_caches_where_the_run_says_and_hits_the_cache_on_the_second_run`
     (`tests/test_system_setups_households_for_building_sizer.py`) keep their assertions and get their profiles
     from the service.
-  - The other tests that compute a household (30 test files name `USE_LOCAL_LPG`; the assemblies and nightly tiers)
+  - The other tests that compute a household (30 test files name the mode of a computed household; the assemblies and nightly tiers)
     are served from the restored inputs cache today and from the service after PR 10.
   - Without the key (a fork's PR, a developer without one) a test whose profile is not in the local cache is
     skipped with that reason (bead `w9k4`).
@@ -511,7 +522,8 @@ configuration's step got.
   so `SumProfiles.HH1.Electricity.csv` and `SumProfiles.NoFlex.HH1.Electricity.csv` are both written; the shipped
   CHR01 folder holds both too. The LPG step therefore fetches one result with both electricity series and reads no
   sized field.
-- **The choice is made after sizing, from finished series.** The phase converts both variants to run series. The
+- **The choice is made after sizing, from finished series.** The phase will convert both variants to run series; until
+  the device component comes it converts the one with the appliances. The
   household component picks one in `i_prepare_simulation` by its sized field. Converting after sizing instead was
   the alternative; it would put a computation back into `i_prepare_simulation`, against D1, to save one averaging
   of one series.
@@ -530,18 +542,19 @@ configuration's step got.
   fields; a wire to a removed input is refused by `EF-22`, and `${utsp_results}` by `EF-04`. A realized file of an
   earlier version states all four fields, so it cannot be run again until they are deleted from it. The Rust engine
   mirrors the fields in its connector and follows at its next bump of HiSim.
-- **The appliances' heat (D19).** The LPG writes the devices' heat gains as one file,
-  `SumProfiles.HH1.Inner Device Heat Gains.csv`; neither the result folder HiSim requests nor the shipped CHR01
-  folder holds a variant without the two appliances. The device component's spec checks first whether the LPG can
-  write one. If not, the household subtracts the heat the device publishes, read through a port, so its electricity
-  balance (`ApplianceElectricityNotReleasedIndoorsInWatt`) stays closed.
+- **The appliances' heat (D19).** The LPG writes the devices' heat gains with the flexible appliances and, checked in PR 16,
+  without them (`SumProfiles.NoFlex.HH1.Inner Device Heat Gains.csv`); the shipped CHR01 folder holds only the first. The
+  flexibility events in `LpgHouseholdResult` hold the same difference minute by minute (§7). The device component's spec
+  chooses between the two; either way the household's electricity balance
+  (`ApplianceElectricityNotReleasedIndoorsInWatt`) stays closed.
 
 ## 5. What changes and what does not
 
 - **Results.** No simulated number changes through the phase, the service layer, the weather, PV and solar-gains
   steps, `CarDriving` or the renames. Numbers change in two PRs only: the seed rule of D17 (every profile the LPG
   computes is a new random realisation, so every LPG-driven golden moves; the goldens on the shipped profile do
-  not) and pylpg 0.2.0 (a new LPG release; bead `hisim-pylpg-0-2-pegf`).
+  not) and pylpg 0.2.0 (a new LPG release; bead `hisim-pylpg-0-2-pegf`). `CarDriving` changes the order of evaluation and
+  with it the last digits of a year-long run of the car household (§6; accepted by the owner, 2026-12-22).
 - **Public interfaces.**
   - Energy-system files: `weather_identity` leaves the PV and building entries (42 files) and
     `occupancy_identity` the car entries (2 files); the two car files gain one `CarDriving` entry per car and the
@@ -552,7 +565,8 @@ configuration's step got.
     twins re-recorded.
   - Goldens: in the five `household_heatpump_car_building_sizer__*` goldens the KPI keys of the driven distance
     move from the car to `CarDriving`, and in the 95 goldens that hold `UTSPConnector` the keys take the new
-    instance name (D8). Names only, values equal, proven by a script.
+    instance name (D8). Names only, values equal, proven by a script
+    (`scripts/prove_golden_rename.py`; 395 keys in PR 19).
   - Simulation parameters: the new fields `lpg_service_address` (D5) and `lpg_source` (D9) in the parameters
     format and its schema.
   - Cache entries: the layout of a minute-profile entry becomes an interface to the Rust engine (D11).
@@ -587,7 +601,7 @@ configuration's step got.
   The number of passes changes in 109 of 35,040 steps at 900 s, the values of one step by about 1e-15, and a year of
   thermostat decisions makes that visible: 6e-8 of the grid electricity, up to 1e-3 of the other yearly sums (6e-3 of the
   emitters' shortfall). With the location evaluated at its old place,
-  every column and every pass count equals the old ones bit for bit.
+  every column and every pass count equals the old ones bit for bit. The owner accepted the new order (2026-12-22).
 - **The plan.** Unit tests of `PreparationPlan`: order from `reads`, the own configuration before another
   provider, no provider, several providers, a cycle, duplicate requests computed once.
 - **The rule of §4.4.** The generic test; a test double whose step reads a sized field must fail it.
@@ -696,7 +710,10 @@ Q13 → D19, Q14 → D20, Q15 → D21). Their options are in this file's history
 ## 9. Pull requests and beads
 
 The sequence starts when #1552 is merged. Each PR is one step; "same" means no simulated number and no golden
-changes.
+changes. On GitHub: PR 1 is #1554, 2 #1556, 3 #1558, 4 #1563, 5 #1572, 6 #1573, 7 #1576, 8 #1588, 9 #1592, 10 #1595
+(draft), 11 #1596, 12 to 18 #1612 to #1618, and this spec #1553. Two small ones came between: #1589 deletes each household's
+LPG working directory once its profile is read, and #1593 repeats a dropped connection to the service. The golden updates
+are due in PR 7 (60 goldens), PR 8 (the same 60) and PR 17 (the car setup's two full-year goldens).
 
 | PR | Content | Numbers |
 |---|---|---|
@@ -718,7 +735,7 @@ changes.
 | 16 | The cars and the flexibility events as typed records in `LpgHouseholdResult` (the new name of `LpgMinuteProfile`); `GenericCarInformation` reduced to them; every car of a household is read, not only the first by name | same; every LPG and car entry misses once (§4.5) |
 | 17 | `CarDriving` with its step and two ports; `Car` reads the port; the charge controller's wire moves; `CarProfileHandover` and `occupancy_identity` go; car twins re-recorded | same calculation, year-long runs differ in the last digits through the order of evaluation (§6), **golden keys renamed** |
 | 18 | The class and module `UtspLpgConnector` renamed to `lpg_household.LpgHousehold`, `USE_LOCAL_LPG` to `USE_COMPUTED_PROFILE` (D8); 45 files, schema | same; in a Python run the energy manager's output `ElectricityToOrFromGridOfUtspLpgConnector_1` follows the class name |
-| 19 | The instance `UTSPConnector` renamed (D8); golden update proven value-equal by a script | same values, **golden keys renamed** in 95 goldens |
+| 19 | The instance `UTSPConnector` renamed to `Household` (D8); goldens proven value-equal by `scripts/prove_golden_rename.py`; the golden history follows a renamed component; this spec brought to what was built | same values, **golden keys renamed** in 95 goldens (395 keys) |
 
 - PRs 1 to 5 come first because everything about the LPG waits on them.
 - **pylpg 0.2.0 (PR 8) comes before the service (PR 9).** The service runs LPG 11.0.0, which is what pylpg 0.2.0
@@ -812,9 +829,9 @@ service).
 - **The service becomes a dependency of CI.** From PR 10 on every LPG-backed test of every job needs the backend
   to be reachable, not only one job. An outage fails or skips them all; which of the two is for bead `w9k4` to
   state.
-- **The multi-zone building meets D15.** One household component per unit and one car is a system with several
-  providers of the LPG result, which the plan refuses. `b3b.29` has to add the naming of a provider before its
-  first file with a car can be built.
+- **The multi-zone building meets D15.** One household component per unit is a system with several providers of the LPG
+  result. A car names its occupancy since PR 17; any other step that reads a household's result would have to do the
+  same.
 
 ## 11. Not verified
 
@@ -826,10 +843,9 @@ service).
   a fixed seed, although the field's docstring speaks of -1. PR 4 confirmed it on a written request: the JSON of
   pylpg 0.1.1's unseeded default settings holds `"RandomSeed": 0` (`tests/lpg/test_calcspec.py`), and CHR01 computed
   afresh with the seed 0 stated gives the series of the unseeded request bit for bit.
-- Whether LPG 11.0.0 from pylpg 0.2.0's wheel and from the backend's pylpg commit `4538014e` are the same build. The
-  release check of §4.7 compares version numbers, which cannot tell two builds of one release apart. The first
-  comparison with the real service settles it.
-- Whether the service's answers have the form its guide of 2026-12-21 describes; the stand-in of PR 9 is built from
-  that guide.
+- Whether LPG 11.0.0 from pylpg 0.2.0's wheel and from the backend's pylpg commit `4538014e` are the same build, and whether
+  the service answers as its guide describes: settled for one household on 2026-12-22, when CHR01 from the service's
+  channel `prod` was byte-identical to the local result. CHR05 with two cars failed on the service's limit of 190 MB
+  (204 MB); the backend is asked to leave the files HiSim does not read out of the zip.
 - Whether the backend wants a progress line for the preparation phase of a RenoVisor run.
-- No run time or memory was measured for this spec.
+- The run time and memory of one `CarDriving` per car.

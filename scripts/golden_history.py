@@ -98,12 +98,12 @@ if str(_REPO_ROOT) not in sys.path:
 
 try:  # run as a script from scripts/ ...
     from golden_check import golden_filename  # type: ignore[import-not-found]
-    from golden_kpi_renames import canonical_pair, kpi_renames_for  # type: ignore[import-not-found]
+    from golden_kpi_renames import MemberRenames, canonical_pair, kpi_renames_for  # type: ignore[import-not-found]
     from golden_kpis import ABS_TOL, REL_TOL, leaf_address  # type: ignore[import-not-found]
     from runner import load_config, select_pairs  # type: ignore[import-not-found]
 except ModuleNotFoundError:  # ... or imported as scripts.golden_history (tests)
     from scripts.golden_check import golden_filename
-    from scripts.golden_kpi_renames import canonical_pair, kpi_renames_for
+    from scripts.golden_kpi_renames import MemberRenames, canonical_pair, kpi_renames_for
     from scripts.golden_kpis import ABS_TOL, REL_TOL, leaf_address
     from scripts.runner import load_config, select_pairs
 
@@ -362,7 +362,8 @@ def leaf_series_id(address: KpiAddress) -> SeriesId:
     """The identity of a leaf-form series: building, tag, name and the source's import, instance, member.
 
     The source's runtime ``name`` (the key's suffix) and its ``assembly`` are left out, so a
-    change of either continues the series.
+    change of either continues the series. A component that was renamed is known by the name it has
+    today (:class:`~scripts.golden_kpi_renames.MemberRenames`).
 
     Args:
         address: The leaf's address.
@@ -373,8 +374,8 @@ def leaf_series_id(address: KpiAddress) -> SeriesId:
     source = address.source
     if source is None:
         return (LEAF_SERIES, address.building, address.tag, address.name, None, None, None)
-    return (LEAF_SERIES, address.building, address.tag, address.name, source.import_key, source.instance,
-            source.member)
+    member, name = MemberRenames.today(source.member, address.name)
+    return (LEAF_SERIES, address.building, address.tag, name, source.import_key, source.instance, member)
 
 
 def parse_snapshot(

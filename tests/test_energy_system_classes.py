@@ -17,6 +17,7 @@ silently rot.
 Each test states the failure mode it catches.
 """
 
+import importlib
 from typing import ClassVar, Dict, Mapping
 
 import pytest
@@ -31,7 +32,7 @@ from hisim.energy_system import (
     parse_energy_system,
 )
 from hisim.energy_system.bindings import facts_read_by
-from hisim.energy_system.classes import collect_class_failures, validate_classes
+from hisim.energy_system.classes import ClassBinder, collect_class_failures, validate_classes
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.loader import EnergySystemReader
 from tests.test_energy_system_loader import Mockups
@@ -400,6 +401,32 @@ def test_an_old_file_that_states_an_identity_fact_is_refused_by_name(component: 
     assert f"'thing' sets '{field}', which is no field of {config_class}" in str(stated.value)
     assert sourced.value.error_id.value == "EF-43"
     assert "'thing'" in str(sourced.value) and field in str(sourced.value)
+
+
+@pytest.mark.base
+def test_an_old_household_entry_is_refused_naming_the_new_class_and_mode() -> None:
+    """Catches a stored file, every one of which has a household, refused without a word on what its class is called now."""
+    old = """  household:
+    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    preset: couple_both_at_work
+    config:
+      data_acquisition_mode: USE_LOCAL_LPG
+"""
+    with pytest.raises(EnergySystemBindingError) as raised:
+        validate_classes(Systems.of(old))
+    assert raised.value.error_id is EnergySystemErrorId.CLASS_NOT_IMPORTABLE
+    assert "of 'household' was renamed. Write 'class: hisim.components.lpg_household.LpgHousehold'" in str(raised.value)
+    assert "'data_acquisition_mode: USE_COMPUTED_PROFILE' where the entry says USE_LOCAL_LPG." in str(raised.value)
+
+
+@pytest.mark.base
+def test_every_renamed_class_is_gone_and_its_remedy_names_one_that_exists() -> None:
+    """Catches a remedy that sends the author to a class path that does not import, or a renamed path that still does."""
+    for old_path, remedy in ClassBinder.RENAMED_CLASSES.items():
+        with pytest.raises(ModuleNotFoundError):
+            importlib.import_module(old_path.rpartition(".")[0])
+        new_module, _, new_class = remedy.split("'class: ")[1].split("'")[0].rpartition(".")
+        assert hasattr(importlib.import_module(new_module), new_class), remedy
 
 
 @pytest.mark.base

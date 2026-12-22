@@ -36,7 +36,7 @@ from __future__ import annotations
 import dataclasses
 import importlib
 import typing
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, Tuple, Union
 
 from hisim.component import Component
 from hisim.config.introspection import describe_config
@@ -70,6 +70,15 @@ class ClassBinder:
     (:mod:`hisim.setup_rules.bindings`) refuse it with every other fault of the file. A preset or a
     constructor the class does not declare is left unresolved, for the same rules to name.
     """
+
+    #: Class paths that older files state and that were renamed since, each with what to write instead. Such a path is
+    #: refused like any other that does not exist (``EF-10``), with this text as the remedy.
+    RENAMED_CLASSES: ClassVar[Mapping[str, str]] = {
+        "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector": (
+            "Write 'class: hisim.components.lpg_household.LpgHousehold', and 'data_acquisition_mode: USE_COMPUTED_PROFILE' where the entry "
+            "says USE_LOCAL_LPG."
+        ),
+    }
 
     def __init__(self, model: EnergySystemFile) -> None:
         """Prepares the binder for one file.
@@ -183,7 +192,7 @@ class ClassBinder:
 
         Returns:
             The imported class, or the refusal ``EF-10`` if the path has no module part, if the
-            module cannot be imported, if the module has no such attribute, or if the attribute is
+            class was renamed (:attr:`RENAMED_CLASSES`), if the module cannot be imported, if the module has no such attribute, or if the attribute is
             not a :class:`~hisim.component.Component` subclass.
         """
         if "." not in class_path:
@@ -192,6 +201,13 @@ class ClassBinder:
                 f"{location}.class",
                 f"'{class_path}' is not a dotted path; a class is named "
                 "'<module>.<ClassName>'.",
+            )
+        if class_path in cls.RENAMED_CLASSES:
+            return CatalogueRefusal(
+                EnergySystemErrorId.CLASS_NOT_IMPORTABLE,
+                f"{location}.class",
+                f"'{class_path}' of '{name}' was renamed.",
+                remedy=cls.RENAMED_CLASSES[class_path],
             )
         module_path, class_name = class_path.rsplit(".", 1)
         try:

@@ -73,7 +73,8 @@ D8 to D21 are the owner's answers of 2026-12-21 to the questions Q1 to Q11 and Q
 
 **D8 — Every name that says "UTSP" is renamed, in two names-only PRs** (owner, 2026-12-21). First the class
 `UtspLpgConnector` and its module; then the instance name `UTSPConnector`, with a golden update that a script
-proves value-equal. The path variable `${utsp_results}` and the field `result_dir_path` are deleted. Both PRs stay
+proves value-equal. As built (PR 18): `hisim.components.lpg_household.LpgHousehold` with `LpgHouseholdConfig`, and the mode
+`USE_COMPUTED_PROFILE` for `USE_LOCAL_LPG`, beside `USE_PREDEFINED_PROFILE`. The path variable `${utsp_results}` and the field `result_dir_path` are deleted. Both PRs stay
 apart from the pylpg 0.2.0 re-bless, so that renamed keys and moved numbers can be told apart.
 
 **D9 — `SimulationParameters` says how a household is computed; the component states only which household**
@@ -407,7 +408,7 @@ configuration's step got.
   every calcspec of the calculation; the default is `LOCAL_PYLPG`, so a run without a key works as today. The
   shipped profile is read by `ShippedProfileSource` whatever the field says. The component's
   `data_acquisition_mode` keeps two values, the shipped profile and "compute this household"; the recorded
-  spelling `USE_LOCAL_LPG` of 35 files is renamed with the class (D8).
+  spelling `USE_LOCAL_LPG` of 35 files became `USE_COMPUTED_PROFILE` with the class (D8, PR 18).
 - **Seeds (D17).** `LpgCalcSpec.numbered` gives the calcspecs of one calculation the seeds 1, 2, 3, ... in this
   order: the household configurations in plan order (§4.3: the order of the entries in the expanded energy-system
   file, or of the list a Python setup passes), and within one configuration its `household` list from first to
@@ -546,7 +547,8 @@ configuration's step got.
     `occupancy_identity` the car entries (2 files); the two car files gain one `CarDriving` entry per car and the
     charge controller's location wire moves to it; `cars`, `result_dir_path`, `predictive_control`, `guid` and
     `profile_with_washing_machine_and_dishwasher` leave the connector (D8, D12, D17); the class path and the
-    instance name of the connector change in all 45 files that name it (D8). The schema is regenerated and the
+    instance name of the connector change in all 45 files that name it (D8). A file that states the old class path is refused
+    by `EF-10`, which names the new path and the new mode (`ClassBinder.RENAMED_CLASSES`). The schema is regenerated and the
     twins re-recorded.
   - Goldens: in the five `household_heatpump_car_building_sizer__*` goldens the KPI keys of the driven distance
     move from the car to `CarDriving`, and in the 95 goldens that hold `UTSPConnector` the keys take the new
@@ -715,7 +717,7 @@ changes.
 | 15 | `weather_identity` and the whole-series SimRepository entries removed; B9 narrowed; 42 twins re-recorded; the translator's removal deleted | same |
 | 16 | The cars and the flexibility events as typed records in `LpgHouseholdResult` (the new name of `LpgMinuteProfile`); `GenericCarInformation` reduced to them; every car of a household is read, not only the first by name | same; every LPG and car entry misses once (§4.5) |
 | 17 | `CarDriving` with its step and two ports; `Car` reads the port; the charge controller's wire moves; `CarProfileHandover` and `occupancy_identity` go; car twins re-recorded | same calculation, year-long runs differ in the last digits through the order of evaluation (§6), **golden keys renamed** |
-| 18 | The class and module `UtspLpgConnector` renamed, with the mode's spelling in the files (D8); 45 files, schema | same |
+| 18 | The class and module `UtspLpgConnector` renamed to `lpg_household.LpgHousehold`, `USE_LOCAL_LPG` to `USE_COMPUTED_PROFILE` (D8); 45 files, schema | same; in a Python run the energy manager's output `ElectricityToOrFromGridOfUtspLpgConnector_1` follows the class name |
 | 19 | The instance `UTSPConnector` renamed (D8); golden update proven value-equal by a script | same values, **golden keys renamed** in 95 goldens |
 
 - PRs 1 to 5 come first because everything about the LPG waits on them.

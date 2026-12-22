@@ -1,4 +1,4 @@
-"""Contains a component that provides LoadProfileGenerator data, computed locally or from shipped profiles."""
+"""Contains the component that provides a household's LoadProfileGenerator data, computed for it or from a shipped profile."""
 
 import datetime
 from dataclasses import dataclass
@@ -43,7 +43,7 @@ from hisim.preparation.store import SeriesNotPreparedError
 
 
 class LpgDataAcquisitionMode(enum.Enum):
-    """Set LPG Data Acquisition Mode."""
+    """Whether a household's profile is a shipped one or computed; ``SimulationParameters.lpg_source`` says by whom."""
 
     USE_PREDEFINED_PROFILE = "use_predefined_profile"
     USE_COMPUTED_PROFILE = "use_computed_profile"
@@ -62,7 +62,7 @@ class LpgHouseholdConfig(ConfigBase):
     MAIN_CLASS = "hisim.components.lpg_household.LpgHousehold"
 
     component_id: ComponentID
-    #: Where the profile comes from: the shipped predefined one or a local LoadProfileGenerator.
+    #: Where the profile comes from: the shipped predefined one or a computation for this household.
     data_acquisition_mode: LpgDataAcquisitionMode
     #: The catalogue household to simulate, or one reference per apartment. In ``USE_COMPUTED_PROFILE`` mode each household
     #: is one calcspec, and the preparation phase seeds the calcspecs of a calculation 1, 2, 3, ... (D17), so two equal
@@ -487,7 +487,7 @@ class LpgHousehold(cp.DataSourceComponent):
     This component provides the heating generated, the electricity and water consumed
     by the residents. Their cars drive as their own data source, ``CarDriving``, reads from the same result. The electricity
     always includes the flexible appliances (the washing machine, the dryer and the dishwasher).
-    The data is computed by a local LoadProfileGenerator, which simulates the specified
+    The data is computed by the LoadProfileGenerator, which simulates the specified
     household, or read from a profile shipped with the repository.
     """
 

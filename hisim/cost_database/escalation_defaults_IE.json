@@ -1,19 +1,30 @@
 {
   "carriers": {
     "ELECTRICITY": 0.02,
-    "ELECTRICITY_FEED_IN": 0.0,
-    "NATURAL_GAS": 0.03,
-    "HEATING_OIL": 0.03,
-    "PELLETS": 0.02,
+    "NATURAL_GAS": 0.018,
+    "HEATING_OIL": 0.025,
+    "PELLETS": 0.022,
     "WOOD_CHIPS": 0.02,
-    "DISTRICT_HEATING": 0.025,
-    "HYDROGEN": 0.02,
-    "DIESEL": 0.03
+    "DISTRICT_HEATING": 0.018,
+    "HYDROGEN": 0.008,
+    "DIESEL": 0.02
   },
   "asset_classes": {},
   "provenance": {
-    "carriers": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]},
-    "asset_classes": {"evidence_class": "judgement", "author": "ai", "source_ids": ["src_ai_estimates"]}
+    "carriers": {
+      "evidence_class": "judgement",
+      "author": "ai",
+      "source_ids": [
+        "src_ai_2026_12_22_ie_energy_escalation"
+      ]
+    },
+    "asset_classes": {
+      "evidence_class": "judgement",
+      "author": "human",
+      "source_ids": [
+        "src_expert_engine_defaults"
+      ]
+    }
   },
-  "notes": "AI Estimate for testing (source: AI Estimates); to be replaced by reviewed data. Per-asset-class table deliberately empty (roadmap/cost_spec.md Q2)."
+  "notes": "AI estimate of batch 2026-12-22_ie_energy_escalation. Nominal yearly change of the working price from 2026 to 2045, general inflation included, without the carbon price of gas and kerosene, which the CO2 price path adds. The feed-in payment has no rate of its own: it is market-linked, so it rises with the electricity price."
 }

@@ -3994,7 +3994,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_ie_carbon_price. Excerpt: \"reaches \u20ac100 per tonne by 2030\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_ie_carbon_price, 2026-12-22_ie_energy_escalation. Excerpt: \"reaches \u20ac100 per tonne by 2030\" Excerpt: \"Both scenarios use fuel prices from the latest European Commission recommended harmonised trajectories.\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_lseg_content_dam_data_analytics_en_us_documents_reports_lseg",
@@ -4065,7 +4065,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_ie_energy_prices. Excerpt: \"Band DC: >=2,500 <5,000 kWh per annum\" Excerpt: \"Band DC: >=2,500 <5,000 kWh per annum kWh 0.39 1.0 38.71\" Excerpt: \"Band D2: >=5,556 <55,556 kWh per annum\" Excerpt: \"Band D2: >=5,556 <55,556 kWh per annum kWh 0.118 1.0 11.83\" Excerpt: \"Kerosene (typical discounted price)7 Litre 1.61 10.18 15.79\" Excerpt: \"13.5% for all other\" Excerpt: \"Kerosene (schedule)6 Litre 1.72 10.18 16.93\" Excerpt: \"Pellets Bulk Delivery 11 kg 0.51 4.8 10.68\" Excerpt: \"Pellets Bagged kg 0.55 4.8 11.45\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_ie_energy_prices, 2026-12-22_ie_energy_escalation. Excerpt: \"Band DC: >=2,500 <5,000 kWh per annum\" Excerpt: \"Band DC: >=2,500 <5,000 kWh per annum kWh 0.39 1.0 38.71\" Excerpt: \"Band D2: >=5,556 <55,556 kWh per annum\" Excerpt: \"Band D2: >=5,556 <55,556 kWh per annum kWh 0.118 1.0 11.83\" Excerpt: \"Kerosene (typical discounted price)7 Litre 1.61 10.18 15.79\" Excerpt: \"13.5% for all other\" Excerpt: \"Kerosene (schedule)6 Litre 1.72 10.18 16.93\" Excerpt: \"Pellets Bulk Delivery 11 kg 0.51 4.8 10.68\" Excerpt: \"Pellets Bagged kg 0.55 4.8 11.45\" Excerpt: \"Pellets Bulk Delivery 11 kg 0.51 4.8 10.68 +2.6% +8.2%\""
     },
     {
       "id": "src_web_selectra_energy_news_cost_of_christmas_electricity_ireland",
@@ -4085,7 +4085,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"Residential electricity and gas unit rates and standing charges stay unchanged for the rest of 2026.\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_ie_energy_prices, 2026-12-22_ie_energy_escalation. Excerpt: \"Residential electricity and gas unit rates and standing charges stay unchanged for the rest of 2026.\" Excerpt: \"wholesale gas prices have more than doubled in the 12 months to September 2026\""
     },
     {
       "id": "src_web_esb_news_insights_press_releases_article_2026_05_28_electric",
@@ -4255,7 +4255,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"Pellets bulk delivery 6 kg 0.428 4.8 8.91\" Excerpt: \"Fuel Chips (35% moisture) kg wet 0.222 3.2 6.95\" Excerpt: \"All prices are inclusive of VAT\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_ie_energy_prices, 2026-12-22_ie_energy_escalation. Excerpt: \"Pellets bulk delivery 6 kg 0.428 4.8 8.91\" Excerpt: \"Fuel Chips (35% moisture) kg wet 0.222 3.2 6.95\" Excerpt: \"All prices are inclusive of VAT\" Excerpt: \"Fuel Chips (35% moisture) kg wet 0.222 3.2 6.95 - +5.4%\""
     },
     {
       "id": "src_web_service_media_6a6c9748862aaf18d9c62ac9_ghg_conversion_factor",
@@ -4315,7 +4315,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"2026-11-01 102.78\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_ie_energy_prices, 2026-12-22_ie_energy_escalation. Excerpt: \"2026-11-01 102.78\" Excerpt: \"2007-01-01 49.20\" Excerpt: \"2026-01-01 100.01\""
     },
     {
       "id": "src_web_passivehouseplus_news_projects_price_regulation_promised_to",
@@ -4325,7 +4325,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_ie_energy_prices. Excerpt: \"At the scheme's rates of 24.6c per kWh and a 93.07c daily standing charge, including VAT\" Excerpt: \"24.6c per kWh and a 93.07c daily standing charge, including VAT\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_ie_energy_prices, 2026-12-22_ie_energy_escalation. Excerpt: \"At the scheme's rates of 24.6c per kWh and a 93.07c daily standing charge, including VAT\" Excerpt: \"24.6c per kWh and a 93.07c daily standing charge, including VAT\" Excerpt: \"price regulation will apply to all heat network customers\""
     },
     {
       "id": "src_web_seai_publications_seai_commissioned_report_viability_retrofi",
@@ -4385,7 +4385,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"New build offshore 7.18 6.43 6.01 5.88 5.83\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_ie_energy_prices, 2026-12-22_ie_energy_escalation. Excerpt: \"New build offshore 7.18 6.43 6.01 5.88 5.83\""
     },
     {
       "id": "src_web_europa_stats_policy_and_exchange_rates_euro_reference_exchan",
@@ -4405,7 +4405,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"to be 17-23 c2019/kWh\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_ie_energy_prices, 2026-12-22_ie_energy_escalation. Excerpt: \"to be 17-23 c2019/kWh\" Excerpt: \"Green hydrogen is unlikely to be available at scale in Ireland until the 2030s.\""
     },
     {
       "id": "src_web_europa_eurostat_api_dissemination_statistics_1_0_data_prc_hi",
@@ -4415,7 +4415,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_prices. Excerpt: \"101.7\" Excerpt: \"121.9\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_ie_energy_prices, 2026-12-22_ie_energy_escalation. Excerpt: \"101.7\" Excerpt: \"121.9\" Excerpt: \"69.1\" Excerpt: \"44.0\" Excerpt: \"173.7\" Excerpt: \"41.2\" Excerpt: \"195.9\" Excerpt: \"44.2\" Excerpt: \"151.1\" Excerpt: \"44.7\" Excerpt: \"152.3\" Excerpt: \"98.7\" Excerpt: \"137.3\""
     },
     {
       "id": "src_ai_2026_12_22_ie_energy_prices",
@@ -4427,6 +4427,87 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. Four fields keep the placeholder of July 2026 because the two estimates disagree on them; the notes of their rows say which. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.agriland.ie/farming-news/budget-2027-fuel-excise-cuts-extended-until-end-of-february/.",
       "estimate_batch": "2026-12-22_ie_energy_prices"
+    },
+    {
+      "id": "src_web_stlouisfed_data_cp0451iem086nest",
+      "citation": "fred.stlouisfed.org: Table Data - Harmonized Index of Consumer Prices: Electricity for Ireland | FRED | St. Louis Fed",
+      "url": "https://fred.stlouisfed.org/data/CP0451IEM086NEST",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_escalation. Excerpt: \"2007-01-01 44.78\" Excerpt: \"2026-01-01 102.68\""
+    },
+    {
+      "id": "src_web_europa_doc_document_st_12073_2026_add_3_en_pdf",
+      "citation": "data.consilium.europa.eu: pdf",
+      "url": "https://data.consilium.europa.eu/doc/document/ST-12073-2026-ADD-3/en/pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_escalation. Excerpt: \"2030 85 377 169\" Excerpt: \"2045 105 412 165\""
+    },
+    {
+      "id": "src_web_cso_en_releasesandpublications_ep_p_wpi_wholesalepriceindexo",
+      "citation": "cso.ie: Wholesale Price Index October 2026 - Central Statistics Office",
+      "url": "https://www.cso.ie/en/releasesandpublications/ep/p-wpi/wholesalepriceindexoctober2026/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_escalation. Excerpt: \"Wholesale electricity prices rose by 11.3% in the month to October 2026 and were 101.3% higher than October 2025.\""
+    },
+    {
+      "id": "src_web_stlouisfed_data_cp0452iem086nest",
+      "citation": "fred.stlouisfed.org: Table Data - Harmonized Index of Consumer Prices: Gas for Ireland | FRED | St. Louis Fed",
+      "url": "https://fred.stlouisfed.org/data/CP0452IEM086NEST",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_escalation. Excerpt: \"2007-01-01 46.77\" Excerpt: \"2026-01-01 99.86\""
+    },
+    {
+      "id": "src_web_stlouisfed_data_cp0453iem086nest",
+      "citation": "fred.stlouisfed.org: Table Data - Harmonized Index of Consumer Prices: Liquid Fuels for Ireland | FRED | St. Louis Fed",
+      "url": "https://fred.stlouisfed.org/data/CP0453IEM086NEST",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_escalation. Excerpt: \"2007-01-01 53.97\" Excerpt: \"2026-11-01 162.65\""
+    },
+    {
+      "id": "src_web_stlouisfed_data_cp0722iem086nest",
+      "citation": "fred.stlouisfed.org: Table Data - Harmonized Index of Consumer Prices: Fuels and Lubricants for Personal Transport Equipment for Ireland | FRED | St. Louis Fed",
+      "url": "https://fred.stlouisfed.org/data/CP0722IEM086NEST",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_energy_escalation. Excerpt: \"2007-01-01 57.92\" Excerpt: \"2026-01-01 99.82\""
+    },
+    {
+      "id": "src_web_kpmg_ie_en_insights_tax_budget_2027_energy_html",
+      "citation": "kpmg.com: Energy and the green transition - Budget 2027 - Energy Advisory",
+      "url": "https://kpmg.com/ie/en/insights/tax/budget-2027/energy.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_energy_escalation. Excerpt: \"The scheduled carbon tax increase on auto fuels is deferred to 1 May 2027.\""
+    },
+    {
+      "id": "src_ai_2026_12_22_ie_energy_escalation",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): price escalation rates of household energy carriers in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_ie_energy_escalation"
     }
   ]
 }

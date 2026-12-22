@@ -1,5 +1,6 @@
 """The household the tests of the two real sources ask for: the local LoadProfileGenerator and the backend's pylpg service."""
 
+import hashlib
 import json
 import pathlib
 from typing import ClassVar, List, Tuple, Union
@@ -24,6 +25,10 @@ __status__ = "development"
 
 class RealHouseholds:
     """The requests for CHR01 in 2021 from an empty cache, and the checks every real profile has to pass."""
+
+    #: The hash of the first household's result, seed 1, with LoadProfileGenerator 11.0.0. The tests of both sources compare
+    #: with it, so a service that runs another build than this machine is found. Another release or request moves it.
+    FIRST_SHA256: ClassVar[str] = "89883b3918fc78a735a50dfeb0121bc111c9d798c92deb942bb2296595a1d625"
 
     #: The minutes a profile of 2021 holds: 1 January 2021 00:00 to 1 January 2022 23:59 on the wall clock.
     MINUTES: ClassVar[int] = 366 * 24 * 60
@@ -75,6 +80,11 @@ class RealHouseholds:
             assert len(series) == cls.MINUTES, name
             assert sum(series) > 0, name
         return answer
+
+    @staticmethod
+    def hash_of(result: LpgHouseholdResult) -> str:
+        """Return the hash of a household's result with all its records, written as JSON."""
+        return hashlib.sha256(json.dumps(result, default=vars, separators=(",", ":")).encode("utf-8")).hexdigest()
 
     @staticmethod
     def sources_counted(cache_directory: pathlib.Path) -> List[str]:

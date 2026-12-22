@@ -138,15 +138,29 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Install HiSim package
         run: uv pip install --system -e .
+      # CI takes its LoadProfileGenerator households from the inputs cache or the backend's pylpg service; see the action.
+      - name: Check that this job can ask the pylpg service
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: check-key
+          has-key: ${{ secrets.RENOVISOR_LPG_KEY != '' }}
       - name: Regenerate the goldens of this job
         env:
           FORCE: ${{ inputs.force_rewrite && '--force-rewrite' || '' }}
+          RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
         run: |
           # shellcheck disable=SC2086  # PAIRS and FORCE are split into arguments on purpose
-          python scripts/golden_update.py --jobs "$JOBS" --pairs $PAIRS $FORCE
+          python scripts/golden_update.py --lpg-source PYLPG_SERVICE --jobs "$JOBS" --pairs $PAIRS $FORCE
       # Exactly this job's files: the checkout holds every other golden too, unchanged, and
       # collect merges all artifacts into one directory, so an unchanged copy uploaded here
       # could overwrite the fresh one another job produced.
+      # What the closing job lpg-profile-cap adds up. Before the inputs cache is saved, which clears the count.
+      - name: Upload which LoadProfileGenerator households were computed for this job
+        if: always()
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: upload-counts
+          scope: golden-update-${{ matrix.name }}
       - name: List this job's goldens
         id: files
         run: |
@@ -169,6 +183,21 @@ jobs:
         with:
           mode: report
           scope: ${{ matrix.name }}
+
+  # One cap for the whole workflow run (owner decision D18): fails when the pylpg service had to compute more than
+  # 5 households anew for all jobs together, or when a household was computed on a runner outside the smoke test.
+  lpg-profile-cap:
+    name: lpg-profile-cap
+    needs: [discover, update]
+    if: always()
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Add up the LoadProfileGenerator households computed for this run
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: cap
+          cap: "5"
 
   collect:
     name: assemble goldens and open PR

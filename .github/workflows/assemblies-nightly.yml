@@ -71,13 +71,23 @@ jobs:
         uses: ./.github/actions/hisim-cache
         with:
           mode: restore
+      # CI takes its LoadProfileGenerator households from the inputs cache or the backend's pylpg service; see the action.
+      - name: Check that this job can ask the pylpg service
+        id: lpg
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: check-key
+          has-key: ${{ secrets.RENOVISOR_LPG_KEY != '' }}
       # Every sample is one xdist_group, so loadgroup keeps the checks of one isolation run on
       # one worker, which makes the run once.
       - name: Assembly test contracts, nightly tier
         id: contracts
+        env:
+          RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
         run: >-
           python -m pytest -m nightly -n 4 --dist loadgroup tests/assemblies/test_library_contracts.py
           --samples 16 --seed 20261003
+          ${{ steps.lpg.outputs.pytest-args }} --lpg-counts-out results/lpg_newly_computed
       # The heat pump's full-year defrost season test: a 60 s, a 900 s and a defrost-free 900 s year
       # of the recorded heat-pump twin, about 10 to 15 minutes and 4.5 GB. It stretched one
       # extendedbase shard of tests.yml from 17 to 51 minutes, so it runs here; two frosty January
@@ -85,7 +95,18 @@ jobs:
       # one failure does not hide the other, but stays skipped if setup/install failed.
       - name: Heat-pump defrost season test, nightly tier
         if: steps.contracts.outcome == 'success' || steps.contracts.outcome == 'failure'
-        run: python -m pytest -m nightly tests/test_heat_pump_defrost_season.py
+        env:
+          RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
+        run: >-
+          python -m pytest -m nightly tests/test_heat_pump_defrost_season.py
+          ${{ steps.lpg.outputs.pytest-args }} --lpg-counts-out results/lpg_newly_computed
+      # What the closing job lpg-profile-cap adds up. Before the inputs cache is saved, which clears the count.
+      - name: Upload which LoadProfileGenerator households were computed for this job
+        if: always()
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: upload-counts
+          scope: assemblies-nightly
       # This job's additions merged into the most recent shared entry and saved there, in this job:
       # it is the workflow's only user of the cache, so it needs no merge job. Kept even when the
       # job failed; see the action for why that is safe.
@@ -102,3 +123,18 @@ jobs:
         with:
           mode: report
           scope: assemblies-nightly
+
+  # One cap for the whole workflow run (owner decision D18): fails when the pylpg service had to compute more than
+  # 10 households anew for all jobs together, or when a household was computed on a runner outside the smoke test.
+  lpg-profile-cap:
+    name: lpg-profile-cap
+    needs: [assemblies-nightly]
+    if: always()
+    runs-on: [self-hosted, hisim-local]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Add up the LoadProfileGenerator households computed for this run
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: cap
+          cap: "10"

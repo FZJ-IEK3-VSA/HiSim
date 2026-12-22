@@ -510,9 +510,14 @@ configuration's step got.
     (`tests/test_system_setups_households_for_building_sizer.py`) keep their assertions and get their profiles
     from the service.
   - The other tests that compute a household (30 test files name the mode of a computed household; the assemblies and nightly tiers)
-    are served from the restored inputs cache today and from the service after PR 10.
-  - Without the key (a fork's PR, a developer without one) a test whose profile is not in the local cache is
-    skipped with that reason (bead `w9k4`).
+    are served from the restored inputs cache and, since PR 10, from the service.
+  - Without the key (a fork's PR, a Dependabot PR, a developer) a test whose profile is not in the local cache is
+    skipped with that reason. In every other CI run a missing key fails the job before its tests start.
+  - As built (PR 10): the rules are the pytest plugin `tests/lpg_session.py`, and the tests whose generator is a
+    stand-in name `LOCAL_PYLPG`. The session writes its own count with the test's name, beside the store's. The
+    golden scripts take `--lpg-source`, as they run outside pytest. The workflows share
+    `.github/actions/lpg-households`; a called workflow leaves the closing job to its caller, so the nightly and the
+    weekly run are each counted as one.
 
 ### 4.8 No command runs only the phase (D24)
 
@@ -839,8 +844,11 @@ service).
 - **An extra data source per car.** `CarDriving` is evaluated once per pass. Its cost is not measured; the system
   with a car is one twin.
 - **The service becomes a dependency of CI.** From PR 10 on every LPG-backed test of every job needs the backend
-  to be reachable, not only one job. An outage fails or skips them all; which of the two is for bead `w9k4` to
-  state.
+  to be reachable, not only one job. During an outage a test whose profile is in the inputs cache runs as always, and
+  every other one fails after the client's repeats (PR 10): a skip would let a change pass untested.
+- **CI downloads results.** A result of CHR01 with a car has 168 MB (measured, 2021 and 2024), and each job of a run
+  with a cold cache downloads it itself, as the jobs share no cache before their end. Since the request names its
+  files (2026-12-22) it has 38 MB, and CHR05 with two cars 41 MB.
 - **The multi-zone building meets D15.** One household component per unit is a system with several providers of the LPG
   result. A car names its occupancy since PR 17; any other step that reads a household's result would have to do the
   same.

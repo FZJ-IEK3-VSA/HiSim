@@ -6,7 +6,7 @@
 the ``assemblies`` marker to every test here that is not ``nightly``, so a test written without a
 marker lands in the right job. A test here that carries ``base``, ``extendedbase`` or
 ``extendedbase2`` stops the collection with an error naming it: those markers select other CI jobs,
-and the assembly tests need the local LoadProfileGenerator, which only the assemblies job is meant
+and the assembly tests need a household of the LoadProfileGenerator, which only the assemblies job is meant
 to provide.
 
 **The order.** Every check of one sample reads the same isolation run, which the contract module's

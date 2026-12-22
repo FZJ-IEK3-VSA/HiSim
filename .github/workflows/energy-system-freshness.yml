@@ -97,12 +97,17 @@ jobs:
       - name: Install HiSim package
         run: uv pip install --system -e .
       # The previous run's weather series and LoadProfileGenerator profiles; see the action.
-      # Eleven of the twenty-two setups run the LPG locally, and recording them from a cold
-      # cache is both the dominant cost of this job and the flakiness the cache absorbs.
+      # Eleven of the twenty-two setups have a household of the LoadProfileGenerator.
       - name: Restore the HiSim inputs cache
         uses: ./.github/actions/hisim-cache
         with:
           mode: restore
+      # CI takes its LoadProfileGenerator households from the inputs cache or the backend's pylpg service; see the action.
+      - name: Check that this job can ask the pylpg service
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: check-key
+          has-key: ${{ secrets.RENOVISOR_LPG_KEY != '' }}
       - name: Re-record every setup and compare with the committed twins
         # bash by name: this step once fell back to sh in this container and died on the
         # bash-only PIPESTATUS ("Bad substitution"), yet bash is installed here -- the
@@ -111,7 +116,13 @@ jobs:
         # code (1 on drift, a missing twin, a setup that cannot be recorded, or two
         # parameter files describing one run), which `tee` would otherwise replace with 0.
         shell: bash
+        env:
+          RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
         run: |
+          # The LoadProfileGenerator's households come from the pylpg service. The line goes into this checkout's copy of the
+          # recorder's own parameters file, because every recording names that file in its header. The source is no part of
+          # what the recorder compares.
+          echo "lpg_source: PYLPG_SERVICE" >> simulation_parameters/one_day_15min_export.simulation.yaml
           # --check records into a throwaway directory inside the workspace and
           # never writes into energy_systems/, so the job cannot mask drift by
           # repairing it. It prints the diff of every twin that moved, names every
@@ -136,6 +147,13 @@ jobs:
           name: energy-system-drift
           path: energy_system_drift.txt
           if-no-files-found: ignore
+      # What the closing job lpg-profile-cap adds up. Before the inputs cache is saved, which clears the count.
+      - name: Upload which LoadProfileGenerator households were computed for this job
+        if: always()
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: upload-counts
+          scope: energy-system-freshness
       # This job's additions merged into the most recent shared entry and saved there, in this job:
       # it is the workflow's only user of the cache, so it needs no merge job. Kept even when the
       # job failed; see the action for why that is safe.
@@ -151,3 +169,18 @@ jobs:
         uses: ./.github/actions/resource-monitor
         with:
           mode: report
+
+  # One cap for the whole workflow run (owner decision D18): fails when the pylpg service had to compute more than
+  # 5 households anew for all jobs together, or when a household was computed on a runner outside the smoke test.
+  lpg-profile-cap:
+    name: lpg-profile-cap
+    needs: [changes, freshness]
+    if: always() && needs.changes.outputs.run_goldens == 'true'
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Add up the LoadProfileGenerator households computed for this run
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: cap
+          cap: "5"

@@ -75,6 +75,10 @@ on:
         description: "Skip the inputs-cache restore, so every job computes its inputs from scratch, and leave the save to the caller"
         type: boolean
         default: false
+    secrets:
+      RENOVISOR_LPG_KEY:
+        description: "The key of the backend's pylpg service (.github/actions/lpg-households)"
+        required: false
 
 permissions:
   contents: read
@@ -177,10 +181,18 @@ jobs:
           mode: restore
       # A run cell runs in-process (--jobs 1); a shard runs its pairs in child processes, each killed
       # after three times its recorded seconds (scripts/runner.py, ChildRuns.timeout_in_seconds).
+      # CI takes its LoadProfileGenerator households from the inputs cache or the backend's pylpg service; see the action.
+      - name: Check that this job can ask the pylpg service
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: check-key
+          has-key: ${{ secrets.RENOVISOR_LPG_KEY != '' }}
       - name: Golden KPI check (full year, one run or one shard)
+        env:
+          RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
         run: |
           # shellcheck disable=SC2086  # MODES and PAIRS are split into arguments on purpose
-          python scripts/golden_check.py --mode $MODES --jobs "$JOBS" --pairs $PAIRS
+          python scripts/golden_check.py --lpg-source PYLPG_SERVICE --mode $MODES --jobs "$JOBS" --pairs $PAIRS
       - name: Upload deviation report
         if: failure()
         uses: actions/upload-artifact@v7
@@ -190,6 +202,13 @@ jobs:
             results/golden-ref-check*/report.*
             results/golden-ref-check*/_children/*.log
           if-no-files-found: warn
+      # What the closing job lpg-profile-cap adds up. Before the inputs cache is saved, which clears the count.
+      - name: Upload which LoadProfileGenerator households were computed for this job
+        if: always()
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: upload-counts
+          scope: golden-year-${{ matrix.name }}
       # Only the files this job added, for the merge job below. Kept even when the job failed; see
       # the action for why that is safe.
       - name: Upload what this job added to the HiSim inputs cache
@@ -242,6 +261,22 @@ jobs:
         uses: ./.github/actions/resource-monitor
         with:
           mode: report
+
+  # One cap for the whole workflow run (owner decision D18): fails when the pylpg service had to compute more than
+  # 5 households anew for all jobs together, or when a household was computed on a runner outside the smoke test.
+  # A run that calls this workflow counts all it calls in a closing job of its own.
+  lpg-profile-cap:
+    name: lpg-profile-cap
+    needs: [discover, golden-year]
+    if: always() && needs.discover.outputs.run_goldens == 'true' && github.workflow == 'golden-year'
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Add up the LoadProfileGenerator households computed for this run
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: cap
+          cap: "5"
 
   summary:
     name: golden-year summary

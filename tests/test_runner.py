@@ -7,6 +7,7 @@ run without executing any HiSim simulation.
 """
 from __future__ import annotations
 
+import argparse
 import datetime
 import hashlib
 import json
@@ -19,13 +20,16 @@ from typing import Any
 
 import pytest
 
+from hisim.loadtypes import LpgSourceKind
 from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.simulationparameters import SimulationParameters
 from scripts.runner import (
     ChildRuns,
     GoldenConfig,
     ParameterSetConfig,
     RunResult,
     SetupConfig,
+    add_lpg_source_argument,
     build_simulation_parameters,
     config_hash,
     environment_metadata,
@@ -41,6 +45,7 @@ from scripts.runner import (
     run_modes,
     run_one,
     select_pairs,
+    with_lpg_source,
 )
 
 pytestmark = pytest.mark.base
@@ -229,6 +234,26 @@ def test_build_simulation_parameters_sets_fields() -> None:
     assert PostProcessingOptions.COMPUTE_KPIS in params.post_processing_options
     assert PostProcessingOptions.WRITE_KPIS_TO_JSON in params.post_processing_options
     assert len(params.post_processing_options) == 2
+
+
+def test_the_source_of_the_command_line_reaches_every_pair_and_its_child() -> None:
+    """Catches ``--lpg-source`` lost on the way to a child process, which would compute a household on the CI runner.
+
+    The payload a child gets is the parameter set as a dict; without the option it states no source, so the run has the
+    default of ``SimulationParameters``.
+    """
+    config = _sample_config()
+    parser = argparse.ArgumentParser()
+    add_lpg_source_argument(parser)
+    assert with_lpg_source(config, parser.parse_args([]).lpg_source) is config
+    assert build_simulation_parameters(config.parameter_sets[0], "/tmp/rd").lpg_source is SimulationParameters.DEFAULT_LPG_SOURCE
+
+    for kind in LpgSourceKind:
+        chosen = with_lpg_source(config, parser.parse_args(["--lpg-source", kind.name]).lpg_source)
+        assert len(chosen.parameter_sets) == len(config.parameter_sets) and chosen.setups == config.setups
+        for parameter_set in chosen.parameter_sets:
+            in_the_child = ParameterSetConfig(**json.loads(json.dumps(asdict(parameter_set))))
+            assert build_simulation_parameters(in_the_child, "/tmp/rd").lpg_source is kind
 
 
 def test_build_simulation_parameters_invalid_factory_raises() -> None:

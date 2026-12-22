@@ -89,7 +89,7 @@ jobs:
           - name: assemblies
             marker: "assemblies"
             # Every test under tests/assemblies/ but the nightly tier: the format, expansion and harness tests,
-            # the PR tier of the assembly test contracts and the heat-pump gate, which need the local
+            # the PR tier of the assembly test contracts and the heat-pump gate, which need a household of the
             # LoadProfileGenerator. They ran in the base shard until 2026-10-08, inside its 2.5 GB peak; ~2,900
             # tests in 13 modules. test_library_contracts.py (one isolation run per sample, about 700 s in all)
             # declares every sample, sweep and library check an xdist_group, so loadgroup spreads it over the
@@ -159,8 +159,8 @@ jobs:
             workers: 4
           - name: local-lpg
             marker: "local_lpg"
-            # Two tests: one household computed on the runner (tests/test_lpg_local_smoke.py) and two downloaded from
-            # the backend's pylpg service (tests/test_lpg_households_of_the_service.py). Nothing to spread.
+            # One test, the only one that computes a LoadProfileGenerator household on the runner (about 130 s and 5 GB
+            # of disk; tests/test_lpg_local_smoke.py, owner decision D21).
             workers: 0
             coverage: "false"
           - name: others
@@ -198,24 +198,20 @@ jobs:
       uses: ./.github/actions/hisim-cache
       with:
         mode: restore
-    # Without the key the test of the pylpg service is skipped. That is right for a pull request from a fork or from
-    # Dependabot, which GitHub gives no secrets; anywhere else a missing key is a fault.
-    - name: Check that the key of the pylpg service is there
-      if: matrix.name == 'local-lpg' && !github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]'
-      env:
-        HAS_KEY: ${{ secrets.RENOVISOR_LPG_KEY != '' }}
-      run: |
-        if [ "$HAS_KEY" != "true" ]; then
-          echo "::error::The repository secret RENOVISOR_LPG_KEY is missing or empty, so the pylpg service cannot be tested."
-          exit 1
-        fi
+    # CI takes its LoadProfileGenerator households from the inputs cache or the backend's pylpg service; see the action.
+    - name: Check that this job can ask the pylpg service
+      id: lpg
+      uses: ./.github/actions/lpg-households
+      with:
+        mode: check-key
+        has-key: ${{ secrets.RENOVISOR_LPG_KEY != '' }}
     - name: Test with pytest
       if: matrix.name != 'renovisor-probes' || needs.changes.outputs.run_renovisor == 'true'
       working-directory: ./tests/
       env:
         COVERAGE_CORE: sysmon
-        # Only the shard that asks the pylpg service gets its key.
-        RENOVISOR_LPG_KEY: ${{ matrix.name == 'local-lpg' && secrets.RENOVISOR_LPG_KEY || '' }}
+        RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
+        LPG_PYTEST_ARGS: ${{ steps.lpg.outputs.pytest-args }}
       run: |
         durations="${{ matrix.durations }}"
         durations="${durations:-20}"
@@ -224,9 +220,9 @@ jobs:
         # A split shard keeps its group, in the split's order (--no-loadscope-reorder: heaviest unit first,
         # instead of xdist's order by test count), and records its seconds per unit for the next refresh.
         # The container's shell is sh, which has no arrays: the extra arguments are the positional ones.
-        set --
+        set -- $LPG_PYTEST_ARGS --lpg-counts-out ../results/lpg_newly_computed
         if [ -n "${{ matrix.group }}" ]; then
-          set -- --ci-group "${{ matrix.group }}" --no-loadscope-reorder \
+          set -- "$@" --ci-group "${{ matrix.group }}" --no-loadscope-reorder \
             --ci-durations-out "../results/ci_durations/${{ matrix.name }}.json"
         fi
         ret=0
@@ -289,6 +285,13 @@ jobs:
         name: ci-durations-${{ matrix.name }}
         path: results/ci_durations/
         if-no-files-found: ignore
+    # What the closing job lpg-profile-cap adds up. Before the inputs cache is saved, which clears the count.
+    - name: Upload which LoadProfileGenerator households were computed for this job
+      if: always()
+      uses: ./.github/actions/lpg-households
+      with:
+        mode: upload-counts
+        scope: tests-${{ matrix.name }}
     # Only the files this job added, for the merge job below. Kept even when the job failed; see the
     # action for why that is safe.
     - name: Upload what this job added to the HiSim inputs cache
@@ -341,6 +344,22 @@ jobs:
       uses: ./.github/actions/resource-monitor
       with:
         mode: report
+
+  # One cap for the whole workflow run (owner decision D18): fails when the pylpg service had to compute more than
+  # 5 households anew for all jobs together, or when a household was computed on a runner outside the smoke test.
+  # A run that calls this workflow counts all it calls in a closing job of its own.
+  lpg-profile-cap:
+    name: lpg-profile-cap
+    needs: [changes, pytest]
+    if: always() && needs.changes.outputs.run_tests == 'true' && github.workflow == 'tests'
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Add up the LoadProfileGenerator households computed for this run
+        uses: ./.github/actions/lpg-households
+        with:
+          mode: cap
+          cap: "5"
 
   coverage:
     name: combine coverage

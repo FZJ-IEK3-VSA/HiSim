@@ -32,6 +32,7 @@ from hisim.components.lpg_household import (
     LpgHousehold,
     LpgHouseholdConfig,
 )
+from hisim.loadtypes import LpgSourceKind
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgCarRecord, LpgFlexibilityEvent, LpgHouseholdResult
 from hisim.lpg.sources import LocalPylpgSource
@@ -271,6 +272,8 @@ class Runs:
             post_processing_options=[],
             cache_dir_path=str(directory / "cache"),
             part_load_above_seconds=part_load_above_seconds,
+            # The local source, because the tests replace its generator by a stand-in.
+            lpg_source=LpgSourceKind.LOCAL_PYLPG,
         )
 
     @classmethod

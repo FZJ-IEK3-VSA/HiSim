@@ -1,0 +1,106 @@
+name: LoadProfileGenerator households
+description: >
+  Where a CI job gets its LoadProfileGenerator households, and how many a workflow run may have computed (owner
+  decisions D18 and D21, roadmap/preparation_phase_spec.md §4.7).
+
+  A household comes from the shared inputs cache (hisim-cache) or, when it is not there, from the backend's pylpg
+  service, which needs the repository secret RENOVISOR_LPG_KEY. Nothing but the one local smoke test computes a household
+  on a runner. Every job that runs simulations uses this action twice, and a closing job of the workflow once:
+
+  1. mode check-key, before the job's work. With the secret it says that a key is required, so a test that needs the
+     service and finds no key fails. A pull request from a fork or from Dependabot gets no secrets from GitHub. There it
+     prints a warning, and the job goes on with the cached households: a test that needs another one is skipped, a golden
+     run that needs another one fails and names the missing key. In every other run a missing secret is a fault of the
+     repository's settings, and the job fails at once.
+  2. mode upload-counts, after the work, with if: always(): uploads which households were computed for the job.
+  3. mode cap, in the closing job lpg-profile-cap (needs every job that uploads counts, if: always()): adds the counts up
+     and fails above the cap, or when a household was computed on a runner (scripts/ci_lpg_profile_cap.py).
+
+  THE KEY never reaches this action, only the answer to whether there is one. The step that runs the simulations gets it in
+  its own env, and no other step does. No workflow may use it with pull_request_target, which would hand it to a fork's
+  code; tests/test_ci_lpg_households.py checks both.
+
+inputs:
+  mode:
+    description: "'check-key', 'upload-counts' or 'cap'"
+    required: true
+  has-key:
+    description: "For check-key: 'true' if the secret is there; the caller compares secrets.RENOVISOR_LPG_KEY with the empty string"
+    required: false
+    default: ""
+  scope:
+    description: "For upload-counts: the workflow and the job, unique within the workflow run; it names the artifact"
+    required: false
+    default: ""
+  cap:
+    description: "For cap: how many households the service may compute anew in the whole workflow run"
+    required: false
+    default: ""
+
+outputs:
+  pytest-args:
+    description: "Of check-key: --lpg-key-required, or nothing where GitHub gives no secrets"
+    value: ${{ steps.key.outputs.pytest_args }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check the mode
+      id: mode
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        SCOPE: ${{ inputs.scope }}
+        CAP: ${{ inputs.cap }}
+      run: |
+        case "$MODE" in
+          check-key) ;;
+          upload-counts) [ -n "$SCOPE" ] || { echo "::error::lpg-households: mode 'upload-counts' needs a scope"; exit 1; } ;;
+          cap) [ -n "$CAP" ] || { echo "::error::lpg-households: mode 'cap' needs a cap"; exit 1; } ;;
+          *) echo "::error::lpg-households: mode must be 'check-key', 'upload-counts' or 'cap', got '$MODE'"; exit 1 ;;
+        esac
+        # From the shell, not from the expression runner.temp, which names the host's path in a job that runs in a container.
+        echo "counts=${RUNNER_TEMP}/lpg-counts" >> "$GITHUB_OUTPUT"
+
+    - name: Check that the job can ask the pylpg service
+      id: key
+      if: inputs.mode == 'check-key'
+      shell: bash
+      env:
+        HAS_KEY: ${{ inputs.has-key }}
+        WITHOUT_SECRETS: ${{ github.event.pull_request.head.repo.fork == true || github.event.pull_request.user.login == 'dependabot[bot]' }}
+      run: bash .github/actions/lpg-households/check_key.sh
+
+    - name: Collect which households were computed
+      if: inputs.mode == 'upload-counts'
+      shell: bash
+      env:
+        COUNTS: ${{ steps.mode.outputs.counts }}
+        SCOPE: ${{ inputs.scope }}
+      run: bash .github/actions/lpg-households/collect_counts.sh
+
+    # Not continue-on-error: a job whose count is lost must not look like a job that had nothing computed.
+    - name: Upload the count
+      if: inputs.mode == 'upload-counts'
+      uses: actions/upload-artifact@v7
+      with:
+        name: lpg-counts-${{ inputs.scope }}
+        path: ${{ steps.mode.outputs.counts }}
+        retention-days: 7
+        overwrite: true
+        if-no-files-found: error
+
+    - name: Download the counts of every job
+      if: inputs.mode == 'cap'
+      uses: actions/download-artifact@v8
+      with:
+        pattern: lpg-counts-*
+        path: ${{ steps.mode.outputs.counts }}
+
+    - name: Add the counts up
+      if: inputs.mode == 'cap'
+      shell: bash
+      env:
+        COUNTS: ${{ steps.mode.outputs.counts }}
+        CAP: ${{ inputs.cap }}
+      run: python3 scripts/ci_lpg_profile_cap.py --counts "$COUNTS" --cap "$CAP"

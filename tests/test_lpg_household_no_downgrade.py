@@ -20,8 +20,8 @@ from typing import Any
 import pytest
 
 from hisim.components import lpg_household as lpg_connector
+from hisim.loadtypes import LpgSourceKind
 from hisim.lpg.sources import LocalPylpgSource
-from hisim.lpg.workspace import PylpgWorkspace
 from hisim.preparation.phase import PreparationError
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
@@ -68,27 +68,20 @@ def test_local_lpg_failure_propagates_instead_of_swapping_the_household(
 ) -> None:
     """A local-LPG failure raises the original exception, as the cause of the phase's error, and leaves the configured mode alone.
 
-    The LPG executor is replaced with one that always raises, which is what an absent or broken
-    pylpg installation looks like from the connector's side. The old code caught that, logged a
+    The computation of a household is replaced with one that always raises, which is what an absent or broken
+    pylpg installation looks like from the source's side. The old code caught that, logged a
     warning, set ``USE_PREDEFINED_PROFILE`` and finished successfully; the new code must let the
     exception through with the mode untouched.
-
-    The binary installation is stubbed out too. It runs only when the generator's executable is not
-    on disk, and it reaches for a method of the executor class that the stub above does not have;
-    whether the executable is on disk depends on whether an earlier test computed a profile, which
-    a warm cache makes false. The test must not depend on that.
     """
 
     def raise_instead_of_executing(*_args: Any, **_kwargs: Any) -> Any:
         raise UnreachableProfileSourceError("pylpg is not available in this test")
 
-    # The connector builds its executor through the workspace, which computes below the cache
-    # directory instead of inside the installed package (hisim-renovisor-translator-epc.23); that is the seam to break.
-    monkeypatch.setattr(PylpgWorkspace, "start_executor", classmethod(raise_instead_of_executing))
-    monkeypatch.setattr(PylpgWorkspace, "install_binaries_if_missing", classmethod(lambda cls, cache_directory: None))
+    monkeypatch.setattr(LocalPylpgSource, "result_folder_of", raise_instead_of_executing)
     config = build_connector_config(lpg_connector.LpgDataAcquisitionMode.USE_COMPUTED_PROFILE)
     simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
     simulation_parameters.cache_directories = [str(tmp_path)]
+    simulation_parameters.lpg_source = LpgSourceKind.LOCAL_PYLPG
 
     occupancy = lpg_connector.LpgHousehold(config=config, my_simulation_parameters=simulation_parameters)
     with pytest.raises(PreparationError, match="Household: CHR01 Couple both at Work: UnreachableProfileSourceError") as failure:

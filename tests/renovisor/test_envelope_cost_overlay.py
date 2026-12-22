@@ -1,4 +1,4 @@
-"""HiSim's envelope cost overlay: its file, its checks, its lookup and its use by the translator (cost provenance spec D9).
+"""HiSim's envelope cost overlay: its file, its checks, its lookup and its use by the translator.
 
 A measure without a cost block in the request is priced from an overlay row of its country, measure and material; the
 request's block wins wherever it is there, and a row the materials team's `measure_costs` covers fails the load.
@@ -14,7 +14,7 @@ import yaml
 
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import CostDatabase
-from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass
+from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, PriceScope
 from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.economics.sources import SourceRegistry
 from hisim.economics.uncertainty import UncertainValue
@@ -106,6 +106,12 @@ class TestTheLoader:
         with pytest.raises(CostDataError, match="External Wall Insulation / Mineral wool"):
             EnvelopeCostOverlay.load(Rows.written(tmp_path, [row]))
 
+    def test_a_row_for_any_material_beside_a_team_price_is_refused(self, tmp_path: Path) -> None:
+        """The team prices PIR on Irish warm roofs; a row for any material would price a PIR roof without a block at HiSim's estimate."""
+        row = Rows.raw(country="IE", measure="warm_roof_insulation", materials=None)
+        with pytest.raises(CostDataError, match="Warm roof insulation / PIR boards"):
+            EnvelopeCostOverlay.load(Rows.written(tmp_path, [row]))
+
     def test_overlapping_rows_are_refused(self, tmp_path: Path) -> None:
         """Two rows naming wood fibre would give the measure two prices."""
         rows = [Rows.raw(), Rows.raw(materials=["wood_fiber_rigid_board", "eps_rigid_board"])]
@@ -159,16 +165,25 @@ class TestTheRowChecks:
                 },
                 "states a derivation",
             ),
+            ({"country": ["NL"]}, "is none a request may name"),
+            ({"country": {"code": "NL"}}, "is none a request may name"),
+            ({"measure": ["windows"]}, "no envelope measure priced per m2"),
+            ({"measure": {"id": "windows"}}, "no envelope measure priced per m2"),
+            ({"materials": [{"id": "eps_rigid_board"}]}, "no material id"),
+            ({"materials": [["eps_rigid_board"]]}, "no material id"),
+            ({"price_in_euro_per_m2": {"min": 40, "best_estimate": 55, "max": 10**400}}, "max is no finite number"),
+            ({"price_in_euro_per_m2": {"min": "40", "best_estimate": 55, "max": 80}}, "min is no finite number"),
+            ({"price_in_euro_per_m2": {"min": 40, "best_estimate": float("nan"), "max": 80}}, "best_estimate is no finite number"),
             ({"offered_in": "issue 150"}, "offered_in must name the issue"),
             ({"offered_in": None}, "offered_in must name the issue"),
         ],
     )
     def test_an_invalid_row_is_refused(self, overrides: Dict[str, Any], message: str) -> None:
-        """Every value a row states is checked when the file loads, so a wrong row never prices a run."""
+        """A wrong row never prices a run, and is refused as `CostDataError`: a list for a country raised TypeError, 10**400 OverflowError."""
         with pytest.raises(CostDataError, match=message):
             Rows.row(**overrides)
 
-    @pytest.mark.parametrize("change", ["missing", "extra", "not_a_mapping"])
+    @pytest.mark.parametrize("change", ["missing", "extra", "number_as_key", "not_a_mapping"])
     def test_a_row_with_other_keys_is_refused(self, change: str) -> None:
         """A misspelt key would leave its value unread."""
         raw: Any = Rows.raw()
@@ -176,6 +191,8 @@ class TestTheRowChecks:
             del raw["offered_in"]
         elif change == "extra":
             raw["material"] = None
+        elif change == "number_as_key":
+            raw[1] = None
         else:
             raw = [raw]
         with pytest.raises(CostDataError, match="must be a mapping of exactly"):
@@ -207,7 +224,7 @@ class TestStaticChecks:
         assert not EnvelopeCostOverlay.overlaps([named, Rows.row(measure="windows", materials=None), anything])
 
     def test_team_rows_covering_follows_the_material(self) -> None:
-        """A team row with materials covers an overlay row naming one of them; a team row without covers every row."""
+        """Rows that price a common material clash; one without materials, of the team or the overlay, prices every material."""
         measure_costs = {
             "NL": [
                 {"category": "Ceiling", "costs": [{"label": "Wood fibre", "measures": ["basement_ceiling_insulation"], "materials": ["wood_fiber_rigid_board"]}]},
@@ -216,7 +233,7 @@ class TestStaticChecks:
         }
         assert EnvelopeCostOverlay.team_rows_covering(Rows.row(), measure_costs) == ["Ceiling / Wood fibre"]
         assert not EnvelopeCostOverlay.team_rows_covering(Rows.row(materials=["eps_rigid_board"]), measure_costs)
-        assert not EnvelopeCostOverlay.team_rows_covering(Rows.row(materials=None), measure_costs)
+        assert EnvelopeCostOverlay.team_rows_covering(Rows.row(materials=None), measure_costs) == ["Ceiling / Wood fibre"]
         assert EnvelopeCostOverlay.team_rows_covering(Rows.row(measure="windows", materials=None), measure_costs) == ["Windows / Any"]
         assert not EnvelopeCostOverlay.team_rows_covering(Rows.row(), {"IE": measure_costs["NL"]})
 
@@ -248,7 +265,7 @@ class TestThePrice:
     BAND = RequestCostBand(50.0, 70.0, "materials.yaml measure_costs IE, External Wall Insulation / EPS boards")
 
     def test_the_request_band_wins_over_the_row(self) -> None:
-        """Data from the owning team wins (D1): the band prices the measure, with the midpoint as its best estimate."""
+        """The materials team's data wins: the band prices the measure, with the midpoint as its best estimate."""
         price = EnvelopePrice.chosen(self.BAND, "external_insulation", "package.measures[2]", Rows.row())
         assert price is not None
         assert price.band_in_euro_per_m2 == UncertainValue(best_estimate=60.0, minimum=50.0, maximum=70.0)
@@ -272,12 +289,13 @@ class TestThePrice:
         assert price is not None and price.investment_in_euro(140.0) == UncertainValue(best_estimate=8400.0, minimum=7000.0, maximum=9800.0)
 
     def test_a_row_is_recorded_as_a_rated_database_entry(self) -> None:
-        """The ledger gets the row's location, sources, class, author and band basis, and accepts the record."""
+        """The ledger gets the row's location, sources, class, author, band basis and price scope, and accepts the record."""
         record = Rows.row().investment_provenance().record("basement_ceiling_insulation.investment_cost_override_in_euro", UncertainValue(5500.0, 4000.0, 8000.0), "EUR")
         assert record.origin is ParameterOrigin.DATABASE_ENTRY
         assert record.data_file == "envelope_cost_overlay.yaml#NL.basement_ceiling_insulation[wood_fiber_rigid_board]"
         assert record.source_ids == ("src_ai_estimates",)
         assert (record.evidence_class, record.author, record.band_basis) == (EvidenceClass.JUDGEMENT, EvidenceAuthor.AI, BandBasis.JUDGEMENT)
+        assert record.price_scope is PriceScope.INSTALLED
         assert ProvenanceLedger().record(record) == 0
 
 

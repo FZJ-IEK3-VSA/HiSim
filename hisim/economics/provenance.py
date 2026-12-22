@@ -145,8 +145,8 @@ class ParameterProvenance:
     of its own (`ProvenanceLedger.recording_stage`). It is None for a value without a pointer and for a pointer of a
     calculation priced alone, which has one request.
 
-    `price_scope` says what a device price of the cost database covers, e.g. INSTALLED for a heat pump's specific
-    investment that includes labour; it is None on every other record. `checked` is the person's signed check of a value
+    `price_scope` says what a price HiSim sourced covers, e.g. INSTALLED for a heat pump's specific investment that
+    includes labour, or for an envelope measure priced from the envelope cost overlay; it is None on every other record. `checked` is the person's signed check of a value
     an AI set, present exactly when `author` is AI_CHECKED_BY_HUMAN (`ProvenanceLedger.record`).
     """
 
@@ -355,13 +355,14 @@ class StatedDataEntry:
     Example: the RenoVisor translator prices an external wall insulation without a cost block in the request from a row
     of `hisim/renovisor/envelope_cost_overlay.yaml` and states it as ``StatedDataEntry(data_file=
     "envelope_cost_overlay.yaml#IE.external_insulation[eps_rigid_board]", source_ids=("src_ai_estimates",),
-    evidence_class=EvidenceClass.JUDGEMENT, author=EvidenceAuthor.AI, band_basis=BandBasis.JUDGEMENT)``. The value is
+    evidence_class=EvidenceClass.JUDGEMENT, author=EvidenceAuthor.AI, band_basis=BandBasis.JUDGEMENT, price_scope=PriceScope.INSTALLED)``. The value is
     recorded as a DATABASE_ENTRY with the row's location and rating, as a row of the cost database is, because HiSim
-    sourced it (cost provenance spec D9, §4.8); the caller resolved the source ids against the registry when it loaded
+    sourced it; the caller resolved the source ids against the registry when it loaded
     the row.
 
     `data_file` locates the row, as `ParameterProvenance.data_file` does for a database row. `checked` is present
-    exactly when the author is AI_CHECKED_BY_HUMAN; `band_basis` is stated exactly when the row's value is a band.
+    exactly when the author is AI_CHECKED_BY_HUMAN; `band_basis` is stated exactly when the row's value is a band;
+    `price_scope` says what a price covers and is None for any other value.
     """
 
     data_file: str
@@ -370,6 +371,7 @@ class StatedDataEntry:
     author: EvidenceAuthor
     band_basis: Optional[BandBasis] = None
     checked: Optional[HumanCheck] = None
+    price_scope: Optional[PriceScope] = None
 
     def __post_init__(self) -> None:
         """Refuse a row without its location or sources, and a check that does not match the author.
@@ -389,7 +391,7 @@ class StatedDataEntry:
             raise ValueError(f"The stated data entry {self.data_file!r} carries the person's check exactly when its author is ai_checked_by_human.")
 
     def to_json(self) -> Dict[str, Any]:
-        """Return the entry as `economic_inputs.json` stores it: its location, sources, class, author, band basis and check."""
+        """Return the entry as `economic_inputs.json` stores it: its location, sources, class, author, band basis, check and price scope."""
         return {
             "data_file": self.data_file,
             "source_ids": list(self.source_ids),
@@ -397,6 +399,7 @@ class StatedDataEntry:
             "author": self.author.value,
             "band_basis": self.band_basis.value if self.band_basis is not None else None,
             "checked": self.checked.to_json() if self.checked is not None else None,
+            "price_scope": self.price_scope.value if self.price_scope is not None else None,
         }
 
     @classmethod
@@ -414,6 +417,7 @@ class StatedDataEntry:
             author=EvidenceAuthor(raw["author"]),
             band_basis=BandBasis(raw["band_basis"]) if raw.get("band_basis") is not None else None,
             checked=HumanCheck.from_json(raw["checked"], raw["data_file"]) if raw.get("checked") is not None else None,
+            price_scope=PriceScope(raw["price_scope"]) if raw.get("price_scope") is not None else None,
         )
 
 
@@ -489,7 +493,7 @@ class StatedProvenance:
 
         Returns:
             The record, not yet interned: for a DATABASE_ENTRY with the data entry's location, sources, class, author,
-            band basis and check; for every other origin with no evidence class or author, since HiSim did not source
+            band basis, check and price scope; for every other origin with no evidence class or author, since HiSim did not source
             the value.
         """
         entry = self.data_entry
@@ -506,6 +510,7 @@ class StatedProvenance:
                 author=entry.author,
                 band_basis=entry.band_basis,
                 checked=entry.checked,
+                price_scope=entry.price_scope,
             )
         return ParameterProvenance(
             parameter=parameter,

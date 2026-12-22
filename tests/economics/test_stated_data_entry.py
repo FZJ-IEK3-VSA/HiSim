@@ -1,23 +1,25 @@
 """A value its caller priced from a rated row of a HiSim data file is recorded as that row's DATABASE_ENTRY.
 
-`StatedDataEntry` (cost provenance spec D9, §4.8): the RenoVisor translator prices an envelope measure without a cost
+`StatedDataEntry`: the RenoVisor translator prices an envelope measure without a cost
 block from HiSim's envelope cost overlay, a data file the engine does not load, and states the row's location and
 rating beside the override; the engine records the override with them, as it records a row of the cost database.
 """
 
 import datetime
 import json
+from dataclasses import replace
 from typing import Any, Dict
 
 import pytest
 
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
-from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck
+from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, HumanCheck, PriceScope
 from hisim.economics.facts import ComponentCostFacts
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger, StatedDataEntry, StatedProvenance
 from hisim.economics.serialization import facts_from_json, facts_to_json
+from hisim.economics.staged import InvestmentOrigin, Stage, StagedEvaluator
 from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
@@ -36,6 +38,7 @@ class Entries:
         evidence_class=EvidenceClass.JUDGEMENT,
         author=EvidenceAuthor.AI,
         band_basis=BandBasis.JUDGEMENT,
+        price_scope=PriceScope.INSTALLED,
     )
     CHECK = HumanCheck(checked_by="A. Person", checked_on=datetime.date(2027, 1, 15), what_was_checked="the band against two offers")
 
@@ -82,12 +85,12 @@ class TestTheStatement:
     """`StatedProvenance` with a data entry."""
 
     def test_it_records_the_rows_location_and_rating(self) -> None:
-        """The record is a DATABASE_ENTRY with the row's sources, class, author and band basis, and the ledger accepts it."""
+        """The record is a DATABASE_ENTRY with the row's sources, rating and price scope, which was dropped, and the ledger accepts it."""
         investment = UncertainValue(5500.0, 4000.0, 8000.0)
         record = Entries.statement().record("windows.investment_cost_override_in_euro", investment, "EUR", default_detail="the overlay over 20 m2")
         assert (record.origin, record.data_file, record.source_ids) == (ParameterOrigin.DATABASE_ENTRY, Entries.ROW.data_file, ("src_ai_estimates",))
         assert (record.evidence_class, record.author, record.band_basis, record.checked) == (EvidenceClass.JUDGEMENT, EvidenceAuthor.AI, BandBasis.JUDGEMENT, None)
-        assert (record.detail, record.source_text, record.price_scope) == ("the overlay over 20 m2", None, None)
+        assert (record.detail, record.source_text, record.price_scope) == ("the overlay over 20 m2", None, PriceScope.INSTALLED)
         assert ProvenanceLedger().record(record) == 0
 
     @pytest.mark.parametrize(
@@ -130,6 +133,21 @@ class TestTheEngine:
     def test_the_facts_survive_the_inputs_file(self) -> None:
         """`economic_inputs.json` and the economics stage record carry the statement with its row."""
         assert facts_from_json(json.loads(json.dumps(facts_to_json(self._facts())))) == self._facts()
+
+    @pytest.mark.parametrize(
+        "statement, expected",
+        [
+            (Entries.statement(), (InvestmentOrigin.COST_DATABASE, None)),
+            (StatedProvenance(ParameterOrigin.REQUEST, source_text="the materials table"), (InvestmentOrigin.REQUEST, "the overlay over 20 m2")),
+        ],
+    )
+    def test_the_result_row_says_who_stated_the_price(self, statement: StatedProvenance, expected: Any) -> None:
+        """A price of HiSim's own overlay was published as the request's; the request's own stays `request` with its source."""
+        facts = replace(self._facts(), stated_provenance={"investment_cost_override_in_euro": statement})
+        inputs = EvaluationInputs(simulation_year=2026, simulated_period_fraction=1.0, cost_facts=[SubjectCostFacts("windows", facts)])
+        view = Perspective(id="greenfield", installation_context=InstallationContext.GREENFIELD, subsidy_mode=SubsidyMode.none())
+        result = StagedEvaluator(CostDatabase()).evaluate([Stage(inputs=inputs, from_year=0, label="windows")], PARAMETERS, view)
+        assert result.investment_origin("windows", staged=True) == expected
 
     def test_the_investment_cites_the_row(self) -> None:
         """The investment entry cites the override's DATABASE_ENTRY record with the row's location and rating."""

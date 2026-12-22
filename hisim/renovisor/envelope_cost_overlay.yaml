@@ -1,9 +1,10 @@
-# HiSim's envelope cost overlay (roadmap/cost_provenance_spec.md D1, D9, §4.8).
+# HiSim's envelope cost overlay.
 #
 # Installed prices of envelope measures, in euro per square metre, for a measure whose request
 # carries no `cost` block. The request's block always wins: the frontend copies it from the
-# materials team's `measure_costs` in materials.yaml. A row that materials.yaml covers fails the
-# load, so the contract refresh that brings the team's price deletes the row here.
+# materials team's `measure_costs` in materials.yaml. A row that prices anything
+# materials.yaml prices fails the load, so the contract refresh that brings the team's price deletes
+# the row here. A row for any material is refused beside every team price of its country and measure.
 #
 # One row prices one measure in one country for a group of materials of one price:
 #
@@ -19,6 +20,5 @@
 #
 # A row naming the measure's material wins over the row for any material. Two rows of one country
 # and measure may not share a material, and only one may price any material.
-# Loader and checks: hisim/renovisor/envelope_cost_overlay.py. The rows come in their own pull
-# requests (bead hisim-envelope-cost-overlay-k5sy).
+# Loader and checks: hisim/renovisor/envelope_cost_overlay.py. The file holds no rows yet.
 []

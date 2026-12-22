@@ -60,7 +60,7 @@ from hisim.economics.facts import (
 )
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope, Perspective, SubsidyMode
-from hisim.economics.provenance import ProvenanceLedger
+from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 from hisim.economics.staged_charges import StageCharges
 from hisim.economics.staged_levy import StagedLevy, StagePurchases
@@ -243,7 +243,7 @@ class InvestmentOrigin(str, enum.Enum):
     `READER_QUOTE`: the reader's quote, for the measure's main subject. `INCLUDED_IN_READER_QUOTE`: a further subject
     of that measure, bought at zero since the quote covers the whole job. `REQUEST`: an
     `investment_cost_override_in_euro` from the calculation's inputs (e.g. an envelope measure's cost block).
-    `COST_DATABASE`: the database entry for the asset class.
+    `COST_DATABASE`: the database entry for the asset class, or an envelope measure's row of the envelope cost overlay.
     """
 
     READER_QUOTE = "reader_quote"
@@ -528,8 +528,8 @@ class StagedResult:
 
         Returns:
             `(origin, source)`: the quote and its source, a request override and its `override_source`, or the cost
-                database with no source; `(None, None)` for a subject without cost facts and without a quote (a
-                carrier, a measure-only row).
+                database with no source, also for an override the caller read from a rated row of a HiSim data file;
+                `(None, None)` for a subject without cost facts and without a quote (a carrier, a measure-only row).
         """
         quote = self.quote_of(subject, staged)
         if quote is not None:
@@ -541,12 +541,11 @@ class StagedResult:
         stage = self.purchase_stage(subject, staged)
         if stage is None:
             return None, None
-        facts = next(
-            (entry.facts for entry in self.stages[stage].inputs.cost_facts if entry.subject == subject), None
-        )
+        facts = next((entry.facts for entry in self.stages[stage].inputs.cost_facts if entry.subject == subject), None)
         if facts is None:
             return None, None
-        if facts.investment_cost_override_in_euro is not None:
+        stated = facts.stated_provenance.get("investment_cost_override_in_euro")
+        if facts.investment_cost_override_in_euro is not None and (stated is None or stated.origin is not ParameterOrigin.DATABASE_ENTRY):
             return InvestmentOrigin.REQUEST, facts.override_source
         return InvestmentOrigin.COST_DATABASE, None
 

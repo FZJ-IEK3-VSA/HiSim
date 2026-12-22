@@ -17,14 +17,14 @@ Four things go into it, and each answers a question the run cannot:
   removal cost and its written-off book value, and an improvement that the building would partly
   have paid for anyway is credited with that share (``roadmap/cost_spec.md`` §4.1);
 * **the envelope cost subjects** — one per envelope measure, sized in square metres of the element
-  it covers. HiSim prices no envelope measure of its own here: the price comes from the request's
-  ``cost`` block, written there by the frontend out of the contract's material table, and a
-  measure that arrives without one is added to the plan **unpriced** rather than silently left
+  it covers. The price comes from the request's ``cost`` block, written there by the frontend out
+  of the contract's material table, else from the row of HiSim's envelope cost overlay for the
+  measure's country and material; a measure with neither is added to the plan **unpriced** rather than silently left
   out, so the result says what it does not know; its embodied CO2 is as unknown as its price and
   booked as zero, as a kept element's renewal is (hisim-hq4z). Beside them, every element the package keeps is
   a subject of its own, ``envelope_<element>``, which the engine renews like-for-like at the end
   of its service life: the do-nothing reference renews the fabric too (hisim-ryw1). Its renewals
-  are unpriced -- no cost band reaches a kept element -- but their years are stated;
+  are unpriced -- a cost band and an overlay row price measures only -- but their years are stated;
 * **the technical attributes** — the achieved U-value of each envelope element, the build-up
   position a layer goes to, and the peak power of the array where the request pins it. Subsidy
   conditions read them and nothing else can supply them: Ireland's cavity-fill and dry-lining
@@ -734,18 +734,18 @@ class EconomicContextBuilder:
     #: The note an unpriced envelope subject carries into the mapping report. It covers the
     #: carbon as well as the money: an unpriced measure books no embodied CO2 (hisim-hq4z).
     UNPRICED_NOTE: ClassVar[str] = (
-        "no cost block on the measure, so the subject is in the economics with an investment of "
-        "zero and flagged unpriced; HiSim does not estimate envelope prices (decisions Q8/Q9); its "
-        "cost and embodied CO2 are unknown, not zero, and are left out of every total"
+        "no cost block on the measure and no row for it in HiSim's envelope cost overlay, so the "
+        "subject is in the economics with an investment of zero and flagged unpriced; its cost and "
+        "embodied CO2 are unknown, not zero, and are left out of every total"
     )
 
     #: The note of every kept envelope element's subject (hisim-ryw1).
     KEPT_ELEMENT_UNPRICED_NOTE: ClassVar[str] = (
         "the element is kept and renewed like-for-like at the end of its service life, but the "
-        "renewal is unpriced: HiSim prices no envelope work itself, and the request carries no cost "
-        "band for renewing this element (a band travels only on the cost block of a measure acting "
-        "on the element, and no measure of the package does); its renewals' cost and embodied CO2 are "
-        "unknown, not zero, and are left out of every total"
+        "renewal is unpriced: HiSim's envelope cost overlay prices measures only, and the request "
+        "carries no cost band for renewing this element (a band travels only on the cost block of a "
+        "measure acting on the element, and no measure of the package does); its renewals' cost and "
+        "embodied CO2 are unknown, not zero, and are left out of every total"
     )
 
     #: What that note adds when the cost database has no entry for the element's class either.
@@ -1537,8 +1537,8 @@ class EconomicContextBuilder:
         """One cost subject per existing envelope element the package keeps (hisim-ryw1).
 
         Owner decisions of 2026-09-27: the do-nothing reference renews the building's fabric, and
-        HiSim prices no envelope work itself. An element with a register row that no measure of
-        the package replaces or insulates is a subject of its own, ``envelope_<element>``, of the
+        neither the request nor the envelope cost overlay prices a renewal. An element with a
+        register row that no measure of the package replaces or insulates is a subject of its own, ``envelope_<element>``, of the
         row's asset class, so the engine treats it as every kept asset: nothing at year 0, a
         like-for-like renewal at the end of its service life, dated from the row's installation
         year (``calculators/context_resolution.py``, the kept path of ``resolve_device``). The same
@@ -1736,9 +1736,9 @@ class EconomicContextBuilder:
         """The price of one envelope measure per square metre, with its origin, or ``None``.
 
         The frontend copies the two numbers and their source out of the contract's material table
-        into the request's ``measures[i].cost`` block (E-spec §7), and that block wins. Without it
+        into the request's ``measures[i].cost`` block, and that block wins. Without it
         the row of HiSim's envelope cost overlay for the request's country, the measure and its
-        material prices the measure (cost provenance spec D9); without either it has no price.
+        material prices the measure; without either it has no price.
 
         Args:
             measure_id: The catalogue measure.

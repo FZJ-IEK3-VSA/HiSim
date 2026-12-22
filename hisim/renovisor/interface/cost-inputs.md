@@ -235,7 +235,7 @@ nothing to say is null or an empty list, never absent.
 | `evidence_class` | string or null | §0; stated for `DATABASE_ENTRY` and `ENGINE_DEFAULT`; for `REQUEST` what the request states, null while it states none (§4.5); null for every other origin |
 | `author` | string or null | §0; null as `evidence_class` |
 | `band_basis` | string or null | §0; null for a value that is no band |
-| `price_scope` | string or null | §0; stated on the `specific_investment` of a device row only |
+| `price_scope` | string or null | §0; stated on the `specific_investment` of a device row and on an investment priced from the envelope cost overlay only |
 | `source_ids` | array of strings | ids of `input_sources`; empty unless the origin is `DATABASE_ENTRY` or `ENGINE_DEFAULT`. An id may name the passage that states the value, as `<source id>#<excerpt id>`: `src_x#door_sfh` is the entry `door_sfh` in the `excerpts` of source `src_x`. Look the source up by the part before the `#`; no value has a suffix until the first excerpts exist (§4.2) |
 | `source_text` | string or null | §0; a string exactly for `REQUEST`, `CONFIG_OVERRIDE` and `SCENARIO_OVERLAY` |
 | `detail` | string or null | a sentence the record carries beside the value: which request field it was read from, which simulation output it is, the note of a subsidy scheme |

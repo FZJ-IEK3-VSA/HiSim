@@ -3,10 +3,9 @@
 The RenoVisor frontend copies the materials team's prices (`materials.yaml` `measure_costs`) into a measure's `cost`
 block, and the translator prices the measure's cost subject from that block. For a measure the team has not priced
 the block is missing, and the subject used to stay unpriced. The overlay, `envelope_cost_overlay.yaml` beside this
-module, fills that gap with HiSim's own estimates, each row rated and sourced like a row of the cost database (cost
-provenance spec D1, D9, §4.8). Data from an owning team wins: the request's block is used whenever it is there, and a
-row the vendored `materials.yaml` covers fails the load, so the contract refresh that brings the team's price deletes
-the row.
+module, fills that gap with HiSim's own estimates, each row rated and sourced like a row of the cost database. The materials
+team's data wins: the request's block is used whenever it is there, and a row that prices anything the vendored
+`materials.yaml` prices fails the load, so the contract refresh that brings the team's price deletes the row.
 
 One row prices one measure in one country for a group of materials, in euro per square metre installed::
 
@@ -18,15 +17,15 @@ One row prices one measure in one country for a group of materials, in euro per 
       provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_estimates]}
       offered_in: "renovisorissues #150"
 
-`materials` is a list, as in `materials.yaml`, so that materials of one price are one row (owner, 2026-12-21).
+`materials` is a list, as in `materials.yaml`, so that materials of one price are one row.
 """
 
 from __future__ import annotations
 
 import functools
-import math
 import os
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar, FrozenSet, List, Mapping, Optional, Sequence, Tuple
@@ -78,8 +77,8 @@ class EnvelopePrice:
     def chosen(cls, band: Optional[RequestCostBand], measure_id: str, measure_path: str, row: Optional["OverlayRow"]) -> Optional["EnvelopePrice"]:
         """Return the price of one envelope measure: the request's band when it has one, else the overlay row, else None.
 
-        The request's band wins because the frontend copies it from the materials team's table, and data from the
-        owning team wins over HiSim's estimates (D1). Its best estimate is the midpoint of its two ends, as the
+        The request's band wins because the frontend copies it from the materials team's table, and the team that
+        owns the prices knows them better than HiSim's estimates do. Its best estimate is the midpoint of its two ends, as the
         request states no other. Example: a measure with a band and an overlay row is priced from the band; a measure
         with only a row from the row; a measure with neither stays unpriced.
 
@@ -142,7 +141,9 @@ class OverlayRow:
         return self.material_ids is not None and material_id in self.material_ids
 
     def investment_provenance(self) -> StatedProvenance:
-        """Return the origin of an investment priced from this row: a DATABASE_ENTRY with the row's location and rating.
+        """Return the origin of an investment priced from this row: a DATABASE_ENTRY with the row's location, rating and scope.
+
+        The scope is always `installed`, the only one a row may state (`EnvelopeCostOverlay.row_of`).
 
         It states no detail, so the record's detail is the subject's `override_source`, which names the row, its band
         per square metre and the area the band is multiplied with (`EnvelopePrice.override_source`).
@@ -154,6 +155,7 @@ class OverlayRow:
             author=self.statement.authorship.author,
             band_basis=self.statement.band_basis,
             checked=self.statement.authorship.checked,
+            price_scope=PriceScope.INSTALLED,
         )
         return StatedProvenance(ParameterOrigin.DATABASE_ENTRY, data_entry=entry)
 
@@ -227,7 +229,7 @@ class EnvelopeCostOverlay:
         if covered:
             raise CostDataError(
                 f"{cls.FILENAME}: the materials team prices these rows in materials.yaml measure_costs, so their overlay rows "
-                f"must be deleted (D9): {covered}."
+                f"must be deleted, or name only materials the team does not price: {covered}."
             )
         return cls(rows)
 
@@ -254,11 +256,11 @@ class EnvelopeCostOverlay:
                 derivation or cites an unknown source; or if `offered_in` does not name a renovisorissues issue.
         """
         if not isinstance(raw, Mapping) or set(raw) != cls.ROW_KEYS:
-            keys = sorted(raw) if isinstance(raw, Mapping) else type(raw).__name__
+            keys = sorted(map(str, raw)) if isinstance(raw, Mapping) else type(raw).__name__
             raise CostDataError(f"{context} must be a mapping of exactly {sorted(cls.ROW_KEYS)}, got {keys}.")
         country = cls._country(raw["country"], context)
         measure_id = raw["measure"]
-        if measure_id not in cls.MEASURES:
+        if not isinstance(measure_id, str) or measure_id not in cls.MEASURES:
             raise CostDataError(f"{context}: measure {measure_id!r} is no envelope measure priced per m2; expected one of {sorted(cls.MEASURES)}.")
         price_raw = raw["price_in_euro_per_m2"]
         price = cls.price_band(price_raw, f"{context}.price_in_euro_per_m2")
@@ -304,10 +306,10 @@ class EnvelopeCostOverlay:
         Raises:
             CostDataError: If it is none.
         """
-        try:
-            return Country(raw)
-        except ValueError as err:
-            raise CostDataError(f"{context}: country {raw!r} is none a request may name; expected one of {[item.value for item in Country]}.") from err
+        names = [item.value for item in Country]
+        if raw not in names:
+            raise CostDataError(f"{context}: country {raw!r} is none a request may name; expected one of {names}.")
+        return Country(raw)
 
     @staticmethod
     def price_band(raw: Any, context: str) -> UncertainValue:
@@ -319,9 +321,10 @@ class EnvelopeCostOverlay:
         """
         if not isinstance(raw, Mapping) or set(raw) != EnvelopeCostOverlay.PRICE_KEYS:
             raise CostDataError(f"{context} must be a band {{min, best_estimate, max}}, got {raw!r}.")
-        ends = [raw["min"], raw["best_estimate"], raw["max"]]
-        if not all(isinstance(end, (int, float)) and not isinstance(end, bool) and math.isfinite(end) for end in ends):
-            raise CostDataError(f"{context} holds a value that is no finite number: {raw!r}.")
+        for name in sorted(EnvelopeCostOverlay.PRICE_KEYS):
+            # The size is compared before any conversion: an integer beyond the largest float cannot become one.
+            if isinstance(raw[name], bool) or not isinstance(raw[name], (int, float)) or not abs(raw[name]) <= sys.float_info.max:
+                raise CostDataError(f"{context}.{name} is no finite number.")
         try:
             band = UncertainValue(best_estimate=float(raw["best_estimate"]), minimum=float(raw["min"]), maximum=float(raw["max"]))
         except ValueError as err:
@@ -338,13 +341,15 @@ class EnvelopeCostOverlay:
         since windows take no material.
 
         Raises:
-            CostDataError: If the value is neither null nor a list, the list is empty or repeats an id, or an id is no
-                material `materials.yaml` lets the measure take.
+            CostDataError: If the value is neither null nor a list, the list is empty, holds something else than text or
+                repeats an id, or an id is no material `materials.yaml` lets the measure take.
         """
         if raw is None:
             return None
         if not isinstance(raw, list) or not raw:
             raise CostDataError(f"{context} must be null (any material) or a non-empty list of material ids, got {raw!r}.")
+        if not all(isinstance(item, str) for item in raw):
+            raise CostDataError(f"{context} holds an item that is no material id: {raw!r}.")
         if len(set(raw)) != len(raw):
             raise CostDataError(f"{context} names a material twice: {raw!r}.")
         allowed = MaterialTable.ids_for(measure_id)
@@ -375,10 +380,11 @@ class EnvelopeCostOverlay:
     def team_rows_covering(row: OverlayRow, measure_costs: Mapping[str, Any]) -> List[str]:
         """Return the materials team's price rows that cover an overlay row, as ``"<category> / <label>"``.
 
-        A team row covers an overlay row of its country when it names the measure and either names no material, which
-        prices every material of the measure, or names a material the overlay row names. Example: the Irish team row
-        "External Wall Insulation / Mineral wool" names `external_insulation` and no material, so it covers every
-        Irish overlay row of that measure.
+        A team row covers an overlay row of its country and measure when both price a common material; a row without
+        materials prices every material of the measure. Example: the Irish team row "External Wall Insulation / Mineral
+        wool" names no material, so it covers every Irish overlay row of `external_insulation`. The team row "PIR
+        boards" covers an overlay row of `warm_roof_insulation` for any material too, which would price a PIR roof at
+        HiSim's estimate; an overlay row beside it names the other materials.
 
         Args:
             row: The overlay row.
@@ -394,6 +400,6 @@ class EnvelopeCostOverlay:
                 if row.measure_id not in (cost.get("measures") or []):
                     continue
                 team_materials = cost.get("materials")
-                if not team_materials or (row.material_ids is not None and set(team_materials) & set(row.material_ids)):
+                if not team_materials or row.material_ids is None or set(team_materials) & set(row.material_ids):
                     labels.append(f"{category.get('category')} / {cost.get('label')}")
         return labels

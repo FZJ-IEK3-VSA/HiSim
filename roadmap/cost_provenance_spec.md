@@ -641,20 +641,20 @@ and material ids:
 ```
 
 - **Rows.** One row per material group: `materials` is a list, as in `materials.yaml`, so materials of one price
-  are one row (owner, 2026-12-21). Two rows of one country and measure may not share a material, and only one may
+  are one row. Two rows of one country and measure may not share a material, and only one may
   price any material. A row states the scope `installed` only, since the translator books no installation beside an
   envelope price, and no `derivation` until a check recomputes the overlay's.
 - **Use.** The translator prices an envelope measure from the request's cost block when it has one, exactly as
   today. Without a block it looks for an overlay row of the request's country and the measure, first one naming the
   layer's material, then the one with `materials: null`. With a row, the subject is priced from it and the provenance
   block travels with the override into the ledger: the override is stated as a `DATABASE_ENTRY` with the row's
-  location, sources, class, author and band basis (`StatedDataEntry`), because HiSim sourced it, unlike the stated
+  location, sources, class, author, band basis and price scope (`StatedDataEntry`), because HiSim sourced it, unlike the stated
   values of §4.5, last row. Without a row the measure stays unpriced as today.
 - **Sources.** The overlay's source ids resolve against `hisim/cost_database/sources.json`; the same loader rules
   and checks apply (§4.1, §4.3).
 - **Retirement.** The loader refuses an overlay row when the vendored `materials.yaml` has a `measure_costs` row
-  for its country and measure naming one of its materials (a team row without a material retires every overlay row
-  of that country and measure), and a test under `tests/renovisor/` loads the shipped file. The contract refresh
+  for its country and measure that prices one of its materials (a team row without a material prices every material,
+  and so does an overlay row with `materials: null`, which stands only where the team prices nothing), and a test under `tests/renovisor/` loads the shipped file. The contract refresh
   that brings the team's price therefore deletes the row.
 - **Offer.** A row without `offered_in` fails loading; the issues are tracked by bead
   hisim-envelope-overlay-offer-materials-team-j8l3 (`external`).

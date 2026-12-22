@@ -188,7 +188,7 @@
             "device_only",
             null
           ],
-          "description": "What a device price of the cost database covers; stated on the `specific_investment` of a device row, null on every other input."
+          "description": "What a price HiSim sourced covers; stated on the `specific_investment` of a device row and on an investment priced from the envelope cost overlay, null on every other input."
         },
         "source_ids": {
           "type": "array",

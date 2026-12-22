@@ -14,10 +14,12 @@ import yaml
 
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.database import CostDatabase
+from hisim.economics.estimate_batches import EstimateBatch
 from hisim.economics.evidence_vocabulary import BandBasis, EvidenceAuthor, EvidenceClass, PriceScope
 from hisim.economics.provenance import ParameterOrigin, ProvenanceLedger
 from hisim.economics.sources import SourceRegistry
 from hisim.economics.uncertainty import UncertainValue
+from hisim.economics.validation import validate_all
 import hisim.renovisor.envelope_cost_overlay as overlay_module
 from hisim.renovisor.apply import apply
 from hisim.renovisor.contract import ContractFiles
@@ -74,10 +76,6 @@ class TestTheShippedFile:
         measure_costs = ContractFiles.materials()["measure_costs"]
         assert not [row.key for row in overlay.rows if EnvelopeCostOverlay.team_rows_covering(row, measure_costs)]
 
-    def test_it_holds_no_rows_yet(self) -> None:
-        """The rows come in their own pull requests; until then no measure is priced from the overlay."""
-        assert not EnvelopeCostOverlay.shipped().rows
-
     def test_its_measures_are_the_envelope_measures_the_request_block_prices(self) -> None:
         """The 14 insulation measures, windows and doors; the block's two other measures have rows in the cost database."""
         assert EconomicContextBuilder.PRICED_FROM_REQUEST - EnvelopeCostOverlay.MEASURES == {"shallow_air_tightness_measures", "external_foundation_insulation"}
@@ -121,6 +119,29 @@ class TestTheLoader:
         """The source ids resolve against the registry the loader is given."""
         with pytest.raises(CostDataError, match="unknown source id"):
             EnvelopeCostOverlay.load(Rows.written(tmp_path, [Rows.raw()]), sources=SourceRegistry({}, "empty.json"))
+
+
+class TestTheShippedRows:
+    """The rows the file ships with, held to the batches of estimates they cite."""
+
+    def test_every_row_is_the_value_its_batch_states_and_every_estimate_has_its_row(self) -> None:
+        """A row edited by hand, or an estimate without its row, would part the overlay from its evidence."""
+        rows = {f"{EstimateBatch.OVERLAY_PARAMETER_PREFIX}{row.key}": row for row in EnvelopeCostOverlay.shipped().rows}
+        names = {Rows.REGISTRY.entries[source_id].estimate_batch for row in rows.values() for source_id in row.statement.source_ids}
+        estimates = {
+            parameter: estimate
+            for name in names
+            for parameter, estimate in EstimateBatch.load(EstimateBatch.path_of(CostDatabase.DEFAULT_PATH, str(name))).estimates.items()
+        }
+
+        assert rows and set(rows) == set(estimates)
+        for parameter, row in rows.items():
+            assert estimates[parameter].unit == "EUR/m2", parameter
+            assert row.price_in_euro_per_m2 == estimates[parameter].committed, parameter
+
+    def test_the_cost_database_check_does_not_call_the_batches_unused(self) -> None:
+        """The check of the cost database cannot see the overlay, so it must not warn about its batches."""
+        assert not [warning for warning in validate_all().warnings if "envelope_overlay" in warning]
 
 
 class TestTheRowChecks:

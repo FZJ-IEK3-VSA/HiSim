@@ -129,7 +129,9 @@ class InputNames:
         return cls(tables=tables)
 
     def text(self, table: NameTable, key: str) -> str:
-        """Return the text of one key of one table, e.g. ``text(NameTable.DEVICE_FIELDS, "service_life_in_years")``.
+        """Return the text of one key of one table.
+
+        Example: ``InputNames.load().text(NameTable.DEVICE_FIELDS, "service_life_in_years")`` is "service life".
 
         Raises:
             InputLabelError: If the table has no text for the key.

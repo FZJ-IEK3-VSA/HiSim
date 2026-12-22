@@ -181,7 +181,7 @@ class TestTheStaticHelpers:
         assert InputLabels.subject_of("Envelope.size", ["Envelope", "Envelope.Windows"]) == "Envelope"
 
     def test_subject_of_needs_a_dot_after_the_subject(self):
-        """"PVSystem2.size" is no field of the subject "PVSystem", and no parameter of an unknown subject matches."""
+        """The parameter "PVSystem2.size" is no field of the subject "PVSystem", and no parameter of an unknown subject matches."""
         assert InputLabels.subject_of("PVSystem2.size", ["PVSystem"]) is None
         assert InputLabels.subject_of("size", ["PVSystem"]) is None
 

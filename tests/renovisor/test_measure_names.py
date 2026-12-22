@@ -16,8 +16,10 @@ pytestmark = pytest.mark.base
 
 
 def test_every_catalogue_measure_has_a_name_and_every_name_a_measure():
-    """A new measure without a name fails here instead of failing the first document that lists its quote; a renamed or
-    removed measure leaves no stale name behind."""
+    """A new measure without a name fails here instead of failing the first document that lists its quote.
+
+    A renamed or removed measure leaves no stale name behind.
+    """
     catalogue = {measure["id"] for measure in ContractFiles.measures()["measures"]}
     named = set(InputNames.load().tables[NameTable.MEASURES])
     assert sorted(catalogue - named) == [], "catalogue measures without a name"

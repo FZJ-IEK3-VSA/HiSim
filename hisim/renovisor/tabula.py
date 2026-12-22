@@ -192,13 +192,13 @@ class TabulaIndex:
 
     @classmethod
     def stem(cls, country: str, typology: str, band: Optional[str] = None) -> str:
-        """Return the start of a country's codes: ``stem("ES", "SFH", "04")`` is ``ES.ME.SFH.04``, without a band ``ES.ME.SFH``."""
+        """Return the start of a country's codes: ``ES.ME.SFH.04`` for Spain, SFH and band 04, without a band ``ES.ME.SFH``."""
         region = cls.REGION_BY_COUNTRY.get(country, cls.NATIONAL_REGION)
         return ".".join((country, region, typology) if band is None else (country, region, typology, band))
 
     @classmethod
     def code(cls, country: str, typology: str, band: str, variant: str) -> str:
-        """Return one full code: ``code("IE", "SFH", "05", "002")`` is ``IE.N.SFH.05.Gen.ReEx.001.002``."""
+        """Return one full code: ``IE.N.SFH.05.Gen.ReEx.001.002`` for Ireland, SFH, band 05 and variant 002."""
         return f"{cls.stem(country, typology, band)}.Gen.ReEx.001.{variant}"
 
     @classmethod

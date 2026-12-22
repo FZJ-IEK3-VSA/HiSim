@@ -49,6 +49,8 @@ with every image (owner decision of 2026-12-05).
   keyed by segment of the `parameter` (a row, a field, a measure) and templates that put the
   texts together; a scheme's catalogue display name; the contract's own name of a material;
   never an identifier (D22). Measure names are HiSim's, since the contract has ids only.
+  An entry of `asset_classes` also states `result_value`, the spelling of
+  `by_subject[].asset_class`: look a row's asset class up by it to name the row.
 - (§4.3) `result.json` has pointers for `/kpis/emissions_in_kg_co2_per_year` and
   `/kpis/embodied_co2_in_kg` only. In `economics_result.json` every band that is not null
   has a pointer at or above it.

@@ -641,7 +641,7 @@ class TestTheResultInputs:
 
 
 class TestTheCostInputsExample:
-    """The interface bundle's ``cost-inputs.example.json`` is an excerpt of what this run writes (cost-inputs.md §4)."""
+    """The interface bundle's ``cost-inputs.example.json`` is an excerpt of what this run writes."""
 
     def test_the_example_is_what_the_run_writes(self, runs, priced_document, tmp_path) -> None:
         """The priced plan's chosen figures with their inputs, and the package's result.json; a stale example names the fresh one."""

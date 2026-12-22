@@ -201,7 +201,7 @@ nothing to say is null or an empty list, never absent.
 
 ```jsonc
 {
-  "id": 138,
+  "id": 129,
   "parameter": "devices_IE.PV@2026.specific_investment",
   "label": "Photovoltaics, price per kW",
   "value": {"min": 750.0, "best_estimate": 900.0, "max": 1150.0},
@@ -233,12 +233,12 @@ nothing to say is null or an empty list, never absent.
 | `author` | string or null | §0; null as `evidence_class` |
 | `band_basis` | string or null | §0; null for a value that is no band |
 | `price_scope` | string or null | §0; stated on the `specific_investment` of a device row only |
-| `source_ids` | array of strings | ids of `input_sources`; empty unless the origin is `DATABASE_ENTRY` or `ENGINE_DEFAULT` |
+| `source_ids` | array of strings | ids of `input_sources`; empty unless the origin is `DATABASE_ENTRY` or `ENGINE_DEFAULT`. An id may name the passage that states the value, as `<source id>#<excerpt id>`: `src_x#door_sfh` is the entry `door_sfh` in the `excerpts` of source `src_x`. Look the source up by the part before the `#`; no value has a suffix until the first excerpts exist (§4.2) |
 | `source_text` | string or null | §0; a string exactly for `REQUEST`, `CONFIG_OVERRIDE` and `SCENARIO_OVERLAY` |
 | `detail` | string or null | a sentence the record carries beside the value: which request field it was read from, which simulation output it is, the note of a subsidy scheme |
 | `derivation` | object or null | the arithmetic of a `derived` value; none exists in today's data |
 | `checked` | object or null | `{by, on, what}`, exactly when `author` is `ai_checked_by_human`; none exists in today's data |
-| `request_pointer` | string or null | the JSON Pointer of the calculation-request field a `REQUEST` value was read from, e.g. `/package/measures/2/cost`; null for every other origin, and for a `REQUEST` value no single field states (the count of an envelope measure) |
+| `request_pointer` | string or null | the JSON Pointer of the calculation-request field a `REQUEST` value was read from, e.g. `/package/measures/2/cost`; null for every other origin, and for a `REQUEST` value no single field states |
 | `request_stage` | integer or null | in `economics_result.json`, the stage (`stages[].index`) whose request `request_pointer` points into, stated exactly when the pointer is (`$defs/economicsResultInputValue`); always null in `result.json`, which answers one request (`$defs/resultJsonInputValue`) |
 
 **The stage of a request value.** A staged plan is priced from one calculation request per
@@ -248,7 +248,7 @@ with its `request_stage`. In the worked example the price band of the external w
 insulation is read from `/package/measures/2/cost` of stage 1, the package:
 
 ```jsonc
-{"id": 205, "parameter": "external_insulation.investment_cost_override_in_euro",
+{"id": 193, "parameter": "external_insulation.investment_cost_override_in_euro",
  "label": "External wall insulation, stated price",
  "value": {"min": 7000.0, "best_estimate": 8400.0, "max": 9800.0}, "unit": "EUR",
  "origin": "REQUEST", "source_text": "materials.yaml measure_costs IE, External Wall Insulation / EPS boards",
@@ -286,20 +286,27 @@ never shows an identifier:
 
 | `parameter` | Label | Example |
 |---|---|---|
-| `<file>.<row>@<year>.<field>` (device and energy price rows) | the row's display name, a comma, the field's text; "per kW / m2 / litre / unit" is taken from the unit | `Photovoltaics, price per kW`; `Electricity, CO2 emission factor`; `Gas boiler, service life` |
+| `<file>.<row>@<year>.<field>` (device and energy price rows) | the row's display name, a comma, the field's text; "per kW / m2 / litre / device" is taken from the unit | `Photovoltaics, price per kW`; `Electricity, CO2 emission factor`; `Gas boiler, service life` |
 | `escalation_defaults_<cc>.<group>.<row>` | the row's display name and "price escalation per year" | `Electricity, price escalation per year` |
 | `co2_price_paths.<cc>.<path>@<year>` | year and path | `CO2 price in 2030, central path` |
+| `allocation_<cc>_<year>.<rule>` (how costs are split between landlord and tenant) | the rule's text | `Modernisation levy, share of the cost per year` |
 | `subsidy.<scheme>` | the scheme's display name and "amount" or "kind of benefit" | `SEAI solar PV grant, amount` |
+| `subsidy.<scheme>.benefit.<term>` (a subsidised loan's terms) | the scheme's display name, the term's text | `<scheme's name>, loan interest rate` |
 | `subsidy_context.<question>` | "Grant eligibility" and the question's text | `Grant eligibility, construction year of the building` |
 | `parameters.<field>` | the field's text | `Interest rate` |
+| `parameters.energy_prices.<carrier>.<field>` (an energy price the pricing parameters state) | the carrier's display name, the field's text, as for the database's price | `Natural gas, price per kWh` |
+| `parameters.energy_price_escalation_rates.<carrier>` | the carrier's display name and "price escalation per year" | `Heating oil, price escalation per year` |
+| `financing.<term>` | "Loan" and the term's text | `Loan, interest rate` |
+| `economic_context.<fact>` (a fact of the home or its tenancy) | the fact's text | `Living area` |
+| `tariffs.<contract>.<term>` (a tariff contract) | "Tariff" and the term's text; a price per time band names the band | `Tariff, standing charge per year`; `Tariff, price per kWh in the time band HT` |
 | `existing_assets.<row>.<field>` | "Existing", the row's display name, the field's text | `Existing gas boiler, installation year` |
-| `simulation.<carrier>.energy_bought` and `.energy_sold`, `simulation.useful_heat_delivered` | fixed texts | `Electricity bought per year` |
+| `simulation.<carrier>.energy_bought`, `.energy_sold` and `.billed_peak`, `simulation.useful_heat_delivered` | fixed texts | `Electricity bought per year` |
 | `<cost item>.<field>` | the display name of the cost row the item is priced as, or, for a measure without a cost row, HiSim's name of the measure (§9.2), the field's text | `Photovoltaics, size`; `Hot water tank and pipe insulation, quoted price` |
 | `materials.<material>.co2_footprint_...`, `envelope.<element>.area_in_m2` | the contract's own name of the material (`name` in `materials.yaml`) or HiSim's name of the element, the field's text | `EPS Rigid board, CO2 footprint per m2`; `Facade, area` |
 
 **The name tables are keyed by segment, with templates** (frontend addition (a) of #145).
 `cost-input-names.json` holds one table per kind of segment of a `parameter` — row names
-(`asset_classes`: `HEAT_PUMP` → "heat pump"; `carriers`), field texts (`device_fields`:
+(`asset_classes`: `HEAT_PUMP` → name "heat pump"; `carriers`), field texts (`device_fields`:
 `service_life_in_years` → "service life"; `subsidy_context_fields`:
 `building.construction_year` → "construction year of the building"), HiSim's measure names
 (`measures`), and the others the file lists — plus `templates`, which put the parts together:
@@ -310,6 +317,24 @@ id or the name of a cost item: a table of whole parameters would never be comple
 translation replaces the texts and, where the word order differs, the templates; it needs no
 code. Two kinds of name are not in the file: a subsidy scheme's display name is its
 catalogue's `display_name`, and a material's name is the contract's own (`materials.yaml`).
+
+**Naming a row of `by_subject`.** The same tables name the cost items themselves. A
+parameter spells an asset class by its row in the cost database (`HEAT_PUMP`), a `by_subject`
+row by its `asset_class` (`HeatPump`), and the two differ for almost every class. Each entry
+of `asset_classes` therefore states both beside its key:
+
+```jsonc
+"HEAT_PUMP": {"name": "heat pump", "result_value": "HeatPump"}
+```
+
+To name a row, find the entry whose `result_value` equals the row's `asset_class` and show its
+`name`; the values are unique, and every asset class a result can state has an entry. A row
+`envelope_<element>` is a kept element, named by `envelope_elements[<element>]`, since its
+asset class is only the product it would be renewed with. A row of kind `carrier` is named by
+`carriers[<subject>]`, and a measure's row without an asset class by `measures[<measure_id>]`.
+The rows the engine adds itself (`financing`, `replacement reserve`, `co2 damage`) have no
+asset class and no table; their subject is readable. A translation replaces `name` and keeps
+`result_value`.
 
 The file has a `schema_version` (1) and a `comment`; every other key is a table. HiSim's
 build fails on a field, row, scheme, measure or material without a name, so no input is
@@ -347,9 +372,9 @@ need not change when HiSim's citation checks and the first field data arrive; **
 
 ```jsonc
 "value_inputs": {
-  "/plan/by_subject/6/investment_in_euro":        [138, 139, 140, 145, 146],
+  "/plan/by_subject/6/investment_in_euro":        [129, 130, 131, 136],
   "/plan/by_subject/9/npv_in_euro":               [],
-  "/plan/co2/operational_year1_in_kg":            [135, 219]
+  "/plan/co2/operational_year1_in_kg":            [126, 207]
 }
 ```
 
@@ -373,7 +398,7 @@ priced run of §7, reference / plan.
 | `/<e>/annual/<y>` | the row of year `y`: the cash flows of that year, plus the interest rate and the horizon for its discounted figure | `[]` for the reference's year 0 |
 | `/<e>/cumulative/<y>` | the row: the cash flows of the years 0 to `y` | `[]` for the reference's year 0 |
 | `/<e>/energy_year1/<i>` | the row: the carrier's year-1 volumes, charges, revenue and effective price | 8 for the plan's electricity |
-| `/<e>/co2/embodied_in_kg` | the emission factor, size and count of every cost item | |
+| `/<e>/co2/embodied_in_kg` | per cost item its embodied CO2 (or the factor, size and count it is computed from) and what dates its installations and so their number: its service life, a kept device's age, and the horizon | |
 | `/<e>/co2/operational_year1_in_kg` | per carrier the emission factor and the energy bought per year; on the plan those of the stage the house is in during year 1 | 2 on the plan |
 | `/<e>/co2/by_year_in_kg/<y>` | the same for year `y`; on the plan those of the stage the house is in during that year; `[]` for year 0, which has no operation | |
 | `/<e>/co2/lifecycle_in_kg` | the union of the embodied list and all by-year lists | |
@@ -598,7 +623,7 @@ data is replaced.
 155 of the 444 pointers have the list `[]`; no band with a value has an empty list. The
 median non-empty list has 16 ids, the longest 127 (the comparison). Worked example, the
 photovoltaic system of the plan (`/plan/by_subject/6`): its investment is its size in kW
-times 750 / 900 / 1,150 EUR/kW; its list has 5 inputs — the price, the size, the count, the
+times 750 / 900 / 1,150 EUR/kW; its list has 4 inputs — the price, the size, the
 fixed installation cost (0 EUR) and the planning cost (0 EUR). The plan's sunk cost lists 16
 inputs: for each of the four assets the package replaces, its price, size, service life and
 installation year.
@@ -651,6 +676,7 @@ installation year and each technical attribute are stated one by one.
   table `measures` holds an English name per catalogue measure, and a test fails on a
   catalogue measure without one or a name without a measure.
 - **The name tables are keyed by segment, with templates**, not by whole `parameter` (§4.1).
+  An entry of `asset_classes` also states the value a result publishes for the class.
 - **Investment lists follow the figure.** `by_subject[].investment_in_euro` lists the year-0
   investment, planning and removal cash flows of the cost item, and `investment_by_stage`
   every purchase of those kinds a stage made, in any year. The prototype listed the

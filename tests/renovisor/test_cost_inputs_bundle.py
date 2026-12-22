@@ -15,6 +15,7 @@ from jsonschema import Draft202012Validator
 
 from hisim.economics.input_labels import InputNames
 from hisim.economics.staged_document import StagedDocument
+from hisim.loadtypes import ComponentType
 from hisim.renovisor.interface import InterfaceFiles
 from hisim.renovisor.vocabulary import PartialReason, Provenance
 
@@ -81,7 +82,7 @@ class TestTheSchemaIsTheEconomicsSchemas:
         assert Schemas.bundle()["$defs"]["partialReasons"]["items"]["enum"] == [reason.value for reason in PartialReason]
 
     def test_the_kpi_labels_are_the_vocabulary(self):
-        """A KPI leaf is labelled with one of the words of decision Q21."""
+        """A KPI leaf is labelled SIMULATED, PARTIAL or MOCKED, and no other word."""
         assert set(Schemas.bundle()["$defs"]["kpiLeaf"]["properties"]["provenance"]["enum"]) == {label.value for label in Provenance}
 
     def test_a_result_input_names_no_stage(self):
@@ -98,6 +99,12 @@ class TestTheNameTables:
         """cost-input-names.json is a copy of hisim/economics/input_names.json; copy it over after editing the engine's."""
         with InputNames.FILE_PATH.open(encoding="utf-8") as handle:
             assert InterfaceFiles.cost_input_names() == json.load(handle)
+
+    @pytest.mark.parametrize("asset_class", list(ComponentType))
+    def test_a_published_asset_class_leads_to_its_name(self, asset_class):
+        """A by_subject row states the class's value, "HeatPump", while the table is keyed "HEAT_PUMP"; the lookup cost-inputs.md describes must hit once."""
+        entries = InterfaceFiles.cost_input_names()["asset_classes"]
+        assert [row for row, entry in entries.items() if entry["result_value"] == asset_class.value] == [asset_class.name]
 
 
 class TestTheExample:

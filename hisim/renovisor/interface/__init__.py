@@ -1,11 +1,10 @@
 """The interface bundle: the specs and schemas of the interfaces HiSim owns, shipped with every image.
 
 The backend serves each file of this directory per engine version, so a spec and its schema always
-describe what the image beside them writes (owner decision of 2026-12-05). The bundle's ``README.md``
+describe what the image beside them writes. The bundle's ``README.md``
 lists the files. Today it holds two interfaces, each with its spec, core page, JSON Schema and worked
 example: the refurbishment-variants document, and the input lists of economics_result.json and result.json
-(``cost-inputs.*``, with the name tables their labels are built from). The specs HiSim shares with other
-parties move here under hisim-renovisor-translator-epc.31.
+(``cost-inputs.*``, with the name tables their labels are built from).
 
 Reading the files::
 

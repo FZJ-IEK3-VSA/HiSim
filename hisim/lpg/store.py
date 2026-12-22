@@ -5,10 +5,9 @@ minute profile each (:class:`hisim.lpg.household_result.LpgMinuteProfile`). It r
 hits, hands every miss to the source at once, reads the misses' result files, writes them to the cache and counts
 them in ``<cache>/lpg/newly_computed/<process id>.jsonl``.
 
-An entry's key is the producer key of the cache service spec (``roadmap/cache_service_spec.md`` §3): the calcspec's
-canonical JSON plus the code fingerprint of the reader, :mod:`hisim.lpg.result_files` and
-:mod:`hisim.lpg.household_result` (``roadmap/preparation_phase_spec.md``, D16). An edit to the reader therefore makes
-every entry miss once; an edit to the sources or the workspace does not.
+An entry's key is a producer key (:class:`hisim.caching.keys.CacheKey`): the calcspec's canonical JSON plus the code
+fingerprint of the reader, :mod:`hisim.lpg.result_files` and :mod:`hisim.lpg.household_result`. An edit to the reader
+therefore makes every entry miss once; an edit to the sources or the workspace does not.
 """
 
 import json
@@ -128,8 +127,7 @@ class LpgProfileStore:
         """Append one line per newly computed calcspec to this process's count below the cache directory.
 
         Each line is a JSON object with the calcspec, the source's name and the running test's id (``null`` outside
-        a test). CI collects the files and caps the profiles a workflow run computes
-        (``roadmap/preparation_phase_spec.md``, D6 and D18). Example of a line:
+        a test), so that a workflow run of CI can list the profiles it computed. Example of a line:
         ``{"calcspec": {"household": {"name": "CHR01 Couple both at Work", ...}, ...}, "source": "LOCAL_PYLPG",
         "test": "tests/lpg/test_store.py::test_x (call)"}``.
 

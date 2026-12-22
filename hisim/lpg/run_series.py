@@ -5,7 +5,7 @@ minute of a whole year. :meth:`HouseholdRunSeries.of_household` turns it into on
 three steps: the occupancy's quantities per minute (:meth:`HouseholdRunSeries.minute_values_of`), the run's
 standard-time window cut out (:meth:`hisim.lpg.local_time.LpgLocalTime.window_in_standard_time`), and the minutes
 averaged to the run's timestep. The functions are pure: they read only their arguments, so the Rust engine can
-repeat them (``roadmap/preparation_phase_spec.md``, D11).
+repeat them.
 """
 
 import datetime

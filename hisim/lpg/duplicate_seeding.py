@@ -4,7 +4,7 @@ When ``UtspLpgConnector`` runs in ``USE_LOCAL_LPG`` mode with duplicated househo
 occurrence of each household type keeps the generator's default seed (``None``, written into its calcspec
 as 0) so single-household profiles stay bit-identical. Every later duplicate gets a stable non-negative
 32-bit seed derived from SHA-256 of its request guid so duplicates produce distinct, reproducible profiles
-and calcspecs of their own. The seed rule of ``roadmap/preparation_phase_spec.md`` D17 replaces this module.
+and calcspecs of their own.
 """
 
 from __future__ import annotations

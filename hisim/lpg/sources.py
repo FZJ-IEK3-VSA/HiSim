@@ -220,8 +220,8 @@ class LocalPylpgSource:
 
         The request starts from pylpg's default settings for the calcspec's year and states the calcspec's
         household, energy intensity, mobility sets, days and seed, the outputs of :attr:`CALC_OPTIONS`, flexibility
-        on and :attr:`EXTERNAL_TIME_RESOLUTION`. Transportation is simulated when all three mobility sets are given
-        (:meth:`simulates_transportation`).
+        on and :attr:`EXTERNAL_TIME_RESOLUTION`. Transportation is simulated when the calcspec states its mobility sets
+        (:attr:`hisim.lpg.calcspec.LpgCalcSpec.has_mobility`).
 
         Args:
             executor: the executor that computes the request; its calculation directory names the database.
@@ -260,31 +260,8 @@ class LocalPylpgSource:
         request.CalcSpec.GeographicLocation = None
         request.CalcSpec.set_EnableFlexibility(True)
         request.CalcSpec.CalcOptions = list(cls.CALC_OPTIONS)
-        if cls.simulates_transportation(calcspec):
+        if calcspec.has_mobility:
             request.CalcSpec.set_EnableTransportation(True)
             request.CalcSpec.CalcOptions.append(cls.TRANSPORTATION_CALC_OPTION)
         request.CalcSpec.ExternalTimeResolution = cls.EXTERNAL_TIME_RESOLUTION
         return request
-
-    @staticmethod
-    def simulates_transportation(calcspec: LpgCalcSpec) -> bool:
-        """Return whether a calcspec's household is computed with mobility: only when all three mobility sets are given.
-
-        A calcspec with some sets but not all three is computed without mobility, and a warning says so.
-
-        Example: CHR01 with a travel-route, a transportation-device and a charging-station set gives ``True``; with
-        none of them, or with only the travel routes, ``False``.
-
-        Args:
-            calcspec: the household.
-
-        Returns:
-            bool: whether the request enables transportation.
-        """
-        mobility_sets = (calcspec.charging_station_set, calcspec.transportation_device_set, calcspec.travel_route_set)
-        given = [mobility_set for mobility_set in mobility_sets if mobility_set is not None]
-        if len(given) == len(mobility_sets):
-            return True
-        if given:
-            log.warning("Mobility configuration incomplete. Simulation of mobility  will be deactivated.")
-        return False

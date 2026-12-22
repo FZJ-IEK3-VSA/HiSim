@@ -2,7 +2,7 @@
 
 :class:`LpgMinuteProfile` is what one cache entry of the profile store holds (:mod:`hisim.lpg.store`): the result of
 one calcspec (:class:`hisim.lpg.calcspec.LpgCalcSpec`). Its fields are the entry's layout, which the Rust engine
-reads too (``roadmap/preparation_phase_spec.md``, D11). This module and :mod:`hisim.lpg.result_files` are the code
+reads too. This module and :mod:`hisim.lpg.result_files` are the code
 fingerprinted into the entry's key, so an edit to either makes every entry miss once.
 """
 

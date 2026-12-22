@@ -1,9 +1,8 @@
 """The conversion from a household's minute profile to its series for a run (``HouseholdRunSeries``).
 
-The connector cuts its series with these functions on every read, and the Rust engine repeats them
-(``roadmap/preparation_phase_spec.md``, D11), so they are tested here on their own: the quantities per minute, the
-window, the averaging to the run's timestep, the refusal of a timestep that is not whole minutes, and the clip the
-sizing uses.
+The connector cuts its series with these functions on every read, and the Rust engine repeats them, so they are tested
+here on their own: the quantities per minute, the window, the averaging to the run's timestep, the refusal of a timestep
+that is not whole minutes, and the clip the sizing uses.
 """
 
 import datetime

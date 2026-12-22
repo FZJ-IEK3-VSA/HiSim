@@ -94,15 +94,25 @@ def test_an_external_profile_folder_that_is_missing_or_empty_is_refused(tmp_path
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(
-    ("routes", "devices", "chargers", "expected"),
-    [(True, True, True, True), (False, False, False, False), (True, False, False, False), (True, True, False, False)],
-)
-def test_transportation_is_simulated_only_with_all_three_mobility_sets(routes: bool, devices: bool, chargers: bool, expected: bool) -> None:
-    """Catches a household computed with mobility from an incomplete set of mobility sets."""
-    calcspec = with_mobility(chr01_calcspec(), routes=routes, devices=devices, chargers=chargers)
+def test_a_household_has_mobility_with_all_three_sets_and_none_without_any() -> None:
+    """Catches trips computed for a household without mobility sets, or left out of one that has them."""
+    assert with_mobility(chr01_calcspec(), routes=True, devices=True, chargers=True).has_mobility
+    assert not chr01_calcspec().has_mobility
 
-    assert LocalPylpgSource.simulates_transportation(calcspec) is expected
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("routes", "devices", "chargers", "missing"),
+    [
+        (True, False, False, "transportation_device_set, charging_station_set"),
+        (True, True, False, "charging_station_set"),
+        (False, True, True, "travel_route_set"),
+    ],
+)
+def test_a_household_with_some_of_the_mobility_sets_is_refused(routes: bool, devices: bool, chargers: bool, missing: str) -> None:
+    """Catches a household that states a car but not where it charges being computed without any trips."""
+    with pytest.raises(ValueError, match=f"but not {missing}\\."):
+        with_mobility(chr01_calcspec(), routes=routes, devices=devices, chargers=chargers)
 
 
 def request_json_of(calcspec: LpgCalcSpec) -> dict:

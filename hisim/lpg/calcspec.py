@@ -4,12 +4,12 @@ An :class:`LpgCalcSpec` states everything a local or remote LoadProfileGenerator
 profile, and nothing of the run that reads it: the catalogue household, the energy intensity, the three mobility sets,
 the first and last day, the random seed and the LoadProfileGenerator release. It is the request of the profile store
 (:class:`hisim.lpg.store.LpgProfileStore`), whose cache key is its canonical JSON plus the code fingerprint of the
-reader (``roadmap/preparation_phase_spec.md``, D16). Equal calcspecs give equal profiles, so they share one cache
+reader. Equal calcspecs give equal profiles, so they share one cache
 entry wherever they come from.
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Optional
+from typing import ClassVar, Optional, Tuple
 
 from pylpg.lpgdata import EnergyIntensityType
 from pylpg.lpgpythonbindings import JsonReference, StrGuid
@@ -76,11 +76,16 @@ class LpgCalcSpec:
     energy_intensity=EnergyIntensityType.Random, travel_route_set=None, transportation_device_set=None,
     charging_station_set=None, first_day='2021-01-01', last_day='2022-01-01', random_seed=0,
     lpg_release='LPG10.10.0')``.
+
+    The three mobility sets are given together, for a household whose trips are computed, or not at all.
     """
 
     #: The seed a request carries when it sets none: pylpg's default of ``JsonCalcSpecification.RandomSeed``,
     #: which an unseeded request writes into its JSON (checked on a written request, 2026-12-21).
     UNSEEDED_RANDOM_SEED: ClassVar[int] = 0
+
+    #: The fields that together describe a household's mobility.
+    MOBILITY_SETS: ClassVar[Tuple[str, ...]] = ("travel_route_set", "transportation_device_set", "charging_station_set")
 
     #: The catalogue household.
     household: LpgCatalogueReference
@@ -100,6 +105,27 @@ class LpgCalcSpec:
     random_seed: int
     #: The LoadProfileGenerator release that computes the profile, e.g. ``LPG10.10.0``.
     lpg_release: str
+
+    def __post_init__(self) -> None:
+        """Refuse a household with some of the mobility sets: the LoadProfileGenerator computes trips only from all three.
+
+        Raises:
+            ValueError: naming the sets that are given and those that are missing.
+        """
+        mobility_sets = {name: getattr(self, name) for name in self.MOBILITY_SETS}
+        missing = [name for name, mobility_set in mobility_sets.items() if mobility_set is None]
+        if missing and len(missing) < len(mobility_sets):
+            given = [name for name in mobility_sets if name not in missing]
+            raise ValueError(
+                f"The household {self.household.name!r} states {', '.join(given)} but not {', '.join(missing)}. The "
+                "LoadProfileGenerator computes a household's trips from all three mobility sets: state the missing ones, or "
+                "none of the three for a household without mobility."
+            )
+
+    @property
+    def has_mobility(self) -> bool:
+        """Whether the household's trips are computed: its mobility sets are given."""
+        return self.travel_route_set is not None
 
     def canonical_json(self) -> str:
         """Return the one JSON string that represents this calcspec: sorted keys, enums by their value.

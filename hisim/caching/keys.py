@@ -19,11 +19,9 @@ package into the closure.
 The first component on this scheme was the weather: ``hisim.components.weather.calculation`` produces the
 processed weather series and ``Weather.i_prepare_simulation`` looks it up through
 :meth:`hisim.caching.client.CacheClient.lookup_producer`. The PV series, the building's solar gains, the
-solar-thermal collector's sun position and the car's driving profile followed. The LoadProfileGenerator
-connector looks its occupancy profiles up through :func:`hisim.utils.get_cache_entry` with its own key
-material, which names the configuration key view and the requested calendar year (from
-``parameters.start_date.year``) without the run's window, timestep, or part-load threshold. This module
-imports the standard library only.
+solar-thermal collector's sun position, the car's driving profile and the LoadProfileGenerator's households
+followed; the DTO of a household is its calcspec (:class:`hisim.lpg.calcspec.LpgCalcSpec`), which names the calendar
+year but not the run's window or timestep. This module imports the standard library only.
 """
 
 import ast

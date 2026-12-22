@@ -5563,7 +5563,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_ie_solar_and_battery. Excerpt: \"593.0\u2013719.4\" Excerpt: \"367.9\u2013446.2, 593.0\u2013719.4, and 73.9\u201388.7 kg CO2e/kWp\""
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_solar_and_battery. Excerpt: \"593.0\u2013719.4\" Excerpt: \"367.9\u2013446.2, 593.0\u2013719.4, and 73.9\u201388.7 kg CO2e/kWp\" Page opened by the first estimator for batch 2026-12-22_at_solar_panel_co2. Excerpt: \"modules give 446.2, 392.8, and 367.9 kg CO2e/kWp, respectively, under the ecoinvent 3.9.1 Cuto\ufb00 factor set. The three factor sets are the ecoinvent 3.9.1 Cuto\ufb00,\""
     },
     {
       "id": "src_web_selectra_energy_guides_solar_panels_battery",
@@ -6606,7 +6606,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_first_rows. Excerpt: \"are 810 (750) in China, 580 (520) in Germany and 480 (420) kilograms\""
+      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_first_rows. Excerpt: \"are 810 (750) in China, 580 (520) in Germany and 480 (420) kilograms\" Page opened by the second estimator for batch 2026-12-22_at_solar_panel_co2."
     },
     {
       "id": "src_web_belastingdienst_wps_wcm_connect_nl_btw_content_zonnepanelen",
@@ -6646,7 +6646,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_first_rows. Excerpt: \"is 517 and 412 kg CO 2eq/kWp,\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_first_rows. Excerpt: \"is 517 and 412 kg CO 2eq/kWp,\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the first estimator for batch 2026-12-22_at_solar_panel_co2. Excerpt: \"is 517 and 412 kg CO 2eq/kWp, respectively. In comparison, the GWP of modules produced in North America is 22.0\u201322.2 % lower than in China, a difference attributed to the\""
     },
     {
       "id": "src_web_belastingdienst_wps_wcm_connect_nl_btw_content_btw_terugvrag",
@@ -9336,6 +9336,37 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes and countries than this batch. Each estimator priced the whole job at two sizes, and the exponent follows from the two prices by arithmetic; it is not a price of its own. The committed price per unit is that of the earlier batch. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
       "estimate_batch": "2026-12-22_nl_size_curves"
+    },
+    {
+      "id": "src_web_mdpi_2071_1050_18_11_5729",
+      "citation": "mdpi.com: A Comparative Environmental Life Cycle Assessment of Solar PV Modules Based on Types, Production Location and End-of-Life Recycling Scenarios",
+      "url": "https://www.mdpi.com/2071-1050/18/11/5729",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_solar_panel_co2. Excerpt: \"whereas those produced in China are linked to GHG emissions of 575 and 519 kg CO2-eq/kWp, respectively, within the limits of the literature review results. The higher\""
+    },
+    {
+      "id": "src_web_iea_pvps_wp_content_uploads_2026_04_stucki_2026_intersolar_i",
+      "citation": "iea-pvps.org: Stucki_2026_INTERSOLAR_IEA-PVPS-Life-Cycle-Inventories-and-Analysis-of-PV-Systems_public.pdf",
+      "url": "https://iea-pvps.org/wp-content/uploads/2026/04/Stucki_2026_INTERSOLAR_IEA-PVPS-Life-Cycle-Inventories-and-Analysis-of-PV-Systems_public.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_solar_panel_co2. Excerpt: \"19.7 g CO2-eq / kWh\" Excerpt: \"12.4 g CO2-eq / kWh\" Excerpt: \"60 % TOPCon and 40 % PERC modules reflecting 2024 market shares\""
+    },
+    {
+      "id": "src_ai_2026_12_22_at_solar_panel_co2",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): the embodied CO2 of solar panels in Austria",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes and countries than this batch. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_at_solar_panel_co2"
     }
   ]
 }

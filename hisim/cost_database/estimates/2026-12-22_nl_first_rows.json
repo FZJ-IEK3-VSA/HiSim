@@ -407,12 +407,12 @@
       },
       "owner_decision": {
         "value": {
-          "min": 437,
-          "best_estimate": 583,
-          "max": 845
+          "min": 380,
+          "best_estimate": 460,
+          "max": 850
         },
         "decided_on": "2026-12-22",
-        "wording": "Lower: 583 and 3.4 kg",
+        "wording": "Yes, 460 kg everywhere (Recommended)",
         "source_id": "src_owner_decision_2026_12_22"
       }
     },

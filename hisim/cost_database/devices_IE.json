@@ -7680,7 +7680,7 @@
       "fixed_operation_cost_in_euro_per_year": 0,
       "service_life_in_years": 25,
       "embodied_co2": {
-        "value": 720,
+        "value": 460,
         "per_unit": "kW"
       },
       "vat_rate": 0,
@@ -7742,9 +7742,10 @@
         },
         "embodied_co2": {
           "evidence_class": "judgement",
-          "author": "ai",
+          "author": "human",
           "source_ids": [
-            "src_ai_2026_12_22_ie_solar_and_battery"
+            "src_ai_2026_12_22_ie_solar_and_battery",
+            "src_owner_decision_2026_12_22"
           ]
         },
         "vat_rate": {
@@ -7776,7 +7777,7 @@
           ]
         }
       },
-      "notes": "AI estimate of batch 2026-12-22_ie_solar_and_battery (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_solar_and_battery.json). Final household price incl. VAT, before grants, per kW of peak power, for a system of 4 kW without battery. Both estimates start from SEAI's median cost of a semi-detached house, January to June 2026, which covers systems of about 6 kW, half of them with a battery, and raise the price per kW for the smaller system. It is too high for a much larger one. The price per kW holds at 4; another size costs that job's price times (size / 4)^0.583. The exponent is an AI estimate of batch 2026-12-22_ie_size_curves."
+      "notes": "AI estimate of batch 2026-12-22_ie_solar_and_battery (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_ie_solar_and_battery.json). Final household price incl. VAT, before grants, per kW of peak power, for a system of 4 kW without battery. Both estimates start from SEAI's median cost of a semi-detached house, January to June 2026, which covers systems of about 6 kW, half of them with a battery, and raise the price per kW for the smaller system. It is too high for a much larger one. The price per kW holds at 4; another size costs that job's price times (size / 4)^0.583. The exponent is an AI estimate of batch 2026-12-22_ie_size_curves. The embodied CO2, 460 instead of 720 kg per kW, is the project owner's decision for every country, because the modules are the same; it was no check of the sources."
     },
     {
       "component_type": "BATTERY",

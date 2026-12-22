@@ -167,7 +167,6 @@ class GenericCarInformation:
                 "This is likely caused by one of the following reasons: "
                 "(1) You are using the predefined occupancy profile, no car data is currently available. "
                 "(2) The household's transportation device set holds no car, or mobility is not configured. "
-                "(3) USE_LOCAL_LPG is currently not supported on macOS (darwin). "
                 "Please use USE_LOCAL_LPG with a household whose transportation device set holds a car."
             )
 

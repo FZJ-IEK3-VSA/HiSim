@@ -629,6 +629,21 @@ class TestTheEngine:
 
         assert (costing.device_cost.minimum, costing.device_cost.maximum) == pytest.approx((140.0 * 4.0, 140.0 * 45.0))
 
+    @pytest.mark.parametrize(
+        "measure_id, area_in_m2",
+        [("shallow_air_tightness_measures", 140.0), ("external_foundation_insulation", TestWhatEachMeasureBuys.FOUNDATION_STRIP_AREA_IN_M2)],
+    )
+    def test_a_band_of_the_request_wins_over_the_row_of_a_measure_priced_per_m2(self, measure_id: str, area_in_m2: float) -> None:
+        """Both classes have an Irish row; a request's 20 to 40 EUR/m2 would be ignored if the row were read first."""
+        request = request_with({"id": measure_id, "cost": House.BAND})
+        facts = built(request)[0][measure_id]
+        costing = self.resolve(measure_id, facts)
+
+        assert CostDatabase().has_device_entry(facts.asset_class, "IE")
+        assert (costing.device_cost.minimum, costing.device_cost.maximum) == pytest.approx((20.0 * area_in_m2, 40.0 * area_in_m2), abs=0.5)
+        assert facts.stated_provenance["investment_cost_override_in_euro"].request_pointer == "/package/measures/5/cost"
+        assert ("package.measures[5].cost", House.BAND, True) in EconomicContextBuilder.cost_blocks(request.document)
+
     def test_an_unpriced_subject_without_a_row_resolves_at_zero(self) -> None:
         """The overrides a rowless class needs are all there, so the engine books it rather than failing."""
         facts, _assets, _result = built(request_with({"id": "wooden_beam_end_survey"}))

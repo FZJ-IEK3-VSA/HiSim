@@ -638,14 +638,6 @@
 # the building's fill, its extent included, is the path entry of its key above (hisim-route-e-existing-layers-8b5d).
 
 # The former outside_shading measure; an outside type sets building.window.outside_shading.
-- measure: window_shading
-  note: No shading parameter on Building.
-  tracked: hisim-l77d
-
-- measure: window_thermal_covers
-  note: No window parameter for a removable cover on Building.
-  tracked: hisim-l77d
-
 # --- Ventilation, controls, appliances, behaviour
 
 - measure: ventilation_system
@@ -669,6 +661,23 @@
   tracked: hisim-route-e-physics-options-2f38
 
 # --- The measures of contract 12da9bb HiSim has no model for: economics-only (EconomicsOnly.SPECS), listed until priced
+
+# window_shading, window_thermal_covers: priced and not simulated.
+- measure: window_shading.condition
+  note: The condition is not read; the cost engine renews equipment on its lifetime.
+  tracked: hisim-asset-condition-remaining-life-32e9
+
+- measure: window_shading.installation_year
+  note: Not simulated. The costs read the year of what the house has, to date its renewal, and not the planned year.
+  tracked: hisim-9mma
+
+- measure: window_shading.solar_transmittance
+  note: No shading parameter on Building, and the price is for one kind of shading.
+  tracked: hisim-l77d
+
+- measure: window_thermal_covers.installation_year
+  note: Not simulated. The costs read the year of what the house has, to date its renewal, and not the planned year.
+  tracked: hisim-9mma
 
 # facade_surface, roof_covering: priced and not simulated.
 - measure: facade_surface.condition

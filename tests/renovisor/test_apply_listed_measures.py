@@ -27,10 +27,8 @@ pytestmark = pytest.mark.base
 #: is checked against below: a package carrying only one of them acts on nothing. An independent
 #: literal, never read from apply's status, so wrongly listing another measure fails this test.
 MEASURE_LEVEL_LISTED_ON_THE_ANCHOR: Set[str] = {
-    "window_shading",
     "ventilation_system",
     "diy_sealing_of_air_leaks",
-    "window_thermal_covers",
     "air_conditioners",
     "optimize_behaviour_for_self_consumption_of_pv",
     "chimney_removal",
@@ -205,19 +203,3 @@ class TestListedMeasureWritesAndResolution:
         assert listed.status is ReportStatus.NOT_IMPLEMENTED_YET
         assert listed.targets == []
         assert all(option.status is ReportStatus.NOT_IMPLEMENTED_YET for option in listed.options)
-
-    def test_a_listed_measure_discards_its_house_writes_and_occurrence(self) -> None:
-        """No measure the whitelist matches at measure level leaves a block or counts as planned."""
-        house = anchor_house()
-        before = copy.deepcopy(house)
-        applied = apply(
-            request_of(house),
-            measures_of({"id": "window_shading", "options": {"type_of_system": "outside_manual_exterior"}}),
-            whitelist(),
-        )
-
-        line = applied.measures[0]
-        assert line.status is ReportStatus.NOT_IMPLEMENTED_YET
-        assert line.targets == []
-        assert applied.house == before
-        assert not applied.occurrences

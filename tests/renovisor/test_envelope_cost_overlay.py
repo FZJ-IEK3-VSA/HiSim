@@ -83,6 +83,8 @@ class TestTheShippedFile:
             "facade_surface",
             "roof_covering",
             "shallow_air_tightness_measures",
+            "window_shading",
+            "window_thermal_covers",
         }
         assert len(EnvelopeCostOverlay.MEASURES) == 16
 

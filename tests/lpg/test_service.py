@@ -358,14 +358,14 @@ def test_a_read_that_breaks_off_is_sent_again(
 
 def test_a_read_that_keeps_breaking_off_fails_after_the_last_pause(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches a run that asks for ever, or pauses that do not grow."""
-    pauses: List[float] = []
+    pauses_in_seconds: List[float] = []
     service = PylpgServiceStandIn(tmp_path / "service")
     service.disturbances = {"versions": [Disturbance.DROPPED] * 9}
     with service.install(monkeypatch) as source:
-        monkeypatch.setattr(service_module, "time", types.SimpleNamespace(sleep=pauses.append, monotonic=time.monotonic))
+        monkeypatch.setattr(service_module, "time", types.SimpleNamespace(sleep=pauses_in_seconds.append, monotonic=time.monotonic))
         assert "gave no complete answer (RemoteDisconnected" in Batch.failure(source, tmp_path / "cache", 1).message
 
-    assert pauses == [0.001, 0.002, 0.003]
+    assert pauses_in_seconds == [0.001, 0.002, 0.003]
     assert len(service.requests) == 4
 
 

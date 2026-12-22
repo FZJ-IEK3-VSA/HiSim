@@ -372,14 +372,14 @@ class LpgServiceClient:
         Raises:
             LpgServiceError: the failure of the last attempt.
         """
-        for number, pause in enumerate(self.PAUSES_BEFORE_REPEATS_IN_SECONDS, start=1):
+        for number, pause_in_seconds in enumerate(self.PAUSES_BEFORE_REPEATS_IN_SECONDS, start=1):
             try:
                 return send()
             except LpgServiceError as error:
-                if not error.may_pass or (until is not None and time.monotonic() + pause >= until):
+                if not error.may_pass or (until is not None and time.monotonic() + pause_in_seconds >= until):
                     raise
-                log.warning(f"{error} Asking again in {pause:g} s ({number} of {len(self.PAUSES_BEFORE_REPEATS_IN_SECONDS)}).")
-            time.sleep(pause)
+                log.warning(f"{error} Asking again in {pause_in_seconds:g} s ({number} of {len(self.PAUSES_BEFORE_REPEATS_IN_SECONDS)}).")
+            time.sleep(pause_in_seconds)
         return send()
 
     def refusal(self, method: str, path: str, status: int, content: bytes) -> LpgServiceError:

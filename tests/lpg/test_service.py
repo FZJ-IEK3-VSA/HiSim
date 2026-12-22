@@ -519,7 +519,7 @@ def test_the_files_read_are_the_readers_and_none_is_scratch() -> None:
 
 
 def test_a_profile_of_the_service_equals_the_one_read_from_the_same_files_locally(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Catches a value or a file lost on the way through the zip. The real parity needs the real service (§6 of the spec)."""
+    """Catches a value or a file lost on the way through the zip. Whether the service computes the same needs the real one."""
     local = LpgResultReader.minute_profile(SyntheticResultFolder.write(tmp_path / "local"))
     with PylpgServiceStandIn(tmp_path / "service").install(monkeypatch) as source:
         remote = Batch.read(source, tmp_path / "cache", 1)[0]

@@ -361,10 +361,10 @@ class SimulationParameters:
         self.lpg_source: LpgSourceKind = self.validated_lpg_source(lpg_source)
         self.lpg_service_address: str = self.validated_lpg_service_address(lpg_service_address)
 
-    #: The source of a run that states none. A test session may set another (``roadmap/preparation_phase_spec.md`` §4.7).
+    #: The source of a run that states none. A test session may set another.
     DEFAULT_LPG_SOURCE: ClassVar[LpgSourceKind] = LpgSourceKind.LOCAL_PYLPG
 
-    #: The backend's pylpg service (renovisorissues #146), the one server there is.
+    #: The backend's pylpg service, the one server there is.
     DEFAULT_LPG_SERVICE_ADDRESS: ClassVar[str] = "https://its11205.its.kfa-juelich.de/renoapi"
 
     @classmethod

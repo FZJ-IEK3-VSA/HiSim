@@ -1,9 +1,9 @@
 """LoadProfileGenerator households computed by the backend's pylpg service: the HTTP client and the profile source.
 
-The service runs a calcspec on the backend's workers and answers with a zip of the LoadProfileGenerator's result files
-(renovisorissues #146, the backend's client guide). It caches by the calcspec, so a household computed once for anybody is
+The service runs a calcspec on the backend's workers and answers with a zip of the LoadProfileGenerator's result files.
+It caches by the calcspec, so a household computed once for anybody is
 a download afterwards. :class:`PylpgServiceSource` stands beside :class:`hisim.lpg.sources.LocalPylpgSource` and hands over
-the same files; ``SimulationParameters.lpg_source`` chooses between them (``roadmap/preparation_phase_spec.md`` §4.7).
+the same files; ``SimulationParameters.lpg_source`` chooses between them.
 
 Two rules hold throughout:
 

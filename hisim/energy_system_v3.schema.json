@@ -5429,6 +5429,11 @@
                   "maximal_dhw_supply_temperature_in_celsius": {
                     "type": "number"
                   },
+                  "maximal_space_heating_supply_temperature_in_celsius": {
+                    "type": "number",
+                    "exclusiveMinimum": 26.0,
+                    "maximum": 90.0
+                  },
                   "standardized_scop_en14825_w35": {
                     "anyOf": [
                       {

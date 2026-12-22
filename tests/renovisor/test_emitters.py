@@ -497,38 +497,35 @@ class TestRealizedDesignDay:
 class TestGeneratorReach:
     """The hottest supply a generator delivers on the design day (owner decision 2026-11-30)."""
 
-    @pytest.mark.parametrize("design_temperature, maximal", [(-10.0, 75.0), (-7.0, 75.0), (-3.0, 75.0), (0.0, 75.0)])
-    def test_the_generic_air_water_line(self, design_temperature: float, maximal: float) -> None:
-        """The machine's own 75 °C outlet limit, the highest flow temperature of R290 units' datasheets."""
-        reach = GeneratorReach.heat_pump_maximal_supply_temperature_in_celsius(
-            model="Generic",
-            group_id=1,
-            heating_reference_temperature_in_celsius=design_temperature,
-            flow_temperature_in_celsius=35.0,
-            thermal_power_in_watt=9000.0,
-        )
+    @pytest.mark.parametrize("configured_limit_in_celsius", [60.0, 65.0])
+    def test_the_reach_reads_the_configured_space_heating_limit(self, configured_limit_in_celsius: float) -> None:
+        """The heat pump's reach is its realized configured space-heating supply limit, not a machine-law constant."""
+        heat_pump = {
+            "maximal_space_heating_supply_temperature_in_celsius": configured_limit_in_celsius,
+        }
 
-        assert reach == pytest.approx(maximal, abs=0.01)
+        reach = GeneratorReach.maximal_supply_temperature_in_celsius(HEAT_PUMP, heat_pump)
 
-    def test_the_line_does_not_depend_on_the_size_or_the_rating_point(self) -> None:
-        """6 kW at W35 and 16 kW at W52 reach the same outlet."""
-        small = GeneratorReach.heat_pump_maximal_supply_temperature_in_celsius(
-            model="Generic", group_id=1, heating_reference_temperature_in_celsius=-3.0,
-            flow_temperature_in_celsius=35.0, thermal_power_in_watt=6000.0,
-        )
-        large = GeneratorReach.heat_pump_maximal_supply_temperature_in_celsius(
-            model="Generic", group_id=1, heating_reference_temperature_in_celsius=-3.0,
-            flow_temperature_in_celsius=52.0, thermal_power_in_watt=16000.0,
-        )
+        assert reach == pytest.approx(configured_limit_in_celsius)
 
-        assert small == pytest.approx(large)
+    def test_a_missing_space_heating_limit_is_an_error(self) -> None:
+        """Catches a silent fallback to a hardcoded limit when the realized record lacks the configured field."""
+        heat_pump = {
+            "model": "Generic",
+            "group_id": 1,
+            "heating_reference_temperature_in_celsius": -7.0,
+            "flow_temperature_in_celsius": 52.0,
+            "set_thermal_output_power_in_watt": 9000.0,
+        }
+
+        with pytest.raises(KeyError):
+            GeneratorReach.maximal_supply_temperature_in_celsius(HEAT_PUMP, heat_pump)
 
     def test_each_generator_class(self) -> None:
-        """A heat pump's line, a boiler's configured maximum, and nothing for a substation."""
-        heat_pump = {"model": "Generic", "group_id": 1, "heating_reference_temperature_in_celsius": -7.0,
-                     "flow_temperature_in_celsius": 52.0, "set_thermal_output_power_in_watt": 9000.0}
+        """A heat pump's configured limit, a boiler's configured maximum, and nothing for a substation."""
+        heat_pump = {"maximal_space_heating_supply_temperature_in_celsius": 60.0}
 
-        assert GeneratorReach.maximal_supply_temperature_in_celsius(HEAT_PUMP, heat_pump) == pytest.approx(75.0, abs=0.01)
+        assert GeneratorReach.maximal_supply_temperature_in_celsius(HEAT_PUMP, heat_pump) == pytest.approx(60.0)
         assert GeneratorReach.maximal_supply_temperature_in_celsius(
             "GenericBoiler", {"maximal_flow_temperature_in_celsius": 80.0}
         ) == 80.0
@@ -564,23 +561,24 @@ class TestDesignDaySupply:
 
         assert supply is not None
         assert supply.required_supply_temperature_in_celsius == pytest.approx(75.03, abs=0.01)
-        assert supply.maximal_supply_temperature_in_celsius == pytest.approx(75.0, abs=0.01)
+        assert supply.maximal_supply_temperature_in_celsius == pytest.approx(60.0, abs=0.01)
         assert supply.cannot_reach() is True
         assert "-3 °C outside" in supply.source
         assert "emitters of 16781 W at 70/55 °C in a house of" in supply.source
 
-    def test_a_heat_pump_on_the_kept_radiators_of_an_insulated_house_is_not_flagged(self) -> None:
-        """The insulated house needs 61.6 °C from its oversized old radiators, below the line's 63.8 °C at -3 °C."""
+    def test_a_heat_pump_on_the_kept_radiators_of_an_insulated_house_is_flagged(self) -> None:
+        """The insulated house needs 61.6 °C from its oversized old radiators, above the configured 60 °C limit."""
         system = translate(mockup([HEAT_PUMP_MEASURE, insulation()]))
 
         supply = DesignDaySupply.of_realized(realized_record(system), HEAT_PUMP)
 
         assert supply is not None
-        assert supply.required_supply_temperature_in_celsius < 75.0
-        assert supply.cannot_reach() is False
+        assert supply.required_supply_temperature_in_celsius == pytest.approx(61.6, abs=0.1)
+        assert supply.maximal_supply_temperature_in_celsius == pytest.approx(60.0, abs=0.01)
+        assert supply.cannot_reach() is True
 
     def test_a_heat_pump_on_new_radiators_gets_them_at_55_45_and_is_not_flagged(self) -> None:
-        """New radiators beside a heat pump are 55/45 °C (D11) and need exactly 55 °C, below the 75 °C limit.
+        """New radiators beside a heat pump are 55/45 °C (D11) and need exactly 55 °C, below the 60 °C limit.
 
         Before bead f080 the translator wrote them at 70/55 °C, which needed 70 °C and was flagged.
         """
@@ -590,18 +588,18 @@ class TestDesignDaySupply:
 
         assert supply is not None
         assert supply.required_supply_temperature_in_celsius == pytest.approx(55.0)
-        assert supply.maximal_supply_temperature_in_celsius == pytest.approx(75.0)
+        assert supply.maximal_supply_temperature_in_celsius == pytest.approx(60.0)
         assert supply.cannot_reach() is False
 
     def test_a_building_heat_pump_on_its_own_radiators_is_not_flagged(self) -> None:
-        """A heat pump's own radiators are 55/45 °C and need 58.9 °C in the mockup's house, below the 75 °C limit."""
+        """A heat pump's own radiators are 55/45 °C and need 58.9 °C in the mockup's house, below the 60 °C limit."""
         system = translate(heat_pump_house([]))
 
         supply = DesignDaySupply.of_realized(realized_record(system), HEAT_PUMP)
 
         assert supply is not None
         assert supply.required_supply_temperature_in_celsius == pytest.approx(58.87, abs=0.01)
-        assert supply.maximal_supply_temperature_in_celsius == pytest.approx(75.0)
+        assert supply.maximal_supply_temperature_in_celsius == pytest.approx(60.0)
         assert supply.cannot_reach() is False
         assert "emitters of 16781 W at 55/45 °C in a house of" in supply.source
 
@@ -980,9 +978,10 @@ class TestTheResultReadsFlagAFromTheWrittenRecord:
     def test_a_package_keeping_a_solar_collector_gets_the_flag_and_the_design_day_supply(self, tmp_path: Path) -> None:
         """The solar twins' record once failed to load (its controller's empty config block), which dropped flag (a).
 
-        The heat pump and external insulation keep the base case's radiators and the house's solar collector; the
-        twin is built for one day without a simulation, its records are written, and the result builder reads them.
-        The occupancy reads its predefined profile, as the build alone needs no new load profile.
+        The heat pump and external insulation keep the base case's radiators and the house's solar collector; they
+        need 61.6 °C on the design day, above the configured 60 °C heat-pump limit, so the flag is true. The twin is
+        built for one day without a simulation, its records are written, and the result builder reads them. The
+        occupancy reads its predefined profile, as the build alone needs no new load profile.
         """
         document = mockup([HEAT_PUMP_MEASURE, insulation()])
         document["home_inventory"]["already_performed_measures"]["solar_thermal_system"] = {"supplies": "dhw_only"}
@@ -1002,5 +1001,5 @@ class TestTheResultReadsFlagAFromTheWrittenRecord:
         supply = RealizedDesignDay.supply_temperature_in_celsius(dataclasses.asdict(realized(system)["HeatingCurveController"]))
         assert "solar_thermal" in system.base_file_name
         assert reach[HeatingAdequacySources.REQUIRED_SUPPLY]["value"] == pytest.approx(supply)
-        assert reach[HeatingAdequacySources.CANNOT_REACH]["value"] is False
+        assert reach[HeatingAdequacySources.CANNOT_REACH]["value"] is True
         assert not [entry for entry in result["missing"] if entry["field"].endswith(HeatingAdequacySources.CANNOT_REACH)]

@@ -89,6 +89,7 @@ class CoolingControllerStep:
         ),
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ActualPartLoadRatioSh: 1.0,
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.CondensationFloorTemperatureInCelsius: Expected.FLOOR_IN_CELSIUS,
+        MoreAdvancedHeatPumpHPLibControllerSpaceHeating.MaximalSpaceHeatingSupplyTemperatureInCelsius: 60.0,
     }
 
     @staticmethod

@@ -214,6 +214,7 @@ class ControllerStep:
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius: 38.0,
         WITHOUT_HEAT_PUMP: 30.0,
         MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ActualPartLoadRatioSh: 1.0,
+        MoreAdvancedHeatPumpHPLibControllerSpaceHeating.MaximalSpaceHeatingSupplyTemperatureInCelsius: 60.0,
     }
 
     @staticmethod

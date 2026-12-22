@@ -455,7 +455,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         rejected — the message having gone to the standard error stream.
     """
     # The two documented ways to run the same setup have to see the same configuration, so the
-    # console script reads the `.env` holding UTSP_URL and UTSP_API_KEY exactly as
+    # console script reads the `.env` holding HiSim's environment variables exactly as
     # `hisim/hisim_main.py` does: python-dotenv walks up from the directory of the module that
     # calls it, which is `hisim/` for both of them, so both find the same file. It is read here
     # and not at import, because importing a library should not read files.

@@ -11,7 +11,7 @@ import datetime
 import pathlib
 
 import pytest
-from utspclient.helpers.lpgdata import Households
+from pylpg.lpgdata import Households
 
 from hisim.components.loadprofilegenerator_utsp_connector import (
     LpgDataAcquisitionMode,
@@ -67,7 +67,7 @@ def test_a_request_names_the_whole_year_in_iso_8601(
     """Catches a request of the window's own days, and a day-first date (8 January read as 1 August).
 
     A day, a week, a July week, the last week and the whole of 2021 all ask for 1 January 2021 to 1 January 2022,
-    the end day the local full-year request always had (the UTSP one ended on 31 December).
+    the end day the local full-year request always had.
     """
     parameters = parameters_of(start, days, tmp_path)
 
@@ -78,7 +78,7 @@ def test_a_request_names_the_whole_year_in_iso_8601(
 def test_every_window_of_one_year_names_the_same_request_in_the_cache_key(tmp_path: pathlib.Path) -> None:
     """Catches a cache key that names a window's own request, so equal profiles would sit under other requests.
 
-    A week, a July week and the whole of 2021 name the same request, in both modes the LoadProfileGenerator
+    A week, a July week and the whole of 2021 name the same request in the mode the LoadProfileGenerator
     computes; 2022 names another.
     """
     week = parameters_of(datetime.datetime(2021, 1, 1), 7, tmp_path)
@@ -86,17 +86,16 @@ def test_every_window_of_one_year_names_the_same_request_in_the_cache_key(tmp_pa
     year = parameters_of(datetime.datetime(2021, 1, 1), 365, tmp_path)
     next_year = parameters_of(datetime.datetime(2022, 1, 1), 7, tmp_path)
 
-    for mode in (LpgDataAcquisitionMode.USE_LOCAL_LPG, LpgDataAcquisitionMode.USE_UTSP):
-        config = UtspLpgConnectorConfig.for_household(
-            "Occupancy", Households.CHR01_Couple_both_at_Work, data_acquisition_mode=mode
-        )
-        material = UtspLpgConnector.minute_profile_key_material(config, week)
-        assert material.endswith(":lpg_request=2021-01-01..2022-01-01")
-        assert UtspLpgConnector.minute_profile_key_material(config, july_week) == material
-        assert UtspLpgConnector.minute_profile_key_material(config, year) == material
-        assert UtspLpgConnector.minute_profile_key_material(config, next_year).endswith(
-            ":lpg_request=2022-01-01..2023-01-01"
-        )
+    config = UtspLpgConnectorConfig.for_household(
+        "Occupancy", Households.CHR01_Couple_both_at_Work, data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG
+    )
+    material = UtspLpgConnector.minute_profile_key_material(config, week)
+    assert material.endswith(":lpg_request=2021-01-01..2022-01-01")
+    assert UtspLpgConnector.minute_profile_key_material(config, july_week) == material
+    assert UtspLpgConnector.minute_profile_key_material(config, year) == material
+    assert UtspLpgConnector.minute_profile_key_material(config, next_year).endswith(
+        ":lpg_request=2022-01-01..2023-01-01"
+    )
 
 
 class LocalOccupancy:
@@ -150,7 +149,7 @@ def fixture_occupancy_of_2021(tmp_path_factory: pytest.TempPathFactory) -> UtspL
     return LocalOccupancy.build(datetime.datetime(2021, 1, 1), 365, tmp_path_factory.mktemp("year"))
 
 
-@pytest.mark.utsp
+@pytest.mark.local_lpg
 def test_a_week_reads_the_first_week_of_the_year_the_local_generator_simulates(
     occupancy_of_2021: UtspLpgConnector, tmp_path: pathlib.Path
 ) -> None:
@@ -171,7 +170,7 @@ def test_a_week_reads_the_first_week_of_the_year_the_local_generator_simulates(
         assert week_profile == getattr(occupancy_of_2021, profile)[:minutes_of_the_week], profile
 
 
-@pytest.mark.utsp
+@pytest.mark.local_lpg
 def test_a_july_week_reads_the_same_days_of_the_year_the_local_generator_simulates(
     occupancy_of_2021: UtspLpgConnector, tmp_path: pathlib.Path
 ) -> None:

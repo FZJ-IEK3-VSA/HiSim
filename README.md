@@ -75,16 +75,15 @@ https://www.graphviz.org/download/
 
 Optional: Set Environment Variables
 -----------------------
-Certain components might access APIs to retrieve data. In order to use them, you need to set the url and key as environment variables. This can be done with an `.env` file within the HiSim root folder or with system tools. The environment variables are:
+HiSim reads a few optional environment variables, set with an `.env` file within the HiSim root folder or with
+system tools; `.env.template` lists them. The one most setups care about is:
 
 ```
-UTSP_URL
-UTSP_API_KEY
+HISIM_CACHE_DIRECTORIES
 ```
 
-They are needed only when the occupancy is taken from the UTSP connector
-(`hisim/components/loadprofilegenerator_utsp_connector.py`) in its `USE_UTSP` data-acquisition mode; the
-`USE_PREDEFINED_PROFILE` and `USE_LOCAL_LPG` modes of the same component do without them. Both the `hisim`
+It names the ordered cache directories, read in order and written to the first writable one; unset, HiSim caches in
+`hisim/inputs/cache`. Both the `hisim`
 console script and `hisim/hisim_main.py` call `load_dotenv()` on start-up, so either of them reads an `.env` file from
 the repository root without anything else being set.
 
@@ -177,7 +176,7 @@ List of `Component` Children
 These classes inherit from `Component` (`component.py`) and live in the `hisim/components` directory. One component and its helpers are one directory, so an entry below may name a package (`building/`, `generic_chp/`) rather than a single file. Grouped by what they do:
 
 - Building and weather: `Building` (`building/building.py`), `Weather` (`weather.py`)
-- Occupancy: `UtspLpgConnector` (`loadprofilegenerator_utsp_connector.py`), which takes the residents' profiles from the LoadProfileGenerator through the UTSP, from a local LoadProfileGenerator or from a shipped profile
+- Occupancy: `UtspLpgConnector` (`loadprofilegenerator_utsp_connector.py`), which takes the residents' profiles from a local LoadProfileGenerator or from a shipped profile
 - Generation: `PVSystem` (`generic_pv_system.py`), `SimpleCHP` (`generic_chp/chp.py`)
 - Heat supply: `GenericHeatPump` (`generic_heat_pump.py`) and `MoreAdvancedHeatPumpHPLib` (`more_advanced_heat_pump/heat_pump.py`), `GenericBoiler` for gas, oil, pellets, wood chips and hydrogen (`generic_boiler.py`), `DistrictHeating` (`generic_district_heating.py`), `ElectricHeating` (`generic_electric_heating.py`), `SolarThermalSystem` (`solar_thermal_system.py`)
 - Storages: `SimpleWaterStorage` for hot water and buffer tanks (`simple_water_storage.py`), `Battery` (`advanced_battery_bslib.py`), `HydrogenStorage` (`generic_electrolyzer_and_h2_storage.py`)
@@ -209,7 +208,7 @@ A bare component name such as `- Weather` says: connect this source through the 
 
 Running the tests
 -----------
-`pytest -m base` runs the fast suite. [system_docs/testing.md](system_docs/testing.md) is the testing guide: what a change has to pass before it counts as done (the lint, the targeted tests and `base`, and, when the change can move simulation results, `python scripts/golden_check.py`, which compares simulation outputs with the golden references within a tolerance — references that are blessed only in CI), which marker a test carries, and what a test must prove. The test markers are declared in `pytest.ini`. `base` is unit-scale only — nothing in it simulates a whole system setup — which is what keeps it the fast edit loop; the full-simulation tests carry `extendedbase` or `extendedbase2`, which CI splits over several jobs by measured weights, beside the slower `system_setups`, `mpc` and `utsp` suites. `renovisor_probes` holds the RenoVisor tests that read the capability document, which builds the whole probe set once per session.
+`pytest -m base` runs the fast suite. [system_docs/testing.md](system_docs/testing.md) is the testing guide: what a change has to pass before it counts as done (the lint, the targeted tests and `base`, and, when the change can move simulation results, `python scripts/golden_check.py`, which compares simulation outputs with the golden references within a tolerance — references that are blessed only in CI), which marker a test carries, and what a test must prove. The test markers are declared in `pytest.ini`. `base` is unit-scale only — nothing in it simulates a whole system setup — which is what keeps it the fast edit loop; the full-simulation tests carry `extendedbase` or `extendedbase2`, which CI splits over several jobs by measured weights, beside the slower `system_setups`, `mpc` and `local_lpg` suites. `renovisor_probes` holds the RenoVisor tests that read the capability document, which builds the whole probe set once per session.
 
 ## Contributions and Collaborations
 ETHOS.HiSim welcomes any kind of feedback, contributions, and collaborations.

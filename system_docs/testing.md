@@ -45,7 +45,7 @@ split, and has no `renovisor_probes` job: its `pytest-others` takes those tests.
 | `nightly` | The Latin hypercube tier of the assembly test contracts, and the heat pump's full-year defrost season test (`tests/test_heat_pump_defrost_season.py`, a 60 s and a 900 s year). | `assemblies nightly tier` in `assemblies-nightly.yml`, daily at 02:00 UTC |
 | `renovisor_probes` | The RenoVisor tests that read the capability document, translation map or path-verification report (the session fixtures of `tests/renovisor/conftest.py`, which translate the whole probe set once through one `ArtefactCache`, about 250 s measured). `tests/renovisor/conftest.py` refuses such a test without this marker or with `base`. | `pytest (renovisor-probes)`, one process |
 | `postprocessingoptions` | One named test per `PostProcessingOptions` value. | `pytest (postprocessingoptions)` |
-| `utsp` | Tests that need the LPG/UTSP connector. Networked, needs credentials. | `pytest (utsp)` |
+| `local_lpg` | Tests that run the local LoadProfileGenerator through the occupancy connector; minutes each. | `pytest (local-lpg)` |
 | `mpc` | Model-predictive-control system tests. | `pytest (others)`; no test carries it today |
 | `hpcharness` | The HPC-harness tests. | `pytest (others)` |
 | `upstream_history` | Tests that need the unsquashed upstream history of `golden_references/`; carried instead of `base`. | `pytest (others)`, whose checkout fetches the full history |

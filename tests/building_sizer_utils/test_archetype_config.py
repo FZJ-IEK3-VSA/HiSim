@@ -16,8 +16,8 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from utspclient.helpers.lpgdata import Households
-from utspclient.helpers.lpgpythonbindings import JsonReference
+from pylpg.lpgdata import Households
+from pylpg.lpgpythonbindings import JsonReference
 
 from hisim.building_sizer_utils.interface_configs.archetype_config import ArcheTypeConfig
 
@@ -75,7 +75,7 @@ def test_unknown_household_name_is_refused_wherever_it_stands(configured_names: 
 
     message = str(refusal.value)
     assert "CHR01_Couple_both_at_Wrok" in message
-    assert "utspclient.helpers.lpgdata.Households" in message
+    assert "pylpg.lpgdata.Households" in message
     # A near miss gets the closest known spellings named outright.
     assert "CHR01_Couple_both_at_Work" in message
 

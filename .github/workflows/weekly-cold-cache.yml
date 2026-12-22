@@ -54,7 +54,6 @@ jobs:
     uses: ./.github/workflows/tests.yml
     with:
       cold_cache: true
-    # The UTSP secrets of the pytest jobs.
     secrets: inherit
 
   golden-check:

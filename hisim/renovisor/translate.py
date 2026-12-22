@@ -243,7 +243,7 @@ class BatteryCapacityLaw:
                 UtspLpgConnectorConfig,
             )
             from hisim.simulationparameters import SimulationParameters
-            from utspclient.helpers.lpgdata import Households
+            from pylpg.lpgdata import Households
 
             parameters = SimulationParameters.full_year(
                 year=cls.YEAR, seconds_per_timestep=cls.SECONDS_PER_TIMESTEP
@@ -1246,10 +1246,9 @@ def _design_condition(state: _TranslationState) -> HouseDesignCondition:
 def _occupancy(state: _TranslationState) -> None:
     """Write the one household the MVP image ships a profile for, explicitly (decision D-C).
 
-    Explicitly, and never by leaving the recorded preset in place, because the connector's own
-    ``USE_UTSP -> USE_LOCAL_LPG -> USE_PREDEFINED_PROFILE`` fallback chain would otherwise
-    decide which household was simulated. Writing the mode and the household together means the
-    file says what ran.
+    Explicitly, and never by leaving the recorded preset in place, so that the file, not the
+    recorded preset, decides which household is simulated. Writing the mode and the household
+    together means the file says what ran.
     """
     state.swap(
         ConstructorSwaps.OCCUPANCY,

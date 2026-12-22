@@ -2,10 +2,10 @@
 """Vet the setups listed in ``golden_config.json`` for golden-reference use.
 
 For each setup it runs a short simulation (``one_day_only`` by default) **twice**
-with ``COMPUTE_KPIS`` + ``WRITE_KPIS_TO_JSON`` and **UTSP unset**, then reports
+with ``COMPUTE_KPIS`` + ``WRITE_KPIS_TO_JSON``, then reports
 whether the setup:
 
-  * runs offline (no UTSP credentials / network),
+  * runs offline (no network),
   * produces ``all_kpis.json`` (i.e. KPI computation is implemented for all of
     its components), and
   * is deterministic (identical golden KPI leaves across the two runs: every value, unit and
@@ -24,7 +24,6 @@ use as a per-setup pre-bless probe.
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 import tempfile
 from pathlib import Path
@@ -72,7 +71,7 @@ def validate_setup(
 
     first = run_one(setup, param, str(dir_a), repo_root)
     if first.error is not None:
-        # A UTSP requirement or a missing KPI implementation surfaces here.
+        # A network requirement or a missing KPI implementation surfaces here.
         short = first.error.strip().splitlines()[-1]
         return False, f"run failed (offline?/KPIs?): {short}"
     if not first.kpis:
@@ -105,10 +104,6 @@ def main(argv: Optional[list[str]] = None) -> int:
             "(probing all setups in one interpreter and cache session is not deterministic)"
         )
 
-    # Make the offline requirement explicit: hide any ambient UTSP credentials.
-    os.environ.pop("UTSP_URL", None)
-    os.environ.pop("UTSP_API_KEY", None)
-
     setups = [s for s in load_config(args.config).setups if s.id == args.setup_id]
     if not setups:
         print(f"No setup with id {args.setup_id!r}.")
@@ -117,7 +112,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     all_ok = True
     with tempfile.TemporaryDirectory(prefix="golden-validate-") as tmp:
         scratch = Path(tmp)
-        print(f"Validating {len(setups)} setup(s) with factory={args.factory} @ {args.seconds}s (UTSP unset)\n")
+        print(f"Validating {len(setups)} setup(s) with factory={args.factory} @ {args.seconds}s\n")
         for setup in setups:
             ok, reason = validate_setup(
                 setup, args.repo_root, args.year, args.seconds, args.factory, scratch

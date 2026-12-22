@@ -18,7 +18,7 @@ the custom-weather setups route a custom weather file through ``WeatherConfig.fo
 one setup also stands in for the fleet in refusing a module-config path it cannot read. Another
 family checks with ``git grep`` that no source tree names a cluster cache path or private cache
 variable and verifies that ``SimulationParameters.cache_locations()`` routes occupancy entries into
-the run's declared cache directory. A ``utsp``-marked test runs one setup twice against a fresh
+the run's declared cache directory. A ``local_lpg``-marked test runs one setup twice against a fresh
 cache directory to pin cold creation and warm cache reuse end to end.
 """
 import importlib
@@ -562,7 +562,7 @@ def test_building_sizer_setup_refuses_an_unknown_lpg_household(
         )
     message = str(refusal.value)
     assert "CHR01_Couple_both_at_Wrok" in message
-    assert "utspclient.helpers.lpgdata.Households" in message
+    assert "pylpg.lpgdata.Households" in message
 
 
 #: Every building-sizer setup, paired with the ``ModularHouseholdConfig`` factory whose heating
@@ -708,7 +708,7 @@ def test_no_cluster_cache_path_or_private_cache_variable_is_left_in_the_trees() 
             "-I",
             "-i",
             "-E",
-            "benchtop|hisim_utsp_cache_dir|hisim_inputs_cache_dir",
+            "benchtop|hisim_inputs_cache_dir",
             "--",
             "system_setups",
             "hisim",
@@ -729,7 +729,7 @@ def test_no_cluster_cache_path_or_private_cache_variable_is_left_in_the_trees() 
         source = setup.read_text(encoding="utf-8")
         assert "cache_dir_path" not in source, setup.name
         assert "cache_directories" not in source, setup.name
-        assert not any(reader in source for reader in ("os.environ", "getenv", "get_environment_variable")), setup.name
+        assert not any(reader in source for reader in ("os.environ", "getenv")), setup.name
 
 
 @pytest.mark.base
@@ -752,13 +752,13 @@ def test_occupancy_cache_entries_follow_hisim_cache_directories(
     assert Path(entries[0].path).parent == cache_directory
 
 
-@pytest.mark.utsp
+@pytest.mark.local_lpg
 def test_building_sizer_caches_where_the_run_says_and_hits_the_cache_on_the_second_run(
     building_sizer_result_directory: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """End-to-end check that a building sizer caches in ``HISIM_CACHE_DIRECTORIES`` and reuses entries on rerun.
 
-    Marked ``utsp`` because a cold run in an empty cache directory executes the local LoadProfileGenerator.
+    Marked ``local_lpg`` because a cold run in an empty cache directory executes the local LoadProfileGenerator.
     """
     cache_directory = tmp_path / "cache"
     monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(cache_directory))

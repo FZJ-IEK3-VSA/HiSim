@@ -494,10 +494,10 @@ def test_car_twin_charging_station_set_and_json_reference_fields_are_validated(v
     shorthand["components"]["L1EVChargeControl_1"]["config"]["charging_station_set"] = "Charging At Home with 11 kW"
     assert errors_of(validator, shorthand)
 
-    utsp = "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector"
+    occupancy_class = "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector"
     valid_list = Documents.with_entry(
         {
-            "class": utsp,
+            "class": occupancy_class,
             "preset": "couple_both_at_work",
             "config": {
                 "household": [
@@ -508,7 +508,7 @@ def test_car_twin_charging_station_set_and_json_reference_fields_are_validated(v
     )
     bad_list_item = Documents.with_entry(
         {
-            "class": utsp,
+            "class": occupancy_class,
             "preset": "couple_both_at_work",
             "config": {"household": ["CHR01 Couple both at Work"]},
         }

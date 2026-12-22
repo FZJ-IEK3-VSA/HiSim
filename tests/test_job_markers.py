@@ -137,7 +137,7 @@ class TestTheRule:
         tests = [
             StandInTest("t.py::none"),
             StandInTest("t.py::fine", ["base"]),
-            StandInTest("t.py::two", ["mpc", "utsp"]),
+            StandInTest("t.py::two", ["local_lpg", "mpc"]),
         ]
 
         with pytest.raises(pytest.UsageError) as refusal:
@@ -146,7 +146,7 @@ class TestTheRule:
         message = str(refusal.value)
         assert message.startswith("2 test(s) do not carry exactly one job marker")
         assert "t.py::none carries no job marker" in message
-        assert "t.py::two carries 2 job markers: 'mpc', 'utsp'" in message
+        assert "t.py::two carries 2 job markers: 'local_lpg', 'mpc'" in message
         assert "t.py::fine" not in message
 
 

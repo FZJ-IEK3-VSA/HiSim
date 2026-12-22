@@ -62,7 +62,7 @@ def test_house(
 ) -> None:  # noqa: too-many-statements
     """Run a one-week household simulation with an EMS and compare outputs to KPIs.
 
-    Builds a residential energy system (building, occupancy loads via UTSP LPG,
+    Builds a residential energy system (building, occupancy loads via the LPG,
     PV, space-heating and DHW heat pumps, hot-water storages, battery, and an
     L2 energy management system), runs the simulation, then reads KPI values
     from the post-processed ``all_kpis.json`` and asserts that the EMS

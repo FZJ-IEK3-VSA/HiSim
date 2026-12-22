@@ -22,7 +22,7 @@ from typing import Any, ClassVar, Dict, List
 import pandas as pd
 import pytest
 from dataclasses_json import dataclass_json
-from utspclient.helpers.lpgdata import Households
+from pylpg.lpgdata import Households
 
 from hisim import utils
 from hisim.cli import ExitCodes, main

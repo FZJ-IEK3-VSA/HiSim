@@ -315,7 +315,7 @@ class PredefinedHousehold:
     silently into an empty reference and only ``Name``/``Guid.StrVal`` round-trips.
     """
 
-    # Source: utspclient.helpers.lpgdata.Households.CHR01_Couple_both_at_Work — the only
+    # Source: pylpg.lpgdata.Households.CHR01_Couple_both_at_Work — the only
     # household HiSim ships a precomputed profile for (hisim/utils.py).
     NAME: ClassVar[str] = "CHR01 Couple both at Work"
     GUID: ClassVar[str] = "516a33ab-79e1-4221-853b-967fc11cc85a"

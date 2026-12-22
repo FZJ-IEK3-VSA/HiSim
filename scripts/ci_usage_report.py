@@ -1152,7 +1152,7 @@ class UsageReport:
 
             ## Last weekly cold-cache run
 
-            Run 123 of 2026-10-19T05:00:00Z: **failure**, 2 of 64 jobs failed: `tests / pytest (utsp)`, ...
+            Run 123 of 2026-10-19T05:00:00Z: **failure**, 2 of 64 jobs failed: `tests / pytest (local-lpg)`, ...
 
         Args:
             workflow_path: The workflow file whose runs count, as the runs API reports it.

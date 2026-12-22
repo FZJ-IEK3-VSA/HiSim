@@ -173,10 +173,13 @@ class DeviceEntry(ProvenancedEntry):
     Units: monetary fields are euro (or euro per `per_unit`); `maintenance_rate_per_year` is a dimensionless share of
     the gross investment in [0, 1], `fixed_operation_cost_in_euro_per_year` an absolute amount; `service_life_in_years`
     is exact, not banded. Every value field has its own provenance block (`ProvenancedEntry`); `price_basis`, the
-    VAT status of the price, belongs to the row as `price_scope` does and has none.
+    VAT status of the price, and `reference_size`, the size of the job a price per unit was taken from, belong to the
+    row as `price_scope` does and have none.
     """
 
-    ROW_FIELDS: ClassVar[FrozenSet[str]] = frozenset({"component_type", "valid_from_year", "price_basis", "price_scope", "notes", "data_file"})
+    ROW_FIELDS: ClassVar[FrozenSet[str]] = frozenset(
+        {"component_type", "valid_from_year", "price_basis", "price_scope", "reference_size", "notes", "data_file"}
+    )
     FILE_KEY_OF_FIELD: ClassVar[Mapping[str, str]] = MappingProxyType(
         {"per_unit": "specific_investment", "embodied_co2_value": "embodied_co2", "embodied_co2_per_unit": "embodied_co2"}
     )
@@ -244,6 +247,64 @@ class DeviceEntry(ProvenancedEntry):
     data_file: str = ""
     # What `specific_investment` covers, as the row states it; None for an entry defined in code.
     price_scope: Optional["PriceScope"] = None
+    # The size, in `per_unit`, of the job `specific_investment` is the price per unit of; the file's
+    # `specific_investment.at_size`. A row states it together with a `scaling_exponent` or states neither.
+    reference_size: Optional[float] = None
+
+    #: What a row's `specific_investment` may hold.
+    SPECIFIC_INVESTMENT_KEYS: ClassVar[FrozenSet[str]] = frozenset({"value", "per_unit", "at_size"})
+
+    @classmethod
+    def reference_size_from(cls, specific_investment: Mapping[str, Any], context: str) -> Optional[float]:
+        """Return the job size a row's price holds for, or None when it states none.
+
+        Args:
+            specific_investment: The row's `specific_investment` as read from the file.
+            context: The file and row location quoted in the error.
+
+        Raises:
+            CostDataError: If the block holds an unknown key, e.g. a misspelt `at_sizes`, or a size that is no number.
+        """
+        unknown = sorted(set(specific_investment) - cls.SPECIFIC_INVESTMENT_KEYS)
+        if unknown:
+            raise CostDataError(f"{context}: specific_investment holds unknown keys {unknown}; known are {sorted(cls.SPECIFIC_INVESTMENT_KEYS)}.")
+        size = specific_investment.get("at_size")
+        if size is not None and (isinstance(size, bool) or not isinstance(size, (int, float))):
+            raise CostDataError(f"{context}: specific_investment.at_size must be a number, got {size!r}.")
+        return size
+
+    def check_size_law(self, context: str) -> None:
+        """Refuse a scaling exponent or a reference size that no price can follow.
+
+        A whole job gets dearer with its size and the price per unit does not rise, so the exponent lies in (0, 1]. A
+        reference size without an exponent would look as if it did something, and an exponent without a reference size would
+        take the price for that of the smallest job there is, one unit.
+
+        Args:
+            context: The file and row location quoted in the error.
+
+        Raises:
+            CostDataError: If the exponent is outside (0, 1], or stated for a price per device, or the reference size
+                is not above zero, or one of the two is stated without the other.
+        """
+        if self.scaling_exponent is not None and (self.per_unit is None or not 0.0 < self.scaling_exponent <= 1.0):
+            raise CostDataError(f"{context}: scaling_exponent must lie within (0, 1] and needs a price per unit, got {self.scaling_exponent!r} per {self.per_unit!r}.")
+        if (self.reference_size is None) != (self.scaling_exponent is None):
+            raise CostDataError(
+                f"{context}: specific_investment.at_size and scaling_exponent belong together, got {self.reference_size!r} and {self.scaling_exponent!r}."
+            )
+        if self.reference_size is not None and self.reference_size <= 0.0:
+            raise CostDataError(f"{context}: specific_investment.at_size must be > 0, got {self.reference_size!r}.")
+
+    def size_law_detail(self, field_name: str) -> Optional[str]:
+        """Return how the price follows the size, for the records of the two fields that say so; None for a linear price.
+
+        Example: "holds for a job of 8 kW; a job of another size costs that job's price times (size / 8 kW)^0.61".
+        """
+        if self.scaling_exponent is None or self.reference_size is None or field_name not in ("specific_investment", "scaling_exponent"):
+            return None
+        job = f"{self.reference_size:g} {self.per_unit}"
+        return f"holds for a job of {job}; a job of another size costs that job's price times (size / {job})^{self.scaling_exponent:g}"
 
     @staticmethod
     def check_maintenance_rate_per_year(rate: UncertainValue, context: str) -> None:
@@ -325,9 +386,11 @@ class DeviceEntry(ProvenancedEntry):
     def investment_for_size(self, size: float) -> UncertainValue:
         """Return the device cost for a given size, with economies of scale.
 
-        Without `per_unit` the price is per device and the size is ignored; with a `scaling_exponent` the cost is
-        `specific_investment * size ** exponent`; otherwise it is linear in the size. Installation, planning and
-        removal are separate fields, and the caller applies the unit count. Scaling is slot-wise.
+        Without `per_unit` the price is per device and the size is ignored. With a `scaling_exponent` the price per
+        unit holds for a job of the `reference_size`, and the cost is that job's price times
+        `(size / reference_size) ** exponent`: 1,725 EUR/kW at 8 kW with the exponent 0.61 is 13,800 EUR for 8 kW and
+        21,063 EUR for 16 kW. Otherwise the cost is linear in the size. Installation, planning and removal are separate
+        fields, and the caller applies the unit count. Scaling is slot-wise.
 
         Args:
             size: Capacity in the entry's `per_unit`.
@@ -338,7 +401,8 @@ class DeviceEntry(ProvenancedEntry):
         if self.per_unit is None:
             return self.specific_investment
         if self.scaling_exponent is not None:
-            return self.specific_investment.scale(size**self.scaling_exponent)
+            reference = self.reference_size if self.reference_size is not None else 1.0
+            return self.specific_investment.scale(reference * (size / reference) ** self.scaling_exponent)
         return self.specific_investment.scale(size)
 
     def embodied_co2_for_size(self, size: float) -> float:

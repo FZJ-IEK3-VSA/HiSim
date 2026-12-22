@@ -20,13 +20,14 @@ import http.client
 import json
 import os
 import socket
+import ssl
 import tempfile
 import time
 import urllib.parse
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, Dict, Generator, Iterator, List, Optional, Sequence, Set, Tuple, cast
+from typing import Any, Callable, ClassVar, Dict, Generator, Iterator, List, Optional, Sequence, Set, Tuple, TypeVar, cast
 
 from pylpg import lpg_execution
 
@@ -36,23 +37,28 @@ from hisim.lpg.result_files import LpgResultFileNames, LpgResultFiles
 from hisim.lpg.sources import LocalPylpgSource
 from hisim.lpg.workspace import PylpgWorkspace
 
+AnswerT = TypeVar("AnswerT")
+
 
 class LpgServiceError(RuntimeError):
     """The pylpg service could not deliver what was asked of it: the message says which request failed and why.
 
     ``status`` is the HTTP status of the service's answer, ``None`` where the failure is not one (no connection, a failed
-    LoadProfileGenerator job, a damaged download).
+    LoadProfileGenerator job, a damaged download). ``may_pass`` says that the same request may succeed a little later: the
+    connection broke, or the proxy in front of the service did not reach it.
     """
 
-    def __init__(self, message: str, status: Optional[int] = None) -> None:
+    def __init__(self, message: str, status: Optional[int] = None, may_pass: bool = False) -> None:
         """Builds the error.
 
         Args:
             message: what failed and why.
             status: the HTTP status, if the service answered with one.
+            may_pass: whether the same request may succeed a little later.
         """
         super().__init__(message)
         self.status = status
+        self.may_pass = may_pass
 
 
 class UnixSocketConnection(http.client.HTTPConnection):
@@ -86,9 +92,12 @@ class ServiceAnswer:
 class LpgServiceClient:
     """Sends single requests to the pylpg service and turns everything but a success into an :class:`LpgServiceError`.
 
-    Example: ``LpgServiceClient("https://its11205.its.kfa-juelich.de/renoapi").call("GET", "/api/v1/pylpg/versions")``
+    Example: ``LpgServiceClient("https://its11205.its.kfa-juelich.de/renoapi").get("/api/v1/pylpg/versions")``
     gives the service's versions and channels. Over ``https`` the key of :attr:`KEY_ENVIRONMENT_VARIABLE` goes with every
     request; over ``unix`` (``unix:///run/renovisor/backend.sock``) none does, because the worker adds its own.
+
+    A ``GET`` that breaks off is repeated after each of :attr:`PAUSES_BEFORE_REPEATS_IN_SECONDS`, because it changes nothing on
+    the service. A ``POST`` is sent once: when its answer is lost, nobody knows whether it made a new job.
     """
 
     #: The environment variable that holds the key. It is read for each request and stored nowhere.
@@ -99,6 +108,10 @@ class LpgServiceClient:
 
     #: How long one request waits for the service, in seconds; the value of the backend's guide.
     REQUEST_TIMEOUT_IN_SECONDS: ClassVar[float] = 300.0
+
+    #: The pauses before a ``GET`` that broke off is sent again, in seconds: one repeat for each. Together they outlast a
+    #: restart of the backend of about a minute.
+    PAUSES_BEFORE_REPEATS_IN_SECONDS: ClassVar[Tuple[float, ...]] = (5.0, 20.0, 60.0)
 
     #: How much of an answer is read at once, in bytes.
     PIECE_IN_BYTES: ClassVar[int] = 1024 * 1024
@@ -210,11 +223,14 @@ class LpgServiceClient:
             bytes: the next piece.
 
         Raises:
-            LpgServiceError: if the connection breaks or the next piece does not come in time.
+            LpgServiceError: if the connection breaks, the next piece does not come in time or the answer ends early.
         """
         while True:
             try:
                 piece = answer.read(self.PIECE_IN_BYTES)
+                if not piece and answer.length:
+                    # http.client takes a connection closed in the middle for the end of the answer.
+                    raise http.client.IncompleteRead(b"", answer.length)
             except (OSError, http.client.HTTPException) as error:
                 raise self.no_answer(method, path, error) from error
             if not piece:
@@ -223,11 +239,41 @@ class LpgServiceClient:
 
     @staticmethod
     def no_answer(method: str, path: str, error: Exception) -> LpgServiceError:
-        """Return the error for a request the service did not answer, or not to the end."""
+        """Return the error for a request the service did not answer, or not to the end.
+
+        It may pass, unless the server showed a certificate this machine does not trust.
+        """
         return LpgServiceError(
             f"{method} {path}: the pylpg service gave no complete answer ({type(error).__name__}: {error}). Jobs already "
-            "submitted go on there, and a new run finds their results."
+            "submitted go on there, and a new run finds their results.",
+            may_pass=not isinstance(error, ssl.SSLCertVerificationError),
         )
+
+    def repeated(self, get: Callable[[], AnswerT], until: Optional[float] = None) -> AnswerT:
+        """Return the result of a ``GET``, sending it again while its failure may pass and pauses are left.
+
+        Example: with the pauses 5, 20 and 60 s a request whose first two attempts break off is answered by the third,
+        25 s later. A refusal, a ``504`` or a wrong key among them, is raised at once.
+
+        Args:
+            get: sends the request once.
+            until: the moment (``time.monotonic``) after which nothing is sent again, or ``None``.
+
+        Returns:
+            AnswerT: what ``get`` returns.
+
+        Raises:
+            LpgServiceError: the failure of the last attempt.
+        """
+        for number, pause in enumerate(self.PAUSES_BEFORE_REPEATS_IN_SECONDS, start=1):
+            try:
+                return get()
+            except LpgServiceError as error:
+                if not error.may_pass or (until is not None and time.monotonic() + pause >= until):
+                    raise
+                log.warning(self.without_key(f"{error} Asking again in {pause:g} s ({number} of {len(self.PAUSES_BEFORE_REPEATS_IN_SECONDS)})."))
+            time.sleep(pause)
+        return get()
 
     def refusal(self, method: str, path: str, status: int, content: bytes) -> LpgServiceError:
         """Return the error for an answer that is no success: the request, the status, the service's words and what to do.
@@ -243,10 +289,37 @@ class LpgServiceClient:
         """
         words = self.without_key(content.decode("utf-8", errors="replace"))[: self.QUOTED_CHARACTERS]
         advice = self.ADVICE.get(status, "")
-        return LpgServiceError(f"{method} {path}: the pylpg service answered {status}: {words or '(no text)'}{' ' + advice if advice else ''}", status)
+        return LpgServiceError(
+            f"{method} {path}: the pylpg service answered {status}: {words or '(no text)'}{' ' + advice if advice else ''}",
+            status,
+            may_pass=status == http.client.BAD_GATEWAY,
+        )
 
-    def call(self, method: str, path: str, body: Optional[Dict[str, Any]] = None) -> ServiceAnswer:
-        """Send one request and return its status and JSON object, the key blanked out.
+    def get(self, path: str, until: Optional[float] = None) -> Dict[str, Any]:
+        """Ask for a JSON object, again if the connection breaks (:meth:`repeated`), and return it with the key blanked out.
+
+        Args:
+            path: the request's path.
+            until: the moment (``time.monotonic``) after which the request is not sent again, or ``None``.
+
+        Returns:
+            Dict[str, Any]: the object.
+
+        Raises:
+            LpgServiceError: as :meth:`send`, for the last attempt.
+        """
+        return self.repeated(lambda: self.send("GET", path).content, until)
+
+    def send(self, method: str, path: str, body: Optional[Dict[str, Any]] = None) -> ServiceAnswer:
+        """Send one request once and return its status and JSON object, the key blanked out.
+
+        Args:
+            method: the request's method.
+            path: the request's path.
+            body: the JSON object to send, if any.
+
+        Returns:
+            ServiceAnswer: the answer.
 
         Raises:
             LpgServiceError: as :meth:`answer_to`, or if the answer is not a JSON object.
@@ -262,7 +335,7 @@ class LpgServiceClient:
         return ServiceAnswer(answer.status, content)
 
     def download(self, path: str, target: Path) -> str:
-        """Stream the answer of a ``GET`` into a file and return the sha256 of what arrived.
+        """Stream the answer of a ``GET`` into a file and return the sha256 of what arrived; a download that breaks off starts anew.
 
         Args:
             path: the request's path.
@@ -272,8 +345,12 @@ class LpgServiceClient:
             str: the hexadecimal digest.
 
         Raises:
-            LpgServiceError: as :meth:`answer_to`.
+            LpgServiceError: as :meth:`answer_to`, for the last attempt.
         """
+        return self.repeated(lambda: self.download_once(path, target))
+
+    def download_once(self, path: str, target: Path) -> str:
+        """Stream the answer of a ``GET`` into a file, replacing what is there, and return the sha256 of what arrived."""
         digest = hashlib.sha256()
         with self.answer_to("GET", path) as answer, open(target, "wb") as file:
             for piece in self.pieces_of(answer, "GET", path):
@@ -331,7 +408,7 @@ class PylpgServiceSource:
 
     It hands over the same files as :class:`hisim.lpg.sources.LocalPylpgSource`, from the same request. A profile belongs to
     the LoadProfileGenerator release its calcspec names, so a service that runs another release is refused before anything is
-    submitted. Failed jobs are reported together once every job has ended; none is retried or computed locally.
+    submitted. Failed jobs are reported together once every job has ended; none is submitted again or computed locally.
     """
 
     #: The source's name, as the store's count of newly computed profiles records it.
@@ -423,10 +500,10 @@ class PylpgServiceSource:
             LpgServiceError: if the channel names no version or the version runs another release. The profiles would be
                 filed under a release that did not compute them.
         """
-        version = (self.client.call("GET", f"{self.ROUTE}/versions").content.get("channels") or {}).get(self.CHANNEL)
+        version = (self.client.get(f"{self.ROUTE}/versions").get("channels") or {}).get(self.CHANNEL)
         if not isinstance(version, str) or not version:
             raise LpgServiceError(f"The pylpg service names no version for its channel {self.CHANNEL!r}.")
-        release = f"LPG{self.client.call('GET', f'{self.ROUTE}/{version}/measures').content.get('lpg_version')}"
+        release = f"LPG{self.client.get(f'{self.ROUTE}/{version}/measures').get('lpg_version')}"
         if releases != {release}:
             raise LpgServiceError(
                 f"The pylpg service's version {version} runs {release}, but the households ask for {', '.join(sorted(releases))}, "
@@ -466,6 +543,10 @@ class PylpgServiceSource:
         A calcspec the service refuses (``400``) or has no time for (``504``) is a failed job, reported with the others. Any other
         failure concerns every request, a wrong key for one, and is raised at once.
 
+        A submission is sent once, also when its answer is lost. The service would give the same job again (the backend's
+        guide, §1: "Submitting the same request again while it waits or runs gives the same job"), but the repeat's answer
+        does not say whether the lost one had made the job new, and the cap of a CI run counts the new ones.
+
         Args:
             version: the pylpg version.
             calcspec: the household.
@@ -474,7 +555,7 @@ class PylpgServiceSource:
             ServiceJob: the job.
         """
         try:
-            answer = self.client.call("POST", f"{self.ROUTE}/{version}/simulations", {"parameters": self.request_json_of(calcspec)})
+            answer = self.client.send("POST", f"{self.ROUTE}/{version}/simulations", {"parameters": self.request_json_of(calcspec)})
         except LpgServiceError as error:
             if error.status not in (400, 504):
                 raise
@@ -506,29 +587,30 @@ class PylpgServiceSource:
             time.sleep(self.POLL_INTERVAL_IN_SECONDS)
             for job in jobs:
                 if job.is_open:
-                    self.update(job)
+                    self.update(job, end)
         failed = [(job, self.failure_of(job)) for job in jobs]
         listed = "; ".join(f"{job.household}: {reason}" for job, reason in failed if reason)
         if listed:
             raise LpgServiceError(f"The pylpg service delivers no profile for {sum(1 for _job, reason in failed if reason)} of {len(jobs)} households: {listed}")
 
-    def update(self, job: ServiceJob) -> None:
-        """Ask the service for a job's status once.
+    def update(self, job: ServiceJob, end: float) -> None:
+        """Ask the service how a job stands.
 
         Args:
             job: the open job, which gets the new description, or its failure if the service answers ``504``.
+            end: the moment the wait for the batch ends (``time.monotonic``), after which nothing is asked again.
 
         Raises:
             LpgServiceError: for any other answer that is no success.
         """
         try:
-            answer = self.client.call("GET", job.link("self"))
+            description = self.client.get(job.link("self"), end)
         except LpgServiceError as error:
             if error.status != http.client.GATEWAY_TIMEOUT:
                 raise
             job.failure = str(error)
             return
-        job.description = {**job.description, **answer.content}
+        job.description = {**job.description, **description}
 
     def failure_of(self, job: ServiceJob) -> str:
         """Return why a job delivers nothing, or an empty string for a completed one.
@@ -561,7 +643,7 @@ class PylpgServiceSource:
                 the calcspec states, or lacks a required file.
         """
         archive = folder / "results.zip"
-        manifest = self.client.call("GET", f"{job.link('result')}?type=manifest").content
+        manifest = self.client.get(f"{job.link('result')}?type=manifest")
         digest = self.client.download(job.link("result"), archive)
         expected = {
             "the zip's sha256": ((manifest.get("results_zip") or {}).get("sha256"), digest),

@@ -357,8 +357,14 @@ configuration's step got.
     `/measures`), else the batch is refused before anything is submitted. The manifest of every result must state
     that release and the calcspec's seed.
   - **Failures.** Failed jobs, 504s and jobs that did not end within 35 minutes are reported in one error once all
-    others have ended. A missing or wrong key, no connection, and any other refusal end the batch at once. Nothing
-    is retried, and nothing is computed locally instead.
+    others have ended. A missing or wrong key, a lost submission and any other refusal end the batch at once. No job
+    is submitted again, and nothing is computed locally instead.
+  - **Broken connections.** A `GET` (version, status, manifest, download) whose connection breaks, or which the proxy
+    answers with `502`, is sent again after 5, 20 and 60 s, each time with a warning in the log, but not beyond the
+    deadline of the batch. It changes nothing on the service. A submission is sent once. Repeating it would be safe
+    for the service: its guide says that "submitting the same request again while it waits or runs gives the same
+    job" (§1) and that the job id is a hash of the request (§5). But the answer to the repeat does not say whether the
+    lost one had made the job new, and D6 counts the new ones.
   - **Request.** It is the local source's request without `PathToDatabase` and `CalcSpec.OutputDirectory`, built
     without the LPG's binaries.
   - **Key.** It is read from the environment for each request, sent only over `https`, stored in no attribute, and

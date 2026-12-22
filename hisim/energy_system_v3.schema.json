@@ -208,7 +208,7 @@
             "hisim.components.heating_meter.HeatingMeter",
             "hisim.components.idealized_electric_heater.IdealizedElectricHeater",
             "hisim.components.idealized_electric_heater.IdealizedElectricHeaterController",
-            "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector",
+            "hisim.components.lpg_household.LpgHousehold",
             "hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLib",
             "hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib",
             "hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLibControllerDHW",
@@ -4842,7 +4842,7 @@
             "properties": {
               "class": {
                 "enum": [
-                  "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector"
+                  "hisim.components.lpg_household.LpgHousehold"
                 ]
               }
             },
@@ -4962,7 +4962,7 @@
                       "data_acquisition_mode": {
                         "enum": [
                           "USE_PREDEFINED_PROFILE",
-                          "USE_LOCAL_LPG"
+                          "USE_COMPUTED_PROFILE"
                         ]
                       },
                       "energy_intensity": {
@@ -5124,7 +5124,7 @@
                   "data_acquisition_mode": {
                     "enum": [
                       "USE_PREDEFINED_PROFILE",
-                      "USE_LOCAL_LPG"
+                      "USE_COMPUTED_PROFILE"
                     ]
                   },
                   "household": {

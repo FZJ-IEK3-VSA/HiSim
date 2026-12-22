@@ -68,7 +68,7 @@ def test_the_manager_balance_and_the_meter_sum_agree_per_step(setup: str, tmp_pa
     """
     twin_text = (Agreement.ROOT / "energy_systems" / f"{setup}.energy_system.yaml").read_text(encoding="utf-8")
     twin = tmp_path / "household.energy_system.yaml"
-    twin.write_text(twin_text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
+    twin.write_text(twin_text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
     parameters = tmp_path / "period.simulation.yaml"
     parameters.write_text(
         "start_date: '2021-01-10T00:00:00'\n"

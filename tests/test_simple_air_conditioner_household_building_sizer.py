@@ -32,7 +32,7 @@ from hisim.components import building
 from hisim.components import weather
 from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.heating_curve import HeatingCurveController
-from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnector
+from hisim.components.lpg_household import LpgHousehold
 from hisim.components.room_thermostat import RoomThermostat
 from hisim.config import SizingContext
 from hisim.components.simple_air_conditioner import (
@@ -175,7 +175,7 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any) -> None:
         type(wrapped.my_component) for wrapped in my_sim.wrapped_components
     }
     assert building.Building in component_types
-    assert UtspLpgConnector in component_types
+    assert LpgHousehold in component_types
     assert weather.Weather in component_types
     assert HeatingCurveController in component_types
     assert RoomThermostat in component_types
@@ -222,9 +222,9 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any) -> None:
     # The residents' body heat and the heat of their devices reach the building through its default
     # connections to the occupancy component.
     assert my_building.occupancy_heat_gain_channel.src_object_name == "UTSPConnector"
-    assert my_building.occupancy_heat_gain_channel.src_field_name == UtspLpgConnector.HeatingByResidents
+    assert my_building.occupancy_heat_gain_channel.src_field_name == LpgHousehold.HeatingByResidents
     assert my_building.device_heat_gain_channel.src_object_name == "UTSPConnector"
-    assert my_building.device_heat_gain_channel.src_field_name == UtspLpgConnector.HeatingByDevices
+    assert my_building.device_heat_gain_channel.src_field_name == LpgHousehold.HeatingByDevices
     # The heating curve is the building's season source: the building heats only in the heating season and cools only
     # outside it, and its occupants air only outside it.
     assert my_building.heating_season_channel.src_object_name == "HeatingCurveController"
@@ -256,7 +256,7 @@ def test_recorded_twin_structure() -> None:
     # Eight components with the expected class names
     assert {entry["class"] for entry in components.values()} == {
         "hisim.components.building.Building",
-        "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector",
+        "hisim.components.lpg_household.LpgHousehold",
         "hisim.components.weather.Weather",
         "hisim.components.heating_curve.HeatingCurveController",
         "hisim.components.room_thermostat.RoomThermostat",

@@ -6,7 +6,7 @@ from typing import ClassVar, List, Tuple, Union
 
 from pylpg.lpgdata import Households
 
-from hisim.components.loadprofilegenerator_utsp_connector import LpgDataAcquisitionMode, UtspLpgConnectorConfig
+from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
 from hisim.loadtypes import LpgSourceKind
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgHouseholdResult
@@ -60,10 +60,10 @@ class RealHouseholds:
         Raises:
             AssertionError: if a household failed, with the source's message, or if a series lacks a minute or is all zeros.
         """
-        config = UtspLpgConnectorConfig.for_household(
-            "Occupancy", [Households.CHR01_Couple_both_at_Work] * count, data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG
+        config = LpgHouseholdConfig.for_household(
+            "Occupancy", [Households.CHR01_Couple_both_at_Work] * count, data_acquisition_mode=LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
         )
-        calcspecs = LpgCalcSpec.numbered(UtspLpgConnectorConfig.calcspecs_of_the_households(config, parameters))
+        calcspecs = LpgCalcSpec.numbered(LpgHouseholdConfig.calcspecs_of_the_households(config, parameters))
         return [cls.checked(answer) for answer in LpgProfileStore.produce_household_results(calcspecs, parameters)]
 
     @classmethod

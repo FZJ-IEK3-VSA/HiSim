@@ -111,7 +111,7 @@ is documented via autodoc.
   transformer/rectifier (:py:mod:`~hisim.components.transformer_rectifier`),
   random numbers (:py:mod:`~hisim.components.random_numbers`),
   LoadProfileGenerator connector
-  (:py:mod:`~hisim.components.loadprofilegenerator_utsp_connector`)
+  (:py:mod:`~hisim.components.lpg_household`)
 
 * **Configuration & templates** —
   :py:mod:`~hisim.components.configuration`,

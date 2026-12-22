@@ -724,7 +724,7 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         # Add and get default connections
 
         self.add_default_connections(self.get_default_connections_from_weather())
-        self.add_default_connections(self.get_default_connections_from_utsp_occupancy())
+        self.add_default_connections(self.get_default_connections_from_lpg_household())
         self.add_default_connections(self.get_default_connections_from_hds())
         self.add_default_connections(self.get_default_connections_from_electric_heater())
         self.add_default_connections(self.get_default_connections_from_heating_curve())
@@ -879,24 +879,24 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
 
         return connections
 
-    def get_default_connections_from_utsp_occupancy(
+    def get_default_connections_from_lpg_household(
         self,
     ):
         """Get the default connections from the LoadProfileGenerator occupancy."""
 
         connections = []
-        utsp_classname = "UtspLpgConnector"
+        household_classname = "LpgHousehold"
         connections.append(
             cp.ComponentConnection(
                 Building.HeatingByResidents,
-                utsp_classname,
+                household_classname,
                 "HeatingByResidents",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 Building.HeatingByDevices,
-                utsp_classname,
+                household_classname,
                 "HeatingByDevices",
             )
         )

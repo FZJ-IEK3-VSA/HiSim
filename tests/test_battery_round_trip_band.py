@@ -86,7 +86,7 @@ class RoundTripBand:
     ("profile_mode", "consumption_in_kwh_per_year", "capacity_in_kilowatt_hour", "power_in_watt"),
     [
         ("USE_PREDEFINED_PROFILE", None, 16.5, 8_250.0),
-        ("USE_LOCAL_LPG", 4_658.0, 25.5, 12_750.0),
+        ("USE_COMPUTED_PROFILE", 4_658.0, 25.5, 12_750.0),
     ],
 )
 def test_a_sizer_twin_sizes_its_battery_from_the_profile_mode(
@@ -107,7 +107,7 @@ def test_a_sizer_twin_sizes_its_battery_from_the_profile_mode(
     """
     twin_text = (RoundTripBand.ROOT / "energy_systems" / f"{setup}.energy_system.yaml").read_text(encoding="utf-8")
     if profile_mode == "USE_PREDEFINED_PROFILE":
-        twin_text = twin_text.replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE")
+        twin_text = twin_text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE")
     else:
         seen = LocalLpgStandIn.install(monkeypatch, consumption_in_kwh_per_year)
 
@@ -115,7 +115,7 @@ def test_a_sizer_twin_sizes_its_battery_from_the_profile_mode(
     battery = configured.config_of("Battery")
     assert battery.custom_battery_capacity_generic_in_kilowatt_hour == pytest.approx(capacity_in_kilowatt_hour)
     assert battery.custom_pv_inverter_power_generic_in_watt == pytest.approx(power_in_watt)
-    if profile_mode == "USE_LOCAL_LPG":
+    if profile_mode == "USE_COMPUTED_PROFILE":
         assert [(calcspec.household.name, calcspec.first_day) for calcspec in seen] == [("CHR01 Couple both at Work", "2021-01-01")]
 
 

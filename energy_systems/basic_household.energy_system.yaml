@@ -6,7 +6,7 @@ setup_kind: residential
 description: Basic household system setup. Shows how to set up a standard system.
 components:
   UTSPConnector:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   Weather:
     class: hisim.components.weather.Weather

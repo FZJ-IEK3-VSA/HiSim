@@ -34,7 +34,7 @@ def test_a_heat_pump_rated_at_minus_ten_runs_a_full_year(tmp_path: Path) -> None
     document["variants"]["electricity_management"]["selected"] = "metered_directly"
     energy_system = tmp_path / "minus_ten.energy_system.yaml"
     energy_system.write_text(
-        yaml.safe_dump(document, sort_keys=False).replace("USE_LOCAL_LPG", "USE_PREDEFINED_PROFILE"), encoding="utf-8"
+        yaml.safe_dump(document, sort_keys=False).replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8"
     )
     parameters = tmp_path / "year.simulation.yaml"
     year_params = SimulationParameters.full_year(year=2021, seconds_per_timestep=900)

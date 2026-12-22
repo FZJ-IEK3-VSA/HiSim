@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from hisim.components import loadprofilegenerator_utsp_connector as lpg_connector
+from hisim.components import lpg_household as lpg_connector
 from hisim.lpg.sources import LocalPylpgSource
 from hisim.lpg.workspace import PylpgWorkspace
 from hisim.preparation.phase import PreparationError
@@ -44,7 +44,7 @@ class UnreachableProfileSourceError(RuntimeError):
     """
 
 
-def build_connector_config(mode: lpg_connector.LpgDataAcquisitionMode) -> lpg_connector.UtspLpgConnectorConfig:
+def build_connector_config(mode: lpg_connector.LpgDataAcquisitionMode) -> lpg_connector.LpgHouseholdConfig:
     """Builds a connector configuration in the given acquisition mode.
 
     The caller redirects the cache directory into the test's own temporary path, because a hit in the
@@ -55,9 +55,9 @@ def build_connector_config(mode: lpg_connector.LpgDataAcquisitionMode) -> lpg_co
         mode: the acquisition mode to configure; the test then asserts it survives the run.
 
     Returns:
-        UtspLpgConnectorConfig: the default configuration with the mode applied.
+        LpgHouseholdConfig: the default configuration with the mode applied.
     """
-    config = lpg_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
+    config = lpg_connector.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
     config.data_acquisition_mode = mode
     return config
 
@@ -86,17 +86,17 @@ def test_local_lpg_failure_propagates_instead_of_swapping_the_household(
     # directory instead of inside the installed package (hisim-renovisor-translator-epc.23); that is the seam to break.
     monkeypatch.setattr(PylpgWorkspace, "start_executor", classmethod(raise_instead_of_executing))
     monkeypatch.setattr(PylpgWorkspace, "install_binaries_if_missing", classmethod(lambda cls, cache_directory: None))
-    config = build_connector_config(lpg_connector.LpgDataAcquisitionMode.USE_LOCAL_LPG)
+    config = build_connector_config(lpg_connector.LpgDataAcquisitionMode.USE_COMPUTED_PROFILE)
     simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
     simulation_parameters.cache_directories = [str(tmp_path)]
 
-    occupancy = lpg_connector.UtspLpgConnector(config=config, my_simulation_parameters=simulation_parameters)
+    occupancy = lpg_connector.LpgHousehold(config=config, my_simulation_parameters=simulation_parameters)
     with pytest.raises(PreparationError, match="UTSPConnector: CHR01 Couple both at Work: UnreachableProfileSourceError") as failure:
         fft.prepare_components(occupancy)
 
     assert isinstance(failure.value.__cause__, UnreachableProfileSourceError), "the original exception is the cause"
 
-    assert config.data_acquisition_mode is lpg_connector.LpgDataAcquisitionMode.USE_LOCAL_LPG
+    assert config.data_acquisition_mode is lpg_connector.LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
 
 
 @pytest.mark.base
@@ -110,7 +110,7 @@ def test_the_guidance_names_the_configured_mode_and_the_way_out() -> None:
     """
     guidance = LocalPylpgSource.FAILURE_GUIDANCE
 
-    assert "USE_LOCAL_LPG" in guidance
+    assert "USE_COMPUTED_PROFILE" in guidance
     assert "USE_PREDEFINED_PROFILE" in guidance
     assert "DIFFERENT household" in guidance
     assert "not comparable" in guidance

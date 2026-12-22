@@ -11,7 +11,7 @@ import pytest
 
 import hisim.simulator as sim
 from hisim.simulator import SimulationParameters
-from hisim.components import loadprofilegenerator_utsp_connector
+from hisim.components import lpg_household
 from hisim.components import weather
 from hisim.components import building
 from hisim.components import idealized_electric_heater
@@ -73,12 +73,12 @@ def _build_components(
 ) -> Tuple[
     building.Building,
     weather.Weather,
-    loadprofilegenerator_utsp_connector.UtspLpgConnector,
+    lpg_household.LpgHousehold,
     idealized_electric_heater.IdealizedElectricHeater,
 ]:
     """Construct the Building, Weather, Occupancy, and IdealizedElectricHeater components.
 
-    Encapsulates all ``BuildingConfig``, ``WeatherConfig``, ``UtspLpgConnectorConfig``,
+    Encapsulates all ``BuildingConfig``, ``WeatherConfig``, ``LpgHouseholdConfig``,
     and ``IdealizedHeaterConfig`` construction so the orchestrator only wires and runs
     the assembled components.
     """
@@ -103,8 +103,8 @@ def _build_components(
     )
     my_building = building.Building(config=my_building_config, my_simulation_parameters=my_simulation_parameters)
     # Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
 
@@ -125,7 +125,7 @@ def _build_components(
 def _connect_components(
     my_building: building.Building,
     my_weather: weather.Weather,
-    my_occupancy: loadprofilegenerator_utsp_connector.UtspLpgConnector,
+    my_occupancy: lpg_household.LpgHousehold,
     my_idealized_electric_heater: idealized_electric_heater.IdealizedElectricHeater,
 ) -> None:
     """Wire the twelve ``connect_input`` calls between the four components."""

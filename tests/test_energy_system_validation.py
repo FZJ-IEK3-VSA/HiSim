@@ -337,7 +337,7 @@ name: x
 setup_kind: demo
 components:
   occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   meter:
     class: hisim.components.electricity_meter.ElectricityMeter
@@ -401,7 +401,7 @@ name: x
 setup_kind: demo
 components:
   occupancy:
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   meter:
     class: hisim.components.electricity_meter.ElectricityMeter

@@ -46,25 +46,25 @@ class LpgDataAcquisitionMode(enum.Enum):
     """Set LPG Data Acquisition Mode."""
 
     USE_PREDEFINED_PROFILE = "use_predefined_profile"
-    USE_LOCAL_LPG = "use_local_lpg"
+    USE_COMPUTED_PROFILE = "use_computed_profile"
 
 
 @dataclass_json
 @dataclass
-class UtspLpgConnectorConfig(ConfigBase):
-    """Config class for UtspLpgConnector. Contains the LoadProfileGenerator parameters and where the profile comes from.
+class LpgHouseholdConfig(ConfigBase):
+    """Config class for LpgHousehold. Contains the LoadProfileGenerator parameters and where the profile comes from.
 
     The one preset is :meth:`preset_couple_both_at_work`, the household every example and every
     fixture of this repository runs; any other household of the LoadProfileGenerator catalogue
     comes from :meth:`for_household`.
     """
 
-    MAIN_CLASS = "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector"
+    MAIN_CLASS = "hisim.components.lpg_household.LpgHousehold"
 
     component_id: ComponentID
     #: Where the profile comes from: the shipped predefined one or a local LoadProfileGenerator.
     data_acquisition_mode: LpgDataAcquisitionMode
-    #: The catalogue household to simulate, or one reference per apartment. In ``USE_LOCAL_LPG`` mode each household
+    #: The catalogue household to simulate, or one reference per apartment. In ``USE_COMPUTED_PROFILE`` mode each household
     #: is one calcspec, and the preparation phase seeds the calcspecs of a calculation 1, 2, 3, ..., so two equal
     #: households get different profiles.
     household: Union[JsonReference, List[JsonReference]]
@@ -77,7 +77,7 @@ class UtspLpgConnectorConfig(ConfigBase):
     calculation_index_for_local_lpg: Optional[int] = None
 
     @staticmethod
-    def household_electricity_facts(config: "UtspLpgConnectorConfig", ctx: Any) -> Dict[str, Any]:
+    def household_electricity_facts(config: "LpgHouseholdConfig", ctx: Any) -> Dict[str, Any]:
         """Provide the household's yearly electricity, the sum of its own profile over the run's calendar year, in kWh.
 
         Registered in :attr:`SIZING_CONTRIBUTIONS` as an on-demand contribution: the sizing engine calls it only when a
@@ -94,7 +94,7 @@ class UtspLpgConnectorConfig(ConfigBase):
         simulator's store::
 
             my_sim.prepare_series([my_occupancy_config])
-            UtspLpgConnectorConfig.household_electricity_facts(
+            LpgHouseholdConfig.household_electricity_facts(
                 my_occupancy_config,
                 ContributionContext(simulation_year=my_simulation_parameters.year, prepared_series=my_sim.prepared_series),
             )
@@ -181,7 +181,7 @@ class UtspLpgConnectorConfig(ConfigBase):
                 "in working directories numbered from PylpgWorkspace.default_base_index(). Remove the field, or set "
                 f"{PylpgWorkspace.INDEX_ENVIRONMENT_VARIABLE} to choose the base index."
             )
-        return list(UtspLpgConnectorConfig.calcspecs_of_the_households(config, simulation_parameters))
+        return list(LpgHouseholdConfig.calcspecs_of_the_households(config, simulation_parameters))
 
     @staticmethod
     def run_series_requests_of(config: Any, simulation_parameters: SimulationParameters, upstream: Any) -> List[HouseholdRunSeriesRequest]:
@@ -261,7 +261,7 @@ class UtspLpgConnectorConfig(ConfigBase):
             Tuple[LpgCalcSpec, ...]: one calcspec per household.
         """
         households = config.household if isinstance(config.household, list) else [config.household]
-        first_day, last_day = UtspLpgConnectorConfig.lpg_request_days(simulation_parameters)
+        first_day, last_day = LpgHouseholdConfig.lpg_request_days(simulation_parameters)
         lpg_release = PylpgWorkspace.lpg_release()
         mobility_sets = [
             None if mobility_set is None else LpgCatalogueReference.of(mobility_set)
@@ -314,7 +314,7 @@ class UtspLpgConnectorConfig(ConfigBase):
 
     @preset(note="CHR01, a couple both at work, on the shipped predefined profile")
     @classmethod
-    def preset_couple_both_at_work(cls, name: str) -> "UtspLpgConnectorConfig":
+    def preset_couple_both_at_work(cls, name: str) -> "LpgHouseholdConfig":
         """The reference household of this repository: CHR01, a couple both at work.
 
         Every example household and every occupancy fixture in HiSim runs this profile, and it
@@ -397,7 +397,7 @@ class UtspLpgConnectorConfig(ConfigBase):
         name: str = household.Name
         return name
 
-    def _clear_non_key_fields(self, view: "UtspLpgConnectorConfig") -> None:
+    def _clear_non_key_fields(self, view: "LpgHouseholdConfig") -> None:
         """Clear the field that only places the run from the copy hashed into the occupancy cache key.
 
         ``calculation_index_for_local_lpg`` (which working directory the generator used) does not change the profile.
@@ -421,7 +421,7 @@ class UtspLpgConnectorConfig(ConfigBase):
         travel_route_set: Optional[JsonReference] = None,
         transportation_device_set: Optional[JsonReference] = None,
         charging_station_set: Optional[JsonReference] = None,
-    ) -> "UtspLpgConnectorConfig":
+    ) -> "LpgHouseholdConfig":
         """Builds an occupancy reading one household — or several — of the LPG catalogue.
 
         The LoadProfileGenerator's households are a catalogue of hundreds of references, and a
@@ -479,7 +479,7 @@ class UtspLpgConnectorConfig(ConfigBase):
         )
 
 
-class UtspLpgConnector(cp.DataSourceComponent):
+class LpgHousehold(cp.DataSourceComponent):
     """Component that provides data from the LoadProfileGenerator.
 
     This component provides the heating generated, the electricity and water consumed
@@ -509,7 +509,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
     def __init__(
         self,
         my_simulation_parameters: SimulationParameters,
-        config: UtspLpgConnectorConfig,
+        config: LpgHouseholdConfig,
         my_display_config: DisplayConfig = DisplayConfig(),
     ) -> None:
         """Initializes the component; it looks its series up when the run prepares it (:meth:`i_prepare_simulation`).
@@ -519,7 +519,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
             config: the occupancy configuration.
             my_display_config: how the component is shown in the results.
         """
-        self.utsp_config: UtspLpgConnectorConfig = config
+        self.household_config: LpgHouseholdConfig = config
         self.my_simulation_parameters = my_simulation_parameters
         self.config = config
         component_name = self.get_component_name()
@@ -635,7 +635,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
         """Looks the occupancy's run series up in the calculation's prepared series.
 
         The preparation phase made the series before sizing (``HOUSEHOLD_RUN_SERIES``,
-        :meth:`UtspLpgConnectorConfig.run_series_requests_of`); the component keeps a reference to them and computes
+        :meth:`LpgHouseholdConfig.run_series_requests_of`); the component keeps a reference to them and computes
         nothing. A component whose configuration did not pass the phase raises
         :class:`hisim.preparation.store.SeriesNotPreparedError`.
         """
@@ -677,13 +677,13 @@ class UtspLpgConnector(cp.DataSourceComponent):
             SeriesNotPreparedError: if the occupancy's configuration did not pass the preparation phase.
         """
         household_results = self.prepared_series.results_for(self.component_name, PreparedKind.LPG_HOUSEHOLD_RESULT)
-        if self.utsp_config.data_acquisition_mode == LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE:
+        if self.household_config.data_acquisition_mode == LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE:
             return ()
         return household_results
 
     def write_to_report(self):
         """Adds a report entry for this component."""
-        return self.utsp_config.get_string_dict()
+        return self.household_config.get_string_dict()
 
     def get_component_kpi_entries(
         self,
@@ -761,7 +761,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
 
     @staticmethod
     def get_cost_capex(
-        config: UtspLpgConnectorConfig, simulation_parameters: SimulationParameters
+        config: LpgHouseholdConfig, simulation_parameters: SimulationParameters
     ) -> cp.CapexCostDataClass:  # pylint: disable=unused-argument
         """Returns investment cost, CO2 emissions and lifetime."""
         capex_cost_data_class = cp.CapexCostDataClass.get_default_capex_cost_data_class()

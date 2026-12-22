@@ -35,7 +35,7 @@ components:
 
 interface:
   needs:
-    hot_water_demand: {into: [DHWStorage], partner: [UtspLpgConnector]}   # SimpleDHWStorage's default connections
+    hot_water_demand: {into: [DHWStorage], partner: [LpgHousehold]}   # SimpleDHWStorage's default connections
     circuit:          {circuit: dhw, member: DHWStorage}
                       # binds heating.dhw: supply leg and pump are the generator's, the return leg
                       # (WaterTemperatureToHeatGenerator) is this cylinder's, read by the heat pump; the DHW L1 reads

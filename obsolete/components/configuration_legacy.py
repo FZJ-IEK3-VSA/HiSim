@@ -13,7 +13,7 @@ Moved out of `hisim/components/configuration.py` by component sweep decision D-1
 
 Three of their neighbours deliberately stayed behind in `configuration.py`, and this file is
 not the place to look for them. `HouseholdWarmWaterDemandConfig` is live — its class constants
-are read by `loadprofilegenerator_utsp_connector.py` and `simple_water_storage.py`.
+are read by `lpg_household.py` and `simple_water_storage.py`.
 `HydrogenStorageConfig` and `AdvElectrolyzerConfig` belong to the hydrogen chain and are
 decided under D-25/D-29, not here. `GasHeaterConfig`, `PhysicsConfig` and the two emission
 factor tables are untouched.

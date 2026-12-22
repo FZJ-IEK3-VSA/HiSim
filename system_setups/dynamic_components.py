@@ -5,7 +5,7 @@ from typing import Optional
 # import hisim.components.random_numbers
 from hisim.simulator import SimulationParameters, Simulator
 from hisim.config import SizingContext
-from hisim.components import loadprofilegenerator_utsp_connector
+from hisim.components import lpg_household
 from hisim.components import advanced_battery_bslib
 from hisim.components import controller_l1_battery
 from hisim.components import weather
@@ -105,8 +105,8 @@ def setup_function(my_sim: Simulator, my_simulation_parameters: Optional[Simulat
     )
 
     # Build Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
 

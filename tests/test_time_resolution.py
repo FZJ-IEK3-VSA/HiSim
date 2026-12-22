@@ -21,7 +21,7 @@ from hisim.components import room_thermostat
 from hisim.components import (
     building,
     weather,
-    loadprofilegenerator_utsp_connector,
+    lpg_household,
     generic_pv_system,
     advanced_battery_bslib,
     controller_l2_energy_management_system,
@@ -480,17 +480,17 @@ def test_cluster_house_for_several_time_resolutions():
     # which builds the variable name from the component output's pretty name
     # (object_name == component_name). The load-profile generator is configured
     # with the name "UTSPConnector"
-    # (the name every setup passes to UtspLpgConnectorConfig.preset_couple_both_at_work), so its class
-    # name "UtspLpgConnector" does not appear in the yearly-result keys -- match
+    # (the name every setup passes to LpgHouseholdConfig.preset_couple_both_at_work), so its class
+    # name "LpgHousehold" does not appear in the yearly-result keys -- match
     # the configured name instead. PVSystem's and Weather's configured names equal
     # their class names, so their get_classname() matches their yearly-result keys.
-    utsp_connector_name = (
-        loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector").component_id.name
+    lpg_household_name = (
+        lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector").component_id.name
     )
     # Predefined-input components whose aggregated yearly results must be stable
     # across the three time resolutions (15/30/60 min).
     invariant_yearly_component_names = [
-        utsp_connector_name,
+        lpg_household_name,
         generic_pv_system.PVSystem.get_classname(),
         weather.Weather.get_classname(),
     ]
@@ -553,8 +553,8 @@ def test_cluster_house_for_several_time_resolutions():
     # configured component name (Component.component_name == config.component_id.name for this
     # single-building simulation), not by the Python class name. The load-profile
     # generator is configured with the name "UTSPConnector"
-    # (the name every setup passes to UtspLpgConnectorConfig.preset_couple_both_at_work), so its class
-    # name "UtspLpgConnector" does not appear in the opex keys -- match the
+    # (the name every setup passes to LpgHouseholdConfig.preset_couple_both_at_work), so its class
+    # name "LpgHousehold" does not appear in the opex keys -- match the
     # configured name instead. PVSystem's configured name equals its class name, so
     # PVSystem.get_classname() matches its opex key. The opex CSV also contains
     # empty separator rows whose index is read as NaN (a float); skip those before
@@ -565,10 +565,10 @@ def test_cluster_house_for_several_time_resolutions():
     # provides input data and its get_cost_opex returns the default OpexCostDataClass
     # (kpi_tag=None), so it is skipped when the opex CSV is written and therefore has
     # no consumption row. Weather is still asserted in the yearly-results loop above.
-    # utsp_connector_name is defined above, next to the yearly-results loop, because
+    # lpg_household_name is defined above, next to the yearly-results loop, because
     # both the yearly-results and opex CSVs key components by the configured name.
     invariant_opex_component_names = [
-        utsp_connector_name,
+        lpg_household_name,
         generic_pv_system.PVSystem.get_classname(),
     ]
     # Track which invariant components were actually seen so the similarity checks
@@ -692,12 +692,12 @@ def run_cluster_house(
     my_sim.add_component(my_building, connect_automatically=True)
 
     # Build Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
     my_occupancy_config.data_acquisition_mode = (
-        loadprofilegenerator_utsp_connector.LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE
+        lpg_household.LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE
     )
 
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
     # Add to simulator

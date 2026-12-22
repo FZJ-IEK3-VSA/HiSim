@@ -45,12 +45,12 @@ components:
       temperature_modifier: {partner: L2GenericEnergyManagementSystem, optional: true}   # BuildingTemperatureModifier
   UTSPConnector:
     order: 2
-    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
     config:
-      data_acquisition_mode: USE_LOCAL_LPG
+      data_acquisition_mode: USE_COMPUTED_PROFILE
     # no ports: ElectricalPowerConsumption is observed by its tags (RESIDENTS, ranked rank-only by the EMS's own
-    # declaration), and the DHW tank and the Building read it through their default connections from UtspLpgConnector
+    # declaration), and the DHW tank and the Building read it through their default connections from LpgHousehold
   Weather:
     order: 3
     class: hisim.components.weather.Weather

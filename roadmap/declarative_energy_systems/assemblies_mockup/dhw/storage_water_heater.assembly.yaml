@@ -90,7 +90,7 @@ variants:
 
 interface:
   needs:
-    hot_water_demand: {into: [Tank], partner: [UtspLpgConnector]}
+    hot_water_demand: {into: [Tank], partner: [LpgHousehold]}
     electricity: {carrier: electricity, outputs: [Immersion.ElectricityInput], required_when: {energy_carrier: [electricity]}}
     fuel_natural_gas: {carrier: natural_gas, outputs: [Burner.EnergyDemandDhw], required_when: {energy_carrier: [natural_gas]}}
     fuel_lpg:    {carrier: lpg, outputs: [Burner.EnergyDemandDhw], required_when: {energy_carrier: [lpg]}}   # † carrier

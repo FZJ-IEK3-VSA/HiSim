@@ -103,7 +103,7 @@ class TestTheModeTheMvpUses:
     def test_the_predefined_mode_names_the_acquisition_mode_hisim_takes(self) -> None:
         """Written explicitly so the connector's own fallback chain is never entered."""
         assert OccupancyMode.PREDEFINED_CHR01.acquisition_mode == "USE_PREDEFINED_PROFILE"
-        assert OccupancyMode.LOCAL_LPG.acquisition_mode == "USE_LOCAL_LPG"
+        assert OccupancyMode.LOCAL_LPG.acquisition_mode == "USE_COMPUTED_PROFILE"
 
     def test_the_household_reference_uses_the_capitalised_keys_the_codec_reads(self) -> None:
         """``name``/``guid`` deserialise silently into an empty reference; ``Name``/``Guid`` do not."""

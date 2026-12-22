@@ -3,7 +3,7 @@
 A configuration class names its steps in the class constant ``PREPARATION_STEPS``, the way it names its sizing
 contributions in ``SIZING_CONTRIBUTIONS``::
 
-    class UtspLpgConnectorConfig(ConfigBase):
+    class LpgHouseholdConfig(ConfigBase):
         PREPARATION_STEPS: ClassVar[Tuple[PreparationStep, ...]] = (
             PreparationStep(
                 kind=PreparedKind.LPG_HOUSEHOLD_RESULT,
@@ -135,7 +135,7 @@ class PreparationStep:
     def steps_of(cls, config_class: type) -> Tuple["PreparationStep", ...]:
         """Return the steps a configuration class declares, empty for a class without preparation work.
 
-        Example: ``PreparationStep.steps_of(UtspLpgConnectorConfig)`` gives the household's two steps,
+        Example: ``PreparationStep.steps_of(LpgHouseholdConfig)`` gives the household's two steps,
         ``PreparationStep.steps_of(BatteryConfig)`` gives ``()``.
 
         Args:

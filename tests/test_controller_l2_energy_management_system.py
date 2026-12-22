@@ -17,7 +17,7 @@ import hisim.simulator as sim
 from hisim.simulator import SimulationParameters
 from hisim.components import heating_curve
 from hisim.components import room_thermostat
-from hisim.components import loadprofilegenerator_utsp_connector
+from hisim.components import lpg_household
 from hisim.components import weather
 from hisim.components import (
     building,
@@ -145,8 +145,8 @@ def test_house(
     my_sim.add_component(my_building, connect_automatically=True)
 
     # Build Occupancy
-    my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    my_occupancy = loadprofilegenerator_utsp_connector.UtspLpgConnector(
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
     # Add to simulator
@@ -658,7 +658,7 @@ def test_the_kpi_block_finds_a_dispatch_port_that_is_not_named_after_a_class() -
     """Catches a per-participant KPI going missing because the port carries no class name.
 
     The KPI block used to find the residents' electricity target by looking for the string
-    ``UtspLpgConnector`` inside the port's name, which only the legacy wiring puts there: an
+    ``LpgHousehold`` inside the port's name, which only the legacy wiring puts there: an
     energy-system file names the very same port ``DispatchFor<instance>_<output>``. While the
     manager still declared a target port for every device it might ever meet, the substring found
     that phantom and the KPI came out anyway; once the phantoms went, five declarative houses
@@ -674,7 +674,7 @@ def test_the_kpi_block_finds_a_dispatch_port_that_is_not_named_after_a_class() -
         source_unit=lt.Units.WATT,
         output_description="Target electricity for Occupancy. ",
     )
-    assert "UtspLpgConnector" not in dispatch_output.field_name
+    assert "LpgHousehold" not in dispatch_output.field_name
     residents_output = _wire_measured_participant(manager, "UTSPConnector", lt.ComponentType.RESIDENTS, 1)
     results = pd.DataFrame({dispatch_output.field_name: [-1000.0, -1000.0]})
 

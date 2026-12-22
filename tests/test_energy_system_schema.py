@@ -494,7 +494,7 @@ def test_car_twin_charging_station_set_and_json_reference_fields_are_validated(v
     shorthand["components"]["L1EVChargeControl_1"]["config"]["charging_station_set"] = "Charging At Home with 11 kW"
     assert errors_of(validator, shorthand)
 
-    occupancy_class = "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector"
+    occupancy_class = "hisim.components.lpg_household.LpgHousehold"
     valid_list = Documents.with_entry(
         {
             "class": occupancy_class,

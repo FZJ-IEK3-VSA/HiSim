@@ -1611,7 +1611,7 @@
       "retrieved": "2026-12-21",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_home_charger. Excerpt: \"an average measure of 9kgCO2e per kg of product weight\" Page opened by the first estimator for batch 2026-12-22_de_ventilation. Excerpt: \"the average is 9kgCO2e/kg (excluding refrigerant)\""
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_home_charger. Excerpt: \"an average measure of 9kgCO2e per kg of product weight\" Page opened by the first estimator for batches 2026-12-22_de_ventilation, 2026-12-22_de_controls_and_appliances. Excerpt: \"the average is 9kgCO2e/kg (excluding refrigerant)\""
     },
     {
       "id": "src_web_42watt_magazin_rollladenkasten_daemmen",
@@ -2450,7 +2450,7 @@
       "retrieved": "2026-12-22",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_assessments, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading. Excerpt: \"Die Steuer betr\u00e4gt f\u00fcr jeden steuerpflichtigen Umsatz 19 Prozent der Bemessungsgrundlage\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_assessments, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_de_controls_and_appliances. Excerpt: \"Die Steuer betr\u00e4gt f\u00fcr jeden steuerpflichtigen Umsatz 19 Prozent der Bemessungsgrundlage\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_iwu_fileadmin_publikationen_energie_2024_iwu_muelleretal_wor",
@@ -2580,7 +2580,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading. Excerpt: \"Polystyrol expandiert (EPS)\" Excerpt: \"Steinwolle\" Excerpt: \"Zementputz\" Excerpt: \"Glaswolle\" Excerpt: \"Gipskartonplatte\" Excerpt: \"Stahlblech, verzinkt\" Excerpt: \"Polyurethan (PUR/PIR)\" Excerpt: \"Tonziegel\" Excerpt: \"Weichfaserplatte\" Excerpt: \"Polystyrol extrudiert (XPS)\" Excerpt: \"Dichtungsbahn bitumin\u00f6s\" Excerpt: \"3-IV Verglasung (Glasfl\u00e4che)\" Excerpt: \"Fensterrahmen Holz (Rahmenfl\u00e4che)\" Excerpt: \"Fensterrahmen Kunststoff/PVC (Rahmenfl\u00e4che)\" Excerpt: \"Silicon-Fugenmasse\" Excerpt: \"Kautschukdichtungsmasse\" Excerpt: \"Abluftanlage K\u00fcche und Bad\" Excerpt: \"Polyvinylchlorid (PVC)\" Excerpt: \"Anstrich, wasserverd\u00fcnnbar, 2 Anstriche\" Excerpt: \"Faserzement-Dachschindel\" Excerpt: \"Zementm\u00f6rtel\" Excerpt: \"Backstein\" Excerpt: \"Faserzementplatte gross\" Excerpt: \"Aluminiumprofil, blank\" Excerpt: \"Betonziegel\" Excerpt: \"Natursteinplatte geschnitten, 15 mm\" Excerpt: \"Titanzinkblech\" Excerpt: \"Aluminiumblech, blank\" Excerpt: \"Polyethylen (PE)\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_facades, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_de_controls_and_appliances. Excerpt: \"Polystyrol expandiert (EPS)\" Excerpt: \"Steinwolle\" Excerpt: \"Zementputz\" Excerpt: \"Glaswolle\" Excerpt: \"Gipskartonplatte\" Excerpt: \"Stahlblech, verzinkt\" Excerpt: \"Polyurethan (PUR/PIR)\" Excerpt: \"Tonziegel\" Excerpt: \"Weichfaserplatte\" Excerpt: \"Polystyrol extrudiert (XPS)\" Excerpt: \"Dichtungsbahn bitumin\u00f6s\" Excerpt: \"3-IV Verglasung (Glasfl\u00e4che)\" Excerpt: \"Fensterrahmen Holz (Rahmenfl\u00e4che)\" Excerpt: \"Fensterrahmen Kunststoff/PVC (Rahmenfl\u00e4che)\" Excerpt: \"Silicon-Fugenmasse\" Excerpt: \"Kautschukdichtungsmasse\" Excerpt: \"Abluftanlage K\u00fcche und Bad\" Excerpt: \"Polyvinylchlorid (PVC)\" Excerpt: \"Anstrich, wasserverd\u00fcnnbar, 2 Anstriche\" Excerpt: \"Faserzement-Dachschindel\" Excerpt: \"Zementm\u00f6rtel\" Excerpt: \"Backstein\" Excerpt: \"Faserzementplatte gross\" Excerpt: \"Aluminiumprofil, blank\" Excerpt: \"Betonziegel\" Excerpt: \"Natursteinplatte geschnitten, 15 mm\" Excerpt: \"Titanzinkblech\" Excerpt: \"Aluminiumblech, blank\" Excerpt: \"Polyethylen (PE)\" Excerpt: \"Messing- /Baubronzeblech\" Excerpt: \"Kupferblech, blank\""
     },
     {
       "id": "src_web_co2online_modernisieren_und_bauen_daemmung_innendaemmung",
@@ -3297,6 +3297,207 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers Germany and Austria and more classes than this batch: a class whose two estimates disagree on any value, or rest on pages of far countries, is not committed. Service life, maintenance and embodied CO2 are one estimate for both countries. Before making the first estimate, the first estimator had seen both estimates of the Irish and Dutch rounds and the placeholder and migrated rows of Germany and Austria; the second was told to read no other file on the machine. Values an official page states are rated judgement like the rest, because no citation archive exists yet that could hold the page. No page seen only as a search result is used.",
       "estimate_batch": "2026-12-22_de_window_shading"
+    },
+    {
+      "id": "src_web_gelbeseiten_projektplaner_energieberatung_heizkoerpernische",
+      "citation": "gelbeseiten.de: Heizk\u00f6rpernische d\u00e4mmen | Energieberatung von Gelbe Seiten",
+      "url": "https://www.gelbeseiten.de/projektplaner/energieberatung/heizkoerpernische-daemmen-das-muessen-sie-beachten",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"kosten pro Heizk\u00f6rper selten mehr als 20 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_oekotest_freizeit_technik_heizkosten_senken_lohnt_sich_die_r",
+      "citation": "oekotest.de: Runter mit den Heizkosten: Lohnt sich die Reflexionsfolie hinter dem Heizk\u00f6rper? - \u00d6KO-TEST",
+      "url": "https://www.oekotest.de/freizeit-technik/Heizkosten-senken-Lohnt-sich-die-Reflexionsfolie-hinter-dem-Heizkoerper_15084_1.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"Die Preise liegen zwischen 5 und 15 Euro pro Quadratmeter.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_vattenfall_infowelt_energie_nachhaltig_heizen_heizkoerpernis",
+      "citation": "vattenfall.de: Heizk\u00f6rpernischen d\u00e4mmen spart Energie | Vattenfall",
+      "url": "https://www.vattenfall.de/infowelt-energie/nachhaltig-heizen/heizkoerpernische-daemmen",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"kosten wenige Euro pro Quadratmeter\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_enpal_waermepumpe_thermostat_wechseln",
+      "citation": "enpal.de: Thermostat wechseln. So geht's - Anleitung, Kosten, Tipps",
+      "url": "https://www.enpal.de/waermepumpe/thermostat-wechseln",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"80\u2013150 \u20ac komplett\" Excerpt: \"Bridge/Gateway (bei Smart) 50\u2013100 \u20ac\" Excerpt: \"50\u2013100 \u20ac\" Excerpt: \"30\u201350 \u20ac pro Thermostat\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_greenox_group_thermostat_heizung_wechseln",
+      "citation": "greenox-group.de: Thermostat der Heizung wechseln: Anleitung & Kosten \u2014 GREENOX",
+      "url": "https://greenox-group.de/thermostat-heizung-wechseln/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"Montage durch Fachbetrieb + 30\u201360 \u20ac / St\u00fcck\""
+    },
+    {
+      "id": "src_web_interhyp_ratgeber_wohnen_thermostat_nachruestung",
+      "citation": "interhyp.de: Thermostat nachr\u00fcsten: Ein Schl\u00fcssel zur Energieeinsparung",
+      "url": "https://www.interhyp.de/ratgeber/wohnen/thermostat-nachruestung/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"klassische mechanische Thermostate f\u00fcr unter 50 Euro pro St\u00fcck\" Excerpt: \"muss bei programmierbaren oder Smart-Thermostaten mit deutlich mehr gerechnet werden\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_reduco_blog_heizung_smarte_thermostate_kosten_vergleich",
+      "citation": "reduco.ai: Smarte Thermostate 2026: Vergleich, Kosten & Einsparpotenzial",
+      "url": "https://reduco.ai/blog/heizung/smarte-thermostate-kosten-vergleich",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"Smarte Heizk\u00f6rperthermostate kosten 40\u2013100 EUR pro Heizk\u00f6rper\" Excerpt: \"29,99 EUR/Jahr\""
+    },
+    {
+      "id": "src_web_test_kuehlschraenke_im_test_4735177_5008990",
+      "citation": "test.de: K\u00fchl-Gefrierkombinationen & K\u00fchlschr\u00e4nke im Test | Stiftung Warentest",
+      "url": "https://www.test.de/Kuehlschraenke-im-Test-4735177-5008990/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"Die Kosten der gro\u00dfen, erh\u00e4ltlichen Modelle reichen von rund 600 bis 1 200 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_test_waschmaschinen_im_test_4296800_0",
+      "citation": "test.de: Waschmaschinen im Test: Die Besten sind gr\u00fcndlich, sparsam und langlebig | Stiftung Warentest",
+      "url": "https://www.test.de/Waschmaschinen-im-Test-4296800-0/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"Sie kosten zwischen rund 330 und mehr als 1 200 Euro.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_test_geschirrspueler_im_test_4685888_0",
+      "citation": "test.de: Geschirrsp\u00fcler im Test: Die besten Sp\u00fclmaschinen | Stiftung Warentest",
+      "url": "https://www.test.de/Geschirrspueler-im-Test-4685888-0/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"kosten rund 450 bis 1 600 Euro\" Excerpt: \"450 bis 1 600 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_test_waeschetrockner",
+      "citation": "test.de: W\u00e4schetrockner-Test: W\u00e4rmepumpentrockner im Vergleich | Stiftung Warentest",
+      "url": "https://www.test.de/waeschetrockner",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"Die gepr\u00fcften W\u00e4rmepumpentrockner kosten zwischen rund 400 und 1 100 Euro.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_test_kuehlschraenke",
+      "citation": "test.de: K\u00fchl-Gefrierkombinationen & K\u00fchlschr\u00e4nke im Test | Stiftung Warentest",
+      "url": "https://www.test.de/kuehlschraenke",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"ab etwa 300 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_europa_uploads_consumer_bop_appliances_pdf",
+      "citation": "eplca.jrc.ec.europa.eu: Consumer_BoP_appliances.pdf",
+      "url": "https://eplca.jrc.ec.europa.eu/uploads/Consumer_BoP_appliances.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"86.03 kg for the BAT refrigerator device\" Excerpt: \"14 kg/kW\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_mitsubishielectric_pdf_download_full_4926",
+      "citation": "library.mitsubishielectric.co.uk: 4926",
+      "url": "https://library.mitsubishielectric.co.uk/pdf/download_full/4926",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"A1: Material extraction\" Excerpt: \"913\" Excerpt: \"196.6\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_adac_rund_ums_fahrzeug_elektromobilitaet_laden_wallbox_koste",
+      "citation": "adac.de: Wallbox: Das kosten private Ladestationen plus Installation 2026",
+      "url": "https://www.adac.de/rund-ums-fahrzeug/elektromobilitaet/laden/wallbox-kosten/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"grob mit 1200 bis 3500 Euro inklusive Ger\u00e4t und Installation\" Excerpt: \"zwischen 500 und 3000 Euro\" Excerpt: \"grob mit 1200 bis 3500 Euro inklusive Ger\u00e4t und Installation rechnen\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_legrand_pim_document_pep_lgrp_02161_v01_01_en_pdf",
+      "citation": "assets.legrand.com: PEP_LGRP-02161-V01.01-EN.pdf",
+      "url": "https://assets.legrand.com/pim/DOCUMENT/PEP_LGRP-02161-V01.01-EN.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"4.11E+01\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_se_storage_7745e5c2c6ede8b6cf2ee01b6166ebad7ac5bc26b0db21e19",
+      "citation": "garo.se: GARO%20Entity%20%28EN%29%20Product%20Environmental%20Profile%20%28PEP%29_2025_GARO-0001-V01.01-EN.pdf",
+      "url": "https://garo.se/storage/7745E5C2C6EDE8B6CF2EE01B6166EBAD7AC5BC26B0DB21E19BA0E895E0998B59/b39215333af54d22bf27d32d96f90d76/pdf/media/d4afd2e1452e4420b3fd68d2fea12a84/GARO%20Entity%20%28EN%29%20Product%20Environmental%20Profile%20%28PEP%29_2025_GARO-0001-V01.01-EN.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"1.11E+02\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_adac_rund_ums_haus_wohnen_haushalt_klimaanlage_mit_einbau_ko",
+      "citation": "adac.de: Klimaanlage mit Einbau: Das ist erlaubt und so hoch sind die Kosten",
+      "url": "https://www.adac.de/rund-ums-haus/wohnen/haushalt/klimaanlage-mit-einbau-kosten/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"Monosplit-Anlage (1 Au\u00dfenger\u00e4t, 1 Innenger\u00e4t): circa 2000 bis 5000 Euro\" Excerpt: \"Eine einfache Wartung durch einen Fachbetrieb kostet circa 100 bis 200 Euro.\" Excerpt: \"circa 2000 bis 5000 Euro\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_solar_p_21771",
+      "citation": "solar.red: Klimaanlage einbauen: Kosten 2026 mit Montage",
+      "url": "https://solar.red/?p=21771",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_de_controls_and_appliances. Excerpt: \"Single-Split, 1 Raum 600 bis 2.000 \u20ac 1.300 bis 2.000 \u20ac 1.900 bis 4.000 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_22_de_controls_and_appliances",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): prices of heating controls, radiator reflector panels, large appliances, a home charger and a split air conditioner in Germany",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers Germany and Austria and more classes than this batch: a class whose two estimates disagree on any value, or rest on pages of far countries, is not committed. Service life, maintenance and embodied CO2 are one estimate for both countries. Before making the first estimate, the first estimator had seen both estimates of the Irish and Dutch rounds and the placeholder and migrated rows of Germany and Austria; the second was told to read no other file on the machine. Values an official page states are rated judgement like the rest, because no citation archive exists yet that could hold the page. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_de_controls_and_appliances"
     }
   ]
 }

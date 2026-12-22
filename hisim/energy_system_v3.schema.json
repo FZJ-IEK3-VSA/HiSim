@@ -7019,7 +7019,18 @@
                           "DK",
                           "NL",
                           "BG",
-                          "DENVER_INTL_AP"
+                          "DENVER_INTL_AP",
+                          "ES_BI",
+                          "ES_SS",
+                          "ES_VI",
+                          "ES_NA",
+                          "ES_LO",
+                          "ES_HU",
+                          "ES_Z",
+                          "ES_L",
+                          "ES_T",
+                          "ES_GI",
+                          "ES_B"
                         ]
                       },
                       "heating_reference_temperature_in_celsius": {
@@ -7035,7 +7046,8 @@
                               "DWD_10MIN",
                               "ERA5",
                               "DWD_15MIN",
-                              "EPW"
+                              "EPW",
+                              "OPEN_METEO"
                             ]
                           },
                           {
@@ -7065,7 +7077,8 @@
                           "DWD_10MIN",
                           "ERA5",
                           "DWD_15MIN",
-                          "EPW"
+                          "EPW",
+                          "OPEN_METEO"
                         ]
                       },
                       "heating_reference_temperature_in_celsius": {
@@ -7093,7 +7106,8 @@
                       "DWD_10MIN",
                       "ERA5",
                       "DWD_15MIN",
-                      "EPW"
+                      "EPW",
+                      "OPEN_METEO"
                     ]
                   },
                   "heating_reference_temperature_in_celsius": {

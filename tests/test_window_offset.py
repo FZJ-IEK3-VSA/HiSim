@@ -61,6 +61,7 @@ class ShippedSources:
         WeatherDataSourceEnum.DWD_10MIN: "dwd_10min_data/dwd_10min_2021-2022_AACHEN_6.08_50.77.csv",
         WeatherDataSourceEnum.DWD_15MIN: "dwd_15min_data/dwd_15min_2024_Duesseldorf_6.7686_51.2960.csv",
         WeatherDataSourceEnum.EPW: "EPW/Denver_Intl_AP/725650TYCST.epw",
+        WeatherDataSourceEnum.OPEN_METEO: "open_meteo/spain/bilbao-airport_43.298_-2.906_2019.csv",
     }
 
     #: The first label of each reader's raw frame: the anchor the source's own rows carry.
@@ -72,6 +73,7 @@ class ShippedSources:
         WeatherDataSourceEnum.DWD_15MIN: "2021-01-01 00:00:00+00:00",
         WeatherDataSourceEnum.ERA5: "2021-01-01 00:00:00+00:00",
         WeatherDataSourceEnum.EPW: "2021-01-01 00:30:00-07:00",
+        WeatherDataSourceEnum.OPEN_METEO: "2021-01-01 00:00:00+00:00",
     }
 
     #: The first label of the one-minute frame the producer computes from: the hourly sources are
@@ -84,6 +86,7 @@ class ShippedSources:
         WeatherDataSourceEnum.DWD_15MIN: "2021-01-01 00:00:00+00:00",
         WeatherDataSourceEnum.ERA5: "2021-01-01 00:00:00+00:00",
         WeatherDataSourceEnum.EPW: "2021-01-01 00:00:00-07:00",
+        WeatherDataSourceEnum.OPEN_METEO: "2021-01-01 00:00:00+00:00",
     }
 
     @classmethod

@@ -100,6 +100,7 @@ class WeatherDataSourceEnum(str, Enum):
     ERA5 = "ERA5"
     DWD_15MIN = "DWD_15MIN"
     EPW = "EPW"
+    OPEN_METEO = "OPEN_METEO"
 
 
 class WeatherSourceFiles:
@@ -124,6 +125,7 @@ class WeatherSourceFiles:
         WeatherDataSourceEnum.DWD_15MIN: ("",),
         WeatherDataSourceEnum.ERA5: ("",),
         WeatherDataSourceEnum.EPW: ("",),
+        WeatherDataSourceEnum.OPEN_METEO: ("",),
     }
 
     #: What a suffix contributes when no file of that name exists. A ``.csv`` beside a DWD test
@@ -201,6 +203,7 @@ class WeatherSourceFiles:
         WeatherDataSourceEnum.DWD_10MIN: ("year", 2),
         WeatherDataSourceEnum.DWD_15MIN: ("year", 2),
         WeatherDataSourceEnum.ERA5: ("year", 2),
+        WeatherDataSourceEnum.OPEN_METEO: ("year", 2),
     }
 
     @classmethod
@@ -336,10 +339,12 @@ class RelativeHumidity:
       over the stations exactly as the file's temperature is.
     - ``ERA5``: the ``relative_humidity`` column of the export; ERA5 publishes the 2 m dew point, from
       which the export computes it.
+    - ``OPEN_METEO``: the ``relative_humidity`` column, Open-Meteo's own ``relative_humidity_2m``.
     - ``EPW``: field 9 of every hourly record, which the EnergyPlus weather format names
       ``Relative Humidity``; the file has no column header, the reader names the fields.
 
-    The provenance of the shipped files is in ``hisim/inputs/weather/humidity_provenance.md``.
+    The provenance of the shipped files is in ``hisim/inputs/weather/humidity_provenance.md`` and, for
+    ``OPEN_METEO``, in ``hisim/inputs/weather/open_meteo/README.md``.
 
     An hourly source is padded back to midnight with its first humidity sample, not with the zero the
     other columns get (:func:`interpolate`).
@@ -366,6 +371,7 @@ class RelativeHumidity:
         WeatherDataSourceEnum.DWD_10MIN: "relative_humidity",
         WeatherDataSourceEnum.DWD_15MIN: "relative_humidity",
         WeatherDataSourceEnum.ERA5: "relative_humidity",
+        WeatherDataSourceEnum.OPEN_METEO: "relative_humidity",
         WeatherDataSourceEnum.EPW: "Relative Humidity",
     }
 
@@ -419,6 +425,7 @@ SUB_HOURLY_SOURCES: FrozenSet[WeatherDataSourceEnum] = frozenset(
         WeatherDataSourceEnum.DWD_10MIN,
         WeatherDataSourceEnum.DWD_15MIN,
         WeatherDataSourceEnum.ERA5,
+        WeatherDataSourceEnum.OPEN_METEO,
     }
 )
 
@@ -545,7 +552,7 @@ def read_source_data(inputs: WeatherSeriesInputs) -> pd.DataFrame:
         raw_data = read_dwd_10min_data(filepath, inputs.year)
     elif inputs.data_source == WeatherDataSourceEnum.DWD_15MIN:
         raw_data = read_dwd_15min_data(filepath, inputs.year)
-    elif inputs.data_source == WeatherDataSourceEnum.ERA5:
+    elif inputs.data_source in (WeatherDataSourceEnum.ERA5, WeatherDataSourceEnum.OPEN_METEO):
         raw_data = read_era5_data(filepath, inputs.year)
     elif inputs.data_source == WeatherDataSourceEnum.EPW:
         raw_data = read_epw_data(filepath, inputs.year)
@@ -795,7 +802,7 @@ class StationHeader:
     """Where each weather file format names its station and coordinates, and how to read them by name.
 
     Every format states the station in a header, under labels of its own: the CSV exports (NSRDB
-    15-minute, DWD 10- and 15-minute, ERA5) in a first row of column names over a second row of values,
+    15-minute, DWD 10- and 15-minute, ERA5, Open-Meteo) in a first row of column names over a second row of values,
     the ``.dat`` files of the DWD test reference years and the hourly NSRDB data in ``label : value``
     lines. The header is read by those labels and never by position, because the formats do not agree
     on an order: the DWD and ERA5 exports put the longitude before the latitude, and a reader that took
@@ -808,6 +815,7 @@ class StationHeader:
         WeatherDataSourceEnum.DWD_10MIN: ("location", "latitude", "longitude"),
         WeatherDataSourceEnum.DWD_15MIN: ("location", "latitude", "longitude"),
         WeatherDataSourceEnum.ERA5: ("location", "latitude", "longitude"),
+        WeatherDataSourceEnum.OPEN_METEO: ("location", "latitude", "longitude"),
     }
 
     #: The labels of the station's name, latitude and longitude in a ``.dat`` header (German: place,
@@ -1383,6 +1391,7 @@ def read_era5_data(filepath: str, year: int) -> pd.DataFrame:
 
     https://cds.climate.copernicus.eu/cdsapp#!/dataset/reanalysis-era5-single-levels?tab=overview
 
+    Open-Meteo delivers its historical weather in the same convention, so its files (``OPEN_METEO``) are read here too.
     ERA5 stamps its rows in UTC, whatever the place, and gives the two kinds of columns a different meaning:
 
     - Temperature, humidity, pressure and wind are the values **at** the stamp.
@@ -1414,7 +1423,7 @@ def read_era5_data(filepath: str, year: int) -> pd.DataFrame:
     expected_stamps = np.column_stack([hours_of_a_year.month, hours_of_a_year.day, hours_of_a_year.hour, hours_of_a_year.minute])
     if not np.array_equal(stamps, expected_stamps):
         raise ValueError(
-            f"The rows of the weather file {filepath!r} (ERA5) are not the {len(hours_of_a_year)} full hours of a 365-day year "
+            f"The rows of the weather file {filepath!r} are not the {len(hours_of_a_year)} full hours of a 365-day year "
             f"in order, from 1 January 00:00 UTC; it holds {len(data)} rows."
         )
 

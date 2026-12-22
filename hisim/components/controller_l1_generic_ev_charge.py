@@ -14,6 +14,7 @@ from hisim.simulationparameters import SimulationParameters
 from hisim import component as cp
 from hisim import loadtypes as lt
 from hisim import log
+from hisim.components import car_driving
 from hisim.components import generic_car
 from hisim.components import advanced_ev_battery_bslib
 from hisim.components import controller_l2_energy_management_system
@@ -194,9 +195,10 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
     between the passes of a step.
 
     Components to connect to:
-    (1) Car (generic_car)
-    (2) Car Battery (advanced_ev_battery_bslib)
-    (3) EMS (controller_l2_energy_management_system) - optional
+    (1) Car (generic_car), for what it uses to drive
+    (2) CarDriving (car_driving) of the same car, for where it is
+    (3) Car Battery (advanced_ev_battery_bslib)
+    (4) EMS (controller_l2_energy_management_system) - optional
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
@@ -311,6 +313,7 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
         )
 
         self.add_default_connections(self.get_default_connections_from_generic_car())
+        self.add_default_connections(self.get_default_connections_from_car_driving())
         self.add_default_connections(self.get_default_connections_advanced_battery())
         self.add_default_connections(self.get_default_connections_from_energy_management_system())
 
@@ -326,8 +329,17 @@ class L1Controller(cp.StatelessComponent, cp.L1ControllerComponent):
                 generic_car.Car.ElectricityOutput,
             )
         )
-        connections.append(cp.ComponentConnection(L1Controller.CarLocation, car_classname, generic_car.Car.CarLocation))
         return connections
+
+    @staticmethod
+    def get_default_connections_from_car_driving() -> List[cp.ComponentConnection]:
+        """Return the connection from the car's driving: where the car is.
+
+        Returns:
+            One connection, from :attr:`CarDriving.CarLocation` to :attr:`CarLocation`.
+        """
+        driving_class = car_driving.CarDriving
+        return [cp.ComponentConnection(L1Controller.CarLocation, driving_class.get_classname(), driving_class.CarLocation)]
 
     def get_default_connections_advanced_battery(self) -> List[cp.ComponentConnection]:
         """Default connections of car battery in ev charge controller."""

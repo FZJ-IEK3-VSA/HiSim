@@ -111,6 +111,9 @@ that returns declares its step then. This narrows D1's list.
 
 **D15 — A system with several providers of one prepared kind is refused until a file needs it** (owner,
 2026-12-21). No `prepared_sources` block is added to the file format now.
+*Amendment (PR 17):* a configuration may name the component its step reads from, in a field of its own
+(`PreparationStep.provider_name_of`). `CarDriving` does, because one occupancy per flat is planned and equal household
+names will then be normal. A step without such a name still refuses several providers.
 
 **D16 — The LPG result's key is the calcspec plus the automatic code fingerprint** (owner, 2026-12-21), as for
 every other producer; no hand-raised version. This does not bring back the recomputation of 2026-12-20: a local
@@ -239,7 +242,7 @@ The steps this spec builds:
 | `WEATHER_SERIES` | `WeatherConfig` | – | `WeatherSeriesInputs`, unchanged | the year's series |
 | `PV_POWER_RATIO_SERIES` | `PVSystemConfig` | weather | `PvSeriesInputs`, unchanged | AC, DC and solar power ratios over the window (dimensionless) |
 | `BUILDING_SOLAR_GAIN_SERIES` | `BuildingConfig` | weather | `SolarGainsInputs`, unchanged | the solar gains through windows over the window, in W |
-| `CAR_DRIVING_SERIES` | `CarDrivingConfig` (new) | LPG household result | the LPG result's key, the car's name, the run's window and timestep | location code and driven distance in m per timestep |
+| `CAR_DRIVING_SERIES` | `CarDrivingConfig` (new): the occupancy's component name, the household's position in its list counted from 1, the car's name as the LPG writes it | LPG household result of the occupancy named | the LPG result's key, the car's name, the run's window and timestep | location code and driven distance in m per timestep |
 
 The wind turbine has no row (D13): `generic_windturbine` was retired to `obsolete/` in #680 and no component on
 main reads a wind series.
@@ -251,7 +254,8 @@ main reads a wind series.
   exactly one provider of the kind. No provider, or several, fails the plan with an error naming the reader, the
   kind and the candidates. This is the sizing engine's rule for a fact with one provider. No recorded file has two
   weathers or a car beside two occupancies. Several providers are refused until a file needs them (D15); the
-  first such file is expected with the multi-zone building, when a car stands beside one occupancy per unit.
+  first such file is expected with the multi-zone building, when a car stands beside one occupancy per unit. Since PR 17
+  a car's step is bound to the occupancy its configuration names, so several occupancies are no obstacle for it.
 - **Order.** `PreparationPlan` sorts the kinds topologically by `reads`: `LPG_HOUSEHOLD_RESULT` and
   `WEATHER_SERIES` first, then the kinds that read them. Within a kind the configurations keep the order they were
   given: the order of the entries in the expanded energy-system file, or the order of the list a Python setup
@@ -306,7 +310,8 @@ the pipeline's first two steps, the TABULA row and the areas.
   their job. Both fields, both `SizingContext` facts, their `Size` terms and the two `identity_facts`
   contributions are deleted, and the translator's removal of the recorded `weather_identity` with them. As built
   (PR 15) for the weather: an old file that states the field is refused by `EF-17`, and one that names it under
-  `sizing_sources`, as every realized file does, by `EF-43`. The occupancy's goes in PR 17.
+  `sizing_sources`, as every realized file does, by `EF-43`. The occupancy's went in PR 17 and
+  is refused in the same way.
 - **One-time cache misses.**
   - LPG household results: every entry misses when the key changes from the configuration's JSON to the calcspec
     (PR 4), when the seeds change (PR 7), when the LPG release changes (PR 8) and when the cars and the flexibility
@@ -315,7 +320,7 @@ the pipeline's first two steps, the TABULA row and the areas.
     with it the request, did not change. PR 16 also renamed the record and took out of the three fingerprinted
     files every name that PR 17 to 19 change, so none of them has to move this key.
   - Car driving series: missed once already in PR 1, once more in PR 16 (the producer reads the record's location
-    codes) and will miss a last time in PR 17 (the request names the LPG result's key). Cheap: seconds per car. The miss of PR 1: the producer's code fingerprint hashes the name and source of
+    codes) and a last time in PR 17 (the request names the LPG result's key). Cheap: seconds per car. The miss of PR 1: the producer's code fingerprint hashes the name and source of
     every module it imports and of the packages above them, and the LPG time conversion moved from
     `hisim/components/shared/lpg_local_time.py` to `hisim/lpg/local_time.py`. For the same reason
     `hisim/lpg/__init__.py` stays import-free and lists no module: every producer that imports a module of
@@ -574,7 +579,13 @@ configuration's step got.
   that no value is lost on the way; that the two LPG builds give the same numbers needs one comparison with the real
   service (§11).
 - **Goldens.** Every PR marked "no number changes" in §9 passes the golden gate without a re-bless. The
-  `CarDriving` PR is verified by a script that compares every value of the renamed keys.
+  `CarDriving` PR is verified by a script that compares every value of the renamed keys. As built (PR 17), the results of the
+  car household are not equal bit for bit over a whole year, although no calculation changed. The car's location used to be
+  an output of the car, which a pass evaluates after the charge controller; as a data source it is there in the first pass.
+  The number of passes changes in 109 of 35,040 steps at 900 s, the values of one step by about 1e-15, and a year of
+  thermostat decisions makes that visible: 6e-8 of the grid electricity, up to 1e-3 of the other yearly sums (6e-3 of the
+  emitters' shortfall). With the location evaluated at its old place,
+  every column and every pass count equals the old ones bit for bit.
 - **The plan.** Unit tests of `PreparationPlan`: order from `reads`, the own configuration before another
   provider, no provider, several providers, a cycle, duplicate requests computed once.
 - **The rule of §4.4.** The generic test; a test double whose step reads a sized field must fail it.
@@ -703,7 +714,7 @@ changes.
 | 14 | The building's solar-gains step | same |
 | 15 | `weather_identity` and the whole-series SimRepository entries removed; B9 narrowed; 42 twins re-recorded; the translator's removal deleted | same |
 | 16 | The cars and the flexibility events as typed records in `LpgHouseholdResult` (the new name of `LpgMinuteProfile`); `GenericCarInformation` reduced to them; every car of a household is read, not only the first by name | same; every LPG and car entry misses once (§4.5) |
-| 17 | `CarDriving` with its step and two ports; `Car` reads the port; the charge controller's wire moves; `CarProfileHandover` and `occupancy_identity` go; car twins re-recorded | same values, **golden keys renamed** |
+| 17 | `CarDriving` with its step and two ports; `Car` reads the port; the charge controller's wire moves; `CarProfileHandover` and `occupancy_identity` go; car twins re-recorded | same calculation, year-long runs differ in the last digits through the order of evaluation (§6), **golden keys renamed** |
 | 18 | The class and module `UtspLpgConnector` renamed, with the mode's spelling in the files (D8); 45 files, schema | same |
 | 19 | The instance `UTSPConnector` renamed (D8); golden update proven value-equal by a script | same values, **golden keys renamed** in 95 goldens |
 

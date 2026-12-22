@@ -229,7 +229,8 @@ class PilotWireFormat:
         ),
         "SumBuilderConfig": ("standard",),
         "TransformerConfig": ("standard",),
-        "CarConfig": (),
+        "CarConfig": ("electric", "diesel"),
+        "CarDrivingConfig": (),
         "CarBatteryConfig": ("standard",),
         "CSVLoaderConfig": (),
         "ChargingStationConfig": (),
@@ -292,7 +293,8 @@ class PilotWireFormat:
         "SimpleHeatSourceConfig": (),
         "SumBuilderConfig": (),
         "TransformerConfig": (),
-        "CarConfig": ("for_household",),
+        "CarConfig": (),
+        "CarDrivingConfig": ("for_car",),
         "CarBatteryConfig": (),
         "CSVLoaderConfig": ("for_csv_file",),
         "ChargingStationConfig": ("for_charging_station_set",),
@@ -313,9 +315,9 @@ class PilotWireFormat:
 
     #: The scanned classes that legitimately ship no preset at all. Zero presets is a legal
     #: state and this tuple is where that decision is recorded rather than discovered.
-    #: ``CarConfig`` was the first: a preset takes nothing but the instance name, and a car
-    #: cannot be configured without naming the household and the car whose LoadProfileGenerator
-    #: driving profile it drives by, so every one of its builders has to be a constructor
+    #: ``CarDrivingConfig`` is one: a preset takes nothing but the instance name, and a car's driving
+    #: cannot be configured without naming the occupancy and the car whose LoadProfileGenerator
+    #: result it publishes, so its builder has to be a constructor
     #: (D-23, 2026-08-31). ``CSVLoaderConfig`` has no default profile — every field of it is a
     #: parameter of the file it reads — and ``ChargingStationConfig`` no default station, the
     #: rating in a station set's name being its identity (D-24, 2026-09-11).
@@ -323,7 +325,7 @@ class PilotWireFormat:
     #: the electrolyzer manufacturer table, so there is no default plant to name.
     CLASSES_WITHOUT_PRESETS: Tuple[str, ...] = (
         "CSVLoaderConfig",
-        "CarConfig",
+        "CarDrivingConfig",
         "ChargingStationConfig",
         "PTXControllerConfig",
     )
@@ -375,7 +377,7 @@ class PilotWireFormat:
         "SimpleDHWStorageConfig": (),
         "SimpleHotWaterStorageConfig": ("storage_heat_capacity_in_joule_per_kelvin",),
         "WeatherConfig": ("heating_reference_temperature_in_celsius",),
-        "UtspLpgConnectorConfig": ("occupancy_identity", "household_electricity_consumption_in_kwh_per_year"),
+        "UtspLpgConnectorConfig": ("household_electricity_consumption_in_kwh_per_year",),
         "ElectricityMeterConfig": (),
         "GenericBoilerControllerConfig": (),
         "GenericHeatPumpConfig": (),
@@ -695,6 +697,7 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
     from hisim.components.gas_meter import GasMeterConfig
     from hisim.components.heating_meter import HeatingMeterConfig
     from hisim.components.generic_boiler import GenericBoilerConfig, GenericBoilerControllerConfig
+    from hisim.components.car_driving import CarDrivingConfig
     from hisim.components.generic_car import CarConfig
     from hisim.components.generic_district_heating import (
         DistrictHeatingConfig,
@@ -797,6 +800,7 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
         "SumBuilderConfig": SumBuilderConfig,
         "TransformerConfig": TransformerConfig,
         "CarConfig": CarConfig,
+        "CarDrivingConfig": CarDrivingConfig,
         "CarBatteryConfig": CarBatteryConfig,
         "CSVLoaderConfig": CSVLoaderConfig,
         "ChargingStationConfig": ChargingStationConfig,

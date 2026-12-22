@@ -48,6 +48,9 @@ class PreparedKind(enum.Enum):
     #: The solar gains through a building's windows over the run's window. The value is the artifact kind the gains'
     #: producer always filed its entries under.
     BUILDING_SOLAR_GAIN_SERIES = "building_solar_gains"
+    #: Where one car is and how far it drives, over the run's window at its timestep. The value is the artifact kind the
+    #: car's producer always filed its entries under.
+    CAR_DRIVING_SERIES = "car_profile"
 
 
 @dataclass(frozen=True)
@@ -111,6 +114,10 @@ class PreparationStep:
     #: returns them numbered, one for one. The LPG step gives its calcspecs the seeds 1, 2, 3, ... with it (D17),
     #: because a seed depends on the calcspec's position in the calculation, not on one configuration alone.
     number_requests: Optional[Callable[[Sequence[Any]], Sequence[Any]]] = None
+    #: Optional: returns the component name of the configuration whose results the step reads, for a configuration that
+    #: states it. Without it the plan finds the provider itself and refuses several. Example: a ``CarDriving`` states
+    #: the occupancy its car belongs to, so a house may hold one occupancy per flat.
+    provider_name_of: Optional[Callable[[Any], str]] = None
 
     def cache_key_of(self, request: Any) -> CacheKey:
         """Return the cache key of a request's result.

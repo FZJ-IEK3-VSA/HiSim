@@ -525,9 +525,7 @@ class Component:
                     f"The config of component '{my_config.component_id.key}' "
                     f"({type(my_config).__name__}) still requires sizing in "
                     f"{len(unresolved)} field(s):\n{cfg.describe_auto_fields(my_config)}\n"
-                    "Call .resolve(ctx) with a SizingContext or set the fields explicitly -- for an "
-                    "identity field, from its provider, e.g. "
-                    "config.occupancy_identity = my_occupancy_config.identity()."
+                    "Call .resolve(ctx) with a SizingContext or set the fields explicitly."
                 )
             # The runtime name and the structured identity are one string: the name prefixes
             # every output and result column, the identity's key is what a KPI source, an

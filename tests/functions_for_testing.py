@@ -545,8 +545,8 @@ class LocalLpgStandIn:
     A test of a setup or a file in ``USE_LOCAL_LPG`` mode installs it so the preparation phase stays fast, offline and
     writes no cache entry: the profile store's ``results_of`` is replaced, so neither the cache nor the generator is
     asked. The profile covers 366 days from 1 January 00:00 on the wall clock, as the generator's profile of a year does,
-    so the yearly electricity fact of a common year is the stated sum. It reports one car, CHR01's ``Car1``, that stays
-    at home, so a setup that counts its cars from the profile finds one.
+    so the yearly electricity fact of a common year is the stated sum. It reports the two cars of the set ``Bus and two
+    30 km/h Cars`` (:attr:`CARS`), which stay at home, so every recorded file that names a car finds it.
 
     Example: ``seen = LocalLpgStandIn.install(monkeypatch, 4_658.0)`` makes the CHR01 occupancy of 2021 contribute
     4,658 kWh/a, and ``seen`` lists the calcspecs the phase asked for.
@@ -556,6 +556,8 @@ class LocalLpgStandIn:
     MINUTES_PER_COMMON_YEAR: ClassVar[int] = 365 * 24 * 60
     #: The minutes of the profile: a year and the first day of the next, as the generator delivers.
     MINUTES_OF_THE_PROFILE: ClassVar[int] = 366 * 24 * 60
+    #: The cars' names, as the LoadProfileGenerator writes them.
+    CARS: ClassVar[Tuple[str, ...]] = ("Car 1, 22kW Charging Power, avg. Speed 30 km/h", "Car 2, 22kW Charging Power, avg. Speed 30 km/h")
 
     @classmethod
     def install(cls, monkeypatch: Any, consumption_in_kwh_per_year: float) -> List[LpgCalcSpec]:
@@ -621,11 +623,12 @@ class LocalLpgStandIn:
             inner_device_heat_gains_per_minute_in_kwh=[0.0] * minutes,
             cars=[
                 LpgCarRecord(
-                    car_name="Car1",
+                    car_name=car_name,
                     household_name="CHR01 Couple both at Work",
                     location_code_per_minute=[1] * minutes,
                     driven_distance_per_minute_in_meter=[0.0] * minutes,
                 )
+                for car_name in cls.CARS
             ],
             flexibility_events=[],
         )

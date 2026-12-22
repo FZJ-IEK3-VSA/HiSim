@@ -376,29 +376,45 @@ def test_an_old_file_that_states_a_removed_household_field_is_refused_by_name(li
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    ("component", "preset", "config_class"),
+    ("component", "preset", "config_class", "field"),
     [
-        ("hisim.components.building.Building", "german_single_family_home", "BuildingConfig"),
-        ("hisim.components.generic_pv_system.PVSystem", "rooftop", "PVSystemConfig"),
+        ("hisim.components.building.Building", "german_single_family_home", "BuildingConfig", "weather_identity"),
+        ("hisim.components.generic_pv_system.PVSystem", "rooftop", "PVSystemConfig", "weather_identity"),
+        ("hisim.components.generic_car.Car", "electric", "CarConfig", "occupancy_identity"),
     ],
 )
-def test_an_old_file_that_states_the_weather_identity_is_refused_by_name(component: str, preset: str, config_class: str) -> None:
+def test_an_old_file_that_states_an_identity_fact_is_refused_by_name(component: str, preset: str, config_class: str, field: str) -> None:
     """Catches an old file whose line is ignored, in its configuration or among the sources a realized file writes down.
 
-    Every recorded and realized file with a building or a PV system stated the field until 2026-12
-    (``roadmap/preparation_phase_spec.md`` §4.5). The weather's prepared key does its job now.
+    Every recorded and realized file with a building, a PV system or a car stated its field until 2026-12
+    (``roadmap/preparation_phase_spec.md`` §4.5). The prepared key of the weather or the household does its job now.
     """
     entry = f"  thing:\n    class: {component}\n    preset: {preset}\n"
 
     with pytest.raises(EnergySystemBindingError) as stated:
-        validate_classes(Systems.of(entry + "    config:\n      weather_identity: Aachen/DWD_TRY/aachen_center\n"))
+        validate_classes(Systems.of(entry + f"    config:\n      {field}: Aachen/DWD_TRY/aachen_center\n"))
     with pytest.raises(EnergySystemBindingError) as sourced:
-        validate_classes(Systems.of(entry + "    sizing_sources:\n      weather_identity: weather.weather_identity\n"))
+        validate_classes(Systems.of(entry + f"    sizing_sources:\n      {field}: provider.{field}\n"))
 
     assert stated.value.error_id is EnergySystemErrorId.UNKNOWN_CONFIG_FIELD
-    assert f"'thing' sets 'weather_identity', which is no field of {config_class}" in str(stated.value)
+    assert f"'thing' sets '{field}', which is no field of {config_class}" in str(stated.value)
     assert sourced.value.error_id.value == "EF-43"
-    assert "'thing'" in str(sourced.value) and "weather_identity" in str(sourced.value)
+    assert "'thing'" in str(sourced.value) and field in str(sourced.value)
+
+
+@pytest.mark.base
+def test_an_old_car_entry_is_refused_naming_every_field_that_moved_to_its_driving() -> None:
+    """Catches an old car entry, which named its household and car itself, read as a car without a driving."""
+    old = """  car:
+    class: hisim.components.generic_car.Car
+    preset: electric
+    config:
+      household_name: CHR01_Couple_both_at_Work_HH1
+      car_name: Car_2_22kW_Charging_Power_avg_Speed_30_kmh
+"""
+    with pytest.raises(EnergySystemBindingError) as raised:
+        validate_classes(Systems.of(old))
+    assert "'household_name'" in str(raised.value)
 
 
 @pytest.mark.base

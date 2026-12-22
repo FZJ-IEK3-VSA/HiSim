@@ -1,24 +1,22 @@
-"""Simple Car (LPG connected) and configuration.
+"""A car with a constant consumption per kilometre, electric or diesel, and its configuration.
 
-Evaluates diesel or electricity consumption based on driven kilometers and processes Car Location for charging stations.
+The car reads how far it drives from a :class:`hisim.components.car_driving.CarDriving`; where it is, which the charge
+controller needs, the controller reads from there too.
 """
 
 from dataclasses import dataclass
 
 # -*- coding: utf-8 -*-
-from typing import Any, ClassVar, List, Optional, Tuple
+from typing import ClassVar, List, Tuple
 import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import component as cp
 from hisim import loadtypes as lt
-from hisim import log
-from hisim.caching import CacheClient, CacheEntry, CacheKey
-from hisim.components import generic_car_profile
 from hisim.components.advanced_ev_battery_bslib import CarBattery
-from hisim.components.generic_car_profile import CarProfileInputs, produce_car_profile
+from hisim.components.car_driving import CarDriving
 from hisim.component import OpexCostDataClass, CapexCostDataClass
-from hisim.config import ConfigBase, ComponentID, DisplayConfig, Sizable, Size, constructor, sized_field
+from hisim.config import ConfigBase, ComponentID, DisplayConfig, preset
 from hisim.energy_port import EnergyPort
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
 from hisim.loadtypes import Units, ComponentType
@@ -26,7 +24,6 @@ from hisim.loadtypes import Units, ComponentType
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.simulationparameters import SimulationParameters
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
-from hisim.components.shared import CarDrivingProfile, CarProfileHandover
 from hisim.economics.facts import CostRelevance
 
 __authors__ = "Johanna Ganglbauer"
@@ -42,19 +39,16 @@ __status__ = "development"
 @dataclass_json
 @dataclass
 class CarConfig(ConfigBase):
-    """Definition of configuration of Car, including the identity of the driving profile it uses.
+    """What a car is: its fuel, its consumption per kilometre and its costs.
 
-    Everything the car needs that a file can state lives here; the two time series it also needs —
-    where the car is and how far it moved in each minute — cannot, because they are a
-    LoadProfileGenerator result rather than a catalogue value. What the configuration carries
-    instead is the *identity* of that result: ``household_name`` and ``car_name`` are what the car
-    looks its profile up under in the simulation repository, once the occupancy has published it.
+    Which car of which household drives it is not part of it: that is the configuration of the
+    :class:`hisim.components.car_driving.CarDriving` the car reads its distance from.
     """
 
     MAIN_CLASS = "hisim.components.generic_car.Car"
 
     #: Consumption per kilometre in kWh/km, CO2 footprint of manufacture in kg and investment cost
-    #: in Euro of the electric vehicle :meth:`for_household` configures for an electric car.
+    #: in Euro of the electric vehicle :meth:`preset_electric` configures.
     ELECTRIC_VEHICLE: ClassVar[Tuple[float, float, float]] = (0.15, 8899.4, 44498.0)
 
     #: The same three numbers for a diesel car, where the consumption is litres per kilometre.
@@ -67,11 +61,6 @@ class CarConfig(ConfigBase):
     SERVICE_LIFE_IN_YEARS: ClassVar[float] = 18.0
 
     component_id: ComponentID
-    #: name of the LoadProfileGenerator household the car belongs to; half of the identity under
-    #: which the occupancy publishes this car's driving profile
-    household_name: str
-    #: name of the car within its household; the other half of that identity
-    car_name: str
     #: priority of the component in hierachy: the higher the number the lower the priority
     source_weight: int
     #: type of fuel, either Electricity or Diesel
@@ -88,65 +77,51 @@ class CarConfig(ConfigBase):
     maintenance_costs_in_euro_per_year: float
     # subsidies as percentage of investment costs
     subsidy_as_percentage_of_investment_costs: float
-    #: The occupancy whose driving profile this car uses, as ``UtspLpgConnectorConfig.identity()``
-    #: spells it. Sized from the occupancy by the sizing engine; the household name alone does not
-    #: determine the profile. See ``roadmap/pylpg_flakiness.md`` F7. The cached profile no longer
-    #: depends on it: its key hashes the published profile itself.
-    occupancy_identity: Sizable[str] = sized_field(rule=Size.OCCUPANCY_IDENTITY, value_type=str)
 
-    @constructor(note="the two vehicles the HiSim cost database carries, an EV and a diesel car")
+    @preset(note="an electric car: 0.15 kWh/km, 44,498 EUR")
     @classmethod
-    def for_household(
-        cls,
-        name: str,
-        household_name: str,
-        car_name: str,
-        fuel: lt.LoadTypes = lt.LoadTypes.ELECTRICITY,
-        source_weight: int = 1,
-    ) -> "CarConfig":
-        """Builds the configuration of one car of one LoadProfileGenerator household.
-
-        This is a named constructor rather than a preset because the household and the car it
-        names are an open identifier space — whatever the LoadProfileGenerator happened to produce
-        for the occupancy of this system — and no fixed set of wire names could enumerate it. The
-        fuel, by contrast, is a genuine two-way choice, so it is a parameter with the electric car
-        as the default rather than two nearly identical constructors.
-
-        The cost and emission figures are the ones the two former ``get_default_*`` factories
-        carried, unchanged; maintenance is derived from the investment cost rather than restated,
-        because the two numbers were always a fixed ratio apart and restating them invited them to
-        drift.
+    def preset_electric(cls, name: str) -> "CarConfig":
+        """The electric vehicle of the HiSim cost database.
 
         Args:
-            name: Instance name of the car being configured; it becomes its identity.
-            household_name: Normalised name of the LPG household whose profile this car drives by.
-            car_name: Normalised name of the car within that household.
-            fuel: Whether the car burns diesel or draws electricity.
-            source_weight: Priority of the car among several; the higher the number the lower the
-                priority. It is what a charging station and a car battery bind to, so several cars
-                in one system must not share it.
+            name: Instance name of the car.
 
         Returns:
-            A configuration naming that car's profile and costed for the requested fuel.
-
-        Raises:
-            ValueError: If the fuel is neither electricity nor diesel, since no other car is
-                costed.
+            The configuration.
         """
-        if fuel == lt.LoadTypes.ELECTRICITY:
-            consumption_per_km, device_co2_footprint_in_kg, investment_costs_in_euro = cls.ELECTRIC_VEHICLE
-        elif fuel == lt.LoadTypes.DIESEL:
-            consumption_per_km, device_co2_footprint_in_kg, investment_costs_in_euro = cls.DIESEL_VEHICLE
-        else:
-            raise ValueError(
-                f"A car can run on {lt.LoadTypes.ELECTRICITY} or on {lt.LoadTypes.DIESEL}, "
-                f"but '{fuel}' was requested; no other vehicle is costed."
-            )
+        return cls.of_vehicle(name, lt.LoadTypes.ELECTRICITY, cls.ELECTRIC_VEHICLE)
+
+    @preset(note="a diesel car: 0.06 l/km, 32,035 EUR")
+    @classmethod
+    def preset_diesel(cls, name: str) -> "CarConfig":
+        """The diesel car of the HiSim cost database.
+
+        Args:
+            name: Instance name of the car.
+
+        Returns:
+            The configuration.
+        """
+        return cls.of_vehicle(name, lt.LoadTypes.DIESEL, cls.DIESEL_VEHICLE)
+
+    @classmethod
+    def of_vehicle(cls, name: str, fuel: lt.LoadTypes, vehicle: Tuple[float, float, float]) -> "CarConfig":
+        """Return the configuration of one of the two vehicles, its maintenance derived from the investment cost.
+
+        Example: the electric vehicle at 44,498 EUR costs 889.96 EUR a year to maintain.
+
+        Args:
+            name: Instance name of the car.
+            fuel: What the car runs on.
+            vehicle: Its consumption per km, CO2 footprint in kg and investment cost in Euro.
+
+        Returns:
+            The configuration, with the source weight 1.
+        """
+        consumption_per_km, device_co2_footprint_in_kg, investment_costs_in_euro = vehicle
         return cls(
             component_id=ComponentID(name=name),
-            household_name=household_name,
-            car_name=car_name,
-            source_weight=source_weight,
+            source_weight=1,
             fuel=fuel,
             consumption_per_km=consumption_per_km,
             device_co2_footprint_in_kg=device_co2_footprint_in_kg,
@@ -158,18 +133,10 @@ class CarConfig(ConfigBase):
 
 
 class Car(cp.PhysicsComponent):
-    """Simulates car with constant consumption. Car usage (driven kilometers and state) orginate from LPG.
+    """A car with a constant consumption per kilometre.
 
-    The car is built from its configuration alone, like every other HiSim component. The driving
-    profile it needs is not in that configuration and cannot be — it is a full-year time series the
-    LoadProfileGenerator produced for the occupancy — so the configuration carries the *identity*
-    of the profile and the car fetches the profile itself from the simulation repository in
-    :meth:`i_prepare_simulation`, after the occupancy has published it there.
-
-    That makes component order load-bearing: preparation runs in registration order, so the
-    occupancy must be registered before any car. When it was not, or when no occupancy has car data
-    at all, the lookup raises and names the household and the car rather than letting the run
-    continue with a vehicle that never moves.
+    It reads the distance it drives in each step from a :class:`hisim.components.car_driving.CarDriving`, on the input
+    ``DrivenDistanceInMeter``. Example: 1500 m in a step of 900 s at 0.15 kWh/km are 900 W.
 
     An electric car takes its electricity from its battery: its input ``ElectricityFromCarBatteryInWatt`` reads the
     battery's discharging power and carries the car's ``CONSUMPTION`` port of vehicle electricity
@@ -183,14 +150,14 @@ class Car(cp.PhysicsComponent):
     cost_relevance = CostRelevance.PRICED
 
     # Inputs
+    #: The distance the car drives in the step, in m.
+    DrivenDistanceInMeter = "DrivenDistanceInMeter"
     #: The power the car's battery discharges into the car, in W (electric car only).
     ElectricityFromCarBatteryInWatt = "ElectricityFromCarBatteryInWatt"
 
     # Outputs
     FuelConsumption = "FuelConsumption"
     ElectricityOutput = "ElectricityOutput"
-    CarLocation = "CarLocation"
-    DrivenMeters = "DrivenMeters"
 
     def __init__(
         self,
@@ -202,8 +169,7 @@ class Car(cp.PhysicsComponent):
 
         Args:
             my_simulation_parameters: Parameters of the run.
-            config: The car's configuration, naming the household and car whose driving profile it
-                drives by.
+            config: The car's configuration.
             my_display_config: What the webtool and the report show of this component.
         """
         self.my_simulation_parameters = my_simulation_parameters
@@ -215,12 +181,13 @@ class Car(cp.PhysicsComponent):
             my_config=config,
             my_display_config=my_display_config,
         )
-        #: The driving profile the occupancy published, filled in :meth:`i_prepare_simulation`.
-        self.driving_profile: Optional[CarDrivingProfile] = None
-        #: Location of the car per timestep: 1 at home, 2 at the workplace, 0 anywhere else.
-        self.car_location: List[Any] = []
-        #: Metres driven per timestep.
-        self.meters_driven: Any = []
+        self.driven_distance_channel: cp.ComponentInput = self.add_input(
+            object_name=self.component_name,
+            field_name=self.DrivenDistanceInMeter,
+            load_type=lt.LoadTypes.ANY,
+            unit=lt.Units.METER,
+            mandatory=True,
+        )
 
         if self.config.fuel == lt.LoadTypes.ELECTRICITY:
             self.electricity_from_car_battery_channel: cp.ComponentInput = self.add_input(
@@ -246,14 +213,6 @@ class Car(cp.PhysicsComponent):
                     lt.EnergyRole.PRODUCTION, lt.EnergyBalanceCarrier.DRIVING, environment=lt.EnvironmentNode.DRIVING
                 ),
             )
-            self.car_location_output: cp.ComponentOutput = self.add_output(
-                object_name=self.component_name,
-                field_name=self.CarLocation,
-                load_type=lt.LoadTypes.ANY,
-                unit=lt.Units.ANY,
-                output_description="Location of the car as integer.",
-                aggregation=lt.OutputAggregation.NONE,
-            )
         elif self.config.fuel == lt.LoadTypes.DIESEL:
             self.fuel_consumption: cp.ComponentOutput = self.add_output(
                 object_name=self.component_name,
@@ -268,15 +227,18 @@ class Car(cp.PhysicsComponent):
                 ],
                 output_description="Diesel Consumption of the car while driving [l].",
             )
-        self.driven_meters_output: cp.ComponentOutput = self.add_output(
-            object_name=self.component_name,
-            field_name=self.DrivenMeters,
-            load_type=lt.LoadTypes.ANY,
-            unit=lt.Units.METER,
-            output_description="Driven distance in meters.",
-        )
+        self.add_default_connections(self.get_default_connections_from_car_driving())
         if self.config.fuel == lt.LoadTypes.ELECTRICITY:
             self.add_default_connections(self.get_default_connections_from_car_battery())
+
+    @staticmethod
+    def get_default_connections_from_car_driving() -> List[cp.ComponentConnection]:
+        """The car's connection from its driving: the distance it drives in the step.
+
+        Returns:
+            One connection, from :attr:`CarDriving.DrivenDistanceInMeter` to :attr:`DrivenDistanceInMeter`.
+        """
+        return [cp.ComponentConnection(Car.DrivenDistanceInMeter, CarDriving.get_classname(), CarDriving.DrivenDistanceInMeter)]
 
     def get_default_connections_from_car_battery(self) -> List[cp.ComponentConnection]:
         """The electric car's connection from its battery: the battery's discharging power is the car's electricity.
@@ -304,43 +266,26 @@ class Car(cp.PhysicsComponent):
         pass
 
     def i_prepare_simulation(self) -> None:
-        """Fetches the car's driving profile from the repository and resamples it for the run.
-
-        This is where the hand-off is completed: the occupancy published every profile it produced
-        during its own preparation, and the car takes the one its configuration names. Doing it
-        here rather than in the constructor is what lets the executor build the car from
-        ``(my_simulation_parameters, config)`` like every other component.
-
-        Raises:
-            CarProfileNotPublishedError: If no occupancy published a profile for this car — either
-                because none has car data, or because the car was prepared before its occupancy.
-        """
-        driving_profile = CarProfileHandover.lookup(
-            repository=getattr(self, "simulation_repository", None),
-            household_name=self.config.household_name,
-            car_name=self.config.car_name,
-        )
-        self.build(driving_profile)
+        """Does nothing: the car has no series of its own."""
 
     def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
-        """Returns consumption and location of car in each timestep."""
+        """Publishes what the car uses for the distance it drives in the step."""
+        driven_distance_in_meter = stsv.get_input_value(self.driven_distance_channel)
 
         if self.config.fuel == lt.LoadTypes.ELECTRICITY:
             watt_used = (
-                self.meters_driven[timestep]
+                driven_distance_in_meter
                 * self.config.consumption_per_km
                 * (3600 / self.my_simulation_parameters.seconds_per_timestep)
             )  # conversion Wh to W
             stsv.set_output_value(self.electricity_output, watt_used)
-            stsv.set_output_value(self.car_location_output, self.car_location[timestep])
 
         # if not already running: check if activation makes sense
         elif self.config.fuel == lt.LoadTypes.DIESEL:
             liters_used = (
-                self.meters_driven[timestep] * self.config.consumption_per_km * 1e-3
+                driven_distance_in_meter * self.config.consumption_per_km * 1e-3
             )  # conversion meter to kilometer
             stsv.set_output_value(self.fuel_consumption, liters_used)
-        stsv.set_output_value(self.driven_meters_output, self.meters_driven[timestep])
 
     def get_cost_opex(
         self,
@@ -465,16 +410,6 @@ class Car(cp.PhysicsComponent):
                 list_of_kpi_entries.append(diesel_demand_in_kwh_kpi_entry)
                 break
 
-        distance_driven_in_km = round(sum(self.meters_driven) / 1000, 1)
-        distance_driven_kpi_entry = KpiEntry(
-            name="Distance driven",
-            unit="km",
-            value=distance_driven_in_km,
-            tag=KpiTagEnumClass.CAR,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(distance_driven_kpi_entry)
-
         return list_of_kpi_entries
 
     @staticmethod
@@ -498,101 +433,6 @@ class Car(cp.PhysicsComponent):
             config=config, capex_cost_data_class=capex_cost_data_class
         )
         return capex_cost_data_class
-
-    def build(self, driving_profile: CarDrivingProfile) -> None:
-        """Turns the published minute-resolution profile into the series this run's timesteps need.
-
-        The LoadProfileGenerator always reports per minute and on the wall clock, so the profile has
-        to be put onto the run's standard-time clock, cut to the run's window and then aggregated —
-        summed for distances, most-frequent for the location — down to the run's own resolution.
-        That calculation is the producer
-        :func:`hisim.components.generic_car_profile.produce_car_profile`, and its result is cached
-        under the producer's key: a hash of the published profile, the run's span and timestep, and a
-        fingerprint of the producer's code, so an edit to the calculation is a cache miss.
-
-        Args:
-            driving_profile: The profile the occupancy published for this car.
-        """
-        self.driving_profile = driving_profile
-        calculation_inputs = self.build_calculation_inputs(driving_profile)
-        entry = self.cache_entry(calculation_inputs)
-        if entry.exists:
-            log.information(f"Generic car data is taken from cache: {entry.path}")
-            dataframe = pd.read_csv(entry.path, sep=",", decimal=".", encoding="cp1252")
-            self.require_one_row_per_timestep(dataframe, f"the cache entry {entry.path}")
-        else:
-            log.information(f"Generic car data cache miss: computing it and filing it at {entry.path}")
-            dataframe = produce_car_profile(calculation_inputs)
-            self.require_one_row_per_timestep(dataframe, "the computed driving profile")
-            with entry.writing() as temporary_cache_filepath:
-                dataframe.to_csv(temporary_cache_filepath, index=False)
-        self.car_location = dataframe[CarProfileInputs.LOCATION_COLUMN].tolist()
-        self.meters_driven = dataframe[CarProfileInputs.DISTANCE_COLUMN].tolist()
-
-    def require_one_row_per_timestep(self, dataframe: pd.DataFrame, source: str) -> None:
-        """Refuse a driving profile that does not hold exactly one row per timestep of the run.
-
-        The car indexes its series by the timestep, so a shorter profile fails mid-run with an
-        ``IndexError`` and a longer one inflates the distance it reports, which sums the whole series.
-        A computed profile is checked before it is filed, so a wrong one never reaches the cache; a
-        cached one is checked after it is read, so a corrupt entry is named instead of replayed.
-        Example: a one-day run at 900 s needs 96 rows.
-
-        Args:
-            dataframe: the profile, one row per timestep.
-            source: where it came from, for the message.
-
-        Raises:
-            ValueError: if the row count differs from the run's number of timesteps.
-        """
-        timesteps = self.my_simulation_parameters.timesteps
-        if len(dataframe) != timesteps:
-            raise ValueError(
-                f"Car {self.component_name}: {source} holds {len(dataframe)} rows, but the run has {timesteps} "
-                "timesteps."
-            )
-
-    def build_calculation_inputs(self, driving_profile: CarDrivingProfile) -> CarProfileInputs:
-        """Build the DTO the car-profile producer is a pure function of.
-
-        The published minute profile enters as payload, identified in the key by its hash; the run
-        enters as its timestep, number of timesteps and start. Nothing the car keeps to
-        itself -- its name, fuel, consumption or costs -- is part of the calculation, so none of it is
-        part of the key.
-
-        Args:
-            driving_profile: The profile the occupancy published for this car.
-
-        Returns:
-            CarProfileInputs: the producer's single argument.
-        """
-        location_code_per_minute = tuple(driving_profile.car.location_code_per_minute)
-        driven_distance_per_minute_in_meters = tuple(driving_profile.car.driven_distance_per_minute_in_meter)
-        parameters = self.my_simulation_parameters
-        return CarProfileInputs(
-            profile_content_hash=CarProfileInputs.content_hash(location_code_per_minute, driven_distance_per_minute_in_meters),
-            profile_start=driving_profile.start_time,
-            seconds_per_timestep=parameters.seconds_per_timestep,
-            timesteps=parameters.timesteps,
-            window_start=parameters.start_date.isoformat(),
-            location_code_per_minute=location_code_per_minute,
-            driven_distance_per_minute_in_meters=driven_distance_per_minute_in_meters,
-        )
-
-    def cache_entry(self, calculation_inputs: CarProfileInputs) -> CacheEntry:
-        """Look the produced profile up in the cache under the key of the producer that makes it.
-
-        The key fingerprints :mod:`hisim.components.generic_car_profile` and the LPG time conversion it
-        imports, so an edit to either is a cache miss.
-
-        Args:
-            calculation_inputs: the DTO from :meth:`build_calculation_inputs`.
-
-        Returns:
-            CacheEntry: where the entry is or will be, and whether it is there.
-        """
-        key = CacheKey.for_producer(CarProfileInputs.ARTIFACT_KIND, generic_car_profile, calculation_inputs)
-        return CacheClient.from_environment().lookup_producer(key, self.my_simulation_parameters.cache_locations())
 
     def write_to_report(self) -> List[str]:
         """Writes Car values to report."""

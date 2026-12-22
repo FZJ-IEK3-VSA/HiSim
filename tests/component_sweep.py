@@ -24,7 +24,7 @@ import hisim.components
 from hisim import loadtypes as lt
 from hisim.component import Component
 from hisim.components.fuel_meter import FuelMeterConfig
-from hisim.components.generic_car import CarConfig
+from hisim.components.car_driving import CarDrivingConfig
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
 from hisim.components.sumbuilder import CalculateOperation, SumBuilderConfig, SumBuilderForThreeInputs
 from hisim.config import ConfigBase, auto_fields, presets_of
@@ -79,7 +79,6 @@ class ComponentSweep:
         energy_carrier=lt.LoadTypes.GAS,
         heating_value_of_fuel_in_kwh_per_liter=None,
         fuel_density_in_kg_per_m3=None,
-        occupancy_identity="component-sweep-occupancy",
         technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
     )
 
@@ -99,17 +98,11 @@ class ComponentSweep:
         MoreAdvancedHeatPumpHPLibConfig: ({"with_domestic_hot_water_preparation": True},),
     }
 
-    #: How to build a configuration class that ships no preset, by its constructor, each with its label. The car
-    #: names the household and the car whose driving profile it reads, an open space no preset can name; the names
-    #: here only have to build, since the car reads its profile when the run prepares, not when it is built.
+    #: How to build a configuration class that ships no preset, by its constructor, each with its label. A car's driving
+    #: names a car of an occupancy, an open space no preset can name; the names here only have to build, since the
+    #: preparation phase looks the car up, not the constructor.
     CONSTRUCTED: ClassVar[Mapping[Type[ConfigBase], Tuple[Tuple[str, Callable[[str], ConfigBase]], ...]]] = {
-        CarConfig: (
-            ("for_household electric", lambda name: CarConfig.for_household(name, "SweepHousehold", "SweepCar")),
-            (
-                "for_household diesel",
-                lambda name: CarConfig.for_household(name, "SweepHousehold", "SweepCar", fuel=lt.LoadTypes.DIESEL),
-            ),
-        ),
+        CarDrivingConfig: (("for_car", lambda name: CarDrivingConfig.for_car(name, "SweepOccupancy", "SweepCar")),),
     }
 
     #: Component classes built from a configuration whose ``MAIN_CLASS`` names another class. The sum builder's

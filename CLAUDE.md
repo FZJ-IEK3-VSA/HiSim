@@ -120,7 +120,7 @@ Every device is a `Component` subclass, through the one kind base class it inher
 `DynamicComponent` extends `Component` to support a variable number of inputs/outputs resolved at runtime by matching `LoadTypes`, `Units`, and tags (`ComponentType` / `InandOutputType` from `loadtypes.py`).
 
 ### SimRepository (`hisim/sim_repository.py`)
-A shared dictionary injected into every component. Components read/write values here to communicate state that doesn't fit the I/O wiring model (e.g., car location, global energy prices).
+A shared dictionary injected into every component. It is for small values that exist before the time loop; a value that changes per step goes through a port, a whole series through a preparation step (`system_docs/component_design_principles.md`, principle 9).
 
 ### LPG service layer (`hisim/lpg/`)
 What HiSim does with the LoadProfileGenerator that is not a component: the job description of one household
@@ -151,11 +151,13 @@ a component looks its results up in `self.prepared_series` in `i_prepare_simulat
 household (its LPG results and its run series) and the weather (`WEATHER_SERIES`, the source's year,
 `hisim/components/weather/preparation.py`), the building (`BUILDING_SOLAR_GAIN_SERIES`, reading the weather, the gains
 through its windows, `hisim/components/building/preparation.py`) and the PV system (`PV_POWER_RATIO_SERIES`, reading the weather, `hisim/components/generic_pv_system/preparation.py`:
-ratios to the peak power, so arrays that differ only in size share one result). A step may number its requests over the whole calculation
+ratios to the peak power, so arrays that differ only in size share one result) and each car's driving (`CAR_DRIVING_SERIES`,
+`hisim/components/car_driving.py`, reading the LPG result of the occupancy, household position and car it names: a step may
+name the configuration it reads from, `PreparationStep.provider_name_of`; without a name several providers are refused). A step may number its requests over the whole calculation
 (`PreparationStep.number_requests`): the LPG calcspecs get the seeds 1, 2, 3, ... in plan order (`LpgCalcSpec.numbered`). `hisim energy-system prepare <file> <parameters> [--out DIR]` runs only the phase
 (`hisim/energy_system/prepare.py`), filling the cache, and writes `DIR/prepared_series.json` (`manifest.py`): per
 configuration and kind the key and cache file of every result a step files (`PreparationStep.filed_request_types`; the
-household's minute profiles, the weather's year, the solar gains and the PV ratios, not the household's run series).
+household's minute profiles, the weather's year, the solar gains, the PV ratios and the cars' driving, not the household's run series).
 
 ### Connecting components
 Two ways to wire components together:

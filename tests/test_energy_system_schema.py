@@ -662,9 +662,9 @@ def test_every_converted_class_rejects_an_unknown_preset(
 ) -> None:
     """Catches a class whose branch forgot to close the preset list (AC-P2.6).
 
-    A converted class may legitimately have no preset at all — ``CarConfig`` has none, because
-    every one of its builders needs the name of the LoadProfileGenerator profile the car drives
-    by. The schema then spells its ``preset`` member as ``false``, forbidding the key outright,
+    A converted class may legitimately have no preset at all — ``CarDrivingConfig`` has none, because
+    its builder needs the names of the occupancy and of the car whose driving it publishes.
+    The schema then spells its ``preset`` member as ``false``, forbidding the key outright,
     and the closed-list promise still has to hold: *every* preset name must be refused, not
     merely the unknown ones.
     """

@@ -1,5 +1,7 @@
 """Tests for the plan of the preparation phase (hisim/preparation/plan.py): order, binding, refusals."""
 
+import dataclasses
+
 import pytest
 
 from hisim.preparation.plan import PlannedStep, PreparationPlan, PreparationPlanError
@@ -55,6 +57,20 @@ def test_provider_of_binds_the_one_other_provider_and_refuses_none_or_several() 
         PreparationPlan.provider_of(reading, PreparedKind.LPG_HOUSEHOLD_RESULT, [reading])
     with pytest.raises(PreparationPlanError, match="several configurations provide: First, Second"):
         PreparationPlan([configuration(provider, "First"), configuration(provider, "Second"), configuration(reader, "Car")])
+
+
+@pytest.mark.base
+def test_a_reader_that_names_its_provider_is_bound_to_it_among_several_and_refused_without_it() -> None:
+    """Catches a car beside one occupancy per flat bound to the first occupancy, or to its own configuration instead of the one it names."""
+    provider = Configuration.with_steps(Steps.numbers(Producer()))
+    naming = dataclasses.replace(Steps.sums(Producer()), provider_name_of=lambda config: f"Flat{config.numbers[0]}")
+    reader = Configuration.with_steps(naming)
+    flats = [configuration(provider, "Flat1"), configuration(provider, "Flat2")]
+    plan = PreparationPlan([*flats, configuration(reader, "CarA", 2), configuration(reader, "CarB", 1)])
+    assert plan.providers == {("CarA", PreparedKind.LPG_HOUSEHOLD_RESULT): "Flat2", ("CarB", PreparedKind.LPG_HOUSEHOLD_RESULT): "Flat1"}
+
+    with pytest.raises(PreparationPlanError, match="of CarC reads LPG_HOUSEHOLD_RESULT of 'Flat3', which no .* provide it: Flat1, Flat2"):
+        PreparationPlan([*flats, configuration(reader, "CarC", 3)])
 
 
 @pytest.mark.base

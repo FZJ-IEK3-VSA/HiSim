@@ -49,7 +49,6 @@ from hisim.components.controller_l2_ptx_energy_management_system import (
     PtxOperationMode,
 )
 from hisim.components.csvloader import CSVLoaderConfig
-from hisim.components.generic_car import CarConfig
 from hisim.components.generic_electrolyzer_h2 import ElectrolyzerConfig
 from hisim.components.loadprofilegenerator_utsp_connector import (
     LpgDataAcquisitionMode,
@@ -119,20 +118,6 @@ MULTI_APARTMENT_ENTRY = """  Occupancy:
             Guid:
               StrVal: 516a33ab-79e1-4221-853b-967fc11cc85a
 """
-
-#: A car of that occupancy, whose fuel is written as the enum's *value* (``Diesel``) rather
-#: than as its member name (``DIESEL``). Both spellings are legal and they differ here, which
-#: is what makes this the fixture for the by-value case.
-CAR_ENTRY = """  Car:
-    class: hisim.components.generic_car.Car
-    constructor:
-      for_household:
-        household_name: CHR01
-        car_name: Car1
-        fuel: Diesel
-        source_weight: 2
-"""
-
 
 #: A CSV profile, whose two enums are written by member name and whose four defaulted
 #: parameters are left out, so the constructor's own defaults have to survive the file.
@@ -337,17 +322,12 @@ def test_an_enum_argument_may_be_written_as_the_members_value() -> None:
 
     A ``config`` block accepts both the member name and the member value, because HiSim's
     enums spell the two alike often enough that an author cannot know which one applies. A
-    constructor argument has to accept both for the same reason: ``fuel: Diesel`` is the value
-    of ``LoadTypes.DIESEL`` and reads more naturally than the shouted member name.
+    constructor argument has to accept both for the same reason: ``use_local_lpg`` is the value
+    of ``LpgDataAcquisitionMode.USE_LOCAL_LPG`` and reads as naturally as the shouted member name.
     """
-    origins = origins_of(OCCUPANCY_ENTRY + CAR_ENTRY)
+    origins = origins_of(MULTI_APARTMENT_ENTRY.replace("USE_LOCAL_LPG", "use_local_lpg"))
 
-    assert origins["Car"] == CarConfig.for_household(
-        "Car", household_name="CHR01", car_name="Car1", fuel=lt.LoadTypes.DIESEL, source_weight=2
-    )
-    # By identity, not by equality: HiSim's load types derive from ``str``, so the undecoded
-    # string 'Diesel' compares equal to the member and would pass the comparison above.
-    assert origins["Car"].fuel is lt.LoadTypes.DIESEL
+    assert origins["Occupancy"].data_acquisition_mode is LpgDataAcquisitionMode.USE_LOCAL_LPG
 
 
 @pytest.mark.base

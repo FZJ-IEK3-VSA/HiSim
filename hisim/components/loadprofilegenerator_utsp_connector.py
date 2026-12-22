@@ -1,7 +1,6 @@
 """Contains a component that provides LoadProfileGenerator data, computed locally or from shipped profiles."""
 
 import datetime
-import os
 from dataclasses import dataclass
 from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
 import enum
@@ -29,7 +28,6 @@ from hisim.components.configuration import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 from hisim.component import OpexCostDataClass
 from hisim.config import ConfigBase, ComponentID, DisplayConfig, FactContribution, constructor, preset
-from hisim.components.shared.lpg_car_information import CarProfileHandover, GenericCarInformation
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.lpg import result_files, run_series
@@ -77,67 +75,6 @@ class UtspLpgConnectorConfig(ConfigBase):
     name_of_predefined_loadprofile: Optional[str] = "CHR01 Couple both at Work"
     predefined_loadprofile_filepaths: Optional[str] = None
     calculation_index_for_local_lpg: Optional[int] = None
-
-    def identity(self) -> str:
-        """Return a string that says which occupancy this is: everything that decides the LoadProfileGenerator run.
-
-        The car component stores this string in its configuration, sized from the occupancy through the
-        sizing engine, so that its cache key includes which occupancy produced its driving profile. The
-        household name alone is not enough: the energy intensity, the travel-route and device sets and
-        the predefined profile (name and file) all change the profile. The random seeds are not
-        part of it: the preparation phase numbers them by the household's position in the calculation (D17), which
-        one configuration does not know.
-        ``calculation_index_for_local_lpg`` is deliberately not part of it either: it selects the
-        scratch directory a profile is computed in, not the profile's content, and parallel drivers
-        vary it per worker slot.
-
-        Catalogue references are named by their ``Name``, which is unique within the generator's catalogue
-        and readable; the string is written into every recorded energy-system file.
-
-        Returns:
-            str: the acquisition mode, household names, energy intensity, the three sets,
-            the predefined profile name and the predefined profile file, separated by ``/``.
-        """
-        households = self.household if isinstance(self.household, list) else [self.household]
-        parts = [
-            str(self.data_acquisition_mode.value),
-            "+".join(self._reference_name(household) for household in households),
-            str(self.energy_intensity.value),
-            self._reference_name(self.travel_route_set),
-            self._reference_name(self.transportation_device_set),
-            self._reference_name(self.charging_station_set),
-            str(self.name_of_predefined_loadprofile) if self.name_of_predefined_loadprofile else "-",
-            os.path.basename(str(self.predefined_loadprofile_filepaths)) if self.predefined_loadprofile_filepaths else "-",
-        ]
-        return "/".join(parts)
-
-    @staticmethod
-    def _reference_name(reference: Any) -> str:
-        """Return the ``Name`` of a catalogue reference, or ``-`` if the reference is ``None``.
-
-        Args:
-            reference: a ``JsonReference`` or ``None``.
-
-        Returns:
-            str: the name.
-        """
-        return "-" if reference is None else str(getattr(reference, "Name", reference))
-
-    @staticmethod
-    def identity_facts(config: "UtspLpgConnectorConfig", ctx: Any) -> Dict[str, Any]:
-        """Provide :meth:`identity` as the sizing fact ``occupancy_identity``.
-
-        Registered in :attr:`SIZING_CONTRIBUTIONS`; the sizing engine calls it with the resolved config.
-
-        Args:
-            config: this connector configuration.
-            ctx: the sizing context; unused.
-
-        Returns:
-            Dict[str, Any]: ``{"occupancy_identity": config.identity()}``.
-        """
-        del ctx
-        return {"occupancy_identity": config.identity()}
 
     @staticmethod
     def household_electricity_facts(config: "UtspLpgConnectorConfig", ctx: Any) -> Dict[str, Any]:
@@ -296,11 +233,7 @@ class UtspLpgConnectorConfig(ConfigBase):
         ),
     )
 
-    #: A scenario normally has one occupancy, so the bare fact ``occupancy_identity`` binds
-    #: without the car naming a source; a scenario with several names the one its car belongs to
-    #: in the car's ``sizing_sources``, which is exactly the case the engine refuses to guess.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(facts=("occupancy_identity",), compute=identity_facts),
         FactContribution(
             facts=("household_electricity_consumption_in_kwh_per_year",),
             compute=household_electricity_facts,
@@ -552,7 +485,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
     """Component that provides data from the LoadProfileGenerator.
 
     This component provides the heating generated, the electricity and water consumed
-    by the residents, and it publishes the driving profiles of their cars. The electricity
+    by the residents. Their cars drive as their own data source, ``CarDriving``, reads from the same result. The electricity
     always includes the flexible appliances (the washing machine, the dryer and the dishwasher).
     The data is computed by a local LoadProfileGenerator, which simulates the specified
     household, or read from a profile shipped with the repository.
@@ -701,22 +634,12 @@ class UtspLpgConnector(cp.DataSourceComponent):
         pass
 
     def i_prepare_simulation(self) -> None:
-        """Looks the occupancy's run series up in the calculation's prepared series, then publishes the driving profile of every car.
+        """Looks the occupancy's run series up in the calculation's prepared series.
 
         The preparation phase made the series before sizing (``HOUSEHOLD_RUN_SERIES``,
         :meth:`UtspLpgConnectorConfig.run_series_requests_of`); the component keeps a reference to them and computes
         nothing. A component whose configuration did not pass the phase raises
         :class:`hisim.preparation.store.SeriesNotPreparedError`.
-
-        The car components are built from their configurations alone and therefore cannot be
-        handed a time series through their constructors; they look their own profile up in the
-        simulation repository instead, and this is where those profiles get there. Publishing in
-        the preparation phase rather than in ``__init__`` is necessary because the repository only
-        reaches a component once it has been registered with a simulator.
-
-        An occupancy reading a predefined profile carries no car data at all, which is a perfectly
-        ordinary household that simply owns no simulated car; it publishes nothing and stays
-        silent. The complaint belongs to the car that cannot find itself, not to the occupancy.
         """
         series: SummedOccupancySeries = self.prepared_series.result_for(self.component_name, PreparedKind.HOUSEHOLD_RUN_SERIES)
         self.electricity_consumption = series.electricity_consumption_in_watt
@@ -724,11 +647,6 @@ class UtspLpgConnector(cp.DataSourceComponent):
         self.water_consumption = series.water_consumption_in_liter
         self.heating_by_residents = series.heating_by_residents_in_watt
         self.number_of_residents = series.number_of_residents
-        household_results = self.computed_household_results()
-        if any(household_result.cars for household_result in household_results):
-            CarProfileHandover.publish(
-                repository=self.simulation_repository, profiles=GenericCarInformation(household_results).driving_profiles
-            )
 
     def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
         """Gets called after the iterations are finished at each time step for potential debugging purposes."""
@@ -754,9 +672,8 @@ class UtspLpgConnector(cp.DataSourceComponent):
     def computed_household_results(self) -> Tuple[LpgHouseholdResult, ...]:
         """Return the prepared results of the households the LoadProfileGenerator computed; none for a shipped profile.
 
-        The occupancy reads the households' cars from them, and so does a setup that counts its cars before the run
-        (:class:`~hisim.components.shared.lpg_car_information.GenericCarInformation`), after it prepared the occupancy
-        (``Simulator.prepare_series``).
+        A Python setup reads from them which cars the households have, to build a ``CarDriving`` for each, after it prepared the
+        occupancy (``Simulator.prepare_series``).
 
         Raises:
             SeriesNotPreparedError: if the occupancy's configuration did not pass the preparation phase.

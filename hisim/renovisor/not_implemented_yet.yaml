@@ -134,8 +134,8 @@
   tracked: [hisim-component-physics-4g9.8, hisim-renovisor-translator-epc.6]
 
 # The building's existing insulation layers: the contract's DRAFT rule (calculation-request.md
-# §3.3.3) that lowers an element's typology U-value by them is not implemented. The foundation edge,
-# which HiSim has no model for at all, takes its measure entry below.
+# §3.3.3) that lowers an element's typology U-value by them is not implemented. The foundation edge
+# has no model at all; its installation year is read by the costs and reported as used.
 - path: home_inventory.already_performed_measures.external_insulation
   note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
   tracked: hisim-route-e-existing-layers-8b5d
@@ -193,7 +193,7 @@
   tracked: hisim-route-e-existing-layers-8b5d
 
 - path: home_inventory.already_performed_measures.external_foundation_insulation
-  note: "Not applied: insulation the foundation edge already has lowers the floor's heat loss along its perimeter, and HiSim's floor has no perimeter."
+  note: "Not simulated: insulation the foundation edge already has lowers the floor's heat loss along its perimeter, and HiSim's floor has no perimeter. The costs renew it like for like, at one price per m2 whatever its material and thickness."
   tracked: hisim-foundation-edge-insulation-d7c2
 
 # --- Location ---------------------------------------------------------------------------------

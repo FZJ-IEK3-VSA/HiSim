@@ -231,6 +231,19 @@ class TestTheTranslation:
         base_files = Path(hisim.__file__).resolve().parents[1] / "energy_systems"
         return Translator(base_files, whitelist).translate(request, apply(request, request.measures, whitelist)).report.to_json()
 
+    @pytest.mark.parametrize("planned", [False, True])
+    def test_only_the_year_of_an_existing_foundation_insulation_is_used(self, planned: bool) -> None:
+        """The costs renew it by its year whether a new one replaces it or not; its layer is neither simulated nor priced by."""
+        package = [{"id": "external_foundation_insulation"}] if planned else []
+        report = self.report(request_with(*package, stage_zero={"external_foundation_insulation": self.FOUNDATION}), Whitelist.load())
+        inventory = "home_inventory.already_performed_measures.external_foundation_insulation"
+        statuses = {line["path"]: line["status"] for line in report["fields"] if line["path"].startswith(inventory)}
+
+        assert statuses == {
+            f"{inventory}.installation_year": "used", f"{inventory}.material": "not_implemented_yet",
+            f"{inventory}.thickness_in_mm": "not_implemented_yet", f"{inventory}.declared_thermal_conductivity_in_w_per_m_k": "not_implemented_yet",
+        }
+
     def test_the_layer_of_a_planned_foundation_insulation_is_accepted_and_not_read(self) -> None:
         """A plan stating its material stopped with a TranslatorError, since nothing reads it and the list did not name it."""
         report = self.report(request_with({"id": "external_foundation_insulation", "options": self.FOUNDATION}), Whitelist.load())

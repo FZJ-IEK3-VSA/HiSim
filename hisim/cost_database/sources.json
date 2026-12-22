@@ -2268,7 +2268,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"Pellets 2 %, Nahw\u00e4rme 0,5 %\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the first estimator for batch 2026-12-22_nl_energy_prices. Excerpt: \"353 \u20ac/t\" Excerpt: \"mit nur 29 g CO\u2082 rund zehnmal klimafreundlicher arbeitet (siehe\" Page opened by the second estimator for batch 2026-12-22_ie_size_curves. Excerpt: \"5 \u2013 7 m\u00b2 4.000 \u2013 7.000 \u20ac\" Excerpt: \"10 \u2013 15 m\u00b2 8.000 \u2013 13.000 \u20ac\""
+      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"Pellets 2 %, Nahw\u00e4rme 0,5 %\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the first estimator for batch 2026-12-22_nl_energy_prices. Excerpt: \"353 \u20ac/t\" Excerpt: \"mit nur 29 g CO\u2082 rund zehnmal klimafreundlicher arbeitet (siehe\" Page opened by both estimators for batches 2026-12-22_ie_size_curves, 2026-12-22_at_heat_generators. Excerpt: \"5 \u2013 7 m\u00b2 4.000 \u2013 7.000 \u20ac\" Excerpt: \"10 \u2013 15 m\u00b2 8.000 \u2013 13.000 \u20ac\" Excerpt: \"Investition Heizsystem \u20ac 20.200 16.300 29.300 27.800 37.800 38.800\" Excerpt: \"davon Instandhaltung/Wartung \u20ac/a 340 270 400 470 570 540\" Excerpt: \"davon Instandhaltung/Wartung \u20ac/a 340 270 400 470 570 540 540\""
     },
     {
       "id": "src_web_ode_nl_artikel_download_1817",
@@ -2460,7 +2460,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_at_insulation, 2026-12-22_at_ventilation, 2026-12-22_at_roof_coverings, 2026-12-22_at_window_shading. Excerpt: \"151,44 \u20ac\" Excerpt: \"115,48 \u2217 x\" Excerpt: \"4,39 \u20ac\" Excerpt: \"115,48 \u2217 x \u2212(0,32)\" Excerpt: \"56,54 \u20ac\" Excerpt: \"4,01 \u20ac\" Excerpt: \"260,53 \u20ac\" Excerpt: \"4,78 \u20ac\" Excerpt: \"6,20 \u20ac\" Excerpt: \"1,77 \u20ac\" Excerpt: \"49,22 \u20ac\" Excerpt: \"2,00 \u20ac\" Excerpt: \"57,48 \u2217 x \u2212(0,191)\" Excerpt: \"92,13 \u2217 x \u2212(0,191)\" Excerpt: \"1728,88 \u2217 x\" Excerpt: \"1728,88 \u2217 x \u2212(0,78)\" Excerpt: \"2342,38 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the second estimator for batches 2026-12-22_ie_envelope, 2026-12-22_ie_heat_generators, 2026-12-22_ie_balanced_ventilation, 2026-12-22_ie_solar_and_battery. Excerpt: \"nachtr\u00e4gliche D\u00e4mmung, Vollkosten\" Excerpt: \"Auf- und/oder Zwischensparrend\u00e4mmung, Vollkosten\" Excerpt: \"unterseitige D\u00e4mmung ohne Bekleidung\" Excerpt: \"2023 1134,24\" Excerpt: \"619,58\" Excerpt: \"909,35\" Page opened by both estimators for batches 2026-12-22_de_ventilation_co2_decided, 2026-12-22_at_ventilation_co2_decided. Excerpt: \"619,58 \u2217 x\" Excerpt: \"619,58 \u2217 x \u2212(0,364)\" Page opened by both estimators for batches 2026-12-22_ie_size_curves, 2026-12-22_nl_size_curves. Excerpt: \"Pelletkessel, Vollkosten 2015 2531,4\" Excerpt: \"\u00d6lkessel, Vollkosten 2015 1202,6\" Excerpt: \"Gaskessel, Vollkosten 2015 905,26\" Excerpt: \"Fernw\u00e4rme, Vollkosten 2015 662,91\" Excerpt: \"2023 1548,86\" Excerpt: \"2023 2057,60\" Excerpt: \"2023 4331,12\" Excerpt: \"\u00d6lkessel, Vollkosten 2015 1202,6 \u2217 x \u2212(0,536) \u20ac\u2044\ud835\udc5a\ud835\udc5a2\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_de_insulation, 2026-12-22_de_ventilation, 2026-12-22_de_roof_coverings, 2026-12-22_de_window_shading, 2026-12-22_at_insulation, 2026-12-22_at_ventilation, 2026-12-22_at_roof_coverings, 2026-12-22_at_window_shading. Excerpt: \"151,44 \u20ac\" Excerpt: \"115,48 \u2217 x\" Excerpt: \"4,39 \u20ac\" Excerpt: \"115,48 \u2217 x \u2212(0,32)\" Excerpt: \"56,54 \u20ac\" Excerpt: \"4,01 \u20ac\" Excerpt: \"260,53 \u20ac\" Excerpt: \"4,78 \u20ac\" Excerpt: \"6,20 \u20ac\" Excerpt: \"1,77 \u20ac\" Excerpt: \"49,22 \u20ac\" Excerpt: \"2,00 \u20ac\" Excerpt: \"57,48 \u2217 x \u2212(0,191)\" Excerpt: \"92,13 \u2217 x \u2212(0,191)\" Excerpt: \"1728,88 \u2217 x\" Excerpt: \"1728,88 \u2217 x \u2212(0,78)\" Excerpt: \"2342,38 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the second estimator for batches 2026-12-22_ie_envelope, 2026-12-22_ie_heat_generators, 2026-12-22_ie_balanced_ventilation, 2026-12-22_ie_solar_and_battery. Excerpt: \"nachtr\u00e4gliche D\u00e4mmung, Vollkosten\" Excerpt: \"Auf- und/oder Zwischensparrend\u00e4mmung, Vollkosten\" Excerpt: \"unterseitige D\u00e4mmung ohne Bekleidung\" Excerpt: \"2023 1134,24\" Excerpt: \"619,58\" Excerpt: \"909,35\" Page opened by both estimators for batches 2026-12-22_de_ventilation_co2_decided, 2026-12-22_at_ventilation_co2_decided. Excerpt: \"619,58 \u2217 x\" Excerpt: \"619,58 \u2217 x \u2212(0,364)\" Page opened by both estimators for batches 2026-12-22_ie_size_curves, 2026-12-22_nl_size_curves, 2026-12-22_at_heat_generators. Excerpt: \"Pelletkessel, Vollkosten 2015 2531,4\" Excerpt: \"\u00d6lkessel, Vollkosten 2015 1202,6\" Excerpt: \"Gaskessel, Vollkosten 2015 905,26\" Excerpt: \"Fernw\u00e4rme, Vollkosten 2015 662,91\" Excerpt: \"2023 1548,86\" Excerpt: \"2023 2057,60\" Excerpt: \"2023 4331,12\" Excerpt: \"\u00d6lkessel, Vollkosten 2015 1202,6 \u2217 x \u2212(0,536) \u20ac\u2044\ud835\udc5a\ud835\udc5a2\" Excerpt: \"Pelletkessel, Vollkosten 2015 2531,4 \u2217 x \u2212(0,587) \u20ac\u2044\ud835\udc5a\ud835\udc5a2 \ud835\udc3a\ud835\udc3a\ud835\udc3a\ud835\udc3a\ud835\udc3a\ud835\udc3a\u00e4\ud835\udc62\ud835\udc62\ud835\udc62\ud835\udc62\ud835\udc62\ud835\udc62\ud835\udc62\ud835\udc62\ud835\udc62\ud835\udc62\u210e\ud835\udc5b\ud835\udc5b\ud835\udc5b\ud835\udc5b\ud835\udc5b\ud835\udc5b\u00e4\ud835\udc50\ud835\udc50\u210e\ud835\udc52\ud835\udc52 1,505 2022 3808,90 \u2217 x \u2212(0,587) \u20ac\u2044\ud835\udc5a\ud835\udc5a2 \ud835\udc3a\ud835\udc3a\ud835\udc3a\ud835\udc3a\ud835\udc3a\ud835\udc3a\u00e4\ud835\udc62\ud835\udc62\ud835\udc62\ud835\udc62\ud835\udc62\ud835\udc62\ud835\udc62\ud835\udc62\ud835\udc62\ud835\udc62\u210e\ud835\udc5b\ud835\udc5b\ud835\udc5b\ud835\udc5b\ud835\udc5b\ud835\udc5b\u00e4\ud835\udc50\ud835\udc50\u210e\ud835\udc52\ud835\udc52 \u00d6lkessel,\""
     },
     {
       "id": "src_web_solar_fassadendaemmung_kosten",
@@ -3507,7 +3507,7 @@
       "retrieved": "2026-12-22",
       "kind": "STATUTE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_at_insulation, 2026-12-22_at_ventilation, 2026-12-22_at_assessments, 2026-12-22_at_facades, 2026-12-22_at_roof_coverings, 2026-12-22_at_window_shading, 2026-12-22_at_controls_and_appliances, 2026-12-22_at_ventilation_co2_decided, 2026-12-22_at_cooler_and_micro_hydro. Excerpt: \"Der Normalsteuersatz der Umsatzsteuer betr\u00e4gt 20 Prozent.\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by both estimators for batches 2026-12-22_tank_and_pipe_insulation, 2026-12-22_at_nl_low_temperature_radiators. Excerpt: \"20 Prozent. F\u00fcr bestimmte Ums\u00e4tze wie beispielsweise Lebensmittel oder Vermietung zu Wohnzwecken gelten erm\u00e4\u00dfigte Steuers\u00e4tze. F\u00fcr gewisse Ums\u00e4tze gibt es auch\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_at_insulation, 2026-12-22_at_ventilation, 2026-12-22_at_assessments, 2026-12-22_at_facades, 2026-12-22_at_roof_coverings, 2026-12-22_at_window_shading, 2026-12-22_at_controls_and_appliances, 2026-12-22_at_ventilation_co2_decided, 2026-12-22_at_cooler_and_micro_hydro. Excerpt: \"Der Normalsteuersatz der Umsatzsteuer betr\u00e4gt 20 Prozent.\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by both estimators for batches 2026-12-22_tank_and_pipe_insulation, 2026-12-22_at_nl_low_temperature_radiators, 2026-12-22_at_heat_generators. Excerpt: \"20 Prozent. F\u00fcr bestimmte Ums\u00e4tze wie beispielsweise Lebensmittel oder Vermietung zu Wohnzwecken gelten erm\u00e4\u00dfigte Steuers\u00e4tze. F\u00fcr gewisse Ums\u00e4tze gibt es auch\""
     },
     {
       "id": "src_web_global2000_sites_global_files_20250226_bericht_amortisierung",
@@ -4868,7 +4868,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_ie_heat_distribution, 2026-12-22_ie_low_temperature_radiators, 2026-12-22_ie_heat_generators, 2026-12-22_ie_storages_and_control, 2026-12-22_ie_balanced_ventilation, 2026-12-22_ie_solar_and_battery. Excerpt: \"Fl\u00e4chenheizsysteme 46 50\" Excerpt: \"Fu\u00dfbodenheizung\" Excerpt: \"Plattenheizk\u00f6rper 30 40\" Excerpt: \"W\u00e4rmepumpenanlagen 18 -25 18- 25\" Excerpt: \"W\u00e4rmepumpenanlagen 18 -25\" Excerpt: \"Gasheizkessel 18- 24 18\" Excerpt: \"\u00d6lheizkessel 15 - 20 15 - 20\" Excerpt: \"Holzpellet-Heizkessel 15 -20 15 - 20\" Excerpt: \"15- 25 15 - 25\" Excerpt: \"Fernw\u00e4rme\u00fcbergabe 15- 18 15- 18\" Excerpt: \"Durchlauferhitzer / Gas / Elektro 19 20\" Excerpt: \"Zentraler Trinkwasserw\u00e4rmer 23 20\" Excerpt: \"Photovoltaik-Anlagen (Regler) 10 - 15 10 - 15\" Excerpt: \"RLT-Anlage - W\u00e4rmer\u00fcckgewinnung 26 30\" Excerpt: \"Photovoltaik-Anlagen (PV-Zellen) 25 25\" Excerpt: \"Thermische Solaranlage 22 20\" Page opened by the first estimator for batches 2026-12-22_tank_and_pipe_insulation, 2026-12-22_at_nl_low_temperature_radiators, 2026-12-22_nl_coatings_shading_and_covers, 2026-12-22_nl_ventilation_dehumidifiers_and_cooling. Excerpt: \"Zentraler Trinkwasserw\u00e4rmer 23 20 Durchlauferhitzer / Gas /\" Excerpt: \"Plattenheizk\u00f6rper 30 40 Gussradiatoren 64 65\" Excerpt: \"Textilbel\u00e4ge 5/15 X PVC-Bel\u00e4ge 25/40 X Holz-T\u00fcren 50/70 X Kunststoff-T\u00fcren 40/60 X Glast\u00fcren 50/60 X Treppenbelag Textil 5/10 X Au\u00dfenanstrich 5/15 X Fassadenimpr\u00e4gnierung\" Excerpt: \"RLT-Anlage - L\u00fcftungsleitungen 32 30 Abwasserleitungen\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_ie_heat_distribution, 2026-12-22_ie_low_temperature_radiators, 2026-12-22_ie_heat_generators, 2026-12-22_ie_storages_and_control, 2026-12-22_ie_balanced_ventilation, 2026-12-22_ie_solar_and_battery. Excerpt: \"Fl\u00e4chenheizsysteme 46 50\" Excerpt: \"Fu\u00dfbodenheizung\" Excerpt: \"Plattenheizk\u00f6rper 30 40\" Excerpt: \"W\u00e4rmepumpenanlagen 18 -25 18- 25\" Excerpt: \"W\u00e4rmepumpenanlagen 18 -25\" Excerpt: \"Gasheizkessel 18- 24 18\" Excerpt: \"\u00d6lheizkessel 15 - 20 15 - 20\" Excerpt: \"Holzpellet-Heizkessel 15 -20 15 - 20\" Excerpt: \"15- 25 15 - 25\" Excerpt: \"Fernw\u00e4rme\u00fcbergabe 15- 18 15- 18\" Excerpt: \"Durchlauferhitzer / Gas / Elektro 19 20\" Excerpt: \"Zentraler Trinkwasserw\u00e4rmer 23 20\" Excerpt: \"Photovoltaik-Anlagen (Regler) 10 - 15 10 - 15\" Excerpt: \"RLT-Anlage - W\u00e4rmer\u00fcckgewinnung 26 30\" Excerpt: \"Photovoltaik-Anlagen (PV-Zellen) 25 25\" Excerpt: \"Thermische Solaranlage 22 20\" Page opened by the first estimator for batches 2026-12-22_tank_and_pipe_insulation, 2026-12-22_at_nl_low_temperature_radiators, 2026-12-22_nl_coatings_shading_and_covers, 2026-12-22_nl_ventilation_dehumidifiers_and_cooling, 2026-12-22_at_heat_generators. Excerpt: \"Zentraler Trinkwasserw\u00e4rmer 23 20 Durchlauferhitzer / Gas /\" Excerpt: \"Plattenheizk\u00f6rper 30 40 Gussradiatoren 64 65\" Excerpt: \"Textilbel\u00e4ge 5/15 X PVC-Bel\u00e4ge 25/40 X Holz-T\u00fcren 50/70 X Kunststoff-T\u00fcren 40/60 X Glast\u00fcren 50/60 X Treppenbelag Textil 5/10 X Au\u00dfenanstrich 5/15 X Fassadenimpr\u00e4gnierung\" Excerpt: \"RLT-Anlage - L\u00fcftungsleitungen 32 30 Abwasserleitungen\" Excerpt: \"W\u00e4rmepumpenanlagen 18 -25 18- 25 Stahlradiatoren 38 40\" Excerpt: \"Gasheizkessel 18- 24 18 Gasheizthermen 19 20 Gasleitungen 34\" Excerpt: \"\u00d6lheizkessel 15 - 20 15 - 20 Heiz\u00f6lbeh\u00e4lter (Keller /\" Excerpt: \"Holzpellet-Heizkessel 15 -20 15 - 20 Gasheizkessel 18- 24 18\" Excerpt: \"Feststoffbrennkessel (Koks, Kohle, Holz) 15- 25 15 - 25\" Excerpt: \"Fernw\u00e4rme\u00fcbergabe 15- 18 15- 18 W\u00e4rmepumpenanlagen 18 -25\""
     },
     {
       "id": "src_web_checkatrade_blog_cost_guides_cost_remove_replace_radiator",
@@ -6777,7 +6777,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_heat_generators. Excerpt: \"Brennwertkessel ab ca. 18.500 Euro\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the second estimator for batch 2026-12-22_nl_size_curves. Excerpt: \"\u00d6lheizung: Brennwerttherme ab ca. 17.300 Euro, Brennwertkessel ab ca. 18.500 Euro\" Excerpt: \"Pelletheizung: ab ca. 30.500 Euro\" Excerpt: \"Gasheizung: Brennwerttherme ab ca. 14.700 Euro\""
+      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_heat_generators. Excerpt: \"Brennwertkessel ab ca. 18.500 Euro\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the second estimator for batches 2026-12-22_nl_size_curves, 2026-12-22_at_heat_generators. Excerpt: \"\u00d6lheizung: Brennwerttherme ab ca. 17.300 Euro, Brennwertkessel ab ca. 18.500 Euro\" Excerpt: \"Pelletheizung: ab ca. 30.500 Euro\" Excerpt: \"Gasheizung: Brennwerttherme ab ca. 14.700 Euro\""
     },
     {
       "id": "src_web_meister_job_was_kosten_oelheizung_einbau",
@@ -8973,7 +8973,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_size_curves. Excerpt: \"KI = 9.000 \u20ac x Pth0,4 + 800 \u20ac/kW x Pth 130\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_ie_size_curves, 2026-12-22_at_heat_generators. Excerpt: \"KI = 9.000 \u20ac x Pth0,4 + 800 \u20ac/kW x Pth 130\" Excerpt: \"KI = 9.000 \u20ac x Pth0,4 + 800 \u20ac/kW x Pth 130 Wirtschaftlichkeit von W\u00e4rmepumpen Im Fall der Erdreich-W\u00e4rmepumpen wurde eine entsprechende Auswertung durchgef\u00fchrt. Das\""
     },
     {
       "id": "src_web_dev_heat_pumps_cost_ireland",
@@ -8993,7 +8993,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_ie_size_curves, 2026-12-22_nl_size_curves. Excerpt: \"160 21.099 \u20ac 54.168 \u20ac 36.397 \u20ac 34.898 \u20ac\" Excerpt: \"Warmwasserbereitung 43 524 \u20ac 5.516 \u20ac 2.190 \u20ac 2.106 \u20ac\" Excerpt: \"zwischen rund 2.300 Euro/kW und 3.500 Euro/kW\" Excerpt: \"3.000 Euro/kW und 5.000 Euro/kW\" Excerpt: \"Pufferspeicher 44 451 \u20ac 10.938 \u20ac 1.498 \u20ac 1.237 \u20ac\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_ie_size_curves, 2026-12-22_nl_size_curves, 2026-12-22_at_heat_generators. Excerpt: \"160 21.099 \u20ac 54.168 \u20ac 36.397 \u20ac 34.898 \u20ac\" Excerpt: \"Warmwasserbereitung 43 524 \u20ac 5.516 \u20ac 2.190 \u20ac 2.106 \u20ac\" Excerpt: \"zwischen rund 2.300 Euro/kW und 3.500 Euro/kW\" Excerpt: \"3.000 Euro/kW und 5.000 Euro/kW\" Excerpt: \"Pufferspeicher 44 451 \u20ac 10.938 \u20ac 1.498 \u20ac 1.237 \u20ac\" Excerpt: \"22 196 \u20ac 452 \u20ac 356 \u20ac 360 \u20ac Wartung Tabelle 8:Statistik zu\""
     },
     {
       "id": "src_web_selectra_energy_guides_boilers_condensing_boiler",
@@ -9023,7 +9023,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-22_ie_size_curves, 2026-12-22_nl_size_curves. Excerpt: \"\u00d6lkessel: KI = 300 \u20ac/kW \u00b7 Pth + 11.000 \u20ac \u00d6lkessel\" Excerpt: \"\u00d6lkessel: KI = 300 \u20ac/kW \u00b7 Pth + 11.000 \u20ac \u00d6lkessel werden nur im Geb\u00e4udebestand, Gaskessel im Bestand und Neubau betrachtet. In Abbildung 82 und Abbildung 83 sind die\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_ie_size_curves, 2026-12-22_nl_size_curves, 2026-12-22_at_heat_generators. Excerpt: \"\u00d6lkessel: KI = 300 \u20ac/kW \u00b7 Pth + 11.000 \u20ac \u00d6lkessel\" Excerpt: \"\u00d6lkessel: KI = 300 \u20ac/kW \u00b7 Pth + 11.000 \u20ac \u00d6lkessel werden nur im Geb\u00e4udebestand, Gaskessel im Bestand und Neubau betrachtet. In Abbildung 82 und Abbildung 83 sind die\" Excerpt: \"Gaskessel: KI = 150 \u20ac/kW \u00b7 Pth + 8.000 \u20ac \u00d6lkessel: KI = 300 \u20ac/kW \u00b7 Pth + 11.000 \u20ac \u00d6lkessel werden nur im Geb\u00e4udebestand, Gaskessel im Bestand und Neubau betrachtet. In\""
     },
     {
       "id": "src_web_less_home_improvements_boilers_oil_boiler_cost",
@@ -9063,7 +9063,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-22_ie_size_curves, 2026-12-22_nl_size_curves. Excerpt: \"15 5.500,00 \u20ac 8.000,00 \u20ac 13.500,00 \u20ac 16.065,00 \u20ac 30 6.000,00\" Excerpt: \"30 6.000,00 \u20ac 8.500,00 \u20ac 14.500,00 \u20ac 17.255,00 \u20ac 50 6.500,00\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_ie_size_curves, 2026-12-22_nl_size_curves, 2026-12-22_at_heat_generators. Excerpt: \"15 5.500,00 \u20ac 8.000,00 \u20ac 13.500,00 \u20ac 16.065,00 \u20ac 30 6.000,00\" Excerpt: \"30 6.000,00 \u20ac 8.500,00 \u20ac 14.500,00 \u20ac 17.255,00 \u20ac 50 6.500,00\" Excerpt: \"30 6.000,00 \u20ac 8.500,00 \u20ac 14.500,00 \u20ac 17.255,00 \u20ac\""
     },
     {
       "id": "src_web_europa_eurostat_api_dissemination_statistics_1_0_data_prc_pp_4",
@@ -9073,7 +9073,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-22_ie_size_curves, 2026-12-22_nl_size_curves, 2026-12-22_tank_and_pipe_insulation, 2026-12-22_at_nl_low_temperature_radiators. Excerpt: \"A050201 Residential buildings | IE | 2025 | price level index EU27_2020=100: 103.7\" Excerpt: \"A0501 Machinery and equipment | IE | 2025 | price level index EU27_2020=100: 101.3\" Excerpt: \"A050201 Residential buildings | NL | 2025 | price level index EU27_2020=100: 129.5\" Excerpt: \"A0501 Machinery and equipment | NL | 2025 | price level index EU27_2020=100: 105.6\" Excerpt: \"A050201 Residential buildings | AT | 2025 | price level index EU27_2020=100: 117.6\" Excerpt: \"A050201 Residential buildings | DE | 2025 | price level index EU27_2020=100: 151.6\" Excerpt: \"A0501 Machinery and equipment | AT | 2025 | price level index EU27_2020=100: 99.5\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_ie_size_curves, 2026-12-22_nl_size_curves, 2026-12-22_tank_and_pipe_insulation, 2026-12-22_at_nl_low_temperature_radiators, 2026-12-22_at_heat_generators. Excerpt: \"A050201 Residential buildings | IE | 2025 | price level index EU27_2020=100: 103.7\" Excerpt: \"A0501 Machinery and equipment | IE | 2025 | price level index EU27_2020=100: 101.3\" Excerpt: \"A050201 Residential buildings | NL | 2025 | price level index EU27_2020=100: 129.5\" Excerpt: \"A0501 Machinery and equipment | NL | 2025 | price level index EU27_2020=100: 105.6\" Excerpt: \"A050201 Residential buildings | AT | 2025 | price level index EU27_2020=100: 117.6\" Excerpt: \"A050201 Residential buildings | DE | 2025 | price level index EU27_2020=100: 151.6\" Excerpt: \"A0501 Machinery and equipment | AT | 2025 | price level index EU27_2020=100: 99.5\""
     },
     {
       "id": "src_web_codema_wp_content_uploads_2024_09_tdhs_marketing_brochure_fo",
@@ -9103,7 +9103,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_size_curves. Excerpt: \"Gesamtkosten Pellets 30.100 42.700 30.700 49.600\" Excerpt: \"Gesamtkosten Scheitholz 27.500\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_ie_size_curves, 2026-12-22_at_heat_generators. Excerpt: \"Gesamtkosten Pellets 30.100 42.700 30.700 49.600\" Excerpt: \"Gesamtkosten Scheitholz 27.500\""
     },
     {
       "id": "src_web_dvgw_medien_dvgw_leistungen_publikationen_kurzstudie_waermek",
@@ -9113,7 +9113,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batches 2026-12-22_ie_size_curves, 2026-12-22_nl_size_curves. Excerpt: \"Investitionskosten \u20ac/kW 1.440 1.473 (5 bis 11 kW)\" Excerpt: \"Investitionskosten \u20ac/kW 720 796 (18 bis 26 kW)\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_ie_size_curves, 2026-12-22_nl_size_curves, 2026-12-22_at_heat_generators. Excerpt: \"Investitionskosten \u20ac/kW 1.440 1.473 (5 bis 11 kW)\" Excerpt: \"Investitionskosten \u20ac/kW 720 796 (18 bis 26 kW)\" Excerpt: \"(5 bis 11 kW) Wartungskosten \u20ac a 50 62\""
     },
     {
       "id": "src_web_fraunhofer_server_api_core_bitstreams_aa1cda25_0288_45be_b1d",
@@ -9123,7 +9123,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_ie_size_curves, 2026-12-22_nl_size_curves. Excerpt: \"Kessels unterstellt plus einen Aufschlag von 2.500 \u20ac2024 f\u00fcr die Umr\u00fcstung der Kessel von 20 % vol. H2-readiness auf 100 % vol. H2-readiness. Dies umfasst zum Beispiel\" Excerpt: \"Invest = 4.462\u20ac*x-0,12 und f\u00fcr Brennwertkessel [\u20acBrutto/kW]: Invest = 2.992\u20ac*x-0,402\" Excerpt: \"Der Faktor betr\u00e4gt 1,39\" Excerpt: \"einen Aufschlag von 2.500 \u20ac2024\" Excerpt: \"Investitionen [\u20ac] 12.82 12.82 15.32 15.32 33.196\" Excerpt: \"Investitionen [\u20ac] 12.82 12.82 15.32 15.32 33.196 48.52 53.403 33.168 17.002 1 1 1 1 6\" Excerpt: \"Investitionen [\u20ac] 16.72 16.72 19.22 19.22 66.65 104.28 93.55 41.94 23.55 3 3 3 3 7 4 4 8 2\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_ie_size_curves, 2026-12-22_nl_size_curves, 2026-12-22_at_heat_generators. Excerpt: \"Kessels unterstellt plus einen Aufschlag von 2.500 \u20ac2024 f\u00fcr die Umr\u00fcstung der Kessel von 20 % vol. H2-readiness auf 100 % vol. H2-readiness. Dies umfasst zum Beispiel\" Excerpt: \"Invest = 4.462\u20ac*x-0,12 und f\u00fcr Brennwertkessel [\u20acBrutto/kW]: Invest = 2.992\u20ac*x-0,402\" Excerpt: \"Der Faktor betr\u00e4gt 1,39\" Excerpt: \"einen Aufschlag von 2.500 \u20ac2024\" Excerpt: \"Investitionen [\u20ac] 12.82 12.82 15.32 15.32 33.196\" Excerpt: \"Investitionen [\u20ac] 12.82 12.82 15.32 15.32 33.196 48.52 53.403 33.168 17.002 1 1 1 1 6\" Excerpt: \"Investitionen [\u20ac] 16.72 16.72 19.22 19.22 66.65 104.28 93.55 41.94 23.55 3 3 3 3 7 4 4 8 2\""
     },
     {
       "id": "src_web_theecoexperts_boilers_hydrogen_boiler_costs",
@@ -9426,7 +9426,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_tank_and_pipe_insulation, 2026-12-22_at_nl_low_temperature_radiators, 2026-12-22_nl_coatings_shading_and_covers, 2026-12-22_nl_ventilation_dehumidifiers_and_cooling, 2026-12-22_nl_building_works_and_electrics. Excerpt: \"W\u00e4rmed\u00e4mmung von Rohrleitungen | \u2265 50\" Excerpt: \"Plattenheizk\u00f6rper, Stahl | \u2265 50\" Excerpt: \"Au\u00dfenanstriche, mineralischer Untergrund: Impr\u00e4gnierung auf Mauerwerk | 17\" Excerpt: \"347.111.25 | Jalousien/Raffstore: Aluminium | 30\" Excerpt: \"347.112.25 | Markisen | 20\" Excerpt: \"Luftf\u00fchrungskanal flexible (Kunststoff, Aluminium) | 30\" Excerpt: \"Entfeuchtung, K\u00fchler | 15\" Excerpt: \"Klimager\u00e4t (Direktverdampfer) (pro 1 kW) | 15\" Excerpt: \"Niederspannungsinstallationsanlagen | 30\" Excerpt: \"Regeleinrichtungen, Thermostatventile | 15\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_tank_and_pipe_insulation, 2026-12-22_at_nl_low_temperature_radiators, 2026-12-22_nl_coatings_shading_and_covers, 2026-12-22_nl_ventilation_dehumidifiers_and_cooling, 2026-12-22_nl_building_works_and_electrics, 2026-12-22_at_heat_generators. Excerpt: \"W\u00e4rmed\u00e4mmung von Rohrleitungen | \u2265 50\" Excerpt: \"Plattenheizk\u00f6rper, Stahl | \u2265 50\" Excerpt: \"Au\u00dfenanstriche, mineralischer Untergrund: Impr\u00e4gnierung auf Mauerwerk | 17\" Excerpt: \"347.111.25 | Jalousien/Raffstore: Aluminium | 30\" Excerpt: \"347.112.25 | Markisen | 20\" Excerpt: \"Luftf\u00fchrungskanal flexible (Kunststoff, Aluminium) | 30\" Excerpt: \"Entfeuchtung, K\u00fchler | 15\" Excerpt: \"Klimager\u00e4t (Direktverdampfer) (pro 1 kW) | 15\" Excerpt: \"Niederspannungsinstallationsanlagen | 30\" Excerpt: \"Regeleinrichtungen, Thermostatventile | 15\" Excerpt: \"421.129.25 | W\u00e4rmepumpe, Luft/Wasser (Elektro) | 18\" Excerpt: \"421.121.25 | Holzpellet-Heizkessel | 20\" Excerpt: \"421.113.25 | Gas-Brennwertkessel, wandh\u00e4ngend, unter 100 kW | 18\" Excerpt: \"Brenner, \u00d6lbrenner mit Gebl\u00e4se und Zubeh\u00f6r | 20\" Excerpt: \"Haus\u00fcbergabestation bei Fernw\u00e4rme mit indirektem Anschluss | 20\""
     },
     {
       "id": "src_web_oekobaudat_oekobau_dat_resource_processes_cf1ee42d_29c7_48d4_2",
@@ -9466,7 +9466,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batches 2026-12-22_tank_and_pipe_insulation, 2026-12-22_at_nl_low_temperature_radiators. Excerpt: \"PLI_EU27_2020,A0501,AT,2025,99.5\" Excerpt: \"PLI_EU27_2020,A0501,DE,2025,97.4\" Excerpt: \"PLI_EU27_2020,A050201,AT,2025,117.6\" Excerpt: \"PLI_EU27_2020,A050201,DE,2025,151.6\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_tank_and_pipe_insulation, 2026-12-22_at_nl_low_temperature_radiators, 2026-12-22_at_heat_generators. Excerpt: \"PLI_EU27_2020,A0501,AT,2025,99.5\" Excerpt: \"PLI_EU27_2020,A0501,DE,2025,97.4\" Excerpt: \"PLI_EU27_2020,A050201,AT,2025,117.6\" Excerpt: \"PLI_EU27_2020,A050201,DE,2025,151.6\""
     },
     {
       "id": "src_web_slimster_loodgieter_kosten_leidingwerk_aanleggen",
@@ -10180,7 +10180,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_building_works_and_electrics. Excerpt: \"A1-A3 2.9218\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_nl_building_works_and_electrics, 2026-12-22_at_heat_generators. Excerpt: \"A1-A3 2.9218\""
     },
     {
       "id": "src_web_oekobaudat_oekobau_dat_resource_processes_7e0c008a_009d_4357_2",
@@ -10450,7 +10450,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_building_works_and_electrics. Excerpt: \"A1-A3 181\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_nl_building_works_and_electrics, 2026-12-22_at_heat_generators. Excerpt: \"A1-A3 181\""
     },
     {
       "id": "src_ai_2026_12_22_nl_building_works_and_electrics",
@@ -10462,6 +10462,317 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes and countries than this batch. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.action.com/nl-be/p/3216804/lsc-ledlampen/.",
       "estimate_batch": "2026-12-22_nl_building_works_and_electrics"
+    },
+    {
+      "id": "src_web_bmluk_dam_jcr_595de366_ec1a_497f_b6b1_4841c7a8cc69_klimaheiz",
+      "citation": "bmluk.gv.at: klimaHeizen2024_Ergebniszusammenfassung_FINAL.pdf",
+      "url": "https://www.bmluk.gv.at/dam/jcr:595de366-ec1a-497f-b6b1-4841c7a8cc69/klimaHeizen2024_Ergebniszusammenfassung_FINAL.pdf",
+      "publication_year": 2024,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_at_heat_generators. Excerpt: \"Luftw\u00e4rmepumpe 18.500 42.779 30.689 31.931\" Excerpt: \"Pelletszentralheizung 22.568 46.231 29.929 28.077\" Excerpt: \"(Hackgutzentralheizung) 22.101 41.293 32.070 31.030\" Excerpt: \"Nah-/Fernw\u00e4rme 8.202 45.914 21.328 21.488\""
+    },
+    {
+      "id": "src_web_statistik_fileadmin_announcement_2026_02_20260210baupreisind",
+      "citation": "statistik.at: 20260210Baupreisindex2025Q4.pdf",
+      "url": "https://www.statistik.at/fileadmin/announcement/2026/02/20260210Baupreisindex2025Q4.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_at_heat_generators. Excerpt: \"136,6 1,6 135,2 1,3 138,6 1,9 2024 4. Quartal 2024 123,1 1,2 136,5 1,6 135,1 1,3 138,5 1,9 3. Quartal 2024 123,1 1,2 136,5 1,4 135,1 1,2 138,5 1,8 2. Quartal 2024 122,9\" Excerpt: \"(136,3 Punkte, +0,8 %)\""
+    },
+    {
+      "id": "src_web_statistik_statistiken_industrie_bau_handel_und_dienstleistun",
+      "citation": "statistik.at: Baupreisindex - STATISTIK AUSTRIA - Die Informationsmanager",
+      "url": "https://www.statistik.at/statistiken/industrie-bau-handel-und-dienstleistungen/konjunktur/baupreisindex",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"Q3 26 106,0 5,8 104,7 4,6 107,9 7,8 Q: STATISTIK AUSTRIA. Erstellt am 10.11.2026. Detailergebnisse Pressemitteilungen (12) N\u00e4chste Ver\u00f6ffentlichungen (2) Publikationen\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_ens_media_8516_download",
+      "citation": "ens.dk: download",
+      "url": "https://ens.dk/media/8516/download",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"increase of 100 % will typically increase total investment cost for these systems by 15-25 % depending on the brand and supplier. Regarding the larger heat pumps for\""
+    },
+    {
+      "id": "src_web_oekobaudat_oekobau_dat_resource_processes_b5b68b14_f8b8_431f",
+      "citation": "oekobaudat.de: \u00d6KOBAUDAT: Strom-W\u00e4rmepumpe (Luft-Wasser) 10 kW",
+      "url": "https://oekobaudat.de/OEKOBAU.DAT/resource/processes/b5b68b14-f8b8-431f-b205-883b033bce6c?format=json&view=extended&version=20.26.070",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"Globales Erw\u00e4rmungspotenzial - total (GWP-total) | A1-A3 | 465.4001 kg CO2 eq. Globales\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_statistik_fileadmin_announcement_2026_11_20261110baupreisind",
+      "citation": "statistik.at: 20261110Baupreisindex2026Q3EN.pdf",
+      "url": "https://www.statistik.at/fileadmin/announcement/2026/11/20261110Baupreisindex2026Q3EN.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"Q3 2026 106.0 5.8 104.7 4.6 104.7 4.6\""
+    },
+    {
+      "id": "src_web_bdew_media_documents_bdew_hkv_altbau_pdf",
+      "citation": "bdew.de: BDEW-HKV_Altbau.pdf",
+      "url": "https://www.bdew.de/media/documents/BDEW-HKV_Altbau.pdf",
+      "publication_year": 2021,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"Luft-Wasser-W\u00e4rmepumpe 18\" Excerpt: \"Pelletkessel 15\""
+    },
+    {
+      "id": "src_web_adac_rund_ums_haus_energie_versorgung_pelletheizung",
+      "citation": "adac.de: Pelletheizung: Kosten, F\u00f6rderung, Vor- und Nachteile",
+      "url": "https://www.adac.de/rund-ums-haus/energie/versorgung/pelletheizung/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"inklusive Montage und Lager \u00fcblicherweise zwischen 15.000 und 25.000 Euro\" Excerpt: \"Wartungskosten von circa 150 bis 300 Euro j\u00e4hrlich\""
+    },
+    {
+      "id": "src_web_haustechnikdialog_shkwissen_1790_vdi_2067_wirtschaftlichkeit",
+      "citation": "haustechnikdialog.de: VDI 2067 - Wirtschaftlichkeit geb\u00e4udetechnischer Anlagen - SHKwissen",
+      "url": "https://www.haustechnikdialog.de/SHKwissen/1790/VDI-2067-Wirtschaftlichkeit-gebaeudetechnischer-Anlagen",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"W\u00e4rmepumpen - Strom 20 20 3 1\" Excerpt: \"Solarkollektoren - Flachkollektor 20 5 0,5 0,5\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_oekobaudat_oekobau_dat_resource_processes_b5b68b14_f8b8_431f_2",
+      "citation": "oekobaudat.de: \u00d6KOBAUDAT: Strom-W\u00e4rmepumpe (Luft-Wasser) 10 kW",
+      "url": "https://oekobaudat.de/OEKOBAU.DAT/resource/processes/b5b68b14-f8b8-431f-b205-883b033bce6c?version=20.26.070&format=json&view=extended",
+      "publication_year": 2023,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"A1-A3 465.4001\""
+    },
+    {
+      "id": "src_web_passivehouseplus_news_marketplace_mitsubishi_heat_pumps_6_7",
+      "citation": "Mitsubishi heat pumps 6-7 times lower CO2 than condensing gas boilers - passivehouseplus.ie",
+      "url": "https://passivehouseplus.ie/news/marketplace/mitsubishi-heat-pumps-6-7-times-lower-co2-than-condensing-gas-boilers",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"ranging from 1,294 to 1,798 kg\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_bosch_homecomfort_at_de_wohngebaeude_wissen_heizungsratgeber",
+      "citation": "bosch-homecomfort.com: Gastherme: Kosten mit Einbau, Speicher & Solar | Bosch",
+      "url": "https://www.bosch-homecomfort.com/at/de/wohngebaeude/wissen/heizungsratgeber/gastherme/gastherme-kosten/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MANUFACTURER",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"Kosten f\u00fcr eine neue Gastherme mit Einbau ca. 4.800 bis 12.000 EUR\" Excerpt: \"Kosten f\u00fcr Rauchfangsanierung (bei Austausch einer alten Gasheizung) ca. 800 bis 2.500 EUR\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_42watt_magazin_gasheizung_kosten",
+      "citation": "42watt.de: Gasheizung Kosten 2027: Anschaffung, Einbau und Betrieb im \u00dcberblick",
+      "url": "https://42watt.de/magazin/gasheizung-kosten",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"Wartung + Schornsteinfeger pro Jahr 200 \u2013 400 \u20ac Gesamtkosten\""
+    },
+    {
+      "id": "src_web_oekobaudat_oekobau_dat_resource_processes_4691706a_aed0_4463",
+      "citation": "oekobaudat.de: \u00d6KOBAUDAT: Gas-Brennwertger\u00e4t < 20 kW (Wandger\u00e4t)",
+      "url": "https://oekobaudat.de/OEKOBAU.DAT/resource/processes/4691706a-aed0-4463-aa29-fa517dd807ae?format=json&view=extended&version=20.26.070",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"Globales Erw\u00e4rmungspotenzial - total (GWP-total) | A1-A3 | 202.4059 kg CO2 eq. Globales\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_oekobaudat_oekobau_dat_resource_processes_b0ba5886_a611_4eb1",
+      "citation": "oekobaudat.de: \u00d6KOBAUDAT: Schornstein Polypropylen (PP)",
+      "url": "https://oekobaudat.de/OEKOBAU.DAT/resource/processes/b0ba5886-a611-4eb1-8b8e-3423d81d7140?format=json&view=extended&version=20.26.070",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"Globales Erw\u00e4rmungspotenzial - total (GWP-total) | A1-A3 | 2.7105 kg CO2 eq. Globales\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_energiefluss24_waermepumpe_gasheizung_kosten",
+      "citation": "energiefluss24.de: Gasheizung 2026: Kosten f\u00fcr Anschaffung, Austausch und Wartung",
+      "url": "https://www.energiefluss24.de/waermepumpe/gasheizung-kosten",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"9.000 \u2013 17.000 \u20ac\" Excerpt: \"16.000 \u20ac\""
+    },
+    {
+      "id": "src_web_oekobaudat_oekobau_dat_resource_processes_4691706a_aed0_4463_2",
+      "citation": "oekobaudat.de: \u00d6KOBAUDAT: Gas-Brennwertger\u00e4t < 20 kW (Wandger\u00e4t)",
+      "url": "https://oekobaudat.de/OEKOBAU.DAT/resource/processes/4691706a-aed0-4463-aa29-fa517dd807ae?version=20.26.070&format=json&view=extended",
+      "publication_year": 2023,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"A1-A3 202.4059\""
+    },
+    {
+      "id": "src_web_bosch_homecomfort_at_de_wohngebaeude_wissen_heizungsratgeber_2",
+      "citation": "bosch-homecomfort.com: O\u0308lheizung: Kosten und Tipps | Bosch",
+      "url": "https://www.bosch-homecomfort.com/at/de/wohngebaeude/wissen/heizungsratgeber/oelheizung-kosten/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MANUFACTURER",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"Summe Gesamtpaket ca. 9.450 \u2013 12.700 \u20ac Optionale\" Excerpt: \"Wartung ca.150 bis 250 \u20ac Rauchfangkehrer ca.50 \u2013 80 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_oekobaudat_oekobau_dat_resource_processes_e2ce4ae2_16b9_44ff",
+      "citation": "oekobaudat.de: \u00d6KOBAUDAT: \u00d6l-Brennwertger\u00e4t < 20 kW (Standger\u00e4t)",
+      "url": "https://oekobaudat.de/OEKOBAU.DAT/resource/processes/e2ce4ae2-16b9-44ff-9810-8e56be82300e?format=json&view=extended&version=20.26.070",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"Globales Erw\u00e4rmungspotenzial - total (GWP-total) | A1-A3 | 746.0654 kg CO2 eq. Globales\""
+    },
+    {
+      "id": "src_web_oekobaudat_oekobau_dat_resource_processes_e2ce4ae2_16b9_44ff_2",
+      "citation": "oekobaudat.de: \u00d6KOBAUDAT: \u00d6l-Brennwertger\u00e4t < 20 kW (Standger\u00e4t)",
+      "url": "https://oekobaudat.de/OEKOBAU.DAT/resource/processes/e2ce4ae2-16b9-44ff-9810-8e56be82300e?version=20.26.070&format=json&view=extended",
+      "publication_year": 2023,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"A1-A3 746.0653\""
+    },
+    {
+      "id": "src_web_oekobaudat_oekobau_dat_resource_processes_19953f6d_d611_47cc",
+      "citation": "oekobaudat.de: \u00d6KOBAUDAT: Pelletkessel < 20 kW",
+      "url": "https://oekobaudat.de/OEKOBAU.DAT/resource/processes/19953f6d-d611-47cc-a4b8-529a7df976a2?format=json&view=extended&version=20.26.070",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"Globales Erw\u00e4rmungspotenzial - total (GWP-total) | A1-A3 | 1017.6110 kg CO2 eq. Globales\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_oekobaudat_oekobau_dat_resource_processes_fb691b3c_83f6_4a33",
+      "citation": "oekobaudat.de: \u00d6KOBAUDAT: Schornstein Edelstahl (Einwandig)",
+      "url": "https://oekobaudat.de/OEKOBAU.DAT/resource/processes/fb691b3c-83f6-4a33-a3f4-a36dcaae88a3?format=json&view=extended&version=20.26.070",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"Globales Erw\u00e4rmungspotenzial - total (GWP-total) | A1-A3 | 4.1337 kg CO2 eq. Globales\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_oekobaudat_oekobau_dat_resource_processes_19953f6d_d611_47cc_2",
+      "citation": "oekobaudat.de: \u00d6KOBAUDAT: Pelletkessel < 20 kW",
+      "url": "https://oekobaudat.de/OEKOBAU.DAT/resource/processes/19953f6d-d611-47cc-a4b8-529a7df976a2?version=20.26.070&format=json&view=extended",
+      "publication_year": 2023,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"A1-A3 1017.611\""
+    },
+    {
+      "id": "src_web_enter_blog_hackschnitzelheizung",
+      "citation": "enter.de: \ud83c\udfe0 Hackschnitzelheizung: Kosten, F\u00f6rderung & Funktion | Enter",
+      "url": "https://www.enter.de/blog/hackschnitzelheizung",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"Wartung und Service 300 \u2013 500 \u20ac ~30 %\""
+    },
+    {
+      "id": "src_web_oekobaudat_oekobau_dat_resource_processes_81dcdea4_4be6_48db",
+      "citation": "oekobaudat.de: \u00d6KOBAUDAT: Hackschnitzelkessel < 20 kW",
+      "url": "https://oekobaudat.de/OEKOBAU.DAT/resource/processes/81dcdea4-4be6-48db-bf89-60f4379492c8?format=json&view=extended&version=20.26.070",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"Globales Erw\u00e4rmungspotenzial - total (GWP-total) | A1-A3 | 1485.7077 kg CO2 eq. Globales\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_oekobaudat_oekobau_dat_resource_processes_81dcdea4_4be6_48db_2",
+      "citation": "oekobaudat.de: \u00d6KOBAUDAT: Hackschnitzelkessel < 20 kW",
+      "url": "https://oekobaudat.de/OEKOBAU.DAT/resource/processes/81dcdea4-4be6-48db-bf89-60f4379492c8?version=20.26.070&format=json&view=extended",
+      "publication_year": 2023,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"A1-A3 1485.707\""
+    },
+    {
+      "id": "src_web_oekobaudat_oekobau_dat_resource_processes_61aad695_295d_4c24",
+      "citation": "oekobaudat.de: \u00d6KOBAUDAT: \u00dcbergabestation Fernw\u00e4rme",
+      "url": "https://oekobaudat.de/OEKOBAU.DAT/resource/processes/61aad695-295d-4c24-9ff8-757f8b252134?format=json&view=extended&version=20.26.070",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"Globales Erw\u00e4rmungspotenzial - total (GWP-total) | A1-A3 | 3.9314 kg CO2 eq. Globales\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_oekobaudat_oekobau_dat_resource_processes_3a9b06e9_50a1_44a3",
+      "citation": "oekobaudat.de: \u00d6KOBAUDAT: Stahlrohr",
+      "url": "https://oekobaudat.de/OEKOBAU.DAT/resource/processes/3a9b06e9-50a1-44a3-b923-6b66b89d16e0?format=json&view=extended&version=20.26.070",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"Globales Erw\u00e4rmungspotenzial - total (GWP-total) | A1-A3 | 2.4912 kg CO2 eq. Globales\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_land_oberoesterreich_files_publikationen_infoblatt_fernwaerm",
+      "citation": "land-oberoesterreich.gv.at: infoblatt_fernwaerme.pdf",
+      "url": "https://land-oberoesterreich.gv.at/files/publikationen/infoblatt_fernwaerme.pdf",
+      "publication_year": 2024,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"rund 15.000 \u2013 30.000 Euro\""
+    },
+    {
+      "id": "src_web_oekobaudat_oekobau_dat_resource_processes_61aad695_295d_4c24_2",
+      "citation": "oekobaudat.de: \u00d6KOBAUDAT: \u00dcbergabestation Fernw\u00e4rme",
+      "url": "https://oekobaudat.de/OEKOBAU.DAT/resource/processes/61aad695-295d-4c24-9ff8-757f8b252134?version=20.26.070&format=json&view=extended",
+      "publication_year": 2023,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_at_heat_generators. Excerpt: \"A1-A3 3.9314\""
+    },
+    {
+      "id": "src_ai_2026_12_22_at_heat_generators",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of heat pumps, boilers and district heating in Austria",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes and countries than this batch. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.energiesparhaus.at/forum/86322.",
+      "estimate_batch": "2026-12-22_at_heat_generators"
     }
   ]
 }

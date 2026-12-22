@@ -8,6 +8,8 @@
 
 Data contains TABULA\EPISCOPE project data used by class Building to define the simulated residence to be considered and the input values used for the 5R1C model.
 
+`data_processed/episcope-tabula.csv` is the table as published. Where a row contradicts itself, `tabula_corrections.yaml` states the corrected value with its reason and source, and HiSim applies it when it reads the table. So far this concerns Spanish rows (`ES.ME`) only.
+
 **Content**
 
 * **number of columns**: 1 tool manufacturer

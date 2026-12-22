@@ -19,6 +19,7 @@ from hisim import log, utils
 from hisim.config import concrete
 from hisim.components.building.config import BuildingConfig
 from hisim.components.building.solar_gains import WindowGeometry
+from hisim.components.building.tabula_corrections import TabulaCorrections
 
 
 class ZeroReferenceWindowAreaError(ValueError):
@@ -34,8 +35,9 @@ class ZeroReferenceWindowAreaError(ValueError):
     * A window area configured for such a row would count in the transmission losses while it
       vanished from every orientation.
     * A row that states its windows only per direction -- zero reference areas but a non-zero
-      per-direction total, as ``ES.ME.MFH.05.Gen.ReEx.001.001/.002/.003`` do -- would silently
-      lose every window it has, whether or not a window area is configured.
+      per-direction total -- would silently lose every window it has, whether or not a window area is
+      configured. The published table has three such rows, ``ES.ME.MFH.05.Gen.ReEx.001.001/.002/.003``;
+      the corrections file gives them their total (:class:`TabulaCorrections`).
 
     A row with no window data anywhere keeps a window area and scaling factor of 0. A caller
     who wants windows has to name a row whose reference window areas carry them.
@@ -420,11 +422,13 @@ class BuildingInformation:
 
         The TABULA row's ``delta_U_ThermalBridging``, or
         :py:attr:`THERMAL_BRIDGING_DELTA_U_WHEN_TABULA_IS_ZERO_IN_WATT_PER_M2_PER_KELVIN` for a
-        row that reports 0 (findings log entry 6). The thermal-bridging conductance is this
+        row that reports 0 (findings log entry 6), unless the corrections file confirms the 0
+        (:py:meth:`TabulaCorrections.states`). The thermal-bridging conductance is this
         surcharge times the total envelope area.
         """
-        delta_u_thermalbridging_from_tabula = self.buildingdata_ref["delta_U_ThermalBridging"].values[0]
-        if delta_u_thermalbridging_from_tabula == 0:
+        column = "delta_U_ThermalBridging"
+        delta_u_thermalbridging_from_tabula = self.buildingdata_ref[column].values[0]
+        if delta_u_thermalbridging_from_tabula == 0 and not TabulaCorrections.shipped().states(self.buildingconfig.building_code, column):
             return self.THERMAL_BRIDGING_DELTA_U_WHEN_TABULA_IS_ZERO_IN_WATT_PER_M2_PER_KELVIN
         return float(delta_u_thermalbridging_from_tabula)
 
@@ -443,9 +447,18 @@ class BuildingInformation:
             f"Door U-Value [W/m2K]: {self.door_u_value_in_watt_per_m2_per_kelvin:.2f} ({self._door_u_value_origin})",
         ]
 
+    @property
+    def tabula_report_lines(self) -> List[str]:
+        """What the TABULA row does not state by itself, for the Building's report: the door, and the corrected cells."""
+        notes = TabulaCorrections.shipped().notes_of(self.buildingconfig.building_code)
+        return self.door_report_lines + [f"TABULA row: {note}" for note in notes]
+
     @classmethod
     def read_housing_reference_dataframe(cls) -> pd.DataFrame:
-        """Return the TABULA housing CSV as a DataFrame, reading the file at most once per process.
+        """Return the TABULA housing CSV, corrected, as a DataFrame, reading the file at most once per process.
+
+        The corrections of ``inputs/housing/tabula_corrections.yaml`` are in place (:class:`TabulaCorrections`);
+        the file itself is as published.
 
         ``BuildingInformation`` used to re-parse the 3281-row CSV on every instantiation,
         which dominated the construction cost of the class (cleanup phase 3, hazard 5).
@@ -455,12 +468,14 @@ class BuildingInformation:
         """
         housing_reference_dataframe = cls._housing_reference_dataframe
         if housing_reference_dataframe is None:
-            housing_reference_dataframe = pd.read_csv(
-                utils.HISIMPATH["housing"],
-                decimal=",",
-                sep=";",
-                encoding="cp1252",
-                low_memory=False,
+            housing_reference_dataframe = TabulaCorrections.shipped().applied_to(
+                pd.read_csv(
+                    utils.HISIMPATH["housing"],
+                    decimal=",",
+                    sep=";",
+                    encoding="cp1252",
+                    low_memory=False,
+                )
             )
             cls._housing_reference_dataframe = housing_reference_dataframe
         return housing_reference_dataframe
@@ -1168,7 +1183,7 @@ class BuildingInformation:
         """Return the thermal-bridging heat-transfer conductance of the building [W/K].
 
         The conductance is the TABULA delta_U_ThermalBridging surcharge times the total
-        envelope area, with rows that report 0 substituted by 0.1 W/(m2 K). The TABULA row
+        envelope area, with rows that report an unconfirmed 0 substituted by 0.1 W/(m2 K). The TABULA row
         is read-only after lookup: rows with delta_U_ThermalBridging == 0 used to be
         patched to 0.1 in place before being read back (findings log entry 6), so the
         object's view of the row silently differed from the file. The correction is an

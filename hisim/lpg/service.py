@@ -47,7 +47,7 @@ class LpgServiceError(RuntimeError):
     """The pylpg service could not deliver what was asked of it: the message says which request failed and why.
 
     ``may_pass`` says that the same request may succeed a little later: the connection broke, or the proxy in front of the
-    service did not reach it.
+    service did not reach it or got no answer in time.
     """
 
     def __init__(self, message: str, may_pass: bool = False) -> None:
@@ -170,6 +170,9 @@ class LpgServiceClient:
 
     #: How much of an answer an error message quotes, in characters.
     QUOTED_CHARACTERS: ClassVar[int] = 600
+
+    #: The statuses with which a proxy says that it did not reach the service, or got no answer from it in time.
+    STATUSES_OF_A_PROXY: ClassVar[Tuple[int, ...]] = (http.client.BAD_GATEWAY, http.client.GATEWAY_TIMEOUT)
 
     #: What to do about a status the service gives a meaning of its own.
     ADVICE: ClassVar[Dict[int, str]] = {
@@ -419,7 +422,7 @@ class LpgServiceClient:
         advice = self.ADVICE.get(status, "")
         return LpgServiceError(
             f"{method} {path}: the pylpg service answered {status}: {words or '(no text)'}{' ' + advice if advice else ''}",
-            may_pass=status == http.client.BAD_GATEWAY,
+            may_pass=status in self.STATUSES_OF_A_PROXY,
         )
 
     def call(self, method: str, path: str, body: Optional[Dict[str, Any]] = None, until: Optional[float] = None) -> ServiceAnswer:

@@ -179,7 +179,7 @@ def test_a_504_is_a_failed_job_and_is_not_asked_for_again(tmp_path: pathlib.Path
     )
     assert isinstance(answers[1], LpgMinuteProfile)
     asked = service.submissions_and_polls()
-    assert asked.count("submit") == 2 and asked.count("ask 1") == (1 if job.asking_answers else 0) and asked.count("ask 2") == 3
+    assert asked.count("submit") == (2 if job.asking_answers else 5) and asked.count("ask 1") == (4 if job.asking_answers else 0) and asked.count("ask 2") == 3
 
 
 def test_a_job_that_does_not_end_in_time_fails_with_where_it_stands(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -408,7 +408,7 @@ def test_no_request_is_sent_again_after_the_wait_for_the_batch_has_ended(
     assert service.submissions_and_polls().count(request_name) == 2
 
 
-@pytest.mark.parametrize("status", [401, 403, 404, 410, 500, 503, 504])
+@pytest.mark.parametrize("status", [401, 403, 404, 410, 500, 503])
 def test_a_refusal_is_final(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, status: int) -> None:
     """Catches a wrong key or a retired version asked for again."""
     service = PylpgServiceStandIn(tmp_path / "service")

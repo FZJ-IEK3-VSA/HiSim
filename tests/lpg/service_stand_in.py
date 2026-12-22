@@ -69,6 +69,8 @@ class Disturbance(enum.Enum):
     CUT = "cut"
     #: The proxy in front of the service answers instead of it: ``502``.
     BAD_GATEWAY = "bad gateway"
+    #: The proxy got no answer from the service in time: ``504``.
+    GATEWAY_TIMEOUT = "gateway timeout"
 
 
 class PylpgServiceStandIn:
@@ -226,6 +228,8 @@ class PylpgServiceStandIn:
                     return
                 if disturbance is Disturbance.BAD_GATEWAY:
                     status, content = service.problem(502, "the backend is starting")
+                if disturbance is Disturbance.GATEWAY_TIMEOUT:
+                    status, content = service.problem(504, "the backend is busy")
                 self.send_response(status)
                 self.send_header("Content-Length", str(len(content)))
                 if service.redirects_to is not None and 300 <= status < 400:

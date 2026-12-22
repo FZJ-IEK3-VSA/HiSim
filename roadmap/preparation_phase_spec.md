@@ -389,7 +389,7 @@ configuration's step got.
 - **Service source.** `SimulationParameters.lpg_service_address` (D5). `https://`: the key is read from
   `RENOVISOR_LPG_KEY`, and a run that has a miss to submit fails when it is unset. `unix://`: no key. All misses
   are submitted, then polled until a deadline; each zip is checked against the manifest's sha256 and unpacked
-  below the cache directory. A 504 is a failed job and is not retried (bead `hisim-lpg-service-mode-r6b2`).
+  below the cache directory.
   As built in PR 9 (`hisim/lpg/service.py`):
   - **Release.** The version of the channel `prod` must run the release the calcspecs name (`lpg_version` of its
     `/measures`), else the batch is refused before anything is submitted. The manifest of every result must state
@@ -398,8 +398,8 @@ configuration's step got.
     answered with a `FailedRequest`; the others are delivered and saved all the same, and the phase raises one error that
     lists the failures. Without a usable version (no key, no connection, another release) every household fails with that
     reason. No failed job is submitted again, and nothing is computed locally instead.
-  - **Broken connections.** A request whose connection breaks, or which the proxy answers with `502`, is sent again
-    after 5, 20 and 60 s, each time with a warning in the log, but not beyond the deadline of the batch. A submission is
+  - **Broken connections.** A request whose connection breaks, or which a proxy answers with `502` or `504`, is sent
+    again after 5, 20 and 60 s, each time with a warning in the log, but not beyond the deadline of the batch. A submission is
     sent again too: the job id is a hash of the engine, the version and the calcspec, so the same submission gives the
     same job.
   - **Request.** It is the local source's request without `PathToDatabase` and `CalcSpec.OutputDirectory`, built

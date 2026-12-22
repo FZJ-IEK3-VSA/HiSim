@@ -3,6 +3,7 @@
 import json
 import pathlib
 import sys
+import traceback
 from typing import Any
 
 import pytest
@@ -106,14 +107,22 @@ def test_an_unusable_source_or_address_refuses_the_file(tmp_path: pathlib.Path, 
     "address",
     [
         "", "host/renoapi", "http://host/renoapi", "https:///renoapi", "https://a-secret@host/renoapi", "https://host/renoapi?key=a-secret",
-        "unix://run/x.sock", "unix://", 5,
+        "https://host/renoapi?", "https://host/renoapi#a-secret", "https://host:a-secret/renoapi", "https://host:0/renoapi", "https://[a-secret/renoapi",
+        "https://host/reno api", " https://host/renoapi", "https://host/renoapi\n", "https://h\u00f6st/renoapi", "https:renoapi", "ftp://host/renoapi",
+        "unix://run/x.sock", "unix://", "unix:///", "unix:///run/x.sock?key=a-secret", 5, b"https://host/renoapi",
     ],
 )
 def test_an_address_hisim_would_not_send_a_request_to_is_refused_without_repeating_it(address: Any) -> None:
     """Catches the key sent unencrypted, or a secret written into the address and from there into an error."""
     with pytest.raises(LpgServiceSettingsError, match="must be https://host/prefix or unix:///path") as refusal:
         SimulationParameters.validated_lpg_service_address(address)
-    assert "a-secret" not in str(refusal.value)
+    assert "a-secret" not in "".join(traceback.format_exception(refusal.value))
+
+
+@pytest.mark.parametrize("address", ["https://host", "https://host:8443/renoapi/", "https://[::1]/renoapi", "unix:///run/user@1000/x.sock"])
+def test_an_address_hisim_can_use_is_kept_as_it_is(address: str) -> None:
+    """Catches a check that refuses a port, an IPv6 host or a path the service may well have."""
+    assert SimulationParameters.validated_lpg_service_address(address) == address
 
 
 def test_the_source_is_part_of_no_key_and_of_no_written_file() -> None:

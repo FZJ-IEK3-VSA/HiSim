@@ -397,21 +397,35 @@ class SimulationParameters:
         """Return the service's address, :attr:`DEFAULT_LPG_SERVICE_ADDRESS` for ``None``, or refuse an unusable one.
 
         Example: ``https://its11205.its.kfa-juelich.de/renoapi`` and ``unix:///run/renovisor/backend.sock`` pass;
-        ``http://...`` would send the key unencrypted, and ``https://key@host`` would write one into the parameters.
+        ``http://...`` would send the key unencrypted, ``https://key@host`` would write one into the parameters, and
+        ``https://host:renoapi`` or an address with a blank would fail only when the first household is asked for.
+
+        Args:
+            address: the address, or ``None``.
+
+        Returns:
+            str: the address, unchanged.
 
         Raises:
             LpgServiceSettingsError: if it is neither ``https`` with a host nor ``unix`` with an absolute path, or holds a
-                user, a query or a fragment. The message does not repeat the address, which may hold a secret.
+                user, a port that is no number, a query, a fragment, a blank or a character outside ASCII. The message does
+                not repeat the address, which may hold a secret.
         """
         if address is None:
             return cls.DEFAULT_LPG_SERVICE_ADDRESS
-        parts = urllib.parse.urlsplit(address) if isinstance(address, str) else urllib.parse.urlsplit("")
-        is_https = parts.scheme == "https" and bool(parts.hostname)
-        is_socket = parts.scheme == "unix" and not parts.netloc and parts.path.startswith("/")
-        if not (is_https or is_socket) or "@" in parts.netloc or parts.query or parts.fragment:
+        is_usable = isinstance(address, str) and all("!" <= character <= "~" for character in address) and not set(address) & {"?", "#"}
+        if is_usable:
+            try:
+                parts = urllib.parse.urlsplit(address)
+                is_https = parts.scheme == "https" and bool(parts.hostname) and "@" not in parts.netloc and parts.port != 0
+            except ValueError:  # a port that is no number, or brackets that hold no IPv6 address
+                is_usable = False
+            else:
+                is_usable = is_https or (parts.scheme == "unix" and not parts.netloc and parts.path.startswith("/") and parts.path != "/")
+        if not is_usable:
             raise LpgServiceSettingsError(
-                "lpg_service_address must be https://host/prefix or unix:///path/of/the.sock, without a user, a query or a "
-                "fragment. The service's key belongs in the environment variable RENOVISOR_LPG_KEY."
+                "lpg_service_address must be https://host/prefix or unix:///path/of/the.sock, without a user, a query, a "
+                "fragment or a blank. The service's key belongs in the environment variable RENOVISOR_LPG_KEY."
             )
         return address
 

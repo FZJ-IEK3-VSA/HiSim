@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from hisim.components import loadprofilegenerator_utsp_connector as lpg_connector
-from hisim.components.pylpg_workspace import PylpgWorkspace
+from hisim.lpg.workspace import PylpgWorkspace
 from hisim.simulationparameters import SimulationParameters
 
 __authors__ = "Noah Pflugradt"

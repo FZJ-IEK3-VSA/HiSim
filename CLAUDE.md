@@ -122,6 +122,14 @@ Every device is a `Component` subclass, through the one kind base class it inher
 ### SimRepository (`hisim/sim_repository.py`)
 A shared dictionary injected into every component. Components read/write values here to communicate state that doesn't fit the I/O wiring model (e.g., car location, global energy prices).
 
+### LPG service layer (`hisim/lpg/`)
+What HiSim does with the LoadProfileGenerator that is not a component: the working directories and binaries of a
+local run (`workspace.py`), the seeds of duplicated households, the conversion of the LPG's wall-clock minutes to
+standard time (`local_time.py`) and the records of a household's result. It imports no component, simulator or
+RenoVisor module (group `lpg` of `system_docs/module_graph.yaml`), because the preparation phase of
+`roadmap/preparation_phase_spec.md` runs it before any component exists. The household component,
+`hisim/components/loadprofilegenerator_utsp_connector.py`, uses it.
+
 ### Connecting components
 Two ways to wire components together:
 1. **Explicit** — call `simulator.connect_input(target_component, "InputFieldName", source_component, "OutputFieldName")` in the setup function.

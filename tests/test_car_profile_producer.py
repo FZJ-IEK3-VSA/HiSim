@@ -22,7 +22,7 @@ from hisim.caching import CacheClient, CacheKey, ImportClosure, ProducerLayering
 from hisim.caching.keys import CanonicalJson
 from hisim.components import generic_car_profile
 from hisim.components.generic_car_profile import CarProfileInputs, produce_car_profile
-from hisim.components.shared import lpg_local_time
+from hisim.lpg import local_time
 from tests.producer_probe import ProducerCopy
 
 __authors__ = "Noah Pflugradt"
@@ -35,8 +35,8 @@ __status__ = "development"
 
 
 ROOT = "car_profile_probe"
-CONVERSION = "lpg_local_time"
-REAL_CONVERSION_IMPORT = "from hisim.components.shared import lpg_local_time"
+CONVERSION = "local_time"
+REAL_CONVERSION_IMPORT = "from hisim.lpg import local_time"
 
 
 def _probe(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> ProducerCopy:
@@ -56,7 +56,7 @@ def _probe(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Producer
         directory,
         monkeypatch,
         root=ROOT,
-        modules={CONVERSION: lpg_local_time, ProducerCopy.PRODUCER: generic_car_profile},
+        modules={CONVERSION: local_time, ProducerCopy.PRODUCER: generic_car_profile},
         rewrites={ProducerCopy.PRODUCER: {REAL_CONVERSION_IMPORT: f"from {ROOT} import {CONVERSION}"}},
     )
 
@@ -137,8 +137,8 @@ def test_the_producer_obeys_the_layering_rule() -> None:
         "hisim.caching.keys",
         "hisim.components",
         "hisim.components.generic_car_profile",
-        "hisim.components.shared",
-        "hisim.components.shared.lpg_local_time",
+        "hisim.lpg",
+        "hisim.lpg.local_time",
         "hisim.window_offset",
     }
     assert "hisim.sim_repository" not in closure.package_modules
@@ -151,7 +151,7 @@ def test_the_producer_obeys_the_layering_rule() -> None:
 def test_importing_the_producer_does_not_load_the_repository() -> None:
     """Importing the producer loads neither the simulation repository nor the car handover module.
 
-    The shared package's public names resolve lazily (PEP 562), so importing the LPG time conversion
+    The LPG time conversion lives in :mod:`hisim.lpg`, whose ``__init__`` imports nothing, so importing it
     does not execute the car handover's ``hisim.sim_repository`` import. Checked in a fresh
     interpreter because this test process has already imported the package for other tests.
     """

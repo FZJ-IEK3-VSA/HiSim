@@ -17,7 +17,7 @@ import pytest
 
 from hisim import utils
 from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnector, UtspLpgConnectorConfig
-from hisim.components.shared import LpgLocalTime
+from hisim.lpg.local_time import LpgLocalTime
 from hisim.simulationparameters import SimulationParameters
 from hisim.window_offset import WindowOffsetError
 

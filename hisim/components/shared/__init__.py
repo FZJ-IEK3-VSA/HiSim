@@ -1,9 +1,8 @@
 """Types and pure helpers that two or more components share.
 
 This package sits in the module graph's ``shared_code`` group: it may import the leaves and the configuration layer,
-but no component or subcomponent module. Public names resolve lazily through PEP 562 so that importing a pure module
-such as :mod:`hisim.components.shared.lpg_local_time` does not load the LPG-to-car handover, which imports the
-simulation repository.
+but no component or subcomponent module. Public names resolve lazily through PEP 562 so that importing the package
+does not load the LPG-to-car handover, which imports the simulation repository.
 """
 
 from __future__ import annotations
@@ -20,7 +19,6 @@ if TYPE_CHECKING:
         CarProfileNotPublishedError,
         GenericCarInformation,
     )
-    from hisim.components.shared.lpg_local_time import LpgLocalTime
 
 __all__ = [
     "CarDataProvider",
@@ -29,7 +27,6 @@ __all__ = [
     "CarProfileNotPublishedError",
     "GenericCarInformation",
     "HouseholdWarmWaterDemandConfig",
-    "LpgLocalTime",
     "SetTemperatureConfig",
 ]
 
@@ -40,7 +37,6 @@ _MODULE_PER_NAME: Dict[str, str] = {
     "CarProfileKey": "hisim.components.shared.lpg_car_information",
     "CarProfileNotPublishedError": "hisim.components.shared.lpg_car_information",
     "GenericCarInformation": "hisim.components.shared.lpg_car_information",
-    "LpgLocalTime": "hisim.components.shared.lpg_local_time",
 }
 
 

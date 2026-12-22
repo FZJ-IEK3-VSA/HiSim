@@ -6,7 +6,7 @@ import os
 import contextlib
 from dataclasses import astuple, dataclass
 from pathlib import Path
-from typing import Any, Callable, ClassVar, Dict, List, NamedTuple, Optional, Sequence, Tuple, Union, Set, cast
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Sequence, Tuple, Union, Set, cast
 import copy
 import enum
 import functools
@@ -27,14 +27,12 @@ from pylpg.lpgdata import (
 from pylpg.lpgpythonbindings import CalcOption, JsonReference
 
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
-from hisim.components import lpg_duplicate_seeding
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
-from hisim.components.pylpg_workspace import PylpgWorkspace
 # Owned
 from hisim import component as cp
 from hisim import loadtypes as lt
 from hisim import log, utils
-from hisim.components.shared import HouseholdWarmWaterDemandConfig, lpg_local_time
+from hisim.components.shared import HouseholdWarmWaterDemandConfig
 from hisim.caching import CacheEntry
 from hisim.components.configuration import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
@@ -44,6 +42,12 @@ from hisim.components.shared.lpg_car_information import CarProfileHandover, Gene
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
 from hisim.sim_repository import SimRepository
+from hisim.lpg import duplicate_seeding
+from hisim.lpg.local_time import LpgLocalTime
+from hisim.lpg.household_result import LpgMinuteProfile
+from hisim.lpg.result_files import LpgResultFiles
+from hisim.lpg.run_series import OccupancySeries
+from hisim.lpg.workspace import PylpgWorkspace
 
 # Constants for warm water fallback values used in i_simulate
 DEFAULT_WW_TEMPERATURE_INPUT: float = 40.45  # °C - default warm water temperature fallback
@@ -185,7 +189,7 @@ class UtspLpgConnectorConfig(ConfigBase):
             Dict[str, Any]: ``{"household_electricity_consumption_in_kwh_per_year": <kWh>}``.
         """
         year = ctx.one("simulation_year")
-        seconds = lpg_local_time.LpgLocalTime.SECONDS_PER_MINUTE
+        seconds = LpgLocalTime.SECONDS_PER_MINUTE
         parameters = SimulationParameters.full_year(year=int(year), seconds_per_timestep=seconds)
         watts = UtspLpgConnector.electricity_consumption_of(
             config, parameters, window_clipped_to_the_profile=True, simulation_repository=ctx.simulation_repository
@@ -378,34 +382,6 @@ class UtspLpgConnectorConfig(ConfigBase):
         )
 
 
-@dataclass(frozen=True)
-class LpgResultFiles:
-    """The result files of one household that the occupancy reads, as the profile source hands them over.
-
-    A local LoadProfileGenerator and the shipped profile hand over each file's path. A file the source did not produce is an empty string: the shipped
-    profile has no flexibility and no car files, and a household without a car has no car files either.
-    """
-
-    #: The electricity sum profile, ``SumProfiles.HH1.Electricity.csv`` (or its ``NoFlex`` variant).
-    electricity: str
-    #: The warm-water sum profile, ``SumProfiles.HH1.Warm Water.csv``.
-    warm_water: str
-    #: The sum profile of the devices' heat gains, ``SumProfiles.HH1.Inner Device Heat Gains.csv``.
-    inner_device_heat_gains: str
-    #: The persons at a high activity level per minute, ``BodilyActivityLevel.High.HH1.json``.
-    high_activity: str
-    #: The persons at a low activity level per minute, ``BodilyActivityLevel.Low.HH1.json``.
-    low_activity: str
-    #: The flexibility events, or an empty string.
-    flexibility: str = ""
-    #: The car's state per minute, or an empty string.
-    car_states: str = ""
-    #: The car's location per minute, or an empty string.
-    car_locations: str = ""
-    #: The car's driven distance per minute, or an empty string.
-    driving_distances: str = ""
-
-
 class LpgResultFileNames:
     """The files of one LoadProfileGenerator calculation that the occupancy reads, named by their path in its result folder.
 
@@ -491,7 +467,7 @@ class LpgResultFileNames:
         """Return the paths of the files the occupancy reads from one calculation's result folder.
 
         The required files are named whether they exist or not; the run checked them
-        (:meth:`hisim.components.pylpg_workspace.PylpgWorkspace.execute_and_verify`). An optional file that is
+        (:meth:`hisim.lpg.workspace.PylpgWorkspace.execute_and_verify`). An optional file that is
         missing is an empty string: a household without flexibility events or without a car has none of them.
 
         Args:
@@ -513,58 +489,6 @@ class LpgResultFileNames:
             car_locations=cls.first_match(result_folder, cls.CAR_LOCATIONS_PATTERN),
             driving_distances=cls.first_match(result_folder, cls.DRIVING_DISTANCES_PATTERN),
         )
-
-
-@dataclass(frozen=True)
-class LpgMinuteProfile:
-    """One household's profile as the LoadProfileGenerator wrote it: one value per wall-clock minute it simulated.
-
-    This is what the occupancy caches for a household it had the LoadProfileGenerator compute: every series it reads
-    from the result files, before anything of the run is applied to it. Putting the minutes onto the run's
-    standard-time clock, cutting out the run's window and averaging them to the run's timestep happen when the
-    profile is read (:meth:`UtspLpgConnector.series_of_the_run`), so one entry serves every window and every
-    timestep of the year it was computed for. For example, the local generator's profile of CHR01 for any run in
-    2021 has 527 040 minutes, from 1 January 2021 00:00 to 1 January 2022 23:59 on the wall clock.
-
-    The series hold the values exactly as read, as plain lists, so that a JSON round trip gives the same values
-    bit for bit (Python writes every float in its shortest exact form).
-    """
-
-    #: The wall-clock minute the profile starts at, ``StartTime`` of its activity files, ISO 8601 without a time zone.
-    start_time: str
-    #: The number of residents at a high activity level (awake) in each minute.
-    persons_at_high_activity: List[float]
-    #: The number of residents at a low activity level (asleep) in each minute.
-    persons_at_low_activity: List[float]
-    #: The household's electricity consumption in each minute, in kWh.
-    electricity_per_minute_in_kwh: List[float]
-    #: The household's warm-water draw in each minute, in l.
-    warm_water_per_minute_in_liter: List[float]
-    #: The heat the devices release into the building in each minute, in kWh.
-    inner_device_heat_gains_per_minute_in_kwh: List[float]
-    #: The flexibility events, the list the generator's JSON file holds; an empty dictionary if it wrote none.
-    flexibility: Union[Dict[str, Any], List[Any]]
-    #: The car's state per minute, the object the generator's JSON file holds; empty without a car.
-    car_states: Union[Dict[str, Any], List[Any]]
-    #: The car's location per minute, the object the generator's JSON file holds; empty without a car.
-    car_locations: Union[Dict[str, Any], List[Any]]
-    #: The car's driven distance per minute, the object the generator's JSON file holds; empty without a car.
-    driving_distances: Union[Dict[str, Any], List[Any]]
-
-
-class OccupancySeries(NamedTuple):
-    """The five series an occupancy publishes, one value per timestep of the run."""
-
-    #: The electrical power the household draws, in W.
-    electricity_consumption: List[float]
-    #: The heat the devices release into the building, in W.
-    heating_by_devices: List[float]
-    #: The warm water drawn in each timestep, in l.
-    water_consumption: List[float]
-    #: The residents' body heat, in W.
-    heating_by_residents: List[float]
-    #: The number of residents at home.
-    number_of_residents: List[float]
 
 
 class UtspLpgConnector(cp.DataSourceComponent):
@@ -628,21 +552,21 @@ class UtspLpgConnector(cp.DataSourceComponent):
     #: The heat one resident gives off, in W: at a high activity level (awake) and at a low one (asleep).
     BODY_HEAT_PER_PERSON_IN_WATT: ClassVar[Tuple[float, float]] = (150, 100)
     #: Number of leading SHA-256 bytes reduced to a local duplicate's random seed.
-    LOCAL_LPG_SEED_HASH_BYTES: ClassVar[int] = lpg_duplicate_seeding.LOCAL_LPG_SEED_HASH_BYTES
+    LOCAL_LPG_SEED_HASH_BYTES: ClassVar[int] = duplicate_seeding.LOCAL_LPG_SEED_HASH_BYTES
     #: Mask keeping a local duplicate's random seed in pylpg's non-negative signed 32-bit seed range.
-    LOCAL_LPG_SEED_MASK: ClassVar[int] = lpg_duplicate_seeding.LOCAL_LPG_SEED_MASK
+    LOCAL_LPG_SEED_MASK: ClassVar[int] = duplicate_seeding.LOCAL_LPG_SEED_MASK
 
     @staticmethod
     def seed_of(guid: str) -> int:
         """Return a stable non-negative 32-bit random seed derived from a request guid."""
-        return lpg_duplicate_seeding.seed_of(guid)
+        return duplicate_seeding.seed_of(guid)
 
     @staticmethod
     def local_lpg_random_seeds_of_households(
         households: Sequence[Any], guids: Sequence[str]
     ) -> List[Optional[int]]:
         """Return one stable local-LPG random seed per household, ``None`` for each type's first occurrence."""
-        return lpg_duplicate_seeding.local_lpg_random_seeds_of_households(households, guids)
+        return duplicate_seeding.local_lpg_random_seeds_of_households(households, guids)
 
     @classmethod
     def electricity_consumption_of(
@@ -991,7 +915,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
             TypeError: if ``lpg_households`` is neither a reference nor a list of them.
             ValueError: if ``random_seeds`` does not match ``lpg_households`` or duplicates omit ``random_seeds``.
         """
-        seeds = lpg_duplicate_seeding.resolve_local_lpg_seeds(lpg_households, random_seeds)
+        seeds = duplicate_seeding.resolve_local_lpg_seeds(lpg_households, random_seeds)
         if isinstance(lpg_households, JsonReference):
             return [self.calculate_one_lpg_request(household=lpg_households, random_seed=seeds[0])]
         return self.calculate_multiple_lpg_request(households=lpg_households, random_seeds=seeds)
@@ -1301,7 +1225,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
             log.information(f"LPG data acquisition mode: {self.utsp_config.data_acquisition_mode}")
             result_files = self.get_profiles_from_local_lpg(
                 lpg_households=household_config.household,
-                random_seeds=lpg_duplicate_seeding.local_lpg_seeds_for_config(household_config),
+                random_seeds=duplicate_seeding.local_lpg_seeds_for_config(household_config),
             )
             # Read before the finally block deletes the local generator's working directories.
             return [self.read_minute_profile(files) for files in result_files]
@@ -1363,7 +1287,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
                 self.vary_guids_for_lpg_utsp_requests_if_config_household_is_a_list_and_contains_duplicated_household_types()
             )
             local_seeds = (
-                lpg_duplicate_seeding.local_lpg_random_seeds_of_households(self.utsp_config.household, guid_list)
+                duplicate_seeding.local_lpg_random_seeds_of_households(self.utsp_config.household, guid_list)
                 if self.utsp_config.data_acquisition_mode == LpgDataAcquisitionMode.USE_LOCAL_LPG
                 else [None] * len(self.utsp_config.household)
             )
@@ -1415,7 +1339,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
             household_config.cache_key_view().to_json()
             + f":{cls.MINUTE_PROFILE_CACHE_CONTENT}:version={cls.MINUTE_PROFILE_CACHE_VERSION}:lpg_request="
             + "..".join(cls.lpg_request_days(parameters))
-            + lpg_duplicate_seeding.local_lpg_seed_key_suffix(
+            + duplicate_seeding.local_lpg_seed_key_suffix(
                 household_config,
                 is_local_lpg=household_config.data_acquisition_mode == LpgDataAcquisitionMode.USE_LOCAL_LPG,
             )
@@ -1674,12 +1598,12 @@ class UtspLpgConnector(cp.DataSourceComponent):
 
         Args:
             households: the catalogue households.
-            random_seeds: optional per-household random seeds (:func:`lpg_duplicate_seeding.resolve_local_lpg_seeds`).
+            random_seeds: optional per-household random seeds (:func:`hisim.lpg.duplicate_seeding.resolve_local_lpg_seeds`).
 
         Returns:
             List[LpgResultFiles]: the paths of each household's result files, in the order of ``households``.
         """
-        seeds = lpg_duplicate_seeding.resolve_local_lpg_seeds(households, random_seeds)
+        seeds = duplicate_seeding.resolve_local_lpg_seeds(households, random_seeds)
         log.information("Requesting LPG profiles from local lpg for multiple household.")
         return [
             LpgResultFileNames.in_folder(
@@ -1784,7 +1708,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
         """Return the run's series of one household: its minutes on the run's clock, cut to the window and averaged.
 
         The minutes (:meth:`minute_values_of`) are put onto the run's standard-time clock and the run's window is
-        cut out (:meth:`hisim.components.shared.lpg_local_time.LpgLocalTime.window_in_standard_time`); the profile starts
+        cut out (:meth:`hisim.lpg.local_time.LpgLocalTime.window_in_standard_time`); the profile starts
         where its activity files say, laid onto the run's year. A timestep of several minutes then gets the mean of
         its minutes for a power, the sum for the warm water and the mean rounded down for the residents. Example: a
         900 s run of a week reads the week's 10 080 minutes and averages them to 672 timesteps.
@@ -1810,7 +1734,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
         """
         # A timestep averages whole minutes of the profile: at 90 s a timestep would read one minute, and a
         # day of 960 timesteps 16 hours of the household, without an error.
-        if self.my_simulation_parameters.seconds_per_timestep % lpg_local_time.LpgLocalTime.SECONDS_PER_MINUTE:
+        if self.my_simulation_parameters.seconds_per_timestep % LpgLocalTime.SECONDS_PER_MINUTE:
             raise ValueError(
                 f"The LoadProfileGenerator profile of {self.component_name} has one value per minute, so the "
                 "run's timestep must be a whole multiple of a minute; "
@@ -1822,16 +1746,16 @@ class UtspLpgConnector(cp.DataSourceComponent):
             simulation_time_span.days * 24 * (3600 / self.my_simulation_parameters.seconds_per_timestep)
         )
         minute_values = self.minute_values_of(minute_profile)
-        first_label = lpg_local_time.LpgLocalTime.first_label_in_year(minute_profile.start_time, self.my_simulation_parameters.year)
+        first_label = LpgLocalTime.first_label_in_year(minute_profile.start_time, self.my_simulation_parameters.year)
         if self.window_clipped_to_the_profile:
             # The standard-time labels are a gapless grid of minutes, so the profile covers as many minutes from the
             # window's start as it has labels from there on.
-            _positions, labels = lpg_local_time.LpgLocalTime.standard_time_rows(first_label, len(minute_values))
+            _positions, labels = LpgLocalTime.standard_time_rows(first_label, len(minute_values))
             minutes_covered = int((labels >= pd.Timestamp(self.my_simulation_parameters.start_date)).sum())
             steps_desired = min(steps_desired, minutes_covered // minutes_per_timestep)
         steps_desired_in_minutes = steps_desired * minutes_per_timestep
 
-        initial_data = lpg_local_time.LpgLocalTime.window_in_standard_time(
+        initial_data = LpgLocalTime.window_in_standard_time(
             minute_values=minute_values,
             first_label=first_label,
             window_start=self.my_simulation_parameters.start_date,

@@ -31,13 +31,13 @@ from hisim.component import Component, SingleTimeStepValues
 from hisim.components.shared import CarProfileHandover, CarProfileKey, GenericCarInformation
 from hisim.components.loadprofilegenerator_utsp_connector import (
     LpgDataAcquisitionMode,
-    LpgMinuteProfile,
     UtspLpgConnector,
     UtspLpgConnectorConfig,
 )
 from hisim.config import ComponentID, ConfigBase, ConfigSizingError, ContributionContext, DisplayConfig, Sizable, Size, SizingContext, SizingFactEngine, sized_field
 from hisim.energy_system import executor as executor_module
 from hisim.energy_system.configure import configure_energy_system
+from hisim.lpg.household_result import LpgMinuteProfile
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.executor import EnergySystemExecutor
 from hisim.energy_system.loader import EnergySystemReader, load_energy_system, parse_energy_system

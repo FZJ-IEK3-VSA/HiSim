@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
-from typing import Any, Dict, List, Mapping, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 import pytest
 
@@ -77,6 +77,8 @@ class FakeGitHubClient(roller.GitHubClient):
         self.bless_prs: Dict[int, Dict[str, Any]] = dict(bless_prs)
         self.run_failed_jobs_map: Dict[int, List[Dict[str, Any]]] = dict(run_failed_jobs_map)
         self.pr_comments: Dict[int, List[str]] = dict(pr_comments)
+        self.unreadable_comments: Set[int] = set()
+        self.comment_requests: List[int] = []
         self.added_labels: List[Tuple[int, str]] = []
         self.removed_labels: List[Tuple[int, str]] = []
         self.marked_ready: List[int] = []
@@ -88,7 +90,10 @@ class FakeGitHubClient(roller.GitHubClient):
         return self.prs[pr_number]
 
     def pr_comment_bodies(self, pr_number: int) -> List[str]:
-        """Return canned issue comment bodies for ``pr_number``."""
+        """Return canned issue comment bodies for ``pr_number``, or fail as ``gh`` would."""
+        self.comment_requests.append(pr_number)
+        if pr_number in self.unreadable_comments:
+            raise RuntimeError("Command failed (1): gh api\nconnection reset")
         return list(self.pr_comments.get(pr_number, ()))
 
     def add_label(self, pr_number: int, label: str = roller.RUN_CI_LABEL) -> None:
@@ -411,3 +416,128 @@ def test_roll_once_require_localreview_enforces_label_and_matching_head_sha() ->
         1603: "AWAITING_LOCALREVIEW",
         1604: "RUNNING",
     }
+    # Comments are read once per round, and only for PRs that carry the ready label.
+    assert client.comment_requests == [1602, 1603, 1604]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Review\n<!-- localreview: sha=abc verdict=ready tier=2 -->\nPassed.",
+            {"sha": "abc", "verdict": "ready", "tier": "2"},
+        ),
+        ("<!--localreview: sha=abc noise-->", {"sha": "abc"}),
+        ("<!-- localreview: noise -->", None),
+        ("sha=abc verdict=ready", None),
+        ("", None),
+    ],
+)
+def test_parse_localreview_marker(text: str, expected: Optional[Dict[str, str]]) -> None:
+    """Only ``key=value`` fields inside a marker count; without any the result is ``None``."""
+    assert roller.parse_localreview_marker(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("labels", "verdicts", "expected"),
+    [
+        (("localreview-ready",), ("sha1 ready",), True),
+        ((), ("sha1 ready",), False),
+        (("localreview-ready", "localreview-finalfail"), ("sha1 ready",), False),
+        (("localreview-ready",), (), False),
+        (("localreview-ready",), ("sha0 ready",), False),
+        (("localreview-ready",), ("sha1 ready", "sha1 changes"), False),
+        (("localreview-ready",), ("sha1 changes", "sha1 ready"), True),
+        (("localreview-ready",), ("sha1 ready", "sha0 changes"), True),
+    ],
+)
+def test_is_localreview_ready_follows_the_newest_verdict_for_the_head(
+    labels: Sequence[str], verdicts: Sequence[str], expected: bool
+) -> None:
+    """A withdrawn sign-off, a sign-off of another commit or a missing label must not start CI."""
+    pr = _make_pr(1601, "bot/a", "main", head_sha="sha1", labels=labels)
+    comments = ["A comment without a marker."]
+    for entry in verdicts:
+        sha, verdict = entry.split()
+        comments.append(f"<!-- localreview: sha={sha} verdict={verdict} -->")
+    assert roller.is_localreview_ready(pr, comments) is expected
+
+
+@pytest.mark.parametrize("marker_sha", ["sha1", ""])
+def test_is_localreview_ready_refuses_an_unknown_head_commit(marker_sha: str) -> None:
+    """Without a head commit no sign-off can be matched, not even one with an empty ``sha``."""
+    pr = _make_pr(1601, "bot/a", "main", head_sha="", labels=(roller.LOCALREVIEW_READY_LABEL,))
+    assert not roller.is_localreview_ready(pr, [f"<!-- localreview: sha={marker_sha} verdict=ready -->"])
+
+
+def test_pr_comment_bodies_reads_all_pages_in_order() -> None:
+    """The newest comments are on the last page, so reading only the first page misses the latest sign-off."""
+    bodies = ["first\nsecond line", "", "line separator \u2028 inside", "<!-- localreview: sha=a verdict=ready -->"]
+    commands: List[Sequence[str]] = []
+
+    def run(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        """Answer as ``gh`` does with ``--jq ... tojson``: one JSON string per line."""
+        commands.append(cmd)
+        out = "".join(json.dumps(body, ensure_ascii=False) + "\n" for body in bodies)
+        return subprocess.CompletedProcess(cmd, 0, out, "")
+
+    assert roller.GitHubClient(runner=run).pr_comment_bodies(1601) == bodies
+    assert len(commands) == 1
+    assert "--paginate" in commands[0]
+
+
+def test_pr_comment_bodies_of_a_pr_without_comments_is_empty() -> None:
+    """``gh`` prints nothing for a PR without comments, which is no error."""
+    client = roller.GitHubClient(runner=lambda cmd: subprocess.CompletedProcess(cmd, 0, "", ""))
+    assert not client.pr_comment_bodies(1601)
+
+
+def test_pr_comment_bodies_raises_when_gh_fails() -> None:
+    """A failed request must not look like a PR without comments."""
+    client = roller.GitHubClient(runner=lambda cmd: subprocess.CompletedProcess(cmd, 1, "", "HTTP 502"))
+    with pytest.raises(RuntimeError, match="HTTP 502"):
+        client.pr_comment_bodies(1601)
+
+
+def test_roll_once_reports_unreadable_comments_and_tries_again_next_round() -> None:
+    """A failed comment request is shown and holds back only its own PR, and only until it succeeds."""
+    labels = (roller.LOCALREVIEW_READY_LABEL,)
+    client = FakeGitHubClient(
+        {
+            1601: _make_pr(1601, "bot/a", "main", head_sha="sha_a", labels=labels),
+            1602: _make_pr(1602, "bot/b", "bot/a", head_sha="sha_b", labels=labels),
+        },
+        pr_comments={
+            1601: ["<!-- localreview: sha=sha_a verdict=ready -->"],
+            1602: ["<!-- localreview: sha=sha_b verdict=ready -->"],
+        },
+    )
+    client.unreadable_comments = {1601}
+    config = roller.RollerConfig(pr_numbers=(1601, 1602), require_localreview=True)
+    triggered: Dict[int, str] = {}
+
+    code, _payload, actions = roller.roll_once(client, config, {}, {}, triggered)
+    assert code is None
+    assert client.added_labels == [(1602, "run-ci")]
+    assert any("#1601" in action and "connection reset" in action for action in actions)
+
+    client.unreadable_comments = set()
+    code, _payload, _ = roller.roll_once(client, config, {}, {}, triggered)
+    assert code is None
+    assert client.added_labels == [(1602, "run-ci"), (1601, "run-ci")]
+
+
+def test_roll_once_stack_awaiting_localreview_is_not_all_green() -> None:
+    """A stack of green PRs and one unreviewed PR is still in progress, and says each round what it waits for."""
+    client = FakeGitHubClient(
+        {
+            1601: _make_pr(1601, "bot/a", "main", checks=[_check("pytest (base)")]),
+            1602: _make_pr(1602, "bot/b", "bot/a", head_sha="sha_b"),
+        }
+    )
+    config = roller.RollerConfig(pr_numbers=(1601, 1602), require_localreview=True)
+    for _ in range(2):
+        code, payload, actions = roller.roll_once(client, config, {}, {})
+        assert code is None
+        assert payload["event"] == "IN_PROGRESS"
+        assert len(actions) == 1 and "#1602" in actions[0]

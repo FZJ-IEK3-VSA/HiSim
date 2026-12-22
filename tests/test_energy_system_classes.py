@@ -25,6 +25,8 @@ from hisim.energy_system import (
     EnergySystemBindingError,
     EnergySystemErrorId,
     EnergySystemFile,
+    EnergySystemFormatError,
+    PathResolver,
     expand_groups,
     parse_energy_system,
 )
@@ -343,6 +345,33 @@ def test_a_config_key_that_is_no_field_is_refused_with_the_field_list() -> None:
     message = str(raised.value)
     assert raised.value.error_id is EnergySystemErrorId.UNKNOWN_CONFIG_FIELD
     assert "boiler" in message and "seasonal_eficiency" in message and "seasonal_efficiency" in message
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("line", ["profile_with_washing_machine_and_dishwasher: false", "predictive_control: false", "result_dir_path: ${utsp_results}", "cars: null"])
+def test_an_old_file_that_states_a_removed_household_field_is_refused_by_name(line: str) -> None:
+    """Catches an old file whose line is ignored: with ``false`` for the appliances it would run, with them, and say nothing.
+
+    The fields left the household component in 2026-12 (``roadmap/preparation_phase_spec.md``, D8 and D12). A realized
+    file of an earlier version states all four. The path variable of the third is gone too.
+    """
+    with pytest.raises(EnergySystemBindingError) as raised:
+        validate_classes(
+            Systems.of(
+                f"""  household:
+    class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
+    preset: couple_both_at_work
+    config:
+      {line}
+"""
+            )
+        )
+
+    field = line.split(":", maxsplit=1)[0]
+    assert raised.value.error_id is EnergySystemErrorId.UNKNOWN_CONFIG_FIELD
+    assert f"'household' sets '{field}', which is no field of UtspLpgConnectorConfig" in str(raised.value)
+    with pytest.raises(EnergySystemFormatError, match="names no registered path variable. Valid path variables: cache, cwd, inputs"):
+        PathResolver.default().resolve("${utsp_results}")
 
 
 @pytest.mark.base

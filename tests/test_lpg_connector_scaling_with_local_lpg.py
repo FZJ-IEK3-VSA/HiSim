@@ -287,12 +287,9 @@ def build_lpg_utsp_connector(
         component_id=ComponentID(name="UTSPConnector"),
         data_acquisition_mode=data_acquisition_mode,
         household=households,
-        result_dir_path=result_path,
         travel_route_set=travel_route_set,
         transportation_device_set=transportation_device_set,
         charging_station_set=charging_station_set,
-        profile_with_washing_machine_and_dishwasher=True,
-        predictive_control=False,
         energy_intensity=energy_intensity,
     )
 

@@ -1158,9 +1158,9 @@
         }
       },
       "embodied_co2_in_kg": {
-        "value": 2968.99512,
+        "value": 3010.8120374876635,
         "provenance": "SIMULATED",
-        "source": "the request's own material properties, co2_footprint_a1_a3_c3_c4_kg_m2 x element area (Q22): facade eps_rigid_board 120 mm x 140 m2 (external_insulation) = 140 m2 x 21.2071 kg/m2",
+        "source": "the request's own material properties, co2_footprint_a1_a3_c3_c4_kg_m2 x installed thickness / thickness_for_u_0_3_cm x element area: facade eps_rigid_board 120 mm x 140 m2 (external_insulation) = 140 m2 x 21.2071 kg/m2 x 12 cm / 11.8333 cm",
         "partial_reasons": []
       }
     },
@@ -1226,6 +1226,44 @@
       },
       {
         "id": 3,
+        "parameter": "materials.eps_rigid_board.thickness_for_u_0_3_cm",
+        "label": "EPS Rigid board, thickness the CO2 footprint holds for",
+        "value": 11.833333,
+        "unit": "cm",
+        "origin": "REQUEST",
+        "evidence_class": null,
+        "author": null,
+        "band_basis": null,
+        "price_scope": null,
+        "source_ids": [],
+        "source_text": "package.measures[id=external_insulation].options.material = eps_rigid_board: thickness_for_u_0_3_cm of that material's row in the contract's materials.yaml",
+        "detail": null,
+        "derivation": null,
+        "checked": null,
+        "request_pointer": "/package/measures/2/options/material",
+        "request_stage": null
+      },
+      {
+        "id": 4,
+        "parameter": "materials.eps_rigid_board.installed_thickness_in_cm",
+        "label": "EPS Rigid board, installed thickness",
+        "value": 12.0,
+        "unit": "cm",
+        "origin": "REQUEST",
+        "evidence_class": null,
+        "author": null,
+        "band_basis": null,
+        "price_scope": null,
+        "source_ids": [],
+        "source_text": "package.measures[id=external_insulation].options.thickness_in_mm",
+        "detail": null,
+        "derivation": null,
+        "checked": null,
+        "request_pointer": "/package/measures/2/options/thickness_in_mm",
+        "request_stage": null
+      },
+      {
+        "id": 5,
         "parameter": "envelope.facade.area_in_m2",
         "label": "Facade, area",
         "value": 140.0,
@@ -1265,7 +1303,9 @@
       ],
       "/kpis/embodied_co2_in_kg": [
         2,
-        3
+        3,
+        4,
+        5
       ]
     }
   }

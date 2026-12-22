@@ -621,11 +621,11 @@ class TestTheResultInputs:
             Draft202012Validator(bundle).evolve(schema=bundle["$defs"]["resultJsonAdditions"]).validate(document)
 
     def test_the_package_lists_its_emissions_and_its_embodied_carbon(self, runs) -> None:
-        """Electricity's factor and energy, then the insulation's footprint and area, numbered by first citation."""
+        """Electricity's factor and energy, then the insulation's footprint, its two thicknesses and its area, numbered by first citation."""
         _directory, _baseline, package = runs
         document = json.loads((package / "result.json").read_text(encoding="utf-8"))
-        assert document["value_inputs"] == {"/kpis/emissions_in_kg_co2_per_year": [0, 1], "/kpis/embodied_co2_in_kg": [2, 3]}
-        assert [entry["origin"] for entry in document["input_values"]] == ["SIMULATION_OUTPUT", "DATABASE_ENTRY", "REQUEST", "REQUEST"]
+        assert document["value_inputs"] == {"/kpis/emissions_in_kg_co2_per_year": [0, 1], "/kpis/embodied_co2_in_kg": [2, 3, 4, 5]}
+        assert [entry["origin"] for entry in document["input_values"]] == ["SIMULATION_OUTPUT", "DATABASE_ENTRY", *["REQUEST"] * 4]
         request = json.loads((_directory / "package.json").read_text(encoding="utf-8"))
         for entry in document["input_values"]:
             assert entry["request_stage"] is None

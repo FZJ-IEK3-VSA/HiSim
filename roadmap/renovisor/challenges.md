@@ -350,7 +350,7 @@ noted. Ids Q1–Q28 are the interview's; C3 and V1–V3 preceded it.
 | Id | Decision |
 |---|---|
 | Q21 | Provenance is **per-field objects**: every KPI and cost value is `{"value": …, "provenance": "SIMULATED" | "MOCKED" | "PARTIAL"}`. |
-| Q22 | `energy_demand_kwh` is **delivered energy summed over carriers per year**; `emissions_kg_co2` is **operational CO₂ per year**; the package's **embodied CO₂ is a new separate field** fed from the materials table. |
+| Q22 | `energy_demand_kwh` is **delivered energy summed over carriers per year**; `emissions_kg_co2` is **operational CO₂ per year**; the package's **embodied CO₂ is a new separate field** fed from the materials table. **Amended 2026-12-22** by the owner ("Yes, installed thickness (Recommended)"): the materials table's footprint per m² holds for the thickness that reaches U = 0.3, so it is scaled by the installed thickness over that one (`hisim/renovisor/layers.py`; bead hisim-embodied-co2-layer-thickness-8c76). |
 | Q23 | HiSim computes the **full `Costs` block**: envelope investment from the materials totals, device investment from `devices_IE.json` labelled `PARTIAL` until reviewed, everything else from the economics engine. |
 | Q24 | Irish grants: **build `subsidy_catalog/IE.json`** for HiSim's subsidy solver, sourced and dated. |
 

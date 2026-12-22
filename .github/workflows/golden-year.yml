@@ -56,6 +56,8 @@
 # shards in golden-update.yml), each
 # child is killed after three times its recorded seconds (at least ten minutes) and fails that
 # pair by name (scripts/runner.py, ChildRuns.timeout_in_seconds).
+# A run waits at most 15 minutes for the pylpg service, so its own message comes before any of these
+# limits (runner.py, shorter_wait_for_the_lpg_service).
 
 # The assembly nightly tier ran here until 2026-10-19; it runs daily in assemblies-nightly.yml.
 
@@ -179,14 +181,14 @@ jobs:
         uses: ./.github/actions/hisim-cache
         with:
           mode: restore
-      # A run cell runs in-process (--jobs 1); a shard runs its pairs in child processes, each killed
-      # after three times its recorded seconds (scripts/runner.py, ChildRuns.timeout_in_seconds).
       # CI takes its LoadProfileGenerator households from the inputs cache or the backend's pylpg service; see the action.
       - name: Check that this job can ask the pylpg service
         uses: ./.github/actions/lpg-households
         with:
           mode: check-key
           has-key: ${{ secrets.RENOVISOR_LPG_KEY != '' }}
+      # A run cell runs in-process (--jobs 1); a shard runs its pairs in child processes, each killed
+      # after three times its recorded seconds (scripts/runner.py, ChildRuns.timeout_in_seconds).
       - name: Golden KPI check (full year, one run or one shard)
         env:
           RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}

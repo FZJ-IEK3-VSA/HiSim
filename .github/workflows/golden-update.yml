@@ -151,9 +151,6 @@ jobs:
         run: |
           # shellcheck disable=SC2086  # PAIRS and FORCE are split into arguments on purpose
           python scripts/golden_update.py --lpg-source PYLPG_SERVICE --jobs "$JOBS" --pairs $PAIRS $FORCE
-      # Exactly this job's files: the checkout holds every other golden too, unchanged, and
-      # collect merges all artifacts into one directory, so an unchanged copy uploaded here
-      # could overwrite the fresh one another job produced.
       # What the closing job lpg-profile-cap adds up. Before the inputs cache is saved, which clears the count.
       - name: Upload which LoadProfileGenerator households were computed for this job
         if: always()
@@ -161,6 +158,9 @@ jobs:
         with:
           mode: upload-counts
           scope: golden-update-${{ matrix.name }}
+      # Exactly this job's files: the checkout holds every other golden too, unchanged, and
+      # collect merges all artifacts into one directory, so an unchanged copy uploaded here
+      # could overwrite the fresh one another job produced.
       - name: List this job's goldens
         id: files
         run: |

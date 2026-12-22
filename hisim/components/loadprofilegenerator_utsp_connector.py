@@ -6,11 +6,10 @@ import os
 import contextlib
 from dataclasses import astuple, dataclass
 from pathlib import Path
-from typing import Any, Callable, ClassVar, Dict, List, Optional, Sequence, Tuple, Union, Set, cast
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Sequence, Tuple, Union, Set
 import copy
 import enum
 import functools
-import glob
 import pandas as pd
 from dataclasses_json import dataclass_json
 
@@ -19,7 +18,6 @@ from pylpg.lpgdata import (
     ChargingStationSets,
     Households,
     HouseTypes,
-    LoadTypes,
     TransportationDeviceSets,
     TravelRouteSets,
     EnergyIntensityType,
@@ -45,7 +43,7 @@ from hisim.sim_repository import SimRepository
 from hisim.lpg import duplicate_seeding
 from hisim.lpg.local_time import LpgLocalTime
 from hisim.lpg.household_result import LpgMinuteProfile
-from hisim.lpg.result_files import LpgResultFiles
+from hisim.lpg.result_files import LpgResultFileNames, LpgResultFiles, LpgResultReader
 from hisim.lpg.run_series import OccupancySeries
 from hisim.lpg.workspace import PylpgWorkspace
 
@@ -379,115 +377,6 @@ class UtspLpgConnectorConfig(ConfigBase):
             ),
             profile_with_washing_machine_and_dishwasher=True,
             predictive_control=False,
-        )
-
-
-class LpgResultFileNames:
-    """The files of one LoadProfileGenerator calculation that the occupancy reads, named by their path in its result folder.
-
-    The names are the generator's own output convention for the first household of a calculation (``HH1``). Five
-    files are required (:meth:`required`): the electricity, warm-water and device-heat sum profiles and the two
-    bodily-activity files. The flexibility events are optional. A car's files carry the car's name, so they are
-    found by searching the result folder (:meth:`first_match`) rather than listed from the catalogue.
-
-    Example: ``LpgResultFileNames.electricity(False)`` gives ``'Results/SumProfiles.NoFlex.HH1.Electricity.csv'``.
-    """
-
-    #: The warm-water sum profile.
-    WARM_WATER: ClassVar[str] = f"Results/SumProfiles.HH1.{LoadTypes.Warm_Water}.csv"
-    #: The sum profile of the devices' heat gains.
-    INNER_DEVICE_HEAT_GAINS: ClassVar[str] = f"Results/SumProfiles.HH1.{LoadTypes.Inner_Device_Heat_Gains}.csv"
-    #: The persons at a high activity level per minute.
-    HIGH_ACTIVITY: ClassVar[str] = "Results/BodilyActivityLevel.High.HH1.json"
-    #: The persons at a low activity level per minute.
-    LOW_ACTIVITY: ClassVar[str] = "Results/BodilyActivityLevel.Low.HH1.json"
-    #: The flexibility events; optional.
-    FLEXIBILITY: ClassVar[str] = "Reports/FlexibilityEvents.HH1.json"
-    #: The car's state per minute, one file per car, named after the car.
-    CAR_STATES_PATTERN: ClassVar[str] = "Results/Carstate.Car *.HH1.json"
-    #: The car's location per minute, one file per car, named after the car.
-    CAR_LOCATIONS_PATTERN: ClassVar[str] = "Results/CarLocation.Car *.HH1.json"
-    #: The car's driven distance per minute, one file per car, named after the car.
-    DRIVING_DISTANCES_PATTERN: ClassVar[str] = "Results/DrivingDistance.Car *.HH1.json"
-
-    @staticmethod
-    def electricity(with_washing_machine_and_dishwasher: bool) -> str:
-        """Return the electricity sum profile: with the flexible devices, or without them (``NoFlex``).
-
-        Example: ``electricity(True)`` gives ``'Results/SumProfiles.HH1.Electricity.csv'``.
-
-        Args:
-            with_washing_machine_and_dishwasher: whether the profile includes the washing machine and the dishwasher.
-
-        Returns:
-            str: the file's path in the result folder.
-        """
-        flex = "" if with_washing_machine_and_dishwasher else ".NoFlex"
-        return f"Results/SumProfiles{flex}.HH1.{LoadTypes.Electricity}.csv"
-
-    @classmethod
-    def required(cls, with_washing_machine_and_dishwasher: bool) -> List[str]:
-        """Return the files a calculation must have written to count as successful, by their path in the result folder.
-
-        Args:
-            with_washing_machine_and_dishwasher: whether the electricity profile includes the flexible devices.
-
-        Returns:
-            List[str]: electricity, warm water, device heat gains, high and low activity, in this order.
-        """
-        return [
-            cls.electricity(with_washing_machine_and_dishwasher),
-            cls.WARM_WATER,
-            cls.INNER_DEVICE_HEAT_GAINS,
-            cls.HIGH_ACTIVITY,
-            cls.LOW_ACTIVITY,
-        ]
-
-    @staticmethod
-    def first_match(result_folder: str, pattern: str) -> str:
-        """Return the first file in the result folder that matches the pattern, in sorted order, or ``""``.
-
-        The car patterns match only devices whose name starts with ``Car ``, as every car of the generator's
-        catalogue does, so a household with several cars reads the first of them by name. Example: with the files
-        of ``Car 1, ...`` and ``Car 2, ...`` present, the pattern ``Results/Carstate.Car *.HH1.json`` gives the path
-        of ``Car 1``'s file.
-
-        Args:
-            result_folder: the calculation's result folder.
-            pattern: a glob pattern relative to the result folder.
-
-        Returns:
-            str: the path of the first match, or an empty string when nothing matches.
-        """
-        matches = sorted(glob.glob(os.path.join(glob.escape(result_folder), pattern)))
-        return matches[0] if matches else ""
-
-    @classmethod
-    def in_folder(cls, result_folder: str, with_washing_machine_and_dishwasher: bool) -> LpgResultFiles:
-        """Return the paths of the files the occupancy reads from one calculation's result folder.
-
-        The required files are named whether they exist or not; the run checked them
-        (:meth:`hisim.lpg.workspace.PylpgWorkspace.execute_and_verify`). An optional file that is
-        missing is an empty string: a household without flexibility events or without a car has none of them.
-
-        Args:
-            result_folder: the calculation's result folder.
-            with_washing_machine_and_dishwasher: whether the electricity profile includes the flexible devices.
-
-        Returns:
-            LpgResultFiles: the paths.
-        """
-        flexibility = os.path.join(result_folder, cls.FLEXIBILITY)
-        return LpgResultFiles(
-            electricity=os.path.join(result_folder, cls.electricity(with_washing_machine_and_dishwasher)),
-            warm_water=os.path.join(result_folder, cls.WARM_WATER),
-            inner_device_heat_gains=os.path.join(result_folder, cls.INNER_DEVICE_HEAT_GAINS),
-            high_activity=os.path.join(result_folder, cls.HIGH_ACTIVITY),
-            low_activity=os.path.join(result_folder, cls.LOW_ACTIVITY),
-            flexibility=flexibility if os.path.exists(flexibility) else "",
-            car_states=cls.first_match(result_folder, cls.CAR_STATES_PATTERN),
-            car_locations=cls.first_match(result_folder, cls.CAR_LOCATIONS_PATTERN),
-            driving_distances=cls.first_match(result_folder, cls.DRIVING_DISTANCES_PATTERN),
         )
 
 
@@ -926,7 +815,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
         The shipped profile has no flexibility and no car files, so those stay empty.
 
         Returns:
-            LpgResultFiles: the paths of the five files the shipped profile has.
+            LpgResultFiles: the paths of the six files the shipped profile has.
 
         Raises:
             ValueError: if an external profile directory is configured and does not exist or is empty.
@@ -946,12 +835,10 @@ class UtspLpgConnector(cp.DataSourceComponent):
             high_activity_file = bodily_activity_filepaths[0]
             low_activity_file = bodily_activity_filepaths[1]
             # get other files
-            if self.utsp_config.profile_with_washing_machine_and_dishwasher:
-                electricity_file = predefined_profile_filepaths["electricity_consumption"]
-            else:
-                electricity_file = predefined_profile_filepaths[
-                    "electricity_consumption_without_washing_machine_and_dishwasher"
-                ]
+            electricity_file = predefined_profile_filepaths["electricity_consumption"]
+            electricity_without_flexible_appliances_file = predefined_profile_filepaths[
+                "electricity_consumption_without_washing_machine_and_dishwasher"
+            ]
 
             warm_water_file = predefined_profile_filepaths["water_consumption"]
             inner_device_heat_gains_file = predefined_profile_filepaths["heating_by_devices"]
@@ -978,16 +865,15 @@ class UtspLpgConnector(cp.DataSourceComponent):
 
             high_activity_file = os.path.join(predefined_profile_filepaths, "BodilyActivityLevel.High.HH1.json")
             low_activity_file = os.path.join(predefined_profile_filepaths, "BodilyActivityLevel.Low.HH1.json")
-            if self.utsp_config.profile_with_washing_machine_and_dishwasher:
-                electricity_file = os.path.join(predefined_profile_filepaths, "SumProfiles.HH1.Electricity.csv")
-            else:
-                electricity_file = os.path.join(predefined_profile_filepaths, "SumProfiles.NoFlex.HH1.Electricity.csv")
+            electricity_file = os.path.join(predefined_profile_filepaths, "SumProfiles.HH1.Electricity.csv")
+            electricity_without_flexible_appliances_file = os.path.join(predefined_profile_filepaths, "SumProfiles.NoFlex.HH1.Electricity.csv")
 
             warm_water_file = os.path.join(predefined_profile_filepaths, "SumProfiles.HH1.Warm Water.csv")
             inner_device_heat_gains_file = os.path.join(predefined_profile_filepaths, "SumProfiles.HH1.Inner Device Heat Gains.csv")
 
         return LpgResultFiles(
             electricity=electricity_file,
+            electricity_without_flexible_appliances=electricity_without_flexible_appliances_file,
             warm_water=warm_water_file,
             inner_device_heat_gains=inner_device_heat_gains_file,
             high_activity=high_activity_file,
@@ -1062,7 +948,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
             [minute_profile] = self.minute_profiles_kept_in(
                 simulation_repository,
                 self.minute_profile_repository_key(mode, "|".join(astuple(result_files))),
-                lambda: [self.read_minute_profile(result_files)],
+                lambda: [LpgResultReader.minute_profile(result_files, self.utsp_config.profile_with_washing_machine_and_dishwasher)],
             )
             (
                 self.electricity_consumption,
@@ -1228,7 +1114,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
                 random_seeds=duplicate_seeding.local_lpg_seeds_for_config(household_config),
             )
             # Read before the finally block deletes the local generator's working directories.
-            return [self.read_minute_profile(files) for files in result_files]
+            return [LpgResultReader.minute_profile(files, self.utsp_config.profile_with_washing_machine_and_dishwasher) for files in result_files]
 
         except Exception:
             # Unwrapped on purpose: the original exception and its traceback reach the caller untouched, with the
@@ -1533,7 +1419,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
                     lpe,
                     calculation_index,
                     str(path_to_result_folder),
-                    required_files=LpgResultFileNames.required(self.utsp_config.profile_with_washing_machine_and_dishwasher),
+                    required_files=LpgResultFileNames.required(),
                 )
 
         return str(path_to_result_folder)
@@ -1577,14 +1463,14 @@ class UtspLpgConnector(cp.DataSourceComponent):
             random_seed: an optional deterministic random seed of the calculation.
 
         Returns:
-            LpgResultFiles: the paths of the files the occupancy reads (:meth:`LpgResultFileNames.in_folder`).
+            LpgResultFiles: the paths of the files the occupancy reads (:meth:`hisim.lpg.result_files.LpgResultFileNames.in_folder`).
         """
         log.information("Requesting LPG profiles from local lpg for one household.")
         calculation_index = PylpgWorkspace.calculation_index(self.calculation_index_for_local_lpg, 0)
         result_folder = self.execute_local_lpg_single_household(
             calculation_index=calculation_index, household=household, random_seed=random_seed
         )
-        return LpgResultFileNames.in_folder(result_folder, self.utsp_config.profile_with_washing_machine_and_dishwasher)
+        return LpgResultFileNames.in_folder(result_folder)
 
     def calculate_multiple_lpg_request(
         self,
@@ -1611,54 +1497,10 @@ class UtspLpgConnector(cp.DataSourceComponent):
                     calculation_index=PylpgWorkspace.calculation_index(self.calculation_index_for_local_lpg, ordinal),
                     household=household,
                     random_seed=seed,
-                ),
-                self.utsp_config.profile_with_washing_machine_and_dishwasher,
+                )
             )
             for ordinal, (household, seed) in enumerate(zip(households, seeds))
         ]
-
-    def read_minute_profile(self, result_files: LpgResultFiles) -> LpgMinuteProfile:
-        """Read one household's minute profile from its result files, the values exactly as the files state them.
-
-        A local LoadProfileGenerator and the shipped profile hand over the files' paths
-        (:class:`LpgResultFiles`). Nothing of the run is applied here: the minutes stay on the generator's wall
-        clock and in its units, so the profile can be cached once and serve every window and timestep.
-
-        Args:
-            result_files: the household's result files.
-
-        Returns:
-            LpgMinuteProfile: the profile; flexibility and car data are empty where their files are.
-
-        Raises:
-            ValueError: if the activity files state different starts (:meth:`common_start_time`).
-        """
-        activity_profiles: List[Dict[str, Any]] = []
-        for activity_file in (result_files.high_activity, result_files.low_activity):
-            with open(activity_file, encoding="utf-8") as json_file:
-                activity_profiles.append(json.load(json_file))
-
-        sum_columns: Dict[str, List[float]] = {}
-        for name, result_file, column in (
-            ("electricity", result_files.electricity, "Sum [kWh]"),
-            ("warm_water", result_files.warm_water, "Sum [L]"),
-            ("inner_device_heat_gains", result_files.inner_device_heat_gains, "Sum [kWh]"),
-        ):
-            sum_profile = pd.read_csv(result_file, sep=";", decimal=".", encoding="utf-8", usecols=[column])
-            sum_columns[name] = sum_profile[column].tolist()
-
-        return LpgMinuteProfile(
-            start_time=self.common_start_time(activity_profiles),
-            persons_at_high_activity=activity_profiles[0]["Values"],
-            persons_at_low_activity=activity_profiles[1]["Values"],
-            electricity_per_minute_in_kwh=sum_columns["electricity"],
-            warm_water_per_minute_in_liter=sum_columns["warm_water"],
-            inner_device_heat_gains_per_minute_in_kwh=sum_columns["inner_device_heat_gains"],
-            flexibility=self.read_result_json(result_files.flexibility),
-            car_states=self.read_result_json(result_files.car_states),
-            car_locations=self.read_result_json(result_files.car_locations),
-            driving_distances=self.read_result_json(result_files.driving_distances),
-        )
 
     @classmethod
     def minute_values_of(cls, minute_profile: LpgMinuteProfile) -> pd.DataFrame:
@@ -1804,29 +1646,6 @@ class UtspLpgConnector(cp.DataSourceComponent):
             number_of_residents=number_of_residents,
         )
 
-    def common_start_time(self, activity_profiles: List[Dict[str, Any]]) -> str:
-        """Return the wall-clock minute a household's profile starts at, the ``StartTime`` its activity files state.
-
-        All files of a household come from one calculation and start together; the activity files say where.
-        Example: the shipped CHR01 profile states ``2021-01-01T00:00:00``.
-
-        Args:
-            activity_profiles: the household's bodily-activity files, as read from their JSON.
-
-        Returns:
-            str: the stated ``StartTime``, ISO 8601 without a time zone.
-
-        Raises:
-            ValueError: if the files state different starts, so the household's profile has no one start.
-        """
-        start_times = {profile["StartTime"] for profile in activity_profiles}
-        if len(start_times) != 1:
-            raise ValueError(
-                f"The bodily-activity files of {self.component_name} state different starts, {sorted(start_times)}; "
-                "the files of one household come from one LoadProfileGenerator calculation and start together."
-            )
-        return str(start_times.pop())
-
     @staticmethod
     def write_minute_profiles(cache_entry: CacheEntry, minute_profiles: List[LpgMinuteProfile]) -> None:
         """Write the minute profiles of one request into its cache entry, as a JSON list of their fields.
@@ -1861,24 +1680,6 @@ class UtspLpgConnector(cp.DataSourceComponent):
         with open(cache_filepath, encoding="utf-8") as file:
             households = json.load(file)
         return [LpgMinuteProfile(**household) for household in households]
-
-    def read_result_json(self, result_file: str) -> Union[Dict[str, Any], List[Any]]:
-        """Read one of the LoadProfileGenerator's JSON result files from its path.
-
-        A file the source did not produce is an empty string and reads as an empty dictionary, which is how a
-        household without a car or without flexibility events shows. Single quotes are read as double quotes.
-
-        Args:
-            result_file: the file's path, or an empty string.
-
-        Returns:
-            Union[Dict[str, Any], List[Any]]: the file's JSON object or list, or an empty dictionary.
-        """
-        json_acceptable_string = result_file.replace("'", '"')
-        if json_acceptable_string == "":
-            return {}
-        with open(json_acceptable_string, encoding="utf-8") as json_file:
-            return cast(Union[Dict[str, Any], List[Any]], json.load(json_file))
 
     def get_component_kpi_entries(
         self,

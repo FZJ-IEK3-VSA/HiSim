@@ -25,6 +25,7 @@ import tempfile
 import time
 import urllib.parse
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar, Dict, Generator, Iterator, List, Optional, Sequence, Set, Tuple, Union, cast
@@ -67,8 +68,60 @@ class UnixSocketConnection(http.client.HTTPConnection):
 class ServiceAnswer:
     """The status and the decoded JSON object of one answer of the service."""
 
+    #: How much of a value an error message quotes, in characters.
+    QUOTED_CHARACTERS: ClassVar[int] = 200
+
     status: int
     content: Dict[str, Any]
+
+    @classmethod
+    def object_in(cls, content: Dict[str, Any], name: str) -> Dict[str, Any]:
+        """Return the JSON object an answer holds under a name, an empty one if the answer holds none.
+
+        Example: ``object_in({"channels": {"prod": "pylpg-1"}}, "channels")`` gives ``{"prod": "pylpg-1"}``; with
+        ``{"channels": ["pylpg-1"]}`` it is refused.
+
+        Args:
+            content: the answer, or an object in it.
+            name: the name.
+
+        Returns:
+            Dict[str, Any]: the object.
+
+        Raises:
+            LpgServiceError: if something else stands there; the message quotes it.
+        """
+        value = content.get(name)
+        if value is None:
+            return {}
+        if not isinstance(value, dict):
+            raise LpgServiceError(f"The pylpg service's answer holds no object under {name!r} but {cls.quoted(value)}.")
+        return value
+
+    @classmethod
+    def word_in(cls, content: Dict[str, Any], name: str) -> str:
+        """Return the word an answer holds under a name: a version, a status or a path, printable ASCII without a blank.
+
+        Args:
+            content: the answer, or an object in it.
+            name: the name.
+
+        Returns:
+            str: the word.
+
+        Raises:
+            LpgServiceError: if there is none, or something that is no such word, which ``http.client`` could not send as
+                part of a path either; the message quotes it.
+        """
+        value = content.get(name)
+        if not isinstance(value, str) or not value or not all("!" <= character <= "~" for character in value):
+            raise LpgServiceError(f"The pylpg service's answer holds no word under {name!r} but {cls.quoted(value)}.")
+        return value
+
+    @classmethod
+    def quoted(cls, value: Any) -> str:
+        """Return a value as an error message quotes it, cut to :attr:`QUOTED_CHARACTERS`."""
+        return repr(value)[: cls.QUOTED_CHARACTERS]
 
 
 class LpgServiceClient:
@@ -276,7 +329,7 @@ class LpgServiceClient:
             text = self.without_key(b"".join(self.pieces_of(answer, method, path)).decode("utf-8", errors="replace"))
         try:
             content = json.loads(text)
-        except ValueError:
+        except (ValueError, RecursionError):  # no JSON, or lists nested too deep to be read
             content = None
         if not isinstance(content, dict):
             raise LpgServiceError(f"{method} {path}: the pylpg service answered no JSON object: {text[: self.QUOTED_CHARACTERS]}")
@@ -330,9 +383,9 @@ class ServiceJob:
         Raises:
             LpgServiceError: if the service gave no such link, or one that is not a path.
         """
-        link = (self.description.get("links") or {}).get(name)
-        if not isinstance(link, str) or not link.startswith("/"):
-            raise LpgServiceError(f"The pylpg service describes the job without the path of its {name!r}: {link!r}.")
+        link = ServiceAnswer.word_in(ServiceAnswer.object_in(self.description, "links"), name)
+        if not link.startswith("/"):
+            raise LpgServiceError(f"The pylpg service describes the job without the path of its {name!r}: {ServiceAnswer.quoted(link)}.")
         return link
 
     def reported_failure(self) -> str:
@@ -340,8 +393,11 @@ class ServiceJob:
 
         The LoadProfileGenerator is deterministic, so the service answers a failed job from its cache; only an
         ``infrastructure_error`` (a worker that crashed or was lost) is computed again.
+
+        Raises:
+            LpgServiceError: if the service gives the reason in no form it describes; the message quotes it.
         """
-        error = self.description.get("error") or {}
+        error = ServiceAnswer.object_in(self.description, "error")
         kind = error.get("type", "no error type")
         again = "a new run submits it again" if kind == "infrastructure_error" else "the same request fails again"
         return f"{kind}: {error.get('message', 'no message')} (job {self.description.get('job_id')}; {again})"
@@ -480,9 +536,7 @@ class PylpgServiceSource:
             LpgServiceError: if the channel names no version or the version runs another release. The profiles would be
                 filed under a release that did not compute them.
         """
-        version = (self.client.call("GET", f"{self.ROUTE}/versions").content.get("channels") or {}).get(self.CHANNEL)
-        if not isinstance(version, str) or not version:
-            raise LpgServiceError(f"The pylpg service names no version for its channel {self.CHANNEL!r}.")
+        version = ServiceAnswer.word_in(ServiceAnswer.object_in(self.client.call("GET", f"{self.ROUTE}/versions").content, "channels"), self.CHANNEL)
         release = f"LPG{self.client.call('GET', f'{self.ROUTE}/{version}/measures').content.get('lpg_version')}"
         if releases != {release}:
             raise LpgServiceError(
@@ -531,6 +585,7 @@ class PylpgServiceSource:
         """
         try:
             answer = self.client.call("POST", f"{self.ROUTE}/{version}/simulations", {"parameters": self.request_json_of(calcspec)})
+            ServiceAnswer.word_in(answer.content, "status")
         except LpgServiceError as error:
             return ServiceJob(calcspec, {}, failure=str(error))
         job = ServiceJob(calcspec, answer.content)
@@ -566,6 +621,7 @@ class PylpgServiceSource:
         """
         try:
             answer = self.client.call("GET", job.link("self"))
+            ServiceAnswer.word_in(answer.content, "status")
         except LpgServiceError as error:
             job.failure = str(error)
             return
@@ -605,19 +661,19 @@ class PylpgServiceSource:
         manifest = self.client.call("GET", f"{job.link('result')}?type=manifest").content
         digest = self.client.download(job.link("result"), archive)
         expected = {
-            "the zip's sha256": ((manifest.get("results_zip") or {}).get("sha256"), digest),
+            "the zip's sha256": (ServiceAnswer.object_in(manifest, "results_zip").get("sha256"), digest),
             "the LoadProfileGenerator release": (f"LPG{manifest.get('lpg_version')}", job.calcspec.lpg_release),
             "the random seed": (manifest.get("random_seed"), job.calcspec.random_seed),
         }
         for what, (stated, right) in expected.items():
             if stated != right:
                 raise LpgServiceError(
-                    f"The pylpg service's result is not the one asked for: its manifest states {stated!r} as {what}, not {right!r} "
+                    f"The pylpg service's result is not the one asked for: its manifest states {ServiceAnswer.quoted(stated)} as {what}, not {right!r} "
                     f"(job {job.description.get('job_id')})."
                 )
         try:
             self.unpack(archive, folder)
-        except (zipfile.BadZipFile, OSError) as error:
+        except (zipfile.BadZipFile, zlib.error, RuntimeError, OSError) as error:  # RuntimeError: an encrypted zip or an unknown compression
             raise LpgServiceError(f"The pylpg service's result cannot be unpacked: {type(error).__name__}: {error}") from error
         missing = [name for name in LpgResultFileNames.required() if not (folder / name).is_file()]
         if missing:

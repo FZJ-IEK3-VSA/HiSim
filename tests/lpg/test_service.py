@@ -23,7 +23,7 @@ from hisim.loadtypes import LpgSourceKind
 from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.household_result import LpgMinuteProfile
 from hisim.lpg.result_files import LpgResultFileNames, LpgResultReader
-from hisim.lpg.service import LpgServiceClient, LpgServiceError, PylpgServiceSource, ServiceJob
+from hisim.lpg.service import LpgServiceClient, LpgServiceError, PylpgServiceSource, ServiceAnswer, ServiceJob
 from hisim.lpg.sources import LocalPylpgSource
 from hisim.lpg.store import LpgProfileStore
 from hisim.lpg.workspace import PylpgWorkspace
@@ -223,6 +223,59 @@ def test_a_result_that_is_not_the_one_asked_for_is_refused(
         assert reason in Batch.failure(source, tmp_path / "cache", 1).message
 
 
+@pytest.mark.parametrize("wrong", [5, ["list"], [[{}]], True, {"nested": 1}, None, "", "n\u00f6", "a b"])
+@pytest.mark.parametrize("place", ["status when submitted", "links", "self", "status when asked", "error", "result", "results_zip", "random_seed", "lpg_version"])
+def test_a_malformed_answer_fails_its_household_alone(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, place: str, wrong: Any) -> None:
+    """Catches an answer of another form than the service's guide ending the batch in an error that names no household."""
+    path = f"/api/v1/pylpg/{PylpgServiceStandIn.VERSION}/simulations/job-1"
+    monkeypatch.setattr(PylpgServiceSource, "DEADLINE_IN_SECONDS", 5.0)
+    job = {
+        "status when submitted": ScriptedJob(submission={"status": wrong}),
+        "links": ScriptedJob(submission={"links": wrong}),
+        "self": ScriptedJob(submission={"links": {"self": wrong, "result": f"{path}/result"}}),
+        "status when asked": ScriptedJob(description={"status": wrong}),
+        "error": ScriptedJob(error={"type": "simulation_error", "message": "no"}, description={"error": wrong}),
+        "result": ScriptedJob(description={"links": {"self": path, "result": wrong}}),
+        "results_zip": ScriptedJob(manifest={"results_zip": wrong}),
+        "random_seed": ScriptedJob(manifest={"random_seed": 2 if wrong is True else wrong}),
+        "lpg_version": ScriptedJob(manifest={"lpg_version": wrong}),
+    }[place]
+    service = PylpgServiceStandIn(tmp_path / "service")
+    service.jobs = {1: job}
+    with service.install(monkeypatch) as source:
+        answers = Batch.answers(source, tmp_path / "cache", 1, 2)
+
+    assert isinstance(answers[0], FailedRequest) and isinstance(answers[0].error, LpgServiceError)
+    assert answers[0].message.startswith("CHR01 Couple both at Work (seed 1): LpgServiceError: ")
+    assert isinstance(answers[1], LpgMinuteProfile)
+
+
+@pytest.mark.parametrize("channels", [5, "prod", ["prod"], None, {}, {"prod": None}, {"prod": ["a"]}, {"prod": "a b"}])
+def test_a_service_without_a_usable_version_fails_every_household(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, channels: Any) -> None:
+    """Catches a list of versions of another form surfacing as a ``TypeError``, or a household submitted all the same."""
+    service = PylpgServiceStandIn(tmp_path / "service")
+    service.channels = channels
+    with service.install(monkeypatch) as source:
+        answers = Batch.answers(source, tmp_path / "cache", 1, 2)
+
+    messages = [answer.message if isinstance(answer, FailedRequest) else "" for answer in answers]
+    assert all("(seed" in message and ("'channels'" in message or "'prod'" in message) for message in messages)
+    assert not service.submitted
+
+
+def test_an_object_and_a_word_of_an_answer_are_read_or_refused_by_name() -> None:
+    """Catches a value of another type passed on, an absent object refused, or a long value quoted whole."""
+    content = {"channels": {"prod": "pylpg-1"}, "links": None, "error": "x" * 5000}
+    assert ServiceAnswer.object_in(content, "channels") == {"prod": "pylpg-1"}
+    assert ServiceAnswer.object_in(content, "links") == ServiceAnswer.object_in(content, "absent") == {}
+    assert ServiceAnswer.word_in({"status": "completed"}, "status") == "completed"
+    with pytest.raises(LpgServiceError, match="no object under 'error' but 'xxx") as refusal:
+        ServiceAnswer.object_in(content, "error")
+    assert len(str(refusal.value)) < 300
+    with pytest.raises(LpgServiceError, match="no word under 'status' but None"):
+        ServiceAnswer.word_in({}, "status")
+
+
 def test_a_result_without_a_required_file_is_refused_by_name(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches a missing file surfacing as a reader's error that does not say whose fault it is."""
     service = PylpgServiceStandIn(tmp_path / "service")
@@ -373,7 +426,7 @@ def test_only_https_and_unix_addresses_are_used() -> None:
 @pytest.mark.parametrize("link", [None, "https://elsewhere.invalid/job-1"])
 def test_a_link_that_is_no_path_is_refused(link: Any) -> None:
     """Catches the key sent wherever the service's answer points."""
-    with pytest.raises(LpgServiceError, match="without the path of its 'self'"):
+    with pytest.raises(LpgServiceError, match="'self'"):
         ServiceJob(chr01_calcspec(1), {"links": {"self": link}}).link("self")
 
 

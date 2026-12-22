@@ -50,6 +50,10 @@ class ScriptedJob:
     files_left_out: Tuple[str, ...] = ()
     #: Fields of the manifest replaced.
     manifest: Dict[str, Any] = field(default_factory=dict)
+    #: Fields of the job's description replaced in the answer to the submission.
+    submission: Dict[str, Any] = field(default_factory=dict)
+    #: Fields of the job's description replaced in the answers to the questions for it.
+    description: Dict[str, Any] = field(default_factory=dict)
 
 
 class PylpgServiceStandIn:
@@ -72,6 +76,7 @@ class PylpgServiceStandIn:
         self.folder = folder
         self.over_socket = over_socket
         self.lpg_version = "11.0.0"
+        self.channels: Any = {"prod": self.VERSION}
         self.jobs: Dict[int, ScriptedJob] = {}
         #: Every request in order: the method and the path with its query.
         self.requests: List[Tuple[str, str]] = []
@@ -103,7 +108,7 @@ class PylpgServiceStandIn:
                 return self.problem(401, f"unknown key {key}")
         route, _question, query = path.removeprefix("/api/v1/pylpg/").partition("?")
         if route == "versions":
-            return self.content(200, {"versions": [{"version": self.VERSION}], "channels": {"prod": self.VERSION}})
+            return self.content(200, {"versions": [{"version": self.VERSION}], "channels": self.channels})
         if route == f"{self.VERSION}/measures":
             return self.content(200, {"pylpg_version": "0.2.0", "lpg_version": self.lpg_version})
         if route == f"{self.VERSION}/simulations" and method == "POST":
@@ -141,8 +146,8 @@ class PylpgServiceStandIn:
         if job.refused_with is not None:
             return self.problem(job.refused_with, f"the calcspec of seed {seed} is refused")
         if job.cached:
-            return self.content(200, {**self.description(seed, "failed" if job.error else "completed"), "cached": True})
-        return self.content(202, self.description(seed, "waiting"))
+            return self.content(200, {**self.description(seed, "failed" if job.error else "completed"), "cached": True, **job.submission})
+        return self.content(202, {**self.description(seed, "waiting"), **job.submission})
 
     def status_of(self, seed: int) -> Tuple[int, bytes]:
         """Tell how far a job is, as its script says."""
@@ -151,8 +156,8 @@ class PylpgServiceStandIn:
             return self.problem(job.asking_answers, f"job-{seed} waited 30 minutes for a worker")
         self.polls[seed] = self.polls.get(seed, 0) + 1
         if job.polls_until_it_ends is None or self.polls[seed] < job.polls_until_it_ends:
-            return self.content(200, self.description(seed, "running"))
-        return self.content(200, self.description(seed, "failed" if job.error else "completed"))
+            return self.content(200, {**self.description(seed, "running"), **job.description})
+        return self.content(200, {**self.description(seed, "failed" if job.error else "completed"), **job.description})
 
     def result(self, seed: int, query: str) -> Tuple[int, bytes]:
         """Give a job's zip or its manifest. The zip also holds a file the reader does not read."""

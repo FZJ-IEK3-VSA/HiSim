@@ -351,6 +351,86 @@ class LocationEnum(Enum):
         "725650TYCST.epw",
         WeatherDataSourceEnum.EPW,
     )
+    #: The eleven Spanish provinces from Bilbao to Barcelona, one station each, named by the ISO 3166-2 code with an
+    #: underscore (``ES-BI`` is ``ES_BI``). Open-Meteo's hourly weather of 2019, CC BY 4.0; origin and checks are in
+    #: ``inputs/weather/open_meteo/README.md``.
+    ES_BI = (
+        "Bilbao airport",
+        "open_meteo",
+        "spain",
+        "bilbao-airport_43.298_-2.906_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_SS = (
+        "San Sebastian airport",
+        "open_meteo",
+        "spain",
+        "san-sebastian-airport_43.357_-1.792_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_VI = (
+        "Vitoria airport",
+        "open_meteo",
+        "spain",
+        "vitoria-airport_42.883_-2.724_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_NA = (
+        "Pamplona airport",
+        "open_meteo",
+        "spain",
+        "pamplona-airport_42.77_-1.646_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_LO = (
+        "Logrono airport",
+        "open_meteo",
+        "spain",
+        "logrono-airport_42.452_-2.331_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_HU = (
+        "Huesca airfield",
+        "open_meteo",
+        "spain",
+        "huesca-airfield_42.084_-0.325_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_Z = (
+        "Zaragoza airport",
+        "open_meteo",
+        "spain",
+        "zaragoza-airport_41.661_-1.004_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_L = (
+        "Lleida",
+        "open_meteo",
+        "spain",
+        "lleida_41.626_0.598_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_T = (
+        "Reus airport",
+        "open_meteo",
+        "spain",
+        "reus-airport_41.15_1.179_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_GI = (
+        "Girona airport",
+        "open_meteo",
+        "spain",
+        "girona-airport_41.912_2.763_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
+    ES_B = (
+        "Barcelona airport",
+        "open_meteo",
+        "spain",
+        "barcelona-airport_41.293_2.07_2019.csv",
+        WeatherDataSourceEnum.OPEN_METEO,
+    )
 
 
 @dataclass_json
@@ -506,8 +586,8 @@ class WeatherConfig(ConfigBase):
         What is *stored* is not always what was named, because the readers disagree about it.
         ``DWD_TRY`` and ``NSRDB`` open ``<source_path>.dat`` themselves — and a ``DWD_TRY`` station
         may have a ``.csv`` beside the ``.dat`` — so for those two the stored path is the stem and a
-        trailing ``.dat`` or ``.csv`` comes off. The four sub-hourly readers (``NSRDB_15MIN``,
-        ``DWD_10MIN``, ``DWD_15MIN``, ``ERA5``) open the stored path as it stands and need the
+        trailing ``.dat`` or ``.csv`` comes off. The readers of the other files (``NSRDB_15MIN``,
+        ``DWD_10MIN``, ``DWD_15MIN``, ``ERA5``, ``OPEN_METEO``) open the stored path as it stands and need the
         extension kept. Which source does which is written down once, in
         :attr:`hisim.components.weather.calculation.WeatherSourceFiles.SUFFIXES`, and read from there
         rather than restated here.

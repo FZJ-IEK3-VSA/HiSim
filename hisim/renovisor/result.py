@@ -26,7 +26,7 @@ under ``missing`` with a reason rather than being filled with a plausible zero (
       "input_values": [...], "input_sources": [...], "value_inputs": {"/kpis/embodied_co2_in_kg": [2, 3], ...}
     }
 
-``schema_version`` 1 (renovisorissues #145) added the version, ``partial_reasons`` on every KPI leaf (``short_run``,
+``schema_version`` 1 added the version, ``partial_reasons`` on every KPI leaf (``short_run``,
 ``unreviewed_input``: an input of the cost database an AI estimated and nobody checked makes a figure ``PARTIAL``) and
 the three input sections of :mod:`hisim.renovisor.result_inputs`; the document stated no version before.
 

@@ -1,4 +1,4 @@
-"""`input_values`, `input_sources` and `value_inputs` of `result.json` (renovisorissues #145).
+"""`input_values`, `input_sources` and `value_inputs` of `result.json`.
 
 `result.json` lists the inputs of its operational and embodied CO2 in the shape `economics_result.json` uses. Its
 records come from two ledgers whose ids overlap, so the document numbers them itself, in order of first citation.
@@ -9,9 +9,12 @@ from dataclasses import replace
 import jsonschema
 import pytest
 
+from hisim.economics.database import CostDatabase
 from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
 from hisim.economics.input_labels import InputLabels, InputNames, SubjectNaming
 from hisim.economics.provenance import ParameterOrigin, ParameterProvenance
+from hisim.economics.sources import SourceRegistry
+from hisim.economics.staged_inputs import StagedInputs
 from hisim.renovisor.request import MaterialTable
 from hisim.renovisor.result_inputs import ResultInputs
 from hisim.renovisor.vocabulary import ThermalElement
@@ -54,7 +57,7 @@ class TestTheSections:
     def test_no_input_names_a_stage(self):
         """result.json answers one request; a record naming a stage is refused."""
         staged = replace(Records.FOOTPRINT, request_stage=1)
-        with pytest.raises(ValueError, match="names a stage"):
+        with pytest.raises(ValueError, match="name a stage"):
             ResultInputs({"embodied_co2_in_kg": (staged,)}).sections()
 
     def test_the_schema_refuses_a_stage(self):
@@ -64,10 +67,17 @@ class TestTheSections:
         with pytest.raises(jsonschema.ValidationError):
             ResultInputs.validate(sections)
 
+    def test_a_cited_source_is_written_as_the_cost_database_registers_it(self):
+        """A source of another registry, or one without its citation and author, would misstate what an input rests on."""
+        entry = SourceRegistry.load(f"{CostDatabase.DEFAULT_PATH}/sources.json").entries["src_ai_estimates"]
+        (source,) = ResultInputs(Records.INPUTS).sections()["input_sources"]
+        assert source == StagedInputs.source_entry(entry.to_resolved())
+        assert (source["citation"], source["author"]) == (entry.citation, "ai")
+
     def test_a_source_in_no_registry_is_refused(self):
-        """Every cited source resolves."""
+        """A source the cost database does not register fails the document instead of leaving an id nobody can look up."""
         unknown = replace(Records.FACTOR, source_ids=("src_no_such_source",))
-        with pytest.raises(ValueError, match="no source registry"):
+        with pytest.raises(ValueError, match="not in the cost database's source registry"):
             ResultInputs({"emissions_in_kg_co2_per_year": (unknown,)}).sections()
 
     def test_no_inputs_no_entries(self):
@@ -82,11 +92,6 @@ class TestTheHelpers:
         """``{"a": (x, y), "b": (y, z)}`` numbers x, y, z as 0, 1, 2."""
         numbered = ResultInputs.numbered({"a": (Records.BOUGHT, Records.FACTOR), "b": (Records.FACTOR, Records.AREA)})
         assert numbered == {Records.BOUGHT: 0, Records.FACTOR: 1, Records.AREA: 2}
-
-    def test_the_resolver_holds_both_registries(self):
-        """A cost database source and a subsidy catalogue source."""
-        resolver = ResultInputs.resolver()
-        assert "src_ai_estimates" in resolver and resolver["src_ai_estimates"].author is EvidenceAuthor.AI
 
     def test_every_material_and_element_is_named(self):
         """No input of the embodied carbon is published with an identifier as its label."""

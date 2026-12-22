@@ -1,4 +1,4 @@
-"""The inputs of the figures of ``result.json``: `input_values`, `input_sources` and `value_inputs` (renovisorissues #145).
+"""The inputs of the figures of ``result.json``: `input_values`, `input_sources` and `value_inputs`.
 
 ``economics_result.json`` lists the inputs of every cost figure since its schema 14; ``result.json`` lists them for its
 two KPIs that are computed from recorded inputs: the operational CO2 (per billed carrier the emission factor of the
@@ -21,11 +21,10 @@ import jsonschema
 
 from hisim.economics.database import CostDatabase
 from hisim.economics.input_labels import InputLabels, InputNames, SubjectNaming
-from hisim.economics.provenance import ParameterProvenance, ResolvedSource
+from hisim.economics.provenance import ParameterProvenance
 from hisim.economics.sources import SourceRegistry
 from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_inputs import StagedInputs
-from hisim.economics.subsidies import SubsidyCatalog
 from hisim.renovisor.request import MaterialTable
 
 
@@ -54,17 +53,20 @@ class ResultInputs:
         """Return `input_values`, `input_sources` and `value_inputs`, checked against the economics schema's shapes.
 
         Raises:
-            ValueError: If a cited source is in no source registry, or a record names a stage.
+            ValueError: If a cited source is not in the cost database's source registry, or a record names a stage.
             InputLabelError: If an input cannot be named from the name tables.
             jsonschema.ValidationError: If a section departs from the shape `economics_result.schema.json` defines.
         """
         numbered = self.numbered(self._inputs)
+        staged = [record.parameter for record in numbered if record.request_stage is not None]
+        if staged:
+            raise ValueError(f"The inputs {staged} of result.json name a stage, but the document answers one calculation request.")
         value_inputs = {
             self.KPI_POINTER.format(field=StagedInputs.escaped(field)): sorted(numbered[record] for record in records)
             for field, records in self._inputs.items()
         }
         labels = InputLabels(InputNames.load(), SubjectNaming({}, {}), {}, self.material_names())
-        input_values = [StagedInputs.input_entry(record_id, record, labels.label(record), staged=False) for record, record_id in numbered.items()]
+        input_values = [StagedInputs.input_entry(record_id, record, labels.label(record)) for record, record_id in numbered.items()]
         sections = {"input_values": input_values, "input_sources": self._sources(input_values), "value_inputs": value_inputs}
         self.validate(sections)
         return sections
@@ -86,27 +88,22 @@ class ResultInputs:
         """Return the contract's own name of every insulation material, by `asp_id`, from ``materials.yaml``."""
         return {str(row[MaterialTable.ID]): str(row[cls.MATERIAL_NAME_KEY]) for row in MaterialTable.rows() if row.get(cls.MATERIAL_NAME_KEY)}
 
-    @staticmethod
-    def resolver() -> Dict[str, ResolvedSource]:
-        """Return every source a ledger record can cite: the shipped cost database's and subsidy catalogue's registries."""
-        cost = SourceRegistry.load(f"{CostDatabase.DEFAULT_PATH}/sources.json").entries
-        subsidy = SourceRegistry.load(f"{SubsidyCatalog.DEFAULT_PATH}/sources.json").entries
-        return {source_id: entry.to_resolved() for source_id, entry in SourceRegistry.resolve_together(cost, subsidy).items()}
-
     def _sources(self, input_values: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
         """Return the `input_sources` entry of every source the inputs cite, ascending by id.
 
+        Only the emission factors cite sources, and they are values of the cost database, so its registry is the only one read.
+
         Raises:
-            ValueError: If a cited source is in neither registry.
+            ValueError: If a cited source is not in it.
         """
         source_ids = sorted({source_id for entry in input_values for source_id in entry["source_ids"]})
         if not source_ids:
             return []
-        resolver = self.resolver()
-        unresolved = [source_id for source_id in source_ids if source_id not in resolver]
+        registered = SourceRegistry.load(f"{CostDatabase.DEFAULT_PATH}/sources.json").entries
+        unresolved = [source_id for source_id in source_ids if source_id not in registered]
         if unresolved:
-            raise ValueError(f"The inputs of result.json cite sources that are in no source registry: {unresolved}.")
-        return [StagedInputs.source_entry(resolver[source_id]) for source_id in source_ids]
+            raise ValueError(f"The inputs of result.json cite sources that are not in the cost database's source registry: {unresolved}.")
+        return [StagedInputs.source_entry(registered[source_id].to_resolved()) for source_id in source_ids]
 
     @classmethod
     def schema(cls) -> Dict[str, Any]:

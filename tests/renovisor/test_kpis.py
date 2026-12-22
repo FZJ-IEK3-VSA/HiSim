@@ -443,7 +443,7 @@ def test_emissions_come_from_the_cost_engine_with_the_dwellings_own_factors() ->
     ],
 )
 def test_emissions_are_partial_over_a_part_year_or_on_an_unreviewed_factor(author, full_year, reasons) -> None:
-    """A part-year figure is the engine's extrapolation; an emission factor an AI set and nobody checked is unreviewed (D18)."""
+    """A part-year figure is the engine's extrapolation; an emission factor an AI set and nobody checked is unreviewed."""
     block = build(document_of({}), a_full_year() if full_year else one_day(), layers_of(), emission_inputs(author))
     value = block.values[KpiField.EMISSIONS.value]
     assert value["partial_reasons"] == reasons

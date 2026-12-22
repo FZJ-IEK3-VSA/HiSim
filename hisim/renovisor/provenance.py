@@ -92,8 +92,9 @@ class Period:
     def is_full_year(self, tolerance: float = 0.01) -> bool:
         """Return whether the period covers a year, within *tolerance*.
 
-        A value measured over a full year needs no extrapolation and is therefore ``SIMULATED``
-        rather than ``PARTIAL``; a shorter one is scaled and says so.
+        A value measured over a full year needs no extrapolation. One from a shorter period is
+        scaled to a year and is ``PARTIAL`` for ``short_run``. A full-year value can still be
+        ``PARTIAL`` for another reason of :class:`~hisim.renovisor.vocabulary.PartialReason`.
 
         Args:
             tolerance: How far from 1.0 the fraction may be and still count as a year. The
@@ -305,7 +306,7 @@ class ProvenancedValue:
 
     @staticmethod
     def is_unreviewed(record: ParameterProvenance) -> bool:
-        """Return whether an input is unreviewed: a value of HiSim's cost database whose author is ``ai`` (D18).
+        """Return whether an input is unreviewed: a value of HiSim's cost database whose author is ``ai``.
 
         An input of author ``human`` or ``ai_checked_by_human`` counts as reviewed, and a value the request, the
         simulation or the translator states is no cost database value, so it is never unreviewed here.

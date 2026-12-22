@@ -627,7 +627,7 @@ class TestTheResultInputs:
             assert entry["request_pointer"] is None or resolve(request, entry["request_pointer"]) is not None
 
     def test_the_emissions_rest_on_an_ai_estimate_and_a_short_run(self, runs) -> None:
-        """The Irish emission factors are AI estimates nobody checked, and the run is one day (D18, D25)."""
+        """The Irish emission factors are AI estimates nobody checked, and the run is one day."""
         _directory, baseline, package = runs
         for job in (baseline, package):
             kpis = json.loads((job / "result.json").read_text(encoding="utf-8"))["kpis"]

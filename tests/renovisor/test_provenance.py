@@ -57,7 +57,7 @@ def test_a_range_is_one_value_and_not_three_fields() -> None:
 
 
 class TestThePartialReasons:
-    """A leaf is PARTIAL exactly when it states a reason (cost provenance D25)."""
+    """A leaf is PARTIAL exactly when it states a reason."""
 
     @staticmethod
     def factor(author: EvidenceAuthor, origin: ParameterOrigin = ParameterOrigin.DATABASE_ENTRY) -> ParameterProvenance:
@@ -99,7 +99,7 @@ class TestThePartialReasons:
         assert value.provenance is (Provenance.PARTIAL if expected else Provenance.SIMULATED)
 
     def test_only_a_cost_database_value_by_an_ai_is_unreviewed(self) -> None:
-        """The rule reads the origin and the author, not the evidence class (D18)."""
+        """The rule reads the origin and the author, not the evidence class."""
         assert ProvenancedValue.is_unreviewed(self.factor(EvidenceAuthor.AI))
         assert not ProvenancedValue.is_unreviewed(self.factor(EvidenceAuthor.HUMAN))
         assert not ProvenancedValue.is_unreviewed(self.factor(EvidenceAuthor.AI, ParameterOrigin.ENGINE_DEFAULT))

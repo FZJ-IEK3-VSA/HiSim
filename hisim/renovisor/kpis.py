@@ -461,8 +461,8 @@ class KpiBlock:
             ``kpis.``.
         inputs: Field name -> the records of its inputs, in the order of their ids in the ledger they come from: the
             operational CO2's emission factors and energy bought from the cost engine's ledger, the embodied carbon's
-            request footprints and element areas from a ledger of the block's own (cost provenance spec D21). A field
-            without recorded inputs is absent; `result_inputs.ResultInputs` lists them in ``result.json``.
+            request footprints and element areas from a ledger of the block's own, since the cost engine never sees
+            them. A field without recorded inputs is absent; `result_inputs.ResultInputs` lists them in ``result.json``.
     """
 
     values: Dict[str, Any]
@@ -820,7 +820,7 @@ class KpiBuilder:
         engine has already extrapolated a part-year run to a year, which is exactly what makes
         such a run ``PARTIAL``: the number is a year of the weather and the occupancy those few
         days happened to contain. An emission factor an AI estimated and nobody checked makes it
-        ``PARTIAL`` too (D18), whatever the period; the figure's inputs are the factors and the
+        ``PARTIAL`` too, whatever the period; the figure's inputs are the factors and the
         energy bought the engine cites.
 
         Returns:
@@ -1179,7 +1179,7 @@ class KpiSchema:
         "PARTIAL when the period is shorter than a year, and the annual figure is scaled from it"
     )
 
-    #: When a figure computed from cost-database values is PARTIAL whatever the period (D18): the Irish
+    #: When a figure computed from cost-database values is PARTIAL whatever the period: the Irish
     #: emission factors, for one, are AI estimates nobody has checked yet.
     UNREVIEWED_CONDITION: ClassVar[str] = "PARTIAL when an input is a cost-database value an AI estimated and nobody checked"
 

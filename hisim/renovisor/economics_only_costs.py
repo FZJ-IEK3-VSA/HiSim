@@ -49,7 +49,7 @@ from hisim.renovisor.cost_origins import RequestCostBand, RequestCostOrigins
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import SimulatedEnvelope, positive_number
 from hisim.renovisor.report import MappingReport
-from hisim.renovisor.request import FaceRecords, Measure, Request
+from hisim.renovisor.request import FaceRecords, InventorySchema, Measure, Request
 from hisim.renovisor.vocabulary import RoofShape, ThermalElement
 from hisim.renovisor.whitelist import ItemKind, TranslatorError, Whitelist
 
@@ -249,6 +249,10 @@ class EconomicsOnlyCosts:
     ASSUMED_SIZE_NOTE: ClassVar[str] = "the inventory states no {option} of the part the house has, so it is taken to be of {size:g} {unit}{like}"
     #: What both add when the assumption is the part that replaces it.
     LIKE_THE_NEW_PART: ClassVar[str] = ", like the part that replaces it"
+    #: The note of home chargers bought for a house whose inventory says nothing of its cars.
+    NO_CARS_STATED_NOTE: ClassVar[str] = (
+        "the inventory states no cars and none were assumed, so every electric car the plan charges at home gets a new home charger"
+    )
     #: The note of an inventory option read for the part the house has.
     INVENTORY_USED_NOTE: ClassVar[str] = (
         "read by the lifecycle economics: the class, the size or the age of the part the house has, which is renewed like for "
@@ -679,9 +683,23 @@ class EconomicsOnlyCosts:
         Example: the mockup's ``facade_surface: {}`` is an empty mapping (the house has a facade, nothing more is known);
         ``ventilation_system: none`` and an absent key are None.
         """
-        measures = self._request.document.get(InventoryPaths.ROOT, {}).get("already_performed_measures") or {}
-        existing = measures.get(measure_id)
+        existing = self._inventory_entry(measure_id)
         return existing if isinstance(existing, Mapping) else None
+
+    def _inventory_entry(self, measure_id: str) -> Any:
+        """Return what the inventory writes for a measure: an occurrence, the word ``none``, or None when nobody said."""
+        return (self._request.document.get(InventoryPaths.ROOT, {}).get("already_performed_measures") or {}).get(measure_id)
+
+    def _is_unstated_in_house(self, measure_id: str, option: str) -> bool:
+        """Return whether the inventory says nothing of one option: no occurrence, a null one, or one without the option.
+
+        Example: for the cars of ``vehicles``, an absent key and ``vehicles: {}`` are True. ``vehicles: none`` is False: it
+        states that the household has no car.
+        """
+        stated = self._stated_in_house(measure_id)
+        if stated is None:
+            return bool(self._inventory_entry(measure_id) != InventorySchema.NOT_PERFORMED)
+        return stated.get(option) is None
 
     def _option_path(self, occurrence: Measure, option: str) -> str:
         """Return the request path of one option of a planned occurrence, or of the house's own."""
@@ -720,10 +738,12 @@ class EconomicsOnlyCosts:
             return SizedPart(1.0, Units.ANY, 1, RequestCostOrigins.translator_computation(self.STATEMENTS_OF_ONE[basis]))
         if basis is SizeBasis.CARS_CHARGED_AT_HOME:
             chargers = self.home_chargers_bought(occurrence.options, self._stated_in_house(occurrence.id), str(part.option))
-            return SizedPart(1.0, Units.ANY, chargers, RequestCostOrigins.translator_computation(
+            statement = RequestCostOrigins.translator_computation(
                 "the number of the occurrence's electric cars charged at home or mixed beyond those the household already charges there, "
                 "one home charger each"
-            ))
+            )
+            assumed = [self.NO_CARS_STATED_NOTE] if self._is_unstated_in_house(occurrence.id, str(part.option)) else []
+            return SizedPart(1.0, Units.ANY, chargers, statement, remarks=assumed)
         if basis is SizeBasis.FLOOR_AREA:
             if self._floor_area_in_m2 is None:
                 raise TranslatorError(f"the measure '{occurrence.id}' is sized by the conditioned floor area, which the Building does not carry")

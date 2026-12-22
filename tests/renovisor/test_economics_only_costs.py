@@ -423,12 +423,23 @@ class TestTheSizeBases:
         assert result.costless_subjects == ([] if chargers else ["vehicles"])
         assert EconomicsOnlyCosts.home_chargers_bought({"cars": cars_after}, {"cars": cars_before}, "cars") == chargers
 
-    def test_a_household_that_states_no_cars_buys_a_charger_for_every_planned_one(self) -> None:
-        """An inventory without the measure, or with one that lists no cars, counts as none before."""
+    @pytest.mark.parametrize(
+        "stage_zero, says_nothing",
+        [
+            pytest.param({}, True, id="no key"),
+            pytest.param({"vehicles": None}, True, id="null"),
+            pytest.param({"vehicles": {}}, True, id="an occurrence without cars"),
+            pytest.param({"vehicles": "none"}, False, id="the household has no car"),
+            pytest.param({"vehicles": {"cars": [{"drivetrain": "diesel"}]}}, False, id="a diesel car"),
+        ],
+    )
+    def test_a_household_whose_cars_nobody_stated_has_none_and_the_note_says_so(self, stage_zero: Dict[str, Any], says_nothing: bool) -> None:
+        """The charger is priced in every case; without the note a reader could not tell an assumption from a statement."""
         cars = {"cars": [{"drivetrain": "electric", "charging_location": "home"}]}
+        facts, _assets, result = built(request_with({"id": "vehicles", "options": cars}, stage_zero=stage_zero), RowsFor(ComponentType.HOME_CHARGER))
 
-        assert EconomicsOnlyCosts.home_chargers_bought(cars, None, "cars") == 1
-        assert EconomicsOnlyCosts.home_chargers_bought(cars, {}, "cars") == 1
+        assert (facts["vehicles"].count, facts["vehicles"].price_is_unknown) == (1, False)
+        assert ("the inventory states no cars and none were assumed" in result.subject_notes.get("vehicles", "")) is says_nothing
 
     @pytest.mark.parametrize("occurrence", [{}, {"options": {}}])
     def test_a_plan_that_carries_the_vehicles_measure_without_its_cars_is_refused(self, occurrence: Dict[str, Any]) -> None:

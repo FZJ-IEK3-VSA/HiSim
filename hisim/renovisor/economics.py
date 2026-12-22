@@ -956,9 +956,9 @@ class EconomicContextBuilder:
 
     #: The same for a heat pump, whose physics takes the output nearer the flow temperature the translator rates it at.
     STATED_HEAT_PUMP_SIZE_NOTE: ClassVar[str] = (
-        "the rated output the request states, {option}, which the run's heat pump is rated with: of two stated "
-        "outputs the one nearer the flow temperature the translator rates the machine at ({flow:.1f} °C); the fiche "
-        "states it at -10 °C outside"
+        "the rated output the request states, {option}: of two stated outputs the one nearer the flow temperature the "
+        "house's own heat pump is rated at before any measure ({flow:.1f} °C), so a heat pump the package keeps "
+        "costs the same with and without the package; the fiche states it at -10 °C outside"
     )
 
     #: What the build refuses with when the load cannot be computed.
@@ -1265,10 +1265,12 @@ class EconomicContextBuilder:
 
         A boiler, district heating and electric heating state ``power_in_watt``, which the run pins
         the generator's rated power to (``translate._write_rating``). A heat pump states its output at
-        35 or 55 °C water; the run rates the machine with the one whose water temperature lies nearer the
-        flow temperature it rates the machine at (:meth:`GeneratorRatings.written_output`), which the
-        baseline twin's heat pump carries. For example, a gas boiler with ``power_in_watt: 30000`` is
-        30 kW, and a heat pump stating W35 9000 W and W55 8000 W, rated at 52 °C, is 8 kW.
+        35 or 55 °C water; the size is the one whose water temperature lies nearer the flow temperature the
+        baseline twin's heat pump is rated at (:meth:`GeneratorRatings.written_output`). A package that
+        only changes the emitters may simulate the same machine with its other output, but its renewal
+        costs the same as in the do-nothing reference, because it is the same machine. For example, a gas
+        boiler with ``power_in_watt: 30000`` is 30 kW, and a heat pump stating W35 9000 W and W55 8000 W,
+        rated at 55 °C before any measure, is 8 kW, also beside new floor heating at 35 °C.
 
         Returns:
             ``(size in kW, note)``, or ``None`` when the request states no rated output the
@@ -1276,7 +1278,7 @@ class EconomicContextBuilder:
 
         Raises:
             TranslatorError: For a heat pump's stated output without a baseline twin, whose heat pump
-                carries the flow temperature that decides which output the run takes.
+                carries the flow temperature that decides which output is the size.
         """
         heating = self._original.heating
         if heating.type_of_system not in HeatGenerator.heat_pumps():

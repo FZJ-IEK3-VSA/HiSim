@@ -29,6 +29,8 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, 
 
 DEFAULT_REPO = "FZJ-IEK3-VSA/HiSim"
 RUN_CI_LABEL = "run-ci"
+LOCALREVIEW_READY_LABEL = "localreview-ready"
+LOCALREVIEW_FINALFAIL_LABEL = "localreview-finalfail"
 GOLDEN_UPDATE_WORKFLOW = "golden-update.yml"
 
 EXIT_ALL_GREEN = 0
@@ -54,6 +56,46 @@ TRANSIENT_FLAKE_PATTERNS: Tuple[re.Pattern[str], ...] = (
 )
 
 _RUN_JOB_URL_RE = re.compile(r"/actions/runs/(\d+)/job/(\d+)")
+_LOCALREVIEW_MARKER_RE = re.compile(r"<!--\s*localreview:\s*([^>]+?)\s*-->")
+
+
+def parse_localreview_marker(text: str) -> Optional[Dict[str, str]]:
+    """Extract the ``key=value`` fields of the first ``<!-- localreview: ... -->`` marker in a PR comment.
+
+    For example ``<!-- localreview: sha=abc verdict=ready -->`` gives ``{"sha": "abc", "verdict": "ready"}``.
+    Returns ``None`` if the comment has no marker or the marker has no fields.
+    """
+    match = _LOCALREVIEW_MARKER_RE.search(text or "")
+    if not match:
+        return None
+    fields: Dict[str, str] = {}
+    for token in match.group(1).split():
+        if "=" in token:
+            key, value = token.split("=", 1)
+            fields[key.strip()] = value.strip()
+    return fields or None
+
+
+def is_localreview_ready(pr: "PullRequestSnapshot", comments: Sequence[str]) -> bool:
+    """Return True if a local reviewer signed off the current head commit of ``pr``.
+
+    That needs the label ``localreview-ready``, no label ``localreview-finalfail``, and the verdict ``ready`` in the
+    newest marker for the head commit. For example, ``verdict=ready`` followed by ``verdict=changes`` for the same
+    commit is not ready. A PR whose head commit is unknown is never ready.
+
+    Args:
+        pr: The pull request to judge.
+        comments: The bodies of its comments, oldest first.
+    """
+    if not pr.head_sha or LOCALREVIEW_READY_LABEL not in pr.labels or LOCALREVIEW_FINALFAIL_LABEL in pr.labels:
+        return False
+    verdict: Optional[str] = None
+    for body in comments:
+        marker = parse_localreview_marker(body)
+        if marker and marker.get("sha") == pr.head_sha:
+            verdict = marker.get("verdict")
+    return verdict == "ready"
+
 
 CommandRunner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
@@ -427,6 +469,26 @@ class GitHubClient:
         items = json.loads(proc.stdout)
         return items[0] if items else None
 
+    def pr_comment_bodies(self, pr_number: int) -> List[str]:
+        """Return the bodies of all comments on ``pr_number``, oldest first.
+
+        Raises:
+            RuntimeError: If ``gh`` fails, so that an unreadable PR is not mistaken for one without comments.
+        """
+        out = self._run_checked(
+            [
+                "gh",
+                "api",
+                "--paginate",
+                f"repos/{self.repo}/issues/{pr_number}/comments?per_page=100",
+                "--jq",
+                '.[] | .body // "" | tojson',
+            ]
+        )
+        # One JSON string per line: gh versions differ in how they join the arrays of several pages. Not
+        # splitlines(), which also splits at characters such as U+2028 that JSON leaves unescaped.
+        return [json.loads(line) for line in out.split("\n") if line]
+
     def run_failed_jobs(self, run_id: int) -> List[Dict[str, Any]]:
         """Return failed job records for a workflow run."""
         proc = self._run(
@@ -452,6 +514,7 @@ class RollerConfig:
     max_flake_retries: int = 1
     bless_prs: frozenset[int] = frozenset()
     bless_force_prs: frozenset[int] = frozenset()
+    require_localreview: bool = False
     dry_run: bool = False
 
 
@@ -668,12 +731,27 @@ def roll_once(
     # 3. Fill free CI / golden-bless slots up to config.max_slots.
     active_count = len(active_blessing) + sum(1 for pr in snapshots if evals[pr.number].phase == "RUNNING")
     all_bless = config.bless_prs | config.bless_force_prs
+    awaiting_localreview: Set[int] = set()
     for pr in snapshots:
         if active_count >= config.max_slots:
             break
         ev = evals[pr.number]
         if pr.number in active_blessing or ev.phase not in ("IDLE", "CANCELLED"):
             continue
+        if config.require_localreview:
+            try:
+                # Without the label the PR cannot be ready, which saves a request per waiting PR and round.
+                comments = client.pr_comment_bodies(pr.number) if LOCALREVIEW_READY_LABEL in pr.labels else []
+            except RuntimeError as exc:
+                # Only this PR is held back; the other PRs of this round go on.
+                actions.append(f"Could not read the comments of #{pr.number}, trying again next round: {exc}")
+                continue
+            if not is_localreview_ready(pr, comments):
+                awaiting_localreview.add(pr.number)
+                actions.append(
+                    f"Waiting on '{LOCALREVIEW_READY_LABEL}' @ {pr.head_sha[:10] or '?'} for #{pr.number} ({pr.head_ref})"
+                )
+                continue
         if pr.number in all_bless and pr.number not in blessing_dispatched:
             force = pr.number in config.bless_force_prs
             if config.dry_run:
@@ -704,7 +782,11 @@ def roll_once(
             "pr": pr.number,
             "branch": pr.head_ref,
             "base": pr.base_ref,
-            "phase": "BLESSING" if pr.number in active_blessing else evals[pr.number].phase,
+            "phase": (
+                "BLESSING"
+                if pr.number in active_blessing
+                else ("AWAITING_LOCALREVIEW" if pr.number in awaiting_localreview else evals[pr.number].phase)
+            ),
             "labels": list(pr.labels),
             "passed": evals[pr.number].passed_checks,
             "pending": evals[pr.number].pending_checks,
@@ -805,6 +887,11 @@ def build_parser() -> argparse.ArgumentParser:
             sp.add_argument(
                 "--bless-force", nargs="*", type=int, default=[], help="PRs needing golden-update (force=true)."
             )
+            sp.add_argument(
+                "--require-localreview",
+                action="store_true",
+                help="Only trigger CI / bless on PRs carrying 'localreview-ready' with a matching head-SHA comment.",
+            )
             sp.add_argument("--dry-run", action="store_true", help="Inspect stack and print planned actions once.")
     return parser
 
@@ -823,6 +910,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         max_flake_retries=args.max_flake_retries,
         bless_prs=frozenset(args.bless or ()),
         bless_force_prs=frozenset(args.bless_force or ()),
+        require_localreview=bool(args.require_localreview),
         dry_run=bool(args.dry_run),
     )
     return cmd_roll(client, config)

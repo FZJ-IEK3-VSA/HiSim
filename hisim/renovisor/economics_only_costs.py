@@ -315,8 +315,8 @@ class EconomicsOnlyCosts:
         "energy_management_system": ComponentType.ENERGY_MANAGEMENT_SYSTEM,
     }
 
-    #: Every economics-only measure -> what it buys. The keys are those of `EconomicsOnly.SPECS` (a test holds them
-    #: equal), and every option a part reads is one of the spec's ``priced_by``.
+    #: Every economics-only measure -> what it buys. The keys are those of `EconomicsOnly.SPECS` and the insulation of the
+    #: hot-water tank (a test holds them equal), and every option a part reads is one of the spec's ``priced_by``.
     COSTS: ClassVar[Dict[str, MeasureCost]] = {
         "facade_surface": MeasureCost((
             CostPart(ClassChoice("finish", FACADE_FINISHES, ComponentType.FACADE_RENDER), SizeBasis.ELEMENT_AREA, Renewal.REGISTER,
@@ -382,6 +382,10 @@ class EconomicsOnlyCosts:
                 SizeBasis.ONE_UNIT, Renewal.NEW,
             ),
         )),
+        # Not economics-only: the tank's smaller loss is simulated, but no component carries what the work costs.
+        "hot_water_tank_and_pipe_insulation": MeasureCost(
+            (CostPart(ClassChoice(None, {}, ComponentType.HOT_WATER_TANK_AND_PIPE_INSULATION), SizeBasis.FLAT, Renewal.NEW),)
+        ),
         "hydraulic_balancing": MeasureCost((CostPart(ClassChoice(None, {}, ComponentType.HYDRAULIC_BALANCING), SizeBasis.FLAT, Renewal.ONE_OFF),)),
         "radiator_reflector_panels": MeasureCost((CostPart(ClassChoice(None, {}, ComponentType.RADIATOR_REFLECTOR_PANELS), SizeBasis.FLAT, Renewal.NEW),)),
         "low_energy_lighting": MeasureCost((CostPart(ClassChoice(None, {}, ComponentType.LOW_ENERGY_LIGHTING), SizeBasis.FLAT, Renewal.REGISTER),)),

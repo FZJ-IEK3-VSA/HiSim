@@ -202,11 +202,11 @@ class MeasureSubjects:
     Every measure a stage acts on must have a row in ``economics_result.json``'s ``by_subject``,
     which is where the frontend reads what the work costs (owner decision of 2026-09-26,
     renovisorissues #58). An envelope measure creates a cost subject named by its id, a device
-    measure the component it installs. Two measures create neither: changing the room set point
-    buys nothing, and lagging the hot-water cylinder changes a coefficient of a vessel the house
-    keeps. Each is declared here, and gets a subject named by its id, as an envelope measure's
-    is: :attr:`COSTLESS` ones are priced at a real zero, :attr:`UNPRICED` ones are flagged
-    unpriced, and each carries the sentence its row's ``note`` says.
+    measure the component it installs, and a measure nothing in the simulation stands for a row of
+    the cost database (:class:`EconomicsOnlyCosts`). One measure creates none of them: changing the
+    room set point buys nothing. It is declared here and gets a subject named by its id, as an
+    envelope measure's is, priced at a real zero (:attr:`COSTLESS`), with the sentence its row's
+    ``note`` says.
 
     Anything else a stage acts on without a subject fails the translation
     (:meth:`assert_every_measure_has_subject`): the next measure that needs one fails a test, not
@@ -225,22 +225,12 @@ class MeasureSubjects:
         ),
     }
 
-    #: Measures HiSim holds no price for and the request cannot price yet -> the note their row
-    #: carries.
-    UNPRICED: ClassVar[Dict[str, str]] = {
-        "hot_water_tank_and_pipe_insulation": (
-            "HiSim holds no price for lagging a hot-water cylinder and its pipes, and the request's "
-            "cost block cannot carry one yet (HiSim hisim-5j3h, renovisorissues #39), so the measure "
-            "is in the plan unpriced: its investment is unknown, not zero"
-        ),
-    }
-
     #: What the translation refuses with when a measure it acts on has no subject.
     MISSING_MESSAGE: ClassVar[str] = (
         "the package acts on {measures}, but no cost subject stands for {them}: economics_result.json "
         "would have no by_subject row for {them}, so the plan's cost would silently leave {them} out. "
-        "A measure the engine prices no subject for must be declared in MeasureSubjects.COSTLESS or "
-        "MeasureSubjects.UNPRICED (hisim/renovisor/economics.py), with the note its row carries"
+        "A measure that buys nothing must be declared in MeasureSubjects.COSTLESS (hisim/renovisor/economics.py) with the "
+        "note its row carries, any other one needs a cost subject, such as a row of EconomicsOnlyCosts.COSTS"
     )
 
     @classmethod
@@ -254,13 +244,12 @@ class MeasureSubjects:
 
         Args:
             applied: The applied package.
-            result: The result being assembled; its ``subjects``, ``unpriced_subjects``,
-                ``costless_subjects`` and ``subject_notes`` are extended.
+            result: The result being assembled; its ``subjects``, ``costless_subjects`` and
+                ``subject_notes`` are extended.
         """
         cls.declare(
             cls.acted_on(applied),
             result.subjects,
-            unpriced=result.unpriced_subjects,
             costless=result.costless_subjects,
             notes=result.subject_notes,
         )
@@ -270,11 +259,10 @@ class MeasureSubjects:
         cls,
         measure_ids: Iterable[str],
         subjects: Dict[str, Optional[str]],
-        unpriced: List[str],
         costless: List[str],
         notes: Dict[str, str],
     ) -> None:
-        """Sort acted-on measures into the costless and the unpriced ones, each with its note.
+        """Give each acted-on measure that costs nothing its subject and its note.
 
         The one place the declarations become subjects; the translator calls it through
         :meth:`record`. A measure that already stands for a subject, or that is not declared, is
@@ -283,23 +271,16 @@ class MeasureSubjects:
         Args:
             measure_ids: The ids of the measures acted on.
             subjects: Subject -> measure; a declared measure gets a subject named by its id.
-            unpriced: The unpriced subjects; extended in place.
             costless: The costless subjects; extended in place.
             notes: Subject -> note; a note already there is kept.
         """
         for measure_id in measure_ids:
-            if measure_id in subjects.values():
-                continue
-            if measure_id in cls.COSTLESS:
-                flagged, note = costless, cls.COSTLESS[measure_id]
-            elif measure_id in cls.UNPRICED:
-                flagged, note = unpriced, cls.UNPRICED[measure_id]
-            else:
+            if measure_id in subjects.values() or measure_id not in cls.COSTLESS:
                 continue
             subjects[measure_id] = measure_id
-            if measure_id not in flagged:
-                flagged.append(measure_id)
-            notes.setdefault(measure_id, note)
+            if measure_id not in costless:
+                costless.append(measure_id)
+            notes.setdefault(measure_id, cls.COSTLESS[measure_id])
 
     @classmethod
     def assert_every_measure_has_subject(cls, applied: Any, result: "EconomicContextResult") -> None:
@@ -381,8 +362,8 @@ class MainSubjects:
     the translator's subject map (:meth:`EconomicContextBuilder._record_device_subjects`,
     :meth:`EconomicContextBuilder._envelope_subject`, :meth:`MeasureSubjects.record`) already uses:
 
-    * a measure whose subject is **named by the measure id** -- every envelope measure, and a
-      measure HiSim holds no price for (:attr:`MeasureSubjects.UNPRICED`) -- has that subject;
+    * a measure whose subject is **named by the measure id** -- every envelope measure, and every
+      measure of :attr:`EconomicsOnlyCosts.COSTS` -- has that subject;
     * every other priced measure names the **asset classes** its main subject is priced as: the
       generator for ``heating_system`` (not the buffer it installs with it), the array, the
       battery, the collector, the emitters for ``heat_distribution_system``, the cylinder for
@@ -403,7 +384,7 @@ class MainSubjects:
     #: Measures whose main subject is the subject named by the measure id; an economics-only measure's is its
     #: cost subject, an add-on beside it being one of its other subjects.
     NAMED_BY_MEASURE: ClassVar[FrozenSet[str]] = frozenset(
-        list(MeasureRegistry.INSULATION) + list(EnvelopeAssets.UNIT_REPLACEMENTS) + list(MeasureSubjects.UNPRICED) + list(EconomicsOnlyCosts.COSTS)
+        list(MeasureRegistry.INSULATION) + list(EnvelopeAssets.UNIT_REPLACEMENTS) + list(EconomicsOnlyCosts.COSTS)
     )
 
     #: Measure -> the asset classes its main subject is priced as.
@@ -572,8 +553,7 @@ class EconomicContextResult:
         unpriced_subjects: The subjects in the context with no price behind them, in the order
             the package added them.
         costless_subjects: The subjects of measures that cost nothing to carry out
-            (:attr:`MeasureSubjects.COSTLESS`); like the unpriced subjects of
-            :attr:`MeasureSubjects.UNPRICED` they are in no cost facts of the context, and the
+            (:attr:`MeasureSubjects.COSTLESS`); they are in no cost facts of the context, and the
             result document gives each a zero row of its own. Also the equipment that is part of
             a device's system (:attr:`TwinEquipment.PART_OF_NOTES`, the battery's controller):
             it has cost facts, zeroed by the context's ``costless_subjects``.

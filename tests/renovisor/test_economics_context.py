@@ -1707,24 +1707,21 @@ class TestEveryMeasureHasASubject:
             if not any(subject in priced for subject in subjects):
                 declared_only.add(measure_id)
                 assert all(subject in report["subject_notes"] for subject in subjects), measure_id
-        assert declared_only == set(MeasureSubjects.COSTLESS) | set(MeasureSubjects.UNPRICED) | {"other_electricity_generation"}
+        assert declared_only == set(MeasureSubjects.COSTLESS) | {"other_electricity_generation"}
 
     @pytest.mark.base
-    def test_the_setting_is_costless_and_the_lagging_unpriced(self) -> None:
-        """The two declared measures, each with its own subject, flag and note."""
+    def test_the_setting_is_costless_and_the_lagging_priced(self) -> None:
+        """A setting has a costless subject with its note; insulating the tank has a priced one."""
         setting = self._probe("temperature_setpoints").report.to_json()
         assert setting["subjects"]["temperature_setpoints"] == "temperature_setpoints"
         assert setting["costless_subjects"] == ["temperature_setpoints"]
         assert "temperature_setpoints" not in setting["unpriced_subjects"]
         assert setting["subject_notes"]["temperature_setpoints"].startswith("a setting, not a purchase")
 
-        lagging = self._probe("hot_water_tank_and_pipe_insulation").report.to_json()
-        subject = "hot_water_tank_and_pipe_insulation"
-        assert lagging["subjects"][subject] == subject
-        assert subject in lagging["unpriced_subjects"]
-        assert not lagging["costless_subjects"]
-        assert "hisim-5j3h" in lagging["subject_notes"][subject]
-        assert "renovisorissues #39" in lagging["subject_notes"][subject]
+        translated = self._probe("hot_water_tank_and_pipe_insulation")
+        lagging, subject = translated.report.to_json(), "hot_water_tank_and_pipe_insulation"
+        assert lagging["subjects"][subject] == subject and subject in self._priced_subjects(translated)
+        assert subject not in lagging["unpriced_subjects"] and not lagging["costless_subjects"]
 
     @pytest.mark.base
     def test_an_undeclared_measure_without_a_subject_fails_the_translation(self, monkeypatch) -> None:

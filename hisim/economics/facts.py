@@ -561,6 +561,10 @@ class ExistingAsset:
     #: register of a house). Only the staged evaluator binds entries (`staged_register.StagedRegister`): each to the
     #: part of a later stage that is this asset or replaces it, so a second part of the class is bought.
     subject: Optional[str] = None
+    #: How many units of `size` the entry stands for, e.g. 2 for two home chargers of 11 kW; its like-for-like price from
+    #: the device row is that of one unit times this. 1 for every register of a house. Only the staged evaluator sets
+    #: it, to the count of the part an earlier stage bought.
+    count: int = 1
 
     def __post_init__(self) -> None:
         """Normalize the stated replacement and removal costs to bands and reject impossible inputs.

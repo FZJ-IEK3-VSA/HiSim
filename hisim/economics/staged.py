@@ -1666,6 +1666,7 @@ class StagedEvaluator:
         residual_slots: Dict[str, int] = {}
         reserve_flows: List[Tuple[int, UncertainValue]] = []
         reserve_flow_ids: List[Tuple[int, ...]] = []
+        leaving = [self._leaving_years(stages, index, charged_by_stage) for index in range(len(stages))]
         for index, stage in enumerate(stages):
             quoted = terms.quoted_by_stage[index] if index < len(terms.quoted_by_stage) else frozenset()
             operational = OperationalRebasing.awards(per_stage[index])
@@ -1674,7 +1675,7 @@ class StagedEvaluator:
                 self._stage_charges(stages, index, charged_by_stage[index], evaluator, parameters, quoted),
                 operational=operational,
                 operational_rebased=rebased,
-                leaves_house_in=self._leaving_years(stages, index, charged_by_stage),
+                leaves_house_in=leaving[index],
                 rate_ids=StageCharges.escalation_rate_ids(stage.inputs.cost_facts, evaluator, ledger),
             )
             stage_flows, stage_ids = self._staged_reserve_flows(per_stage[index], index, stage.from_year, charges, active_by_year)
@@ -1704,7 +1705,7 @@ class StagedEvaluator:
             spliced.extend(loan)
             owners.extend([index] * len(loan))
         placed = [(owner, entry) for owner, entry in zip(owners, spliced) if entry is not None]
-        residuals = self._residual_entries(placed, stages, evaluator, parameters, ledger)
+        residuals = self._residual_entries(placed, stages, leaving, evaluator, parameters, ledger)
         reserve = replacement_reserve_amount(reserve_flows, parameters)
         ledger = per_stage[0].ledger
         discounting = (
@@ -1834,23 +1835,27 @@ class StagedEvaluator:
         self,
         placed: List[Tuple[int, CashFlowEntry]],
         stages: Tuple[Stage, ...],
+        leaving: Sequence[Mapping[str, int]],
         evaluator: EconomicEvaluator,
         parameters: EconomicParameters,
         ledger: ProvenanceLedger,
     ) -> Dict[str, Tuple[int, CashFlowEntry]]:
-        """Return the residual value of every subject, written down from the plan's own last purchase.
+        """Return the residual value of every part in the house at the horizon, written down from its last purchase.
 
         A single stage cannot compute this: it prices its purchase as if made in year 0, and a stage that inherits
         equipment writes it down not at all. On the spliced timeline each subject's last
-        `INVESTMENT`/`PLANNING`/`REPLACEMENT` entry is the installation the plan charged, already escalated to its
-        year. The residual entry copies it (subject, payer), moved to the horizon, recategorized and mirrored into a
-        revenue; it cites the records of every entry of that year it sums and the service life it is written down over.
-        An increment that the stage active at the horizon does not carry left the house with its base subject and earns
-        nothing.
+        `INVESTMENT`/`PLANNING`/`REPLACEMENT` entries are the installation the plan charged, already escalated to its
+        year. The residual entry copies them (subject, payer), moved to the horizon, recategorized and mirrored into a
+        revenue; it cites the records of every entry it sums and the service life it is written down over.
+
+        A part that a stage up to the horizon removed or replaced (`_leaving_years`) is no longer in the house and earns
+        nothing. Example: insulation of 4,800 euro with a life of 40 years, bought in year 0, is worth 3,360 euro in
+        year 12, but nothing if a stage of year 5 has no insulation.
 
         Args:
             placed: The first pass's entries with each one's stage, in timeline order.
             stages: The plan as given, for the cost facts the service lives come from.
+            leaving: Per stage, the year each of its parts leaves the house (`_leaving_years`).
             evaluator: The bound engine, for the price basis year of the database lookup.
             parameters: The assumptions, for the horizon and the country.
             ledger: The plan's provenance ledger, in which the service lives are recorded.
@@ -1863,52 +1868,32 @@ class StagedEvaluator:
                 either (an engine failure, not a bad plan).
         """
         horizon = parameters.observation_period_in_years
-        facts_by_subject = {}
-        for stage in stages:
-            for subject_facts in stage.inputs.cost_facts:
-                facts_by_subject[subject_facts.subject] = subject_facts.facts
-        last_install: Dict[str, int] = {}
-        for _stage, entry in placed:
-            if entry.category not in StagedCategories.RESIDUAL_BASIS:
-                continue
-            if entry.year > last_install.get(entry.subject, -1):
-                last_install[entry.subject] = entry.year
+        # Each subject's installations by `(year, stage)`; the greatest is the one in use, also where two stages of one
+        # year buy the subject.
+        installations: Dict[str, Dict[Tuple[int, int], List[CashFlowEntry]]] = {}
+        for owner, entry in placed:
+            if entry.category in StagedCategories.RESIDUAL_BASIS:
+                installations.setdefault(entry.subject, {}).setdefault((entry.year, owner), []).append(entry)
         price_basis_year = evaluator.price_basis_year(stages[0].inputs)
-        final = stages[self._active_by_year(stages, horizon)[horizon]]
-        in_house = {subject_facts.subject for subject_facts in final.inputs.cost_facts}
         residuals: Dict[str, Tuple[int, CashFlowEntry]] = {}
-        for subject in sorted(last_install):
-            facts = facts_by_subject.get(subject)
-            if facts is None:
+        for subject in sorted(installations):
+            (year, owner), basis = max(installations[subject].items(), key=lambda item: item[0])
+            facts = next((part.facts for part in stages[owner].inputs.cost_facts if part.subject == subject), None)
+            if facts is None or leaving[owner].get(subject, horizon + 1) <= horizon:
                 continue
-            if facts.own_register_entry and subject not in in_house:
-                # An increment a later stage removed again -- by shrinking, replacing or dropping
-                # the subject -- left the house with it; its book value is not written off
-                # separately, so it earns no residual value at the horizon.
-                continue
-            year = last_install[subject]
             life = ServiceLifeLookup.of_subject(self.database, subject, facts, price_basis_year, parameters.country, ledger)
             fraction = InvestmentDating.residual_fraction(year, float(life.years), horizon)
             if fraction <= 0.0:
                 continue
-            basis = [
-                (stage, entry)
-                for stage, entry in placed
-                if entry.subject == subject
-                and entry.year == year
-                and entry.category in StagedCategories.RESIDUAL_BASIS
-            ]
-            amount = UncertainValue.sum(entry.amount_in_euro for _stage, entry in basis)
-            owner, template = basis[0]
             residuals[subject] = (
                 owner,
                 replace(
-                    template,
+                    basis[0],
                     year=horizon,
-                    amount_in_euro=amount.scale(fraction).as_revenue(),
+                    amount_in_euro=UncertainValue.sum(entry.amount_in_euro for entry in basis).scale(fraction).as_revenue(),
                     category=CostCategory.RESIDUAL_VALUE,
                     subsidy_scheme_id=None,
-                    provenance_ids=ProvenanceLedger.union_of_ids([*(entry.provenance_ids for _stage, entry in basis), life.provenance_ids]),
+                    provenance_ids=ProvenanceLedger.union_of_ids([*(entry.provenance_ids for entry in basis), life.provenance_ids]),
                 ),
             )
         return residuals
@@ -2107,8 +2092,9 @@ class StagedEvaluator:
     ) -> Dict[str, int]:
         """Return, for each of a stage's subjects, the plan year its installation leaves the house, if it does.
 
-        That is the start year of the first later stage that drops the subject or buys it whole again (charges it at
-        1.0). A later stage that keeps or only enlarges it leaves the installation in place.
+        That is the start year of the first later stage that drops the subject, declares it not installed (size 0) or
+        buys it whole again (charges it at 1.0). A later stage that keeps or only enlarges it leaves the installation in
+        place. An installation that has left earns no per-kWh payment and no residual value.
 
         Args:
             stages: The plan.
@@ -2116,12 +2102,12 @@ class StagedEvaluator:
             charged_by_stage: What every stage charges.
 
         Returns:
-            Subject -> plan year, for subjects that leave inside the plan.
+            Subject -> plan year, for subjects a later stage removes or replaces, also in a year past the horizon.
         """
         leaving: Dict[str, int] = {}
         for facts in stages[index].inputs.cost_facts:
             for later in range(index + 1, len(stages)):
-                present = any(other.subject == facts.subject for other in stages[later].inputs.cost_facts)
+                present = any(other.subject == facts.subject and not other.facts.is_not_installed() for other in stages[later].inputs.cost_facts)
                 if not present or charged_by_stage[later].get(facts.subject, 0.0) >= 1.0:
                     leaving[facts.subject] = stages[later].from_year
                     break

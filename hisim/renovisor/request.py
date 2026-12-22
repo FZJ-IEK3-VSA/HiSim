@@ -620,8 +620,8 @@ class CatalogueTable:
     #: control (until ``7df3b02`` the catalogue's own ``required_when_stated``), the material of the
     #: fourteen insulation measures it models, and the panes, frame and coating of a window and the
     #: panes and frame of a door, and the face records of a planned photovoltaic installation, whose
-    #: powers are what it is simulated as (contract ``a2dc2f4`` took its roof share away). A measure
-    #: HiSim does not act on requires nothing of its own (``vehicles``). Two former entries follow an
+    #: powers are what it is simulated as (contract ``a2dc2f4`` took its roof share away), and the cars of a
+    #: planned ``vehicles``, which decide how many home chargers the plan buys. Two former entries follow an
     #: absence rule of the catalogue instead:
     #: an unset ``supplies`` is read as ``dhw_only``, and an unset ``heating_setpoint_in_celsius``
     #: keeps the house's setpoint (:class:`hisim.renovisor.apply.MeasureRegistry`).
@@ -647,12 +647,12 @@ class CatalogueTable:
         },
         "windows": ("glazing_panes", "frame_material", "low_emissivity_coating"),
         "external_doors": ("glazing_panes", "frame_material"),
-        "heating_system": ("type_of_system",),
-        "heat_distribution_system": ("type_of_system",),
-        "hot_water_system": ("type_of_system",),
-        "ventilation_system": ("type_of_system",),
-        "temperature_control_system": ("type_of_system",),
+        **{
+            measure_id: ("type_of_system",)
+            for measure_id in ("heating_system", "heat_distribution_system", "hot_water_system", "ventilation_system", "temperature_control_system")
+        },
         "photovoltaic_system": ("faces",),
+        "vehicles": ("cars",),
     }
 
     #: ``measure_id.option`` of an array option -> the fields every record of it must state, in a

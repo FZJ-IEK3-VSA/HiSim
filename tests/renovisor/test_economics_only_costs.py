@@ -27,7 +27,7 @@ from hisim.renovisor.economics import EconomicContextBuilder, EconomicContextRes
 from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.economics_only_costs import ClassChoice, CostPart, EconomicsOnlyCosts, Renewal, SizeBasis
 from hisim.renovisor.layers import SimulatedEnvelope
-from hisim.renovisor.request import CatalogueTable, Measure, Request
+from hisim.renovisor.request import CatalogueTable, Measure, ProblemCode, Request, RequestError
 from hisim.renovisor.vocabulary import ThermalElement
 from hisim.renovisor.whitelist import ItemKind, TranslatorError, Whitelist, WhitelistEntry
 
@@ -429,6 +429,16 @@ class TestTheSizeBases:
 
         assert EconomicsOnlyCosts.home_chargers_bought(cars, None, "cars") == 1
         assert EconomicsOnlyCosts.home_chargers_bought(cars, {}, "cars") == 1
+
+    @pytest.mark.parametrize("occurrence", [{}, {"options": {}}])
+    def test_a_plan_that_carries_the_vehicles_measure_without_its_cars_is_refused(self, occurrence: Dict[str, Any]) -> None:
+        """Such a plan was read as one without cars: no charger, and a note that it charges no more cars than before."""
+        with pytest.raises(RequestError) as refusal:
+            request_with({"id": "vehicles", **occurrence})
+
+        assert [(problem.path, problem.code) for problem in refusal.value.problems] == [
+            ("package.measures[5].options.cars", ProblemCode.MEASURE_OPTION_MISSING)
+        ]
 
     def test_no_electric_car_charged_at_home_buys_nothing(self) -> None:
         """The measure is then costless, with the note that HiSim does not price the car."""

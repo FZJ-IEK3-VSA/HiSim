@@ -12,7 +12,7 @@ cases differ, and each is recorded beside the untouched estimates:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 from typing import Any, ClassVar, FrozenSet, Tuple
 
 from hisim.economics.catalog_entries import CostDataError
@@ -55,6 +55,22 @@ class RulingFields:
             return UncertainValue.from_json(raw, context=context)
         except (ValueError, TypeError) as err:
             raise CostDataError(f"{context}: {err}") from err
+
+    @classmethod
+    def day(cls, raw: Any, context: str) -> date:
+        """Return a date written exactly as ``YYYY-MM-DD``; ``2027-1-20`` and ``20270120`` are refused.
+
+        Raises:
+            CostDataError: If `raw` is no text, names no day of the calendar or writes one in another form.
+        """
+        text = cls.text(raw, context)
+        try:
+            day = date.fromisoformat(text)
+        except ValueError as err:
+            raise CostDataError(f"{context} {text!r} is not a YYYY-MM-DD date.") from err
+        if day.isoformat() != text:
+            raise CostDataError(f"{context} {text!r} is not a YYYY-MM-DD date.")
+        return day
 
 
 @dataclass(frozen=True)
@@ -184,13 +200,9 @@ class OwnerDecision:
                 no ``YYYY-MM-DD`` date or lies before the batch, whose estimates the owner decided about.
         """
         RulingFields.require_keys(raw, cls.KEYS, context)
-        day = RulingFields.text(raw["decided_on"], f"{context}.decided_on")
-        try:
-            decided_on = datetime.strptime(day, "%Y-%m-%d").date()
-        except ValueError as err:
-            raise CostDataError(f"{context}.decided_on {day!r} is not a YYYY-MM-DD date.") from err
+        decided_on = RulingFields.day(raw["decided_on"], f"{context}.decided_on")
         if decided_on < batch_date:
-            raise CostDataError(f"{context}.decided_on {day} lies before the batch of {batch_date.isoformat()} whose estimates it decides about.")
+            raise CostDataError(f"{context}.decided_on {decided_on.isoformat()} lies before the batch of {batch_date.isoformat()} whose estimates it decides about.")
         return cls(
             value=RulingFields.band(raw["value"], f"{context}.value"),
             decided_on=decided_on,

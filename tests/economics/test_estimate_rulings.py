@@ -6,6 +6,7 @@ of the shipped cost database and break one rule per test.
 """
 
 import os
+from datetime import date
 from typing import Any, Dict, List, Optional
 
 import pytest
@@ -130,6 +131,15 @@ class TestRulingFields:
         """A null or a list must not end the repository check with a traceback that names no field."""
         with pytest.raises(CostDataError, match=r"^correction\.value: "):
             RulingFields.band({"min": no_number, "best_estimate": 900, "max": 1150}, "correction.value")
+
+    def test_a_day_is_written_as_year_month_day(self):
+        """Python also reads ``20270120`` and ``2027-W03-3``; two spellings of one day could not be searched for."""
+        assert RulingFields.day("2027-01-20", "decided_on") == date(2027, 1, 20)
+        for raw in ("20270120", "2027-1-20", "2027-W03-3", "2027-02-30", " 2027-01-20", "20 January"):
+            with pytest.raises(CostDataError, match="decided_on .* is not a YYYY-MM-DD date"):
+                RulingFields.day(raw, "decided_on")
+        with pytest.raises(CostDataError, match="decided_on must be a non-empty text"):
+            RulingFields.day(20270120, "decided_on")
 
 
 class TestCorrection:

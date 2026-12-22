@@ -138,10 +138,12 @@ class TestTheKeptPart:
         assert result.replaces_subjects["roof_covering"] == ["existing_roof_covering"]
 
     def test_only_the_parts_the_house_has_are_kept(self) -> None:
-        """Every house has a facade finish, a roof covering and a consumer unit; the mockup states no other part."""
+        """Every house has a facade finish, a roof covering, a consumer unit, lamps and appliances; the mockup states no other part."""
         facts, _assets, _result = built(request_with(), also_implemented=list(EconomicsOnlyCosts.COSTS))
 
-        assert set(facts) == {"existing_facade_surface", "existing_roof_covering", "existing_consumer_unit"}
+        assert set(facts) == {
+            "existing_facade_surface", "existing_roof_covering", "existing_consumer_unit", "existing_low_energy_lighting", "existing_white_appliances",
+        }
 
     def test_a_kept_part_without_a_row_is_unpriced_and_names_the_row(self) -> None:
         """Its renewal costs an unknown amount, which the note must say instead of a silent zero."""

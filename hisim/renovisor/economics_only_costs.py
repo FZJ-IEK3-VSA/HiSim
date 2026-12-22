@@ -44,12 +44,12 @@ from hisim.economics.provenance import StatedProvenance
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.asset_age import UnknownAge
-from hisim.renovisor.constants import AnywayShareByPlacement
+from hisim.renovisor.constants import AnywayShareByPlacement, RoofDefaults
 from hisim.renovisor.cost_origins import RequestCostBand, RequestCostOrigins
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.layers import SimulatedEnvelope, positive_number
 from hisim.renovisor.report import MappingReport
-from hisim.renovisor.request import Measure, Request
+from hisim.renovisor.request import FaceRecords, Measure, Request
 from hisim.renovisor.vocabulary import RoofShape, ThermalElement
 from hisim.renovisor.whitelist import ItemKind, TranslatorError, Whitelist
 
@@ -61,7 +61,7 @@ class SizeBasis(str, Enum):
     render. ``STATED_AREA`` -- the area option the occurrence states, in m2, else the element's area: the shaded
     window area. ``ROOF_COVERING_AREA`` -- the roof element's area, divided by the cosine of the roof pitch when that
     element is the ceiling under an unheated attic. ``FLOOR_AREA`` -- the conditioned floor area, in m2.
-    ``PERIMETER_AREA`` -- the ground floor's perimeter times the height of the insulated strip, in m2. ``CAPACITY`` --
+    ``PERIMETER_AREA`` -- the exposed edge of the ground floor times the height of the insulated strip, in m2. ``CAPACITY`` --
     a rated power the occurrence states, in kW. ``ONE_UNIT`` -- one unit, priced per unit: a consumer unit, a
     chimney. ``CARS_CHARGED_AT_HOME`` -- one unit per electric car the occurrence charges at home. ``FLAT`` -- one job,
     priced as a whole: an assessment.
@@ -81,7 +81,7 @@ class SizeBasis(str, Enum):
 class Renewal(str, Enum):
     """Whether a bought part replaces one the house has, and whether it is ever bought again.
 
-    ``REGISTER`` -- it renews a part every house has (a facade finish, a roof covering, a consumer unit). The part
+    ``REGISTER`` -- it renews a part every house has (a facade finish, a roof covering, lamps, a fridge). The part
     enters the existing-asset register, dated by the inventory's ``installation_year`` or else at mid-life. A stage that
     does not renew it, such as the comparison without renovation, keeps it and pays a like-for-like renewal at the end
     of its service life; the stage that carries out the measure buys the new part instead of that renewal. Example: a
@@ -201,15 +201,11 @@ class SizedPart:
 class EconomicsOnlyCosts:
     """The cost subjects and register entries of the economics-only measures one stage acts on."""
 
-    #: The roof pitch, in degrees, of a pitched roof over an unheated attic: the tilt the translator gives a
-    #: photovoltaic array on a pitched roof, so the two agree about one roof.
-    ROOF_PITCH_IN_DEGREE: ClassVar[float] = 30.0
+    #: The steepest roof, in degrees: a steeper face the inventory lists is a wall that could carry modules.
+    STEEPEST_ROOF_IN_DEGREE: ClassVar[float] = 60.0
     #: The height of the insulated strip around the ground floor, in metres: about 0.7 m below ground, to below the
     #: frost line, and 0.3 m of plinth above it.
     PERIMETER_STRIP_HEIGHT_IN_M: ClassVar[float] = 1.0
-    #: The ground floor's perimeter per square root of its area: 4 for a square footprint, the shortest perimeter a
-    #: floor of that area can have.
-    PERIMETER_PER_ROOT_AREA: ClassVar[float] = 4.0
     #: The drivetrain and the charging locations of a car that needs a home charger.
     ELECTRIC_DRIVETRAIN: ClassVar[str] = "electric"
     HOME_CHARGING: ClassVar[Tuple[str, ...]] = ("home", "mixed")
@@ -384,8 +380,8 @@ class EconomicsOnlyCosts:
         )),
         "hydraulic_balancing": MeasureCost((CostPart(ClassChoice(None, {}, ComponentType.HYDRAULIC_BALANCING), SizeBasis.FLAT, Renewal.ONE_OFF),)),
         "radiator_reflector_panels": MeasureCost((CostPart(ClassChoice(None, {}, ComponentType.RADIATOR_REFLECTOR_PANELS), SizeBasis.FLAT, Renewal.NEW),)),
-        "low_energy_lighting": MeasureCost((CostPart(ClassChoice(None, {}, ComponentType.LOW_ENERGY_LIGHTING), SizeBasis.FLAT, Renewal.NEW),)),
-        "white_appliances": MeasureCost((CostPart(ClassChoice(None, {}, ComponentType.WHITE_APPLIANCES), SizeBasis.FLAT, Renewal.NEW),)),
+        "low_energy_lighting": MeasureCost((CostPart(ClassChoice(None, {}, ComponentType.LOW_ENERGY_LIGHTING), SizeBasis.FLAT, Renewal.REGISTER),)),
+        "white_appliances": MeasureCost((CostPart(ClassChoice(None, {}, ComponentType.WHITE_APPLIANCES), SizeBasis.FLAT, Renewal.REGISTER),)),
         "air_conditioners": MeasureCost((
             CostPart(ClassChoice("type_of_system", AIR_CONDITIONERS, ComponentType.AIR_CONDITIONER_SPLIT), SizeBasis.CAPACITY,
                      Renewal.REGISTER_WHEN_PRESENT, option="cooling_rating_points"),
@@ -402,7 +398,7 @@ class EconomicsOnlyCosts:
             CostPart(ClassChoice(None, {}, ComponentType.SMALL_HYDRO_TURBINE), SizeBasis.CAPACITY, Renewal.REGISTER_WHEN_PRESENT,
                      suffix="hydro", when="rated_power_hydro_in_watt", option="rated_power_hydro_in_watt"),
         )),
-        # The insulated strip around the ground floor: perimeter times height.
+        # The insulated strip along the outer walls: exposed edge times height.
         "external_foundation_insulation": MeasureCost((
             CostPart(ClassChoice(None, {}, ComponentType.GROUND_EXTERNAL_INSULATION), SizeBasis.PERIMETER_AREA, Renewal.REGISTER_WHEN_PRESENT,
                      element=ThermalElement.FLOOR),
@@ -738,16 +734,16 @@ class EconomicsOnlyCosts:
         assert part.element is not None, f"{measure_id}: an area basis names its element"
         area = self._area(measure_id, part.element)
         if part.size is SizeBasis.ROOF_COVERING_AREA and self._is_under_unheated_attic():
-            factor = 1.0 / math.cos(math.radians(self.ROOF_PITCH_IN_DEGREE))
-            return SizedPart(area * factor, Units.SQUARE_METER, 1, RequestCostOrigins.translator_computation(
+            pitch_in_degree, source = self._roof_pitch()
+            return SizedPart(area / math.cos(math.radians(pitch_in_degree)), Units.SQUARE_METER, 1, RequestCostOrigins.translator_computation(
                 f"the roof element's {area:g} m2 is the ceiling under an unheated attic ({self.ATTIC_PATH}), so the covering "
-                f"is that area divided by the cosine of a {self.ROOF_PITCH_IN_DEGREE:g} degree pitch"
+                f"is that area divided by the cosine of a {pitch_in_degree:g} degree pitch, {source}"
             ))
         if part.size is SizeBasis.PERIMETER_AREA:
-            perimeter_in_m = self.PERIMETER_PER_ROOT_AREA * math.sqrt(area)
-            return SizedPart(perimeter_in_m * self.PERIMETER_STRIP_HEIGHT_IN_M, Units.SQUARE_METER, 1, RequestCostOrigins.translator_computation(
-                f"the perimeter of a square ground floor of {area:g} m2 ({perimeter_in_m:.2f} m) times a "
-                f"{self.PERIMETER_STRIP_HEIGHT_IN_M:g} m strip of insulation"
+            edge_in_m = self._envelope.exposed_edge_length_in_m(self._general().get("number_of_storeys"))
+            return SizedPart(edge_in_m * self.PERIMETER_STRIP_HEIGHT_IN_M, Units.SQUARE_METER, 1, RequestCostOrigins.translator_computation(
+                f"the exposed edge of the ground floor ({edge_in_m:.2f} m: facade, windows and doors divided by the number of storeys and "
+                f"the room height) times a {self.PERIMETER_STRIP_HEIGHT_IN_M:g} m strip of insulation"
             ))
         return SizedPart(area, Units.SQUARE_METER, 1, RequestCostOrigins.element_area(part.element, self._envelope.stated_area(part.element) is not None))
 
@@ -763,8 +759,28 @@ class EconomicsOnlyCosts:
 
     def _is_under_unheated_attic(self) -> bool:
         """Return whether the roof element is the ceiling under a cold, pitched roof space, as the inventory states."""
-        general = self._request.document.get(InventoryPaths.ROOT, {}).get("building_config", {}).get("general", {})
-        return general.get("attic") == self.UNHEATED_ATTIC and self._request.house.building.roof.shape is not RoofShape.FLAT
+        return self._general().get("attic") == self.UNHEATED_ATTIC and self._request.house.building.roof.shape is not RoofShape.FLAT
+
+    def _general(self) -> Mapping[str, Any]:
+        """Return the general facts of the building the request states, e.g. its attic and its storeys."""
+        general: Mapping[str, Any] = self._request.document.get(InventoryPaths.ROOT, {}).get("building_config", {}).get("general", {})
+        return general
+
+    def _roof_pitch(self) -> Tuple[float, str]:
+        """Return the pitch of the roof in degrees, and where it came from.
+
+        It is the pitch of the largest roof face the inventory lists. A flat face and one steeper than
+        :attr:`STEEPEST_ROOF_IN_DEGREE` are no pitched roof, e.g. a garage roof or a wall; of faces without an area the
+        first counts. Without a pitched face it is the pitch the translator gives a photovoltaic array on a pitched roof.
+        """
+        pitched = [
+            face for face in FaceRecords.roof_faces(self._request.document[InventoryPaths.ROOT])
+            if 0.0 < float(face["tilt_in_degree"]) <= self.STEEPEST_ROOF_IN_DEGREE
+        ]
+        if not pitched:
+            return RoofDefaults.TILT_BY_ROOF_SHAPE[RoofShape.PITCHED.value], "assumed, since the inventory lists no pitched roof face"
+        largest = max(pitched, key=lambda face: float(face.get(FaceRecords.FACE_AREA) or 0.0))
+        return float(largest["tilt_in_degree"]), f"that of the largest roof face listed ({InventoryPaths.ROOF_FACES})"
 
     def _band(self, measure_id: str) -> Optional[RequestCostBand]:
         """Return the per-m2 band the package's entry of the measure carries, or None."""

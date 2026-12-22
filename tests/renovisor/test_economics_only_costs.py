@@ -182,7 +182,7 @@ class TestWhatEachMeasureBuys:
 
     #: The areas of the mockup's Building in m2: its windows, and a 1 m strip along the four sides of its 152.04 m2 floor.
     WINDOW_AREA_IN_M2 = 35.29
-    FOUNDATION_STRIP_AREA_IN_M2 = 49.32
+    FOUNDATION_STRIP_AREA_IN_M2 = 59.34
     ROOF_AREA_IN_M2 = 152.04
 
     #: Measure -> its options and what they buy: (subject, asset class, size, unit, count, bought once only).
@@ -308,13 +308,33 @@ class TestTheSizeBases:
         assert (facts.size, facts.size_unit) == (House.FLOOR_AREA_IN_M2, Units.SQUARE_METER)
         assert facts.stated_provenance["size"].request_pointer == "/home_inventory/building_config/general/conditioned_floor_area_in_m2"
 
-    def test_a_perimeter_area_is_a_square_floors_perimeter_times_a_metre(self) -> None:
-        """Foundation insulation covers 4 x sqrt(ground floor area) x 1.0 m."""
-        floor = House.envelope().area_of(ThermalElement.FLOOR)
-        assert floor is not None
-        facts = facts_of({"id": "external_foundation_insulation"}, general={"basement": "none"})
+    @pytest.mark.parametrize(
+        "faces, pitch_in_degree",
+        [
+            ([{"azimuth_in_degree": 0, "tilt_in_degree": 40, "area_in_m2": 20.0}, {"azimuth_in_degree": 180, "tilt_in_degree": 45, "area_in_m2": 30.0}], 45.0),
+            ([{"azimuth_in_degree": 0, "tilt_in_degree": 40}, {"azimuth_in_degree": 180, "tilt_in_degree": 45}], 40.0),
+            ([{"azimuth_in_degree": 180, "tilt_in_degree": 0, "area_in_m2": 50.0}, {"azimuth_in_degree": 180, "tilt_in_degree": 90, "area_in_m2": 40.0}], 30.0),
+            ([], 30.0),
+        ],
+        ids=["the largest face", "the first of faces without areas", "a garage roof and a wall are no pitched roof", "no face"],
+    )
+    def test_the_pitch_is_that_of_the_largest_roof_face_the_inventory_lists(self, faces: List[Dict[str, Any]], pitch_in_degree: float) -> None:
+        """100 m2 of ceiling are 141 m2 of roof at the stated 45 degrees, and 115 m2 at the assumed 30."""
+        document = request_with({"id": "roof_covering", "options": {"type_of_system": "slate"}}, general={"attic": "unconditioned"}).document
+        document["home_inventory"]["building_config"]["envelope_details"]["roof"]["faces"] = faces
+        # The mockup plans modules on a face this list no longer has.
+        document["package"]["measures"] = [measure for measure in document["package"]["measures"] if measure["id"] != "photovoltaic_system"]
+        facts, _assets, _result = built(Request.parse(document))
 
-        assert facts.size == pytest.approx(4.0 * math.sqrt(floor) * 1.0)
+        ceiling = House.envelope().area_of(ThermalElement.ROOF)
+        assert ceiling is not None
+        assert facts["roof_covering"].size == pytest.approx(ceiling / math.cos(math.radians(pitch_in_degree)))
+
+    def test_a_perimeter_area_is_the_exposed_edge_times_a_metre(self) -> None:
+        """Foundation insulation covers the ground floor's edge along the outer walls, 1.0 m high."""
+        facts = facts_of({"id": "external_foundation_insulation"}, general={"basement": "none", "number_of_storeys": 2})
+
+        assert facts.size == pytest.approx(House.envelope().exposed_edge_length_in_m(2) * 1.0)
 
     def test_a_capacity_is_the_stated_power_in_kilowatts(self) -> None:
         """A 3000 W wind turbine is 3 kW."""
@@ -577,6 +597,35 @@ class TestTheBuilder:
 
         assert {"consumer_unit", "shallow_air_tightness_measures"} <= subjects
         assert result.subjects["consumer_unit"] == "consumer_unit"
+
+
+class TestTheExposedEdge:
+    """The length of the outer walls along the ground, which sizes a foundation insulation."""
+
+    @staticmethod
+    def envelope(archetype: str, floor_area_in_m2: float, **areas: float) -> SimulatedEnvelope:
+        """Return the envelope of one Irish archetype with a floor area and, where given, stated element areas."""
+        config = {"building_code": f"IE.N.{archetype}.Gen.ReEx.001.001", "absolute_conditioned_floor_area_in_m2": floor_area_in_m2, "number_of_apartments": 1, **areas}
+        return SimulatedEnvelope(config, House.DESIGN_TEMPERATURE_IN_CELSIUS)
+
+    def test_a_terraced_house_has_only_its_two_exposed_sides(self) -> None:
+        """(39.28 + 10.40 + 1.81) m2 of facade, windows and door on 2 storeys of 2.5 m are 10.3 m, not the 25.7 m around a square of 41 m2."""
+        assert self.envelope("TH.08", 69.7).exposed_edge_length_in_m(None) == pytest.approx(10.298)
+
+    def test_a_bungalow_is_exposed_all_around(self) -> None:
+        """(82.06 + 11.11 + 3.68) m2 on one storey of 2.5 m are 38.7 m."""
+        assert self.envelope("SFH.08", 75.0).exposed_edge_length_in_m(None) == pytest.approx(38.74)
+
+    def test_a_stated_facade_and_stated_storeys_are_the_house_s_own_shape(self) -> None:
+        """Two storeys of 10 m x 7 m have 34 m of edge; 140 m2 of facade beside the archetype's windows give 35.7 m."""
+        assert self.envelope("SFH.05", 140.0, facade_area_in_m2=140.0).exposed_edge_length_in_m(2) == pytest.approx(35.71, abs=0.01)
+
+    def test_one_of_the_two_alone_leaves_the_archetype_s_shape(self) -> None:
+        """140 m2 of facade on the archetype's single storey would be no house; nor would its walls on two storeys."""
+        archetype = self.envelope("SFH.05", 140.0).exposed_edge_length_in_m(None)
+
+        assert self.envelope("SFH.05", 140.0, facade_area_in_m2=140.0).exposed_edge_length_in_m(None) == archetype
+        assert self.envelope("SFH.05", 140.0).exposed_edge_length_in_m(2) == archetype
 
 
 class TestTheStaticParts:

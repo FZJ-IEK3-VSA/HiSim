@@ -232,6 +232,33 @@ class SimulatedEnvelope:
         """Return the area the configuration itself carries for one element, or ``None``."""
         return positive_number(self._config.get(self.config_field(element)))
 
+    def exposed_edge_length_in_m(self, number_of_storeys: Optional[int]) -> float:
+        """Return the length of the outer walls along the ground: the outer surface of all storeys over their height.
+
+        The surface is the facade with its windows and doors. TABULA counts no wall to a neighbouring house, so a terraced
+        house gets its two exposed sides only. The surface and the storeys must describe one shape: with a stated facade
+        area and a stated number of storeys both are the house's own, otherwise both are the TABULA archetype's, scaled
+        to the floor area as the Building scales it. The room height is the archetype's.
+
+        Example: the Irish mid-terrace house IE.N.TH.08 has 51.5 m2 of outer surface on 2 storeys of 2.5 m, so 10.3 m are
+        exposed. A free-standing square house on its 41 m2 would have 25.7 m.
+
+        Args:
+            number_of_storeys: The full storeys the request states, or None.
+
+        Returns:
+            The length in metres.
+        """
+        own_shape = number_of_storeys is not None and self.stated_area(ThermalElement.FACADE) is not None
+        envelope = self if own_shape else SimulatedEnvelope(
+            {name: value for name, value in self._config.items() if name in self.CONSTRUCTOR_KEYS or not name.endswith(self.AREA_SUFFIX)},
+            self._temperature,
+        )
+        archetype = envelope.information().buildingdata_ref
+        storeys = float(number_of_storeys) if own_shape and number_of_storeys is not None else float(archetype["n_Storey_effective_envelope"].values[0])
+        surface_in_m2 = sum(envelope.area_of(element) or 0.0 for element in (ThermalElement.FACADE, ThermalElement.WINDOW, ThermalElement.DOOR))
+        return surface_in_m2 / (storeys * float(archetype["h_room"].values[0]))
+
     def area_of(self, element: ThermalElement) -> Optional[float]:
         """Return one element's area as the Building simulates it.
 

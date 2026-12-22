@@ -742,12 +742,14 @@ that chooses it, e.g. a roof covering per `type_of_system`; an option nothing st
 value, else a default the mapping report calls `approximated`), a size basis and a renewal rule:
 
 - **size**: an element's area as the Building simulates it (facade finish, window covers), an area the
-  occurrence states, else the element's (window shading), the roof's covering area, the conditioned floor
-  area (air sealing), a perimeter strip (foundation insulation), a rated power in kW (an air conditioner by
+  occurrence states, else the element's (window shading), the roof's covering area (over a cold attic the
+  ceiling divided by the cosine of the largest stated roof face's pitch, else of 30 degrees), the conditioned floor
+  area (air sealing), a strip of 1 m along the outer walls (foundation insulation: facade, windows and doors divided by
+  the storeys and the room height, so a wall to a neighbour does not count), a rated power in kW (an air conditioner by
   its largest rated cooling capacity, a wind or hydro generator), one unit (a consumer unit, a chimney, a
   ventilation system), one home charger per electric car charged at home or mixed (`vehicles`, never the
   car), or one flat job (an assessment);
-- **renewal**: a part every house has (facade finish, roof covering, consumer unit) enters the
+- **renewal**: a part every house has (facade finish, roof covering, consumer unit, lamps, household appliances) enters the
   existing-asset register, dated by the inventory's `installation_year` or at mid-life; a part the house may
   lack (ventilation, shading, cooling, generators, foundation insulation) does so only when
   `already_performed_measures` states it, and a wind or hydro generator only when that very power is stated:

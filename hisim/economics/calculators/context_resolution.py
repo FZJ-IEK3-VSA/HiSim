@@ -582,9 +582,9 @@ def resolve_device(
     def override_record(field_name: str, value) -> Tuple[int]:
         return (ledger.record(facts.override_record(subject, field_name, value)),)
 
-    # The size and the count every amount per size or per device is multiplied with; their origin is the builder's.
+    # The size and, where it says something, the count that amounts are multiplied with; their origin is the builder's.
     size_ids = tuple(ledger.record(record) for record in facts.size_records(subject))
-    count_id = size_ids[1]
+    count_ids = size_ids[1:]
     if facts.investment_cost_override_in_euro is not None:
         device_cost = facts.investment_cost_override_in_euro.scale(float(facts.count))
         input_ids[CostingInput.PRICE] = (*override_record("investment_cost_override_in_euro", device_cost), *size_ids)
@@ -618,11 +618,11 @@ def resolve_device(
     if facts.fixed_operation_cost_override_in_euro_per_year is not None:
         fixed_operation = facts.fixed_operation_cost_override_in_euro_per_year.scale(float(facts.count))
         input_ids[CostingInput.FIXED_OPERATION] = (
-            *override_record("fixed_operation_cost_override_in_euro_per_year", fixed_operation), count_id,
+            *override_record("fixed_operation_cost_override_in_euro_per_year", fixed_operation), *count_ids,
         )
     elif resolved is not None:
         fixed_operation = resolved.entry.fixed_operation_cost_in_euro_per_year.scale(float(facts.count))
-        input_ids[CostingInput.FIXED_OPERATION] = (resolved.provenance_id("fixed_operation_cost_in_euro_per_year"), count_id)
+        input_ids[CostingInput.FIXED_OPERATION] = (resolved.provenance_id("fixed_operation_cost_in_euro_per_year"), *count_ids)
     else:
         fixed_operation = UncertainValue.exact(0.0)
     # An override wins; a part of another subject's system is renewed on that class's life.

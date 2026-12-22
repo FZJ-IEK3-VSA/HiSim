@@ -317,12 +317,24 @@ class ComponentCostFacts:
             subject, field_name, value, self.override_source, self.OVERRIDE_UNITS[field_name], self.stated_provenance.get(field_name)
         )
 
-    def size_records(self, subject: str) -> Tuple[ParameterProvenance, ParameterProvenance]:
+    def count_says_something(self) -> bool:
+        """Return whether the number of units tells a reader more than the size does.
+
+        Example: 140 m2 of facade insulation priced per m2 are the whole purchase, and "1 unit" of it says nothing; three
+        balconies of 5 m2 each, two heat pumps of 9 kW each, or a thing priced per piece (`Units.ANY`), are not described
+        without their number.
+
+        Returns:
+            False for a single unit measured in another unit than pieces, such as m2, kW, kWh or litres.
+        """
+        return self.count != 1 or self.size_unit is Units.ANY
+
+    def size_records(self, subject: str) -> Tuple[ParameterProvenance, ...]:
         """Return the records of the subject's size and count, with the origin the builder of the facts states for the size.
 
-        Example: a heat pump the bridge extracted at 9 kW is ``HeatPump.size`` = 9 kW and ``HeatPump.count`` = 1, both
-        SIMULATION_OUTPUT with the bridge's detail; facts a setup writes with no statement record both as
-        CONFIG_OVERRIDE, the source text `SIZE_STATED_IN_FACTS`. The count shares the size's statement, since whoever
+        Example: two heat pumps the bridge extracted at 9 kW are ``HeatPump.size`` = 9 kW and ``HeatPump.count`` = 2, both
+        SIMULATION_OUTPUT with the bridge's detail; a single one is its size alone (`count_says_something`). Facts a setup
+        writes with no statement are recorded as CONFIG_OVERRIDE, the source text `SIZE_STATED_IN_FACTS`. The count shares the size's statement, since whoever
         states how large a subject is states how many there are, but not its request pointer, which names the field of
         the size (`StatedProvenance.for_another_value`).
 
@@ -330,13 +342,14 @@ class ComponentCostFacts:
             subject: The cost subject the facts belong to.
 
         Returns:
-            The size record (unit: the size unit's value) and the count record (unit "1"), not yet interned.
+            The size record (unit: the size unit's value) and, where the count says something, the count record (unit
+                "1"), not yet interned.
         """
         statement = self.stated_provenance.get("size") or StatedProvenance(ParameterOrigin.CONFIG_OVERRIDE, source_text=self.SIZE_STATED_IN_FACTS)
-        return (
-            statement.record(f"{subject}.size", float(self.size), self.size_unit.value),
-            statement.for_another_value().record(f"{subject}.count", float(self.count), "1"),
-        )
+        size = statement.record(f"{subject}.size", float(self.size), self.size_unit.value)
+        if not self.count_says_something():
+            return (size,)
+        return (size, statement.for_another_value().record(f"{subject}.count", float(self.count), "1"))
 
     def is_not_installed(self) -> bool:
         """Return True when the component is configured at zero size, i.e. declared but not built.

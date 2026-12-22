@@ -129,9 +129,9 @@ class TestValuesAStatementCoversBesideItsOwn:
     """A statement covering more than its field records the others without its pointer."""
 
     def test_the_count_shares_the_sizes_statement_but_not_its_pointer(self):
-        """An envelope subject's size is the request's area; its count of 1 is no field of the request."""
+        """The size of three balconies is the request's area; their number is not the field the pointer names."""
         facts = ComponentCostFacts(
-            asset_class=ComponentType.WALL_EXTERNAL_INSULATION, size=140.0, size_unit=Units.SQUARE_METER, stated_provenance={"size": _request_statement()}
+            asset_class=ComponentType.WALL_EXTERNAL_INSULATION, size=5.0, size_unit=Units.SQUARE_METER, count=3, stated_provenance={"size": _request_statement()}
         )
         size, count = facts.size_records("external_insulation")
         assert (size.request_pointer, size.origin) == (Pointers.AREA, ParameterOrigin.REQUEST)

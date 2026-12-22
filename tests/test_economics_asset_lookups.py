@@ -113,7 +113,7 @@ class TestEmbodiedCo2:
         assert result.ledger is not None
         record_id, *size_ids = co2.embodied_provenance_ids_by_subject["Envelope.Windows"]
         record = result.ledger.get(record_id)
-        assert [result.ledger.get(size_id).parameter for size_id in size_ids] == ["Envelope.Windows.size", "Envelope.Windows.count"]
+        assert [result.ledger.get(size_id).parameter for size_id in size_ids] == ["Envelope.Windows.size"]
         assert record.parameter == "devices_DE.WINDOWS_TRIPLE_GLAZED@2026.embodied_co2"
         assert record.unit == "kg/m2"
         assert record.value == pytest.approx(co2.embodied_basis_by_subject["Envelope.Windows"].factor_in_kg_per_unit)

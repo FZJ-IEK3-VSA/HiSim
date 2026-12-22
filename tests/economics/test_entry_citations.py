@@ -184,11 +184,10 @@ class TestTheEvaluatedEntriesCiteTheirFormulas:
         return _cited_by(EconomicEvaluator(database, PARAMETERS).evaluate(_gas_inputs(), PERSPECTIVES[0]))
 
     def test_a_stated_investment_replaces_the_rows_price_and_the_size(self, cited):
-        """The heat pump's override, size, count, installation, zero planning, and zero removal of the replaced boiler."""
+        """The heat pump's override, size, installation, zero planning, and zero removal of the replaced boiler."""
         assert cited[(CostCategory.INVESTMENT, "HeatPump")] == {
             "HeatPump.investment_cost_override_in_euro",
             "HeatPump.size",
-            "HeatPump.count",
             "devices_DE.HEAT_PUMP@2026.fixed_installation_cost_in_euro",
             "devices_DE.HEAT_PUMP@2026.planning_cost_in_euro",
             "devices_DE.GAS_HEATER@2026.removal_cost_in_euro",
@@ -203,7 +202,6 @@ class TestTheEvaluatedEntriesCiteTheirFormulas:
             f"{row}.planning_cost_in_euro",
             f"{row}.removal_cost_in_euro",
             "Envelope.Windows.size",
-            "Envelope.Windows.count",
         }
 
     def test_an_energy_share_credit_cites_the_replaced_asset_not_the_purchase(self, cited):

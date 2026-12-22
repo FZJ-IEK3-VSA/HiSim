@@ -243,10 +243,22 @@ class TestSizeRecords:
 
     def test_without_a_statement_the_facts_state_the_size(self):
         """Facts a setup writes are the setup's statement."""
-        size, count = _heat_pump().size_records("HP")
+        size, count = _heat_pump(count=2).size_records("HP")
         assert (size.parameter, size.value, size.unit, size.origin) == ("HP.size", 10.0, "kW", ParameterOrigin.CONFIG_OVERRIDE)
         assert size.source_text == ComponentCostFacts.SIZE_STATED_IN_FACTS
-        assert (count.parameter, count.value, count.unit, count.origin) == ("HP.count", 1.0, "1", ParameterOrigin.CONFIG_OVERRIDE)
+        assert (count.parameter, count.value, count.unit, count.origin) == ("HP.count", 2.0, "1", ParameterOrigin.CONFIG_OVERRIDE)
+
+    @pytest.mark.parametrize("size, unit, count, recorded", [
+        (140.0, Units.SQUARE_METER, 1, ["X.size"]),  # one facade priced per m2: "1 unit" says nothing
+        (5.0, Units.SQUARE_METER, 3, ["X.size", "X.count"]),  # three balconies of 5 m2 each
+        (9.0, Units.KILOWATT, 1, ["X.size"]),
+        (1.0, Units.ANY, 1, ["X.size", "X.count"]),  # priced per piece
+    ])
+    def test_the_count_is_recorded_where_it_says_something(self, size, unit, count, recorded):
+        """One unit of something priced per m2 or kW is its size alone; several units, or pieces, need their number."""
+        facts = ComponentCostFacts(asset_class=ComponentType.HEAT_PUMP, size=size, size_unit=unit, count=count)
+        records = facts.size_records("X")
+        assert [record.parameter for record in records] == recorded
 
     def test_the_size_statement_covers_the_count(self):
         """Whoever states how large a subject is states how many there are."""
@@ -266,19 +278,20 @@ class TestSizeRecords:
         facts = _heat_pump(stated_provenance={"size": StatedProvenance(ParameterOrigin.REQUEST, source_text="the request")})
         assert facts_from_json(json.loads(json.dumps(facts_to_json(facts)))) == facts
 
-    def test_a_priced_subject_cites_its_size_and_count(self, database):
-        """The investment is the row's price per kW times the size times the count, so it cites all three."""
-        inputs = EvaluationInputs(simulation_year=2026, simulated_period_fraction=1.0, cost_facts=[SubjectCostFacts("HP", _heat_pump())])
+    @pytest.mark.parametrize("count, size_ids", [(1, ["HP.size"]), (3, ["HP.size", "HP.count"])])
+    def test_a_priced_subject_cites_its_size_and_count(self, database, count, size_ids):
+        """The investment is the row's price per kW times the size times the count, so it cites them; a single unit has no count."""
+        inputs = EvaluationInputs(simulation_year=2026, simulated_period_fraction=1.0, cost_facts=[SubjectCostFacts("HP", _heat_pump(count=count))])
         result = EconomicEvaluator(database, PARAMETERS).evaluate(inputs, Views.GREENFIELD)
         cited = {record.parameter for record in _records(result, CostCategory.INVESTMENT, "HP")}
-        assert {"devices_DE.HEAT_PUMP@2026.specific_investment", "HP.size", "HP.count"} <= cited
+        assert {"devices_DE.HEAT_PUMP@2026.specific_investment", *size_ids} <= cited and ("HP.count" in cited) is (count > 1)
         assert result.ledger is not None and result.lifecycle_co2_result is not None
         embodied = [result.ledger.get(record_id).parameter for record_id in result.lifecycle_co2_result.embodied_provenance_ids_by_subject["HP"]]
-        assert embodied == ["devices_DE.HEAT_PUMP@2026.embodied_co2", "HP.size", "HP.count"]
+        assert embodied == ["devices_DE.HEAT_PUMP@2026.embodied_co2", *size_ids]
 
     def test_an_overridden_investment_still_cites_its_size_and_count(self, database):
-        """A priced envelope measure multiplies its request band by its area, so the investment cites size and count."""
-        facts = _heat_pump(investment_cost_override_in_euro=UncertainValue.exact(12000.0), override_source="offer")
+        """A priced envelope measure multiplies its request band by its area and their number, so the investment cites both."""
+        facts = _heat_pump(count=2, investment_cost_override_in_euro=UncertainValue.exact(12000.0), override_source="offer")
         inputs = EvaluationInputs(simulation_year=2026, simulated_period_fraction=1.0, cost_facts=[SubjectCostFacts("HP", facts)])
         result = EconomicEvaluator(database, PARAMETERS).evaluate(inputs, Views.GREENFIELD)
         cited = {record.parameter for record in _records(result, CostCategory.INVESTMENT, "HP")}
@@ -292,7 +305,7 @@ class TestSizeRecords:
         for origins, expected in (({}, ParameterOrigin.CONFIG_OVERRIDE), (rated, ParameterOrigin.REQUEST)):
             inputs = EvaluationInputs(simulation_year=2026, simulated_period_fraction=1.0, cost_facts=[SubjectCostFacts("Battery", battery)])
             _merge_context(inputs, EconomicContext(purchased_sizes_by_subject={"Battery": 10.0}, stated_origins=origins))
-            size, _count = inputs.cost_facts[0].facts.size_records("Battery")
+            (size,) = inputs.cost_facts[0].facts.size_records("Battery")
             assert (size.value, size.origin) == (10.0, expected)
 
 

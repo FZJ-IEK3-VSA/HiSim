@@ -168,10 +168,16 @@ def test_a_504_is_a_failed_job_and_is_not_asked_for_again(tmp_path: pathlib.Path
     with service.install(monkeypatch) as source:
         answers = Batch.answers(source, tmp_path / "cache", 1, 2)
 
-    assert isinstance(answers[0], FailedRequest) and "answered 504" in answers[0].message
+    request = "GET /api/v1/pylpg/pylpg-20261221-1/simulations/job-1" if job.asking_answers else "POST /api/v1/pylpg/pylpg-20261221-1/simulations"
+    detail = "job-1 waited 30 minutes for a worker" if job.asking_answers else "the calcspec of seed 1 is refused"
+    assert isinstance(answers[0], FailedRequest)
+    assert answers[0].message == (
+        f"CHR01 Couple both at Work (seed 1): LpgServiceError: {request}: the pylpg service answered 504: "
+        f'{{"title": "Gateway Timeout", "status": 504, "detail": "{detail}"}}'
+    )
     assert isinstance(answers[1], LpgMinuteProfile)
     asked = service.submissions_and_polls()
-    assert asked.count("submit") == 2 and asked.count("ask 1") <= 1 and asked.count("ask 2") == 3
+    assert asked.count("submit") == 2 and asked.count("ask 1") == (1 if job.asking_answers else 0) and asked.count("ask 2") == 3
 
 
 def test_a_job_that_does_not_end_in_time_fails_with_where_it_stands(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -447,6 +453,20 @@ def test_the_key_goes_with_every_https_request_and_nowhere_else(
     assert not KeyWatch.files_holding(tmp_path, service.KEY)
 
 
+@pytest.mark.parametrize("status", [301, 302, 307, 308])
+def test_a_redirect_is_refused_and_the_key_goes_to_no_other_host(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, status: int) -> None:
+    """Catches the key handed to whatever host an answer names."""
+    service, elsewhere = PylpgServiceStandIn(tmp_path / "service"), PylpgServiceStandIn(tmp_path / "elsewhere")
+    service.jobs = {1: ScriptedJob(asking_answers=status)}
+    with service.install(monkeypatch) as source, elsewhere.running(http.server.ThreadingHTTPServer, ("127.0.0.1", 0)) as other_host:
+        service.redirects_to = f"http://127.0.0.1:{other_host.server_address[1]}/renoapi/api/v1/pylpg/versions"
+        message = Batch.failure(source, tmp_path / "cache", 1).message
+
+    assert f"job-1: the pylpg service answered {status}" in message
+    assert service.submissions_and_polls() == ["submit", "ask 1"]
+    assert not elsewhere.requests
+
+
 def test_over_the_workers_socket_no_key_is_needed_or_sent(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches a key demanded on a RenoVisor worker, or the ``unix`` address read as a host."""
     service = PylpgServiceStandIn(tmp_path / "service", over_socket=True)
@@ -494,7 +514,8 @@ def test_the_files_read_are_the_readers_and_none_is_scratch() -> None:
 
     assert all(PylpgServiceSource.is_read(name) for name in read)
     assert not any(PylpgServiceSource.is_read(name) for name in ("Results.HH1/TransportationDeviceStates.json", "Results/Sum.Electricity.HH1.json"))
-    assert not any(name.startswith("Temporary Files/") or name.endswith(".db3") for name in read)
+    scratch = ("Temporary Files/Sum.csv", f"Temporary Files/{LpgResultFileNames.ELECTRICITY}", "profilegenerator.db3", "Results/Results.HH1.db3")
+    assert not any(PylpgServiceSource.is_read(name) for name in scratch)
 
 
 def test_a_profile_of_the_service_equals_the_one_read_from_the_same_files_locally(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

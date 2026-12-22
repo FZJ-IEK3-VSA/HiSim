@@ -88,6 +88,8 @@ class PylpgServiceStandIn:
         #: The calcspecs submitted, as the service got them.
         self.submitted: List[Dict[str, Any]] = []
         self.polls: Dict[int, int] = {}
+        #: The address every answer with a status of 300 to 399 names as the new place, if any.
+        self.redirects_to: Optional[str] = None
 
     def submissions_and_polls(self) -> List[str]:
         """Return what was asked about jobs, in order: ``submit``, ``ask 1``, ``download 1`` and so on, by seed."""
@@ -202,6 +204,8 @@ class PylpgServiceStandIn:
                 status, content = service.answer(self.command, self.path, self.headers.get("X-Api-Key"), body)
                 self.send_response(status)
                 self.send_header("Content-Length", str(len(content)))
+                if service.redirects_to is not None and 300 <= status < 400:
+                    self.send_header("Location", service.redirects_to)
                 self.end_headers()
                 self.wfile.write(content)
 

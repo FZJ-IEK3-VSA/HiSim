@@ -6,7 +6,7 @@ Evaluates diesel or electricity consumption based on driven kilometers and proce
 from dataclasses import dataclass
 
 # -*- coding: utf-8 -*-
-from typing import Any, ClassVar, Dict, List, Tuple
+from typing import Any, ClassVar, List, Optional, Tuple
 import pandas as pd
 from dataclasses_json import dataclass_json
 
@@ -26,7 +26,7 @@ from hisim.loadtypes import Units, ComponentType
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.simulationparameters import SimulationParameters
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
-from hisim.components.shared import CarProfileHandover
+from hisim.components.shared import CarDrivingProfile, CarProfileHandover
 from hisim.economics.facts import CostRelevance
 
 __authors__ = "Johanna Ganglbauer"
@@ -215,9 +215,9 @@ class Car(cp.PhysicsComponent):
             my_config=config,
             my_display_config=my_display_config,
         )
-        #: The payload the occupancy published, filled in :meth:`i_prepare_simulation`.
-        self.car_information_dict: Dict[str, Any] = {}
-        #: Location of the car per timestep, as the integers of the location translator.
+        #: The driving profile the occupancy published, filled in :meth:`i_prepare_simulation`.
+        self.driving_profile: Optional[CarDrivingProfile] = None
+        #: Location of the car per timestep: 1 at home, 2 at the workplace, 0 anywhere else.
         self.car_location: List[Any] = []
         #: Metres driven per timestep.
         self.meters_driven: Any = []
@@ -315,12 +315,12 @@ class Car(cp.PhysicsComponent):
             CarProfileNotPublishedError: If no occupancy published a profile for this car — either
                 because none has car data, or because the car was prepared before its occupancy.
         """
-        car_information_dict = CarProfileHandover.lookup(
+        driving_profile = CarProfileHandover.lookup(
             repository=getattr(self, "simulation_repository", None),
             household_name=self.config.household_name,
             car_name=self.config.car_name,
         )
-        self.build(car_information_dict=car_information_dict)
+        self.build(driving_profile)
 
     def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
         """Returns consumption and location of car in each timestep."""
@@ -499,7 +499,7 @@ class Car(cp.PhysicsComponent):
         )
         return capex_cost_data_class
 
-    def build(self, car_information_dict: Dict) -> None:
+    def build(self, driving_profile: CarDrivingProfile) -> None:
         """Turns the published minute-resolution profile into the series this run's timesteps need.
 
         The LoadProfileGenerator always reports per minute and on the wall clock, so the profile has
@@ -511,10 +511,10 @@ class Car(cp.PhysicsComponent):
         fingerprint of the producer's code, so an edit to the calculation is a cache miss.
 
         Args:
-            car_information_dict: The payload the occupancy published for this car.
+            driving_profile: The profile the occupancy published for this car.
         """
-        self.car_information_dict = car_information_dict
-        calculation_inputs = self.build_calculation_inputs(car_information_dict)
+        self.driving_profile = driving_profile
+        calculation_inputs = self.build_calculation_inputs(driving_profile)
         entry = self.cache_entry(calculation_inputs)
         if entry.exists:
             log.information(f"Generic car data is taken from cache: {entry.path}")
@@ -552,7 +552,7 @@ class Car(cp.PhysicsComponent):
                 "timesteps."
             )
 
-    def build_calculation_inputs(self, car_information_dict: Dict) -> CarProfileInputs:
+    def build_calculation_inputs(self, driving_profile: CarDrivingProfile) -> CarProfileInputs:
         """Build the DTO the car-profile producer is a pure function of.
 
         The published minute profile enters as payload, identified in the key by its hash; the run
@@ -561,25 +561,21 @@ class Car(cp.PhysicsComponent):
         part of the key.
 
         Args:
-            car_information_dict: The payload the occupancy published for this car.
+            driving_profile: The profile the occupancy published for this car.
 
         Returns:
             CarProfileInputs: the producer's single argument.
         """
-        car_location = tuple(car_information_dict["car_location"])
-        driven_distance_per_minute_in_meters = tuple(car_information_dict["driven_meters"])
-        lpg_time_resolution = str(car_information_dict["time_resolution"])
+        location_code_per_minute = tuple(driving_profile.car.location_code_per_minute)
+        driven_distance_per_minute_in_meters = tuple(driving_profile.car.driven_distance_per_minute_in_meter)
         parameters = self.my_simulation_parameters
         return CarProfileInputs(
-            profile_content_hash=CarProfileInputs.content_hash(
-                lpg_time_resolution, car_location, driven_distance_per_minute_in_meters
-            ),
-            lpg_time_resolution=lpg_time_resolution,
-            profile_start=str(car_information_dict["start_time"]),
+            profile_content_hash=CarProfileInputs.content_hash(location_code_per_minute, driven_distance_per_minute_in_meters),
+            profile_start=driving_profile.start_time,
             seconds_per_timestep=parameters.seconds_per_timestep,
             timesteps=parameters.timesteps,
             window_start=parameters.start_date.isoformat(),
-            car_location=car_location,
+            location_code_per_minute=location_code_per_minute,
             driven_distance_per_minute_in_meters=driven_distance_per_minute_in_meters,
         )
 

@@ -49,7 +49,7 @@ class ShippedProfileRequest:
 class ShippedProfileSource:
     """Finds the result files of a LoadProfileGenerator profile shipped with HiSim or kept in an external directory.
 
-    A shipped profile has no flexibility and no car files, so those stay empty.
+    A shipped profile has no flexibility events and no cars, so those stay empty.
     """
 
     #: The profile read when a configuration names none.
@@ -195,7 +195,7 @@ class LocalPylpgSource:
         the reader, deletes the directory in use and computes no further calcspec. Example::
 
             with source.result_files_of(calcspecs, cache_directory) as result_files:
-                profiles = [LpgResultReader.minute_profile(files) for files in result_files]
+                profiles = [LpgResultReader.household_result(files) for files in result_files]
 
         Args:
             calcspecs: the households to compute.

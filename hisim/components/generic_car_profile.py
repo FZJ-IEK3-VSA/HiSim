@@ -33,7 +33,7 @@ import datetime as dt
 import hashlib
 import json
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -54,8 +54,7 @@ __status__ = "development"
 class CarProfileInputs:
     """Everything :func:`produce_car_profile` depends on, plus the hash that names the profile in the key.
 
-    Key material: the hash of the minute profile, its resolution and first row, and the run's window
-    and timestep.
+    Key material: the hash of the minute profile, its first row, and the run's window and timestep.
     Payload, excluded from the key by :attr:`hisim.caching.keys.KeyMaterial.PAYLOAD`: the two minute
     series themselves, which the hash identifies.
     """
@@ -68,27 +67,12 @@ class CarProfileInputs:
     LOCATION_COLUMN: ClassVar[str] = "car_location"
     DISTANCE_COLUMN: ClassVar[str] = "meters_driven"
 
-    #: The number each location of the LoadProfileGenerator stands for in the produced series: 1 at
-    #: home, 2 at the workplace and 0 at the other places listed here, a missing location included. The
-    #: list is closed: a location it does not name stops the producer with a ``KeyError``.
-    LOCATION_NUMBERS: ClassVar[Mapping[Optional[str], int]] = {
-        "School": 0,
-        "Event Location": 0,
-        "Shopping": 0,
-        None: 0,
-        "Home": 1,
-        "Workplace": 2,
-    }
-
     #: :meth:`content_hash` of the minute profile. This is what identifies the profile in the key;
     #: :func:`produce_car_profile` does not read it.
     profile_content_hash: str
 
-    #: The one resolution the producer reads, in seconds: it stamps the profile minute by minute.
+    #: The time between two values of the minute profile, in seconds.
     PROFILE_RESOLUTION_IN_SECONDS: ClassVar[int] = 60
-
-    #: The resolution of the minute profile as the LoadProfileGenerator states it, ``"HH:MM:SS"``.
-    lpg_time_resolution: str
 
     #: The wall-clock time of the minute profile's first row, ISO 8601 without a time zone, as the
     #: LoadProfileGenerator states it: the first day it simulated, 1 January of the run's year, as it
@@ -107,35 +91,30 @@ class CarProfileInputs:
     #: a profile cut for a July window is not one cut for January, so an entry belongs to one window only.
     window_start: str
 
-    #: Where the car is in each minute of the profile, as the LoadProfileGenerator names it. Payload.
-    car_location: Tuple[Optional[str], ...] = field(metadata=KeyMaterial.PAYLOAD)
+    #: Where the car is in each minute of the profile: 1 at home, 2 at the workplace, 0 anywhere else, which includes
+    #: driving (:attr:`hisim.lpg.household_result.LpgCarRecord.location_code_per_minute`). Payload.
+    location_code_per_minute: Tuple[int, ...] = field(metadata=KeyMaterial.PAYLOAD)
 
     #: The metres the car drove in each minute of the profile. Payload.
     driven_distance_per_minute_in_meters: Tuple[float, ...] = field(metadata=KeyMaterial.PAYLOAD)
 
     @staticmethod
-    def content_hash(
-        lpg_time_resolution: str,
-        car_location: Sequence[Optional[str]],
-        driven_distance_per_minute_in_meters: Sequence[float],
-    ) -> str:
+    def content_hash(location_code_per_minute: Sequence[int], driven_distance_per_minute_in_meters: Sequence[float]) -> str:
         """Hash a minute profile, so that the key names the profile without containing it.
 
         Example: two cars of two households whose profiles agree in every minute get the same hash;
         a profile with one different minute gets another one.
 
         Args:
-            lpg_time_resolution: the profile's resolution, ``"HH:MM:SS"``.
-            car_location: the location in each minute.
+            location_code_per_minute: the location's code in each minute.
             driven_distance_per_minute_in_meters: the distance driven in each minute.
 
         Returns:
-            str: a sha256 hex digest over the three, in JSON.
+            str: a sha256 hex digest over the two, in JSON.
         """
         rendered = json.dumps(
             [
-                lpg_time_resolution,
-                [None if location is None else str(location) for location in car_location],
+                list(location_code_per_minute),
                 [None if distance is None else float(distance) for distance in driven_distance_per_minute_in_meters],
             ],
             separators=(",", ":"),
@@ -145,40 +124,18 @@ class CarProfileInputs:
     def __post_init__(self) -> None:
         """Refuse a run the producer cannot cut a profile for, before the cache is looked up.
 
-        Two things have to hold. The profile must have one value per minute
-        (:attr:`PROFILE_RESOLUTION_IN_SECONDS`), because the producer labels it minute by minute: a
-        profile of one value per 5 minutes would be read as five times as long as it is. And the run's
-        timestep must be a whole multiple of the profile's resolution, because a timestep aggregates
-        whole minutes: at 30 s per timestep there is no minute to aggregate. Example: a run at 900 s
-        reads 15 minutes per timestep; a run at 30 s is refused. Without this check each mistake
-        surfaces as a pandas length error inside the producer.
+        The run's timestep must be a whole multiple of the profile's minute, because a timestep aggregates
+        whole minutes. Example: a run at 900 s reads 15 minutes per timestep; a run at 30 s is refused, as there is no
+        minute to aggregate. Without this check the mistake surfaces as a pandas length error inside the producer.
 
         Raises:
-            ValueError: if the profile is not one value per minute, or the timestep is not a whole
-                multiple of the profile's resolution.
+            ValueError: if the timestep is not a whole multiple of the profile's resolution.
         """
-        profile_seconds = self.profile_resolution_in_seconds()
-        if profile_seconds != self.PROFILE_RESOLUTION_IN_SECONDS:
+        if self.seconds_per_timestep < self.PROFILE_RESOLUTION_IN_SECONDS or self.seconds_per_timestep % self.PROFILE_RESOLUTION_IN_SECONDS:
             raise ValueError(
-                f"The car's driving profile is read one value per {self.PROFILE_RESOLUTION_IN_SECONDS} s, "
-                f"but the LoadProfileGenerator states a resolution of {self.lpg_time_resolution}."
-            )
-        if self.seconds_per_timestep < profile_seconds or self.seconds_per_timestep % profile_seconds:
-            raise ValueError(
-                f"The car's driving profile has one value per {profile_seconds} s, so the run's timestep "
+                f"The car's driving profile has one value per {self.PROFILE_RESOLUTION_IN_SECONDS} s, so the run's timestep "
                 f"must be a whole multiple of it; {self.seconds_per_timestep} s is not."
             )
-
-    def profile_resolution_in_seconds(self) -> int:
-        """Return the resolution of the minute profile in seconds.
-
-        Example: the LoadProfileGenerator's ``"00:01:00"`` is 60.
-
-        Returns:
-            int: the seconds between two values of the minute profile.
-        """
-        resolution = dt.datetime.strptime(self.lpg_time_resolution, "%H:%M:%S")
-        return resolution.hour * 3600 + resolution.minute * 60 + resolution.second
 
 
 def produce_car_profile(inputs: CarProfileInputs) -> pd.DataFrame:
@@ -195,16 +152,13 @@ def produce_car_profile(inputs: CarProfileInputs) -> pd.DataFrame:
         pd.DataFrame: the columns :attr:`CarProfileInputs.LOCATION_COLUMN` and
             :attr:`CarProfileInputs.DISTANCE_COLUMN`, one row per timestep.
     """
-    minutes_per_timestep = inputs.seconds_per_timestep // inputs.profile_resolution_in_seconds()
+    minutes_per_timestep = inputs.seconds_per_timestep // inputs.PROFILE_RESOLUTION_IN_SECONDS
     steps_desired_in_minutes = inputs.timesteps * minutes_per_timestep
 
-    # The minutes of the profile, the car location translated to integers.
     minute_profile = pd.DataFrame(
         {
             CarProfileInputs.DISTANCE_COLUMN: list(inputs.driven_distance_per_minute_in_meters),
-            CarProfileInputs.LOCATION_COLUMN: [
-                CarProfileInputs.LOCATION_NUMBERS[location] for location in inputs.car_location
-            ],
+            CarProfileInputs.LOCATION_COLUMN: list(inputs.location_code_per_minute),
         }
     )
     # Put the profile onto the run's standard-time clock and cut out the run's window.

@@ -61,7 +61,7 @@ class Batch:
         with source.result_files_of(cls.calcspecs(*seeds), str(cache_directory)) as result_files:
             for files in result_files:
                 assert len(cls.on_disk(cache_directory)) == 1
-                profiles.append(LpgResultReader.minute_profile(files))
+                profiles.append(LpgResultReader.household_result(files))
         assert not cls.on_disk(cache_directory)
         return profiles
 
@@ -384,21 +384,24 @@ def test_the_request_is_the_local_sources_without_this_machines_paths() -> None:
 
 def test_the_files_read_are_the_readers_and_none_is_scratch() -> None:
     """Catches a file the reader needs left packed, 3 GB of others unpacked, or one read that the service leaves out of its zip."""
-    read = [*LpgResultFileNames.required(), LpgResultFileNames.FLEXIBILITY]
-    read += [f"Results/{kind}.Car 2, 22kW Charging Power, avg. Speed 30 km_h.HH1.json" for kind in ("Carstate", "CarLocation", "DrivingDistance")]
+    read = [*LpgResultFileNames.required(), LpgResultFileNames.FLEXIBILITY_EVENTS]
+    read += [f"Results/{kind}.Car 2, 22kW Charging Power, avg. Speed 30 km_h.HH1.json" for kind in ("CarLocation", "DrivingDistance")]
+
+    unread = ("Results.HH1/TransportationDeviceStates.json", "Results/Sum.Electricity.HH1.json", "Results/Carstate.Car 2, 22kW.HH1.json")
 
     assert all(PylpgServiceSource.is_read(name) for name in read)
-    assert not any(PylpgServiceSource.is_read(name) for name in ("Results.HH1/TransportationDeviceStates.json", "Results/Sum.Electricity.HH1.json"))
+    assert not any(PylpgServiceSource.is_read(name) for name in unread)
     assert not any(name.startswith("Temporary Files/") or name.endswith(".db3") for name in read)
 
 
 def test_a_profile_of_the_service_equals_the_one_read_from_the_same_files_locally(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Catches a value or a file lost on the way through the zip. The real parity needs the real service (§6 of the spec)."""
-    local = LpgResultReader.minute_profile(SyntheticResultFolder.write(tmp_path / "local"))
+    local = LpgResultReader.household_result(SyntheticResultFolder.write(tmp_path / "local"))
     with PylpgServiceStandIn(tmp_path / "service").install(monkeypatch) as source:
         remote = Batch.read(source, tmp_path / "cache", 1)[0]
 
-    assert not ProfileComparison.differences(vars(local), vars(remote))
+    assert not ProfileComparison.differences(local, remote)
+    assert remote == local
 
 
 class ServiceRuns:

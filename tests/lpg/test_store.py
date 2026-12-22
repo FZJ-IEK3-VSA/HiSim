@@ -16,7 +16,7 @@ import pytest
 from hisim.caching import CacheEntryMetadata, CacheLocations, ImportClosure
 from hisim.lpg import result_files
 from hisim.lpg.calcspec import LpgCalcSpec
-from hisim.lpg.household_result import LpgMinuteProfile
+from hisim.lpg.household_result import LpgCarRecord, LpgFlexibilityEvent, LpgHouseholdResult
 from hisim.lpg.result_files import LpgResultFiles, LpgResultReader
 from hisim.lpg.sources import LocalPylpgSource, ShippedProfileRequest
 from hisim.lpg.store import LpgProfileStore
@@ -31,16 +31,16 @@ __maintainer__ = "Noah Pflugradt"
 __status__ = "development"
 
 
-def profile_of_seed(random_seed: int) -> LpgMinuteProfile:
+def profile_of_seed(random_seed: int) -> LpgHouseholdResult:
     """Return a two-minute profile whose electricity is the seed, so profiles of different seeds differ.
 
     Args:
         random_seed: the calcspec's seed.
 
     Returns:
-        LpgMinuteProfile: the profile.
+        LpgHouseholdResult: the profile.
     """
-    return LpgMinuteProfile(
+    return LpgHouseholdResult(
         start_time="2021-01-01T00:00:00",
         persons_at_high_activity=[1.0, 1.0],
         persons_at_low_activity=[0.0, 0.0],
@@ -48,17 +48,15 @@ def profile_of_seed(random_seed: int) -> LpgMinuteProfile:
         electricity_without_flexible_appliances_per_minute_in_kwh=[random_seed / 2] * 2,
         warm_water_per_minute_in_liter=[0.5, 0.5],
         inner_device_heat_gains_per_minute_in_kwh=[0.0, 0.0],
-        flexibility={},
-        car_states={},
-        car_locations={},
-        driving_distances={},
+        cars=[],
+        flexibility_events=[],
     )
 
 
 class RecordingSource(LocalPylpgSource):
     """Stands in for the local LoadProfileGenerator: records every batch and hands over no files at all.
 
-    The store reads the files it hands over with :meth:`LpgResultReader.minute_profile`, which the tests replace by
+    The store reads the files it hands over with :meth:`LpgResultReader.household_result`, which the tests replace by
     :func:`profile_of_seed` through :meth:`install`.
     """
 
@@ -83,7 +81,7 @@ class RecordingSource(LocalPylpgSource):
         Args:
             monkeypatch: pytest's monkeypatch fixture.
         """
-        monkeypatch.setattr(LpgResultReader, "minute_profile", classmethod(lambda cls, files: profile_of_seed(int(files.electricity))))
+        monkeypatch.setattr(LpgResultReader, "household_result", classmethod(lambda cls, files: profile_of_seed(int(files.electricity))))
 
 
 @pytest.mark.base
@@ -177,8 +175,8 @@ def test_an_entry_records_its_key_and_an_entry_that_disagrees_with_it_is_compute
 
 @pytest.mark.base
 def test_a_profile_written_to_an_entry_reads_back_bit_for_bit(tmp_path: pathlib.Path) -> None:
-    """Catches an entry format that changes a value it stores: a last bit, a sign of zero, an int, a nested car value."""
-    profile = LpgMinuteProfile(
+    """Catches an entry format that changes a value it stores: a last bit, a sign of zero, an int, a car or an event."""
+    profile = LpgHouseholdResult(
         start_time="2021-01-01T00:00:00",
         persons_at_high_activity=[2.0, 1.0, 0.0],
         persons_at_low_activity=[0.0, 1.0, 2.0],
@@ -186,10 +184,22 @@ def test_a_profile_written_to_an_entry_reads_back_bit_for_bit(tmp_path: pathlib.
         electricity_without_flexible_appliances_per_minute_in_kwh=[0.1, -0.0, 7e-300],
         warm_water_per_minute_in_liter=[0, 3, -0.0],
         inner_device_heat_gains_per_minute_in_kwh=[1 / 3, 2 / 3, 5e-324],
-        flexibility={},
-        car_states={"Values": ["Parked", "Driving"], "StartTime": "2021-01-01T00:00:00"},
-        car_locations={"Values": [1.5, 2.0], "HouseKey": {"HouseholdName": "CHR01"}},
-        driving_distances={"Values": [0.0, 12.25]},
+        cars=[
+            LpgCarRecord("Car 1", "CHR01", location_code_per_minute=[1, 0, 2], driven_distance_per_minute_in_meter=[0.0, 498.00000000000006, -0.0]),
+            LpgCarRecord("Car 2", "CHR01", location_code_per_minute=[1, 1, 1], driven_distance_per_minute_in_meter=[0, 0.0, 0.0]),
+        ],
+        flexibility_events=[
+            LpgFlexibilityEvent(
+                device_name="Dryer",
+                device_category_name="Dryers",
+                earliest_start_in_minutes_after_profile_start=-906,
+                latest_start_in_minutes_after_profile_start=534,
+                duration_in_minutes=2,
+                electricity_per_minute_in_watt=[0.0, 20.8519255737705],
+                inner_device_heat_gains_per_minute_in_watt=[0.0, 2.7566245608524604],
+                warm_water_per_minute_in_liter=[0.0, 0.0],
+            )
+        ],
     )
     entry = LpgProfileStore(str(tmp_path), RecordingSource()).entry_of(chr01_calcspec())
 
@@ -197,6 +207,8 @@ def test_a_profile_written_to_an_entry_reads_back_bit_for_bit(tmp_path: pathlib.
     read_back = LpgProfileStore.read_entry(entry.path)
 
     assert read_back == profile
+    assert isinstance(read_back.cars[1], LpgCarRecord) and isinstance(read_back.flexibility_events[0], LpgFlexibilityEvent)
+    assert [type(value) for value in read_back.cars[1].driven_distance_per_minute_in_meter] == [int, float, float]
     assert [type(value) for value in read_back.warm_water_per_minute_in_liter] == [int, int, float]
     assert math.copysign(1.0, read_back.warm_water_per_minute_in_liter[2]) == -1.0
     assert math.copysign(1.0, read_back.electricity_without_flexible_appliances_per_minute_in_kwh[1]) == -1.0
@@ -211,7 +223,7 @@ def test_an_entry_of_another_layout_is_refused(tmp_path: pathlib.Path) -> None:
     other_fields = tmp_path / "fields.cache"
     other_fields.write_text(json.dumps({"start_time": "2021-01-01T00:00:00", "data": "a,b"}), encoding="utf-8")
 
-    with pytest.raises(TypeError, match="not the fields of one minute profile"):
+    with pytest.raises(TypeError, match="not the fields of one household result"):
         LpgProfileStore.read_entry(str(old_layout))
     with pytest.raises(TypeError):
         LpgProfileStore.read_entry(str(other_fields))
@@ -230,7 +242,7 @@ def test_the_producer_answers_calcspecs_in_one_batch_and_shipped_profiles_from_t
     batches: List[List[int]] = []
     cache_directories: List[Sequence[str]] = []
 
-    def results_of(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgMinuteProfile]:
+    def results_of(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgHouseholdResult]:
         batches.append([calcspec.random_seed for calcspec in calcspecs])
         assert isinstance(store.cache_locations, CacheLocations)
         cache_directories.append(store.cache_locations.directories)
@@ -255,7 +267,7 @@ def test_the_producer_raises_the_sources_failure_unchanged(tmp_path: pathlib.Pat
     """Catches the producer swallowing a failure of the generator or replacing it by another exception (pylpg_flakiness F1)."""
     failure = RuntimeError("the generator is not installed")
 
-    def fail(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgMinuteProfile]:
+    def fail(store: LpgProfileStore, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgHouseholdResult]:
         del store, calcspecs
         raise failure
 

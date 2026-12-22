@@ -1,7 +1,7 @@
 """Types and pure helpers that two or more components share.
 
-This package sits in the module graph's ``shared_code`` group: it may import the leaves and the configuration layer,
-but no component or subcomponent module. Public names resolve lazily through PEP 562 so that importing the package
+This package sits in the module graph's ``shared_code`` group: it may import the leaves, the configuration
+layer and the LPG service layer's records, but no component or subcomponent module. Public names resolve lazily through PEP 562 so that importing the package
 does not load the LPG-to-car handover, which imports the simulation repository.
 """
 
@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 if TYPE_CHECKING:
     from hisim.components.shared.lpg_car_information import (
-        CarDataProvider,
+        CarDrivingProfile,
         CarProfileHandover,
         CarProfileKey,
         CarProfileNotPublishedError,
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     )
 
 __all__ = [
-    "CarDataProvider",
+    "CarDrivingProfile",
     "CarProfileHandover",
     "CarProfileKey",
     "CarProfileNotPublishedError",
@@ -32,7 +32,7 @@ __all__ = [
 
 #: Public names re-exported from one of the package's submodules, and where each lives.
 _MODULE_PER_NAME: Dict[str, str] = {
-    "CarDataProvider": "hisim.components.shared.lpg_car_information",
+    "CarDrivingProfile": "hisim.components.shared.lpg_car_information",
     "CarProfileHandover": "hisim.components.shared.lpg_car_information",
     "CarProfileKey": "hisim.components.shared.lpg_car_information",
     "CarProfileNotPublishedError": "hisim.components.shared.lpg_car_information",

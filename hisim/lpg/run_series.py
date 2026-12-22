@@ -1,6 +1,6 @@
 """A household's series for the run: its LoadProfileGenerator minutes on the run's clock, cut to the window, averaged.
 
-The minute profile (:class:`hisim.lpg.household_result.LpgMinuteProfile`) holds the generator's values per wall-clock
+The minute profile (:class:`hisim.lpg.household_result.LpgHouseholdResult`) holds the generator's values per wall-clock
 minute of a whole year. :meth:`HouseholdRunSeries.of_household` turns it into one value per timestep of a run in
 three steps: the occupancy's quantities per minute (:meth:`HouseholdRunSeries.minute_values_of`), the run's
 standard-time window cut out (:meth:`hisim.lpg.local_time.LpgLocalTime.window_in_standard_time`), and the minutes
@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from hisim.caching.keys import KeyMaterial
-from hisim.lpg.household_result import LpgMinuteProfile
+from hisim.lpg.household_result import LpgHouseholdResult
 from hisim.lpg.local_time import LpgLocalTime
 
 
@@ -135,10 +135,10 @@ class HouseholdRunSeriesRequest:
     window_end: str
     #: The run's timestep, in s.
     seconds_per_timestep: int
-    #: Whether the electricity includes the washing machine and the dishwasher.
+    #: Whether the electricity includes the flexible appliances (the washing machine, the dryer and the dishwasher).
     with_flexible_appliances: bool
     #: The households' minute profiles, in the order of :attr:`lpg_result_keys`; not key material.
-    minute_profiles: Tuple[LpgMinuteProfile, ...] = field(default=(), metadata=KeyMaterial.PAYLOAD)
+    minute_profiles: Tuple[LpgHouseholdResult, ...] = field(default=(), metadata=KeyMaterial.PAYLOAD)
 
 
 class HouseholdRunSeries:
@@ -148,13 +148,13 @@ class HouseholdRunSeries:
     BODY_HEAT_PER_PERSON_IN_WATT: ClassVar[Tuple[float, float]] = (150, 100)
 
     @classmethod
-    def minute_values_of(cls, minute_profile: LpgMinuteProfile, with_flexible_appliances: bool) -> pd.DataFrame:
+    def minute_values_of(cls, minute_profile: LpgHouseholdResult, with_flexible_appliances: bool) -> pd.DataFrame:
         """Return a household's minute profile in the occupancy's quantities, one row per minute of the profile.
 
         The residents' number is the sum of the persons at a high and at a low activity level, and their body heat
         is :attr:`BODY_HEAT_PER_PERSON_IN_WATT` per person at each level. An energy per minute in kWh becomes a
-        power in W by a factor of 1000 * 60. The electricity is the profile's series with or without the washing
-        machine and the dishwasher, as ``with_flexible_appliances`` says. The rows run as long as the shortest series.
+        power in W by a factor of 1000 * 60. The electricity is the profile's series with or without the flexible
+        appliances, as ``with_flexible_appliances`` says. The rows run as long as the shortest series.
         Example: two persons at a high and one at a low activity level, 0.001 kWh of electricity and 0.5 l of warm
         water in a minute give 3 residents, 400 W of body heat, 60 W of electricity and 0.5 l.
 
@@ -163,7 +163,7 @@ class HouseholdRunSeries:
 
         Args:
             minute_profile: the household's profile as the LoadProfileGenerator wrote it.
-            with_flexible_appliances: whether the electricity includes the washing machine and the dishwasher.
+            with_flexible_appliances: whether the electricity includes the flexible appliances.
 
         Returns:
             pd.DataFrame: the columns ``number_of_residents``, ``heating_by_residents_in_watt``,
@@ -202,7 +202,7 @@ class HouseholdRunSeries:
     @classmethod
     def of_household(
         cls,
-        minute_profile: LpgMinuteProfile,
+        minute_profile: LpgHouseholdResult,
         *,
         year: int,
         window_start: datetime.datetime,
@@ -233,7 +233,7 @@ class HouseholdRunSeries:
             window_end: the run's end, in standard time; only the whole days between start and end count.
             seconds_per_timestep: the run's timestep, in s; a whole number of minutes.
             clipped_to_the_profile: whether the window ends where the profile does, when that is earlier.
-            with_flexible_appliances: whether the electricity includes the washing machine and the dishwasher.
+            with_flexible_appliances: whether the electricity includes the flexible appliances.
             source: names the profile in error messages, e.g. ``"The LoadProfileGenerator profile of Occupancy"``.
 
         Returns:

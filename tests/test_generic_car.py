@@ -14,7 +14,7 @@ ordering assumption broke) or nothing under this identity (the names are wrong).
 """
 
 import inspect
-from typing import Any, Dict, List
+from typing import ClassVar
 
 import pytest
 
@@ -28,70 +28,52 @@ from hisim.components.shared import (
     GenericCarInformation,
 )
 from hisim.config import ComponentID, constructors_of
+from hisim.lpg.household_result import LpgCarRecord, LpgHouseholdResult
 from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 
 
-class FakeOccupancy:
-    """An occupancy stand-in holding a hand-written LPG car report.
-
-    The real occupancy needs a LoadProfileGenerator run to produce car data, which is far too much
-    machinery for a unit test of the hand-off. What :class:`GenericCarInformation` actually reads
-    is one dictionary of result frames, so a class carrying exactly that dictionary is a faithful
-    and complete substitute — and it is also what the ``CarDataProvider`` protocol declares.
-    """
-
-    def __init__(self, car_data_dict: Dict[str, Any]) -> None:
-        """Stores the report this fake occupancy reports.
-
-        Args:
-            car_data_dict: The LPG car report, in the shape the real occupancy assembles.
-        """
-        self.car_data_dict = car_data_dict
-
-
-class CarReports:
-    """Builders of the LPG car reports the tests hand to :class:`FakeOccupancy`.
-
-    Kept as one class of builders rather than as loose helpers so that the shape of an LPG car
-    report — the one thing every test here depends on and none of them should restate — is written
-    down exactly once.
-    """
+class Households:
+    """Builders of the household results the tests take cars from, as the LoadProfileGenerator's result files would give them."""
 
     #: Minutes of location and distance data a one-day, minute-resolution run consumes.
-    MINUTES_PER_DAY: int = 1440
+    MINUTES_PER_DAY: ClassVar[int] = 1440
 
     @classmethod
-    def report(cls, cars: List[Dict[str, str]], minutes: int = MINUTES_PER_DAY) -> Dict[str, Any]:
-        """Builds a car report for the given cars, each with a trivial but valid profile.
+    def of(cls, household_name: str, *car_names: str) -> LpgHouseholdResult:
+        """Builds one household's result of one day with the given cars and nothing else.
+
+        Every car is at home but in the day's last minute, in which it reaches the workplace: the first car after 1000 m, the
+        second after 2000 m, and so on.
 
         Args:
-            cars: One mapping per car, with a ``household`` and a ``car`` display name.
-            minutes: How many minutes of profile each car gets.
+            household_name: The household's display name.
+            *car_names: The cars' display names; none for a household without a car.
 
         Returns:
-            A report in the shape ``GenericCarInformation`` reads.
+            The household's result.
         """
-        locations = []
-        distances = []
-        for index, car in enumerate(cars):
-            locations.append(
-                {
-                    "LoadTypeName": f"Location - {car['car']}",
-                    "HouseKey": {"HouseholdName": car["household"]},
-                    "TimeResolution": "00:01:00",
-                    "StartTime": "2021-01-01T00:00:00",
-                    "Values": ["Home"] * (minutes - 1) + ["Workplace"],
-                }
-            )
-            distances.append({"Values": [0.0] * (minutes - 1) + [float(1000 * (index + 1))]})
-        return {"car_states": [{}], "car_locations": locations, "driving_distances": distances}
-
-    @classmethod
-    def empty(cls) -> Dict[str, Any]:
-        """Builds the report a predefined-profile occupancy carries: present but entirely empty."""
-        return {"car_states": [{}], "car_locations": [{}], "driving_distances": [{}]}
+        nothing = [0.0] * cls.MINUTES_PER_DAY
+        return LpgHouseholdResult(
+            start_time="2021-01-01T00:00:00",
+            persons_at_high_activity=nothing,
+            persons_at_low_activity=nothing,
+            electricity_per_minute_in_kwh=nothing,
+            electricity_without_flexible_appliances_per_minute_in_kwh=nothing,
+            warm_water_per_minute_in_liter=nothing,
+            inner_device_heat_gains_per_minute_in_kwh=nothing,
+            cars=[
+                LpgCarRecord(
+                    car_name=car_name,
+                    household_name=household_name,
+                    location_code_per_minute=[1] * (cls.MINUTES_PER_DAY - 1) + [2],
+                    driven_distance_per_minute_in_meter=[0.0] * (cls.MINUTES_PER_DAY - 1) + [1000.0 * number],
+                )
+                for number, car_name in enumerate(car_names, start=1)
+            ],
+            flexibility_events=[],
+        )
 
 
 def _car_config(name: str, household_name: str, car_name: str) -> CarConfig:
@@ -172,23 +154,31 @@ def test_two_cars_of_one_household_keep_separate_profiles():
     but the last of a household, which is precisely the kind of quiet wrong answer the hand-off is
     written to make impossible.
     """
-    occupancy = FakeOccupancy(
-        CarReports.report([{"household": "CHR01 Couple", "car": "Small Car"}, {"household": "CHR01 Couple", "car": "Van"}])
-    )
-    profiles = GenericCarInformation(my_occupancy_instance=occupancy).data_dict_for_car_component
+    profiles = GenericCarInformation([Households.of("CHR01 Couple", "Small Car", "Van")]).driving_profiles
     assert set(profiles) == {
         CarProfileKey(household_name="CHR01_Couple", car_name="Small_Car"),
         CarProfileKey(household_name="CHR01_Couple", car_name="Van"),
     }
+    assert [sum(profile.car.driven_distance_per_minute_in_meter) for profile in profiles.values()] == [1000.0, 2000.0]
+
+
+@pytest.mark.base
+def test_a_household_without_a_car_beside_one_with_cars_adds_none():
+    """Catches a building refused because one of its households has no car, as it was while the raw files were read."""
+    households = [Households.of("CHR07 Single"), Households.of("CHR05 Family", "Car 1", "Car 2"), Households.of("CHR01 Couple", "Car 1")]
+
+    assert [key.describe() for key in GenericCarInformation(households).driving_profiles] == [
+        "household 'CHR05_Family', car 'Car_1'",
+        "household 'CHR05_Family', car 'Car_2'",
+        "household 'CHR01_Couple', car 'Car_1'",
+    ]
 
 
 @pytest.mark.base
 def test_publishing_twice_under_one_key_is_refused():
     """Two occupancies claiming one car is a modelling error, not a last-writer-wins race."""
     repository = SimRepository()
-    profiles = GenericCarInformation(
-        my_occupancy_instance=FakeOccupancy(CarReports.report([{"household": "CHR01", "car": "Small Car"}]))
-    ).data_dict_for_car_component
+    profiles = GenericCarInformation([Households.of("CHR01", "Small Car")]).driving_profiles
     CarProfileHandover.publish(repository=repository, profiles=profiles)
     with pytest.raises(ValueError, match="Two occupancy components published"):
         CarProfileHandover.publish(repository=repository, profiles=profiles)
@@ -219,9 +209,7 @@ def test_a_car_naming_a_profile_nobody_published_lists_the_ones_that_exist():
     repository = SimRepository()
     CarProfileHandover.publish(
         repository=repository,
-        profiles=GenericCarInformation(
-            my_occupancy_instance=FakeOccupancy(CarReports.report([{"household": "CHR01", "car": "Small Car"}]))
-        ).data_dict_for_car_component,
+        profiles=GenericCarInformation([Households.of("CHR01", "Small Car")]).driving_profiles,
     )
     car = Car(
         my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60),
@@ -241,11 +229,7 @@ def test_a_car_registered_with_a_simulator_finds_the_published_profile():
     repository = SimRepository()
     CarProfileHandover.publish(
         repository=repository,
-        profiles=GenericCarInformation(
-            my_occupancy_instance=FakeOccupancy(
-                CarReports.report([{"household": "CHR01", "car": "Small Car"}, {"household": "CHR02", "car": "Van"}])
-            )
-        ).data_dict_for_car_component,
+        profiles=GenericCarInformation([Households.of("CHR01", "Small Car"), Households.of("CHR02", "Small Car", "Van")]).driving_profiles,
     )
     car = Car(
         my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60),
@@ -253,11 +237,9 @@ def test_a_car_registered_with_a_simulator_finds_the_published_profile():
     )
     car.set_sim_repo(repository)
     car.i_prepare_simulation()
-    assert car.car_information_dict["car_name"] == "Van"
-    assert len(car.meters_driven) == CarReports.MINUTES_PER_DAY
-    # The second car drives 2000 m in the last minute of the LPG day; the profile is shifted from
-    # the LPG's local time to UTC, so the total is what survives that shift, never nothing at all.
-    assert sum(car.meters_driven) > 0
+    assert car.driving_profile is not None and car.driving_profile.car.car_name == "Van"
+    assert len(car.meters_driven) == Households.MINUTES_PER_DAY
+    assert sum(car.meters_driven) == 2000.0
 
 
 @pytest.mark.base
@@ -272,11 +254,7 @@ def test_a_second_car_of_the_same_run_reads_the_first_ones_profile_from_the_cach
     repository = SimRepository()
     CarProfileHandover.publish(
         repository=repository,
-        profiles=GenericCarInformation(
-            my_occupancy_instance=FakeOccupancy(
-                CarReports.report([{"household": "CHR01", "car": "Small Car"}, {"household": "CHR02", "car": "Van"}])
-            )
-        ).data_dict_for_car_component,
+        profiles=GenericCarInformation([Households.of("CHR01", "Small Car"), Households.of("CHR02", "Small Car", "Van")]).driving_profiles,
     )
     simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=900)
     simulation_parameters.cache_dir_path = str(tmp_path)
@@ -289,7 +267,8 @@ def test_a_second_car_of_the_same_run_reads_the_first_ones_profile_from_the_cach
 
     warm = Car(my_simulation_parameters=simulation_parameters, config=config)
     warm.set_sim_repo(repository)
-    assert warm.cache_entry(warm.build_calculation_inputs(cold.car_information_dict)).exists
+    assert cold.driving_profile is not None
+    assert warm.cache_entry(warm.build_calculation_inputs(cold.driving_profile)).exists
     warm.i_prepare_simulation()
 
     assert len(list(tmp_path.glob("*.cache"))) == 1
@@ -300,15 +279,16 @@ def test_a_second_car_of_the_same_run_reads_the_first_ones_profile_from_the_cach
 
 
 @pytest.mark.base
-def test_an_occupancy_without_car_data_publishes_nothing_and_the_car_complains_instead():
-    """A predefined-profile household owns no car; the occupancy stays silent, the car does not.
+def test_households_without_a_car_give_a_setup_no_car_information():
+    """Catches a setup that counts its cars building none and running on: it is told that no household has a car and why.
 
-    Splitting the complaint this way is deliberate. An occupancy with no cars is entirely legal,
-    so it must not raise on behalf of cars nobody asked for; a car that cannot find itself must.
+    An occupancy whose households have no car does not ask, as it is entirely legal
+    (``test_household_electricity_sizing_fact.py`` prepares one).
     """
-    assert GenericCarInformation.has_car_data(CarReports.empty()) is False
-    with pytest.raises(ValueError, match="only empty dictionaries"):
-        GenericCarInformation(my_occupancy_instance=FakeOccupancy(CarReports.empty()))
+    with pytest.raises(ValueError, match="None of the occupancy's 1 computed households has a car"):
+        GenericCarInformation([Households.of("CHR07 Single")])
+    with pytest.raises(ValueError, match="None of the occupancy's 0 computed households has a car"):
+        GenericCarInformation([])
 
 
 @pytest.mark.base

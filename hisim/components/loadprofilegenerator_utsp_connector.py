@@ -35,7 +35,7 @@ from hisim.energy_port import EnergyPort
 from hisim.lpg import result_files, run_series
 from hisim.lpg.calcspec import LpgCalcSpec, LpgCatalogueReference
 from hisim.lpg.local_time import LpgLocalTime
-from hisim.lpg.household_result import LpgMinuteProfile
+from hisim.lpg.household_result import LpgHouseholdResult
 from hisim.lpg.run_series import HouseholdRunSeries, HouseholdRunSeriesRequest, SummedOccupancySeries
 from hisim.lpg.sources import ShippedProfileRequest, ShippedProfileSource
 from hisim.lpg.store import LpgProfileStore
@@ -553,7 +553,7 @@ class UtspLpgConnector(cp.DataSourceComponent):
 
     This component provides the heating generated, the electricity and water consumed
     by the residents, and it publishes the driving profiles of their cars. The electricity
-    always includes the washing machine and the dishwasher.
+    always includes the flexible appliances (the washing machine, the dryer and the dishwasher).
     The data is computed by a local LoadProfileGenerator, which simulates the specified
     household, or read from a profile shipped with the repository.
     """
@@ -724,12 +724,11 @@ class UtspLpgConnector(cp.DataSourceComponent):
         self.water_consumption = series.water_consumption_in_liter
         self.heating_by_residents = series.heating_by_residents_in_watt
         self.number_of_residents = series.number_of_residents
-        if not GenericCarInformation.has_car_data(self.car_data_dict):
-            return
-        CarProfileHandover.publish(
-            repository=self.simulation_repository,
-            profiles=GenericCarInformation(my_occupancy_instance=self).data_dict_for_car_component,
-        )
+        household_results = self.computed_household_results()
+        if any(household_result.cars for household_result in household_results):
+            CarProfileHandover.publish(
+                repository=self.simulation_repository, profiles=GenericCarInformation(household_results).driving_profiles
+            )
 
     def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
         """Gets called after the iterations are finished at each time step for potential debugging purposes."""
@@ -752,36 +751,20 @@ class UtspLpgConnector(cp.DataSourceComponent):
         )
         stsv.set_output_value(self.water_consumption_channel, self.water_consumption[timestep])
 
-    @property
-    def car_data_dict(self) -> Dict[str, Any]:
-        """The occupancy's raw LPG car report, from its prepared household results.
+    def computed_household_results(self) -> Tuple[LpgHouseholdResult, ...]:
+        """Return the prepared results of the households the LoadProfileGenerator computed; none for a shipped profile.
 
-        The report holds ``car_states``, ``car_locations`` and ``driving_distances``, each a list with one entry per
-        household the LoadProfileGenerator computed, and empty lists for a shipped profile, which has no cars. It is
-        what :class:`~hisim.components.shared.lpg_car_information.GenericCarInformation` reads
-        (:class:`~hisim.components.shared.lpg_car_information.CarDataProvider`), in the run's preparation and in a setup
-        that counts the cars before the run, which prepares the occupancy first (``Simulator.prepare_series``).
+        The occupancy reads the households' cars from them, and so does a setup that counts its cars before the run
+        (:class:`~hisim.components.shared.lpg_car_information.GenericCarInformation`), after it prepared the occupancy
+        (``Simulator.prepare_series``).
 
         Raises:
             SeriesNotPreparedError: if the occupancy's configuration did not pass the preparation phase.
         """
-        minute_profiles = self.computed_minute_profiles()
-        return {
-            "car_states": [minute_profile.car_states for minute_profile in minute_profiles],
-            "car_locations": [minute_profile.car_locations for minute_profile in minute_profiles],
-            "driving_distances": [minute_profile.driving_distances for minute_profile in minute_profiles],
-        }
-
-    def computed_minute_profiles(self) -> Tuple[LpgMinuteProfile, ...]:
-        """Return the prepared minute profiles of the households the LoadProfileGenerator computed; none for a shipped profile.
-
-        Raises:
-            SeriesNotPreparedError: if the occupancy's configuration did not pass the preparation phase.
-        """
-        minute_profiles = self.prepared_series.results_for(self.component_name, PreparedKind.LPG_HOUSEHOLD_RESULT)
+        household_results = self.prepared_series.results_for(self.component_name, PreparedKind.LPG_HOUSEHOLD_RESULT)
         if self.utsp_config.data_acquisition_mode == LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE:
             return ()
-        return minute_profiles
+        return household_results
 
     def write_to_report(self):
         """Adds a report entry for this component."""

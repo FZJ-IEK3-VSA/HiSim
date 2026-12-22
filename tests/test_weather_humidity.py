@@ -85,6 +85,12 @@ class ShippedWeatherFiles:
         "NSRDB_15min/Nicosia/1809004_35.17_33.38_2019.csv",
         "NSRDB_15min/Rome/718838_41.89_12.50_2019.csv",
         "NSRDB_15min/Sofia/1267064_42.69_23.30_2019.csv",
+        "open_meteo/spain/barcelona-airport_41.293_2.07_2019.csv",
+        "open_meteo/spain/girona-airport_41.912_2.763_2019.csv",
+        "open_meteo/spain/huesca-airfield_42.084_-0.325_2019.csv",
+        "open_meteo/spain/lleida_41.626_0.598_2019.csv",
+        "open_meteo/spain/reus-airport_41.15_1.179_2019.csv",
+        "open_meteo/spain/zaragoza-airport_41.661_-1.004_2019.csv",
     )
 
     #: Where each data source's shipped files are, as glob patterns relative to the weather directory,
@@ -96,6 +102,7 @@ class ShippedWeatherFiles:
         WeatherDataSourceEnum.DWD_10MIN: ("dwd_10min_data/*.csv", ""),
         WeatherDataSourceEnum.DWD_15MIN: ("dwd_15min_data/*.csv", ""),
         WeatherDataSourceEnum.EPW: ("EPW/*/*.epw", ""),
+        WeatherDataSourceEnum.OPEN_METEO: ("open_meteo/*/*.csv", ""),
     }
 
     @classmethod

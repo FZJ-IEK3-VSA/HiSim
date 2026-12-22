@@ -7,8 +7,8 @@ Usage::
 
 It prints every place where the two differ and exits with 1, or says that they are equal and exits with 0. The
 LoadProfileGenerator draws the guids of a flexible device anew in every run, so two runs of one request on one machine
-differ in them too; they are left out (``roadmap/preparation_phase_spec.md`` §6). Everything else must be equal, bit for bit.
-``hisim energy-system prepare ... --out DIR`` names the cache file of every household in ``DIR/prepared_series.json``.
+differ in them too; they are left out. Everything else must be equal, bit for bit. A run logs the cache file of every
+household it writes; both files have the same name, so the two runs need a cache directory each.
 """
 from __future__ import annotations
 
@@ -55,7 +55,9 @@ class ProfileComparison:
         elif isinstance(first, list):
             found = [] if len(first) == len(second) else [f"{path} (length {len(first)} and {len(second)})"]
             for one, other in zip(first, second):
-                if one != other or type(one) is not type(other):
+                # Equal numbers of one type are passed over at once, for a series has half a million of them. An equal list
+                # or object is still looked into: 1 and 1.0 are equal to Python, also inside it.
+                if one != other or type(one) is not type(other) or isinstance(one, (dict, list)):
                     found += cls.differences(one, other, f"{path}[]")
         else:
             drawn_anew = path.startswith(cls.DRAWN_ANEW_PREFIX) and path.endswith(cls.DRAWN_ANEW_SUFFIX)

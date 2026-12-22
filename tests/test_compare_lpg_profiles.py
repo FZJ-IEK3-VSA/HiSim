@@ -54,6 +54,16 @@ def test_guids_the_lpg_draws_anew_are_no_difference_and_everything_else_is() -> 
     ]
 
 
+def test_an_int_beside_an_equal_float_differs_at_every_depth() -> None:
+    """Catches a type difference passed over because Python takes the lists or objects around it for equal."""
+    first, second = Profiles.one(), Profiles.one()
+    second["flexibility"][0]["TotalDuration"] = 90.0
+    second["car_locations"]["Values"] = [["Home", 1]]
+    first["car_locations"]["Values"] = [["Home", True]]
+    assert first == second
+    assert ProfileComparison.differences(first, second) == ["flexibility[].TotalDuration (type)", "car_locations.Values[][] (type)"]
+
+
 def test_the_command_tells_equal_from_different_by_its_exit_code(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture) -> None:
     """Catches a comparison that prints a difference and still reports success."""
     first, second = tmp_path / "first.cache", tmp_path / "second.cache"

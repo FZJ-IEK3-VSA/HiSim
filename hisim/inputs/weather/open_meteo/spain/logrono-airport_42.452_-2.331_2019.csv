@@ -1,5 +1,5 @@
-location,longitude,latitude
-Logrono airport,-2.331,42.452
+location,longitude,latitude,utc_offset_in_hours
+Logrono airport,-2.331,42.452,1
 year,month,day,hour,minute,temperature,relative_humidity,pressure,wind_speed,wind_direction,global_irradiance,direct_irradiance
 2019,1,1,0,0,4.8,83,989.0,4.1,269,0.0,0.0
 2019,1,1,1,0,4.5,83,988.8,4.0,271,0.0,0.0

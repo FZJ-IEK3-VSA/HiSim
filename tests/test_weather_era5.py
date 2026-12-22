@@ -1,4 +1,4 @@
-"""The reader of hourly files in ERA5's time convention: the whole year, in UTC, with the sun where it shone.
+"""The reader of hourly files in ERA5's time convention: the whole year in standard time, with the sun where it shone.
 
 ERA5 gives the temperature at the time stamp and the irradiance as the mean of the hour that ends there. The files here
 are written from a cloudless sky over three places, so the hour of every value is known exactly.
@@ -25,6 +25,9 @@ class CloudlessYear:
         "Dublin": (53.37, -6.26),
         "Amsterdam": (52.37, 4.90),
     }
+
+    #: How far each place's standard time is ahead of UTC, in hours.
+    UTC_OFFSET_IN_HOURS: ClassVar[Dict[str, int]] = {"Bilbao": 1, "Dublin": 0, "Amsterdam": 1}
 
     #: The irradiance at a vertical sun, in W/m2, and the share of it that is direct.
     ZENITH_IRRADIANCE_IN_WATT_PER_M2: ClassVar[float] = 1000.0
@@ -61,7 +64,8 @@ class CloudlessYear:
         """Write the rows below the place's header and return the file's path."""
         latitude, longitude = cls.PLACES[place]
         path = directory / f"{place}_2019.csv"
-        path.write_text(f"location,longitude,latitude\n{place},{longitude},{latitude}\n" + rows.to_csv(index=False), encoding="utf-8")
+        header = f"location,longitude,latitude,utc_offset_in_hours\n{place},{longitude},{latitude},{cls.UTC_OFFSET_IN_HOURS[place]}\n"
+        path.write_text(header + rows.to_csv(index=False), encoding="utf-8")
         return str(path)
 
     @classmethod
@@ -102,16 +106,27 @@ class TestTheRawFrame:
         day = frame.loc["2019-06-21 07:30:00+00:00":"2019-06-21 17:30:00+00:00", "DNI"]  # type: ignore[misc]  # pandas slices by label
         assert day.to_numpy() == pytest.approx(800.0, rel=0.01)
 
-    def test_the_last_hour_of_the_year_takes_the_row_of_the_same_hour_a_year_earlier(self, tmp_path: pathlib.Path) -> None:
-        """The hour from 23:00 on 31 December is stamped in the next year; the row of 1 January 00:00 stands in."""
+    def test_the_hour_the_file_does_not_hold_takes_the_same_hour_of_its_own_year(self, tmp_path: pathlib.Path) -> None:
+        """The hour from 23:00 UTC on 31 December is stamped in the next year; the row of 1 January 00:00 stands in.
+
+        In Bilbao it is the first hour of 1 January, which the frame therefore starts with.
+        """
         rows = CloudlessYear.rows("Bilbao")
         rows.loc[0, ["global_irradiance", "direct_irradiance"]] = (7.0, 0.0)
         frame = calculation.read_era5_data(CloudlessYear.write(tmp_path, "Bilbao", rows), 2019)
 
-        assert frame.index[0] == pd.Timestamp("2019-01-01 00:00", tz="UTC")
-        assert frame.index[-1] == pd.Timestamp("2019-12-31 23:30", tz="UTC")
-        assert frame["GHI"].iloc[-1] == pytest.approx(7.0)
+        assert str(frame.index[0]) == "2019-01-01 00:00:00+01:00"
+        assert str(frame.index[-1]) == "2019-12-31 23:30:00+01:00"
+        assert frame["GHI"].iloc[1] == pytest.approx(7.0)
         assert not frame.isna().any().any()
+
+    def test_a_file_without_the_places_standard_time_is_refused(self, tmp_path: pathlib.Path) -> None:
+        """Older ERA5 exports have no such column; the error says what to add."""
+        path = pathlib.Path(CloudlessYear.write(tmp_path, "Bilbao", CloudlessYear.rows("Bilbao")))
+        path.write_text(path.read_text(encoding="utf-8").replace(",utc_offset_in_hours", "", 1), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="states no 'utc_offset_in_hours' in its header.*for example 1 for Spain"):
+            calculation.read_era5_data(str(path), 2019)
 
     @pytest.mark.parametrize("place", CloudlessYear.PLACES)
     def test_rows_that_are_not_the_hours_of_a_year_are_refused(self, tmp_path: pathlib.Path, place: str) -> None:
@@ -151,11 +166,11 @@ class TestTheWeatherYear:
         assert not series.isna().any().any()
         assert series["GHI"].mean() == pytest.approx(CloudlessYear.rows("Bilbao")["global_irradiance"].mean(), rel=1e-4)
 
-    @pytest.mark.parametrize("place, noon_of_21_june_in_utc", [("Bilbao", "12:13"), ("Dublin", "12:27"), ("Amsterdam", "11:42")])
-    def test_the_sun_is_highest_when_it_shines_most(self, tmp_path: pathlib.Path, place: str, noon_of_21_june_in_utc: str) -> None:
-        """On every day the irradiance is centred on HiSim's own solar noon, within two minutes, and that noon is in UTC.
+    @pytest.mark.parametrize("place, noon_of_21_june", [("Bilbao", "13:13"), ("Dublin", "12:27"), ("Amsterdam", "12:42")])
+    def test_the_sun_is_highest_when_it_shines_most(self, tmp_path: pathlib.Path, place: str, noon_of_21_june: str) -> None:
+        """On every day the irradiance is centred on HiSim's own solar noon, within two minutes, and that noon is in standard time.
 
-        An irradiance left at its stamp would be centred half an hour later, a file read in local time an hour off.
+        An irradiance left at its stamp would be centred half centred half an hour later, a year left in UTC would show the noon an hour earlier.
         """
         series = CloudlessYear.series(tmp_path, place, 60)
         irradiance = series["GHI"].to_numpy().reshape(365, 1440)
@@ -163,7 +178,7 @@ class TestTheWeatherYear:
 
         centre_in_minutes = (irradiance * np.arange(1440)).sum(axis=1) / irradiance.sum(axis=1)
         assert np.abs(centre_in_minutes - noon_in_minutes).max() < 2.0
-        assert series.loc["2019-06-21", "altitude"].idxmax().strftime("%H:%M") == noon_of_21_june_in_utc
+        assert series.loc["2019-06-21", "altitude"].idxmax().strftime("%H:%M") == noon_of_21_june
 
 
 @pytest.mark.base

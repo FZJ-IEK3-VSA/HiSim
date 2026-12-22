@@ -1,5 +1,5 @@
-location,longitude,latitude
-Vitoria airport,-2.724,42.883
+location,longitude,latitude,utc_offset_in_hours
+Vitoria airport,-2.724,42.883,1
 year,month,day,hour,minute,temperature,relative_humidity,pressure,wind_speed,wind_direction,global_irradiance,direct_irradiance
 2019,1,1,0,0,4.6,86,971.4,0.99,225,0.0,0.0
 2019,1,1,1,0,4.1,87,971.0,0.45,153,0.0,0.0

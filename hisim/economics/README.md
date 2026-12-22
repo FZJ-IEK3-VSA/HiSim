@@ -415,8 +415,9 @@ simulation in shadow mode).
 | `results.py` | `LifecycleCostResult`, `ComponentCostBreakdown`, `LifecycleCo2Result`, `EvaluationMatrix`, `VariantComparison` + `compare()` (slot-wise deltas, per-slot payback years and their range by value, `PaybackEnvelope`, warm-rent neutrality) (§3.7). |
 | `scenarios.py` | Scenario sets (FACTORIAL / ONE_AT_A_TIME), parameter axes and data overlays, the evaluation cube, tornado / break-even / robustness helpers, cube exports (§4.6). |
 | `staged.py` | `Stage`, `StagedResult`, `StagedEvaluator`: one renovation plan spread over several years, priced as a **splice** of per-stage evaluations, with each earlier stage's equipment ageing into the next stage's register. Adds no money of its own -- a plan of one stage equals `EconomicEvaluator` entry for entry. |
-| `staged_side_figures.py` | `PlanSideFigures`: the plan's figures outside its timeline -- its CO2 accounting and the ids of its sunk cost and of the heat its levelized cost of heat divides by -- composed from the per-stage results by the stage active in each year. |
+| `staged_side_figures.py` | `PlanSideFigures`: the plan's figures outside its timeline -- its CO2 accounting, the heat its levelized cost of heat divides by and the ids of that heat and of its sunk cost -- composed from the per-stage results by the stage active in each year. |
 | `staged_operational.py` | `OperationalRebasing`: how a staged plan books the per-kWh subsidy payments of a subject a later stage splits into pieces, each on its size share of the active stage's energy sold, citing both. |
+| `staged_levy.py` | `StagedLevy`: the rent increases of a staged plan. Each stage's purchases raise the rent from the stage's start, for good or for the rule's duration, whatever stage is active later; the statutory caps hold for all increases that begin within the rule's `cap_window_in_years`. |
 | `staged_register.py` | `StagedRegister`: the register a later stage of a plan is evaluated with, every entry bound to the one part (subject) that is this asset or replaces it. |
 | `staged_document.py` | `economics_result.json`: one staged plan in the shape a frontend draws from -- eight cost groups in a fixed order, per-subject build-up with the measure and the stage that bought it (and, per row, the investment each stage booked), annual series with markers, subsidies, financing and the comparison against doing nothing. Every document is validated against `economics_result.schema.json`, which ships beside it. |
 | `staged_inputs.py` | The inputs of every figure of `economics_result.json` (schema 14): `value_inputs` maps a figure's JSON Pointer to the ids of the `cost_provenance.json` records it was computed from, `input_values` lists those records with their English labels, `input_sources` the sources they cite. Refuses a document with a band that has no list. Also says which stage made a loan instalment or a subsidy decision (`PlanAttribution`). |
@@ -548,7 +549,8 @@ the financing plan's: of the origin its builder states (`FinancingPlan.stated_or
 `ENGINE_DEFAULT` at the `FinancingPlan` default (100 % financed, 4 %/a, 20 a, annuity, no repayment
 grant) and `CONFIG_OVERRIDE` otherwise. The modernization levy cites the records
 of its basis (the year-0 investment, planning and removal, every subsidy, the anyway credits) and one
-record per parameter of the `modernization_levy` rule of `allocation_DE_2024.json`. The replacement
+record per parameter of the `modernization_levy` rule of `allocation_DE_2024.json`; in a staged plan a year's
+levy cites the records of every rent increase it contains. The replacement
 reserve cites the records of the replacements it levels and of the interest rate and the horizon. The
 CO2 damage cites the damage cost and, per carrier, the price row's emission factor
 (`<row>.emission_factor_in_kg_per_kwh`, recorded for every billed carrier) and the annualized
@@ -839,7 +841,7 @@ registry entry first.
 ### 3.7 `perspectives_default.json`, `allocation_DE_2024.json`
 
 The default perspective bundle (§7.1) and the German rented-building allocation parameters:
-modernization-levy rate/caps (§559 BGB), the avoided-maintenance deduction, the apportionable
+modernization-levy rates and caps (§559 BGB) with the years within which all increases share the caps, the avoided-maintenance deduction, the apportionable
 maintenance share, and the CO2KostAufG tenant/landlord tier table. All legally sensitive —
 flagged for legal review (issues #10). The allocation file has one provenance block per rule:
 `maintenance_apportionable_share`, `modernization_levy` and `co2_cost_split_tiers` (§3.0a).

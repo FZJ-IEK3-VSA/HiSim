@@ -66,8 +66,13 @@ equals `EconomicEvaluator` on that stage, entry for entry" holds by construction
 1. Evaluate every stage alone over the full horizon with today's `EconomicEvaluator` (one
    `LifecycleCostResult` each, `per_stage`).
 2. Build the plan's `CashFlowTimeline` from the per-stage timelines: for year `y`, take every
-   **operating** entry (the E-spec's list: energy, maintenance, fixed operation, feed-in, CO₂
-   price, levy, replacement reserve) from the stage active in `y`.
+   **operating** entry (energy, maintenance, fixed operation, feed-in, CO₂ price, replacement
+   reserve) from the stage active in `y`. The modernisation levy is not among them: a landlord's rent
+   increase is permanent, so each stage's purchases create an increase of their own, which starts with
+   the stage and lasts to the horizon (or for the rule's `duration_in_years`) whatever stage is active
+   later. The statutory caps hold for all increases that begin within `cap_window_in_years` (six)
+   together. `LifecycleCostResult.modernization_levy` of the plan states all increases together, in the
+   last year they are highest.
 3. **Investment-class** entries (`INVESTMENT`, `PLANNING`, `REMOVAL`, `SUBSIDY`, `LOAN_*`,
    `ANYWAY_COST_CREDIT`) of stage `k` are taken from stage `k`'s own year-0 entries for the
    subjects new in `k` (present in `S_k`, absent from `S_{k-1}` under the same asset class),

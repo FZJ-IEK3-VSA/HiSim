@@ -24,6 +24,8 @@
     "cap_in_euro_per_m2_per_month": 3.0,
     "cap_low_rent_in_euro_per_m2_per_month": 2.0,
     "cap_low_rent_threshold_in_euro_per_m2": 7.0,
+    "cap_window_in_years_comment": "§559 Abs. 3a and §559e BGB limit by how much the rent rises within six years: increases that begin less than this many years apart share the caps.",
+    "cap_window_in_years": 6,
     "maintenance_deduction_share": 0.3,
     "duration_in_years": null
   },

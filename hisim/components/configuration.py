@@ -797,6 +797,9 @@ class PlaceholderCountryFactors:
 # -1e9-scaled nonsense on purpose; the lifecycle cost engine has its own Irish data files and is unaffected.
 PlaceholderCountryFactors.register("IE")
 
+# The Netherlands likewise: its legacy tables are placeholders, and the lifecycle cost engine has its own Dutch data files.
+PlaceholderCountryFactors.register("NL")
+
 
 @dataclass_json
 @dataclass

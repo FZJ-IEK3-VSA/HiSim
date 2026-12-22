@@ -418,8 +418,8 @@ not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value
   (`hisim/renovisor/interface/`), and the sections are validated against `cost-inputs.schema.json`.
 - **A Dutch heat pump builds at -10 °C**: the sourced capacity law rates the pooled air/water
   machine at NL's -10 °C design temperature like any other, so the former "COP too low!" refusal
-  is gone (bead hisim-component-physics-4g9.136). Every NL run still stops at exit 5 today for
-  the missing NL cost data.
+  is gone (bead hisim-component-physics-4g9.136). A Dutch run is priced from
+  HiSim's Dutch cost data; it stops at exit 5 when the house has a device whose class has no Dutch row yet.
 
 ## Path verification, tier 1
 

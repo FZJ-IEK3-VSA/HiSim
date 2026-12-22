@@ -29,12 +29,10 @@ pytestmark = pytest.mark.base
 MEASURE_LEVEL_LISTED_ON_THE_ANCHOR: Set[str] = {
     "window_shading",
     "ventilation_system",
-    "shallow_air_tightness_measures",
     "diy_sealing_of_air_leaks",
     "window_thermal_covers",
     "air_conditioners",
     "optimize_behaviour_for_self_consumption_of_pv",
-    "external_foundation_insulation",
     "facade_surface",
     "roof_covering",
     "chimney_removal",

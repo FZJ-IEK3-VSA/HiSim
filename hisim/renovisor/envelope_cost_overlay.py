@@ -177,7 +177,8 @@ class EnvelopeCostOverlay:
     PRICE_KEYS: ClassVar[FrozenSet[str]] = frozenset({"min", "best_estimate", "max"})
 
     #: The measures a row may price: those whose cost subject is priced per square metre of its element, the insulation
-    #: measures, which add a layer, and the two unit replacements. The request's cost block prices the same set.
+    #: measures, which add a layer, and the two unit replacements. The request's cost block prices these and two
+    #: economics-only measures whose own price is a row of the cost database.
     MEASURES: ClassVar[FrozenSet[str]] = frozenset((*MeasureRegistry.INSULATION, *EnvelopeAssets.UNIT_REPLACEMENTS))
 
     #: How a row names the issue that offers it to the materials team.

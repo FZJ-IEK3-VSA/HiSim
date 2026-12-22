@@ -79,9 +79,9 @@ class TestTheShippedFile:
         """The rows come in their own pull requests; until then no measure is priced from the overlay."""
         assert not EnvelopeCostOverlay.shipped().rows
 
-    def test_its_measures_are_the_ones_the_request_block_prices(self) -> None:
-        """The overlay prices the set the request's cost block prices: the 14 insulation measures, windows and doors."""
-        assert EnvelopeCostOverlay.MEASURES == EconomicContextBuilder.PRICED_FROM_REQUEST
+    def test_its_measures_are_the_envelope_measures_the_request_block_prices(self) -> None:
+        """The 14 insulation measures, windows and doors; the block's two other measures have rows in the cost database."""
+        assert EconomicContextBuilder.PRICED_FROM_REQUEST - EnvelopeCostOverlay.MEASURES == {"shallow_air_tightness_measures", "external_foundation_insulation"}
         assert len(EnvelopeCostOverlay.MEASURES) == 16
 
 

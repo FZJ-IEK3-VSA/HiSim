@@ -696,11 +696,12 @@ class EconomicContextBuilder:
     COST_SOURCE_KEY: ClassVar[str] = RequestCostBand.SOURCE_KEY
 
     #: The measures whose envelope cost subject that block prices: the insulation measures, which
-    #: add a layer, and the two unit replacements; HiSim's envelope cost overlay prices the same set
-    #: where the block is missing. A block on any other measure is accepted and not read -- HiSim
+    #: add a layer, and the two unit replacements, which HiSim's envelope cost overlay prices where
+    #: the block is missing; and the two economics-only measures priced per m2, which the cost
+    #: database prices where it is missing. A block on any other measure is accepted and not read -- HiSim
     #: prices those measures from its cost database -- and the translator reports it under
     #: :attr:`UNREAD_COST_ITEM` of ``not_implemented_yet.yaml``.
-    PRICED_FROM_REQUEST: ClassVar[FrozenSet[str]] = EnvelopeCostOverlay.MEASURES
+    PRICED_FROM_REQUEST: ClassVar[FrozenSet[str]] = EnvelopeCostOverlay.MEASURES | {"shallow_air_tightness_measures", "external_foundation_insulation"}
 
     #: The ``not_implemented_yet.yaml`` item for a cost block on a measure outside that set. It is
     #: one entry for every measure of the package, which the ``[]`` stands for.

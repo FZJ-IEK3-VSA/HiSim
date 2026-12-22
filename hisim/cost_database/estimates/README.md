@@ -42,7 +42,8 @@ lowercase name of letters, digits and underscores.
   estimate's minimum, best estimate and maximum. For a field it stores as one number (service life, emission factor,
   escalation rate, CO2 price point), the committed value equals the best estimate; the band of such an estimate only
   serves the agreement rule.
-- `agrees` must be true and must be what the two bands say; the loader recomputes it.
+- `agrees` must be what the two bands say; the loader recomputes it. It must be true, except beside an
+  `owner_decision` (below).
 
 The batch is named by one registry entry, which the values cite:
 
@@ -58,6 +59,42 @@ A value's provenance block then reads `{"evidence_class": "judgement", "author":
 "source_ids": ["src_ai_2027_01_15_ie_heat_generators"]}`. `src_ai_estimates`, the placeholders made in July 2026, is
 the only AI estimate entry without a batch file; its values are replaced batch by batch, and a test holds their number
 to a ceiling that only goes down.
+
+## Corrections and owner decisions
+
+Normally the first estimate is committed. An entry may carry one of two blocks that state another value. Both
+estimates stay in the file as they were made.
+
+**`correction`: a published page proves a factual error both estimates share**, in a rule or in arithmetic. A
+different judgement is no correction.
+
+```jsonc
+"correction": {"error": "The brief taxed the labour at the reduced rate, which does not cover this job.",
+               "original_value": {"min": 6, "best_estimate": 31, "max": 64},      // the first estimate, repeated
+               "value": {"min": 6, "best_estimate": 33.4, "max": 64},             // this is committed
+               "calculation": "27.6 EUR without VAT x 1.21 = 33.4",
+               "evidence": [{"source_id": "src_<the page>", "excerpt": "<the sentence that proves the error>"}]}
+```
+
+It is accepted only if the two estimates agree, the corrected best estimate lies inside both bands, and the band does
+not grow. An exact estimate, such as a VAT rate, has no band to move in, so its correction goes to the owner. The
+registry entry of each page holds its address and quotes the same excerpt. The note of the row says what was corrected
+and that "no second estimate confirms the correction".
+
+**`owner_decision`: the project owner chose the value**, because the estimates disagree or a correction does not fit
+their bands. It is the only way a disagreeing pair gets into a batch file, and it is written only after the owner has
+answered.
+
+```jsonc
+"owner_decision": {"value": {"min": 600, "best_estimate": 740, "max": 1300},      // this is committed
+                   "decided_on": "2027-01-20", "wording": "<the owner's answer, word for word>",
+                   "source_id": "src_owner_decision_2027_01_20"}
+```
+
+The value cites the batch and the decision's registry entry, of kind `EXPERT_ESTIMATE` and author `human`. The citation
+of that entry contains "a decision, not a check of the sources", so a published input list shows that a person decided
+the number and that nobody checked what it rests on. The value itself keeps the author `ai`: published results count
+the authors `human` and `ai_checked_by_human` as reviewed, and choosing between two estimates is no review.
 
 ## The brief
 
@@ -99,9 +136,9 @@ Report:       min, best_estimate, max; the sources you read (URL and retrieval d
    shipped database and compare.
 5. **Disagreement or a new WARN or FAIL.** If the two estimates disagree, or the panel shows a WARN or FAIL the shipped
    database does not, the item goes to a person. Nothing of it is committed until that person decides; the loader
-   refuses a batch file whose estimates disagree.
+   refuses a batch file whose estimates disagree without an `owner_decision`.
 6. **Commit.** The batch file holds the agreeing estimates; the registry entry names it; each value states A's
-   estimate and cites the entry. Run `python -m hisim.economics validate`: it fails when a value differs from its batch,
+   estimate, or the corrected or decided value, and cites the entry. Run `python -m hisim.economics validate`: it fails when a value differs from its batch,
    when a batch file is missing, when `agrees` is false or wrong, and when an AI estimate cites no batch. The pull
    request description names the brief, the agreement of every value and the panel's verdicts before and after.
 

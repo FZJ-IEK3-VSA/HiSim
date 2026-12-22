@@ -226,11 +226,11 @@ class TestTheRegister:
         assert boiler.installation_year == 2024
 
     def test_a_class_the_database_does_not_price_is_at_the_fallback_mid_life_and_says_so(self) -> None:
-        """AT has no ELECTRIC_HEATER entry: 20 years, the engine's fallback, named in the note."""
-        year, note = UnknownAge.installation_year(ComponentType.ELECTRIC_HEATER, "AT", 1975)
+        """AT has no HYDROGEN_HEATER entry: 20 years, the engine's fallback, named in the note."""
+        year, note = UnknownAge.installation_year(ComponentType.HYDROGEN_HEATER, "AT", 1975)
         # AT's price basis year is 2025: 2025 - round(20 / 2) = 2015.
         assert year == 2015
-        assert "20 years, the engine's fallback: the cost database has no entry for ELECTRIC_HEATER" in note
+        assert "20 years, the engine's fallback: the cost database has no entry for HYDROGEN_HEATER" in note
 
     def test_a_priced_class_reads_its_service_life_from_the_database(self) -> None:
         """An IE gas boiler: 18 years, from the data rather than the fallback."""

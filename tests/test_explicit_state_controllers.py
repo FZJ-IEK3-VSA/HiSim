@@ -40,6 +40,7 @@ from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.energy_system.executor import build_energy_system
 from hisim.energy_system.schema_classes import recorded_class_path
 from hisim.explicit_state_controller import ExplicitStateController
+from hisim.preparation.store import PreparedSeriesStore
 from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
@@ -53,7 +54,7 @@ class Memory:
 
     The memory is every instance attribute except the base's two state references, the input and output channels
     (they describe the wiring; a pass writes its values to the step's value vector), the configuration and the
-    simulation parameters (fixed for the run) and the simulation repository (shared by all components). Channels held
+    simulation parameters (fixed for the run), the simulation repository and the prepared series (shared by all components). Channels held
     inside other attributes, such as a part-load helper, are kept by reference, so they compare as the same object.
     """
 
@@ -64,6 +65,7 @@ class Memory:
         ConfigBase,
         SimulationParameters,
         SimRepository,
+        PreparedSeriesStore,
     )
     #: The base's state references, the only attributes that may change.
     STATE_REFERENCES: ClassVar[Tuple[str, ...]] = ("state_at_step_start", "state_of_last_free_pass")

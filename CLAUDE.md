@@ -146,12 +146,14 @@ files the results in the calculation's store (`store.py`, `PreparedSeriesStore`,
 `ConfigurationOutcome.attempt` for an energy-system file (a failure is `EF-4L`), in `Simulator.prepare_series` for a
 Python setup that sizes from a prepared result, and in `Simulator.prepare_calculation` for the rest. A sizing
 contribution names the kinds it reads (`FactContribution.prepared`) and reads them from `ContributionContext.prepared_series`;
-a component looks its results up in `self.prepared_series` in `i_prepare_simulation`. The household is the first user:
-its LPG results and its run series. A step may number its requests over the whole calculation
+a component looks its results up in `self.prepared_series` in `i_prepare_simulation`. The users so far: the
+household (its LPG results and its run series) and the weather (`WEATHER_SERIES`, the source's year,
+`hisim/components/weather/preparation.py`; the component publishes views of it to the SimRepository for the PV and
+the building). A step may number its requests over the whole calculation
 (`PreparationStep.number_requests`): the LPG calcspecs get the seeds 1, 2, 3, ... in plan order (`LpgCalcSpec.numbered`). `hisim energy-system prepare <file> <parameters> [--out DIR]` runs only the phase
 (`hisim/energy_system/prepare.py`), filling the cache, and writes `DIR/prepared_series.json` (`manifest.py`): per
 configuration and kind the key and cache file of every result a step files (`PreparationStep.filed_request_types`; the
-household's minute profiles, not its run series).
+household's minute profiles and the weather's year, not the household's run series).
 
 ### Connecting components
 Two ways to wire components together:

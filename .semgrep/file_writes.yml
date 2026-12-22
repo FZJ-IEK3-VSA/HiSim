@@ -77,7 +77,7 @@ rules:
         - /hisim/components/generic_car.py
         - /hisim/components/generic_pv_system/pv_system.py
         - /hisim/components/solar_thermal_system.py
-        - /hisim/components/weather/weather.py
+        - /hisim/components/weather/preparation.py
         - /hisim/lpg/service.py
         - /hisim/lpg/sources.py
         - /hisim/lpg/store.py

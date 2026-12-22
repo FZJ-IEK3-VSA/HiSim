@@ -310,7 +310,9 @@ producer requests.
     `hisim/lpg/` fingerprints it, so an edit there moves the keys of the car series and, from PR 4, of every LPG
     household result.
   - Weather, PV and solar gains: no miss expected, because the request classes and producer modules stay as they
-    are. Each of the three PRs asserts the key digest of one fixed request before and after.
+    are. Each of the three PRs asserts the key digest of one fixed request before and after. The weather's keys did
+    not move (PR 12). The package's `__init__.py` is part of every weather key, so PR 12 left its docstring as it was,
+    although it still says that `weather.py` looks the cache up.
 
 ### 4.6 How results reach components (proposed)
 
@@ -326,7 +328,10 @@ configuration's step got.
   `SERIES_ARTIFACT_KEY`, `CarProfileHandover`) are deleted, and principle B9 of
   `system_docs/component_design_principles.md` is narrowed to small values that exist before the time loop (the
   weather's location and year). The guideline changes in the PR that removes the last such entry.
-- Results are numpy arrays marked read-only. A component keeps a reference, not a copy.
+- Results are numpy arrays marked read-only. A component keeps a reference, not a copy. The weather's result is
+  `WeatherYearSeries` (PR 12); until PR 15 the component publishes views of its arrays to the SimRepository. The
+  station's name and coordinates and the weather's year are small values, which it still reads from the file's header
+  and publishes in `i_prepare_simulation`.
 - `hisim/preparation/` may import `hisim.config`, `hisim.caching` and numpy; never `hisim.component`, the
   simulator or a component package. `hisim/lpg/` may import pandas, numpy and pylpg, and the groups the group
   `lpg` of `system_docs/module_graph.yaml` lists: the leaves (`hisim.log`, `hisim.window_offset`, ...), the
@@ -561,6 +566,22 @@ configuration's step got.
 - **Keys.** The digest of one fixed weather, PV and solar-gains request is the same before and after its PR.
 
 ## 7. Measured results
+
+**What the weather's step changes (PR 12).** `basic_household` (weather, PV, building, shipped household) over the whole
+of 2021 at 60 s, warm cache, three runs each, one process at a time on a shared machine:
+
+| | before | after |
+|---|---|---|
+| Memory with everything prepared | 702 to 711 MB | 468 to 480 MB |
+| Highest memory until the 100th timestep | 731 to 737 MB | 596 to 601 MB |
+| Highest memory of the whole run | 2,557 to 2,559 MB | 2,542 to 2,543 MB |
+| Time until everything is prepared | 2.3 to 4.5 s | 2.1 to 3.6 s |
+| Time to the end of the last timestep | 32.1 to 47.6 s | 32.6 to 39.9 s |
+
+The thirteen series were lists of Python floats, 32 bytes a value, and are arrays of 8 bytes. The building still copies
+six of them into tuples for its solar gains in the first timestep and drops them afterwards (PR 14). The highest memory
+of the run is the result table, whose rows used to share the weather's float objects, so little of the saving is left
+there.
 
 **What LPG 11.0.0 changes (PR 8).** CHR01 of 2021, seed 1, the profile of all 12 setups that compute one; the second
 column is the spread between two seeds on 10.10.0 (0 and 1), the yardstick of §9:

@@ -52,8 +52,7 @@ def _run_pv_at_timestep_655(
     my_weather = weather.Weather(
         config=my_weather_config, my_simulation_parameters=mysim
     )
-    my_weather.set_sim_repo(repo)
-    my_weather.i_prepare_simulation()
+    fft.prepare_alone(my_weather, repo)
 
     pvs_config.weather_identity = my_weather_config.identity()
     my_pvs = generic_pv_system.PVSystem(
@@ -156,8 +155,7 @@ def _prepare_rooftop_array(
     parameters.cache_directories = [cache_dir]
     weather_config = weather.WeatherConfig.preset_aachen("Weather")
     my_weather = weather.Weather(config=weather_config, my_simulation_parameters=parameters)
-    my_weather.set_sim_repo(repo)
-    my_weather.i_prepare_simulation()
+    fft.prepare_alone(my_weather, repo)
     config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     config.power_in_watt = power_in_watt
     config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
@@ -232,8 +230,7 @@ def test_photovoltaic_cache_roundtrip(tmp_path) -> None:
     my_weather = weather.Weather(
         config=my_weather_config, my_simulation_parameters=my_sim_params
     )
-    my_weather.set_sim_repo(repo)
-    my_weather.i_prepare_simulation()
+    fft.prepare_alone(my_weather, repo)
 
     my_pvs_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
     my_pvs_config.power_in_watt = 10 * 1e3
@@ -468,8 +465,7 @@ class PvBalance:
         parameters = sim.SimulationParameters.full_year(year=2021, seconds_per_timestep=900)
         weather_config = weather.WeatherConfig.preset_aachen("Weather")
         my_weather = weather.Weather(config=weather_config, my_simulation_parameters=parameters)
-        my_weather.set_sim_repo(repo)
-        my_weather.i_prepare_simulation()
+        fft.prepare_alone(my_weather, repo)
         config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem")
         config.power_in_watt = 10000.0
         config.integrate_inverter = integrate_inverter

@@ -4,7 +4,8 @@ Holds :class:`WeatherConfig`, the catalogue of stations :class:`LocationEnum` na
 fact ``weather_identity`` that every component whose result depends on the weather copies into its
 own configuration, and the sizing fact ``heating_reference_temperature_in_celsius``, the outside
 design condition the place is heated for, which the building and the two generator-side readers
-size from. :class:`WeatherDataSourceEnum`, which names the reader, lives in
+size from. It declares the weather's preparation step, whose functions are in
+:mod:`hisim.components.weather.preparation`. :class:`WeatherDataSourceEnum`, which names the reader, lives in
 :mod:`hisim.components.weather.calculation` and is imported from there; the package ``__init__``
 explains why.
 """
@@ -18,8 +19,11 @@ from typing import Any, ClassVar, Dict, Optional, Tuple
 from dataclasses_json import dataclass_json
 
 from hisim import utils
-from hisim.components.weather.calculation import WeatherDataSourceEnum, WeatherSourceFiles
+from hisim.components.weather import calculation
+from hisim.components.weather.calculation import WeatherDataSourceEnum, WeatherSeriesInputs, WeatherSourceFiles
+from hisim.components.weather.preparation import WeatherSeriesStep
 from hisim.config import ConfigBase, ComponentID, FactContribution, constructor, preset
+from hisim.preparation.step import PreparationStep, PreparedKind
 
 
 class LocationEnum(Enum):
@@ -454,6 +458,18 @@ class WeatherConfig(ConfigBase):
         FactContribution(facts=("weather_identity",), compute=identity_facts),
         FactContribution(
             facts=("heating_reference_temperature_in_celsius",), compute=design_temperature_facts
+        ),
+    )
+
+    #: The weather's one preparation step (``roadmap/preparation_phase_spec.md`` §4.2): the series of the source's whole
+    #: year, keyed by the producer's code and inputs and filed in the cache.
+    PREPARATION_STEPS: ClassVar[Tuple[PreparationStep, ...]] = (
+        PreparationStep(
+            kind=PreparedKind.WEATHER_SERIES,
+            requests_of=WeatherSeriesStep.requests_of,
+            produce_missing=WeatherSeriesStep.produce_missing,
+            key_module=calculation,
+            filed_request_types=(WeatherSeriesInputs,),
         ),
     )
 

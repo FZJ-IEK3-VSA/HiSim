@@ -431,8 +431,7 @@ def test_the_july_window_reads_july_not_january(tmp_path: Path) -> None:
         parameters = ParityWindows.build(window, tmp_path / window / "results", tmp_path / "cache")
         repository = SimRepository()
         weather = Weather(config=WeatherConfig.preset_aachen("Weather"), my_simulation_parameters=parameters)
-        weather.set_sim_repo(repository)
-        weather.i_prepare_simulation()
+        fft.prepare_alone(weather, repository)
         occupancy = UtspLpgConnector(
             my_simulation_parameters=parameters, config=UtspLpgConnectorConfig.preset_couple_both_at_work("Occupancy")
         )

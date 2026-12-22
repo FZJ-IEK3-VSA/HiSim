@@ -51,6 +51,6 @@ files:
 - {file: "tests/test_find_duplicate_purposes.py", count: 756, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_generic_boiler.py", count: 1458, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_heat_distribution_system.py", count: 773, bead: "hisim-repo-cleanup-o6a"}
-- {file: "tests/test_heating_curve.py", count: 764, bead: "hisim-repo-cleanup-o6a"}
-- {file: "tests/test_solar_thermal_system.py", count: 923, bead: "hisim-repo-cleanup-o6a"}
+- {file: "tests/test_heating_curve.py", count: 763, bead: "hisim-repo-cleanup-o6a"}
+- {file: "tests/test_solar_thermal_system.py", count: 919, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/worked_example_runners.py", count: 759, bead: "hisim-repo-cleanup-o6a"}

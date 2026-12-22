@@ -356,7 +356,7 @@ def test_describe_lists_the_preparation_steps_and_what_each_files_in_the_cache(c
 
 @pytest.mark.base
 def test_prepare_warms_an_empty_cache_so_that_a_second_preparation_computes_nothing(tmp_path: Path, monkeypatch, capsys) -> None:
-    """Catches the command computing nothing, computing twice, or a manifest that does not name the household's cache file.
+    """Catches the command computing nothing, computing twice, or a manifest that does not name the household's and the weather's cache file.
 
     Only the generator is replaced (``LocalLpgStandIn.install_generator``): the profile store files the profile in the
     cache as for real, and the write guard of the calculation refuses a write outside the cache and the run directory.
@@ -371,11 +371,11 @@ def test_prepare_warms_an_empty_cache_so_that_a_second_preparation_computes_noth
     assert code == ExitCodes.OK, capsys.readouterr().err
     assert "lpg_household_result: 1 cache entries" in capsys.readouterr().out
     assert len(computed) == 1
-    [line] = json.loads((out / PreparationManifest.FILE_NAME).read_text(encoding="utf-8"))
-    assert line["kind"] == "lpg_household_result"
-    [entry] = line["entries"]
-    assert entry["key"] == LpgProfileStore.key_of(computed[0]).digest
-    assert Path(entry["cache_file"]).is_file() and Path(entry["cache_file"]).parent == cache
+    lines = {line["kind"]: line["entries"] for line in json.loads((out / PreparationManifest.FILE_NAME).read_text(encoding="utf-8"))}
+    assert sorted(lines) == ["lpg_household_result", "weather_series"]
+    for [entry] in lines.values():
+        assert Path(entry["cache_file"]).is_file() and Path(entry["cache_file"]).parent == cache
+    assert lines["lpg_household_result"][0]["key"] == LpgProfileStore.key_of(computed[0]).digest
     assert sorted(path.name for path in out.iterdir()) == [PreparationManifest.FILE_NAME]
 
     assert main(["energy-system", "prepare", str(Fixtures.COMPUTED_HOUSEHOLD), str(Fixtures.PARAMETERS)]) == ExitCodes.OK

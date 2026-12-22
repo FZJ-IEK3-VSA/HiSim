@@ -1187,7 +1187,7 @@ def read_nsrdb_data(filepath: str, year: int) -> pd.DataFrame:
 def standard_time_offset_in_hours(stated_offset: Optional[str], *, label: str, filepath: str) -> float:
     """Return how far a clock named in a weather file's header is ahead of UTC, in hours, outside daylight saving.
 
-    Example: ``"1"`` under the NSRDB label ``Local Time Zone`` of Amsterdam is 1.0.
+    Example: ``"1"`` under the NSRDB label ``Local Time Zone`` of Stockholm is 1.0.
 
     Args:
         stated_offset: what the header states; ``None`` when it has no such entry.
@@ -1268,7 +1268,7 @@ def read_nsrdb_15min_data(filepath: str, year: int) -> pd.DataFrame:
     """Reads a set of NSRDB data in 15 min resolution, in the place's standard time.
 
     The header states two offsets from UTC: ``Time Zone`` is the clock the rows stand in, ``Local Time Zone`` the
-    place's standard time. The two agree in the files of Amsterdam and Stockholm; the rows of every other shipped file
+    place's standard time. The two agree in the file of Stockholm; the rows of every other shipped file
     stand in UTC. :func:`in_standard_time` turns the rows from the one to the other.
 
     Args:

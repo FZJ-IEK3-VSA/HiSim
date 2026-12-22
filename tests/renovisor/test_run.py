@@ -213,6 +213,9 @@ class TestTheResultPayload:
 
         payload = json.loads((tmp_path / "baseline" / Outputs.RESULT).read_text(encoding="utf-8"))
         assert payload["weather_basis"]["location"] == "IE"
+        assert payload["weather_basis"]["station"] == "Dublin"
+        assert (payload["weather_basis"]["dataset"], payload["weather_basis"]["year"]) == ("OPEN_METEO", 2019)
+        assert payload["weather_basis"]["attribution"].startswith("Weather data by Open-Meteo.com")
         assert payload["period"]["start"].startswith("2019-01-01")
 
     def test_a_heat_pump_on_the_unrenovated_houses_radiators_runs_and_is_flagged(self, tmp_path: Path) -> None:

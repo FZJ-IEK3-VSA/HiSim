@@ -221,6 +221,9 @@ hisim-weather-files-rework-7c1d (P3, on main) reworks all weather files; hisim-1
 Consequence: the #94 yields of §7.2 are read with that caveat: the yield target (300 to 500 kWh/(m² a)) is reached
 at 4 m², the share target (50 to 60 % at 4 to 6 m²) is not reachable on this file, and the same 4 m² system on the
 Aachen test reference year (1,193 kWh/(m² a) on the collector plane) reaches 480 kWh/(m² a) and 59 %.
+*Amendment (owner, 2026-12-22):* Dublin and Amsterdam now have Open-Meteo weather of 2019, whose sun is 3 and 4 % above the
+ground measurements (hisim-dublin-amsterdam-weather-p6x2). The other places stay in hisim-weather-files-rework-7c1d. The
+#94 yields of §7.2 were measured on the old Dublin file.
 
 Earlier decisions this spec rests on: D4 of the hydronic coupling spec (controllers decide on start-of-step
 values), its D5 (the buffer's stratification path kept until replaced; replaced here by deletion, D7), decision 7 of

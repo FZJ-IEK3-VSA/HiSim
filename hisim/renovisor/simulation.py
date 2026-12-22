@@ -7,8 +7,8 @@ the request.
 
 Two of the choices are worth their own sentence.
 
-**The year is 2019**, because the NSRDB 15-minute weather files HiSim ships for Dublin, Malaga
-and Amsterdam are 2019 files. Simulating a 2021 house against 2019 weather would be a silent
+**The year is 2019**, because the weather files HiSim ships for Dublin and Amsterdam are 2019
+files (Open-Meteo). Simulating a 2021 house against 2019 weather would be a silent
 mismatch between the period a result names and the weather it was computed with.
 
 **``country`` is the dwelling's**, and the legacy tables know it. ``SimulationParameters.country``
@@ -67,7 +67,7 @@ class SimulationSetup:
     read from the request but the output directory the caller chose.
     """
 
-    #: The weather year the shipped NSRDB 15-minute files cover.
+    #: The weather year the shipped Open-Meteo files cover.
     YEAR: ClassVar[int] = 2019
 
     #: The resolution every RenoVisor calculation runs at.

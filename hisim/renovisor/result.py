@@ -19,7 +19,7 @@ under ``missing`` with a reason rather than being filled with a plausible zero (
       "translator_version": "...", "calculation_version": {"image_digest": null},
       "contract": {"commit": "...", "files": {...}},
       "base_file": "household_heatpump_building_sizer.grouped.energy_system.yaml",
-      "weather_basis": {"location": "IE", "dataset": "NSRDB_15MIN", "year": 2019},
+      "weather_basis": {"location": "IE", "dataset": "OPEN_METEO", "year": 2019},
       "period": {"start": "...", "end": "...", "fraction_of_year": 0.0027},
       "kpis": {...},
       "missing": [{"field": "costs.grant_in_euro", "reason": "..."}],
@@ -84,8 +84,13 @@ class WeatherBasis:
     #: The resolved config key holding the weather file.
     SOURCE_PATH_KEY: ClassVar[str] = "source_path"
 
-    #: The four-digit year at the end of an NSRDB file stem, e.g. ``…_-6.26_2019.csv``.
+    #: The four-digit year at the end of a weather file's stem, e.g. ``…_-6.26_2019.csv``.
     YEAR_PATTERN: ClassVar["re.Pattern[str]"] = re.compile(r"_(\d{4})\.csv$")
+
+    #: The credit a data set's licence asks for wherever a result based on it is shown, by the data set's name.
+    ATTRIBUTIONS: ClassVar[Mapping[str, str]] = {
+        "OPEN_METEO": "Weather data by Open-Meteo.com (https://open-meteo.com/), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+    }
 
     @classmethod
     def of(cls, translated: Any, realized: Any) -> Dict[str, Any]:
@@ -98,7 +103,7 @@ class WeatherBasis:
                 data set and the file that was read; ``None`` when the record could not be read.
 
         Returns:
-            ``{"location": …, "station": …, "dataset": …, "year": …}``, with ``None`` for anything
+            ``{"location": …, "station": …, "dataset": …, "year": …, "attribution": …}``, with ``None`` for anything
             neither model states.
         """
         arguments = cls._constructor_arguments(translated)
@@ -110,6 +115,7 @@ class WeatherBasis:
             "station": config.get(cls.STATION_KEY),
             "dataset": config.get(cls.DATASET_KEY),
             "year": int(match.group(1)) if match is not None else None,
+            "attribution": cls.ATTRIBUTIONS.get(str(config.get(cls.DATASET_KEY))),
         }
 
     @classmethod

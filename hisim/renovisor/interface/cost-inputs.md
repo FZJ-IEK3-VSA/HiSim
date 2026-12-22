@@ -663,9 +663,13 @@ the contract's worked mockup `calculation-request.mockup-1.yaml` (an Irish detac
 1975 with a gas boiler; a package of five measures), baseline and package each simulated
 over one January day, the plan priced with a horizon of 20 years, 3 % interest, the
 perspective `brownfield_net`, cash, full subsidies and a reader's quote of 450 EUR for the
-hot-water lagging. A one-day run changes the energy quantities, not the number or kind of
-inputs. The worked example `cost-inputs.example.json` is an excerpt of this run, and the
-test holds it to what the run writes.
+hot-water lagging. The length of the run changes the energy quantities, not the number or kind
+of inputs.
+
+The worked example `cost-inputs.example.json` is an excerpt of the same case, and the test holds
+it to what the run writes. The test now simulates the first week of January: the first day alone
+is too dark in Ireland for the package's solar panels to sell electricity, and the example would
+lose the feed-in price.
 
 ### 7.1 Sizes
 

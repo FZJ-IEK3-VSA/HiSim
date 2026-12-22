@@ -773,7 +773,7 @@ class StagedEvaluator:
             _SpliceTerms(quoted_by_stage=quoted_by_stage, financing=perspective.financing, actor_scope=perspective.actor_scope),
         )
         plan = self._aggregate(
-            ordered, tuple(per_stage), spliced, perspective, parameters, years.active, ledger
+            ordered, tuple(per_stage), tuple(charged_by_stage), spliced, perspective, parameters, years, ledger
         )
         reference = per_stage[0]
         return StagedResult(
@@ -1843,13 +1843,10 @@ class StagedEvaluator:
         Returns:
             `((plan year, nominal amount) list, union of provenance ids of surviving replacements)`.
         """
-        horizon = len(installed_by_year) - 1
         flows: List[Tuple[int, UncertainValue]] = []
         ids: List[Tuple[int, ...]] = []
-        for subject, year, amount in result.replacement_flows:
-            moved, factor = (year + from_year, charges.escalation_factor(subject, from_year)) if charges.share_of(subject) > 0.0 else (year, 1.0)
-            if moved >= horizon or moved < 0 or installed_by_year[moved] != index:
-                continue
+        for subject, moved, amount in PlanSideFigures.surviving_replacements(result, index, from_year, charges.charged, installed_by_year):
+            factor = charges.escalation_factor(subject, from_year) if charges.share_of(subject) > 0.0 else 1.0
             flows.append((moved, amount.scale(factor)))
             ids.append(result.replacement_flow_provenance_ids.get(subject, ()))
         return flows, ProvenanceLedger.union_of_ids(ids)
@@ -2214,10 +2211,11 @@ class StagedEvaluator:
         self,
         stages: Tuple[Stage, ...],
         per_stage: Tuple[LifecycleCostResult, ...],
+        charged_by_stage: Tuple[Dict[str, float], ...],
         spliced: _SplicedTimeline,
         perspective: Perspective,
         parameters: EconomicParameters,
-        active: Tuple[int, ...],
+        years: StageYears,
         ledger: ProvenanceLedger,
     ) -> LifecycleCostResult:
         """Turn the spliced timeline into a result, as an ordinary evaluation does.
@@ -2230,16 +2228,17 @@ class StagedEvaluator:
         Args:
             stages: The plan as given.
             per_stage: Each stage's own evaluation.
+            charged_by_stage: What each stage pays for, for the installations whose embodied CO2 counts.
             spliced: The spliced timeline and the plan's rent increases.
             perspective: The accounting frame, for the id and actor scope.
             parameters: The assumptions.
-            active: Which stage is active in each horizon year (`StageYears.active`).
+            years: Which stage is installed and which is active in each horizon year.
             ledger: The provenance ledger every stage recorded into, which every timeline id points into.
 
         Returns:
             The plan's `LifecycleCostResult`.
         """
-        timeline = spliced.timeline
+        timeline, active = spliced.timeline, years.active
         horizon = parameters.observation_period_in_years
         # Year 1 is where the document's energy table and the monthly figure are read, so the
         # physical context comes from the state the house is in then.
@@ -2249,7 +2248,7 @@ class StagedEvaluator:
         for stage in stages:
             for subject_facts in stage.inputs.cost_facts:
                 facts_by_subject[subject_facts.subject] = subject_facts.facts
-        co2 = PlanSideFigures.splice_co2(per_stage, active, horizon)
+        co2 = PlanSideFigures.splice_co2(per_stage, [stage.from_year for stage in stages], charged_by_stage, years)
         equivalent_heat = PlanSideFigures.equivalent_annual_heat([stage.inputs.annual_heat_demand() for stage in stages], active, parameters)
         aggregation = aggregate_timeline(
             timeline=timeline,

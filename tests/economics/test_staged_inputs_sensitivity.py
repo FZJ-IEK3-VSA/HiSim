@@ -6,6 +6,7 @@ without listing the changed input is a figure whose reader would search for the 
 investment escalation rate raises a heat pump bought in year 4, so that purchase, its grant and its loan list the rate.
 """
 
+import math
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set
@@ -132,8 +133,14 @@ class Figures:
 
     @staticmethod
     def moved(before: Dict[str, Optional[float]], after: Dict[str, Optional[float]]) -> bool:
-        """Whether a band changed by more than rounding."""
-        return any(before[key] != pytest.approx(after[key], rel=1e-6, abs=1e-6) for key in before)
+        """Whether a band changed by more than rounding; a slot that gained or lost its number has changed, two empty ones have not."""
+
+        def differs(old: Optional[float], new: Optional[float]) -> bool:
+            if old is None or new is None:
+                return old is not new
+            return not math.isclose(old, new, rel_tol=1e-6, abs_tol=1e-6)
+
+        return any(differs(before[key], after[key]) for key in before)
 
     @classmethod
     def compared(cls, before: Dict[str, Any], after: Dict[str, Any], name: str) -> "tuple[List[str], List[str]]":

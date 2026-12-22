@@ -493,13 +493,12 @@ class CHP(PhysicsComponent):
 
                 # Calculate Eff_el
                 d_eff_el = self.eff_el_max - self.eff_el_min
+                maximum_power_el = control_signal * self.p_el_max
+                eff_el_real = self.eff_el_min + d_eff_el * control_signal
 
-                if control_signal * self.p_el_max < self.p_el_min:
+                if maximum_power_el * eff_el_real < self.p_el_min * self.eff_el_min:
                     maximum_power_el = self.p_el_min
                     eff_el_real = self.eff_el_min
-                else:
-                    maximum_power_el = control_signal * self.p_el_max
-                    eff_el_real = self.eff_el_min + d_eff_el * control_signal
 
                 th_power = maximum_power_th * eff_th_real
                 el_power = maximum_power_el * eff_el_real
@@ -545,13 +544,12 @@ class CHP(PhysicsComponent):
 
             # Calculate Eff_el
             d_eff_el = self.eff_el_max - self.eff_el_min
+            maximum_power_el = control_signal * self.p_el_max
+            eff_el_real = self.eff_el_min + d_eff_el * control_signal
 
-            if control_signal * self.p_el_max < self.p_el_min:
+            if maximum_power_el * eff_el_real < self.p_el_min * self.eff_el_min:
                 maximum_power_el = self.p_el_min
                 eff_el_real = self.eff_el_min
-            else:
-                maximum_power_el = control_signal * self.p_el_max
-                eff_el_real = self.eff_el_min + d_eff_el * control_signal
 
             th_power = maximum_power_th * eff_th_real
             el_power = maximum_power_el * eff_el_real
@@ -613,8 +611,8 @@ class CHP(PhysicsComponent):
         discriminant = (p_el_max * self.eff_el_min) ** 2 + 4 * (target * p_el_max * d_eff)
         sqrt_disc = math.sqrt(discriminant)
         denom = 2 * p_el_max * d_eff
-        x_1 = (-p_el_max - sqrt_disc) / denom
-        x_2 = (-p_el_max + sqrt_disc) / denom
+        x_1 = (-p_el_max * self.eff_el_min - sqrt_disc) / denom
+        x_2 = (-p_el_max * self.eff_el_min + sqrt_disc) / denom
         if 0 < x_1 < 1:
             if 0 < x_2 < 1:
                 if x_1 < x_2:

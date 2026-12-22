@@ -106,6 +106,10 @@ components:
         tags:
           - ELECTRICITY_PRODUCTION
         weight: 999
+      - from: Household.ElectricalPowerConsumption
+        tags:
+          - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+        weight: 999
   Weather:
     class: hisim.components.weather.Weather
     preset: aachen

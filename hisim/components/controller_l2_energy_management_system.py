@@ -931,7 +931,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         List[ComponentInput],
         List[ComponentInput],
     ]:
-        """Sorts dynamic Inputs and Outputs according to source weights."""
+        """Sorts dynamic Inputs and Outputs by source weight, excluding producer feeds from controlled consumption."""
         measured = DynamicConnectionChannel.MONITORED_ONLY_WEIGHT
         inputs = [elem for elem in self.my_component_inputs if elem.source_weight != measured]
 
@@ -963,7 +963,13 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
 
         production_inputs = self.get_channel_inputs(self.PRODUCTION_CHANNEL)
         consumption_uncontrolled_inputs = self.get_channel_inputs(self.CONSUMPTION_UNCONTROLLED_CHANNEL)
-        consumption_ems_controlled_inputs = self.get_channel_inputs(self.CONSUMPTION_CONTROLLED_CHANNEL)
+        producer_types = {lt.ComponentType.CHP, lt.ComponentType.FUEL_CELL}
+        input_tags_by_label = {entry.source_component_class: entry.source_tags for entry in self.my_component_inputs}
+        consumption_ems_controlled_inputs = [
+            elem
+            for elem in self.get_channel_inputs(self.CONSUMPTION_CONTROLLED_CHANNEL)
+            if not producer_types.intersection(input_tags_by_label[elem.field_name])
+        ]
 
         return (
             inputs_sorted,
@@ -1060,6 +1066,10 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         would send it the surplus minus that remainder, and its charging would alternate between the passes of a
         step.
 
+        A CHP or fuel cell is a producer the manager can ask to cover a deficit: its signal is the
+        deficit before it (zero when there is a surplus), while the electricity it actually produced is
+        added to the surplus after it.
+
         Args:
             available_surplus_electricity_in_watt: The surplus left before this participant, in W.
             stsv: The step values the participant's consumption is read from and its signal written to.
@@ -1113,12 +1123,10 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
                     available_surplus_electricity_in_watt - electricity_demand_from_current_input_component_in_watt
                 )
 
-        # these are electricity PRODUCERS
-        elif current_component_type == lt.ComponentType.CHP:
-            available_surplus_electricity_in_watt = (
-                available_surplus_electricity_in_watt + electricity_demand_from_current_input_component_in_watt
-            )
-            stsv.set_output_value(output=current_output, value=available_surplus_electricity_in_watt)
+        # these are dispatchable electricity PRODUCERS: a CHP or fuel cell covers the deficit before it
+        elif current_component_type in (lt.ComponentType.CHP, lt.ComponentType.FUEL_CELL):
+            stsv.set_output_value(output=current_output, value=max(-available_surplus_electricity_in_watt, 0.0))
+            available_surplus_electricity_in_watt += electricity_demand_from_current_input_component_in_watt
 
         elif current_component_type == lt.ComponentType.SURPLUS_CONTROLLER_DISTRICT:
             if available_surplus_electricity_in_watt > 0:
@@ -1675,16 +1683,9 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         stsv.set_output_value(self.surplus_control_is_off_channel, 0.0 if self.ems_config.incentive_signals_are_on else 1.0)
 
         # get total production and consumptions
-        production_in_watt = (
-            sum([stsv.get_input_value(component_input=elem) for elem in self.production_inputs])
-            + district_electricity_unused
-        )
-        consumption_uncontrolled_in_watt = sum(
-            [stsv.get_input_value(component_input=elem) for elem in self.consumption_uncontrolled_inputs]
-        )
-        consumption_ems_controlled_in_watt = sum(
-            [stsv.get_input_value(component_input=elem) for elem in self.consumption_ems_controlled_inputs]
-        )
+        production_in_watt = sum(stsv.get_input_value(component_input=elem) for elem in self.production_inputs) + district_electricity_unused
+        consumption_uncontrolled_in_watt = sum(stsv.get_input_value(component_input=elem) for elem in self.consumption_uncontrolled_inputs)
+        consumption_ems_controlled_in_watt = sum(stsv.get_input_value(component_input=elem) for elem in self.consumption_ems_controlled_inputs)
 
         # Production of Electricity positve sign
         # Consumption of Electricity negative sign

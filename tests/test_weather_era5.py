@@ -96,7 +96,7 @@ class TestTheRawFrame:
         assert frame.loc["2019-06-21 11:30:00+00:00", "DHI"] == pytest.approx(0.2 * noon_row["global_irradiance"], abs=1e-3)
 
     def test_the_direct_normal_irradiance_belongs_to_the_sun_of_its_own_half_hour(self, tmp_path: pathlib.Path) -> None:
-        """This sky's direct normal irradiance is 800 W/m2 at every height of the sun, so every daytime hour gives about 800."""
+        """The cloudless sky's direct normal irradiance is 800 W/m2 at every height of the sun, so every daytime hour gives about 800."""
         frame = calculation.read_era5_data(CloudlessYear.write(tmp_path, "Bilbao", CloudlessYear.rows("Bilbao")), 2019)
 
         day = frame.loc["2019-06-21 07:30:00+00:00":"2019-06-21 17:30:00+00:00", "DNI"]  # type: ignore[misc]  # pandas slices by label

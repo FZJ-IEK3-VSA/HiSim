@@ -218,7 +218,7 @@ def _finding_detail(finding: PlausibilityFinding) -> str:
 
     The effective-price and band-width hints are formatted from the finding's `context`; every other check uses its
     static hint in `_CheckHints`. The context keys are fixed per check id in `plausibility.py`, so a missing key
-    raises; only `gross_costs` is optional, and its presence says which measure judged the band width.
+    raises.
     """
     if finding.check_id == CheckIds.CHECK_EFFECTIVE_PRICE:
         return (
@@ -226,15 +226,9 @@ def _finding_detail(finding: PlausibilityFinding) -> str:
             "kWh — catches unit mix-ups"
         )
     if finding.check_id == CheckIds.CHECK_BAND_WIDTH:
-        gross_costs = finding.context.get("gross_costs")
-        measure = (
-            f"the low end is zero or below, so the width is compared with {_fmt(gross_costs)} EUR of costs before credits; "
-            if gross_costs is not None
-            else ""
-        )
         return (
-            f"over {int(finding.context['horizon_in_years'])} years; {measure}very wide bands usually "
-            "mean a band typo in the data"
+            f"over {int(finding.context['horizon_in_years'])} years, against {_fmt(finding.context['gross_costs'])} EUR of costs before "
+            "credits; very wide bands usually mean a band typo in the data"
         )
     return _CheckHints.BY_CHECK_ID.get(finding.check_id, "")
 

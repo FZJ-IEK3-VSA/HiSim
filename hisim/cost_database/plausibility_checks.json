@@ -18,8 +18,7 @@
   "equivalent_annual_cost_per_m2_range": [5.0, 80.0],
   "levelized_cost_of_heat_range": [0.05, 0.50],
   "maintenance_to_investment_npv_ratio_range": [0.02, 0.80],
-  "band_width_max_over_min_warn": 3.5,
-  "comment_band_width_over_gross_costs_warn": "Judges the total's band when its low end is zero or below, where max/min means nothing: (max - min) / gross costs, the gross costs being all costs before credits. Derived from the 3.5 above: a band around its best estimate with max/min = 3.5 is 2 * (3.5 - 1) / (3.5 + 1) = 1.1 best estimates wide, and without credits the best estimate is the gross costs.",
+  "comment_band_width_over_gross_costs_warn": "The width of the total's band, (max - min) / gross costs, the gross costs being all costs before credits. A band around its best estimate with max/min = 3.5 is 2 * (3.5 - 1) / (3.5 + 1) = 1.1 best estimates wide, and without credits the best estimate is the gross costs.",
   "band_width_over_gross_costs_warn": 1.1,
   "reconciliation_tolerance": 1e-6
 }

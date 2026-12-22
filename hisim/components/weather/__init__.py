@@ -20,9 +20,11 @@ Note on the package layout:
       the post-processing and the repository. Hashing those into every weather key would throw the
       cached series away on edits that cannot change a single number in it.
     - ``config.py`` -- :class:`WeatherConfig`, the station catalogue :class:`LocationEnum` and the
-      ``weather_identity`` sizing fact.
-    - ``weather.py`` -- the :class:`Weather` component: outputs, the cache lookup, the repository
-      entries and the 24 h forecast.
+      sizing fact ``heating_reference_temperature_in_celsius``.
+    - ``preparation.py`` -- the weather's step of the preparation phase: it looks the series up in the
+      cache or has it computed, and holds the finished :class:`WeatherYearSeries`.
+    - ``weather.py`` -- the :class:`Weather` component: outputs, the run's window of the prepared series
+      and the 24 h forecast in the repository.
 
 Note on the lazy facade:
     The names below resolve on first access (PEP 562), so that importing

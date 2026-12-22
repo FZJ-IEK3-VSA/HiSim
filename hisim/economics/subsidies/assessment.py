@@ -92,7 +92,8 @@ class SubsidyContext:
         """Return the statement that covers a condition field: its own, else the nearest one above it, else None.
 
         Example: with ``{"building.existing_heating": REQUEST}`` the field ``building.existing_heating.energy_carrier``
-        is covered by that statement; ``building.construction_year`` is not.
+        is covered by that statement; ``building.construction_year`` is not. A statement covering a field below its own
+        comes without its request pointer, which names the field it was made for (`StatedProvenance.for_another_value`).
 
         Args:
             dotted: The condition field, e.g. ``"applicant.actor"``.
@@ -113,7 +114,7 @@ class SubsidyContext:
         for length in range(len(parts) - 1, 1, -1):
             statement = self.stated_origins.get(".".join(parts[:length]))
             if statement is not None:
-                return statement
+                return statement.for_another_value()
         return None
 
     def resolve_field(self, dotted: str, measure: Optional[ComponentCostFacts]) -> Tuple[bool, Any]:

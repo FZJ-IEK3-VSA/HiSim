@@ -111,10 +111,10 @@ class RegisterStatement:
         """Return the record of the age a register asset is priced at: its stated age, else its installation year.
 
         Example: a boiler the request dates to 2008 becomes ``existing_assets.GAS_HEATER.installation_year`` = 2008,
-        origin REQUEST; one dated by the mid-life default is CONFIG_OVERRIDE with the default named in `detail`, since
-        the translator set it. A subject an earlier stage of a staged plan bought is aged by its stated age, recorded
-        as ``existing_assets.<class>.stated_age_in_years`` in years; an installation year has the unit
-        `ParameterProvenance.CALENDAR_YEAR_UNIT`.
+        origin REQUEST, with the request pointer the register states for it; one dated by the mid-life default is
+        CONFIG_OVERRIDE with the default named in `detail`, since the translator set it. A subject an earlier stage of a
+        staged plan bought is aged by its stated age, recorded as ``existing_assets.<class>.stated_age_in_years`` in
+        years; an installation year has the unit `ParameterProvenance.CALENDAR_YEAR_UNIT`.
 
         Args:
             asset: The register entry.
@@ -140,6 +140,7 @@ class RegisterStatement:
             detail=RegisterStatement.YEAR_DETAILS[origin],
             unit=ParameterProvenance.CALENDAR_YEAR_UNIT,
             source_text=RegisterStatement.SOURCE_TEXT,
+            request_pointer=asset.installation_year_request_pointer,
         )
 
     @staticmethod

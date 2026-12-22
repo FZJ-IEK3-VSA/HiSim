@@ -43,6 +43,7 @@ from hisim.renovisor.kpis import KpiBuilder, KpiDocument, LifecycleCo2
 from hisim.renovisor.layers import ElementAreas, EnvelopeLayers
 from hisim.renovisor.request import House, Request
 from hisim.renovisor.emitters import DesignDaySupply
+from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.translate import BaseFiles, TranslatedSystem
 from hisim.renovisor.provenance import MissingField, Period
 from hisim.simulationparameters import SimulationParameters
@@ -266,7 +267,8 @@ class ResultBuilder:
         realized = reading.model
         house = House.from_dict(self._applied.house)
         areas = ElementAreas.resolve(RealizedRecord.building_config(realized), house)
-        layers = EnvelopeLayers.of(self._applied.layers, areas)
+        measure_paths = {layer.measure_id: InventoryPaths.package_measure_of(self._request.document, layer.measure_id) for layer in self._applied.layers}
+        layers = EnvelopeLayers.of(self._applied.layers, areas, measure_paths)
         period = Period.from_parameters(self._parameters)
         country = self._country()
 

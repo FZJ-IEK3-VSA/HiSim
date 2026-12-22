@@ -18,7 +18,7 @@ from hisim.renovisor.layers import ElementAreas, EnvelopeLayers, SimulatedEnvelo
 from hisim.renovisor.request import House, Material
 from hisim.renovisor.vocabulary import ThermalElement
 
-from tests.renovisor.test_kpis import a_material, build, document_of, layers_of, one_day
+from tests.renovisor.test_kpis import a_material, build, document_of, layers_of, measure_paths_of, one_day
 
 pytestmark = pytest.mark.base
 
@@ -77,7 +77,7 @@ class TestTheRecords:
 
     def test_no_area_no_record(self):
         """An element of no area has no statement either."""
-        layer = EnvelopeLayers.of((_layer(),), ElementAreas(areas={}, statements={})).all()[0]
+        layer = EnvelopeLayers.of((_layer(),), ElementAreas(areas={}, statements={}), measure_paths_of(_layer())).all()[0]
         assert layer.area_record() is None
 
 
@@ -100,7 +100,7 @@ class TestRecordingTheInputs:
 
     def test_a_layer_whose_figure_could_not_be_computed_is_refused(self):
         """The caller asks only for a figure it publishes; a layer without an area means it should not have."""
-        layers = EnvelopeLayers.of((_layer(),), ElementAreas(areas={}, statements={}))
+        layers = EnvelopeLayers.of((_layer(),), ElementAreas(areas={}, statements={}), measure_paths_of(_layer()))
         with pytest.raises(ValueError, match="no recorded footprint or area"):
             layers.record_embodied_co2_inputs(ProvenanceLedger())
 

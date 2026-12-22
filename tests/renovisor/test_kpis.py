@@ -121,7 +121,12 @@ def layers_of(*additions: AddedLayer) -> EnvelopeLayers:
         areas={element: 100.0 for element in ThermalElement},
         statements={element: StatedProvenance(ParameterOrigin.REQUEST, source_text="a test", detail="a test") for element in ThermalElement},
     )
-    return EnvelopeLayers.of(additions, areas)
+    return EnvelopeLayers.of(additions, areas, measure_paths_of(*additions))
+
+
+def measure_paths_of(*additions: AddedLayer) -> Dict[str, str]:
+    """Return a request path per measure of the additions, as if the package listed them in this order."""
+    return {addition.measure_id: f"package.measures[{index}]" for index, addition in enumerate(additions)}
 
 
 def a_material() -> Material:
@@ -306,6 +311,7 @@ def test_a_layer_with_no_element_area_makes_the_whole_figure_missing() -> None:
             ),
         ),
         areas,
+        {"rolled_out_attic_insulation": "package.measures[0]"},
     )
 
     block = build(document_of({}), one_day(), layers)

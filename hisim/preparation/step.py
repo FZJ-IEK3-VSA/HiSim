@@ -45,6 +45,9 @@ class PreparedKind(enum.Enum):
     #: An array's AC, DC and solar power divided by its peak power, over the run's window. The value is the artifact kind
     #: the PV producer always filed its entries under.
     PV_POWER_RATIO_SERIES = "pv_series"
+    #: The solar gains through a building's windows over the run's window. The value is the artifact kind the gains'
+    #: producer always filed its entries under.
+    BUILDING_SOLAR_GAIN_SERIES = "building_solar_gains"
 
 
 @dataclass(frozen=True)

@@ -67,7 +67,6 @@ def test_building() -> None:
     # Set Weather
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
     my_weather = weather.Weather(config=my_weather_config, my_simulation_parameters=my_simulation_parameters)
-    fft.prepare_alone(my_weather, repo)
     t_four = time.perf_counter()
     log.profile(f"T3: {t_four - t_three}")
 
@@ -88,8 +87,7 @@ def test_building() -> None:
         config=my_residence_config,
         my_simulation_parameters=my_simulation_parameters,
     )
-    my_residence.set_sim_repo(repo)
-    my_residence.i_prepare_simulation()
+    fft.prepare_together(repo, my_weather, my_residence)
 
     # Occupancy
     my_occupancy_config = loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")

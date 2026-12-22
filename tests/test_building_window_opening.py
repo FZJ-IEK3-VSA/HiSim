@@ -188,7 +188,7 @@ class EmitterDay:
             config=config,
             my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
         )
-        building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
+        OneDaySnapshot.hand_over_the_synthetic_day(building)
         source_outputs = OneDaySnapshot.wire_synthetic_inputs(building, OneDaySnapshot.SCALED_VARIANT_NAME)
         heating_season_source = source_outputs["heating_season_channel"]
         sources = list(source_outputs.values())
@@ -391,7 +391,7 @@ def test_a_building_heated_above_its_cooling_set_temperature_builds(redirected_s
         config=OneDaySnapshot.config_for(OneDaySnapshot.DEFAULT_VARIANT_NAME),
         my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
     )
-    building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
+    OneDaySnapshot.hand_over_the_synthetic_day(building)
     source_outputs = OneDaySnapshot.wire_synthetic_inputs(building)
     input_vectors = OneDaySnapshot.input_vectors_for(
         OneDaySnapshot.DEFAULT_VARIANT_NAME, set_heating_temperature_in_celsius=28.0
@@ -446,7 +446,7 @@ class RaisedDay:
             config=dataclasses.replace(OneDaySnapshot.config_for(OneDaySnapshot.SCALED_VARIANT_NAME), enable_opening_windows=False),
             my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
         )
-        building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
+        OneDaySnapshot.hand_over_the_synthetic_day(building)
         source_outputs = OneDaySnapshot.wire_synthetic_inputs(building, OneDaySnapshot.SCALED_VARIANT_NAME)
         fft.add_global_index_of_components([*source_outputs.values(), building])
         stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs.values(), building]))

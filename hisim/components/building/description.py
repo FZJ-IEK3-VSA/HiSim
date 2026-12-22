@@ -4,7 +4,8 @@ A building description lists the envelope elements with their areas, U-values an
 that receive solar gains, the air change rates and the air volume, the ISO 13790 thermal mass and surface quantities,
 the apartment count and the thermal-bridging surcharge. ``BuildingModelParameters`` computes the conductances, capacities
 and the maximum heating demand from it and from nothing else of the building. A TABULA building gets its description
-from the TABULA building derivation (:meth:`BuildingDescription.from_tabula`).
+from the TABULA building derivation (``TabulaBuildingDerivation(config).description`` in ``tabula_derivation.py``).
+This module imports no other module of HiSim, so every other module of the building package can import it.
 
 Every class checks its own fields when it is built and refuses a wrong value by field name and value: a number must be
 an ``int`` or a ``float`` and finite (a ``bool`` is refused, nothing is coerced), and it must lie in the range its class
@@ -15,12 +16,9 @@ declares. Reading a description from a dictionary (``from_dict``) checks the wri
 import math
 from dataclasses import dataclass, fields, is_dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Callable, ClassVar, Mapping, Optional, Tuple, Type, TypeVar, get_args, get_origin, get_type_hints
+from typing import Callable, ClassVar, Mapping, Optional, Tuple, Type, TypeVar, get_args, get_origin, get_type_hints
 
 from dataclasses_json import Undefined, dataclass_json
-
-if TYPE_CHECKING:
-    from hisim.components.building.config import BuildingConfig
 
 
 @dataclass(frozen=True)
@@ -431,27 +429,3 @@ class BuildingDescription:
                 f"{owner}.effective_mass_area_in_m2 must be at most total_internal_surface_area_in_m2 "
                 f"({self.total_internal_surface_area_in_m2!r}), not {self.effective_mass_area_in_m2!r}"
             )
-
-    @classmethod
-    def from_tabula(cls, config: "BuildingConfig") -> "BuildingDescription":
-        """Return the description of the TABULA building a configuration specifies: the TABULA building derivation.
-
-        The derivation reads the TABULA row the configuration's ``building_code`` names, scales it to the configured
-        floor area, applies the configured area, U-value and apartment overrides and takes C_m and A_m from the
-        configured heat capacity class. Its ``source`` names the code, the class and every override that acted.
-
-        Args:
-            config: A building configuration that names a TABULA code.
-
-        Returns:
-            The building description of that TABULA building.
-
-        Raises:
-            ValueError: If the row has no consistent windows, or the derived description is refused by its ranges.
-        """
-        # Imported here because the derivation module builds descriptions and therefore imports this one.
-        from hisim.components.building.tabula_derivation import (  # pylint: disable=import-outside-toplevel
-            TabulaBuildingDerivation,
-        )
-
-        return TabulaBuildingDerivation(config).description

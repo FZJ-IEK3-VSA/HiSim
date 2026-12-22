@@ -15,7 +15,7 @@ The module contains the following classes:
     6. class Window - taken from the RC simulator project, calculates for example solar gains through windows.
     7. class BuildingModelParameters - computes the model parameters of the building from its building description
     8. class BuildingDescription - every quantity the model parameters need, in final form; a TABULA building gets
-       it from the TABULA building derivation (BuildingDescription.from_tabula)
+       it from the TABULA building derivation (TabulaBuildingDerivation(config).description)
 
 Note on the EPISCOPE/TABULA project:
      Ths project involves a collection of multiple typologies of residences from 12 European countries, listing among others,

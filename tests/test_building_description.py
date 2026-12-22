@@ -6,10 +6,13 @@ windows must be a tuple of windows; the apartment count must be an integer of at
 must not exceed the total internal surface area; a window's azimuth must be
 ``None`` exactly when it is horizontal. A dictionary with a key the classes do not know is refused, at the top level
 and inside a nested element or window. Reading from a dictionary converts nothing: a written value that is not of the
-kind its field holds is refused by the path to it, and so is a missing field.
+kind its field holds is refused by the path to it, and so is a missing field. The module of the description classes
+imports no other module of HiSim.
 """
 
+import ast
 import dataclasses
+import inspect
 import math
 from typing import Any, Optional
 
@@ -17,6 +20,7 @@ import pytest
 from dataclasses_json.undefined import UndefinedParameterError
 
 from hisim.components.building import BuildingDescription, ElementDescription, OpaqueElementDescription, WindowDescription
+from hisim.components.building import description as description_module
 from hisim.components.building.description import (
     Range,
     Ranges,
@@ -513,3 +517,15 @@ def test_a_written_effective_mass_area_above_the_total_internal_surface_area_is_
     """Fails if the rule holds for a description built in Python and not for one read from a dictionary."""
     with pytest.raises(ValueError, match=r"BuildingDescription\.effective_mass_area_in_m2 must be at most"):
         read(BuildingDescription, written_with(("effective_mass_area_in_m2",), 900.0))
+
+
+@pytest.mark.base
+def test_the_description_module_imports_no_other_module_of_hisim() -> None:
+    """Fails if ``description.py`` imports a HiSim module, also inside a function or for type checking only.
+
+    Every other module of the building package imports the description classes; an import back would close a circle.
+    """
+    tree = ast.parse(inspect.getsource(description_module))
+    imported = [alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names]
+    imported += [node.module or "." for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
+    assert not [name for name in imported if name.startswith(("hisim", "."))]

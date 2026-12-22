@@ -40,7 +40,7 @@ Consequence: `BuildingConfig.description: Optional[BuildingDescription]`, writte
 
 **D3 — No partial overrides of the new quantities on a TABULA building in YAML** (owner, 2026-11-26). Every such override
 would be one more "configured or row" branch. Consequence: in Python,
-`dataclasses.replace(BuildingDescription.from_tabula(config), ...)` is the way; a key of the description written flat
+`dataclasses.replace(TabulaBuildingDerivation(config).description, ...)` is the way; a key of the description written flat
 beside `building_code` is an unknown key and refused (R4).
 
 **D4 — `building_heat_capacity_class` becomes `Optional`: mandatory and one of its five names with a code, refused with
@@ -156,8 +156,8 @@ the other commits.
   building specified so is a TABULA building.
 - **Explicit building specification**: a `description` block, a building description written in full by hand. A building
   specified so is an explicit building.
-- **TABULA building derivation**: `BuildingDescription.from_tabula(config)`, which turns a TABULA building specification
-  into a building description.
+- **TABULA building derivation**: `TabulaBuildingDerivation(config)`, which turns a TABULA building specification
+  into a building description, its `description`.
 - **Model parameters**: what `BuildingModelParameters` computes from a building description, the same for both
   specifications: conductances, capacities, maximum demand.
 - **Realized record**: `realized.energy_system.yaml`, the file a run writes about what it built
@@ -181,7 +181,7 @@ TABULA building specification                      explicit building specificati
           │                                                      │
           ▼                                                      │
 TABULA building derivation                                       │
-BuildingDescription.from_tabula(config):                         │
+TabulaBuildingDerivation(config).description:                    │
 row lookup, scaling, U weighting, b rule,                        │
 door estimate, windows per direction, class table                │
           │                                                      │
@@ -193,8 +193,8 @@ door estimate, windows per direction, class table                │
 ```
 
 - The TABULA building derivation is today's pipeline (`get_building_from_tabula`, `get_building_area_parameters`,
-  `get_building_heat_transfer_parameters`, the class table of `get_constants`, `get_number_of_apartments`), behind one
-  function that returns a `BuildingDescription`. The flat overrides act here and only here. The rule "a configured
+  `get_building_heat_transfer_parameters`, the class table of `get_constants`, `get_number_of_apartments`), in one
+  class whose `description` is the `BuildingDescription`. The flat overrides act here and only here. The rule "a configured
   U-value fixes b" with the floor's 0.5, the door estimate for `A_Door_1 = 0`, the thermal-bridging surcharge 0 read as
   0.1, the window rescaling over the reference window area and the apartment count derived from the row, truncated by
   `int()` and at least one (D16), stay here and reach no explicit building.

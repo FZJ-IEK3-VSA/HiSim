@@ -43,7 +43,7 @@ from hisim.config import (
 from hisim.components.building.building import Building
 from hisim.components.configuration import PhysicsConfig
 from hisim.components.weather import Weather
-from hisim.components import configuration
+from hisim.components.shared import HouseholdWarmWaterDemandConfig
 from hisim.simulationparameters import SimulationParameters
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass, KpiEntry, KpiHelperClass
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
@@ -230,7 +230,9 @@ class SimpleHotWaterStorageConfig(ConfigBase):
     #: difference. It should be checked how much energy the storage lost over the simulated
     #: period; the accepted loss in kWh/day is on p. 2 of
     #: https://www.bdh-industrie.de/fileadmin/user_upload/ISH2019/Infoblaetter/Infoblatt_Nr_74_Energetische_Bewertung_Warmwasserspeicher.pdf
-    heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = 2.0
+    heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = dataclasses.field(
+        default=2.0, metadata={"unit": lt.Units.WATT_PER_SQUARE_METER_PER_KELVIN}
+    )
     #: With the exchanger the outlet temperature is the vessel's mean; without it the vessel
     #: stratifies and a mixing factor is computed instead. The stratified mode still causes
     #: problems, which is why the exchanger is the default.
@@ -369,7 +371,9 @@ class SimpleDHWStorageConfig(ConfigBase):
     component_id: ComponentID
     #: Heat the vessel loses to its surroundings, per square metre of surface and kelvin of
     #: difference.
-    heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = 0.36
+    heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = dataclasses.field(
+        default=0.36, metadata={"unit": lt.Units.WATT_PER_SQUARE_METER_PER_KELVIN}
+    )
     #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
     #: postprocessing look the vessel up in the cost database instead.
     device_co2_footprint_in_kg: Optional[float] = None
@@ -3008,7 +3012,7 @@ class SimpleDHWStorage(SimpleWaterStorage):
             water_mass_in_kg=self.water_mass_in_storage_in_kg, component_name=self.component_name
         )
         storage_surface_in_m2 = self.calculate_surface_area_of_storage(storage_volume_in_liter=volume_in_liter)
-        warm_water_demand = configuration.HouseholdWarmWaterDemandConfig
+        warm_water_demand = HouseholdWarmWaterDemandConfig
         self.tank = DhwTankProperties(
             heat_capacity_in_joule_per_kelvin=self.water_mass_in_storage_in_kg * hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K,
             loss_coefficient_in_watt_per_kelvin=(

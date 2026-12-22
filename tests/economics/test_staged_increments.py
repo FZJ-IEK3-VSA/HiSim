@@ -19,6 +19,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import pytest
 
 from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.catalog_entries import DeviceEntry
 from hisim.economics.database import CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, ExistingAsset
@@ -36,6 +37,7 @@ from tests.economics.synthetic_stages import (
     brownfield_perspective,
     device_facts,
     entry_signature,
+    human_judgement_provenance,
     inventory_register,
     synthetic_catalog,
     write_database,
@@ -72,11 +74,13 @@ def fixture_database(tmp_path_factory) -> CostDatabase:
                 "embodied_co2": {"value": 0.0, "per_unit": "kW"},
                 "vat_rate": 0.0,
                 "price_basis": "NET",
-                "source_ids": ["src_staged_test"],
+                "price_scope": "installed",
                 "notes": "Synthetic PV price for the increment tests.",
             }
         ]
     }
+    for row in devices["entries"]:
+        row["provenance"] = human_judgement_provenance(row, DeviceEntry.provenance_keys(), "src_staged_test")
     with open(f"{directory}/devices_{SyntheticPlan.COUNTRY}.json", "w", encoding="utf-8") as handle:
         json.dump(devices, handle)
     return CostDatabase(directory)

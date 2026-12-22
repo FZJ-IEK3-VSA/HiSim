@@ -308,6 +308,12 @@ class MockPVSystemConfig(ConfigBase):
         """A south-facing roof array."""
         return cls(component_id=ComponentID(name=name))
 
+    @preset
+    @classmethod
+    def preset_pinned(cls, name: str) -> "MockPVSystemConfig":
+        """A south-facing roof array with its peak power pinned at 5 kWp."""
+        return cls(component_id=ComponentID(name=name), power_in_watt=5000.0)
+
 
 class MockPVSystem(MockComponent, PhysicsComponent):
     """Produces electricity from the outside temperature (a toy stand-in for irradiance).
@@ -780,12 +786,19 @@ class MockBoilerConfig(ConfigBase):
     component_id: ComponentID
     power_in_watt: float = field(default=3000.0, metadata={UNIT: lt.Units.WATT})
     efficiency: float = field(default=0.9, metadata={UNIT: lt.Units.ANY})
+    installation_year: Optional[int] = None
 
     @preset
     @classmethod
     def preset_condensing(cls, name: str) -> "MockBoilerConfig":
         """A 3 kW condensing boiler."""
         return cls(component_id=ComponentID(name=name))
+
+    @preset
+    @classmethod
+    def preset_aged(cls, name: str) -> "MockBoilerConfig":
+        """A 3 kW condensing boiler installed in 1985."""
+        return cls(component_id=ComponentID(name=name), installation_year=1985)
 
 
 class MockBoiler(MockComponent, PhysicsComponent):

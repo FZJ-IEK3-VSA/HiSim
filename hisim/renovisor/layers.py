@@ -5,7 +5,7 @@ a renovation (decision Q22). Under rule 5 of the contract the request carries th
 properties rather than its id, so the footprint travels on the layer itself and no database is
 read here::
 
-    layers = EnvelopeLayers.of(applied.layers, areas)
+    layers = EnvelopeLayers.of(applied.layers, areas, measure_paths)
     layers.total_embodied_co2_in_kg()      # 3 614.5
 
 Where an area comes from: the area the ``Building`` of the realized energy-system record
@@ -20,10 +20,17 @@ the reason named, because half a building's insulation is not a smaller answer t
 carbon did this cost", it is a wrong one.
 """
 
+import copy
+import dataclasses
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, Mapping, Optional, Sequence, Tuple
+from enum import Enum
+import math
+import threading
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
 from hisim.renovisor.apply import AddedLayer
+from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request import House, Material
 from hisim.renovisor.vocabulary import ThermalElement
 
@@ -63,6 +70,19 @@ class SimulatedEnvelope:
     #: The name the rebuilt ``BuildingConfig`` carries. It never reaches a file.
     BUILDING_COMPONENT: ClassVar[str] = "Building"
 
+    #: The computed ``BuildingModelParameters`` by the frozen configuration mapping and design temperature.
+    #: A shared-cache hit gives the calling envelope its own deep copy, matching a fresh computation;
+    #: within one envelope :meth:`information` also memoizes the result in ``_information``. The cache
+    #: is bounded: inserting past :attr:`INFORMATION_CACHE_CAPACITY` evicts its oldest entry (FIFO).
+    _INFORMATION: ClassVar[Dict[Tuple[Any, Any], Any]] = {}
+
+    #: Guards reads, writes, and FIFO eviction on :attr:`_INFORMATION`.
+    _INFORMATION_LOCK: ClassVar[threading.Lock] = threading.Lock()
+
+    #: The most entries :attr:`_INFORMATION` keeps; zero disables the shared cache. A negative or
+    #: non-integer value raises on the next :meth:`information` call.
+    INFORMATION_CACHE_CAPACITY: ClassVar[int] = 256
+
     def __init__(
         self, building_config: Mapping[str, Any], heating_reference_temperature_in_celsius: Optional[float] = None
     ) -> None:
@@ -81,17 +101,101 @@ class SimulatedEnvelope:
         code = self._config.get(self.BUILDING_CODE_KEY)
         return code if isinstance(code, str) and code else None
 
+    @classmethod
+    def _freeze(cls, value: Any) -> Any:
+        """Return a type-tagged hashable representation of one configuration value.
+
+        The tags keep values Python compares equal but the building treats apart: ``True``, ``1``
+        and ``1.0``; a list and a tuple; a set and a frozenset; and mapping keys such as ``1`` and
+        ``"1"``. A mapping becomes a frozenset of frozen key/value pairs so key order does not
+        matter. A value of an unsupported type raises ``TypeError`` rather than falling back to
+        its ``repr``, which could collide with another value.
+        """
+        if value is None:
+            frozen: Any = ("none",)
+        elif isinstance(value, Enum):
+            frozen = ("enum", type(value).__module__, type(value).__qualname__, cls._freeze(value.value))
+        elif isinstance(value, float):
+            frozen = ("float_nan",) if math.isnan(value) else (type(value).__name__, value)
+        elif isinstance(value, (bool, int, str, bytes)):
+            frozen = (type(value).__name__, value)
+        elif dataclasses.is_dataclass(value) and not isinstance(value, type):
+            frozen = (
+                "dataclass",
+                type(value).__module__,
+                type(value).__qualname__,
+                tuple(
+                    (field.name, cls._freeze(getattr(value, field.name)))
+                    for field in dataclasses.fields(value)
+                ),
+            )
+        elif isinstance(value, Mapping):
+            frozen = (
+                "mapping",
+                frozenset((cls._freeze(key), cls._freeze(child)) for key, child in value.items()),
+            )
+        elif isinstance(value, list):
+            frozen = ("list", tuple(cls._freeze(child) for child in value))
+        elif isinstance(value, tuple):
+            frozen = ("tuple", tuple(cls._freeze(child) for child in value))
+        elif isinstance(value, (set, frozenset)):
+            frozen = (
+                "frozenset" if isinstance(value, frozenset) else "set",
+                frozenset(cls._freeze(child) for child in value),
+            )
+        else:
+            raise TypeError(
+                f"SimulatedEnvelope cannot freeze a configuration value of type {type(value).__name__}"
+            )
+        return frozen
+
+    @classmethod
+    def _information_cache_capacity(cls) -> int:
+        """Return the validated shared-cache capacity; zero disables the cache."""
+        capacity = cls.INFORMATION_CACHE_CAPACITY
+        if isinstance(capacity, bool) or not isinstance(capacity, int):
+            raise TypeError(
+                "SimulatedEnvelope.INFORMATION_CACHE_CAPACITY must be an int, "
+                f"got {type(capacity).__name__}"
+            )
+        if capacity < 0:
+            raise ValueError(
+                f"SimulatedEnvelope.INFORMATION_CACHE_CAPACITY must be zero or positive, got {capacity}"
+            )
+        return capacity
+
     def information(self) -> Any:
         """Return the ``BuildingModelParameters`` the run's ``Building`` computes, built once.
 
         The configuration is rebuilt the way the run builds it: ``for_tabula_code`` with the
         archetype, the apartment count and the floor area, then every other field of the mapping
-        on top, then the design temperature when one was given.
+        on top, then the design temperature when one was given. The result is memoized by that
+        rebuilt configuration in the process-wide cache and by this envelope; a cache hit gives
+        this envelope an independent copy, since the computation is pure.
 
         Raises:
-            ValueError: If the mapping names no archetype; a caller checks :meth:`building_code`.
+            ValueError: If the mapping names no archetype; a caller checks :meth:`building_code`,
+                or if ``INFORMATION_CACHE_CAPACITY`` is negative.
+            TypeError: If ``INFORMATION_CACHE_CAPACITY`` is not an integer.
         """
+        capacity = type(self)._information_cache_capacity()
+        cache = type(self)._INFORMATION
+        lock = type(self)._INFORMATION_LOCK
+        with lock:
+            while len(cache) > capacity:
+                del cache[next(iter(cache))]
         if self._information is not None:
+            return self._information
+        temperature_key: Any = (
+            None
+            if self._temperature is None
+            else (("float_nan",) if math.isnan(self._temperature) else float(self._temperature))
+        )
+        key = (self._freeze(self._config), temperature_key)
+        with lock:
+            cached = cache.get(key)
+        if cached is not None:
+            self._information = copy.deepcopy(cached)
             return self._information
         code = self.building_code()
         if code is None:
@@ -115,6 +219,13 @@ class SimulatedEnvelope:
         if self._temperature is not None:
             config.heating_reference_temperature_in_celsius = float(self._temperature)
         self._information = BuildingModelParameters(config)
+        if capacity > 0:
+            copied = copy.deepcopy(self._information)
+            with lock:
+                if key not in cache:
+                    while len(cache) >= capacity:
+                        del cache[next(iter(cache))]
+                cache[key] = copied
         return self._information
 
     def stated_area(self, element: ThermalElement) -> Optional[float]:
@@ -156,7 +267,9 @@ class ElementAreas:
 
     Args:
         areas: Area in square metres per element, for every element a number was found for.
-        sources: Where each of those numbers came from, as a phrase for the payload's ``source``.
+        statements: Where each of those numbers came from: REQUEST naming the request field for an area the request
+            states (`InventoryPaths.element_field`), SIMULATION_OUTPUT for the Building's scaled TABULA area; the
+            detail of each is the phrase naming the file and field it was read from.
     """
 
     #: The suffix a ``BuildingConfig`` envelope area field carries.
@@ -168,10 +281,10 @@ class ElementAreas:
     #: The request block holding the same five areas.
     REQUEST_BLOCK: ClassVar[str] = "house.building"
 
-    def __init__(self, areas: Mapping[ThermalElement, float], sources: Mapping[ThermalElement, str]) -> None:
-        """Store the resolved areas and the phrase naming where each came from."""
+    def __init__(self, areas: Mapping[ThermalElement, float], statements: Mapping[ThermalElement, StatedProvenance]) -> None:
+        """Store the resolved areas and the statement of where each came from."""
         self._areas = dict(areas)
-        self._sources = dict(sources)
+        self._statements = dict(statements)
 
     @classmethod
     def config_field(cls, element: ThermalElement) -> str:
@@ -201,7 +314,7 @@ class ElementAreas:
             stated area) is absent from the result, which :meth:`area_of` reports as ``None``.
         """
         areas: Dict[ThermalElement, float] = {}
-        sources: Dict[ThermalElement, str] = {}
+        statements: Dict[ThermalElement, StatedProvenance] = {}
         envelope = SimulatedEnvelope(building_config)
         code = envelope.building_code()
         for element in ThermalElement:
@@ -212,18 +325,40 @@ class ElementAreas:
                 if area is None:
                     continue
                 areas[element] = area
-                sources[element] = (
-                    f"realized.energy_system.yaml: Building.config.{field_name}"
+                # A stated config area is the request's, which the translator wrote; otherwise the Building computed it.
+                statements[element] = (
+                    cls.request_area(element, f"realized.energy_system.yaml: Building.config.{field_name}")
                     if stated is not None
-                    else f"realized.energy_system.yaml: the Building's {field_name}, the TABULA row "
-                    f"{code}'s area scaled to the conditioned floor area (the request states none)"
+                    else StatedProvenance(
+                        ParameterOrigin.SIMULATION_OUTPUT,
+                        detail=f"realized.energy_system.yaml: the Building's {field_name}, the TABULA row "
+                        f"{code}'s area scaled to the conditioned floor area (the request states none)",
+                    )
                 )
                 continue
             from_request = house.element(element.value).area_in_m2
             if from_request is not None:
                 areas[element] = float(from_request)
-                sources[element] = f"the request: {cls.request_path(element)}"
-        return cls(areas=areas, sources=sources)
+                statements[element] = cls.request_area(element, f"the request: {cls.request_path(element)}")
+        return cls(areas=areas, statements=statements)
+
+    @staticmethod
+    def request_area(element: ThermalElement, detail: str) -> StatedProvenance:
+        """Return the statement of an element area the request states: REQUEST, naming its field and pointing at it.
+
+        Example: the facade's area is REQUEST with the source text
+        ``home_inventory.building_config.envelope_details.facade.area_in_m2`` and the request pointer
+        ``/home_inventory/building_config/envelope_details/facade/area_in_m2``.
+
+        Args:
+            element: The envelope element.
+            detail: Where the area was read, e.g. the realized record's Building field.
+
+        Returns:
+            The statement.
+        """
+        path = InventoryPaths.element_field(element, "area_in_m2")
+        return StatedProvenance(ParameterOrigin.REQUEST, source_text=path, detail=detail, request_pointer=InventoryPaths.pointer(path))
 
     def area_of(self, element: ThermalElement) -> Optional[float]:
         """Return one element's area in square metres, or ``None`` when neither source had it."""
@@ -231,7 +366,12 @@ class ElementAreas:
 
     def source_of(self, element: ThermalElement) -> str:
         """Return the phrase naming where one element's area came from, or a stated absence."""
-        return self._sources.get(element, f"no area for {element.value}")
+        statement = self._statements.get(element)
+        return (statement.detail or "") if statement is not None else f"no area for {element.value}"
+
+    def statement_of(self, element: ThermalElement) -> Optional[StatedProvenance]:
+        """Return the statement of where one element's area came from, or ``None`` when it has no area."""
+        return self._statements.get(element)
 
 
 @dataclass(frozen=True)
@@ -246,7 +386,22 @@ class EnvelopeLayer:
             ``None`` when it has none.
         area_source: Where that area came from, as a phrase for the payload's ``source``.
         measure_id: The catalogue measure that added the layer.
+        area_statement: Where that area came from, as the origin its ledger record states (`ElementAreas`), or
+            ``None`` when it has none.
+        material_pointer: The JSON Pointer of the request field naming the layer's material, e.g.
+            ``/package/measures/2/options/material``, which the footprint's record points at.
     """
+
+    #: The unit of the footprint and of the area records.
+    FOOTPRINT_UNIT: ClassVar[str] = "kg/m2"
+    AREA_UNIT: ClassVar[str] = "m2"
+    #: The source text of the footprint: the request field naming the material, and where its footprint is read.
+    FOOTPRINT_SOURCE_TEXT: ClassVar[str] = (
+        "package.measures[id={measure_id}].options.material = {asp_id}: co2_footprint_a1_a3_c3_c4_kg_m2 of that "
+        "material's row in the contract's materials.yaml"
+    )
+    #: The request path of the field naming a layer's material, below its measure's path ``package.measures[i]``.
+    MATERIAL_PATH: ClassVar[str] = "{measure_path}.options.material"
 
     element: ThermalElement
     material: Material
@@ -254,6 +409,8 @@ class EnvelopeLayer:
     area_in_m2: Optional[float]
     area_source: str
     measure_id: str
+    area_statement: Optional[StatedProvenance] = None
+    material_pointer: Optional[str] = None
 
     def volume_in_m3(self) -> Optional[float]:
         """Return the installed volume in cubic metres, or ``None`` when the area is unknown."""
@@ -271,6 +428,35 @@ class EnvelopeLayer:
         if self.area_in_m2 is None or self.material.co2_footprint_a1_a3_c3_c4_kg_m2 is None:
             return None
         return self.material.co2_footprint_a1_a3_c3_c4_kg_m2 * self.area_in_m2
+
+    def footprint_record(self) -> Optional[ParameterProvenance]:
+        """Return the record of the material's CO2 footprint per square metre, or ``None`` when the request states none.
+
+        Example: an EPS layer of the measure ``external_insulation`` is ``materials.eps_rigid_board.co2_footprint_a1_a3_c3_c4_kg_m2``
+        = 11.42 kg/m2, REQUEST, with the source text naming ``package.measures[id=external_insulation].options.material``
+        and the request pointer of that field (`material_pointer`): the request names the material, whose row states
+        the footprint.
+        """
+        footprint = self.material.co2_footprint_a1_a3_c3_c4_kg_m2
+        if footprint is None:
+            return None
+        statement = StatedProvenance(
+            ParameterOrigin.REQUEST,
+            source_text=self.FOOTPRINT_SOURCE_TEXT.format(measure_id=self.measure_id, asp_id=self.material.asp_id),
+            request_pointer=self.material_pointer,
+        )
+        return statement.record(f"materials.{self.material.asp_id}.co2_footprint_a1_a3_c3_c4_kg_m2", float(footprint), self.FOOTPRINT_UNIT)
+
+    def area_record(self) -> Optional[ParameterProvenance]:
+        """Return the record of the element's area, or ``None`` when it has no area or no statement.
+
+        Example: a facade area the request states is ``envelope.facade.area_in_m2`` = 173 m2, REQUEST, with the source
+        text ``home_inventory.building_config.envelope_details.facade.area_in_m2``; one the Building scaled from its
+        TABULA row is a SIMULATION_OUTPUT.
+        """
+        if self.area_in_m2 is None or self.area_statement is None:
+            return None
+        return self.area_statement.record(f"envelope.{self.element.value}.area_in_m2", float(self.area_in_m2), self.AREA_UNIT)
 
     def describe(self) -> str:
         """Return one phrase naming the layer, for a ``source`` string.
@@ -301,12 +487,14 @@ class EnvelopeLayers:
         self._layers = tuple(layers)
 
     @classmethod
-    def of(cls, additions: Sequence[AddedLayer], areas: ElementAreas) -> "EnvelopeLayers":
+    def of(cls, additions: Sequence[AddedLayer], areas: ElementAreas, measure_paths: Mapping[str, str]) -> "EnvelopeLayers":
         """Build the collection from the package's recorded layers.
 
         Args:
             additions: The layers ``apply`` produced, in order.
             areas: The resolved element areas.
+            measure_paths: Measure id -> its request path, ``package.measures[i]`` (`InventoryPaths.package_measure_of`),
+                for every measure that added a layer; the footprint record points at the measure's material field.
 
         Returns:
             One :class:`EnvelopeLayer` per addition, each carrying the area of its element.
@@ -320,6 +508,10 @@ class EnvelopeLayers:
                     area_in_m2=areas.area_of(addition.element),
                     area_source=areas.source_of(addition.element),
                     measure_id=addition.measure_id,
+                    area_statement=areas.statement_of(addition.element),
+                    material_pointer=InventoryPaths.pointer(
+                        EnvelopeLayer.MATERIAL_PATH.format(measure_path=measure_paths[addition.measure_id])
+                    ),
                 )
                 for addition in additions
             ]
@@ -366,6 +558,35 @@ class EnvelopeLayers:
                 return None
             total += contribution
         return total
+
+    def record_embodied_co2_inputs(self, ledger: ProvenanceLedger) -> Tuple[int, ...]:
+        """Record the inputs of the embodied-carbon figure and return their ids (cost provenance spec D21).
+
+        The figure is the sum over the layers of footprint x area, so its inputs are each layer's footprint record and
+        its element's area record; two layers on one element share the area record. The records are request values and
+        simulation outputs, not cost database values, so they go into a ledger of the KPI block's own
+        (`KpiBlock.input_ledger`), which the payload's input list reads.
+
+        Example: one EPS layer on a facade of 173 m2, recorded into an empty ledger, gives two records, the footprint
+        (REQUEST, 11.42 kg/m2) and the area (REQUEST, 173 m2), and returns ``(0, 1)``.
+
+        Args:
+            ledger: The ledger to record into.
+
+        Returns:
+            The ids of the figure's inputs, ascending.
+
+        Raises:
+            ValueError: If a layer lacks its footprint or its area or the area's statement, i.e. the figure could not
+                have been computed from recorded inputs; the caller asks only for a figure it publishes.
+        """
+        ids: List[int] = []
+        for layer in self._layers:
+            footprint, area = layer.footprint_record(), layer.area_record()
+            if footprint is None or area is None:
+                raise ValueError(f"the embodied carbon of {layer.describe()} has no recorded footprint or area")
+            ids += [ledger.record(footprint), ledger.record(area)]
+        return ProvenanceLedger.union_of_ids([ids])
 
     def describe_terms(self) -> str:
         """Return the arithmetic of the embodied-carbon sum, term by term."""

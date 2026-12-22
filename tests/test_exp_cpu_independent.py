@@ -21,6 +21,7 @@ from hisim.components import heat_distribution_system
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ConstantFlowPump, PumpedWater
+from hisim.loadtypes import HeatDistributionSystemType
 
 
 class ExpGuard:
@@ -119,7 +120,7 @@ def test_the_heat_distribution_thermal_lag_is_math_exp(
     config.emitter_design_supply_temperature_in_celsius = 35.0
     config.emitter_design_return_temperature_in_celsius = 28.0
     config.cooling_enabled = False
-    config.heating_system = heat_distribution_system.HeatDistributionSystemType.FLOORHEATING
+    config.heating_system = HeatDistributionSystemType.FLOORHEATING
     my_heat_distribution_system = heat_distribution_system.HeatDistribution(
         config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, seconds_per_timestep)
     )

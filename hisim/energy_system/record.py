@@ -33,7 +33,7 @@ import dataclasses
 import enum
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
-from hisim.config.sizing import _AutoSize
+from hisim.config.sizing import AutoSize
 from hisim.energy_system.codec import ConfigValueCodec
 from hisim.energy_system.configure import EntryConfigurator
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemRecordError
@@ -357,7 +357,7 @@ def assert_no_sentinels(record: EnergySystemFile) -> None:
             raise EnergySystemRecordError(
                 EnergySystemErrorId.RECORD_NOT_CONCRETE,
                 f"components.{name}.config.{'.'.join(path)}",
-                f"the generated file for '{name}' still says '{_AutoSize.WIRE_SPELLING}', so "
+                f"the generated file for '{name}' still says '{AutoSize.WIRE_SPELLING}', so "
                 "re-running it would size that field again instead of reproducing this run.",
             )
 
@@ -373,7 +373,7 @@ def _sentinel_paths(value: Any, prefix: Tuple[str, ...]) -> List[Tuple[str, ...]
         One path per occurrence, empty when the tree is concrete.
     """
     if isinstance(value, str):
-        return [prefix] if value == _AutoSize.WIRE_SPELLING else []
+        return [prefix] if value == AutoSize.WIRE_SPELLING else []
     found: List[Tuple[str, ...]] = []
     if isinstance(value, Mapping):
         for key, item in value.items():

@@ -3,12 +3,12 @@
 from typing import Optional, Any, Union, List
 import re
 
-from utspclient.helpers.lpgpythonbindings import JsonReference
-from utspclient.helpers.lpgdata import (
+from pylpg.lpgpythonbindings import JsonReference
+from pylpg.lpgdata import (
     ChargingStationSets,
 )
 from hisim.simulator import SimulationParameters
-from hisim.config import SizingContext, concrete
+from hisim.config import ContributionContext, SizingContext, concrete
 from hisim.components import heating_curve
 from hisim.components import room_thermostat
 from hisim.components import loadprofilegenerator_utsp_connector
@@ -38,7 +38,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.lpg_car_information import GenericCarInformation
+from hisim.components.shared import GenericCarInformation
 from hisim.result_path_provider import ResultPathProviderSingleton, SortingOptionEnum
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim import loadtypes as lt
@@ -49,6 +49,7 @@ from hisim.building_sizer_utils.interface_configs.modular_household_config impor
 )
 from hisim import log
 from hisim.setup_rules.kinds import SetupKind
+from hisim.loadtypes import HeatDistributionSystemType
 
 __authors__ = "Katharina Rieck"
 __copyright__ = "Copyright 2022, FZJ-IEK-3"
@@ -153,9 +154,9 @@ def setup_function(
 
     # Set heat distribution system
     if energy_system_config_.heat_distribution_system == ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING:
-        my_hds_system = heat_distribution_system.HeatDistributionSystemType.FLOORHEATING
+        my_hds_system = HeatDistributionSystemType.FLOORHEATING
     elif energy_system_config_.heat_distribution_system == ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR:
-        my_hds_system = heat_distribution_system.HeatDistributionSystemType.RADIATOR
+        my_hds_system = HeatDistributionSystemType.RADIATOR
     else:
         raise ValueError(f"Heat distrbution system not recognized: {energy_system_config_.heat_distribution_system}")
     # Set Weather
@@ -193,9 +194,7 @@ def setup_function(
     # The weather config is created first: the building and PV configs copy its identity
     # (weather_identity) and must have it before those components are built. The weather
     # component itself is still added further down, so the simulator's component order is unchanged.
-    my_weather_config = weather.WeatherConfig.for_location(
-        "Weather", weather.LocationEnum[weather_location], heating_reference_temperature_in_celsius
-    )
+    my_weather_config = arche_type_config_.weather_config(heating_reference_temperature_in_celsius)
 
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
     my_building_config.max_thermal_building_demand_in_watt = max_thermal_building_demand_in_watt
@@ -408,7 +407,7 @@ def setup_function(
         my_heatpump.connect_input(
             my_heatpump.TemperatureInputPrimary,
             my_weather.component_name,
-            my_weather.DailyAverageOutsideTemperatures,
+            my_weather.TemperatureOutside,
         )
     else:
         raise KeyError(
@@ -555,6 +554,15 @@ def setup_function(
         # Build Battery
         my_advanced_battery_config = advanced_battery_bslib.BatteryConfig.preset_sized_to_pv("Battery").resolve(
             SizingContext(
+                household_electricity_consumption_in_kwh_per_year=(
+                    loadprofilegenerator_utsp_connector.UtspLpgConnectorConfig.household_electricity_facts(
+                        my_occupancy_config,
+                        ContributionContext(
+                            simulation_year=my_simulation_parameters.year,
+                            simulation_repository=my_sim.simulation_repository,
+                        ),
+                    )["household_electricity_consumption_in_kwh_per_year"]
+                ),
                 pv_peak_power_in_watt=(concrete(my_photovoltaic_system_config.power_in_watt),),
                 technical_room_location=concrete(my_building_config.technical_room_location),
             )

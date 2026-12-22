@@ -723,7 +723,7 @@ class SimulationParameters:
         Every profile reads July (``roadmap/midyear_start_epic.md``): the weather looks the run's start
         up in its series (``hisim/window_offset.py``), and with it the PV system, the building's solar
         gains and the solar-thermal collector read July; the LoadProfileGenerator occupancy and its cars
-        read July from their profiles (``hisim/components/lpg_local_time.py``); the CHP controller's
+        read July from their profiles (``hisim/lpg/local_time.py``); the CHP controller's
         heating season counts the days of the year. The CSV loader reads July from a file with a time
         column and refuses a July run from a file without one (hisim-midyear-windows-9g2.14).
 
@@ -783,9 +783,8 @@ class SimulationParameters:
         """Gets a unique key from a simulation parameter class.
 
         A part-load threshold other than the default is part of the key, spelled with ``:g`` (``900`` for 900 and
-        900.0 alike). ``utils.get_cache_file`` appends this key to the key material of an entry; the occupancy's
-        cache of the LoadProfileGenerator's minute profile does not, because its entries serve every window,
-        timestep and threshold of a year.
+        900.0 alike). The occupancy's cache of the LoadProfileGenerator's minute profile does not append this
+        key, because its entries serve every window, timestep and threshold of a year.
         """
         return "###".join(
             str(value) for value in (

@@ -13,17 +13,15 @@ rather than waiting for a golden pair.
 """
 
 import dataclasses
-import importlib
 import pathlib
 import subprocess
 import sys
-from types import ModuleType
-from typing import Any, ClassVar, Dict, Optional
+from typing import Any, Dict, Optional
 
 import pytest
 
 from hisim import sim_repository
-from hisim.caching import CacheKey, Fingerprints, ImportClosure, ProducerLayering
+from hisim.caching import CacheKey, ImportClosure, ProducerLayering
 from hisim.components import weather
 from hisim.components.weather import calculation
 from hisim.components.weather.calculation import (
@@ -33,6 +31,7 @@ from hisim.components.weather.calculation import (
     WeatherSourceFiles,
 )
 from hisim.simulationparameters import SimulationParameters
+from tests.producer_probe import ProducerCopy
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -41,80 +40,6 @@ __version__ = "1"
 __maintainer__ = "Noah Pflugradt"
 __email__ = "n.pflugradt@fz-juelich.de"
 __status__ = "development"
-
-
-class ProducerCopy:
-    """A copy of the real producer module in a package of its own, so a test may edit it.
-
-    The point of copying rather than writing a toy module is that the fingerprint is measured on the
-    code that actually computes the weather: a test that only proves a synthetic module's hash moves
-    would pass even if the real producer had been made unhashable. The copy lives under its own root
-    package, which is also the root the closure is computed against, so the real ``hisim`` imports
-    inside it are recorded as outside names rather than followed -- :meth:`code_fingerprint` hashes
-    the sources of the copied package alone.
-    """
-
-    #: The package the copy lives in.
-    ROOT: ClassVar[str] = "weather_producer_probe"
-
-    #: The module name the producer is copied to.
-    PRODUCER: ClassVar[str] = "producer"
-
-    def __init__(self, directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Write the package and put it on the import path for the test's lifetime.
-
-        Args:
-            directory: the directory to write the package into.
-            monkeypatch: used to extend ``sys.path``.
-        """
-        self.directory = directory / self.ROOT
-        self.directory.mkdir()
-        (self.directory / "__init__.py").write_text("", encoding="utf-8")
-        self.write(self.PRODUCER, pathlib.Path(calculation.__file__).read_text(encoding="utf-8"))
-        monkeypatch.syspath_prepend(str(directory))
-
-    def write(self, module: str, source: str) -> None:
-        """Write or overwrite one module of the package.
-
-        Args:
-            module: the module name below the root.
-            source: its source.
-        """
-        (self.directory / f"{module}.py").write_text(source, encoding="utf-8")
-
-    def source(self, module: str) -> str:
-        """Return one module's current source.
-
-        Args:
-            module: the module name below the root.
-
-        Returns:
-            str: the source.
-        """
-        return (self.directory / f"{module}.py").read_text(encoding="utf-8")
-
-    def load(self, module: str) -> ModuleType:
-        """Import one module of the package freshly.
-
-        Args:
-            module: the module name below the root.
-
-        Returns:
-            ModuleType: the imported module.
-        """
-        for name in list(sys.modules):
-            if name == self.ROOT or name.startswith(self.ROOT + "."):
-                del sys.modules[name]
-        importlib.invalidate_caches()
-        return importlib.import_module(f"{self.ROOT}.{module}")
-
-    def code_fingerprint(self) -> str:
-        """Return the code fingerprint of the copied producer as it stands on disk.
-
-        Returns:
-            str: the fingerprint.
-        """
-        return Fingerprints.code(ImportClosure.of(self.load(self.PRODUCER), root_package=self.ROOT))
 
 
 def calculation_inputs(**overrides: Any) -> WeatherSeriesInputs:
@@ -171,8 +96,12 @@ def test_the_producer_obeys_the_layering_rule() -> None:
     ProducerLayering.check(closure)
     assert not ProducerLayering.violations(closure)
     assert set(closure.package_modules) == {
-        "hisim.components.weather.calculation",
+        "hisim",
+        "hisim.caching",
         "hisim.caching.keys",
+        "hisim.components",
+        "hisim.components.weather",
+        "hisim.components.weather.calculation",
         # The daily average's block length: the one exact number of timesteps per day the window
         # contract also uses. Standard library only and a few lines long, so it is rarely edited.
         "hisim.simulation_day",
@@ -224,7 +153,12 @@ def test_an_edit_to_the_producer_changes_its_code_fingerprint(
     Catches: a fingerprint that hashes anything other than the producer's current source -- a module
     name, an mtime, a stale ``__pycache__`` -- which would put the staleness back.
     """
-    probe = ProducerCopy(tmp_path, monkeypatch)
+    probe = ProducerCopy(
+        tmp_path,
+        monkeypatch,
+        root="weather_producer_probe",
+        modules={ProducerCopy.PRODUCER: calculation},
+    )
     before = probe.code_fingerprint()
 
     source = probe.source(ProducerCopy.PRODUCER)

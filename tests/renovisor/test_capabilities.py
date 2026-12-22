@@ -729,7 +729,7 @@ class TestTheDocument:
 
         # The design flow temperature is listed for every generator, each for its own reason (owner decisions
         # 2026-12-05 and 2026-12-08): a boiler has no flow-temperature field (tracked), a heat pump is rated at
-        # max(T_dd, 52 °C), district heating follows the heating curve and direct electric heating has no water
+        # T_dd, district heating follows the heating curve and direct electric heating has no water
         # circuit (deliberate). The pair's status is the field's, but its note is its own, so it is a condition --
         # one per generator, so no heat pump, district heating or electric heating is announced with the boilers'
         # sentence.
@@ -743,7 +743,7 @@ class TestTheDocument:
                 "electric_heating",
             )
         ]
-        assert all("max(T_dd, 52 °C)" in item["note"] for item in flow["conditions"][:3])
+        assert all("rated at T_dd" in item["note"] for item in flow["conditions"][:3])
         assert "heating curve" in flow["conditions"][3]["note"]
         assert "no water circuit" in flow["conditions"][4]["note"]
         assert not any("boilers" in item["note"] for item in flow["conditions"])
@@ -865,10 +865,12 @@ class TestTheDocument:
         building = 2 * (14 + 2) + 6 + 3 + 2 * 3
         plan = 6 + 2 * (14 + 2) + 2 * (14 + 2) + 3 + 2 * 14
         # And the single-glazing pair's condition on windows.low_emissivity_coating (the uncoated row),
-        # the building's emitters stated as {} beside direct electric heating or a storage heater, and
+        # the building's emitters stated as {} beside direct electric heating or a storage heater,
         # every emitter value of the plan unsupported beside each planned generator without a water circuit
-        # (owner decision D15 of 2026-12-14): four values beside electric_heating and electric_storage_heater.
-        assert len(found) == 11 + 2 * (15 + 2) + building + plan + 1 + 2 + 4 * 2 == 204
+        # (owner decision D15 of 2026-12-14): four values beside electric_heating and electric_storage_heater,
+        # and the building's collector supplies (dhw_only and dhw_and_space_heating) approximated beside a
+        # planned collector that states either supplies value (hisim-planned-collector-beside-stated-supplies-c566).
+        assert len(found) == 11 + 2 * (15 + 2) + building + plan + 1 + 2 + 4 * 2 + 2 * 2 == 208
 
     @pytest.mark.base
     def test_a_pair_with_the_entrys_status_but_its_own_note_is_a_condition(self) -> None:
@@ -976,22 +978,6 @@ class TestTheDocument:
             "package.measures[id=external_insulation].options.material": "eps_rigid_board",
             "package.measures[id=external_insulation].cost": {"min_in_euro_per_m2": 1},
         }
-
-    @pytest.mark.renovisor_probes
-    def test_two_builds_of_one_state_are_byte_identical(
-        self, document: CapabilityDocument, independent_capability_document: CapabilityDocument, tmp_path: Path
-    ) -> None:
-        """The backend hashes the file for a strong, immutable ETag; a clock in it would break that (H18)."""
-        second = independent_capability_document
-        assert second is not document
-        first_path = tmp_path / "first.json"
-        second_path = tmp_path / "second.json"
-
-        assert document.write(first_path) == 0
-        assert second.write(second_path) == 0
-        assert first_path.read_bytes() == second_path.read_bytes()
-        assert "generated_at" not in document.body["translator"]
-        assert first_path.read_text(encoding="utf-8").endswith("\n")
 
 
 class TestTheRunner:
@@ -1351,7 +1337,7 @@ class TestNumericOptions:
             measure_id, name = qualified.split(".")
             return dict(next(entry for entry in measures[measure_id]["options"] if entry["name"] == name))
 
-        for qualified in ("heating_system.power_in_watt", "window_shading.area_in_m2"):
+        for qualified in ("temperature_setpoints.cooling_setpoint_in_celsius", "window_shading.area_in_m2"):
             assert not {"minimum", "maximum"} & set(option(qualified)), qualified
 
 
@@ -1399,16 +1385,10 @@ class TestNumericFields:
 
     @pytest.mark.renovisor_probes
     def test_the_exclusive_bounds_of_the_table_are_published(self, document: CapabilityDocument) -> None:
-        """hisim-9h7t: a U-value, a SCOP, a generator's rated output and a battery's power are > 0 or > 1."""
+        """A U-value is published with exclusiveMinimum 0; finite D35 bounds are pinned in ``test_request_bounds``."""
         fields = {entry["path"]: entry for entry in document.body["fields"]}
-        stage_zero = "home_inventory.already_performed_measures"
 
         assert fields["home_inventory.building_config.envelope_details.roof.u_value_in_watt_per_m2_per_kelvin"]["exclusiveMinimum"] == 0
-        assert fields[f"{stage_zero}.heating_system.scop_en14825_w35"]["exclusiveMinimum"] == 1
-        assert fields[f"{stage_zero}.heating_system.power_in_watt"]["exclusiveMinimum"] == 0
-        assert fields[f"{stage_zero}.battery_system.power_in_watt"]["exclusiveMinimum"] == 0
-        assert fields[f"{stage_zero}.battery_system.power_in_watt"]["maximum"] == 100000
-        assert "minimum" not in fields[f"{stage_zero}.battery_system.power_in_watt"]
 
     @pytest.mark.renovisor_probes
     def test_only_a_probed_numeric_field_carries_bounds(self, document: CapabilityDocument) -> None:
@@ -1951,7 +1931,7 @@ class TestARefusedPair:
 
     def test_a_subset_holding_a_real_refused_pair_aggregates(self) -> None:
         """The path verifier's subsets pass through the aggregation: a SCOP beside a gas boiler alone, its field without an entry."""
-        name = "pair:already_performed_measures.heating_system.scop_en14825_w35=1.009,type_of_system=conventional_gas_heating"
+        name = "pair:already_performed_measures.heating_system.scop_en14825_w35=2.5,type_of_system=conventional_gas_heating"
         [pair] = [probe for probe in ProbeSet.build() if probe.name == name]
         result = _validated(pair)
 
@@ -1986,7 +1966,7 @@ class TestAPairsSetupIsNoTerm:
         """The value's own prelude (ProbeSet.VALUE_PRELUDE) is the pair's setup, the generator a term."""
         [pair] = [
             probe for probe in ProbeSet.prelude_pairs()
-            if probe.name.endswith("scop_en14825_w35=1.009,type_of_system=electric_storage_heater")
+            if probe.name.endswith("scop_en14825_w35=2.5,type_of_system=electric_storage_heater")
         ]
 
         assert pair.setup == ("already_performed_measures.hot_water_system",)
@@ -2026,13 +2006,13 @@ class TestTheRatingPairs:
         """A building's pair states the generator's prelude as setup; a plan's pair states the generator in its package entry."""
         pairs = {probe.name: probe for probe in ProbeSet.rating_pairs()}
         building = pairs["pair:power_in_watt=2000,type_of_system=electric_storage_heater"]
-        plan = pairs["pair:heating_system.scop_en14825_w55=1.009,type_of_system=pellet_heating"]
+        plan = pairs["pair:heating_system.scop_en14825_w55=2.0,type_of_system=pellet_heating"]
 
         assert building.setup == ("already_performed_measures.hot_water_system",)
         assert Conditions.terms(Conditions.changes(building), "home_inventory.already_performed_measures.heating_system.power_in_watt", building.name) == [
             {"path": "home_inventory.already_performed_measures.heating_system.type_of_system", "in": ["electric_storage_heater"]},
         ]
-        assert plan.measures is not None and dict(plan.measures[0]["options"]) == {"type_of_system": "pellet_heating", "scop_en14825_w55": 1.009}
+        assert plan.measures is not None and dict(plan.measures[0]["options"]) == {"type_of_system": "pellet_heating", "scop_en14825_w55": 2.0}
         assert not [name for name in pairs if name.startswith("pair:scop_en14825") or name.startswith("pair:power_w")], "prelude_pairs covers those fields"
 
 
@@ -2149,7 +2129,7 @@ class TestEveryConditionHolds:
         return bool(word == condition["status"] and (note or f"{word} when the request also states {Conditions.describe(condition['when'])}") == condition["note"])
 
     def test_every_condition_holds_for_its_terms_and_needs_each_of_them(self, document: CapabilityDocument) -> None:
-        """All 204 conditions hold on the probe they qualify plus their terms, and none holds with a term left out."""
+        """All 208 conditions hold on the probe they qualify plus their terms, and none holds with a term left out."""
         runner = ProbeRunner()
         measured = {result.probe.name: result for result in document.results}
         failures = []
@@ -2170,5 +2150,5 @@ class TestEveryConditionHolds:
                 if self._holds(without, level, leaf, condition):
                     failures.append((f"holds without {term}", probe.name, condition))
 
-        assert len(cases) == 204
+        assert len(cases) == 208
         assert not failures

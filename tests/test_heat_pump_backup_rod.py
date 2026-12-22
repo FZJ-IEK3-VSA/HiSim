@@ -41,7 +41,8 @@ from hisim.components.more_advanced_heat_pump.seasonal_cop import (
 from hisim.config import SizingContext
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole
 from hisim.simulationparameters import SimulationParameters
-from tests.test_heat_pump_flow_booking import SingleStep, dhw_controller_with_fake_inputs
+from tests.test_heat_pump_dhw_controller import dhw_controller_with_fake_inputs
+from tests.test_heat_pump_flow_booking import SingleStep
 
 pytestmark = pytest.mark.base
 
@@ -158,10 +159,20 @@ class TestTheShareBetweenCompressorAndRod:
         assert heating.outlet_temperature_in_celsius == pytest.approx(60.0 + (2000.0 + 5016.0) / 1672.0)
 
     def test_a_heat_pump_without_a_rod_delivers_only_the_compressors_heat(self) -> None:
-        """A rated power of 0: the 6 kW compressor's heat and nothing else."""
-        heating = RodCase.heating(rated_electrical_power_in_watt=0.0, capacity_in_watt=6000.0)
-        assert heating.heating_rod_electrical_power_in_watt == 0.0
-        assert heating.thermal_power_in_watt == pytest.approx(6000.0)
+        """A 0 W rod adds nothing where a 9 kW one covers the 3 K beyond the compressor's 62 °C limit.
+
+        The compressor stops at 62 °C with 3344 W; a 9 kW rod lifts the same circuit to 65 °C with 5016 W, while a
+        0 W rod leaves the outlet at 62 °C and draws no electricity.
+        """
+        without = RodCase.heating(rated_electrical_power_in_watt=0.0, capacity_in_watt=6000.0, maximal_outlet_in_celsius=62.0)
+        with_rod = RodCase.heating(capacity_in_watt=6000.0, maximal_outlet_in_celsius=62.0)
+        assert with_rod.heating_rod_electrical_power_in_watt == pytest.approx(
+            RodCase.HEAT_PER_KELVIN_IN_WATT_PER_KELVIN * 3.0
+        )
+        assert without.heating_rod_electrical_power_in_watt == 0.0
+        assert without.compressor_thermal_power_in_watt == pytest.approx(RodCase.HEAT_PER_KELVIN_IN_WATT_PER_KELVIN * 2.0)
+        assert without.thermal_power_in_watt == pytest.approx(RodCase.HEAT_PER_KELVIN_IN_WATT_PER_KELVIN * 2.0)
+        assert without.outlet_temperature_in_celsius == pytest.approx(62.0)
 
     #: Per-step energy decision ``E_rod = min(Q_requested - Q_compressor,max, P_rod dt)`` in average powers: the part-load
     #: ratio, the compressor's maximal outlet in °C, and the rod's average power in W. The compressor stopping at 62 °C
@@ -358,6 +369,46 @@ class TestTheHeatPumpWithItsRod:
         assert outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod] == 0.0
         assert outputs[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH] > 6900.0
         assert outputs[MoreAdvancedHeatPumpHPLib.COP] > 4.0
+
+    def test_a_zero_watt_rod_draws_no_electricity_above_the_compressor_limit(self) -> None:
+        """Catches a 0 W rod falling back to a 9 kW element: above the 75 °C limit it draws 0 W and 0 kWh.
+
+        The same 74 °C return held at 78 °C draws positive rod electricity at 9 kW, so the branch is exercised.
+        """
+        outputs: Dict[float, Dict[str, float]] = {}
+        for rating in (0.0, 9000.0):
+            heat_pump = SingleStep.heat_pump(
+                PositionHotWaterStorageInSystemSetup.PARALLEL,
+                heating_rod_rated_electrical_power_in_watt=rating,
+            )
+            outputs[rating] = SingleStep.step(
+                heat_pump,
+                {
+                    MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 0.0,
+                    MoreAdvancedHeatPumpHPLib.TemperatureAmbient: 0.0,
+                    MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: 74.0,
+                    MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: 78.0,
+                    MoreAdvancedHeatPumpHPLib.TemperatureInputSecondaryDHW: 45.0,
+                    MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1,
+                    MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioSh: 1.0,
+                },
+            )
+        rod_without_in_watt = outputs[0.0][MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod]
+        rod_with_in_watt = outputs[9000.0][MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod]
+        assert rod_without_in_watt == 0.0
+        assert rod_with_in_watt > 0.0
+        without_in_kilowatt_hour = MoreAdvancedHeatPumpHPLib.heating_rod_energies_in_kilowatt_hour(
+            heating_rod_power_in_watt=pd.Series([rod_without_in_watt]),
+            on_off_state=pd.Series([1.0]),
+            seconds_per_timestep=60,
+        )
+        with_in_kilowatt_hour = MoreAdvancedHeatPumpHPLib.heating_rod_energies_in_kilowatt_hour(
+            heating_rod_power_in_watt=pd.Series([rod_with_in_watt]),
+            on_off_state=pd.Series([1.0]),
+            seconds_per_timestep=60,
+        )
+        assert without_in_kilowatt_hour == (0.0, 0.0)
+        assert sum(with_in_kilowatt_hour) > 0.0
 
     def test_the_outlet_trigger_fires_at_the_compressors_limit(self) -> None:
         """The compressor's maximal outlet is 75 °C: a 74 °C return held at 78 °C gets the rest from the rod.

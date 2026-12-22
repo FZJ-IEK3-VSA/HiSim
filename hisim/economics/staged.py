@@ -27,7 +27,6 @@ from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequ
 
 from hisim import log
 from hisim.economics.calculators.aggregation import aggregate_timeline
-from hisim.economics.calculators.annualization import annualize
 from hisim.economics.calculators.context_resolution import installation_verdict
 from hisim.economics.calculators.energy import (
     StatedPrices,
@@ -37,15 +36,15 @@ from hisim.economics.calculators.energy import (
 from hisim.economics.calculators.escalation import resolve_carrier_escalation_rate
 from hisim.economics.calculators.investment import InvestmentDating
 from hisim.economics.calculators.reserve import replacement_reserve_amount
-from hisim.economics.calculators.categories import EngineCategoryRules
 from hisim.economics.calculators.financing_application import (
     FinancingConstants,
+    LoanTermRecords,
     Year0NetInvestment,
     build_financing_flows,
-    resolve_loan_plan,
 )
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
+from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.evaluator import (
     EconomicEvaluator,
     EvaluationInputs,
@@ -63,8 +62,12 @@ from hisim.economics.facts import (
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Perspective, SubsidyMode
 from hisim.economics.provenance import ProvenanceLedger
+from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
+from hisim.economics.staged_charges import StageCharges
+from hisim.economics.staged_operational import OperationalRebasing
+from hisim.economics.staged_side_figures import PlanSideFigures
 from hisim.economics.results import (
-    LifecycleCo2Result,
+    AnywayCredit,
     LifecycleCostResult,
     ReferenceAreas,
     ResolvedRate,
@@ -81,8 +84,8 @@ from hisim.economics.staged_parameters import (
     ParameterProblemCodes,
     PlanYearBounds,
 )
-from hisim.economics.subsidies import PayoutKind, SubsidyCatalog
-from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CostCategory
+from hisim.economics.subsidies import SubsidyCatalog
+from hisim.economics.timeline import CashFlowEntry, CashFlowTimeline, CategorySpecs, CostCategory, StagedSpliceSource
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType
 
@@ -135,44 +138,39 @@ class StagedCategories:
     - SUBSIDY entries after the stage's own year 0 (tax-credit instalments, per-kWh operational payments) are dated
       from the stage's start (own year `y` is plan year `from_year + y`) and dropped past the horizon. A tax credit is
       scaled only by the stage's share and kept whichever stage is active, since it is owed for money spent. An
-      operational payment is kept while the earning installation is in the house (`_StageCharges.leaves_house_in`), and
+      operational payment is kept while the earning installation is in the house (`StageCharges.leaves_house_in`), and
       rebased to a piece's share of the energy where the active stage carries the subject in pieces
-      (`StagedEvaluator._operational_rebasing`).
+      (`staged_operational.OperationalRebasing`).
     - Everything else (energy, maintenance, fixed operation, feed-in, CO2 price, levy, replacement reserve) is taken
       from the stage active in the entry's year.
 
     Every stage's evaluation is already in the money of the plan's year 0 (`YearZeroPriceLevel`), so the splice only
     escalates from year 0 to the stage's year. A later stage's subsidies and modernisation-levy basis are valued at the
-    price level the plan books its purchase at (`StagedEvaluator._booked_price_levels`). `RESIDUAL_VALUE` is in no set:
+    price level the plan books its purchase at (`StageCharges.booked_price_levels`). `RESIDUAL_VALUE` is in no set:
     no stage's residual is taken, and the splice computes every residual itself (`StagedEvaluator._residual_entries`).
     """
 
     #: Booked in the year the stage starts, escalated to it, for the subjects the stage pays for.
     STAGE_START: FrozenSet[CostCategory] = frozenset(
-        {
-            CostCategory.INVESTMENT,
-            CostCategory.PLANNING,
-            CostCategory.REMOVAL,
-            CostCategory.SUBSIDY,
-            CostCategory.ANYWAY_COST_CREDIT,
-            CostCategory.LOAN_DISBURSEMENT,
-        }
+        cat for cat, spec in CategorySpecs.BY_CATEGORY.items() if spec.staged_splice_source is StagedSpliceSource.STAGE_START
     )
 
     #: The stage's own debt service, which the splice replaces by the loan on the booked figures.
     LOAN_SCHEDULE: FrozenSet[CostCategory] = frozenset(
-        {CostCategory.LOAN_INTEREST, CostCategory.LOAN_PRINCIPAL}
+        cat for cat, spec in CategorySpecs.BY_CATEGORY.items() if spec.staged_splice_source is StagedSpliceSource.LOAN_SCHEDULE
     )
 
     #: Shifted by the stage's start year and escalated to it, but only for the subjects the stage
     #: pays for: the wear-out of its own purchases.
-    OWN_PURCHASE_AGEING: FrozenSet[CostCategory] = frozenset({CostCategory.REPLACEMENT})
+    OWN_PURCHASE_AGEING: FrozenSet[CostCategory] = frozenset(
+        cat for cat, spec in CategorySpecs.BY_CATEGORY.items() if spec.staged_splice_source is StagedSpliceSource.OWN_PURCHASE_AGEING
+    )
 
     #: The entries a residual value is written down from: the installations the plan charged.
     #: A purchase is split over an INVESTMENT and a PLANNING entry, and their sum in the purchase
     #: year is the gross investment the engine's own write-down uses.
     RESIDUAL_BASIS: FrozenSet[CostCategory] = frozenset(
-        {CostCategory.INVESTMENT, CostCategory.PLANNING, CostCategory.REPLACEMENT}
+        cat for cat, spec in CategorySpecs.BY_CATEGORY.items() if spec.residual_basis
     )
 
 
@@ -208,82 +206,11 @@ class _SpliceTerms:
 
 
 @dataclass(frozen=True)
-class _StageCharges:
-    """What one stage pays for and at what price level, bundled for the splice's per-entry decisions.
-
-    Attributes:
-        charged: Subject -> the share of its year-0 investment-class flows the stage pays.
-        carried_over: Subjects the stage inherits unchanged and does not pay for again.
-        rates: Subject -> its own investment escalation rate, for subjects with an asset class.
-        default_rate: The general investment escalation rate, for synthetic subjects such as the replacement reserve.
-        quoted: Subjects whose year-0 purchase in this stage is a reader's quote (the measure's main and further
-            subjects); booked as stated, never escalated.
-        operational: `(subject, scheme id)` -> the carrier paid on, for every per-kWh (OPERATIONAL) award of the
-            stage's evaluation.
-        operational_rebased: `(subject, scheme id)` -> plan year -> the factor an operational payment is booked with,
-            for years whose active stage carries the subject in pieces; absent otherwise.
-        leaves_house_in: Subject -> the plan year a later stage buys it whole again or drops it, ending its operational
-            payments; absent for a subject that stays to the horizon.
-    """
-
-    charged: Dict[str, float]
-    carried_over: Set[str]
-    rates: Dict[str, float]
-    default_rate: float
-    quoted: FrozenSet[str] = frozenset()
-    operational: Mapping[Tuple[str, str], EnergyCarrier] = field(default_factory=dict)
-    operational_rebased: Mapping[Tuple[str, str], Mapping[int, float]] = field(default_factory=dict)
-    leaves_house_in: Mapping[str, int] = field(default_factory=dict)
-
-    def share_of(self, subject: str) -> float:
-        """Return how much of one subject's year-0 figure this stage pays: all of it or none."""
-        if subject in self.charged:
-            return self.charged[subject]
-        return 0.0 if subject in self.carried_over else 1.0
-
-    def escalation_factor(self, subject: str, from_year: int) -> float:
-        """Return the price level of the stage's year relative to year 0, for one subject."""
-        return (1.0 + self.rates.get(subject, self.default_rate)) ** from_year
-
-    def stage_start_factor(self, subject: str, from_year: int) -> float:
-        """Return the price level one subject's year-0 flows are booked at in the stage's year.
-
-        This is `escalation_factor`, except that a reader's quote is taken as stated (its author already priced that
-        year). The quoted subject's later replacements are database prices and still escalate.
-        """
-        return 1.0 if subject in self.quoted else self.escalation_factor(subject, from_year)
-
-    def booked_factor(self, entry: CashFlowEntry, from_year: int) -> float:
-        """Return the factor one of the stage's year-0 entries is booked with in the stage's year.
-
-        The share the stage pays times `stage_start_factor`, except for a subsidy: the stage's evaluation already
-        valued it on the cost at that price level (`StagedEvaluator._booked_price_levels`), so only the share applies.
-        """
-        if entry.category is CostCategory.SUBSIDY:
-            return self.share_of(entry.subject)
-        return self.share_of(entry.subject) * self.stage_start_factor(entry.subject, from_year)
-
-
-class LifeOrigin(str, enum.Enum):
-    """Where a subject's service life came from, as `economics_result.json` states it.
-
-    `REQUEST` is a `lifetime_override_in_years` on the subject's cost facts; `COST_DATABASE` is the database entry's
-    `service_life_in_years` for the asset class at the price basis year; an override wins, as in
-    `context_resolution.py`. `ENGINE_FALLBACK` is an override that is the engine's fallback life, used where the
-    database has no entry for the class (`ComponentCostFacts.lifetime_is_engine_fallback`).
-    """
-
-    REQUEST = "request"
-    COST_DATABASE = "cost_database"
-    ENGINE_FALLBACK = "engine_fallback"
-
-
-@dataclass(frozen=True)
 class SubjectLife:
     """The lifetime and age one evaluation priced a cost subject with.
 
     It lets a reader follow a replacement year in the document. The life is read by the engine's chain
-    (`StagedEvaluator._service_life`); the year is the register entry a kept subject is aged from, or the start of the
+    (`ServiceLifeLookup.of_subject`); the year is the register entry a kept subject is aged from, or the start of the
     stage that bought it.
 
     Attributes:
@@ -445,6 +372,8 @@ class StagedResult:
         investment_overrides: The resolved reader's quotes, in the order given; empty without any.
         stage_start_share_by_stage: Per stage, the share of each subject's year-0 figures the stage pays, used for its
             awards and subsidy maxima (`subsidy_scale`); empty for a result assembled by hand.
+        subsidy_scheme_names: Scheme id -> name in a label (`SubsidyScheme.short_label`) of every scheme of the catalogue the plan was priced under
+            that states one, so a published input of a scheme can be named; empty without a catalogue.
     """
 
     reference: LifecycleCostResult
@@ -463,6 +392,7 @@ class StagedResult:
     lives_by_stage: Tuple[Dict[str, SubjectLife], ...] = field(default_factory=tuple)
     investment_overrides: Tuple[InvestmentOverride, ...] = field(default_factory=tuple)
     stage_start_share_by_stage: Tuple[Dict[str, float], ...] = field(default_factory=tuple)
+    subsidy_scheme_names: Dict[str, str] = field(default_factory=dict)
 
     @property
     def ledger(self) -> Optional[ProvenanceLedger]:
@@ -816,22 +746,17 @@ class StagedEvaluator:
             inputs = self._staged_inputs(ordered, index, charged_by_stage, year_zero)
             inputs, purchases = self._quoted_inputs(inputs, quotes)
             charges = self._stage_charges(ordered, index, charged, evaluator, parameters, quoted_by_stage[index])
-            booked = self._booked_price_levels(inputs, stage.from_year, charges)
-            per_stage.append(evaluator.evaluate(inputs, perspective, ledger, purchases, booked))
-            charged_by_stage.append(charged)
-            lives_by_stage.append(
-                self._subject_lives(
-                    inputs, stage.from_year, index, charged, perspective, parameters, price_basis_year, year_zero
+            booked = charges.booked_price_levels(inputs.cost_facts, stage.from_year)
+            # A value read from the request points into this stage's request (`ParameterProvenance.request_stage`).
+            with ledger.recording_stage(index):
+                per_stage.append(evaluator.evaluate(inputs, perspective, ledger, purchases, booked))
+                lives_by_stage.append(
+                    self._subject_lives(inputs, stage.from_year, index, charged, perspective, parameters, price_basis_year, year_zero, ledger)
                 )
-            )
+            charged_by_stage.append(charged)
 
         spliced = self._splice(
-            ordered,
-            tuple(per_stage),
-            tuple(charged_by_stage),
-            evaluator,
-            parameters,
-            active_by_year,
+            ordered, tuple(per_stage), tuple(charged_by_stage), evaluator, parameters, active_by_year,
             _SpliceTerms(quoted_by_stage=quoted_by_stage, financing=perspective.financing),
         )
         plan = self._aggregate(
@@ -848,7 +773,7 @@ class StagedEvaluator:
             active_stage_by_year=active_by_year,
             stage_by_entry=spliced.stage_by_entry,
             subsidy_catalog_id=self.catalog_id(catalog, parameters.country),
-            energy_echo=self._energy_echo(ordered, tuple(per_stage), parameters, price_basis_year),
+            energy_echo=self._energy_echo(ordered, tuple(per_stage), parameters, price_basis_year, ledger),
             plan_start_year=plan_start_year,
             price_basis_year=price_basis_year,
             price_basis_year_origin=basis_year_origin,
@@ -858,6 +783,7 @@ class StagedEvaluator:
                 self._stage_start_shares(ordered, index, charged_by_stage[index], evaluator, parameters)
                 for index in range(len(ordered))
             ),
+            subsidy_scheme_names={scheme.id: scheme.short_label for scheme in catalog.schemes if scheme.display_name} if catalog else {},
         )
 
     @staticmethod
@@ -1110,6 +1036,7 @@ class StagedEvaluator:
         per_stage: Tuple[LifecycleCostResult, ...],
         parameters: EconomicParameters,
         price_basis_year: int,
+        ledger: ProvenanceLedger,
     ) -> EnergyEcho:
         """Return the per-carrier rates and year-1 prices the plan was priced with, and their origins.
 
@@ -1125,6 +1052,7 @@ class StagedEvaluator:
             per_stage: Each stage's own evaluation.
             parameters: The assumptions the plan was priced under.
             price_basis_year: The price basis year.
+            ledger: The plan's ledger, in which each database value the echo reads is recorded.
 
         Returns:
             The echo, keyed by carrier in carrier order.
@@ -1160,7 +1088,7 @@ class StagedEvaluator:
         }
         prices: Dict[EnergyCarrier, EchoedPrice] = {}
         for carrier in ((set(billed_tariffs) - explicit) | set(parameters.energy_prices)) - {feed_in}:
-            prices[carrier] = self._echoed_price(carrier, billed_tariffs.get(carrier), parameters, price_basis_year)
+            prices[carrier] = self._echoed_price(carrier, billed_tariffs.get(carrier), parameters, price_basis_year, ledger)
         stated_feed_in = parameters.energy_prices.get(feed_in)
         if stated_feed_in is not None:
             prices[feed_in] = EchoedPrice(
@@ -1168,7 +1096,7 @@ class StagedEvaluator:
                 working_price_origin=EchoOrigin.STATED,
             )
         elif EnergyCarrier.ELECTRICITY in prices:
-            contract = priced_contract(EnergyCarrier.ELECTRICITY, price_basis_year, self.database, parameters)
+            contract = priced_contract(EnergyCarrier.ELECTRICITY, price_basis_year, self.database, parameters, ledger)
             if contract.feed_in.kind.pays_rate_per_kwh:
                 prices[feed_in] = EchoedPrice(
                     working_price_in_euro_per_kwh=contract.feed_in.rate_in_euro_per_kwh,
@@ -1182,6 +1110,7 @@ class StagedEvaluator:
         billed: Optional[TariffAssumption],
         parameters: EconomicParameters,
         price_basis_year: int,
+        ledger: ProvenanceLedger,
     ) -> EchoedPrice:
         """Return one carrier's year-1 price terms as the plan was priced with them, the working price all-in.
 
@@ -1190,6 +1119,7 @@ class StagedEvaluator:
             billed: The tariff the stages billed it under, or None when no stage bills it.
             parameters: The assumptions.
             price_basis_year: The price basis year.
+            ledger: The plan's ledger, in which each database value read is recorded.
 
         Returns:
             The echoed terms.
@@ -1197,7 +1127,7 @@ class StagedEvaluator:
         Raises:
             StagedEngineError: If the rebuilt contract differs from the billed one.
         """
-        contract = priced_contract(carrier, price_basis_year, self.database, parameters)
+        contract = priced_contract(carrier, price_basis_year, self.database, parameters, ledger)
         if billed is not None and TariffAssumption.from_contract(contract) != billed:
             raise StagedEngineError(
                 f"the stages billed {carrier.value} under {billed.contract_id!r}, but the plan's "
@@ -1210,7 +1140,7 @@ class StagedEvaluator:
             working = stated_working
         else:
             entry = self.database.get_energy_price(carrier, price_basis_year, parameters.country)
-            co2_per_kwh = year_one_co2_price_per_kwh(entry, parameters, self.database, price_basis_year)
+            co2_per_kwh = year_one_co2_price_per_kwh(entry, parameters, self.database, price_basis_year, ledger)
             working = contract.supply.working_price_in_euro_per_kwh
             if co2_per_kwh:
                 working = working + UncertainValue.exact(co2_per_kwh)
@@ -1332,7 +1262,7 @@ class StagedEvaluator:
     ) -> Dict[str, float]:
         """Return the share of each of one stage's year-0 figures the stage pays, per subject.
 
-        This is the factor the splice books the stage's subsidies with (`_StageCharges.booked_factor`), and so the
+        This is the factor the splice books the stage's subsidies with (`StageCharges.booked_factor`), and so the
         factor a subsidy row's maximum is moved into the plan by.
 
         Args:
@@ -1348,28 +1278,6 @@ class StagedEvaluator:
         charges = self._stage_charges(stages, index, charged, evaluator, parameters)
         subjects = {facts.subject for facts in stages[index].inputs.cost_facts} | set(charged)
         return {subject: charges.share_of(subject) for subject in sorted(subjects)}
-
-    @staticmethod
-    def _booked_price_levels(
-        inputs: EvaluationInputs, from_year: int, charges: "_StageCharges"
-    ) -> Dict[str, float]:
-        """Return the price level the plan books each of a stage's year-0 purchases at, per subject.
-
-        That is the subject's investment escalation from year 0 to `from_year` (`_StageCharges.stage_start_factor`),
-        1.0 for a reader's quote. The stage's evaluation values its subsidies on the cost at this level
-        (`booked_price_levels`), so fixed amounts and euro caps apply to the cost the splice books. Only levels other
-        than 1.0 are listed.
-
-        Args:
-            inputs: The stage's evaluation inputs, for its cost subjects.
-            from_year: The stage's start year.
-            charges: The stage's charges bundle, for the rates and quoted subjects.
-
-        Returns:
-            Subject -> price level, for subjects whose level is not 1.0.
-        """
-        levels = {facts.subject: charges.stage_start_factor(facts.subject, from_year) for facts in inputs.cost_facts}
-        return {subject: level for subject, level in levels.items() if level != 1.0}
 
     @classmethod
     def charged_subjects(cls, stages: Sequence[Stage], index: int) -> Dict[str, float]:
@@ -1782,23 +1690,28 @@ class StagedEvaluator:
         """
         horizon = parameters.observation_period_in_years
         active_indices = set(active_by_year)
+        ledger = per_stage[0].ledger
+        assert ledger is not None, "every stage records into the plan's ledger"
         spliced: List[Optional[CashFlowEntry]] = []
         owners: List[int] = []
         residual_slots: Dict[str, int] = {}
         reserve_flows: List[Tuple[int, UncertainValue]] = []
+        reserve_flow_ids: List[Tuple[int, ...]] = []
         for index, stage in enumerate(stages):
             quoted = terms.quoted_by_stage[index] if index < len(terms.quoted_by_stage) else frozenset()
-            operational = self._operational_awards(per_stage[index])
+            operational = OperationalRebasing.awards(per_stage[index])
+            rebased = OperationalRebasing.rebasing([item.inputs for item in stages], index, operational, active_by_year, ledger)
             charges = replace(
                 self._stage_charges(stages, index, charged_by_stage[index], evaluator, parameters, quoted),
                 operational=operational,
-                operational_rebased=self._operational_rebasing(stages, index, operational, active_by_year),
+                operational_rebased=rebased,
                 leaves_house_in=self._leaving_years(stages, index, charged_by_stage),
+                rate_ids=StageCharges.escalation_rate_ids(stage.inputs.cost_facts, evaluator, ledger),
             )
-            reserve_flows.extend(
-                self._staged_reserve_flows(per_stage[index], index, stage.from_year, charges, active_by_year)
-            )
-            loan = self._stage_loan(per_stage[index], stage.from_year, charges, terms.financing, horizon)
+            stage_flows, stage_ids = self._staged_reserve_flows(per_stage[index], index, stage.from_year, charges, active_by_year)
+            reserve_flows.extend(stage_flows)
+            reserve_flow_ids.append(stage_ids)
+            loan = self._stage_loan(per_stage[index], stage.from_year, charges, terms.financing, evaluator.subsidy_catalog, horizon)
             for entry in per_stage[index].timeline.entries:
                 if entry.category is CostCategory.RESIDUAL_VALUE:
                     if index in active_indices:
@@ -1822,9 +1735,16 @@ class StagedEvaluator:
             spliced.extend(loan)
             owners.extend([index] * len(loan))
         placed = [(owner, entry) for owner, entry in zip(owners, spliced) if entry is not None]
-        residuals = self._residual_entries(placed, stages, evaluator, parameters)
+        residuals = self._residual_entries(placed, stages, evaluator, parameters, ledger)
         reserve = replacement_reserve_amount(reserve_flows, parameters)
-        return self._assemble(spliced, owners, residual_slots, residuals, reserve)
+        ledger = per_stage[0].ledger
+        discounting = (
+            [EngineDefaults.record(ledger, parameters, param) for param in EngineDefaults.DISCOUNTING_PARAMETERS]
+            if ledger is not None
+            else []
+        )
+        reserve_ids = ProvenanceLedger.union_of_ids((*reserve_flow_ids, discounting))
+        return self._assemble(spliced, owners, residual_slots, residuals, reserve, reserve_ids)
 
     @staticmethod
     def _assemble(
@@ -1833,6 +1753,7 @@ class StagedEvaluator:
         residual_slots: Dict[str, int],
         residuals: Dict[str, Tuple[int, CashFlowEntry]],
         reserve: UncertainValue,
+        reserve_ids: Tuple[int, ...],
     ) -> "_SplicedTimeline":
         """Put the computed residuals into their slots and return one validated timeline.
 
@@ -1847,6 +1768,8 @@ class StagedEvaluator:
             residuals: Subject -> `(stage, entry)` for every residual the plan earns.
             reserve: The plan's re-levelized annual replacement-reserve payment, written into the stages'
                 `REPLACEMENT_RESERVE` entries.
+            reserve_ids: Provenance ids of the surviving replacements that feed `reserve` plus the discounting
+                parameters.
 
         Returns:
             The assembled timeline and its stage map.
@@ -1866,7 +1789,7 @@ class StagedEvaluator:
                 used.add(subject)
                 continue
             if entry.category is CostCategory.REPLACEMENT_RESERVE:
-                entry = replace(entry, amount_in_euro=reserve)
+                entry = replace(entry, amount_in_euro=reserve, provenance_ids=reserve_ids)
             timeline.add(entry)
             stage_by_entry.append(owners[position])
         for subject in sorted(residuals):
@@ -1885,7 +1808,7 @@ class StagedEvaluator:
         evaluator: EconomicEvaluator,
         parameters: EconomicParameters,
         quoted: FrozenSet[str] = frozenset(),
-    ) -> "_StageCharges":
+    ) -> StageCharges:
         """Return what one stage pays for and at which price level, as the splice needs it.
 
         Args:
@@ -1899,24 +1822,19 @@ class StagedEvaluator:
         Returns:
             The bundle `_spliced_entry` consults.
         """
-        return _StageCharges(
+        return StageCharges(
             charged=charged,
             carried_over=self._carried_over_subjects(stages, index, charged),
-            rates=self._escalation_rates(stages[index], evaluator),
+            rates=StageCharges.escalation_rates(stages[index].inputs.cost_facts, evaluator),
             default_rate=parameters.investment_price_escalation_rate,
             quoted=quoted,
         )
 
     @classmethod
     def _staged_reserve_flows(
-        cls,
-        result: LifecycleCostResult,
-        index: int,
-        from_year: int,
-        charges: "_StageCharges",
-        active_by_year: Tuple[int, ...],
-    ) -> List[Tuple[int, UncertainValue]]:
-        """Return one stage's replacement schedule, re-dated exactly as its REPLACEMENT entries are.
+        cls, result: LifecycleCostResult, index: int, from_year: int, charges: StageCharges, active_by_year: Tuple[int, ...],
+    ) -> Tuple[List[Tuple[int, UncertainValue]], Tuple[int, ...]]:
+        """Return one stage's surviving replacement flows and their provenance ids, re-dated as REPLACEMENT entries are.
 
         The operating view charges no capital and levelizes replacements into a reserve (a sinking fund),
         so the reserve must follow the plan's replacement years. The flows come from
@@ -1930,20 +1848,18 @@ class StagedEvaluator:
             active_by_year: Which stage is active in each horizon year.
 
         Returns:
-            `(plan year, nominal amount)` per replacement this stage contributes.
+            `((plan year, nominal amount) list, union of provenance ids of surviving replacements)`.
         """
         horizon = len(active_by_year) - 1
         flows: List[Tuple[int, UncertainValue]] = []
+        ids: List[Tuple[int, ...]] = []
         for subject, year, amount in result.replacement_flows:
-            share = charges.share_of(subject)
-            if share > 0.0:
-                moved, factor = year + from_year, charges.escalation_factor(subject, from_year)
-            else:
-                moved, factor = year, 1.0
+            moved, factor = (year + from_year, charges.escalation_factor(subject, from_year)) if charges.share_of(subject) > 0.0 else (year, 1.0)
             if moved >= horizon or moved < 0 or active_by_year[moved] != index:
                 continue
             flows.append((moved, amount.scale(factor)))
-        return flows
+            ids.append(result.replacement_flow_provenance_ids.get(subject, ()))
+        return flows, ProvenanceLedger.union_of_ids(ids)
 
     def _residual_entries(
         self,
@@ -1951,21 +1867,24 @@ class StagedEvaluator:
         stages: Tuple[Stage, ...],
         evaluator: EconomicEvaluator,
         parameters: EconomicParameters,
+        ledger: ProvenanceLedger,
     ) -> Dict[str, Tuple[int, CashFlowEntry]]:
         """Return the residual value of every subject, written down from the plan's own last purchase.
 
         A single stage cannot compute this: it prices its purchase as if made in year 0, and a stage that inherits
         equipment writes it down not at all. On the spliced timeline each subject's last
         `INVESTMENT`/`PLANNING`/`REPLACEMENT` entry is the installation the plan charged, already escalated to its
-        year. The residual entry copies it (subject, payer, provenance), moved to the horizon, recategorized and
-        mirrored into a revenue. An increment that the stage active at the horizon does not carry left the house with
-        its base subject and earns nothing.
+        year. The residual entry copies it (subject, payer), moved to the horizon, recategorized and mirrored into a
+        revenue; it cites the records of every entry of that year it sums and the service life it is written down over.
+        An increment that the stage active at the horizon does not carry left the house with its base subject and earns
+        nothing.
 
         Args:
             placed: The first pass's entries with each one's stage, in timeline order.
             stages: The plan as given, for the cost facts the service lives come from.
             evaluator: The bound engine, for the price basis year of the database lookup.
             parameters: The assumptions, for the horizon and the country.
+            ledger: The plan's provenance ledger, in which the service lives are recorded.
 
         Returns:
             Subject -> `(stage, entry)`; a subject that earns nothing at the horizon is absent.
@@ -1999,8 +1918,8 @@ class StagedEvaluator:
                 # separately, so it earns no residual value at the horizon.
                 continue
             year = last_install[subject]
-            life, _origin = self._service_life(facts, price_basis_year, parameters)
-            fraction = InvestmentDating.residual_fraction(year, life, horizon)
+            life = ServiceLifeLookup.of_subject(self.database, subject, facts, price_basis_year, parameters.country, ledger)
+            fraction = InvestmentDating.residual_fraction(year, float(life.years), horizon)
             if fraction <= 0.0:
                 continue
             basis = [
@@ -2020,39 +1939,10 @@ class StagedEvaluator:
                     amount_in_euro=amount.scale(fraction).as_revenue(),
                     category=CostCategory.RESIDUAL_VALUE,
                     subsidy_scheme_id=None,
+                    provenance_ids=ProvenanceLedger.union_of_ids([*(entry.provenance_ids for _stage, entry in basis), life.provenance_ids]),
                 ),
             )
         return residuals
-
-    def _service_life(
-        self, facts: ComponentCostFacts, price_basis_year: int, parameters: EconomicParameters
-    ) -> Tuple[float, LifeOrigin]:
-        """Return one subject's service life in years and where it came from, by the engine's chain.
-
-        An explicit `lifetime_override_in_years` wins, as in `context_resolution.py`; otherwise the cost database entry
-        for the subject's asset class (or for `lifetime_of_asset_class`, the class of the system it is part of) at the
-        price basis year states it. The splice must use the same number the stage's own schedule was built from.
-
-        Args:
-            facts: The subject's cost facts.
-            price_basis_year: The plan's price basis year, as the engine resolved it.
-            parameters: The assumptions, for the country whose device file is read.
-
-        Returns:
-            `(years, origin)`, with `LifeOrigin.REQUEST` for the override or `LifeOrigin.COST_DATABASE` for the
-                database.
-
-        Raises:
-            hisim.economics.database.CostDataError: If neither source states one.
-        """
-        if facts.lifetime_override_in_years is not None:
-            origin = LifeOrigin.ENGINE_FALLBACK if facts.lifetime_is_engine_fallback else LifeOrigin.REQUEST
-            return float(facts.lifetime_override_in_years), origin
-        # A subject renewed with another's system lives that class's life.
-        entry = self.database.get_device_entry(
-            facts.lifetime_of_asset_class or facts.asset_class, price_basis_year, parameters.country
-        )
-        return float(entry.service_life_in_years), LifeOrigin.COST_DATABASE
 
     def _subject_lives(
         self,
@@ -2064,10 +1954,11 @@ class StagedEvaluator:
         parameters: EconomicParameters,
         price_basis_year: int,
         plan_year_zero: int,
+        ledger: ProvenanceLedger,
     ) -> Dict[str, SubjectLife]:
         """Return the lifetime and installation year of every cost subject one stage is evaluated with.
 
-        The life is `_service_life`'s. The installation year is the stage's start for a subject the stage buys
+        The life is `ServiceLifeLookup.of_subject`'s, recorded in the plan's ledger. The installation year is the stage's start for a subject the stage buys
         (charges, outside the reference); otherwise it is what `installation_verdict` says: a kept asset's register
         year, or the stage's start for a subject the register does not hold.
 
@@ -2081,6 +1972,7 @@ class StagedEvaluator:
             price_basis_year: The plan's price basis year, for the service life.
             plan_year_zero: The calendar year of plan year 0; a subject this stage buys is installed in `plan_year_zero
                 + from_year`.
+            ledger: The plan's provenance ledger, in which the service lives are recorded.
 
         Returns:
             Subject -> its `SubjectLife`.
@@ -2101,10 +1993,10 @@ class StagedEvaluator:
                 ).kept_asset
                 if kept is not None:
                     year, year_origin = kept.installation_year, kept.installation_year_origin
-            service_life_years, service_life_origin = self._service_life(facts, price_basis_year, parameters)
+            life = ServiceLifeLookup.of_subject(self.database, subject_facts.subject, facts, price_basis_year, parameters.country, ledger)
             lives[subject_facts.subject] = SubjectLife(
-                service_life_years=service_life_years,
-                service_life_origin=service_life_origin,
+                service_life_years=float(life.years),
+                service_life_origin=life.origin,
                 installation_year=year,
                 installation_year_origin=year_origin,
             )
@@ -2134,34 +2026,12 @@ class StagedEvaluator:
             active.append(index)
         return tuple(active)
 
-    @staticmethod
-    def _escalation_rates(stage: Stage, evaluator: EconomicEvaluator) -> Dict[str, float]:
-        """Return the investment escalation rate for each of a stage's subjects.
-
-        A stage's year-0 figures are year-0 prices; booking them in year `t` means paying year-`t` prices, so each is
-        escalated at its subject's own investment escalation rate (the fallback chain: explicit parameter, then the
-        country defaults file, then the general rate).
-
-        Args:
-            stage: The stage whose subjects are rated.
-            evaluator: The bound engine, which owns the fallback chain.
-
-        Returns:
-            Subject -> nominal annual rate, for every subject with cost facts. A subject absent from the mapping (the
-                replacement reserve) is escalated at the general investment escalation rate by
-                `_StageCharges.escalation_factor`.
-        """
-        return {
-            facts.subject: evaluator.investment_escalation_rate(facts.facts.asset_class)
-            for facts in stage.inputs.cost_facts
-        }
-
     def _spliced_entry(
         self,
         entry: CashFlowEntry,
         index: int,
         from_year: int,
-        charges: "_StageCharges",
+        charges: StageCharges,
         active_by_year: Tuple[int, ...],
         horizon: int,
     ) -> Optional[CashFlowEntry]:
@@ -2170,7 +2040,7 @@ class StagedEvaluator:
         This applies `StagedCategories` to one entry:
 
         - a stage-start entry is kept only for subjects the stage pays for, moved to and escalated to the stage's year
-          (`_StageCharges.booked_factor`);
+          (`StageCharges.booked_factor`);
         - the stage's own loan flows never reach here; the splice takes the loan out anew (`_stage_loan`);
         - a replacement of a subject the stage buys is shifted and escalated with its purchase and kept only while the
           stage is active (`_replacement_entry`);
@@ -2201,7 +2071,7 @@ class StagedEvaluator:
 
     @staticmethod
     def _stage_start_entry(
-        entry: CashFlowEntry, from_year: int, charges: "_StageCharges", horizon: int
+        entry: CashFlowEntry, from_year: int, charges: StageCharges, horizon: int
     ) -> Optional[CashFlowEntry]:
         """Return one of a stage's year-0 flows, moved to the stage's year and escalated to it.
 
@@ -2219,19 +2089,22 @@ class StagedEvaluator:
         if charges.share_of(entry.subject) <= 0.0 or from_year > horizon:
             return None
         factor = charges.booked_factor(entry, from_year)
-        return replace(entry, year=from_year, amount_in_euro=entry.amount_in_euro.scale(factor))
+        # A subsidy cites the rate already where its amount depends on the cost (`build_subsidy_flows`).
+        escalated = entry.category is not CostCategory.SUBSIDY and charges.escalates(entry.subject, from_year)
+        ids = charges.ids_with_rate(entry) if escalated else entry.provenance_ids
+        return replace(entry, year=from_year, amount_in_euro=entry.amount_in_euro.scale(factor), provenance_ids=ids)
 
     @staticmethod
     def _later_subsidy_entry(
-        entry: CashFlowEntry, from_year: int, charges: "_StageCharges", horizon: int
+        entry: CashFlowEntry, from_year: int, charges: StageCharges, horizon: int
     ) -> Optional[CashFlowEntry]:
         """Return a subsidy payment the stage's award makes after its own year 0, in its plan year.
 
         Own year `y` is plan year `from_year + y`; a payment past the horizon is dropped. A tax-credit instalment was
         valued at the stage's price level already, so only the stage's share applies, and it is kept whichever stage is
         active. An operational payment (a nominal rate per kWh, never escalated) is kept while the earning installation
-        is in the house (`_StageCharges.leaves_house_in`), and paid on the piece's share of the energy when the active
-        stage splits its subject (`_StageCharges.operational_rebased`).
+        is in the house (`StageCharges.leaves_house_in`), and paid on the piece's share of the energy when the active
+        stage splits its subject (`StageCharges.operational_rebased`).
 
         Args:
             entry: The stage's own SUBSIDY entry of a year after 0.
@@ -2249,87 +2122,15 @@ class StagedEvaluator:
         if key in charges.operational:
             if year >= charges.leaves_house_in.get(entry.subject, horizon + 1):
                 return None
-            rebased = charges.operational_rebased.get(key, {})
-            if year in rebased:
-                return replace(entry, year=year, amount_in_euro=entry.amount_in_euro.scale(rebased[year]))
+            payment = charges.operational_rebased.get(key, {}).get(year)
+            if payment is not None:
+                ids = ProvenanceLedger.union_of_ids([entry.provenance_ids, payment.provenance_ids])
+                return replace(entry, year=year, amount_in_euro=entry.amount_in_euro.scale(payment.factor), provenance_ids=ids)
             return replace(entry, year=year)
         share = charges.share_of(entry.subject)
         if share <= 0.0:
             return None
         return replace(entry, year=year, amount_in_euro=entry.amount_in_euro.scale(share))
-
-    @staticmethod
-    def _operational_awards(result: LifecycleCostResult) -> Dict[Tuple[str, str], EnergyCarrier]:
-        """Return `(subject, scheme id)` -> carrier of every per-kWh (OPERATIONAL) award of one stage."""
-        return {
-            (decision.measure_subject, award.scheme_id): award.operational_carrier
-            for decision in result.subsidy_decisions
-            for award in decision.applied
-            if award.payout_kind is PayoutKind.OPERATIONAL and award.operational_carrier is not None
-        }
-
-    @staticmethod
-    def _annual_energy_sold(inputs: EvaluationInputs) -> Dict[EnergyCarrier, float]:
-        """Return carrier -> the energy one stage sells a year, as the subsidy application annualizes it."""
-        sold: Dict[EnergyCarrier, float] = {}
-        for determinants in inputs.billing:
-            if determinants.energy_sold_in_kwh:
-                sold[determinants.carrier] = annualize(
-                    determinants.energy_sold_in_kwh, inputs.simulated_period_fraction, guard_zero=True
-                )
-        return sold
-
-    @classmethod
-    def _operational_rebasing(
-        cls,
-        stages: Tuple[Stage, ...],
-        index: int,
-        operational: Mapping[Tuple[str, str], EnergyCarrier],
-        active_by_year: Tuple[int, ...],
-    ) -> Dict[Tuple[str, str], Dict[int, float]]:
-        """Return how one stage's per-kWh payments are booked in years where a later stage splits their subject.
-
-        When a later stage enlarges a subject, each piece (the original unit and each increment) is paid on its size
-        share of the energy the enlarged installation sells (`ComponentCostFacts.share_of_energy_sold`), at its own
-        scheme's rate, so no kWh is paid twice. In a year whose active stage carries the subject in pieces, a payment
-        valued on a whole stage's energy is rebased to the piece's share of the active stage's energy; in other years
-        it stays as the stage valued it.
-
-        Args:
-            stages: The plan, split (`split_increments`).
-            index: The stage whose payments are asked about.
-            operational: Its operational awards (`_operational_awards`).
-            active_by_year: Which stage is active in each horizon year.
-
-        Returns:
-            `(subject, scheme id)` -> plan year -> factor on the stage's own amount, for the rebased awards and years
-                only.
-        """
-
-        def share(stage: int, subject: str) -> Optional[float]:
-            return next(
-                (
-                    subject_facts.facts.share_of_energy_sold
-                    for subject_facts in stages[stage].inputs.cost_facts
-                    if subject_facts.subject == subject
-                ),
-                None,
-            )
-
-        sold = {stage: cls._annual_energy_sold(stages[stage].inputs) for stage in {index, *active_by_year}}
-        rebased: Dict[Tuple[str, str], Dict[int, float]] = {}
-        for (subject, scheme), carrier in operational.items():
-            valued = (share(index, subject) or 1.0) * sold[index].get(carrier, 0.0)
-            if valued <= 0.0:
-                continue
-            factors: Dict[int, float] = {}
-            for year, active in enumerate(active_by_year):
-                piece = share(active, subject) if active > index else None
-                if piece is not None and piece < 1.0:
-                    factors[year] = piece * sold[active].get(carrier, 0.0) / valued
-            if factors:
-                rebased[(subject, scheme)] = factors
-        return rebased
 
     @staticmethod
     def _leaving_years(
@@ -2375,23 +2176,27 @@ class StagedEvaluator:
         cls,
         result: LifecycleCostResult,
         from_year: int,
-        charges: "_StageCharges",
+        charges: StageCharges,
         financing: Optional[FinancingPlan],
+        catalog: Optional[SubsidyCatalog],
         horizon: int,
     ) -> List[CashFlowEntry]:
         """Return the stage's loan, taken out on what the stage books in its year and dated from that year.
 
         The principal is the financed share of the stage's year-0 net investment as the plan books it
         (`_stage_start_entry`): quotes as stated, database prices escalated to the stage's year, grants as valued
-        there, and only the stage's share of each subject. The terms are the stage's own (`resolve_loan_plan`) and the
-        schedule comes from `build_financing_flows`, so a soft loan's repayment grant is a share of this principal; a
-        slot where grants exceed the booked cost finances nothing. A payment in year T is kept.
+        there, and only the stage's share of each subject. The terms are the stage's own, recorded in the plan's ledger
+        (`LoanTermRecords.record`, the same records the stage's own evaluation made), and the schedule comes from
+        `build_financing_flows`, so a soft loan's repayment grant is a share of this principal and every flow cites the
+        terms and the booked entries; a slot where grants exceed the booked cost finances nothing. A payment in year T
+        is kept.
 
         Args:
-            result: The stage's own evaluation.
+            result: The stage's own evaluation; its ledger is the plan's one ledger.
             from_year: The stage's start year.
             charges: What the stage pays for and at which price level.
             financing: The perspective's financing plan, or None for a cash purchase.
+            catalog: The subsidy catalog the stage was evaluated with, whose soft-loan scheme the terms may cite.
             horizon: The last year index of the horizon.
 
         Returns:
@@ -2400,19 +2205,16 @@ class StagedEvaluator:
         """
         if financing is None or from_year > horizon:
             return []
-        net = UncertainValue.exact(0.0)
-        for entry in result.timeline.entries:
-            if (
-                entry.year != 0
-                or entry.category not in EngineCategoryRules.FINANCING_YEAR0_PRINCIPAL_CATEGORIES
-                or cls._is_loan_flow(entry)
-            ):
-                continue
-            booked = cls._stage_start_entry(entry, from_year, charges, horizon)
-            if booked is not None:
-                net = net + booked.amount_in_euro
+        assert result.ledger is not None, "a stage's evaluation records into the plan's ledger"
+        booked = [
+            cls._stage_start_entry(entry, from_year, charges, horizon)
+            for entry in Year0NetInvestment.principal_entries(result.timeline.entries)
+            if not cls._is_loan_flow(entry)
+        ]
         flows = build_financing_flows(
-            resolve_loan_plan(financing, result.subsidy_decisions), Year0NetInvestment(amount=net), horizon - from_year
+            LoanTermRecords.record(financing, result.subsidy_decisions, result.ledger, catalog),
+            Year0NetInvestment.of([entry for entry in booked if entry is not None]),
+            horizon - from_year,
         )
         return [replace(flow, year=flow.year + from_year) for flow in flows]
 
@@ -2421,7 +2223,7 @@ class StagedEvaluator:
         entry: CashFlowEntry,
         index: int,
         from_year: int,
-        charges: "_StageCharges",
+        charges: StageCharges,
         active_by_year: Tuple[int, ...],
         horizon: int,
     ) -> Optional[CashFlowEntry]:
@@ -2463,8 +2265,8 @@ class StagedEvaluator:
         """Turn the spliced timeline into a result, as an ordinary evaluation does.
 
         The KPIs come from `aggregate_timeline`, the same function `EconomicEvaluator.evaluate` calls, so every figure
-        is a filter of the spliced timeline. CO2 masses (`_splice_co2`) and subsidy decisions (concatenated) cannot
-        come from a timeline; physical context (areas, period, energy volumes) is taken from the stage active where it
+        is a filter of the spliced timeline. CO2 masses, the sunk cost, the heat and their ids (`PlanSideFigures`) and
+        subsidy decisions (concatenated) cannot come from a timeline; physical context (areas, period, energy volumes) is taken from the stage active where it
         is read.
 
         Args:
@@ -2488,7 +2290,7 @@ class StagedEvaluator:
         for stage in stages:
             for subject_facts in stage.inputs.cost_facts:
                 facts_by_subject[subject_facts.subject] = subject_facts.facts
-        co2 = self._splice_co2(per_stage, active, horizon)
+        co2 = PlanSideFigures.splice_co2(per_stage, active, horizon)
         equivalent_heat = self._equivalent_annual_heat(stages, active, parameters)
         aggregation = aggregate_timeline(
             timeline=timeline,
@@ -2498,13 +2300,9 @@ class StagedEvaluator:
             parameters=parameters,
             annual_heat_demand_in_kwh=equivalent_heat,
         )
-        shares: Dict[str, float] = {}
-        bases: Dict[str, float] = {}
-        kinds: Dict[str, str] = {}
+        anyway_credits: Dict[str, AnywayCredit] = {}
         for result in per_stage:
-            shares.update(result.anyway_share_by_subject)
-            bases.update(result.anyway_basis_by_subject)
-            kinds.update(result.anyway_basis_kind_by_subject)
+            anyway_credits.update(result.anyway_credits)
         return LifecycleCostResult(
             perspective_id=perspective.id,
             parameters=per_stage[0].parameters,
@@ -2527,6 +2325,8 @@ class StagedEvaluator:
             sunk_cost_written_off_in_euro=UncertainValue.sum(
                 result.sunk_cost_written_off_in_euro for result in per_stage
             ),
+            sunk_cost_provenance_ids_by_subject=PlanSideFigures.sunk_cost_ids(per_stage),
+            delivered_heat_provenance_ids=PlanSideFigures.delivered_heat_ids(per_stage, active, horizon) if equivalent_heat else [],
             ledger=ledger,
             source_resolver=per_stage[0].source_resolver,
             scope_payer=aggregation.scope_payer,
@@ -2540,9 +2340,7 @@ class StagedEvaluator:
             annual_energy_attribution_by_subject_in_kwh=dict(
                 year_one.annual_energy_attribution_by_subject_in_kwh
             ),
-            anyway_share_by_subject=shares,
-            anyway_basis_by_subject=bases,
-            anyway_basis_kind_by_subject=kinds,
+            anyway_credits=anyway_credits,
             modernization_levy=last.modernization_levy,
             # The plan's heat demand is the one its heat-cost figure divided by — the equivalent
             # annual heat of the whole horizon, not the last stage's — so the published assumption
@@ -2583,49 +2381,3 @@ class StagedEvaluator:
             return heat_by_year[0]
         discounted = sum(heat * parameters.discount_factor(year) for year, heat in zip(years, heat_by_year))
         return parameters.annuity_factor() * discounted
-
-    @staticmethod
-    def _splice_co2(
-        per_stage: Tuple[LifecycleCostResult, ...], active: Tuple[int, ...], horizon: int
-    ) -> LifecycleCo2Result:
-        """Compose the plan's CO2 accounting from the stages', by the same active-year rule.
-
-        Masses are not cash flows, so they are composed here. Operational emissions of year `y` are the active stage's;
-        embodied emissions sum, over stages, what each stage's evaluation attributes to the subjects that stage
-        installed (read off its register). Per-carrier totals are apportioned by active years, which is exact because
-        emission factors are constant over the horizon.
-
-        Args:
-            per_stage: Each stage's own evaluation.
-            active: Which stage is active in each horizon year.
-            horizon: The last year index of the horizon.
-
-        Returns:
-            The plan's CO2 accounting.
-        """
-        by_year: List[float] = []
-        for year in range(horizon + 1):
-            series = per_stage[active[year]].lifecycle_co2_result.operational_co2_by_year_in_kg
-            by_year.append(series[year] if year < len(series) else 0.0)
-        by_carrier: Dict[str, float] = {}
-        for index, result in enumerate(per_stage):
-            years_active = sum(1 for year in range(1, horizon + 1) if active[year] == index)
-            if years_active == 0 or horizon == 0:
-                continue
-            for carrier, mass in result.lifecycle_co2_result.operational_co2_by_carrier_in_kg.items():
-                by_carrier[carrier] = by_carrier.get(carrier, 0.0) + mass * years_active / horizon
-        embodied_by_subject: Dict[str, float] = {}
-        factors: Dict[str, float] = {}
-        for result in per_stage:
-            factors.update(result.lifecycle_co2_result.emission_factor_by_carrier_in_kg_per_kwh)
-            for subject, mass in result.lifecycle_co2_result.embodied_by_subject_in_kg.items():
-                embodied_by_subject[subject] = max(embodied_by_subject.get(subject, 0.0), mass)
-        embodied = sum(embodied_by_subject.values())
-        return LifecycleCo2Result(
-            embodied_co2_in_kg=embodied,
-            operational_co2_by_year_in_kg=by_year,
-            operational_co2_by_carrier_in_kg=by_carrier,
-            total_co2_in_kg=embodied + sum(by_year),
-            embodied_by_subject_in_kg=embodied_by_subject,
-            emission_factor_by_carrier_in_kg_per_kwh=factors,
-        )

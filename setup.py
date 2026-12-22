@@ -21,14 +21,13 @@ test_requirements = [
 setup(
     author="Noah Pflugradt",
     author_email="n.pflugradt@fz-juelich.de",
-    python_requires=">=3.11",
+    python_requires=">=3.12",
     classifiers=[
         "Development Status :: 2 - Pre-Alpha",
         "Intended Audience :: Developers",
         "License :: OSI Approved :: MIT License",
         "Natural Language :: English",
         "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
     ],
     description="ETHOS.HiSim is a house infrastructure simulator",
@@ -55,6 +54,7 @@ setup(
             # Data files of the lifecycle cost engine (roadmap/cost_spec.md §3.5, §5.2):
             "cost_database/*.json",
             "cost_database/tariffs/*.json",
+            "cost_database/estimates/*.json",
             "cost_database/spot_series/*.csv",
             "subsidy_catalog/*.json",
             # JSON Schema of the energy-system file format, which editors bind to:
@@ -64,6 +64,8 @@ setup(
             # JSON Schema of economics_result.json, which the staged evaluator validates every
             # document it writes against and which the frontend binds to:
             "economics/economics_result.schema.json",
+            # and the English name tables every input listed in that document and in result.json is labelled from:
+            "economics/input_names.json",
             # Vendored RenoVisor API contract, the one list of what the translator accepts
             # without acting on it, and the page of usage the image ships beside them:
             "renovisor/contract/*.yaml",

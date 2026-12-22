@@ -22,7 +22,7 @@ import pandas as pd
 
 from hisim import log
 from hisim.contracts.port_energies import PortEnergies
-from hisim.economics import adapter
+from hisim.economics import adapter, heat_flows
 from hisim.economics.audit import build_input_audit, write_cost_audit, write_parity_report
 from hisim.economics.carriers import EnergyCarrier, validate_energy_attribution
 from hisim.economics.input_audit import write_input_audit
@@ -52,6 +52,7 @@ from hisim.economics.facts import (
 )
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import load_default_bundle, select_applicable
+from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.economics.scenarios import ScenarioSet
 from hisim.economics.serialization import write_inputs
 from hisim.economics.subsidies import SubsidyCatalog, SubsidyContext
@@ -140,6 +141,13 @@ class EconomicContext:
       divide costs between landlord and tenant.
     - `annual_heat_demand_in_kwh`: overrides the measured useful heat as the denominator of the cost per unit of heat;
       must be positive.
+    - `stated_origins`: where a value above comes from when it is not the setup's own statement, by field name, e.g.
+      REQUEST for the floor area the RenoVisor translator reads from the request. The ledger records each value with
+      it; a field without one is recorded as the setup's statement (CONFIG_OVERRIDE).
+    - `technical_attribute_origins`: where one technical attribute of one subject comes from, by subject and
+      attribute, e.g. ``{"windows": {"achieved_u_value_in_watt_per_m2_per_kelvin": REQUEST}}`` for a U-value one
+      request field states. It wins over the statement `stated_origins` gives all technical attributes, and names only
+      attributes of `technical_attributes_by_subject`.
     - `scenario_set`: triggers the scenario cube evaluation and the report's scenario section.
 
     Without a context, only the greenfield perspectives are evaluated: every device is a new purchase, no subsidy is
@@ -173,6 +181,10 @@ class EconomicContext:
     # Scenario analysis (§4.6): evaluated into scenario_cube.csv/json and the report's
     # scenario section when set.
     scenario_set: Optional[ScenarioSet] = None
+    # Where a value above comes from, by field name (`STATABLE_FIELDS`), when the setup does not state it itself.
+    stated_origins: Dict[str, StatedProvenance] = field(default_factory=dict)
+    # Where one technical attribute of one subject comes from, by subject and attribute.
+    technical_attribute_origins: Dict[str, Dict[str, StatedProvenance]] = field(default_factory=dict)
 
     #: The context fields that describe a quantity and can therefore only be non-negative.
     NON_NEGATIVE_FIELDS: ClassVar[Tuple[str, ...]] = (
@@ -182,6 +194,9 @@ class EconomicContext:
         "building_specific_emissions_in_kg_per_m2_a",
         "annual_heat_demand_in_kwh",
     )
+    #: The fields `stated_origins` may name: the building facts, the sizes subjects are bought at and the technical
+    #: attributes merged into subjects.
+    STATABLE_FIELDS: ClassVar[Tuple[str, ...]] = (*NON_NEGATIVE_FIELDS, "purchased_sizes_by_subject", "technical_attributes_by_subject")
 
     def __post_init__(self) -> None:
         """Refuse a negative quantity at declaration time, so the error names the field.
@@ -191,9 +206,23 @@ class EconomicContext:
         heat demand leaves the field unset.
 
         Raises:
-            ValueError: If any of `NON_NEGATIVE_FIELDS` is negative, or `annual_heat_demand_in_kwh` is zero or not
-                finite.
+            ValueError: If any of `NON_NEGATIVE_FIELDS` is negative, `annual_heat_demand_in_kwh` is zero or not
+                finite, `stated_origins` names a field outside `STATABLE_FIELDS`, or `technical_attribute_origins` names
+                an attribute `technical_attributes_by_subject` does not publish.
         """
+        unknown = sorted(set(self.stated_origins) - set(self.STATABLE_FIELDS))
+        if unknown:
+            raise ValueError(f"EconomicContext.stated_origins names {unknown}; it may name {list(self.STATABLE_FIELDS)}.")
+        unpublished = sorted(
+            f"{subject}.{name}"
+            for subject, origins in self.technical_attribute_origins.items()
+            for name in origins
+            if name not in self.technical_attributes_by_subject.get(subject, {})
+        )
+        if unpublished:
+            raise ValueError(
+                f"EconomicContext.technical_attribute_origins names {unpublished}, which technical_attributes_by_subject does not publish."
+            )
         negative = [
             name
             for name in self.NON_NEGATIVE_FIELDS
@@ -432,109 +461,6 @@ def _sum_output_column(
     )
 
 
-class UsefulHeatExtraction:
-    """The numerical tolerance for reading useful heat off the columns `adapter.UsefulHeatSources` names.
-
-    A timestep against the source's sign convention is refused, because heat flowing the wrong way is not heat the
-    house used; the tolerance keeps rounding noise from triggering that refusal.
-    """
-
-    #: Largest wrong-signed energy one timestep may carry and still count as zero, in kWh (1 mWh).
-    #: Rounding noise is of the order of 1e-12 of a timestep's Wh; the smallest physical hot-water
-    #: draw is some Wh (one litre warmed by 1 K is 1.16 Wh), well above this bound.
-    SIGN_TOLERANCE_IN_KWH: ClassVar[float] = 1e-6
-
-
-def _useful_heat_of_component(
-    component: Any,
-    all_outputs: List[Any],
-    results: pd.DataFrame,
-    seconds_per_timestep: int,
-) -> Optional[Tuple[str, float]]:
-    """Return one component's useful heat over the simulated period, as (`UsefulHeatKind` value, kWh).
-
-    Args:
-        component: The finished simulation's component; its class name and `component_name` are read.
-        all_outputs: The run's output declarations, in the frame's column order.
-        results: The per-timestep results frame.
-        seconds_per_timestep: Passed to the unit conversion, needed for a power column.
-
-    Returns:
-        The kind and the heat in kWh (positive by the source's sign convention), or None for a class
-            `adapter.UsefulHeatSources` does not list.
-
-    Raises:
-        CostDataError: For a row naming a constant the class does not declare, a listed column this run did not
-            produce, a column in an unknown unit, or a timestep that is not finite or runs against the sign convention
-            beyond `UsefulHeatExtraction.SIGN_TOLERANCE_IN_KWH`.
-    """
-    source = adapter.resolve_useful_heat_source(component)
-    if source is None:
-        return None
-    column = f"{component.component_name}.{source.field_name}"
-    found = _output_column_and_unit(component.component_name, source.field_name, all_outputs, results)
-    if found is None:
-        raise CostDataError(
-            f"Useful heat: component {component.component_name} is listed in "
-            f"adapter.UsefulHeatSources with output {source.field_name!r}, which this run did not "
-            "produce. The levelized cost of heat would divide by a sum missing that source and "
-            "publish a cost per kWh that is too high."
-        )
-    series, unit = found
-    kwh_per_unit = EnergyUnitConversion.to_kwh(1.0, unit, seconds_per_timestep, column)
-    heat = series.astype(float) * (source.sign * kwh_per_unit)
-    # Written as the valid set and negated, so a NaN (which compares false both ways) is refused too.
-    wrong = heat[~((heat >= -UsefulHeatExtraction.SIGN_TOLERANCE_IN_KWH) & (heat < float("inf")))]
-    if not wrong.empty:
-        position = wrong.index[0]
-        direction = "into the house" if source.sign > 0 else "leaving the component"
-        raise CostDataError(
-            f"Useful heat: output {column} states heat {direction}, so its sign is "
-            f"{'+' if source.sign > 0 else '-'} or zero, but {len(wrong)} timestep(s) are not: the "
-            f"first is {series[position]!r} {unit} at row {position!r}. Heat flowing the wrong way "
-            "is not heat the house used, and neither its magnitude nor a netted sum is a "
-            "denominator the levelized cost of heat can stand behind."
-        )
-    return source.kind.value, float(heat.sum())
-
-
-def _useful_heat_by_kind(
-    wrapped_components: List[Any],
-    all_outputs: List[Any],
-    results: pd.DataFrame,
-    seconds_per_timestep: int,
-) -> Tuple[Dict[str, float], List[UnresolvedSubject]]:
-    """Return the simulated period's useful heat by kind, and the listed sources that failed to state it.
-
-    Every component listed in `adapter.UsefulHeatSources` contributes its kind, a zero included, so the record also
-    shows which kinds the run has (a missing hot-water source is what `EvaluationInputs.heat_cost_omits_hot_water`
-    reports). A listed source whose column is missing, unconvertible or wrong-signed comes back as an
-    `UnresolvedSubject`, since a partial sum would overstate the cost per kWh.
-
-    Args:
-        wrapped_components: The simulator's `ComponentWrapper` list.
-        all_outputs: The run's output declarations, in the frame's column order.
-        results: The per-timestep results frame.
-        seconds_per_timestep: Passed to the unit conversion, needed for a power column.
-
-    Returns:
-        `UsefulHeatKind` value -> kWh of the simulated period, not annualized, and the failures.
-    """
-    by_kind: Dict[str, float] = {}
-    failures: List[UnresolvedSubject] = []
-    for wrapper in wrapped_components:
-        component = wrapper.my_component
-        try:
-            heat = _useful_heat_of_component(component, all_outputs, results, seconds_per_timestep)
-        except CostDataError as err:
-            failures.append(UnresolvedSubject(subject=component.component_name, reason=str(err)))
-            continue
-        if heat is not None:
-            kind, kwh = heat
-            by_kind[kind] = by_kind.get(kind, 0.0) + kwh
-    return by_kind, failures
-
-
 def _power_series(
     component_name: str, field_name: str, all_outputs: List[Any], results: pd.DataFrame
 ) -> Optional[pd.Series]:
@@ -734,6 +660,8 @@ def build_evaluation_inputs(
     all_outputs: List[Any],
     postprocessing_results: pd.DataFrame,
     simulation_parameters: Any,
+    *,
+    port_energies: Optional[PortEnergies],
 ) -> EvaluationInputs:
     """Collect cost facts and billing determinants from a finished simulation into `EvaluationInputs`.
 
@@ -743,10 +671,10 @@ def build_evaluation_inputs(
 
     These become an `UnresolvedSubject`, which later aborts the evaluation: energy-balance flows that cannot be placed;
     an `UNDECLARED` component; a recognized component whose facts cannot be built; a meter whose declared column
-    is missing; a not-installed component whose meter reported energy (`_non_zero_energy_flows`); a useful-heat source
-    whose column is missing, unconvertible or wrong-signed. A run with no metered flows at all only warns. The
-    simulated period becomes `simulated_period_fraction`; runs longer than a year are clamped to one year with a
-    warning. Finally the setup's `EconomicContext`, if any, is merged in.
+    is missing; a not-installed component whose meter reported energy (`_non_zero_energy_flows`). A run with no
+    metered flows at all only warns. The useful heat the levelized cost of heat divides by is the delivered heat
+    read from `port_energies`. The simulated period becomes `simulated_period_fraction`; runs longer than a year are
+    clamped to one year with a warning. Finally the setup's `EconomicContext`, if any, is merged in.
 
     Args:
         wrapped_components: The simulator's `ComponentWrapper` list, in registration order.
@@ -754,6 +682,9 @@ def build_evaluation_inputs(
         postprocessing_results: The in-memory per-timestep results frame.
         simulation_parameters: The run's `SimulationParameters`: year, timestep, simulated period and optional
             `economic_context`.
+        port_energies: The energy balance's record of every declared port, loop tag and meter exchange. Required
+            so a caller with a run cannot forget it and silently lose the delivered-heat denominator; pass an
+            explicit `PortEnergies()` when there is no run, or None for inputs that state no useful heat.
 
     Returns:
         The `EvaluationInputs` that gets written to `economic_inputs.json`.
@@ -830,7 +761,10 @@ def build_evaluation_inputs(
         if determinants is not None:
             billing.append(determinants)
         if extraction.facts is not None:
-            cost_facts.append(SubjectCostFacts(subject=subject, facts=extraction.facts))
+            # The size is the one the simulation ran the component with; a statement of the facts' own wins.
+            simulated = StatedProvenance(ParameterOrigin.SIMULATION_OUTPUT, detail=f"the size of the simulated component {subject}")
+            stated = {"size": simulated, **extraction.facts.stated_provenance}
+            cost_facts.append(SubjectCostFacts(subject=subject, facts=replace(extraction.facts, stated_provenance=stated)))
         elif extraction.unresolved_reason is not None:
             # Registered class, no facts: neither undeclared nor priced; an unresolved subject.
             unresolved.append(UnresolvedSubject(subject=subject, reason=extraction.unresolved_reason))
@@ -838,13 +772,12 @@ def build_evaluation_inputs(
             # Configured at zero size and, per the check above, metering nothing: absent from the
             # cost model. A warning, because an asset leaving the cost model must be noticed.
             not_installed.append(f"{subject}: {extraction.not_installed_reason}")
-    # The heat the levelized cost of heat divides by. A listed source that cannot state it is an
-    # unresolved subject, so the evaluation aborts rather than dividing by a partial sum.
-    useful_heat_by_kind, heat_failures = _useful_heat_by_kind(
-        wrapped_components, all_outputs, postprocessing_results, simulation_parameters.seconds_per_timestep
+    # The heat the levelized cost of heat divides by, read from the delivered-heat ports of
+    # the energy balance rather than from an ideal demand or a class-name table.
+    heat_by_carrier = heat_flows.delivered_heat_by_carrier_in_kwh(
+        PortEnergies() if port_energies is None else port_energies
     )
-    unresolved.extend(heat_failures)
-    measured_heat = sum(useful_heat_by_kind.values())
+    measured_heat = sum(heat_by_carrier.values())
     if not_installed:
         log.warning(
             "Lifecycle cost engine: components configured at zero size, excluded from the cost "
@@ -889,22 +822,22 @@ def build_evaluation_inputs(
         energy_attribution_by_subject_in_kwh=attribution,
         unresolved_subjects=unresolved,
         # A measured total of zero states no heat, not a denominator of zero: the KPI is omitted.
-        # (`> 0` rather than `!= 0`: the per-timestep tolerance admits rounding noise below zero.)
+        # (`> 0` rather than `!= 0`: the port totals admit rounding noise below zero.)
         useful_heat_of_simulated_period_in_kwh=measured_heat if measured_heat > 0 else None,
-        useful_heat_of_simulated_period_by_kind_in_kwh=useful_heat_by_kind,
+        useful_heat_of_simulated_period_by_kind_in_kwh=heat_by_carrier,
         component_sources=component_sources,
+        port_energies=port_energies,
     )
     context: Optional[EconomicContext] = getattr(simulation_parameters, "economic_context", None)
     if context is not None:
         _merge_context(inputs, context)
     if inputs.heat_cost_omits_hot_water():
-        # `adapter.UsefulHeatSources` lists only SimpleDHWStorage as a hot-water source, so a
-        # combi boiler or an electric water heater leaves the denominator at the rooms' heat. The
-        # plausibility panel carries the same statement into the report.
+        # No hot-water port delivers to the taps in this run, so the denominator is the rooms'
+        # heat only. The plausibility panel carries the same statement into the report.
         log.warning(
-            "Lifecycle cost engine: the run has a building but no hot-water source of "
-            "adapter.UsefulHeatSources, so the system cost per unit of heat divides by the rooms' "
-            "heat only and reads too high by the hot water's share (hisim-4wlu)."
+            "Lifecycle cost engine: the run delivered room heat but no hot water to the taps, so "
+            "the system cost per unit of heat divides by the rooms' heat only and reads too high "
+            "by the hot water's share."
         )
     return inputs
 
@@ -913,8 +846,10 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
     """Merge the setup-declared `EconomicContext` into the simulation-derived inputs, in place.
 
     The register, the subsidy context and the extra cost subjects are added; technical attributes are updated into the
-    extracted facts; a declared purchased size replaces the extracted size of its subject; each scalar fills a gap and
-    never overrides an extracted value. "Declared" means `is not None`, so a declared 0.0 (a rent-free unit) is kept.
+    extracted facts, each with the origin the context states for it, else the one it states for all of them; a declared
+    purchased size replaces the extracted size of its subject, with the context's stated origin for it (else the
+    setup's); each scalar fills a gap and never overrides an extracted value, and its stated
+    origin goes with it. "Declared" means `is not None`, so a declared 0.0 (a rent-free unit) is kept.
 
     Args:
         inputs: The simulation-derived record, mutated in place.
@@ -932,12 +867,21 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
         if extra_attributes is not None:
             matched_subjects.add(subject_facts.subject)
             subject_facts.facts.technical_attributes.update(extra_attributes)
+            statement = context.stated_origins.get("technical_attributes_by_subject")
+            stated = {**subject_facts.facts.stated_provenance, **({"technical_attributes": statement} if statement is not None else {})}
+            for name, origin in context.technical_attribute_origins.get(subject_facts.subject, {}).items():
+                stated[ComponentCostFacts.attribute_field(name)] = origin
+            subject_facts.facts = replace(subject_facts.facts, stated_provenance=stated)
     resized_subjects = set()
     for subject_facts in inputs.cost_facts:
         purchased = context.purchased_sizes_by_subject.get(subject_facts.subject)
         if purchased is not None:
             resized_subjects.add(subject_facts.subject)
-            subject_facts.facts = replace(subject_facts.facts, size=purchased)
+            origin = context.stated_origins.get("purchased_sizes_by_subject") or StatedProvenance(
+                ParameterOrigin.CONFIG_OVERRIDE, source_text="stated in the economic context (purchased_sizes_by_subject)"
+            )
+            stated = {**subject_facts.facts.stated_provenance, "size": origin}
+            subject_facts.facts = replace(subject_facts.facts, size=purchased, stated_provenance=stated)
     zeroed_subjects = set()
     for subject_facts in inputs.cost_facts:
         part = context.costless_subjects.get(subject_facts.subject)
@@ -976,20 +920,23 @@ def _merge_context(inputs: EvaluationInputs, context: EconomicContext) -> None:
         declared = getattr(context, name)
         if declared is not None:
             setattr(inputs, name, declared)
+            if name in context.stated_origins:
+                inputs.stated_origins[name] = context.stated_origins[name]
 
 
-#: Modules the cost path needs before it writes anything, because it draws the audit heatmap on
-#: every run: the renderer and, through it, matplotlib. `__main__.AuditLayerProbe` makes the same
-#: check for the CLI.
+#: Modules a cost run that draws figures (the opt-in audit heatmap or the report) needs before it
+#: writes anything: the renderer and, through it, matplotlib. `__main__.AuditLayerProbe` makes the
+#: same check for the CLI.
 _PLOT_LAYER_MODULES = ("matplotlib", "hisim.economics.report_plots")
 
 
 def _require_plot_layer() -> None:
     """Raise unless the plotting layer (matplotlib) is importable, before the first export is written.
 
-    The ledger heatmap is drawn beside `cost_audit.csv` on every cost run, after other exports exist; checking first
-    means a missing dependency writes nothing instead of half a set. Uses `importlib.util.find_spec`, so nothing is
-    imported.
+    Called only by a run that draws figures: the ledger heatmap beside `cost_audit.csv` (option
+    LIFECYCLE_COST_AUDIT_HEATMAP) or the report's PNGs (LIFECYCLE_COST_REPORT). Both are drawn after other exports
+    exist; checking first means a missing dependency writes nothing instead of half a set. Uses
+    `importlib.util.find_spec`, so nothing is imported.
 
     Raises:
         CostDataError: If either module is absent.
@@ -999,9 +946,8 @@ def _require_plot_layer() -> None:
     missing = [name for name in _PLOT_LAYER_MODULES if importlib.util.find_spec(name) is None]
     if missing:
         raise CostDataError(
-            f"Lifecycle cost engine: {', '.join(missing)} is not importable, so the audit's "
-            "ledger heatmap — which every cost run writes beside cost_audit.csv — cannot be "
-            "drawn. matplotlib is a dependency of the cost path, not only of the report path. "
+            f"Lifecycle cost engine: {', '.join(missing)} is not importable, so the figures this "
+            "run asked for (the audit's ledger heatmap or the report's charts) cannot be drawn. "
             "Nothing was written."
         )
 
@@ -1061,6 +1007,7 @@ def compute_lifecycle_costs(
     *,
     port_energies: PortEnergies,
     generate_report: bool = False,
+    audit_heatmap: bool = False,
 ) -> None:
     """Run the lifecycle cost engine from postprocessing (option COMPUTE_LIFECYCLE_COSTS).
 
@@ -1071,11 +1018,12 @@ def compute_lifecycle_costs(
     separate pass (`write_parity_from_stored_inputs`).
 
     Files: `economic_inputs.json` (before any pricing), `lifecycle_costs.json`, `component_costs.json`/`.csv`,
-    `cash_flow_timeline.csv`, `cost_provenance.json`, `lifecycle_kpis.json`, `cost_audit.csv`, `cost_audit.json` and
-    `cost_audit_timeline_heatmap.png`; with a scenario set also `scenario_cube.csv`/`.json`; with `generate_report`
-    also `cost_summary.md`, `lifecycle_report.html`, the PNG set (`lifecycle_<chart>_<perspective_id>.png` and
-    `lifecycle_perspective_costs.png`) and, if a chart was not drawn, `lifecycle_plots_not_drawn.txt`. No legacy file
-    is touched. matplotlib is required even without a report, for the heatmap; a heatmap that fails to render is
+    `cash_flow_timeline.csv`, `cost_provenance.json`, `lifecycle_kpis.json`, `cost_audit.csv` and `cost_audit.json`;
+    with `audit_heatmap` also `cost_audit_timeline_heatmap.png`; with a scenario set also `scenario_cube.csv`/`.json`;
+    with `generate_report` also `cost_summary.md`, `lifecycle_report.html`, the PNG set
+    (`lifecycle_<chart>_<perspective_id>.png` and `lifecycle_perspective_costs.png`); and, if a requested chart was not
+    drawn, `lifecycle_plots_not_drawn.txt`. No legacy file is touched. matplotlib is needed only with `audit_heatmap`
+    or `generate_report`, and is then checked before the first file is written; a heatmap that fails to render is
     recorded as a skipped chart. On any failure the exports already written are removed, except `economic_inputs.json`.
 
     Args:
@@ -1086,21 +1034,27 @@ def compute_lifecycle_costs(
         port_energies: The energy of every declared port, loop tag and meter exchange, as the run's energy balance
             computed them; written into `economic_inputs.json` with the rest of the extract.
         generate_report: Whether option LIFECYCLE_COST_REPORT is set too.
+        audit_heatmap: Whether option LIFECYCLE_COST_AUDIT_HEATMAP is set too, which draws the year x category ledger
+            heatmap beside `cost_audit.csv`. Off by default: nothing reads the PNG.
 
     Raises:
         CostDataError: If the cost database or a configured subsidy catalog cannot be loaded, a declared scenario cube
             cannot be evaluated, or a cost subject is unresolvable.
     """
-    # First, before any file: this run draws the audit's ledger heatmap, so a missing renderer
-    # must refuse the run rather than roll back files already written.
-    _require_plot_layer()
+    # First, before any file: a run that draws figures needs the renderer, and a missing one must
+    # refuse the run rather than roll back files already written.
+    if audit_heatmap or generate_report:
+        _require_plot_layer()
     result_directory = simulation_parameters.result_directory
     parameters = _resolve_economic_parameters(simulation_parameters)
     # A database that will not load is a CostDataError and propagates: a run that asked for
     # lifecycle costs must fail, not finish without cost files.
     database = CostDatabase(parameters.cost_database_path)
-    inputs = replace(
-        build_evaluation_inputs(wrapped_components, all_outputs, postprocessing_results, simulation_parameters),
+    inputs = build_evaluation_inputs(
+        wrapped_components,
+        all_outputs,
+        postprocessing_results,
+        simulation_parameters,
         port_energies=port_energies,
     )
     # The faithful extract goes to disk before anything economic touches it; its content depends
@@ -1139,8 +1093,9 @@ def compute_lifecycle_costs(
             input_audit = build_input_audit(inputs, database, parameters, first_result)
             written.append(write_cost_audit(input_audit, result_directory))
             written.append(write_input_audit(input_audit, result_directory))
-            # The year x category ledger heatmap is the visual twin of the audit table, so it is
-            # written here beside `cost_audit.csv` (audit.py imports no renderer). It joins
+        if first_result is not None and audit_heatmap:
+            # The opt-in year x category ledger heatmap is the visual twin of the audit table, so it
+            # is written here beside `cost_audit.csv` (audit.py imports no renderer). It joins
             # `written`, so a later failure removes it with the CSVs.
             from hisim.economics.report_plots import write_audit_plots
 

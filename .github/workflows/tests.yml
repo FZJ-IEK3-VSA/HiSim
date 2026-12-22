@@ -5,14 +5,12 @@
 name: tests
 
 on:
-  push:
-    branches: [ main ]
   pull_request:
-    branches: [ main ]
-  # Runnable by hand as well, because the two automatic triggers above only fire for pull
-  # requests that target main. A stacked pull request — one whose base is the branch below it
-  # in a chain — therefore gets no run at all, and a whole stack can reach main having never
-  # been tested. Dispatching this workflow against such a branch is how that is avoided.
+    branches: [ '**' ]
+    types: [ opened, synchronize, reopened, ready_for_review, labeled ]
+  # Runs on pull requests targeting main, and on stacked pull requests once labeled 'run-ci'
+  # (not on push to main: main is already gated by the PR run and verified nightly by nightly-main.yml
+  # and Monday mornings by weekly-cold-cache.yml). Runnable by hand as well via workflow_dispatch.
   workflow_dispatch:
   # Called by weekly-cold-cache.yml, the weekly run without any cache; see there.
   workflow_call:
@@ -28,20 +26,40 @@ permissions:
 
 concurrency:
   # The weekly cold run (cold_cache) has a group of its own, so it neither waits for nor cancels a push's run.
-  group: tests-${{ github.ref }}${{ inputs.cold_cache && '-cold' || '' }}
+  # Unrelated label events or unlabeled stacked PR events use a -noop group so they never cancel a live run.
+  group: tests-${{ github.ref }}${{ inputs.cold_cache && '-cold' || '' }}${{ (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name != 'run-ci') || (github.event.action != 'labeled' && github.base_ref != 'main' && !contains(github.event.pull_request.labels.*.name, 'run-ci')))) && '-noop' || '' }}
   # Cancel superseded runs on feature branches, but let every push to main finish.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  changes:
+    name: detect changed paths
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+      (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
+    outputs:
+      run_tests: ${{ steps.filter.outputs.run_tests }}
+      run_renovisor: ${{ steps.filter.outputs.run_renovisor }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: filter
+        run: python3 scripts/ci_changes.py --event "${{ github.event_name }}" --github-output "$GITHUB_OUTPUT"
+
   pytest:
     name: pytest (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.run_tests == 'true'
     # Self-hosted runners (label hisim-local) for pushes, pull requests from branches of this repository
     # and manual runs; a pull request from a fork stays on a GitHub-hosted runner, so code from outside
     # contributors never runs on our machines. github.event.pull_request is empty for every event that
     # is not a pull request, so those land on hisim-local as well.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -92,16 +110,19 @@ jobs:
             group: "1/3"
             workers: 2
             dist: loadgroup
+            coverage: "false"
           - name: extendedbase-2
             marker: "extendedbase"
             group: "2/3"
             workers: 2
             dist: loadgroup
+            coverage: "false"
           - name: extendedbase-3
             marker: "extendedbase"
             group: "3/3"
             workers: 2
             dist: loadgroup
+            coverage: "false"
           # extendedbase2: about 500 s of tests, as two jobs, each still serial: test_hisim_main_python.py
           # peaks at 11.3 GB, and a second process beside it would risk the 16 GB limit. The shard also holds
           # the heat-pump booking runs of test_heat_pump_flow_booking.py, the hot-water chain runs of
@@ -112,10 +133,12 @@ jobs:
             marker: "extendedbase2"
             group: "1/2"
             workers: 0
+            coverage: "false"
           - name: extendedbase2-2
             marker: "extendedbase2"
             group: "2/2"
             workers: 0
+            coverage: "false"
           - name: postprocessingoptions
             marker: "postprocessingoptions"
             durations: "40"
@@ -124,20 +147,23 @@ jobs:
           - name: renovisor-probes
             marker: "renovisor_probes"
             # The tests that read RenoVisor's capability document or the translation map rendered from it
-            # (tests/renovisor/conftest.py). The session fixture builds the whole probe set, about 90 s; in
-            # base each of the four workers that picked up one of the three modules built it again (five
-            # 85-92 s setups in base's --durations). One process builds it once, plus the determinism build.
+            # (tests/renovisor/conftest.py). The session fixture translates the whole probe set once through
+            # one ArtefactCache for the path-verification report, the capability document and the translation
+            # map (about 250 s measured); in base each of the four workers that picked up one of the
+            # modules built it again, and path verification translated the same set a second time.
             workers: 0
+            coverage: "false"
           - name: system-setups
             marker: "system_setups"
             # 3.5 GB peak (~2.1 GB above idle): four processes stay near 10 GB; 16 modules.
             workers: 4
-          - name: utsp
-            marker: "utsp"
+          - name: local-lpg
+            marker: "local_lpg"
             # One test (test_occupancy_scaling_with_local_lpg, 328 s) at 11.5 GB peak: nothing to spread.
             workers: 0
+            coverage: "false"
           - name: others
-            marker: "not base and not buildingtest and not system_setups and not extendedbase and not extendedbase2 and not utsp and not postprocessingoptions and not nightly and not assemblies and not renovisor_probes"
+            marker: "not base and not buildingtest and not system_setups and not extendedbase and not extendedbase2 and not local_lpg and not postprocessingoptions and not nightly and not assemblies and not renovisor_probes"
             allow_empty: "true"
             # 1.9 GB peak, 35 s: two workers are the most the short shard gains from, and they leave the
             # HPC-harness worker-pool tests, which time child processes, cores to spare.
@@ -161,20 +187,21 @@ jobs:
       # "detected dubious ownership" (exit 128) on every git invocation.
       run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
     - name: Install HiSim package
+      if: matrix.name != 'renovisor-probes' || needs.changes.outputs.run_renovisor == 'true'
       run: |
         uv pip install --system -e .
     # The weather series and LoadProfileGenerator profiles earlier runs computed: the most recent
     # shared entry, which every job of every workflow restores; see the action.
     - name: Restore the HiSim inputs cache
-      if: ${{ !inputs.cold_cache }}
+      if: ${{ !inputs.cold_cache && (matrix.name != 'renovisor-probes' || needs.changes.outputs.run_renovisor == 'true') }}
       uses: ./.github/actions/hisim-cache
       with:
         mode: restore
     - name: Test with pytest
+      if: matrix.name != 'renovisor-probes' || needs.changes.outputs.run_renovisor == 'true'
       working-directory: ./tests/
       env:
-        UTSP_URL: ${{ secrets.UTSP_URL }}
-        UTSP_API_KEY: ${{ secrets.UTSP_API_KEY }}
+        COVERAGE_CORE: sysmon
       run: |
         durations="${{ matrix.durations }}"
         durations="${durations:-20}"
@@ -189,13 +216,16 @@ jobs:
             --ci-durations-out "../results/ci_durations/${{ matrix.name }}.json"
         fi
         ret=0
-        # pytest-cov starts coverage in every xdist worker (a bare 'coverage run' would follow only the
-        # controller) and combines the workers' data into $COVERAGE_FILE when the run ends; its name
-        # matches the upload glob below, and so do the workers' own files should the combine not happen.
-        # --cov-report= writes no report here: the combine coverage job reports once over all shards.
-        export COVERAGE_FILE=".coverage.${{ matrix.name }}"
+        # Heavy full-year / probe shards skip coverage instrumentation: even with coverage.py's
+        # Python 3.12 sysmon core, measuring 525,600-step loops adds bookkeeping without meaningful
+        # line coverage beyond base, assemblies, buildingtest, postprocessingoptions,
+        # system-setups, and others.
+        if [ "${{ matrix.coverage }}" != "false" ]; then
+          export COVERAGE_FILE=".coverage.${{ matrix.name }}"
+          set -- "$@" --cov=../hisim --cov-report=
+        fi
         pytest -m "${{ matrix.marker }}" -n "${{ matrix.workers }}" --dist "$dist" "$@" \
-          --cov=../hisim --cov-report= --durations="$durations" || ret=$?
+          --durations="$durations" || ret=$?
         # pytest exit code 5 means "no tests collected"; only the catch-all
         # "others" job is allowed to legitimately select zero tests.
         if [ "${{ matrix.allow_empty }}" = "true" ] && [ "$ret" = "5" ]; then
@@ -207,13 +237,24 @@ jobs:
     # matrix red: without continue-on-error a 403 from the artifact service is indistinguishable
     # from a failing test, and it also fails the gate job that waits on this one.
     - name: Upload coverage data
-      if: always()
+      if: always() && matrix.coverage != 'false'
       continue-on-error: true
       uses: actions/upload-artifact@v7
       with:
         name: coverage-${{ matrix.name }}
         path: tests/.coverage.*
         include-hidden-files: true
+        if-no-files-found: warn
+    # The tier-1 path-verification report (tests/renovisor/test_verify.py), written from the same single
+    # probe pass as the capability document. Diagnostics like coverage, so a refused artifact upload must
+    # not turn a passing probe run red; the verdict is the pytest job.
+    - name: Upload the path-verification report
+      if: always() && matrix.name == 'renovisor-probes' && needs.changes.outputs.run_renovisor == 'true'
+      continue-on-error: true
+      uses: actions/upload-artifact@v7
+      with:
+        name: path-verification-report
+        path: results/path-verification-report/
         if-no-files-found: warn
     # The iterations per step of every energy-system file with a hot-water tank, one JSON per file, written by
     # tests/test_dhw_chain_twins.py (hydronic coupling spec §6), so a drift of the convergence is seen.
@@ -237,7 +278,7 @@ jobs:
     # Only the files this job added, for the merge job below. Kept even when the job failed; see the
     # action for why that is safe.
     - name: Upload what this job added to the HiSim inputs cache
-      if: always()
+      if: always() && (matrix.name != 'renovisor-probes' || needs.changes.outputs.run_renovisor == 'true')
       uses: ./.github/actions/hisim-cache
       with:
         mode: upload-new
@@ -258,13 +299,13 @@ jobs:
   # Not for a fork's pull request, which saves no cache, nor for the weekly cold run, whose caller saves.
   inputs-cache:
     name: merge the inputs cache
-    needs: pytest
-    if: always() && !github.event.pull_request.head.repo.fork && !inputs.cold_cache
+    needs: [changes, pytest]
+    if: always() && needs.changes.outputs.run_tests == 'true' && !github.event.pull_request.head.repo.fork && !inputs.cold_cache
     # On the self-hosted runners like the pytest jobs, and in the same image, whose
     # HISIM_LPG_BINARY_ROOT decides whether the LoadProfileGenerator binaries stay in the cache.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -289,13 +330,14 @@ jobs:
 
   coverage:
     name: combine coverage
-    needs: pytest
+    needs: [changes, pytest]
+    if: needs.changes.outputs.run_tests == 'true' && needs.pytest.result == 'success'
     # On the self-hosted runners like the pytest jobs, with the same fork guard (see there).
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     # Runs in the same image so the source paths recorded by the pytest jobs
     # (/__w/HiSim/HiSim/...) resolve when generating the report.
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -315,6 +357,8 @@ jobs:
         path: coverage-data
         merge-multiple: true
     - name: Combine coverage
+      env:
+        COVERAGE_CORE: sysmon
       run: |
         mkdir -p coverage-combine
         index=0

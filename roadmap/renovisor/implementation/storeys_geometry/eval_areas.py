@@ -7,10 +7,12 @@ Evidence for storeys_geometry.md §8. Run from the repository root:
 Writes <out_dir>/geometry_eval.csv and prints the summaries quoted in the spec.
 
 Both area sets are turned into transmission the way HiSim's BuildingInformation does it: per
-element, the row's area-weighted U_Actual times the element's largest b_Transmission, plus
-delta_U_ThermalBridging (0.1 when the row says 0) times the total envelope area. The estimate
-uses the row's own codes (storeys, attic, cellar, neighbours, complexity); a self-check
-reproduces TABULA's own A_Estim_* columns.
+element, the row's area-weighted U_Actual times the U-value-times-area-weighted mean of its
+b_Transmission columns over its positive-area sub-elements (or HiSim's fixed factor when an
+element's U-value is configured: 0.5 for the floor, 1 otherwise), plus delta_U_ThermalBridging
+(0.1 when the row says 0) times the total envelope area. The estimate uses the row's own codes
+(storeys, attic, cellar, neighbours, complexity); a self-check reproduces TABULA's own
+A_Estim_* columns.
 """
 
 import sys
@@ -41,11 +43,13 @@ ELEMENTS = {
 
 
 def load_rows() -> pd.DataFrame:
+    """Return the national SFH/TH variant-001 rows of the TABULA table."""
     df = pd.read_csv(CSV, sep=";", encoding="latin-1", decimal=",", low_memory=False)
     return df[df.Code_BuildingVariant.str.match(ROW_PATTERN, na=False)].copy()
 
 
 def col(r, name) -> float:
+    """Return one numeric CSV cell, treating missing and NaN values as 0.0."""
     v = r.get(name)
     return 0.0 if v is None or pd.isna(v) else float(v)
 
@@ -72,6 +76,7 @@ def estimate(r, area, storeys=None):
 
 
 def row_areas(r, area):
+    """Return the row-scaled element areas at conditioned floor area `area`, with the estimated door."""
     k = area / col(r, "A_C_Ref")
     out = {e: sum(col(r, a) for a in cols[0]) * k for e, cols in ELEMENTS.items()}
     if out["door"] == 0:  # HiSim substitutes TABULA's estimated door
@@ -80,22 +85,44 @@ def row_areas(r, area):
 
 
 def ub(r, e):
+    """Return the element's U-value [W/(m2 K)] times its weighted adjustment factor."""
     areas, us, bs = ELEMENTS[e]
     a = np.array([col(r, x) for x in areas])
     u = np.array([col(r, x) for x in us])
-    u_avg = (a * u).sum() / a.sum() if a.sum() > 0 else u[0]
+    positive = a > 0
+    u_avg = (a[positive] * u[positive]).sum() / a[positive].sum() if positive.any() else u[0]
     if e == "door" and u_avg == 0:
         u_avg = 3.0
-    b = max([col(r, x) for x in bs]) if bs else 1.0
+    if not bs:
+        b = 1.0
+    else:
+        b_values = np.array([col(r, x) for x in bs])
+        if positive.any():
+            positive_b = b_values[positive]
+            if np.all(positive_b == positive_b[0]):
+                b = float(positive_b[0])
+            else:
+                weights = a[positive] * u[positive]
+                total_weight = weights.sum()
+                if total_weight == 0:
+                    raise ValueError(
+                        f"row {r.Code_BuildingVariant}: element {e} has zero total U-value-times-area "
+                        f"over its positive-area sub-elements with differing b {positive_b.tolist()}"
+                    )
+                b = float((weights * positive_b).sum() / total_weight)
+        else:
+            b = float(b_values.max())
     return u_avg * b
 
 
 def h_tr(r, areas):
+    """Return the transmission conductance [W/K] of the given element areas, with thermal bridging."""
     du = col(r, "delta_U_ThermalBridging") or 0.1
     return sum(ub(r, e) * areas[e] for e in ELEMENTS) + du * sum(areas[e] for e in ELEMENTS)
 
 
 def main(out_dir: Path) -> None:
+    """Write geometry_eval.csv under out_dir and print the summary percentiles quoted in the spec."""
     rows = load_rows()
     records, sweep = [], []
     for _, r in rows.iterrows():

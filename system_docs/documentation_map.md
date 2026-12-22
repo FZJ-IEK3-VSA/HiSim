@@ -17,8 +17,7 @@ closed beads and `obsolete/` keep their text.
 Besides these, the root holds only what packaging, licensing and the tools need: `LICENSE`, `AUTHORS.rst`,
 `CITATION.cff`, the configuration of the build and the checks (`pyproject.toml`, `setup.py`, `setup.cfg`,
 `pytest.ini`, `mypy*.ini`, `.pylintrc`, ...), the Dockerfiles and the logos `README.md` shows. No spec, plan,
-notes, log or todo list lives in the root. Three files that fit none of this are still there and wait for removal
-(hisim-agent-rules-h2ib.10).
+notes, log or todo list lives in the root.
 
 ## `system_docs/`: binding guidelines
 
@@ -62,6 +61,7 @@ good is written into a guideline in `system_docs/`.
 - **A `README.md` in a directory describes that directory**: `energy_systems/README.md`,
   `system_setups/README.md`, `system_setups/economic_example/README.md`, `simulation_parameters/README.md`,
   `golden_references/README.md`, `hisim/economics/README.md`, `hisim/cost_database/spot_series/README.md`,
+  `hisim/cost_database/estimates/README.md` (the batch files of AI cost estimates and the two-agent procedure),
   `scripts/hpc_harness/README.md`, `roadmap/renovisor/README.md`, `hisim/renovisor/interface/README.md`, and the
   data provenance notes under `hisim/inputs/`.
 - **Package usage pages** stay in their package: `hisim/renovisor/how_to_use.md`.

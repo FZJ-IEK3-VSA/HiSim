@@ -8,7 +8,7 @@ from functools import lru_cache
 from functools import reduce as freduce
 from functools import wraps
 from timeit import default_timer as timer
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 import copy
 
 import psutil
@@ -47,8 +47,6 @@ HISIMPATH: Dict[str, Any] = {
     "cache_indices": os.path.join(hisim_abs_path, "inputs", "cache", "cache_indices.json"),
     "cfg": os.path.join(hisim_abs_path, "inputs", "cfg.json"),
     "utsp_results": hisim_results,
-    "utsp_example_results": os.path.join(hisim_inputs, "LPGResults_for_tests", "Results"),
-    "utsp_example_reports": os.path.join(hisim_inputs, "LPGResults_for_tests", "Reports"),
     "housing": os.path.join(hisim_inputs, "housing", "data_processed", "episcope-tabula.csv"),
     "housing_reference_temperatures": os.path.join(
         hisim_inputs,
@@ -238,43 +236,6 @@ def load_smart_appliance(name: str) -> Any:  # noqa
     return copy.deepcopy(_load_smart_appliances_file()[name])
 
 
-def get_cache_file(
-    component_key: str,
-    parameter_class: Any,
-    my_simulation_parameters: SimulationParameters,
-    cache_dir_path: Optional[str] = None,
-    extra_key_material: str = "",
-) -> Tuple[bool, str]:  # noqa
-    """Return ``(exists, path)`` for the cache entry of a configuration under the given simulation parameters.
-
-    The key material is built here with :func:`build_cache_key_string`; where the entry lives and whether an
-    existing one is valid is :func:`get_cache_entry`. The signature and return value are unchanged, so no
-    component had to change when the client was introduced.
-
-    ``exists`` is advisory: two processes may both miss the same key and both compute the entry, which
-    wastes work but is harmless. Never write to the returned path directly; use
-    :func:`hisim.caching.atomic_cache_write`, otherwise a concurrent reader can see a half-written file.
-
-    Args:
-        component_key: filename prefix, today the component's instance name.
-        parameter_class: a dataclass with ``to_json``; its ``component_id.building`` is cleared before hashing.
-        my_simulation_parameters: provides the default directory and the simulation part of the key.
-        cache_dir_path: optional directory override; see :func:`get_cache_entry`.
-        extra_key_material: appended to the key material, for what the configuration and the simulation
-            parameters do not show, such as the fingerprint of the code that computed the entry. The writer
-            appends the same string to the material it records.
-
-    Returns:
-        Tuple[bool, str]: ``(exists, absolute_path)``.
-
-    Raises:
-        ValueError: if ``my_simulation_parameters`` is None or the key material is implausibly short.
-    """
-    key_material = build_cache_key_string(parameter_class, my_simulation_parameters) + extra_key_material
-    entry = get_cache_entry(component_key, key_material, my_simulation_parameters, cache_dir_path)
-    return entry.exists, entry.path
-
-
 def get_cache_entry(
     component_key: str,
     key_material: str,
@@ -311,37 +272,6 @@ def get_cache_entry(
     # HISIM_CACHE_DIRECTORIES is set.
     locations = CacheLocations([cache_dir_path]) if cache_dir_path is not None else my_simulation_parameters.cache_locations()
     return client.lookup_across(component_key, key_material, locations)
-
-
-def build_cache_key_string(parameter_class: Any, my_simulation_parameters: SimulationParameters) -> str:
-    """Return the string a cache entry's filename is hashed from and its ``.meta`` file records.
-
-    The same string is used by the lookup (hashed into the filename), by the writer (stored beside the
-    entry) and by the validation (re-hashed and compared with the filename), so it is built in one place.
-
-    What is hashed is ``parameter_class.cache_key_view()`` when the class provides it (every
-    ``ConfigBase`` does): a copy with the fields that do not affect the result cleared and any paths made
-    portable. A parameter class without that method -- tests pass minimal stand-ins -- is hashed as it is.
-
-    Args:
-        parameter_class: the configuration; must provide ``to_json``.
-        my_simulation_parameters: contributes start, end, resolution, year, timesteps and country.
-
-    Returns:
-        str: the configuration JSON followed by the simulation parameters' unique key.
-
-    Raises:
-        ValueError: if ``my_simulation_parameters`` is None, or the result is too short to be a real
-            configuration.
-    """
-    if my_simulation_parameters is None:
-        raise ValueError("Simulation parameters was none.")
-    view_method = getattr(parameter_class, "cache_key_view", None)
-    hashed = view_method() if callable(view_method) else parameter_class
-    json_str = hashed.to_json() + my_simulation_parameters.get_unique_key()
-    if len(json_str) < 5:
-        raise ValueError("Empty json detected for caching. This is a bug.")
-    return str(json_str)
 
 
 def load_export_load_profile_generator(target: str) -> Dict[str, List[str]]:  # noqa
@@ -557,27 +487,3 @@ def set_attributes_of_dataclass_from_dict(dataclass_, dict_, nested=None):
                     f"""Attribute `{attribute}` from JSON cannot be found
                     in `{dataclass_.__class__.__name__}`."""
                 )
-
-
-def get_environment_variable(key: str, default: Optional[str] = None) -> str:
-    """Get environment variable. Raise error if variable not found.
-
-    Args:
-        key: environment variable name.
-        default: optional fallback.
-
-    Returns:
-        str: the value.
-
-    Raises:
-        ValueError: if the variable is unset (or set to an empty string) and
-            no truthy default is provided.
-    """
-    value = os.getenv(key, default)
-    if not value:
-        raise ValueError(
-            f"""Could not determine value of environment variable: {key}.
-                         Make sure to set it in an `.env` file inside the HiSim root folder
-                         or somewhere within your system environment."""
-        )
-    return value

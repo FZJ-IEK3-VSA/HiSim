@@ -27,6 +27,8 @@ from hisim.renovisor.request import CatalogueTable
 from hisim.renovisor.run import Calculation, ExitCode
 from hisim.renovisor.simulation import Period, SimulationSetup
 
+from tests.renovisor.test_request_pointers import resolve
+
 pytestmark = pytest.mark.system_setups
 
 #: Where the recorded twins the translator writes into live.
@@ -51,6 +53,24 @@ PRICED_PARAMETERS = {
         {"stage": 1, "measure_id": "hot_water_tank_and_pipe_insulation", "amount_in_euro": 450.0, "source": "plumber"}
     ],
 }
+
+#: Independently recorded annual delivered heat of the mockup's gas reference and heat-pump package
+#: runs (the one-day run annualized by its simulated period fraction), in kWh by carrier. Pinned so
+#: the LCOH regression does not take its denominator from the same ``economic_inputs.json`` it checks.
+DELIVERED_HEAT_ORACLE_IN_KWH = {
+    "reference": {
+        "SPACE_HEATING_HEAT": 39158.87132327387,
+        "DOMESTIC_HOT_WATER_HEAT": 4666.607733333979,
+    },
+    "plan": {
+        "SPACE_HEATING_HEAT": 23715.98930308013,
+        "DOMESTIC_HOT_WATER_HEAT": 4635.923394910298,
+    },
+}
+
+#: Allowed relative delta against the pinned delivered-heat oracle so a dropped or double-counted
+#: port fails while immaterial floating-point or weather-cache noise does not.
+DELIVERED_HEAT_RELATIVE_TOLERANCE = 1e-3
 
 
 def _document(with_measures: bool) -> Dict[str, Any]:
@@ -496,7 +516,7 @@ class TestTheEndToEndDocument:
             (inputs_file,) = job.rglob("economic_inputs.json")
             inputs = json.loads(inputs_file.read_text(encoding="utf-8"))
             by_kind = inputs["useful_heat_of_simulated_period_by_kind_in_kwh"]
-            assert set(by_kind) == {"ROOM_HEATING", "HOT_WATER"}, variant
+            assert set(by_kind) == {"SPACE_HEATING_HEAT", "DOMESTIC_HOT_WATER_HEAT"}, variant
             measured = inputs["useful_heat_of_simulated_period_in_kwh"]
             assert measured == pytest.approx(sum(by_kind.values()), rel=1e-12), variant
             annual_heat[variant] = measured / inputs["simulated_period_fraction"]
@@ -510,6 +530,41 @@ class TestTheEndToEndDocument:
                     totals["equivalent_annual_cost_in_euro"][slot] / heat, rel=1e-9
                 ), (variant, slot)
 
+    def test_the_gas_and_heat_pump_slices_match_pinned_delivered_heat_and_lcoh(self, priced_document, runs) -> None:
+        """Independent LCOH oracle: gas reference and heat-pump package heat and published cost.
+
+        Catches a wiring or heat-flows defect that drops or double-counts a delivered-heat port:
+        the denominator and the published levelized cost are checked against pinned real-run heat,
+        not against the run's own ``economic_inputs.json``.
+        """
+        _directory, baseline, package = runs
+        for variant, job in (("reference", baseline), ("plan", package)):
+            (inputs_file,) = job.rglob("economic_inputs.json")
+            inputs = json.loads(inputs_file.read_text(encoding="utf-8"))
+            fraction = inputs["simulated_period_fraction"]
+            measured_by_carrier = {
+                carrier: kwh / fraction
+                for carrier, kwh in inputs["useful_heat_of_simulated_period_by_kind_in_kwh"].items()
+            }
+            expected_by_carrier = DELIVERED_HEAT_ORACLE_IN_KWH[variant]
+            assert set(measured_by_carrier) == set(expected_by_carrier), variant
+            for carrier, expected in expected_by_carrier.items():
+                assert measured_by_carrier[carrier] == pytest.approx(
+                    expected, rel=DELIVERED_HEAT_RELATIVE_TOLERANCE
+                ), (variant, carrier)
+            expected_total = sum(expected_by_carrier.values())
+            assert sum(measured_by_carrier.values()) == pytest.approx(
+                expected_total, rel=DELIVERED_HEAT_RELATIVE_TOLERANCE
+            ), variant
+            totals = priced_document[variant]["totals"]
+            heat_cost = totals["levelized_cost_of_heat_in_euro_per_kwh"]
+            assert heat_cost is not None and heat_cost["best"] > 0, variant
+            for slot in ("min", "best", "max"):
+                assert heat_cost[slot] == pytest.approx(
+                    totals["equivalent_annual_cost_in_euro"][slot] / expected_total,
+                    rel=DELIVERED_HEAT_RELATIVE_TOLERANCE,
+                ), (variant, slot)
+
     def test_the_subsidy_stack_is_the_awarded_rows(self, priced_document) -> None:
         """hisim-economics-engine-cyc.5 on a real run: the grant the stacks book is the grant the rows award."""
         StagedDocument.assert_subsidies_reconciled(priced_document)
@@ -521,6 +576,30 @@ class TestTheEndToEndDocument:
     def test_the_run_still_leaves_no_costs_block_in_the_payload(self, priced_document) -> None:
         """The other half of the split: one implementation of the money, and this is it."""
         assert priced_document["plan"]["totals"]["npv_in_euro"]["best"] != 0.0
+
+
+class TestTheRequestPointers:
+    """Every REQUEST input of the priced plan that names a request field points at a value of the request (step 4)."""
+
+    def test_every_pointer_of_the_ledger_resolves_in_its_stages_request(self, runs, priced_document) -> None:
+        """Each pointer names the stage whose request it points into: stage 0 the baseline's, stage 1 the package's."""
+        directory, _baseline, _package = runs
+        assert priced_document
+        requests = [json.loads((directory / f"{name}.json").read_text(encoding="utf-8")) for name in ("baseline", "package")]
+        ledgers = json.loads((directory / "priced" / "cost_provenance.json").read_text(encoding="utf-8"))
+        pointed = [record for ledger in ledgers.values() for record in ledger["records"] if record["request_pointer"] is not None]
+        assert {record["origin"] for record in pointed} == {"REQUEST"}
+        assert {record["request_stage"] for record in pointed} == {0, 1}
+        assert {record["parameter"] for record in pointed if record["request_stage"] == 1} >= {
+            "subsidy_context.building.construction_year",
+            "existing_assets.GAS_HEATER.installation_year",
+            "external_insulation.size",
+            "external_insulation.investment_cost_override_in_euro",
+        }
+        for record in pointed:
+            assert resolve(requests[record["request_stage"]], record["request_pointer"]) is not None, record
+        unpointed = [record for ledger in ledgers.values() for record in ledger["records"] if record["request_pointer"] is None]
+        assert all(record["request_stage"] is None for record in unpointed)
 
 
 class TestTheEquipmentTheHouseAlreadyHas:

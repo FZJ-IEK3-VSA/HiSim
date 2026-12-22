@@ -92,7 +92,7 @@ components:
       - AirConditionerControllerConfig
       - Weather
   Building:
-    class: hisim.components.building.building.Building
+    class: hisim.components.building.Building
     preset: german_single_family_home
     config:
       building_code: ES.ME.SFH.04.Gen.ReEx.001.003
@@ -115,6 +115,7 @@ components:
     preset: standard
     inputs:
       - RoomThermostat
+      - HeatingCurveController
       - Building
   ElectricityMeter:
     class: hisim.components.electricity_meter.ElectricityMeter

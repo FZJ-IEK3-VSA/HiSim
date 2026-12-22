@@ -562,7 +562,6 @@ class FuelCell(cp.PhysicsComponent):
         seconds_per_timestep = self.my_simulation_parameters.seconds_per_timestep  # [s/timestep]
 
         power_demand_in_kilowatt = stsv.get_input_value(self.demand_profile_target)
-        # print("power_demand: ", power_demand_in_kilowatt)
         state = stsv.get_input_value(self.control_signal)
 
         # ramp up per timestep calculation
@@ -579,53 +578,42 @@ class FuelCell(cp.PhysicsComponent):
             self.total_operating_time_in_h += seconds_per_timestep / 3600
             """the ramping process"""
             if new_target == self.nom_output_in_kilowatt:
-                # print("punkt 2")
                 self.current_power_state_in_kilowatt = self.nom_output_in_kilowatt
                 self.total_ramp_up_count_state_in_s += 0
                 self.total_ramp_down_count_state_in_s += 0
             if new_target == 0:
-                # print("punkt 3")
                 self.current_power_state_in_kilowatt = self.current_power_state_in_kilowatt
                 self.total_ramp_up_count_state_in_s += 0
                 self.total_ramp_down_count_state_in_s += 0
 
             # Ramping up
             if new_target >= total_ramp_up_per_timestep and self.current_power_state_in_kilowatt < power_demand_in_kilowatt:
-                # print("punkt 4")
                 self.total_ramp_up_count_state_in_s += seconds_per_timestep
                 self.current_power_state_in_kilowatt += total_ramp_up_per_timestep
-                # print("self.current_power_state_in_kilowatt nach punkt 4: ", self.current_power_state_in_kilowatt)
             elif self.current_power_state_in_kilowatt < power_demand_in_kilowatt and new_target < total_ramp_up_per_timestep:
-                # print("punkt 5")
                 percentage_ramp_up_per_timestep = new_target / total_ramp_up_per_timestep
                 self.total_ramp_up_count_state_in_s += percentage_ramp_up_per_timestep * seconds_per_timestep
                 if self.current_power_state_in_kilowatt == 0:
-                    # print("punkt 6")
                     self.current_power_state_in_kilowatt += power_demand_in_kilowatt
                 else:
-                    # print("punkt 7")
                     self.current_power_state_in_kilowatt += new_target
 
             # Ramping down
             elif total_ramp_down_per_timestep <= new_target and power_demand_in_kilowatt < self.current_power_state_in_kilowatt:
-                # print("punkt 8")
                 self.total_ramp_down_count_state_in_s += seconds_per_timestep
                 self.current_power_state_in_kilowatt -= new_target
 
             elif power_demand_in_kilowatt < self.current_power_state_in_kilowatt and new_target < total_ramp_down_per_timestep:
-                # print("punkt 9")
                 percentage_ramp_down_per_timestep = new_target / total_ramp_down_per_timestep
                 self.total_ramp_down_count_state_in_s += percentage_ramp_down_per_timestep * seconds_per_timestep
                 self.current_power_state_in_kilowatt -= new_target
 
         elif state == 0:
-            # print("punkt 10")
             self.total_ramp_up_count_state_in_s += 0
             self.total_ramp_down_count_state_in_s += 0
             self.current_power_state_in_kilowatt = 0.0
 
         elif state == -1:
-            # print("punkt 11")
             self.total_ramp_up_count_state_in_s += 0
             self.total_ramp_down_count_state_in_s += 0
             self.current_power_state_in_kilowatt = 0.0

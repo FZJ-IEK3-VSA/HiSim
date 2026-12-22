@@ -16,7 +16,7 @@ from hisim.components.configuration import (
     capex_techno_economic_parameters,
     opex_techno_economic_parameters,
 )
-from hisim.loadtypes import ComponentType
+from hisim.loadtypes import ComponentType, HeatDistributionSystemType
 
 pytestmark = pytest.mark.base
 
@@ -63,3 +63,16 @@ def test_a_reviewed_country_is_never_overwritten() -> None:
     with pytest.raises(ValueError):
         PlaceholderCountryFactors.register("DE")
     assert opex_techno_economic_parameters["DE"][2019]["electricity_costs_in_euro_per_kwh"] == 0.295
+
+
+@pytest.mark.parametrize("country", sorted(capex_techno_economic_parameters))
+@pytest.mark.parametrize("emitter", list(HeatDistributionSystemType), ids=lambda emitter: emitter.name)
+def test_every_emitter_type_has_a_legacy_device_row_in_every_country_and_year(
+    country: str, emitter: HeatDistributionSystemType
+) -> None:
+    """Every emitter type asked for by ``HeatDistribution.get_cost_capex`` has a legacy CAPEX row."""
+    component_type = ComponentType[f"HEAT_DISTRIBUTION_SYSTEM_{emitter.name}"]
+    for year, devices in capex_techno_economic_parameters[country].items():
+        assert component_type in devices, (
+            f"Missing legacy CAPEX row for {component_type} in country '{country}' for year {year}."
+        )

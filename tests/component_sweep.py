@@ -25,13 +25,13 @@ from hisim import loadtypes as lt
 from hisim.component import Component
 from hisim.components.fuel_meter import FuelMeterConfig
 from hisim.components.generic_car import CarConfig
-from hisim.components.heating_curve import HeatDistributionSystemType
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
 from hisim.components.sumbuilder import CalculateOperation, SumBuilderConfig, SumBuilderForThreeInputs
 from hisim.config import ConfigBase, auto_fields, presets_of
 from hisim.config.context import SizingContext
 from hisim.config.sizing import resolve_config
 from hisim.simulationparameters import SimulationParameters
+from hisim.loadtypes import HeatDistributionSystemType
 
 
 @dataclasses.dataclass(frozen=True)
@@ -74,6 +74,7 @@ class ComponentSweep:
         minimal_thermal_power_in_watt=3000.0,
         set_heating_temperature_in_celsius=20.0,
         roof_area_in_m2=168.9,
+        household_electricity_consumption_in_kwh_per_year=4_000.0,
         pv_peak_power_in_watt=(10000.0,),
         energy_carrier=lt.LoadTypes.GAS,
         heating_value_of_fuel_in_kwh_per_liter=None,

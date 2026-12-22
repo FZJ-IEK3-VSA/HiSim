@@ -91,7 +91,6 @@ def setup_function(
 
     # =================================================================================================================================
     # Extract config values
-    weather_location = arche_type_config_.weather_location
     heating_reference_temperature_in_celsius = -7.0
     building_code = arche_type_config_.building_code
     total_base_area_in_m2 = None
@@ -104,9 +103,7 @@ def setup_function(
     # The weather config is created first: the building and PV configs copy its identity
     # (weather_identity) and must have it before those components are built. The weather
     # component itself is still added further down, so the simulator's component order is unchanged.
-    my_weather_config = weather.WeatherConfig.for_location(
-        "Weather", weather.LocationEnum[weather_location], heating_reference_temperature_in_celsius
-    )
+    my_weather_config = arche_type_config_.weather_config(heating_reference_temperature_in_celsius)
 
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
     my_building_config.building_code = building_code

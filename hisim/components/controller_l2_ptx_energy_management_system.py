@@ -362,16 +362,6 @@ class PTXController(L2ControllerComponent):
         """
         (load_to_system, power_to_battery) = self.system_operation(self.operation_mode, res_load)
 
-        """
-        if self.system_state == "OFF":
-            if 0.30 < stsv.get_input_value(self.soc):
-                print(stsv.get_input_value(self.soc))
-                self.system_state = "ON"
-                print(self.system_state)
-
-            power_to_battery = res_load
-            load_to_system = 0.0
-        """
         self.total_energy_to_battery += power_to_battery * (self.my_simulation_parameters.seconds_per_timestep / 3600)
 
         stsv.set_output_value(self.load_to_battery, power_to_battery)

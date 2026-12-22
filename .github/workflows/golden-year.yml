@@ -17,6 +17,11 @@
 # THE FORK GUARD. A pull request from a fork never runs the full-year tier: the `discover` job
 # is skipped for it, and every other job depends on that one. Fork pull requests still get
 # tier 1 and everything below it; the full-year tier is for branches with push access.
+# Because the KPI-only full-year invariant tests read committed goldens (hisim-ci-speed-60sv.11),
+# a fork pull request's base tests compare committed goldens with committed goldens rather than
+# exercising live full-year code. That coverage loss is accepted: fork pull requests still run the
+# live week tier in golden-check.yml, and the live full-year gate remains for branches with push
+# access and after merge on main.
 #
 # THE FULL-YEAR PAIRS run the Python setups and, for each setup that has one, the composed
 # file (golden_check.py --mode composed, assemblies_spec.md §13 step 4): the assemblies
@@ -57,12 +62,11 @@
 name: golden-year
 
 on:
-  push:
-    branches: [ main ]
   pull_request:
-    branches: [ main ]
-  # Runnable by hand as well, because the two automatic triggers above only fire for pull
-  # requests that target main; a stacked pull request is checked by dispatching this workflow.
+    branches: [ '**' ]
+    types: [ opened, synchronize, reopened, ready_for_review, labeled ]
+  # Runs on pull requests targeting main, and on stacked pull requests once labeled 'run-ci'
+  # (main is verified nightly by nightly-main.yml and Monday mornings by weekly-cold-cache.yml).
   workflow_dispatch:
   # Called by weekly-cold-cache.yml, the weekly run without any cache; see there.
   workflow_call:
@@ -78,31 +82,46 @@ permissions:
 
 concurrency:
   # The weekly cold run (cold_cache) has a group of its own, so it neither waits for nor cancels a push's run.
-  group: golden-year-${{ github.ref }}${{ inputs.cold_cache && '-cold' || '' }}
+  group: golden-year-${{ github.ref }}${{ inputs.cold_cache && '-cold' || '' }}${{ (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name != 'run-ci') || (github.event.action != 'labeled' && github.base_ref != 'main' && !contains(github.event.pull_request.labels.*.name, 'run-ci')))) && '-noop' || '' }}
   # Cancel superseded runs on feature branches, but let every push to main finish.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   discover:
     name: discover full-year runs
-    # The fork guard (see the header): skipped for a pull request from a fork, and with it
-    # every job below, since they all need this one.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # The fork guard (see the header) combined with the stacked run-ci gate: skipped for fork PRs
+    # and unlabeled stacked PRs, and with it every job below, since they all need this one.
+    if: >-
+      github.event_name != 'pull_request' || (
+        github.event.pull_request.head.repo.full_name == github.repository && (
+          (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+          (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
+        )
+      )
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     outputs:
+      run_goldens: ${{ steps.filter.outputs.run_goldens }}
       matrix: ${{ steps.gen.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       # Wall time, CPU time and peak memory for this job; see the action.
       - name: Start the resource monitor
         uses: ./.github/actions/resource-monitor
         with:
           mode: start
+      - id: filter
+        run: python3 scripts/ci_changes.py --event "${{ github.event_name }}" --github-output "$GITHUB_OUTPUT"
       # golden_matrix.py is stdlib-only, so no dependency install is needed here.
       - name: Build the full-year matrix
         id: gen
         run: |
+          if [ "${{ steps.filter.outputs.run_goldens }}" != "true" ]; then
+            echo 'matrix={"include":[{"name":"skipped","pairs":"","modes":"","jobs":1}]}' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           matrix="$(python3 scripts/golden_matrix.py --horizon year --runs --with-composed)"
           echo "$matrix" | python3 -m json.tool
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
@@ -117,12 +136,13 @@ jobs:
   golden-year:
     name: golden-year ${{ matrix.name }}
     needs: discover
+    if: needs.discover.outputs.run_goldens == 'true'
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     # See TIMEOUTS above: about three times the slowest run job measured (about 10 minutes).
     timeout-minutes: 30
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -195,12 +215,12 @@ jobs:
   inputs-cache:
     name: merge the inputs cache
     needs: [discover, golden-year]
-    if: always() && needs.discover.result != 'skipped' && !github.event.pull_request.head.repo.fork && !inputs.cold_cache
+    if: always() && needs.discover.result != 'skipped' && needs.discover.outputs.run_goldens == 'true' && !github.event.pull_request.head.repo.fork && !inputs.cold_cache
     # On the self-hosted runners, and in the image of the jobs it merges, whose HISIM_LPG_BINARY_ROOT
     # decides whether the LoadProfileGenerator binaries stay in the cache.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -234,5 +254,9 @@ jobs:
       # needs.golden-year.result is 'success' only when every one of its matrix jobs succeeded.
       - name: Fail if a full-year run failed or did not run
         run: |
-          echo "discover=${{ needs.discover.result }}  golden-year=${{ needs.golden-year.result }}"
+          echo "discover=${{ needs.discover.result }}  run_goldens=${{ needs.discover.outputs.run_goldens }}  golden-year=${{ needs.golden-year.result }}"
+          if [ "${{ needs.discover.outputs.run_goldens }}" != "true" ]; then
+            echo "No simulation/golden-relevant files changed; golden-year skipped."
+            exit 0
+          fi
           [ "${{ needs.golden-year.result }}" = "success" ]

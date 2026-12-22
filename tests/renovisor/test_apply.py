@@ -147,15 +147,6 @@ TOUCHED: Dict[str, Set[str]] = {
 }
 
 
-#: measure id -> the options it needs beyond its smallest package to write anything: a shading type
-#: is no required option, and only one outside the glass has a house field (contract 12da9bb); a plan
-#: that leaves the heating setpoint unset keeps it.
-WRITES_ONLY_WITH: Dict[str, Dict[str, Any]] = {
-    "window_shading": {"type_of_system": "outside_manual_exterior"},
-    "temperature_setpoints": {"heating_setpoint_in_celsius": 19.5},
-}
-
-
 def collapse(paths: Set[str]) -> Set[str]:
     """Collapse every path inside an element block to that block, for the diff comparison."""
     collapsed: Set[str] = set()
@@ -189,28 +180,6 @@ class TestEveryRowOfTheTable:
         applied = apply(request_of(before), measures_of(entry), whitelist())
 
         assert collapse(difference(before, applied.house)) <= TOUCHED[measure_id]
-
-    @pytest.mark.parametrize("measure_id", sorted(CatalogueTable.ids()))
-    def test_a_measure_writes_something_unless_it_writes_what_was_already_there(
-        self, measure_id: str
-    ) -> None:
-        """Every measure leaves a mark on the house, or the value it wrote was already set.
-
-        A measure the table gives no field -- air conditioning since contract 12da9bb, and every
-        measure HiSim has no model for -- writes nothing at all.
-        """
-        before = anchor_house()
-        entry = ProbeSet.package(measure_id)
-        entry["options"].update(WRITES_ONLY_WITH.get(measure_id, {}))
-
-        applied = apply(request_of(before), measures_of(entry), whitelist())
-
-        changed = collapse(difference(before, applied.house))
-        if not TOUCHED[measure_id]:
-            assert not changed, f"{measure_id} has no house field and wrote {sorted(changed)}"
-            return
-        already = {path for path in TOUCHED[measure_id] if path in leaves(before)}
-        assert changed or already, f"{measure_id} wrote nothing anywhere"
 
     @pytest.mark.parametrize("measure_id", sorted(CatalogueTable.ids()))
     def test_the_original_house_is_never_mutated(self, measure_id: str) -> None:

@@ -63,7 +63,7 @@ class PlausibilityCategories:
     """
 
     #: The categories that make up an energy carrier's bill, the numerator of the effective
-    #: price check. The kernel's set itself; `views.ViewCategories` binds the same object.
+    #: price check. The kernel's derived set itself; `views.ViewCategories` binds the same object.
     BILL_CATEGORIES = CategoryRules.BILL_CATEGORIES
 
 
@@ -454,9 +454,9 @@ def _extrapolation_findings(simulated_period_fraction: Optional[float]) -> List[
 def _heat_without_hot_water_findings(heat_without_hot_water_in_kwh: Optional[float]) -> List[PlausibilityFinding]:
     """Warn when the heat-cost figure divides by room heat only, without hot water.
 
-    The system cost per unit of heat divides by the measured useful heat, rooms plus hot water
-    (`adapter.UsefulHeatSources`). If the building's hot-water source is not one the table lists, only room heat is
-    measured while the costs still pay for hot water, so the figure reads too high.
+    The system cost per unit of heat divides by the delivered heat read from the energy balance's ports, rooms plus
+    hot water. If the run delivered room heat but no hot water to the taps, only room heat is measured while the
+    costs still pay for hot water, so the figure reads too high.
 
     Args:
         heat_without_hot_water_in_kwh: The annual room-only heat the figure divides by, or None when the denominator is

@@ -236,6 +236,15 @@ class GenericHeatPumpState:
             return -self.cooling_power_in_watt + self.electricity_input_in_watt
         return 0.0
 
+    @property
+    def electricity_for_cooling_in_watt(self) -> float:
+        """The electricity the machine draws while it cools, in W, >= 0: its cooling part, else 0.
+
+        The machine runs either heating or cooling in a step, so this is ElectricityOutput in a cooling step and zero
+        while it heats or is off. For example, cooling 8,000 W at a COP of 4 takes 2,000 W.
+        """
+        return self.electricity_input_in_watt if self.cooling_power_in_watt < 0.0 else 0.0
+
     def clone(self) -> Any:
         """Clone heat pump state."""
         return GenericHeatPumpState(
@@ -293,6 +302,8 @@ class GenericHeatPump(cp.PhysicsComponent):
     #: The heat rejected to the outside air while cooling, in W, >= 0.
     HeatToAmbientInWatt = "HeatToAmbientInWatt"
     ElectricityOutput = "ElectricityOutput"
+    #: The cooling part of ElectricityOutput, in W, >= 0; unported, it marks the cooling share for the Sankey.
+    ElectricityOutputForCoolingInWatt = "ElectricityOutputForCoolingInWatt"
     NumberOfCycles = "NumberOfCycles"
 
     # Similar components to connect to:
@@ -439,7 +450,22 @@ class GenericHeatPump(cp.PhysicsComponent):
             lt.Units.WATT,
             output_description="The electricity the machine draws, in W, >= 0: its heating or cooling power over its COP.",
             postprocessing_flag=[lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
-            energy_port=EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.ELECTRICITY),
+            energy_port=EnergyPort(
+                lt.EnergyRole.CONSUMPTION,
+                lt.EnergyBalanceCarrier.ELECTRICITY,
+                cooling_share_output=self.ElectricityOutputForCoolingInWatt,
+            ),
+        )
+        self.electricity_output_for_cooling_channel: cp.ComponentOutput = self.add_output(
+            self.component_name,
+            self.ElectricityOutputForCoolingInWatt,
+            lt.LoadTypes.ELECTRICITY,
+            lt.Units.WATT,
+            output_description=(
+                f"The cooling part of {self.ElectricityOutput}, in W, >= 0: the electricity the machine draws while "
+                "it cools, else 0. Unported: the shared electricity port already books it in the balance and the meter, "
+                "and this output only gives the cooling-subsystem Sankey its cooling electricity."
+            ),
         )
 
         self.number_of_cycles_channel: cp.ComponentOutput = self.add_output(
@@ -537,36 +563,36 @@ class GenericHeatPump(cp.PhysicsComponent):
         # Writes info to report
         self.write_to_report()
 
-        # Applies correction due to timestep
-        self.set_time_correction()  # self.set_time_correction(self.time_correction_factor)
+        # Initialise the one-shot scaling guard; the powers stay in W.
+        self.scale_power_values()
 
-    def set_time_correction(self, factor: float = 1) -> None:
-        """Scale heating and cooling power values by a timestep correction factor.
+    def scale_power_values(self, power_scale_factor: float = 1) -> None:
+        """Scale the stored power values, in W, by a dimensionless multiplier.
 
-        Applies ``factor`` to the maximum heating power, maximum cooling power,
-        and the corresponding power-variation restrictions.  When ``factor`` is 1
-        (the default) the component is marked as not-yet-converted and no scaling
-        occurs.
+        Multiplies the maximum heating power, maximum cooling power, and their
+        power-variation restrictions, all in W, by ``power_scale_factor``. When the
+        factor is 1 (the default) the component is marked as not-yet-scaled and no
+        scaling occurs.
 
         Args:
-            factor: Multiplicative correction factor applied to all power values.
+            power_scale_factor: Dimensionless multiplier applied to all power values.
 
         Raises:
             RuntimeError: If called a second time after a non-unit factor has
                 already been applied (power values would be double-scaled).
         """
-        if factor == 1:
+        if power_scale_factor == 1:
             self.has_been_converted = False
         if self.has_been_converted:
             raise RuntimeError(
                 "Heat pump power values have already been converted; "
-                "set_time_correction cannot be called twice."
+                "scale_power_values cannot be called twice."
             )
-        self.max_heating_power_in_watt *= factor
-        self.max_cooling_power_in_watt *= factor
-        self.max_heating_power_variation_restriction_in_watt *= factor
-        self.max_cooling_power_variation_restriction_in_watt *= factor
-        if factor != 1:
+        self.max_heating_power_in_watt *= power_scale_factor
+        self.max_cooling_power_in_watt *= power_scale_factor
+        self.max_heating_power_variation_restriction_in_watt *= power_scale_factor
+        self.max_cooling_power_variation_restriction_in_watt *= power_scale_factor
+        if power_scale_factor != 1:
             self.has_been_converted = True
 
     def calc_cop(self, t_out_in_celsius: float) -> float:
@@ -674,6 +700,9 @@ class GenericHeatPump(cp.PhysicsComponent):
             stsv.set_output_value(self.heat_from_ambient_channel, self.state.heat_from_ambient_in_watt)
             stsv.set_output_value(self.heat_to_ambient_channel, self.state.heat_to_ambient_in_watt)
             stsv.set_output_value(self.electricity_output_channel, self.state.electricity_input_in_watt)
+            stsv.set_output_value(
+                self.electricity_output_for_cooling_channel, self.state.electricity_for_cooling_in_watt
+            )
             stsv.set_output_value(self.number_of_cycles_channel, self.number_of_cycles)
             return
 
@@ -709,6 +738,9 @@ class GenericHeatPump(cp.PhysicsComponent):
         stsv.set_output_value(self.heat_from_ambient_channel, self.state.heat_from_ambient_in_watt)
         stsv.set_output_value(self.heat_to_ambient_channel, self.state.heat_to_ambient_in_watt)
         stsv.set_output_value(self.electricity_output_channel, self.state.electricity_input_in_watt)
+        stsv.set_output_value(
+            self.electricity_output_for_cooling_channel, self.state.electricity_for_cooling_in_watt
+        )
         stsv.set_output_value(self.number_of_cycles_channel, self.number_of_cycles)
 
     def process_thermal(self, ws_in: float) -> None:

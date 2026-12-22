@@ -839,7 +839,7 @@ LPG and car profile resolution; the meters' carriers; the `NaN` fall-through bra
 | layering lints | nothing outside `hisim/renovisor` imports it; subcomponents import only the kernel; a component imports no file format | `tests/test_renovisor_import_lint.py`, `test_subcomponent_import_lint.py`, `test_energy_system_layering.py` | L; the rules package joins the layering test (imports no component) |
 | semgrep | no file write outside the allowlist; no `print` | `.semgrep/file_writes.yml`, `no_print.yml`; `quality.yml` | L |
 | stray files | a test dirties nothing outside its result directory | `tests/conftest.py:guard_against_stray_files` | L |
-| RenoVisor path verification | every probe path translates and diffs against its base | `python -m hisim.renovisor verify`; `.github/workflows/path-verification.yml` | R (RenoVisor) |
+| RenoVisor path verification | every probe path translates and diffs against its base | `python -m hisim.renovisor verify`; `tests.yml` job `pytest (renovisor-probes)` | R (RenoVisor) |
 
 ### 6.10 Out of scope, noted: RenoVisor
 

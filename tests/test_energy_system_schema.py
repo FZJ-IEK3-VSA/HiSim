@@ -15,14 +15,18 @@ ones fail only on entries whose classes are not converted yet — the same gap t
 validator pins, seen from the other side.
 """
 
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Tuple, cast
+from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, cast
 
 import jsonschema
 import pytest
 import yaml
+from dataclasses_json import LetterCase, config as dataclasses_json_config, dataclass_json
 
 from hisim.components.building import Building
+from hisim.config import ComponentID, ConfigBase
+from hisim.energy_system.imports_model import ImportEntry, InstallationYearBounds
 from hisim.energy_system.schema_classes import ComponentClassScan
 from hisim.energy_system.schema_export import (
     build_schema,
@@ -62,26 +66,116 @@ class Documents:
         }
 
 
+#: The property schemas that remain empty in the committed export, keyed by property name with
+#: ``(occurrence_count, reason)``. None remain today; adding one requires pinning both its count
+#: and why the export cannot model it.
+OPEN_PROPERTIES: Dict[str, Tuple[int, str]] = {}
+
+
+@dataclass_json
+@dataclass(frozen=True)
+class _NestedWindow:
+    """A nested dataclass with one mandatory field, one default, one optional and one non-init."""
+
+    area_in_m2: float
+    tilt_angle_in_degrees: int = 90
+    azimuth_angle_in_degrees: Optional[int] = None
+    computed_flag: bool = field(init=False, default=False)
+
+
+@dataclass_json(letter_case=LetterCase.CAMEL)
+@dataclass(frozen=True)
+class _RenamedNested:
+    """A nested dataclass whose wire keys combine a class letter case and a field_name override."""
+
+    first_value: str
+    import_key: str = field(metadata=dataclasses_json_config(field_name="import"))
+
+
+@dataclass_json
+@dataclass(frozen=True)
+class _SelfReferencingNode:
+    """A dataclass referring to itself both directly and inside a list."""
+
+    label: str
+    child: Optional["_SelfReferencingNode"] = None
+    children: List["_SelfReferencingNode"] = field(default_factory=list)
+
+
+@dataclass_json
+@dataclass(frozen=True)
+class _MutualA:
+    """First dataclass of a mutually recursive pair."""
+
+    name: str
+    partner: Optional["_MutualB"] = None
+
+
+@dataclass_json
+@dataclass(frozen=True)
+class _MutualB:
+    """Second dataclass of a mutually recursive pair."""
+
+    value: int
+    back: Optional[_MutualA] = None
+
+
+@dataclass_json
+@dataclass
+class _NestedSchemaConfig(ConfigBase):
+    """A configuration carrying nested dataclasses, collections and recursive references."""
+
+    component_id: ComponentID
+    window: Optional[_NestedWindow] = None
+    windows: Optional[List[_NestedWindow]] = None
+    window_sequence: Sequence[_NestedWindow] = ()
+    window_tuple: Tuple[_NestedWindow, ...] = ()
+    windows_by_facade: Dict[str, _NestedWindow] = field(default_factory=dict)
+    renamed: Optional[_RenamedNested] = None
+    numbers: List[float] = field(default_factory=list)
+    untyped_items: List[Any] = field(default_factory=list)
+    bare_list: list = field(default_factory=list)
+    self_tree: Optional[_SelfReferencingNode] = None
+    mutual_tree: Optional[_MutualA] = None
+
+    @classmethod
+    def get_main_classname(cls) -> str:
+        """Returns a dummy classname, as the ConfigBase contract requires."""
+        return "tests.test_energy_system_schema._NestedSchemaComponent"
+
+
+class _NestedSchemaComponent:
+    """A component-shaped holder of the nested configuration, built by the schema generator."""
+
+    def __init__(self, config: _NestedSchemaConfig) -> None:
+        """Keeps the configuration so the class-bound pairing can find it."""
+        self.config = config
+
+
 class Twins:
     """Locates the committed energy-system documents the schema is checked against.
 
-    A recorded twin is the file a setup records as its declarative form. It names each class by the
-    spelling of the module that defines it (``hisim.components.building.building.Building``),
-    which is not the shorter package spelling the mockups use. The one hand-written reference
-    file, ``gas_boiler_household``, writes the building in the shorter spelling as well. The schema
-    has to check an entry under either spelling equally strictly.
+    A recorded twin is the file a setup records as its declarative form. It names a packaged class
+    by its package path (``hisim.components.building.Building``), and the schema also keeps the
+    defining-module spelling (``hisim.components.building.building.Building``) that files written
+    before the package-path rule carry. The schema has to check an entry under either spelling
+    equally strictly.
     """
 
     #: The directory of the committed documents, found from this file so that the tests do not
     #: depend on the directory pytest is started from.
     DIRECTORY: ClassVar[Path] = Path(__file__).resolve().parent.parent / "energy_systems"
 
-    #: A recorded twin whose building entry carries a sparse ``config`` block, under the long
-    #: spelling.
+    #: A recorded twin whose building entry carries a sparse ``config`` block.
     WITH_BUILDING_CONFIG: ClassVar[Path] = DIRECTORY / "household_gas_building_sizer.energy_system.yaml"
 
-    #: The class path the recorder writes for the building: its defining module and class name.
-    BUILDING_CLASS_PATH: ClassVar[str] = Building.get_full_classname()
+    #: A recorded twin whose car charge controller carries a nested ``JsonReference``.
+    WITH_CAR_CHARGING_STATION: ClassVar[Path] = (
+        DIRECTORY / "household_heatpump_car_building_sizer.energy_system.yaml"
+    )
+
+    #: The class path the recorder writes for the building: its package path.
+    BUILDING_CLASS_PATH: ClassVar[str] = ComponentClassScan.path_of(Building)
 
     @classmethod
     def all_paths(cls) -> List[Path]:
@@ -151,6 +245,33 @@ def errors_of(validator: Any, document: Dict[str, Any]) -> List[Any]:
     return sorted(validator.iter_errors(document), key=lambda error: list(error.absolute_path))
 
 
+def open_property_names(node: Any, path: str = "") -> Dict[str, List[str]]:
+    """Collects every property whose schema is empty, with the paths at which it occurs.
+
+    Args:
+        node: A JSON Schema document or a nested node of one.
+        path: The dotted traversal path used to record where an occurrence sits.
+
+    Returns:
+        Property name to the traversal paths where its schema is empty.
+    """
+    found: Dict[str, List[str]] = {}
+    if isinstance(node, dict):
+        properties = node.get("properties")
+        if isinstance(properties, dict):
+            for name, schema in properties.items():
+                if schema == {}:
+                    found.setdefault(name, []).append(f"{path}/properties/{name}")
+        for key, value in node.items():
+            for name, paths in open_property_names(value, f"{path}/{key}").items():
+                found.setdefault(name, []).extend(paths)
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            for name, paths in open_property_names(value, f"{path}[{index}]").items():
+                found.setdefault(name, []).extend(paths)
+    return found
+
+
 def entry_of(error: Any) -> str:
     """Names the component entry one validation error is about.
 
@@ -176,6 +297,227 @@ def test_the_exported_schema_is_a_valid_schema_of_its_own_dialect(schema: Dict[s
 
 
 @pytest.mark.base
+def test_a_nested_dataclass_is_exported_as_a_closed_object_and_a_list_of_one_as_an_array() -> None:
+    """Catches nested dataclasses or collections becoming open schemas an editor cannot check.
+
+    Covers ``Optional[Nested]``, ``Optional[List[Nested]]``, ``Sequence[Nested]``,
+    ``Tuple[Nested, ...]``, ``Dict[str, Nested]``, scalar lists, untyped lists (``{"type": "array"}``),
+    omission of ``init=False`` fields on nested dataclasses, and omission of ``component_id`` from
+    ``config.properties``.
+    """
+    schema = build_schema([_NestedSchemaComponent])
+    jsonschema.Draft202012Validator.check_schema(schema)
+    config = schema["$defs"]["entry"]["allOf"][0]["then"]["properties"]["config"]["properties"]
+    window: Dict[str, Any] = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "area_in_m2": {"type": "number"},
+            "tilt_angle_in_degrees": {"type": "integer"},
+            "azimuth_angle_in_degrees": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+        },
+        "required": ["area_in_m2"],
+    }
+
+    assert "component_id" not in config
+    assert "computed_flag" not in window["properties"]
+    assert config["window"] == {"anyOf": [window, {"type": "null"}]}
+    assert config["windows"] == {"anyOf": [{"type": "array", "items": window}, {"type": "null"}]}
+    assert config["window_sequence"] == {"type": "array", "items": window}
+    assert config["window_tuple"] == {"type": "array", "items": window}
+    assert config["windows_by_facade"] == {"type": "object", "additionalProperties": window}
+    assert config["numbers"] == {"type": "array", "items": {"type": "number"}}
+    assert config["untyped_items"] == {"type": "array"}
+    assert config["bare_list"] == {"type": "array"}
+
+
+@pytest.mark.base
+def test_nested_dataclass_and_collection_schemas_validate_valid_and_reject_invalid_values() -> None:
+    """Catches nested object or collection schemas failing to reject bad keys, missing fields or bad items."""
+    schema = build_schema([_NestedSchemaComponent])
+    nested_validator = jsonschema.Draft202012Validator(schema)
+    class_path = ComponentClassScan.path_of(_NestedSchemaComponent)
+
+    def doc_with(config_block: Dict[str, Any]) -> Dict[str, Any]:
+        return Documents.with_entry({"class": class_path, "config": config_block})
+
+    valid = {
+        "window": {"area_in_m2": 2.4, "tilt_angle_in_degrees": 90, "azimuth_angle_in_degrees": None},
+        "windows": [{"area_in_m2": 1.8}],
+        "window_sequence": [{"area_in_m2": 3.0}],
+        "window_tuple": [{"area_in_m2": 1.2, "azimuth_angle_in_degrees": 180}],
+        "windows_by_facade": {"south": {"area_in_m2": 4.0}},
+        "renamed": {"firstValue": "a", "import": "b"},
+        "untyped_items": [1, "x", {"any": True}],
+        "bare_list": [],
+    }
+    assert errors_of(nested_validator, doc_with(valid)) == []
+    assert errors_of(nested_validator, doc_with({"windows": None})) == []
+
+    invalid_cases: List[Dict[str, Any]] = [
+        {"component_id": {"name": "under_test"}},
+        {"window": {"area_in_m2": 2.0, "unknown_key": 1}},
+        {"window": {"area_in_m2": 2.0, "computed_flag": True}},
+        {"window": {"tilt_angle_in_degrees": 90}},
+        {"windows": ["not_an_object"]},
+        {"window_sequence": [42]},
+        {"window_tuple": [True]},
+        {"windows_by_facade": {"south": {"tilt_angle_in_degrees": 90}}},
+        {"windows_by_facade": {"south": {"area_in_m2": 2.0, "extra": 1}}},
+        {"untyped_items": "not_a_list"},
+        {"bare_list": 123},
+    ]
+    for bad_config in invalid_cases:
+        assert errors_of(nested_validator, doc_with(bad_config)), f"Expected rejection for {bad_config!r}"
+
+
+@pytest.mark.base
+def test_recursive_dataclasses_export_without_recursion_error_and_validate_outer_levels() -> None:
+    """Catches a self-referential or mutually recursive dataclass looping during schema export."""
+    schema = build_schema([_NestedSchemaComponent])
+    jsonschema.Draft202012Validator.check_schema(schema)
+    nested_validator = jsonschema.Draft202012Validator(schema)
+    class_path = ComponentClassScan.path_of(_NestedSchemaComponent)
+    config = schema["$defs"]["entry"]["allOf"][0]["then"]["properties"]["config"]["properties"]
+
+    self_node = config["self_tree"]["anyOf"][0]
+    assert self_node == {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "label": {"type": "string"},
+            "child": {},
+            "children": {"type": "array"},
+        },
+        "required": ["label"],
+    }
+
+    mutual_a = config["mutual_tree"]["anyOf"][0]
+    mutual_b = mutual_a["properties"]["partner"]["anyOf"][0]
+    assert mutual_a["additionalProperties"] is False
+    assert mutual_b == {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "value": {"type": "integer"},
+            "back": {},
+        },
+        "required": ["value"],
+    }
+
+    valid = Documents.with_entry(
+        {
+            "class": class_path,
+            "config": {
+                "self_tree": {"label": "root", "child": {"label": "leaf"}, "children": [{"label": "c1"}]},
+                "mutual_tree": {"name": "a", "partner": {"value": 3, "back": {"name": "a2"}}},
+            },
+        }
+    )
+    assert errors_of(nested_validator, valid) == []
+    assert errors_of(
+        nested_validator,
+        Documents.with_entry({"class": class_path, "config": {"self_tree": {"label": "root", "extra": 1}}}),
+    )
+    assert errors_of(
+        nested_validator,
+        Documents.with_entry({"class": class_path, "config": {"self_tree": {"label": "root", "children": "bad"}}}),
+    )
+    assert errors_of(
+        nested_validator,
+        Documents.with_entry(
+            {"class": class_path, "config": {"mutual_tree": {"name": "a", "partner": {"value": 3, "bad": 1}}}}
+        ),
+    )
+
+
+@pytest.mark.base
+def test_a_nested_dataclass_uses_the_property_names_its_codec_reads() -> None:
+    """Catches the nested schema ignoring the class letter case or a field's field_name metadata."""
+    schema = build_schema([_NestedSchemaComponent])
+    config = schema["$defs"]["entry"]["allOf"][0]["then"]["properties"]["config"]["properties"]
+    renamed = config["renamed"]["anyOf"][0]
+
+    assert set(renamed["properties"]) == {"firstValue", "import"}
+    assert renamed["required"] == ["firstValue", "import"]
+    assert renamed["additionalProperties"] is False
+
+
+@pytest.mark.base
+def test_every_remaining_empty_property_schema_is_pinned_with_its_reason(schema: Dict[str, Any]) -> None:
+    """Catches an unnoticed annotation the export still leaves as the empty schema.
+
+    Every empty property schema in the committed file has to match :data:`OPEN_PROPERTIES` in both
+    name and occurrence count; a new one means a dataclass or collection shape rendered as nothing
+    and an editor checking nothing.
+    """
+    open_names = open_property_names(schema)
+    observed = {name: len(paths) for name, paths in open_names.items()}
+    expected = {name: count for name, (count, _reason) in OPEN_PROPERTIES.items()}
+
+    assert observed == expected
+    assert all(reason for _count, reason in OPEN_PROPERTIES.values())
+
+
+@pytest.mark.base
+def test_component_id_is_omitted_from_config_properties_and_refused_by_the_schema(
+    validator: Any, converted: Tuple[Tuple[str, Dict[str, Any]], ...]
+) -> None:
+    """Catches ``component_id`` leaking into ``config.properties`` in contradiction to rule EF-17."""
+    for class_path, properties in converted:
+        assert "component_id" not in properties["config"]["properties"], (
+            f"{class_path} exposes component_id inside config.properties"
+        )
+        entry: Dict[str, Any] = {"class": class_path, "config": {"component_id": {"name": "under_test"}}}
+        if properties["preset"] is not False:
+            entry["preset"] = list(properties["preset"]["enum"])[0]
+        assert errors_of(validator, Documents.with_entry(entry)), (
+            f"{class_path} accepts component_id inside config"
+        )
+
+
+@pytest.mark.base
+def test_car_twin_charging_station_set_and_json_reference_fields_are_validated(validator: Any) -> None:
+    """Catches ``JsonReference`` fields accepting unknown keys or scalar shorthands on real components."""
+    twin = Twins.load(Twins.WITH_CAR_CHARGING_STATION)
+    assert errors_of(validator, twin) == []
+
+    bad_outer = Twins.load(Twins.WITH_CAR_CHARGING_STATION)
+    bad_outer["components"]["L1EVChargeControl_1"]["config"]["charging_station_set"]["UnknownKey"] = "bad"
+    assert errors_of(validator, bad_outer)
+
+    bad_guid = Twins.load(Twins.WITH_CAR_CHARGING_STATION)
+    bad_guid["components"]["L1EVChargeControl_1"]["config"]["charging_station_set"]["Guid"]["BadKey"] = "bad"
+    assert errors_of(validator, bad_guid)
+
+    shorthand = Twins.load(Twins.WITH_CAR_CHARGING_STATION)
+    shorthand["components"]["L1EVChargeControl_1"]["config"]["charging_station_set"] = "Charging At Home with 11 kW"
+    assert errors_of(validator, shorthand)
+
+    occupancy_class = "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector"
+    valid_list = Documents.with_entry(
+        {
+            "class": occupancy_class,
+            "preset": "couple_both_at_work",
+            "config": {
+                "household": [
+                    {"Name": "CHR01 Couple both at Work", "Guid": {"StrVal": "00000000-0000-0000-0000-000000000001"}}
+                ]
+            },
+        }
+    )
+    bad_list_item = Documents.with_entry(
+        {
+            "class": occupancy_class,
+            "preset": "couple_both_at_work",
+            "config": {"household": ["CHR01 Couple both at Work"]},
+        }
+    )
+    assert errors_of(validator, valid_list) == []
+    assert errors_of(validator, bad_list_item)
+
+
+@pytest.mark.base
 def test_the_committed_schema_is_what_an_export_writes_today() -> None:
     """Catches a conversion that added a preset, a field or a class without re-exporting.
 
@@ -187,6 +529,82 @@ def test_the_committed_schema_is_what_an_export_writes_today() -> None:
         "hisim/energy_system_v3.schema.json is out of date; regenerate it with "
         "'hisim energy-system schema'."
     )
+
+
+@pytest.mark.base
+def test_the_committed_schema_refuses_import_level_fields_beside_instances(validator: Any) -> None:
+    """Catches a schema that accepts imports the reader refuses with EF-70 for instances beside import-level fields."""
+    def document(extra: Dict[str, Any]) -> Dict[str, Any]:
+        """Build a schema v4 import document carrying extra import-level keys beside instances."""
+        return {
+            "schema_version": 4,
+            "name": "imports under test",
+            "setup_kind": "demo",
+            "imports": {
+                "pv": {
+                    "assembly": "mock/labelled_array",
+                    "instances": {"east": {}},
+                    **extra,
+                }
+            },
+        }
+
+    assert errors_of(validator, document({})) == []
+    for extra in (
+        {"parameters": {"power_in_watt": 3000}},
+        {"installation_year": 2025},
+        {"quote": {"source": "mock"}},
+    ):
+        with pytest.raises(jsonschema.ValidationError):
+            validator.validate(document(extra))
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("reserved", ImportEntry.RESERVED_KEYS)
+def test_the_committed_schema_refuses_reserved_keys_inside_import_parameters(
+    validator: Any, reserved: str
+) -> None:
+    """Catches the schema accepting a reserved field written as an ordinary import parameter."""
+    document = {
+        "schema_version": 4,
+        "name": "imports under test",
+        "setup_kind": "demo",
+        "imports": {
+            "boiler": {
+                "assembly": "mock/labelled_array",
+                "parameters": {reserved: 2025},
+            }
+        },
+    }
+    with pytest.raises(jsonschema.ValidationError):
+        validator.validate(document)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("form", ["import", "instance"])
+@pytest.mark.parametrize(
+    "year", [0, -1, 199, InstallationYearBounds.MINIMUM - 1, InstallationYearBounds.MAXIMUM + 1]
+)
+def test_the_committed_schema_bounds_an_installation_year(validator: Any, form: str, year: int) -> None:
+    """Catches the published schema accepting a typo year the reader refuses."""
+    def document(installation_year: int) -> Dict[str, Any]:
+        """Build a schema v4 import or instance document carrying ``installation_year``."""
+        entry: Dict[str, Any] = {"assembly": "mock/labelled_array"}
+        if form == "import":
+            entry["installation_year"] = installation_year
+        else:
+            entry["instances"] = {"east": {"installation_year": installation_year}}
+        return {
+            "schema_version": 4,
+            "name": "imports under test",
+            "setup_kind": "demo",
+            "imports": {"boiler": entry},
+        }
+
+    with pytest.raises(jsonschema.ValidationError):
+        validator.validate(document(year))
+    assert errors_of(validator, document(InstallationYearBounds.MINIMUM)) == []
+    assert errors_of(validator, document(InstallationYearBounds.MAXIMUM)) == []
 
 
 @pytest.mark.base
@@ -204,16 +622,22 @@ def test_the_large_mockups_fail_only_on_entries_the_class_pin_lists(validator: A
 
     The two large mockups are written against classes P4 has still to convert, so a rejection of
     one of their entries is expected; a rejection of any *other* entry would mean the schema is
-    stricter than the executor, which is the one thing a schema must never be. The weather entry
-    of the heat-pump mockup is the sanctioned exception: it names a location the enumeration does
-    not carry, which the schema can see and the class-bound validator — which checks argument
-    names and not yet their values — cannot.
+    stricter than the executor, which is the one thing a schema must never be. Two value-level
+    mismatches in the normative mockups are sanctioned exceptions because the schema checks
+    constructor argument values while the class-bound validator only checks argument names:
+    ``weather`` names a location not in the enumeration, and the ``*occupancy`` entries write a
+    bare string shorthand for ``household`` that ``ConfigValueCodec`` refuses with ``EF-1A``
+    (it expects a ``JsonReference`` mapping).
 
     The two sides look at different sets, which the comparison has to account for: a schema reads
     the file as written, switched-off groups included, while the class-bound validator runs after
     group expansion and never sees them. So the entries of a disabled group join the accepted set
     rather than the pin.
     """
+    value_level_exceptions: Dict[str, set[str]] = {
+        "energy_system_mockup.yaml": {"weather", "occupancy"},
+        "energy_system_mockup_mfh.yaml": {"apt1_occupancy", "apt2_occupancy", "apt3_occupancy"},
+    }
     document = yaml.safe_load(Mockups.path(name).read_text(encoding="utf-8"))
     pinned = set(ExpectedFailures.BY_MOCKUP[name])
     switched_off = {
@@ -222,9 +646,13 @@ def test_the_large_mockups_fail_only_on_entries_the_class_pin_lists(validator: A
         if not group["enabled"]
         for entry in group["components"]
     }
-    rejected = {entry_of(error) for error in errors_of(validator, document)}
+    errors = errors_of(validator, document)
+    rejected = {entry_of(error) for error in errors}
 
-    assert rejected - {"weather"} - switched_off <= pinned
+    for error in errors:
+        if entry_of(error) in value_level_exceptions[name] - {"weather"}:
+            assert tuple(error.absolute_path)[-3:] == ("constructor", "for_household", "household")
+    assert rejected - value_level_exceptions[name] - switched_off <= pinned
     assert pinned - rejected == set()
 
 
@@ -370,8 +798,8 @@ def test_a_schema_of_two_classes_carries_one_conditional_branch_each() -> None:
     Built over two classes rather than over the repository, so that the shape of what the
     generator produces is checked without the result depending on how far the conversion has got.
     """
-    from hisim.components.generic_boiler import GenericBoiler  # noqa: PLC0415  (one test only)
-    from hisim.components.weather import Weather  # noqa: PLC0415  (one test only)
+    from hisim.components.generic_boiler import GenericBoiler  # noqa: PLC0415  # pylint: disable=import-outside-toplevel  # one test only
+    from hisim.components.weather import Weather  # noqa: PLC0415  # pylint: disable=import-outside-toplevel  # one test only
 
     schema = build_schema([GenericBoiler, Weather])
     entry = schema["$defs"]["entry"]
@@ -408,9 +836,9 @@ def test_every_class_spelling_the_schema_accepts_carries_exactly_one_class_branc
 def test_a_recorded_twin_with_a_bad_building_config_is_refused(validator: Any) -> None:
     """Catches the building entry of a twin escaping the schema's check of its ``config``.
 
-    The recorded twins name the building by its defining module's path, which is not the spelling
-    the mockups use. The unchanged twin has to validate, and the same twin with a field the building
-    does not have and a number written as a word has to be refused at exactly those two places.
+    The recorded twins name the building by its package path. The unchanged twin has to validate,
+    and the same twin with a field the building does not have and a number written as a word has to
+    be refused at exactly those two places.
     """
     twin = Twins.load(Twins.WITH_BUILDING_CONFIG)
     building = twin["components"]["Building"]

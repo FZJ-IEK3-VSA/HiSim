@@ -3,18 +3,19 @@
 # Owned
 from dataclasses import dataclass, field
 import logging
-from typing import ClassVar, List, Optional, Tuple
+import math
+from typing import ClassVar, List, NamedTuple, Optional, Tuple
 
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-from hisim import hydronics
+from hisim import hydronics, loadtypes as lt
 from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
-from hisim.components import dual_circuit_system
-from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater, HeatingMode, SetTemperatureConfig
+from hisim.components.dual_circuit_system import DiverterValve, DualCircuitHotWater
+from hisim.components.shared import SetTemperatureConfig
 from hisim.loadtypes import (
     EnergyBalanceCarrier,
-    EnergyRole,
+    EnergyRole, HeatingMode,
     LoadTypes,
     Units,
     InandOutputType,
@@ -39,7 +40,9 @@ from hisim.config import (
     Sizable,
     Size,
     SizingContext,
+    SizingLaw,
     concrete,
+    is_auto,
     preset,
     sized_field,
 )
@@ -57,6 +60,26 @@ from hisim.postprocessing.kpi_computation.kpi_structure import (
 )
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.economics.facts import CostRelevance
+
+
+def require_finite_positive_power_in_watt(power_in_watt: float) -> float:
+    """Return a heater power above 0 W, refusing a non-finite or non-positive value.
+
+    Args:
+        power_in_watt: The heater's maximum electric power, in W.
+
+    Returns:
+        The validated power, in W.
+
+    Raises:
+        ValueError: If the power is not finite or not above 0 W.
+    """
+    if not math.isfinite(power_in_watt) or power_in_watt <= 0.0:
+        raise ValueError(
+            f"The electric heater's maximum_electric_power_w must be a finite power above 0 W, "
+            f"got {power_in_watt!r} W."
+        )
+    return power_in_watt
 
 
 @dataclass_json
@@ -106,6 +129,13 @@ class ElectricHeatingConfig(ConfigBase):
     #: controller's 75 °C hot-water supply aim (the 60 °C aim plus its 15 K hysteresis).
     maximal_dhw_supply_temperature_in_celsius: float = field(default=80.0, metadata={"unit": Units.CELSIUS})
 
+    def __post_init__(self) -> None:
+        """Refuse a concrete maximum electric power that is not finite or not above 0 W."""
+        if not is_auto(self.maximum_electric_power_w) and not isinstance(
+            self.maximum_electric_power_w, SizingLaw
+        ):
+            require_finite_positive_power_in_watt(concrete(self.maximum_electric_power_w))
+
     @staticmethod
     def sizing_facts(config: "ElectricHeatingConfig", ctx: SizingContext) -> dict:
         """Contributes the appliance's resolved thermal power for the components around it.
@@ -153,13 +183,11 @@ class ElectricHeatingConfig(ConfigBase):
         return cls(component_id=ComponentID(name=name))
 
 
-@dataclass(frozen=True)
-class SpaceHeatingDelivery:
-
+class SpaceHeatingDelivery(NamedTuple):
     """The heat an electric heater delivers to the rooms in one step.
 
-    A value object, so the power and the energy cannot be swapped by position. The energy is the building's stated
-    demand energy, or the available power over the step when that is lower.
+    A value object, so the power and the energy cannot be swapped by position. Both are the building's stated
+    demand, capped at the appliance's electric limit over the step.
     """
 
     #: The heat flow into the rooms, in W.
@@ -227,6 +255,7 @@ class ElectricHeating(PhysicsComponent):
             my_config=config,
             my_display_config=my_display_config,
         )
+        require_finite_positive_power_in_watt(concrete(self.config.maximum_electric_power_w))
         #: The hot-water circuit's pump: it carries the power the heater regulates over the lift the controller asks
         #: for, ``m = P / (c lift)``, without bounds. For example, 1.5 kW over a 25 K lift pump 0.0144 kg/s. The rooms
         #: are heated directly, without a pump.
@@ -470,8 +499,8 @@ class ElectricHeating(PhysicsComponent):
         ]
 
     def i_prepare_simulation(self) -> None:
-        """Prepare the simulation."""
-        pass
+        """Validate the configured power before stepping the simulation."""
+        require_finite_positive_power_in_watt(concrete(self.config.maximum_electric_power_w))
 
     def write_to_report(self) -> List[str]:
         """Write a report."""
@@ -539,13 +568,13 @@ class ElectricHeating(PhysicsComponent):
         )
 
     def space_heating_delivery(
-        self, stsv: SingleTimeStepValues, heating_mode: "dual_circuit_system.HeatingMode", hot_water_power_in_watt: float
+        self, stsv: SingleTimeStepValues, heating_mode: "lt.HeatingMode", hot_water_power_in_watt: float
     ) -> "SpaceHeatingDelivery":
         """Return the heat the heater delivers to the rooms in this step, as power and energy.
 
-        In space-heating mode the heater covers the building's heating demand; in parallel mode it covers it up to
-        the power the hot water leaves; otherwise it delivers nothing. A negative demand (a cooling demand) gets no
-        heat.
+        In space-heating mode the heater covers the building's heating demand up to its maximal electric power; in
+        parallel mode it covers it up to the power the hot water leaves; otherwise it delivers nothing. A negative
+        demand (a cooling demand) gets no heat.
 
         Raises:
             ValueError: If the hot water takes the whole maximal power in parallel mode.
@@ -556,15 +585,15 @@ class ElectricHeating(PhysicsComponent):
         demand_in_watt_hour = stsv.get_input_value(self.theoretical_thermal_building_energy_channel)
         if demand_in_watt < 0:
             return SpaceHeatingDelivery(power_in_watt=0.0, energy_in_watt_hour=0.0)
-        if heating_mode == HeatingMode.SPACE_HEATING:
-            return SpaceHeatingDelivery(power_in_watt=demand_in_watt, energy_in_watt_hour=demand_in_watt_hour)
         maximum_electric_power_in_watt = concrete(self.config.maximum_electric_power_w)
-        if maximum_electric_power_in_watt - hot_water_power_in_watt <= 0:
-            raise ValueError(
-                f"Electric load for DHW {hot_water_power_in_watt}W is equal or higher "
-                f"than maximal electric load {maximum_electric_power_in_watt}. "
-            )
-        available_electric_load_in_watt = maximum_electric_power_in_watt - hot_water_power_in_watt
+        available_electric_load_in_watt = maximum_electric_power_in_watt
+        if heating_mode == HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL:
+            if maximum_electric_power_in_watt - hot_water_power_in_watt <= 0:
+                raise ValueError(
+                    f"Electric load for DHW {hot_water_power_in_watt}W is equal or higher "
+                    f"than maximal electric load {maximum_electric_power_in_watt}. "
+                )
+            available_electric_load_in_watt = maximum_electric_power_in_watt - hot_water_power_in_watt
         if demand_in_watt > available_electric_load_in_watt:
             logging.debug("The needed thermal power for space heating is higher than the maximum connected load.")
         return SpaceHeatingDelivery(
@@ -676,8 +705,12 @@ class ElectricHeating(PhysicsComponent):
         all_outputs: List,
         postprocessing_results: pd.DataFrame,
     ) -> OpexCostDataClass:
-        """Calculate OPEX costs, consisting of electricity costs and revenues."""
-        total_consumption_in_kwh = None
+        """Calculate OPEX costs, consisting of energy and maintenance costs.
+
+        The total electricity consumption is rounded once from the unrounded sum of both parts; each
+        part is rounded separately for its own KPI. Energy cost and CO2 are derived from the unrounded
+        total, matching ``GenericBoiler`` and ``DistrictHeating``.
+        """
         sh_consumption_in_kwh = None
         dhw_consumption_in_kwh = None
         for index, output in enumerate(all_outputs):
@@ -687,11 +720,10 @@ class ElectricHeating(PhysicsComponent):
                 and output.field_name == self.ElectricOutputShPower
                 and output.unit == Units.WATT
             ):
-                sh_consumption_in_kwh = round(
+                sh_consumption_in_kwh = (
                     sum(postprocessing_results.iloc[:, index])
                     * self.my_simulation_parameters.seconds_per_timestep
-                    / 3.6e6,
-                    1,
+                    / 3.6e6
                 )
             if (
                 output.component_name == self.component_name
@@ -699,11 +731,10 @@ class ElectricHeating(PhysicsComponent):
                 and output.field_name == self.ElectricOutputDhwPower
                 and output.unit == Units.WATT
             ):
-                dhw_consumption_in_kwh = round(
+                dhw_consumption_in_kwh = (
                     sum(postprocessing_results.iloc[:, index])
                     * self.my_simulation_parameters.seconds_per_timestep
-                    / 3.6e6,
-                    1,
+                    / 3.6e6
                 )
 
         if sh_consumption_in_kwh is None:
@@ -715,15 +746,18 @@ class ElectricHeating(PhysicsComponent):
                 f"Could not find {self.ElectricOutputDhwPower} output for component {self.component_name}"
             )
 
-        total_consumption_in_kwh = sh_consumption_in_kwh + dhw_consumption_in_kwh
+        unrounded_total_consumption_in_kwh = sh_consumption_in_kwh + dhw_consumption_in_kwh
+        total_consumption_in_kwh = round(unrounded_total_consumption_in_kwh, 1)
+        sh_consumption_in_kwh = round(sh_consumption_in_kwh, 1)
+        dhw_consumption_in_kwh = round(dhw_consumption_in_kwh, 1)
 
         emissions_and_cost_factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(
             self.my_simulation_parameters.year, self.my_simulation_parameters.country
         )
         co2_per_unit = emissions_and_cost_factors.electricity_footprint_in_kg_per_kwh
         euro_per_unit = emissions_and_cost_factors.electricity_costs_in_euro_per_kwh
-        co2_per_simulated_period_in_kg = total_consumption_in_kwh * co2_per_unit
-        opex_energy_cost_per_simulated_period_in_euro = total_consumption_in_kwh * euro_per_unit
+        co2_per_simulated_period_in_kg = unrounded_total_consumption_in_kwh * co2_per_unit
+        opex_energy_cost_per_simulated_period_in_euro = unrounded_total_consumption_in_kwh * euro_per_unit
 
         opex_cost_data_class = OpexCostDataClass(
             opex_energy_cost_in_euro=opex_energy_cost_per_simulated_period_in_euro,
@@ -769,107 +803,37 @@ class ElectricHeating(PhysicsComponent):
         postprocessing_results: pd.DataFrame,
     ) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list."""
-
-        list_of_kpi_entries: List[KpiEntry] = []
-        opex_dataclass = self.get_cost_opex(
-            all_outputs=all_outputs,
-            postprocessing_results=postprocessing_results,
-        )
+        opex = self.get_cost_opex(all_outputs=all_outputs, postprocessing_results=postprocessing_results)
         assert isinstance(self.config, ElectricHeatingConfig)
-        capex_dataclass = self.get_cost_capex(self.config, self.my_simulation_parameters)
-
-        # Energy related KPIs
-        energy_consumption = KpiEntry(
-            name="Total energy consumption",
-            unit="kWh",
-            value=opex_dataclass.total_consumption_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(energy_consumption)
-        sh_energy_consumption = KpiEntry(
-            name="Energy consumption for space heating",
-            unit="kWh",
-            value=opex_dataclass.consumption_for_space_heating_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(sh_energy_consumption)
-        dhw_energy_consumption = KpiEntry(
-            name="Energy consumption for domestic hot water",
-            unit="kWh",
-            value=opex_dataclass.consumption_for_domestic_hot_water_in_kwh,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(dhw_energy_consumption)
-
-        # Economic and environmental KPIs
-        capex = KpiEntry(
-            name="CAPEX - Investment cost",
-            unit="EUR",
-            value=capex_dataclass.capex_investment_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(capex)
-
-        co2_footprint_capex = KpiEntry(
-            name="CAPEX - CO2 Footprint",
-            unit="kg",
-            value=capex_dataclass.device_co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint_capex)
-
-        opex = KpiEntry(
-            name="OPEX - Energy costs",
-            unit="EUR",
-            value=opex_dataclass.opex_energy_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(opex)
-
-        maintenance_costs = KpiEntry(
-            name="OPEX - Maintenance costs",
-            unit="EUR",
-            value=opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(maintenance_costs)
-
-        co2_footprint = KpiEntry(
-            name="OPEX - CO2 Footprint",
-            unit="kg",
-            value=opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(co2_footprint)
-
-        total_costs = KpiEntry(
-            name="Total Costs (CAPEX for simulated period + OPEX fuel and maintenance)",
-            unit="EUR",
-            value=capex_dataclass.capex_investment_cost_for_simulated_period_in_euro
-            + opex_dataclass.opex_energy_cost_in_euro
-            + opex_dataclass.opex_maintenance_cost_in_euro,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(total_costs)
-
-        total_co2_footprint = KpiEntry(
-            name="Total CO2 Footprint (CAPEX for simulated period + OPEX)",
-            unit="kg",
-            value=capex_dataclass.device_co2_footprint_for_simulated_period_in_kg + opex_dataclass.co2_footprint_in_kg,
-            tag=opex_dataclass.kpi_tag,
-            description=self.component_name,
-        )
-        list_of_kpi_entries.append(total_co2_footprint)
-        return list_of_kpi_entries
+        capex = self.get_cost_capex(self.config, self.my_simulation_parameters)
+        tag = opex.kpi_tag
+        desc = self.component_name
+        return [
+            KpiEntry(name="Total energy consumption", unit="kWh", value=opex.total_consumption_in_kwh, tag=tag, description=desc),
+            KpiEntry(name="Energy consumption for space heating", unit="kWh", value=opex.consumption_for_space_heating_in_kwh, tag=tag, description=desc),
+            KpiEntry(name="Energy consumption for domestic hot water", unit="kWh", value=opex.consumption_for_domestic_hot_water_in_kwh, tag=tag, description=desc),
+            KpiEntry(name="CAPEX - Investment cost", unit="EUR", value=capex.capex_investment_cost_in_euro, tag=tag, description=desc),
+            KpiEntry(name="CAPEX - CO2 Footprint", unit="kg", value=capex.device_co2_footprint_in_kg, tag=tag, description=desc),
+            KpiEntry(name="OPEX - Energy costs", unit="EUR", value=opex.opex_energy_cost_in_euro, tag=tag, description=desc),
+            KpiEntry(name="OPEX - Maintenance costs", unit="EUR", value=opex.opex_maintenance_cost_in_euro, tag=tag, description=desc),
+            KpiEntry(name="OPEX - CO2 Footprint", unit="kg", value=opex.co2_footprint_in_kg, tag=tag, description=desc),
+            KpiEntry(
+                name="Total Costs (CAPEX for simulated period + OPEX fuel and maintenance)",
+                unit="EUR",
+                value=capex.capex_investment_cost_for_simulated_period_in_euro
+                + opex.opex_energy_cost_in_euro
+                + opex.opex_maintenance_cost_in_euro,
+                tag=tag,
+                description=desc,
+            ),
+            KpiEntry(
+                name="Total CO2 Footprint (CAPEX for simulated period + OPEX)",
+                unit="kg",
+                value=capex.device_co2_footprint_for_simulated_period_in_kg + opex.co2_footprint_in_kg,
+                tag=tag,
+                description=desc,
+            ),
+        ]
 
 
 @dataclass_json
@@ -1075,12 +1039,15 @@ class ElectricHeatingController(L1ControllerComponent):
         pass
 
     def i_save_state(self) -> None:
-        """Save the current state."""
+        """Make the mode the step ended with the next step's start mode."""
         self.previous_controller_mode = self.controller_mode
 
     def i_restore_state(self) -> None:
-        """Restore the previous state."""
-        self.controller_mode = self.previous_controller_mode
+        """Restore nothing: every pass decides from the start-of-step mode, which no pass changes.
+
+        The end-of-step mode is not reset either. An unforced pass overwrites it; under forced convergence it stays
+        the mode of the last unforced pass, the one the held output shows.
+        """
 
     def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
         """Doublecheck."""
@@ -1142,7 +1109,7 @@ class ElectricHeatingController(L1ControllerComponent):
 
         self.controller_mode = DiverterValve.determine_operating_mode(
             with_domestic_hot_water_preparation=self.config.with_domestic_hot_water_preparation,
-            current_controller_mode=self.controller_mode,
+            current_controller_mode=self.previous_controller_mode,
             is_heating_season=is_heating_season,
             water_temperature_input_sh_in_celsius=0,  # artificial because no sh water used
             water_temperature_input_dhw_in_celsius=(

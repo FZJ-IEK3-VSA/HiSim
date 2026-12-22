@@ -22,6 +22,7 @@ and a bug caught here can mislead a reader but can never corrupt a stored result
 
 import inspect
 import re
+from dataclasses import replace
 
 import pytest
 
@@ -38,6 +39,7 @@ from hisim.economics.perspectives import (
     Perspective,
     SubsidyMode,
 )
+from hisim.economics.exports import build_lifecycle_kpi_entries
 from hisim.economics.plausibility import run_plausibility_checks
 from hisim.economics.presentation_style import sankey_node_boxes
 from hisim.economics.report_prose import ReportProse
@@ -66,7 +68,7 @@ from hisim.economics.reporting.sections_charts import (
     _liquidity_section_html,
 )
 from hisim.economics.results import EvaluationMatrix, compare
-from hisim.economics.uncertainty import UncertainValue
+from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 from tests.economics_report_test_helpers import (
@@ -888,11 +890,44 @@ class TestTheCashCurveTellsOnePerspectivesStory:
         """A silently flat curve reads as "no savings in that world", which is a different claim."""
         matrix = self._matrix(database)
         comparison = compare(matrix.results["gross"], matrix.results["gross"], "base", "measures")
-        del comparison.cumulative_discounted_savings_in_euro["high"]
+        curves = comparison.cumulative_discounted_savings_in_euro
+        comparison.cumulative_discounted_savings_in_euro = PerSlot(
+            low=curves.low, best_estimate=curves.best_estimate, high=None  # type: ignore[arg-type]
+        )
         with pytest.raises(views.CostDataError, match="'high' cumulative savings curve"):
             _liquidity_section_html(
                 matrix.results["gross"], comparison,
                 _ChapterContext(chapter=ReportChapters.THE_BUILDING),
+            )
+
+
+class TestTheWarmRentVerdictIsRequired:
+    """Both report paths refuse a warm-rent change that carries no per-slot neutrality verdict."""
+
+    def test_a_tenant_comparison_without_the_verdict_is_refused_by_both_paths(self, database):
+        """HTML and KPI exports agree on the incomplete tenant-scoped comparison."""
+        evaluator = EconomicEvaluator(
+            database, EconomicParameters(country="DE", price_basis_year=2026)
+        )
+        matrix = EvaluationMatrix()
+        for perspective in REPORT_PERSPECTIVES:
+            matrix.results[perspective.id] = evaluator.evaluate(make_inputs(), perspective)
+        tenant = REPORT_PERSPECTIVES[3]
+        reference = evaluator.evaluate(
+            make_inputs(energy_kwh=15000.0, investment=2000.0), tenant
+        )
+        comparison = compare(reference, matrix.results["tenant"], "base", "measures")
+        assert comparison.warm_rent_change_per_month_in_euro is not None
+        incomplete = replace(comparison, warm_rent_neutral_per_slot=None)
+        with pytest.raises(ValueError, match="without its per-slot neutrality verdict"):
+            build_lifecycle_kpi_entries(matrix, incomplete)
+        with pytest.raises(ValueError, match="without its per-slot neutrality verdict"):
+            build_lifecycle_report_html(
+                matrix,
+                run_plausibility_checks(matrix),
+                None,
+                incomplete,
+                reference_result=reference,
             )
 
 

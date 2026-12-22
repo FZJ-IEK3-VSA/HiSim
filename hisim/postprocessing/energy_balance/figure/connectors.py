@@ -12,7 +12,7 @@ from __future__ import annotations
 import heapq
 import math
 from dataclasses import dataclass
-from typing import ClassVar, Dict, List, Optional, Sequence, Tuple
+from typing import ClassVar, List, Optional, Sequence, Tuple
 
 import numpy as np
 from matplotlib.transforms import Bbox
@@ -421,34 +421,65 @@ class GridSearch:
         last of ``headings`` costs one more bend. The heuristic is the Manhattan distance, so the path is optimal.
         """
         first_heading, last_heading = headings
-        vectors = [(1, 0), (0, 1), (-1, 0), (0, -1)]
-        best: Dict[Tuple[int, int, int], float] = {(start[0], start[1], first_heading): 0.0}
-        came: Dict[Tuple[int, int, int], Tuple[int, int, int]] = {}
-        frontier = [(float(abs(goal[0] - start[0]) + abs(goal[1] - start[1])), 0.0, (start[0], start[1], first_heading))]
+        if not (0 <= first_heading < 4 and 0 <= last_heading < 4):
+            raise ValueError(f"Headings must be compass indices in 0..3; got {headings!r}.")
+        size_i, size_j = blocked.shape
+        if not (0 <= start[0] < size_i and 0 <= start[1] < size_j and 0 <= goal[0] < size_i and 0 <= goal[1] < size_j):
+            return None
+        stride = size_j + 2
+        total_cells = (size_i + 2) * stride
+        # A one-cell blocked border removes the bounds checks from the expansion loop.
+        padded = np.ones((size_i + 2, size_j + 2), dtype=bool)
+        padded[1:-1, 1:-1] = blocked
+        flat_blocked = padded.tobytes()
+        heuristic_grid = np.zeros((size_i + 2, size_j + 2), dtype=np.int64)
+        heuristic_grid[1:-1, 1:-1] = np.abs(np.arange(size_i) - goal[0])[:, None] + np.abs(np.arange(size_j) - goal[1])[None, :]
+        heuristic = heuristic_grid.ravel().tolist()
+        inf = float("inf")
+        best: List[float] = [inf] * (total_cells * 4)
+        came: List[int] = [-1] * (total_cells * 4)
+        start_cell = (start[0] + 1) * stride + start[1] + 1
+        goal_cell = (goal[0] + 1) * stride + goal[1] + 1
+        start_state = (start_cell << 2) | first_heading
+        best[start_state] = 0.0
+        frontier = [(float(heuristic[start_cell]), 0.0, start_state)]
+        push, pop = heapq.heappush, heapq.heappop
+        offsets = (stride, 1, -stride, -1)
+        turns = ((0, 0.0), (1, bend_steps), (3, bend_steps))
+        max_expansions = Router.MAX_EXPANSIONS
         expansions = 0
-        size = blocked.shape
-        while frontier and expansions < Router.MAX_EXPANSIONS:
-            _, cost, state = heapq.heappop(frontier)
-            if cost > best.get(state, float("inf")) + 1e-12:
+        while frontier and expansions < max_expansions:
+            _, cost, state = pop(frontier)
+            if cost > best[state] + 1e-12:
                 continue
             expansions += 1
-            at_goal = (state[0], state[1]) == goal
-            if at_goal and state[2] == last_heading:
-                path = [state]
-                while path[-1] in came:
-                    path.append(came[path[-1]])
-                return [(i, j) for i, j, _ in reversed(path)]
-            candidates = [((state[0], state[1], last_heading), cost + bend_steps * (2 if (state[2] - last_heading) % 4 == 2 else 1))] if at_goal else []
-            for turn, extra in ((0, 0.0), (1, bend_steps), (3, bend_steps)):
-                heading = (state[2] + turn) % 4
-                i, j = state[0] + vectors[heading][0], state[1] + vectors[heading][1]
-                if 0 <= i < size[0] and 0 <= j < size[1] and (not blocked[i, j] or (i, j) == goal):
-                    candidates.append(((i, j, heading), cost + 1.0 + extra))
-            for nxt, new_cost in candidates:
-                if new_cost < best.get(nxt, float("inf")) - 1e-12:
+            cell, heading = state >> 2, state & 3
+            if cell == goal_cell:
+                if heading == last_heading:
+                    path = [state]
+                    parent = came[state]
+                    while parent != -1:
+                        path.append(parent)
+                        state = parent
+                        parent = came[state]
+                    return [((s >> 2) // stride - 1, (s >> 2) % stride - 1) for s in reversed(path)]
+                new_cost = cost + bend_steps * (2 if (heading - last_heading) % 4 == 2 else 1)
+                nxt = (cell << 2) | last_heading
+                if new_cost < best[nxt] - 1e-12:
                     best[nxt] = new_cost
                     came[nxt] = state
-                    heapq.heappush(frontier, (new_cost + abs(goal[0] - nxt[0]) + abs(goal[1] - nxt[1]), new_cost, nxt))
+                    push(frontier, (new_cost, new_cost, nxt))
+            base_cost = cost + 1.0
+            for turn, extra in turns:
+                next_heading = (heading + turn) & 3
+                next_cell = cell + offsets[next_heading]
+                if flat_blocked[next_cell] == 0 or next_cell == goal_cell:
+                    new_cost = base_cost + extra
+                    nxt = (next_cell << 2) | next_heading
+                    if new_cost < best[nxt] - 1e-12:
+                        best[nxt] = new_cost
+                        came[nxt] = state
+                        push(frontier, (new_cost + heuristic[next_cell], new_cost, nxt))
         return None
 
     @staticmethod

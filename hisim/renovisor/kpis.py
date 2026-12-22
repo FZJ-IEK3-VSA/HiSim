@@ -32,7 +32,7 @@ over that day, and dividing it by the period fraction would produce a nonsense a
 
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dataclass_field
 from enum import Enum
 from pathlib import Path
 from types import MappingProxyType
@@ -41,6 +41,7 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 from hisim.components.building.building import Building
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME, KpiFinder
 from hisim.renovisor.constants import ComfortGrades, GradeScale
 from hisim.renovisor.emitters import DesignDaySupply
@@ -458,10 +459,16 @@ class KpiBlock:
             the one nested field (``comfort``).
         missing: One entry per contract field this run could not produce, already prefixed with
             ``kpis.``.
+        input_ledger: The records of the inputs of a published field that are not cost database values: the
+            embodied carbon's request footprints and element areas (cost provenance spec D21). Not written to
+            ``result.json`` yet; the payload's input list reads it.
+        input_ids: Field name -> the ids of its inputs in `input_ledger`; a field without recorded inputs is absent.
     """
 
     values: Dict[str, Any]
     missing: Tuple[MissingField, ...]
+    input_ledger: ProvenanceLedger = dataclass_field(default_factory=ProvenanceLedger)
+    input_ids: Dict[str, Tuple[int, ...]] = dataclass_field(default_factory=dict)
 
 
 class LifecycleCo2:
@@ -664,6 +671,8 @@ class KpiBuilder:
         self._lifecycle_co2 = lifecycle_co2
         self._country = country
         self._missing: List[MissingField] = []
+        self._input_ledger = ProvenanceLedger()
+        self._input_ids: Dict[str, Tuple[int, ...]] = {}
 
     def build(self) -> KpiBlock:
         """Return the ``kpis`` block and the fields that could not be filled.
@@ -674,6 +683,8 @@ class KpiBuilder:
             bytes (requirement R10).
         """
         self._missing = []
+        self._input_ledger = ProvenanceLedger()
+        self._input_ids = {}
         values: Dict[str, Any] = {}
         for field, name in KpiSources.annual_names().items():
             self._put(values, field, self._annual(field, name))
@@ -698,7 +709,7 @@ class KpiBuilder:
         self._put(values, KpiField.COMFORT, self._comfort())
         self._put(values, KpiField.UNDERHEATING, self._kpi_leaves(KpiField.UNDERHEATING, HeatingAdequacySources.UNDERHEATING))
         self._put(values, KpiField.GENERATOR_REACH, self._generator_reach())
-        return KpiBlock(values=values, missing=tuple(self._missing))
+        return KpiBlock(values=values, missing=tuple(self._missing), input_ledger=self._input_ledger, input_ids=dict(self._input_ids))
 
     def _put(self, values: Dict[str, Any], field: KpiField, value: Optional[Dict[str, Any]]) -> None:
         """Write one field into the block, or leave it out when the builder produced nothing.
@@ -865,6 +876,7 @@ class KpiBuilder:
         if total is None:
             self._absent(KpiField.EMBODIED_CO2, "the package's embodied carbon is incomplete")
             return None
+        self._input_ids[KpiField.EMBODIED_CO2.value] = self._layers.record_embodied_co2_inputs(self._input_ledger)
         return ProvenancedValue(
             value=total,
             provenance=Provenance.SIMULATED,

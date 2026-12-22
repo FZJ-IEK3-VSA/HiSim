@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from hisim import log
 from hisim.contracts.port_energies import PortEnergies
@@ -21,15 +21,18 @@ from hisim.economics.actors import (
     AllocationContext,
     ModernizationLevyOutcome,
     ModernizationLevySubjectBasis,
+    TenancyFact,
     get_ruleset,
 )
 from hisim.economics.calculators.aggregation import (
+    DeliveredHeatRecords,
     aggregate_timeline,
     annual_energy_attribution,
     annual_energy_quantities,
 )
 from hisim.economics.calculators.annualization import annualize_optional
 from hisim.economics.calculators.context_resolution import (
+    CostingInput,
     DeviceCosting,
     installation_verdict,
     resolve_device,
@@ -43,13 +46,12 @@ from hisim.economics.calculators.co2 import (
 )
 from hisim.economics.calculators.energy import build_energy_flows
 from hisim.economics.calculators.financing_application import (
+    LoanTermRecords,
     build_financing_flows,
     compute_year0_net_investment,
-    resolve_loan_plan,
 )
 from hisim.economics.calculators.escalation import (
-    carrier_escalation_rate,
-    escalation_factor,
+    EscalationRecords,
     resolve_carrier_escalation_rate,
     resolve_feed_in_escalation_rate,
     resolve_investment_escalation_rate,
@@ -61,8 +63,11 @@ from hisim.economics.calculators.subsidy_application import (
     build_subsidy_flows,
     nominal_support_from_entries,
 )
-from hisim.economics.carriers import EnergyCarrier, UsefulHeatKind, revenue_subject
-from hisim.economics.database import CostDatabase, CostDataError
+from hisim.economics.calculators.year_zero_price_level import YearZeroPriceLevel
+from hisim.economics import heat_flows
+from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.database import CostDatabase, CostDataError, SourceRegistry
+from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.facts import (
     BillingDeterminants,
     ComponentCostFacts,
@@ -77,9 +82,10 @@ from hisim.economics.perspectives import (
     Perspective,
     SubsidyModeKind,
 )
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, ResolvedSource
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, ResolvedSource, StatedProvenance
 from hisim.economics.results import (
     AnywayBasisKinds,
+    AnywayCredit,
     EconomicAssumptions,
     EmbodiedCo2Basis,
     EvaluationMatrix,
@@ -92,7 +98,6 @@ from hisim.economics.results import (
     TariffAssumption,
 )
 from hisim.economics.subsidies import (
-    BenefitKind,
     SubsidyCatalog,
     SubsidyContext,
     SubsidyDecision,
@@ -222,12 +227,13 @@ class EvaluationInputs:
     # Tariff ids whose price signal a controller consumed during the run (§4.6 boundary):
     consumed_tariff_ids: List[str] = field(default_factory=list)
     # For the system cost per unit of heat: a figure the setup declared for a whole year, and the
-    # useful heat the simulation measured over its own period (the building's room-heating demand
-    # plus the hot water drawn, `adapter.UsefulHeatSources`). `annual_heat_demand()` picks one.
+    # useful heat the simulation delivered over its own period (the heat the rooms received plus
+    # the hot water drawn at the taps, read from the energy balance's ports by `heat_flows`).
+    # `annual_heat_demand()` picks one.
     annual_heat_demand_in_kwh: Optional[float] = None
-    # The measured total, None when the run lists no source or its heat sums to zero, and the same
-    # heat split by `UsefulHeatKind` value, one entry per kind the run has a source of (a zero
-    # included). A file written before the split existed loads with an empty map.
+    # The delivered total, None when it sums to zero, and the same heat split by the heat carrier's
+    # member name (`SPACE_HEATING_HEAT`, `DOMESTIC_HOT_WATER_HEAT`), one entry per carrier the run
+    # delivered. A file written before the split existed loads with an empty map.
     useful_heat_of_simulated_period_in_kwh: Optional[float] = None
     useful_heat_of_simulated_period_by_kind_in_kwh: Dict[str, float] = field(default_factory=dict)
     # Building context for the actor model (§6.3, §6.4):
@@ -235,6 +241,10 @@ class EvaluationInputs:
     heated_floor_area_in_m2: Optional[float] = None
     living_area_in_m2: Optional[float] = None
     current_cold_rent_in_euro_per_m2_month: Optional[float] = None
+    #: Where the building facts above come from, by field name, as the builder of the inputs states it, e.g. REQUEST for
+    #: the living area the RenoVisor translator reads from the request. A fact without an entry is the setup's own
+    #: statement and is recorded as CONFIG_OVERRIDE. Older files load with an empty map.
+    stated_origins: Dict[str, StatedProvenance] = field(default_factory=dict)
     #: Component name -> KPI source of every component the run simulated; tells a subject that is
     #: a HiSim component from one that is not (envelope measure, carrier, synthetic subject).
     #: ``{}`` means no simulated components (inputs built in code), so every subject is a
@@ -260,19 +270,15 @@ class EvaluationInputs:
         return annualize_optional(self.useful_heat_of_simulated_period_in_kwh, self.simulated_period_fraction)
 
     def heat_cost_omits_hot_water(self) -> bool:
-        """Return True when the heat-cost figure divides by the rooms' measured heat and no hot water.
+        """Return True when the heat-cost figure divides by delivered room heat and no hot water.
 
-        That is a run with a building, no hot-water source listed in `adapter.UsefulHeatSources`, and no declared
-        demand. The costs still pay for heating the water, so the heat cost reads too high by the hot water's share;
-        the bridge logs it and the plausibility panel reports it.
+        That is a run with delivered room heat, no delivered hot water at the taps, and no declared demand. The
+        costs still pay for heating the water, so the heat cost reads too high by the hot water's share; the bridge
+        logs it and the plausibility panel reports it.
         """
-        by_kind = self.useful_heat_of_simulated_period_by_kind_in_kwh
-        return (
-            self.annual_heat_demand_in_kwh is None
-            and self.useful_heat_of_simulated_period_in_kwh is not None
-            and UsefulHeatKind.ROOM_HEATING.value in by_kind
-            and UsefulHeatKind.HOT_WATER.value not in by_kind
-        )
+        if self.annual_heat_demand_in_kwh is not None:
+            return False
+        return heat_flows.omits_hot_water(self.port_energies, self.useful_heat_of_simulated_period_by_kind_in_kwh)
 
 
 @dataclass(frozen=True)
@@ -359,32 +365,31 @@ class ModernizationLevyBasis:
     deducts the support actually received. `by_subject` attributes the same money to the measure that produced it,
     because §559e levies heating measures at a different rate and cap than envelope measures; support belonging to no
     single measure (the financing repayment grant) has a record with asset class None, so `by_subject` always adds up
-    to the aggregates, which `AllocationContext` checks.
+    to the aggregates, which `AllocationContext` checks. `provenance_ids` are the records the three parts are computed
+    from (`ModernizationLevySubjectBasis.basis_provenance_ids`).
     """
 
     modernization_cost: UncertainValue
     subsidies: UncertainValue
     avoided_maintenance: UncertainValue
+    provenance_ids: Tuple[int, ...]
     by_subject: List[ModernizationLevySubjectBasis] = field(default_factory=list)
 
 
 def _levy_basis_by_subject(
     timeline: CashFlowTimeline,
-    asset_classes: Dict[str, str],
-    modernization_cost: Dict[str, UncertainValue],
-    avoided_maintenance: Dict[str, UncertainValue],
+    subjects: Dict[str, ModernizationLevySubjectBasis],
 ) -> List[ModernizationLevySubjectBasis]:
-    """Split the levy basis into one record per measure.
+    """Complete the per-measure levy basis with the support read off the finished timeline.
 
-    Modernization cost and the anyway credit are already per measure; support received is read from the finished
-    timeline's SUBSIDY entries, grouped by subject, so it includes the financing repayment grant. Support whose subject
-    is not a costed measure gets its own record with asset class None, so the records add up to the aggregate exactly.
+    Modernization cost and the anyway credit are already on each measure's record; support received is read from the
+    finished timeline's SUBSIDY entries, grouped by subject, so it includes the financing repayment grant. Support
+    whose subject is not a costed measure gets its own record with asset class None, so the records add up to the
+    aggregate exactly.
 
     Args:
         timeline: The finished, pre-allocation timeline; read only.
-        asset_classes: `ComponentType` name per costed subject.
-        modernization_cost: Allocatable modernization cost per costed subject.
-        avoided_maintenance: Anyway credit per costed subject (the avoided cost of a replacement that was due anyway).
+        subjects: Per-measure accumulator records in costing order, keyed by subject.
 
     Returns:
         One record per costed subject in costing order, then one per unattributed support subject in timeline order.
@@ -398,13 +403,13 @@ def _levy_basis_by_subject(
     zero = UncertainValue.exact(0.0)
     records = [
         ModernizationLevySubjectBasis(
-            subject=subject,
-            asset_class_name=asset_classes.get(subject),
-            modernization_cost_in_euro=cost,
+            subject=record.subject,
+            asset_class_name=record.asset_class_name,
+            modernization_cost_in_euro=record.modernization_cost_in_euro,
             subsidies_received_in_euro=signed_subsidies.pop(subject, zero).as_revenue(),
-            avoided_maintenance_in_euro=avoided_maintenance.get(subject, zero),
+            avoided_maintenance_in_euro=record.avoided_maintenance_in_euro,
         )
-        for subject, cost in modernization_cost.items()
+        for subject, record in subjects.items()
     ]
     records.extend(
         ModernizationLevySubjectBasis(subject=subject, subsidies_received_in_euro=signed.as_revenue())
@@ -426,15 +431,12 @@ class TimelineBuildResult:
     co2_result: LifecycleCo2Result
     sunk_cost: UncertainValue
     basis: ModernizationLevyBasis
+    #: The ledger ids of the sunk cost, per subject whose replaced asset it writes off.
+    sunk_cost_provenance_ids_by_subject: Dict[str, List[int]] = field(default_factory=dict)
     #: Per-carrier flexibility value before the projection clamps it, for the plausibility panel (#25b).
     raw_flexibility_value_by_carrier: Dict[str, float] = field(default_factory=dict)
-    #: The Sowieso share every booked anyway credit was computed at (subject -> share), for the
-    #: result the report reads it from.
-    anyway_share_by_subject: Dict[str, float] = field(default_factory=dict)
-    #: The cost each of those credits was computed *on* (subject -> euro).
-    anyway_basis_by_subject: Dict[str, float] = field(default_factory=dict)
-    #: What that basis is on the branch that produced it (subject -> `AnywayBasisKinds`).
-    anyway_basis_kind_by_subject: Dict[str, str] = field(default_factory=dict)
+    #: One record per subject whose anyway credit was booked, carrying its share, basis and kind.
+    anyway_credits: Dict[str, AnywayCredit] = field(default_factory=dict)
     #: The tariff contracts the energy calculator actually billed under, for the assumptions
     #: record the report's assumptions section publishes.
     tariffs_applied: List[TariffContract] = field(default_factory=list)
@@ -444,194 +446,8 @@ class TimelineBuildResult:
     #: bought the subject starts in and has to know whose flow each one is. Collected under every
     #: perspective, including the ones that carry the REPLACEMENT entries themselves.
     replacement_flows: List[Tuple[str, int, UncertainValue]] = field(default_factory=list)
-
-
-@dataclass
-class YearZeroPriceLevel:
-    """Moves one timeline from the price basis year's money into the money of its year 0.
-
-    Prices are read at the price basis year. When a staged plan's year 0 (`plan_start_year`) is another calendar year,
-    every amount is multiplied by `(1 + r)**years`, with `years = year 0 - price basis year` and `r` the rate that
-    amount escalates with in later years:
-
-    - year-0 purchase, its replacements, its residual value and a coupled-cost anyway credit: the subject's investment
-      rate;
-    - a like-for-like anyway credit: the replaced asset's investment rate;
-    - maintenance, fixed operation and the standing charge: the general rate; the capacity charge: the grid-fee rate;
-      the working price: the carrier rate on the volume and the spread rate on the flexibility correction; feed-in
-      revenue: the feed-in rate once its fixed-price period is over (a market-linked rate has none and moves with
-      the electricity rate);
-    - the CO2 price: the price path is read `years` later; the CO2 damage cost: unchanged.
-
-    Not shifted: a stated purchase price (a reader's quote) and the residual value and credit computed from it.
-    Subsidies are not shifted here; the solver already gets the cost in year-0 money (`purchase`), so a share-of-cost
-    grant follows it and a fixed amount is clamped to the year-0 cost. `years` may be negative (de-escalation); `years
-    == 0` changes nothing. The loan is computed afterwards on the shifted net investment.
-
-    Attributes:
-        years: The shift, `year 0 - price basis year`; 0 leaves every amount as it is.
-        parameters: The general, grid-fee, spread and feed-in rates.
-        database: For the carrier rates, resolved by the energy calculator's own chain.
-        price_basis_year: Where the CO2 price path is read for year 1.
-        subject_rates: Subject -> its investment escalation rate.
-        credit_factors: Subject -> the factor its anyway credit (and the credit's basis) is shifted by.
-        stated: Subjects whose year-0 purchase is a stated price, never shifted.
-        stated_residuals: Subjects whose residual value is written down from that stated price.
-        carriers: Carrier subject -> (carrier rate, spread rate, flexibility value in euro).
-        feed_in: Revenue subject -> (feed-in escalation rate, fixed-price period in years; 0 for a market-linked rate).
-    """
-
-    #: Benefit kinds that pay a fixed nominal amount (in total, per unit of size, or per kWh): a
-    #: grant of EUR 6,500 is EUR 6,500 in whichever year it is paid. The other kinds are a share
-    #: of a cost and follow it. Nothing branches on the list: the rule follows from valuing every
-    #: subsidy on the cost in the money of the year it is booked.
-    FIXED_AMOUNT_BENEFITS: ClassVar[FrozenSet[BenefitKind]] = frozenset(
-        {BenefitKind.LUMP_SUM, BenefitKind.PER_UNIT, BenefitKind.TIERED_PER_UNIT, BenefitKind.OPERATIONAL}
-    )
-
-    years: int
-    parameters: EconomicParameters
-    database: CostDatabase
-    price_basis_year: int
-    subject_rates: Dict[str, float] = field(default_factory=dict)
-    credit_factors: Dict[str, float] = field(default_factory=dict)
-    stated: Set[str] = field(default_factory=set)
-    stated_residuals: Set[str] = field(default_factory=set)
-    carriers: Dict[str, Tuple[float, float, float]] = field(default_factory=dict)
-    feed_in: Dict[str, Tuple[float, int]] = field(default_factory=dict)
-
-    @property
-    def shifts(self) -> bool:
-        """Whether any amount moves at all; False keeps the timeline bit-identical."""
-        return self.years != 0
-
-    def factor(self, rate: float) -> float:
-        """``(1 + rate)**years``: one rate's price level of year 0 relative to the price basis year."""
-        return escalation_factor(rate, self.years)
-
-    def purchase(self, subject: str) -> float:
-        """The factor of one subject's year-0 purchase and of what is a share of it."""
-        if subject in self.stated:
-            return 1.0
-        return self.factor(self.subject_rates[subject])
-
-    def add_subject(self, costing: DeviceCosting, asset_rate: float, replaced: bool) -> None:
-        """Record one costed subject: its rate and whether its purchase is a stated price.
-
-        Args:
-            costing: The subject's resolved costing.
-            asset_rate: Its investment escalation rate.
-            replaced: Whether its investment schedule re-buys it inside the horizon.
-        """
-        self.subject_rates[costing.subject] = asset_rate
-        if costing.purchase_override is not None and costing.is_new_investment:
-            self.stated.add(costing.subject)
-            if not replaced:
-                self.stated_residuals.add(costing.subject)
-
-    def add_credit(self, subject: str, like_for_like: bool, replaced_rate: float) -> float:
-        """Record the factor of one subject's anyway credit and return it.
-
-        Args:
-            subject: The measure's subject.
-            like_for_like: Whether the credit is the replaced asset's own escalated price rather
-                than the coupled-cost share of the measure.
-            replaced_rate: The replaced asset's investment rate, used on the like-for-like branch.
-
-        Returns:
-            The factor.
-        """
-        factor = self.factor(replaced_rate) if like_for_like else self.purchase(subject)
-        self.credit_factors[subject] = factor
-        return factor
-
-    def add_energy(
-        self, contracts: Sequence[TariffContract], flexibility_by_carrier: Mapping[str, float]
-    ) -> None:
-        """Record every billed carrier's rates the way the energy calculator resolved them.
-
-        Args:
-            contracts: The contract each carrier was billed under, in billing order.
-            flexibility_by_carrier: The raw flexibility value per carrier (clamped at 0 here, as the
-                calculator clamps it).
-        """
-        params = self.parameters
-        for contract in contracts:
-            carrier = contract.carrier
-            rate = carrier_escalation_rate(carrier, params, self.database)
-            spread = params.spread_escalation_rate if params.spread_escalation_rate is not None else rate
-            flexibility = max(0.0, flexibility_by_carrier.get(carrier.value, 0.0))
-            self.carriers[carrier.value] = (rate, spread, flexibility)
-            self.feed_in[revenue_subject(carrier)] = (
-                resolve_feed_in_escalation_rate(contract, params, self.database).rate,
-                contract.feed_in.fixed_period_in_years,
-            )
-
-    def timeline(self, timeline: CashFlowTimeline) -> CashFlowTimeline:
-        """The timeline with every entry in year-0 money; the same object when nothing shifts."""
-        if not self.shifts:
-            return timeline
-        shifted = CashFlowTimeline(validate=timeline.validate)
-        shifted.extend(self.entry(entry) for entry in timeline.entries)
-        return shifted
-
-    def entry(self, entry: CashFlowEntry) -> CashFlowEntry:
-        """Return one entry in year-0 money, scaled by the rate its category escalates with (see the class).
-
-        Raises:
-            ValueError: For a category the shift does not handle (loan, levy, replacement reserve); those are built
-                after the shift, so meeting one here is a defect.
-        """
-        category, subject, params = entry.category, entry.subject, self.parameters
-        if category in (CostCategory.INVESTMENT, CostCategory.PLANNING, CostCategory.REMOVAL):
-            factor = self.purchase(subject)
-        elif category is CostCategory.REPLACEMENT:
-            factor = self.factor(self.subject_rates[subject])
-        elif category is CostCategory.RESIDUAL_VALUE:
-            factor = 1.0 if subject in self.stated_residuals else self.factor(self.subject_rates[subject])
-        elif category is CostCategory.ANYWAY_COST_CREDIT:
-            factor = self.credit_factors[subject]
-        elif category is CostCategory.SUBSIDY:
-            # Valued on the year-0 cost already (``build_subsidy_flows(cost_factor=...)``).
-            factor = 1.0
-        elif category in (CostCategory.MAINTENANCE, CostCategory.FIXED_OPERATION, CostCategory.ENERGY_STANDING):
-            factor = self.factor(params.general_price_escalation_rate)
-        elif category is CostCategory.ENERGY_CAPACITY_CHARGE:
-            grid = params.grid_fee_escalation_rate
-            factor = self.factor(grid if grid is not None else params.general_price_escalation_rate)
-        elif category is CostCategory.ENERGY_WORKING:
-            return self._working(entry)
-        elif category is CostCategory.FEED_IN_REVENUE:
-            rate, duration = self.feed_in[subject]
-            factor = 1.0 if entry.year <= duration else self.factor(rate)
-        elif category is CostCategory.ENERGY_CO2_PRICE:
-            factor = self._co2_price_factor(entry.year)
-        elif category is CostCategory.CO2_DAMAGE:
-            factor = 1.0
-        else:
-            raise ValueError(f"{category.value} is not shifted to year-0 money: it is built after the shift")
-        return replace(entry, amount_in_euro=entry.amount_in_euro.scale(factor))
-
-    def _working(self, entry: CashFlowEntry) -> CashFlowEntry:
-        """Shift the working-price entry: the volume part at the carrier rate, the correction at the spread rate.
-
-        The calculator books `V (1+c)**(t-1) - F (1+s)**(t-1)`; shifted by `d` years, that is `(1+c)**d` times the
-        entry plus `F (1+s)**(t-1) ((1+c)**d - (1+s)**d)`.
-        """
-        rate, spread, flexibility = self.carriers[entry.subject]
-        amount = entry.amount_in_euro.scale(self.factor(rate))
-        if flexibility:
-            correction = flexibility * escalation_factor(spread, entry.year - 1)
-            amount = amount + UncertainValue.exact(correction * (self.factor(rate) - self.factor(spread)))
-        return replace(entry, amount_in_euro=amount)
-
-    def _co2_price_factor(self, year: int) -> float:
-        """The CO2 path read ``years`` later than the calculator read it for plan year ``year``."""
-        path = self.database.get_co2_price_path(self.parameters.country, self.parameters.co2_price_scenario)
-        if path is None:
-            return 1.0
-        read = path.price(self.price_basis_year + year - 1)
-        return path.price(self.price_basis_year + self.years + year - 1) / read if read else 1.0
+    #: Per-subject provenance ids backing `replacement_flows`, carried onto `LifecycleCostResult`.
+    replacement_flow_provenance_ids: Dict[str, Tuple[int, ...]] = field(default_factory=dict)
 
 
 def _levy_summary(outcome: Optional[ModernizationLevyOutcome]) -> Optional[ModernizationLevySummary]:
@@ -653,10 +469,10 @@ def _levy_summary(outcome: Optional[ModernizationLevyOutcome]) -> Optional[Moder
         general_leg_in_euro=outcome.general_levy_in_euro,
         heating_leg_in_euro=outcome.heating_levy_in_euro,
         cap_in_euro_per_m2_per_month=outcome.cap_in_euro_per_m2_per_month,
-        # Which mechanism set the levy in each of the three worlds. Copied through as one shape:
-        # both sides key by `Slot`, so this is a copy rather than a translation, and "did a
-        # ceiling decide the headline figure" is derived from it on the summary.
-        binding_mechanism_by_slot=dict(outcome.binding_mechanism_by_slot),
+        # Which mechanism set the levy in each of the three worlds; the record is immutable, so
+        # the per-slot value passes through unchanged and "did a ceiling decide the headline
+        # figure" is derived from it on the summary.
+        binding_mechanism_by_slot=outcome.binding_mechanism_by_slot,
     )
 
 
@@ -874,20 +690,23 @@ class EconomicEvaluator:
         price_basis_year = self.price_basis_year(inputs)
         ageing_reference_year = self._year_zero(price_basis_year)
         horizon = params.observation_period_in_years
+        # The horizon, the rates and the thresholds this run assumes, each recorded once.
+        EngineDefaults.record_evaluation_defaults(ledger, params)
+        rates = EscalationRecords(ledger, params, self.database)
         timeline = CashFlowTimeline()
         co2_result = LifecycleCo2Result(operational_co2_by_year_in_kg=[0.0] * (horizon + 1))
         decisions: List[SubsidyDecision] = []
+        loan_term_input_ids: Dict[str, Tuple[int, ...]] = {}
         sunk_cost = UncertainValue.exact(0.0)
+        sunk_cost_ids: Dict[str, List[int]] = {}
         modernization_cost = UncertainValue.exact(0.0)
         anyway_credit_total = UncertainValue.exact(0.0)
-        anyway_share_by_subject: Dict[str, float] = {}
-        anyway_basis_by_subject: Dict[str, float] = {}
-        anyway_basis_kind_by_subject: Dict[str, str] = {}
+        anyway_credits: Dict[str, AnywayCredit] = {}
+        levy_credit_provenance_ids: List[int] = []
         # Per-measure levy basis for the §559/§559e split (§6.4): asset class, modernization
-        # cost and anyway credit per subject; the subsidy leg is read off the finished timeline.
-        levy_asset_classes: Dict[str, str] = {}
-        levy_cost_by_subject: Dict[str, UncertainValue] = {}
-        levy_credit_by_subject: Dict[str, UncertainValue] = {}
+        # cost and anyway credit on one record per subject; the subsidy leg is read off the
+        # finished timeline.
+        levy_subjects: Dict[str, ModernizationLevySubjectBasis] = {}
         context = perspective.installation_context
         include_investment = context != InstallationContext.OPERATING_ONLY
         macro = perspective.accounting == Accounting.MACROECONOMIC
@@ -896,7 +715,9 @@ class EconomicEvaluator:
         financed_share = perspective.financing.financed_share if perspective.financing is not None else 1.0
 
         replacement_flows_for_reserve: List[Tuple[int, UncertainValue]] = []
+        reserve_provenance_ids: List[int] = []
         replacement_flows_by_subject: List[Tuple[str, int, UncertainValue]] = []
+        replacement_flow_provenance_ids: Dict[str, Tuple[int, ...]] = {}
         subsidy_context = self._with_package(inputs, context)
         # Year 0 in the money of its own calendar year: every amount below is computed at the
         # price basis year, the side figures are shifted as they are summed, and the entries are
@@ -906,6 +727,7 @@ class EconomicEvaluator:
             parameters=params,
             database=self.database,
             price_basis_year=price_basis_year,
+            ledger=ledger,
         )
 
         for subject_facts in inputs.cost_facts:
@@ -922,10 +744,12 @@ class EconomicEvaluator:
             )
             gross = costing.gross_investment
             subject = costing.subject
-            asset_rate = self.investment_escalation_rate(costing.facts.asset_class)
-            levy_asset_classes[subject] = costing.facts.asset_class.name
-            levy_cost_by_subject.setdefault(subject, UncertainValue.exact(0.0))
-            levy_credit_by_subject.setdefault(subject, UncertainValue.exact(0.0))
+            asset_rate = rates.investment(costing.facts.asset_class)
+            levy_subject = levy_subjects.get(subject)
+            if levy_subject is None:
+                levy_subject = ModernizationLevySubjectBasis(subject=subject)
+                levy_subjects[subject] = levy_subject
+            levy_subject.asset_class_name = costing.facts.asset_class.name
 
             # --- year-0 investment, replacements and residual value (§3.6 rules 1-3)
             schedule = build_investment_schedule(costing, gross, asset_rate, horizon, include_investment)
@@ -939,8 +763,17 @@ class EconomicEvaluator:
                 if booked != 1.0:
                     addend = addend.scale(booked)
                 modernization_cost = modernization_cost + addend
-                levy_cost_by_subject[subject] = levy_cost_by_subject[subject] + addend
+                levy_subject.modernization_cost_in_euro = (
+                    levy_subject.modernization_cost_in_euro + addend
+                )
             accumulate_embodied_co2(co2_result, subject, schedule.embodied_co2_addends)
+            embodied_co2_ids = costing.input_ids.get(CostingInput.EMBODIED_CO2, ())
+            if schedule.embodied_co2_addends and embodied_co2_ids:
+                # The mass counts every installation inside the horizon, so it rests on what dates them too.
+                horizon_id = EngineDefaults.record(ledger, params, EngineParameter.OBSERVATION_PERIOD)
+                co2_result.embodied_provenance_ids_by_subject[subject] = [
+                    *embodied_co2_ids, *costing.ids_of(*DeviceCosting.DATING_INPUTS), horizon_id
+                ]
             size = costing.facts.size * costing.facts.count
             if schedule.embodied_co2_addends and size:
                 # The factor and size behind the mass, so the CO2 section can state
@@ -956,9 +789,14 @@ class EconomicEvaluator:
                 )
             reserve_flows = schedule.reserve_flows
             if level.shifts:
-                reserve_flows = [(year, amount.scale(level.factor(asset_rate))) for year, amount in reserve_flows]
+                reserve_flows = [(year, amount.scale(level.factor(asset_rate.rate))) for year, amount in reserve_flows]
             replacement_flows_for_reserve.extend(reserve_flows)
+            reserve_provenance_ids.extend(schedule.reserve_provenance_ids)
             replacement_flows_by_subject.extend((subject, repl_year, amount) for repl_year, amount in reserve_flows)
+            if schedule.reserve_provenance_ids:
+                replacement_flow_provenance_ids[subject] = ProvenanceLedger.union_of_ids(
+                    (replacement_flow_provenance_ids.get(subject, ()), schedule.reserve_provenance_ids)
+                )
 
             # --- replaced asset: sunk cost and anyway-cost credit (§4.1)
             if include_investment and costing.is_new_investment and costing.replaced_asset is not None:
@@ -975,7 +813,9 @@ class EconomicEvaluator:
                     ageing_reference_year=ageing_reference_year,
                 )
                 sunk_cost = sunk_cost + replaced_outcome.sunk_cost
+                sunk_cost_ids[subject] = list(ProvenanceLedger.union_of_ids([sunk_cost_ids.get(subject, ()), replaced_outcome.sunk_cost_provenance_ids]))
                 if replaced_outcome.credit_entry is not None:
+                    levy_credit_provenance_ids.extend(replaced_outcome.credit_entry.provenance_ids)
                     if self.book_anyway_credit:
                         timeline.add(replaced_outcome.credit_entry)
                     credit_factor = level.add_credit(
@@ -990,25 +830,29 @@ class EconomicEvaluator:
                             credit_basis_in_euro=replaced_outcome.credit_basis_in_euro * credit_factor,
                         )
                     if self.book_anyway_credit:
-                        anyway_share_by_subject[subject] = replaced_outcome.anyway_share
-                        # The cost the share was applied to and what that cost is: the
-                        # like-for-like and the coupled-cost branch credit different quantities.
-                        anyway_basis_by_subject[subject] = replaced_outcome.credit_basis_in_euro
-                        anyway_basis_kind_by_subject[subject] = replaced_outcome.credit_basis_kind
+                        anyway_credits[subject] = AnywayCredit(
+                            share=replaced_outcome.anyway_share,
+                            # The cost the share was applied to and what that cost is: the
+                            # like-for-like and the coupled-cost branch credit different quantities.
+                            basis_in_euro=replaced_outcome.credit_basis_in_euro,
+                            basis_kind=replaced_outcome.credit_basis_kind,
+                        )
                     # The levy basis keeps the credit whether or not the evaluation books it: the
                     # avoided maintenance share is a deduction of the law (§6.4), not a plan flow.
                     levy_credit = replaced_outcome.credit_amount
                     if booked != 1.0:
                         levy_credit = levy_credit.scale(booked)
                     anyway_credit_total = anyway_credit_total + levy_credit
-                    levy_credit_by_subject[subject] = levy_credit_by_subject[subject] + levy_credit
+                    levy_subject.avoided_maintenance_in_euro = (
+                        levy_subject.avoided_maintenance_in_euro + levy_credit
+                    )
             # Replacements and the residual value are appended here, after the §4.1 credit, so it sits
             # between them and the year-0 entries; timeline insertion order is observable.
             schedule.add_to(timeline)
 
             # --- maintenance & fixed operation (§3.6 rule 4)
             timeline.extend(
-                build_maintenance_entries(costing, gross, params.general_price_escalation_rate, horizon)
+                build_maintenance_entries(costing, gross, rates.general(), horizon)
             )
 
             # --- subsidies (§5; none without a catalog). Suppressed under MACROECONOMIC accounting
@@ -1032,10 +876,14 @@ class EconomicEvaluator:
                     parameters=params,
                     price_basis_year=price_basis_year,
                     cost_factor=(level.purchase(subject) if level.shifts else 1.0) * booked,
+                    cost_level_ids=level.purchase_level_ids(subject, subject in booked_price_levels),
                     financed_share=financed_share,
+                    financing=perspective.financing,
                 )
                 if subsidy_result.decision is not None:
                     decisions.append(subsidy_result.decision)
+                for scheme_id, ids in subsidy_result.loan_term_input_ids.items():
+                    loan_term_input_ids[scheme_id] = ProvenanceLedger.union_of_ids([loan_term_input_ids.get(scheme_id, ()), ids])
                 timeline.extend(subsidy_result.entries)
 
         # --- purchases priced whole by a stated amount, with no cost facts behind them
@@ -1047,8 +895,9 @@ class EconomicEvaluator:
                         parameter=f"{purchase.subject}.quoted_purchase_in_euro",
                         value=purchase.amount_in_euro,
                         origin=ParameterOrigin.CONFIG_OVERRIDE,
-                        source_ids=(f"inline:{purchase.source}",),
+                        unit="EUR",
                         detail=purchase.source,
+                        source_text=purchase.source,
                     )
                 )
                 timeline.add(
@@ -1061,10 +910,13 @@ class EconomicEvaluator:
                     )
                 )
                 modernization_cost = modernization_cost + purchase.amount_in_euro
-                levy_cost_by_subject[purchase.subject] = (
-                    levy_cost_by_subject.get(purchase.subject, UncertainValue.exact(0.0)) + purchase.amount_in_euro
+                levy_subject = levy_subjects.get(purchase.subject)
+                if levy_subject is None:
+                    levy_subject = ModernizationLevySubjectBasis(subject=purchase.subject)
+                    levy_subjects[purchase.subject] = levy_subject
+                levy_subject.modernization_cost_in_euro = (
+                    levy_subject.modernization_cost_in_euro + purchase.amount_in_euro
                 )
-                levy_credit_by_subject.setdefault(purchase.subject, UncertainValue.exact(0.0))
 
         # --- energy costs per carrier (§3.6 rule 5, §8)
         energy_result = build_energy_flows(
@@ -1089,19 +941,18 @@ class EconomicEvaluator:
         # --- operating view: replacement reserve instead of investment categories (§4.2)
         if context == InstallationContext.OPERATING_ONLY and replacement_flows_for_reserve:
             timeline.extend(
-                build_replacement_reserve_entries(replacement_flows_for_reserve, params, horizon)
+                build_replacement_reserve_entries(replacement_flows_for_reserve, params, horizon, reserve_provenance_ids, ledger)
             )
 
         # --- macroeconomic CO2 damage (§4.5)
         if macro:
-            timeline.extend(build_co2_damage_entries(co2_result, params, horizon))
+            timeline.extend(build_co2_damage_entries(co2_result, energy_result.emissions, params, horizon, ledger))
 
         # --- financing (§4.4): the year-0 net investment already on the timeline and the
         # LOAN_TERMS award the subsidy phase decided are passed in.
         if perspective.financing is not None and include_investment:
-            loan_plan = resolve_loan_plan(perspective.financing, decisions)
-            year0_net = compute_year0_net_investment(timeline)
-            timeline.extend(build_financing_flows(loan_plan, year0_net, params.observation_period_in_years))
+            loan = LoanTermRecords.record(perspective.financing, decisions, ledger, self.subsidy_catalog, loan_term_input_ids)
+            timeline.extend(build_financing_flows(loan, compute_year0_net_investment(timeline), horizon))
 
         finalize_total_co2(co2_result)
         # --- modernization-levy basis (§6.4): the support figure is read off the finished
@@ -1111,20 +962,19 @@ class EconomicEvaluator:
             decisions=decisions,
             co2_result=co2_result,
             sunk_cost=sunk_cost,
+            sunk_cost_provenance_ids_by_subject=sunk_cost_ids,
             basis=ModernizationLevyBasis(
                 modernization_cost=modernization_cost,
                 subsidies=nominal_support_from_entries(timeline.entries),
                 avoided_maintenance=anyway_credit_total,
-                by_subject=_levy_basis_by_subject(
-                    timeline, levy_asset_classes, levy_cost_by_subject, levy_credit_by_subject
-                ),
+                provenance_ids=ModernizationLevySubjectBasis.basis_provenance_ids(timeline.entries, levy_credit_provenance_ids),
+                by_subject=_levy_basis_by_subject(timeline, levy_subjects),
             ),
             raw_flexibility_value_by_carrier=energy_result.raw_flexibility_value_by_carrier,
-            anyway_share_by_subject=anyway_share_by_subject,
-            anyway_basis_by_subject=anyway_basis_by_subject,
-            anyway_basis_kind_by_subject=anyway_basis_kind_by_subject,
+            anyway_credits=anyway_credits,
             tariffs_applied=list(energy_result.tariffs_applied),
             replacement_flows=replacement_flows_by_subject,
+            replacement_flow_provenance_ids=replacement_flow_provenance_ids,
         )
 
     # ------------------------------------------------------------------ evaluation (§3.7)
@@ -1204,7 +1054,9 @@ class EconomicEvaluator:
         if perspective.actor_scope != ActorScope.SYSTEM:
             rented = perspective.actor_scope in (ActorScope.LANDLORD, ActorScope.TENANT)
             ruleset = get_ruleset(rented, params.country)
-            allocation_context = AllocationContext(
+            # The allocation records what it reads besides the timeline: the levy rule, the facts that cap the levy
+            # and the shares that split the carbon price and maintenance.
+            allocation_context = ruleset.with_recorded_inputs(AllocationContext(
                 horizon_years=params.observation_period_in_years,
                 building_specific_emissions_in_kg_per_m2_a=inputs.building_specific_emissions_in_kg_per_m2_a,
                 heated_floor_area_in_m2=inputs.heated_floor_area_in_m2,
@@ -1214,12 +1066,22 @@ class EconomicEvaluator:
                 subsidies_received_in_euro=build.basis.subsidies,
                 avoided_maintenance_in_euro=build.basis.avoided_maintenance,
                 levy_subjects=build.basis.by_subject,
-            )
+                levy_provenance_ids=build.basis.provenance_ids,
+                stated_origins=inputs.stated_origins,
+            ), ledger)
             timeline = ruleset.allocate(timeline, allocation_context)
             # The levy's ceiling verdict, asked of the ruleset that just applied it. The amount is
             # on the timeline; whether a cap decided it is not, and the landlord statement has to
             # say so.
             levy_summary = _levy_summary(ruleset.modernization_levy_outcome(allocation_context))
+            if rented and inputs.living_area_in_m2 is not None:
+                # The change of the warm rent is stated per m2 of living area, with or without a levy.
+                ledger.record(TenancyFact.LIVING_AREA.record(inputs.living_area_in_m2, inputs.stated_origins.get(TenancyFact.LIVING_AREA.value)))
+        EngineDefaults.require_registered(ledger, self.database.sources.entries, self.database.sources.file_name)
+        heat_record = DeliveredHeatRecords.record_of(
+            inputs.annual_heat_demand_in_kwh, inputs.annual_heat_demand(), inputs.simulated_period_fraction,
+            inputs.stated_origins.get(DeliveredHeatRecords.DECLARED_FIELD),
+        )
 
         aggregation = aggregate_timeline(
             timeline=timeline,
@@ -1249,6 +1111,8 @@ class EconomicEvaluator:
             lifecycle_co2_result=co2_result,
             subsidy_decisions=build.decisions,
             sunk_cost_written_off_in_euro=build.sunk_cost,
+            sunk_cost_provenance_ids_by_subject=build.sunk_cost_provenance_ids_by_subject,
+            delivered_heat_provenance_ids=[ledger.record(heat_record)] if heat_record is not None else [],
             ledger=ledger,
             source_resolver=self._source_resolver(),
             scope_payer=aggregation.scope_payer,
@@ -1272,11 +1136,9 @@ class EconomicEvaluator:
             # Diagnostics rather than result: the pre-clamp §8.5 flexibility value, which the
             # plausibility panel warns about when it is negative.
             raw_flexibility_value_by_carrier=build.raw_flexibility_value_by_carrier,
-            # The Sowieso share behind each anyway credit, so the report can state it beside the
-            # credit rather than leaving a reader to guess at the basis.
-            anyway_share_by_subject=build.anyway_share_by_subject,
-            anyway_basis_by_subject=build.anyway_basis_by_subject,
-            anyway_basis_kind_by_subject=build.anyway_basis_kind_by_subject,
+            # The Sowieso share, basis, kind and amount behind each anyway credit, so the report
+            # can state the multiplication rather than leaving a reader to guess at the basis.
+            anyway_credits=build.anyway_credits,
             modernization_levy=levy_summary,
             # The assumption set the report's assumptions section publishes — escalation rates as
             # the fallback chains resolved them, the tariff terms actually billed, and the heat
@@ -1285,6 +1147,7 @@ class EconomicEvaluator:
             # The dated replacement schedule behind the timeline, which the staged evaluator
             # re-dates per stage and the OPERATING_ONLY reserve is levelized from.
             replacement_flows=build.replacement_flows,
+            replacement_flow_provenance_ids=build.replacement_flow_provenance_ids,
         )
 
     def _resolve_assumptions(
@@ -1339,17 +1202,17 @@ class EconomicEvaluator:
         )
 
     def _source_resolver(self) -> Dict[str, ResolvedSource]:
-        """Return every source registry a result's provenance can cite: the cost database's and the subsidy catalog's.
+        """Return every source a result's provenance can cite: the cost database's and the subsidy catalog's, by id.
 
-        The two have disjoint id spaces; the cost database wins a collision.
+        The two registries are resolved together (`SourceRegistry.resolve_together`), which refuses an id both hold
+        with different content.
+
+        Raises:
+            CostDataError: If an id is in both registries with different content.
         """
-        resolver: Dict[str, ResolvedSource] = {}
-        if self.subsidy_catalog is not None:
-            resolver.update(self.subsidy_catalog.source_resolver())
-        resolver.update(
-            {source_id: entry.to_resolved() for source_id, entry in self.database.sources.entries.items()}
-        )
-        return resolver
+        catalog_sources = self.subsidy_catalog.sources if self.subsidy_catalog is not None else {}
+        merged = SourceRegistry.resolve_together(self.database.sources.entries, catalog_sources)
+        return {source_id: entry.to_resolved() for source_id, entry in merged.items()}
 
     def evaluate_matrix(
         self,

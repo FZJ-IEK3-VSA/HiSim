@@ -40,6 +40,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
 from hisim.components import simple_heat_source
 from hisim.components import simple_water_storage
 from hisim.components import weather
+from hisim.loadtypes import HeatDistributionSystemType
 
 
 def _air_water_heat_pump_config() -> MoreAdvancedHeatPumpHPLibConfig:
@@ -79,7 +80,7 @@ class ConfigEnumSerializationCases:
     #: Enums that must serialize as their own member name (the converted set).
     STRING_NAMED_ENUMS: Tuple[Type[enum.Enum], ...] = (
         weather.WeatherDataSourceEnum,
-        heat_distribution_system.HeatDistributionSystemType,
+        HeatDistributionSystemType,
         heat_distribution_system.PositionHotWaterStorageInSystemSetup,
         PositionHotWaterStorageInSystemSetup,
         simple_water_storage.PositionHotWaterStorageInSystemSetup,
@@ -110,7 +111,7 @@ class ConfigEnumSerializationCases:
                     water_mass_flow_rate_in_kg_per_second=0.5,
                     emitter_design_load_in_watt=8558.8,
                     conditioned_floor_area_in_m2=120.0,
-                    heat_distribution_system_type=heat_distribution_system.HeatDistributionSystemType.RADIATOR,
+                    heat_distribution_system_type=HeatDistributionSystemType.RADIATOR,
                     emitter_design_supply_temperature_in_celsius=70.0,
                     emitter_design_return_temperature_in_celsius=55.0,
                     heat_distribution_cooling_enabled=False,

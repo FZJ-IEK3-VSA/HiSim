@@ -10,12 +10,15 @@ positive, revenue and support negative; display figures that show support as pos
 from __future__ import annotations
 
 import enum
+import math
 import re
 from dataclasses import dataclass, field
 from typing import ClassVar, Dict, List, Mapping, Optional, Tuple
 
+from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import (
+    ParameterProvenance,
     ProvenanceLedger,
     ProvenanceReport,
     ProvenanceReportEntry,
@@ -31,7 +34,7 @@ from hisim.economics.timeline import (
     SubjectKind,
     discount_factor,
 )
-from hisim.economics.uncertainty import Slot, UncertainValue
+from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.loadtypes import ComponentType
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
 
@@ -168,12 +171,22 @@ class LifecycleCo2Result:
     #: skipped rather than reconstructed by division.
     emission_factor_by_carrier_in_kg_per_kwh: Dict[str, float] = field(default_factory=dict)
     embodied_basis_by_subject: Dict[str, "EmbodiedCo2Basis"] = field(default_factory=dict)
+    #: The ledger ids of the embodied CO2 each subject books: its device row's `embodied_co2` or its override's
+    #: record, keyed like `embodied_by_subject_in_kg`. A subject whose mass no record states (priced wholly by
+    #: overrides, 0 kg) is absent, as is every subject of a result serialized before the ids were written.
+    embodied_provenance_ids_by_subject: Dict[str, List[int]] = field(default_factory=dict)
+    #: The ledger ids of each carrier's operational mass: its emission factor and the annualized energy bought, keyed
+    #: like `operational_co2_by_carrier_in_kg`. The by-year series and the lifecycle total are sums of these masses, so
+    #: their inputs are the union over the carriers (and, for the total, the embodied ids). Empty for a result
+    #: serialized before the ids were written.
+    operational_provenance_ids_by_carrier: Dict[str, List[int]] = field(default_factory=dict)
 
     def to_json(self) -> dict:
         """Serialize for lifecycle_costs.json.
 
         The operational by-year array is kg per year indexed 0..T (year 0 is zero); the by-carrier map is kg over the
-        whole horizon.
+        whole horizon. The embodied and the operational ids point into the perspective's ledger in
+        ``cost_provenance.json``.
         """
         return {
             "embodied_co2_in_kg": self.embodied_co2_in_kg,
@@ -184,6 +197,12 @@ class LifecycleCo2Result:
             "emission_factor_by_carrier_in_kg_per_kwh": dict(self.emission_factor_by_carrier_in_kg_per_kwh),
             "embodied_basis_by_subject": {
                 subject: basis.to_json() for subject, basis in self.embodied_basis_by_subject.items()
+            },
+            "embodied_provenance_ids_by_subject": {
+                subject: list(ids) for subject, ids in self.embodied_provenance_ids_by_subject.items()
+            },
+            "operational_provenance_ids_by_carrier": {
+                carrier: list(ids) for carrier, ids in self.operational_provenance_ids_by_carrier.items()
             },
         }
 
@@ -205,29 +224,6 @@ class AnnualEnergyQuantities:
         return {"bought_in_kwh": self.bought_in_kwh, "sold_in_kwh": self.sold_in_kwh}
 
 
-def _slot_from_json(name: str, context: str) -> Slot:
-    """Parse one `Slot` value from a stored map key.
-
-    Args:
-        name: The key as the file spells it (`low`, `best_estimate` or `high`).
-        context: Dotted path of the field being parsed, used in the error message.
-
-    Returns:
-        The slot the key names.
-
-    Raises:
-        ValueError: If the key is not a known slot.
-    """
-    try:
-        return Slot(name)
-    except ValueError:
-        raise ValueError(
-            f"{context} is keyed by evaluation slot, and {name!r} is not one of "
-            f"{', '.join(slot.value for slot in Slot)}. A value filed under an unknown slot is a "
-            "value nothing will ever read."
-        ) from None
-
-
 class LevyBindingMechanism:
     """The wording of the per-slot verdicts on what decided a German modernization levy.
 
@@ -236,7 +232,7 @@ class LevyBindingMechanism:
     not raise the rent. `actors.DE2024Ruleset` writes one verdict per band slot and `ModernizationLevySummary` reads it
     back, so both use these constants. Two caps can cut the same slot (the §559e ceiling on the heating part and the
     §559 Abs. 3a ceiling on both together); each cap that bound is named, joined by `BOTH_CAPS_JOINER`, so `startswith`
-    on either cap constant tests whether that cap bound. `SLOT_NAMES` maps band field names to `Slot` names.
+    on either cap constant tests whether that cap bound.
     """
 
     GENERAL_CAP = "§559 general cap"
@@ -246,11 +242,6 @@ class LevyBindingMechanism:
     BOTH_CAPS_JOINER = " and "
     #: Euro per year below which a cap counts as not having removed anything.
     TOLERANCE_IN_EURO = 1e-6
-    SLOT_NAMES = {
-        "minimum": Slot.LOW,
-        "best_estimate": Slot.BEST_ESTIMATE,
-        "maximum": Slot.HIGH,
-    }
 
     @staticmethod
     def names_a_cap(verdict: str) -> bool:
@@ -285,10 +276,12 @@ class ModernizationLevySummary:
     #: Which mechanism actually set the levy **in each world**, keyed by `Slot`. The caps are
     #: applied per slot, so the ceiling can decide the expensive world while the cheap one is
     #: still set by the percentage of the modernization cost — two economically different answers
-    #: that a single best-estimate flag would hide. Empty for a result serialized before the field
-    #: existed and for a run with no living area, in which case no cap could be evaluated at all
-    #: and the report states the levy without a verdict.
-    binding_mechanism_by_slot: Dict[Slot, str] = field(default_factory=dict)
+    #: that a single best-estimate flag would hide. None for every slot for a result serialized
+    #: before the field existed and for a run with no living area, in which case no cap could be
+    #: evaluated at all and the report states the levy without a verdict.
+    binding_mechanism_by_slot: PerSlot[Optional[str]] = field(
+        default_factory=lambda: PerSlot(None, None, None)
+    )
 
     @property
     def cap_binding_in_best_estimate(self) -> bool:
@@ -298,7 +291,7 @@ class ModernizationLevySummary:
             True when the best-estimate verdict names a cap; False when it names the rate or when there is no verdict
                 (no living area, no cap evaluated).
         """
-        verdict = self.binding_mechanism_by_slot.get(Slot.BEST_ESTIMATE)
+        verdict = self.binding_mechanism_by_slot.best_estimate
         return verdict is not None and LevyBindingMechanism.names_a_cap(verdict)
 
     def to_json(self) -> dict:
@@ -308,9 +301,7 @@ class ModernizationLevySummary:
             "general_leg_in_euro": self.general_leg_in_euro.to_json(),
             "heating_leg_in_euro": self.heating_leg_in_euro.to_json(),
             "cap_in_euro_per_m2_per_month": self.cap_in_euro_per_m2_per_month,
-            "binding_mechanism_by_slot": {
-                slot.value: verdict for slot, verdict in self.binding_mechanism_by_slot.items()
-            },
+            "binding_mechanism_by_slot": self.binding_mechanism_by_slot.to_stored(omit_none=True),
         }
 
     @staticmethod
@@ -327,10 +318,11 @@ class ModernizationLevySummary:
             general_leg_in_euro=UncertainValue.from_json(raw["general_leg_in_euro"]),
             heating_leg_in_euro=UncertainValue.from_json(raw["heating_leg_in_euro"]),
             cap_in_euro_per_m2_per_month=raw.get("cap_in_euro_per_m2_per_month"),
-            binding_mechanism_by_slot={
-                _slot_from_json(name, "ModernizationLevySummary.binding_mechanism_by_slot"): verdict
-                for name, verdict in raw.get("binding_mechanism_by_slot", {}).items()
-            },
+            binding_mechanism_by_slot=PerSlot.from_stored(
+                raw.get("binding_mechanism_by_slot", {}),
+                context="ModernizationLevySummary.binding_mechanism_by_slot",
+                default=None,
+            ),
         )
 
 
@@ -577,6 +569,77 @@ class AnywayBasisKinds:
     #: A stored result that carries a basis but no name for it.
     UNRECORDED = "basis"
 
+    #: All valid basis-kind values.
+    ALL: ClassVar[frozenset[str]] = frozenset({LIKE_FOR_LIKE, NON_ENERGY_SHARE, UNRECORDED})
+
+
+@dataclass(frozen=True)
+class AnywayCredit:
+    """One subject's booked anyway credit: share, basis, and basis kind (with derived credit amount).
+
+    An anyway credit is the avoided cost of work the building needed regardless: ``share x basis = credit``. One
+    record holds share, basis and basis kind together, so a basis or kind cannot stand without the share it belongs
+    to; :attr:`credit_in_euro` computes ``share * basis_in_euro`` when a basis is recorded. ``basis_in_euro`` may be
+    absent only for legacy results stored before that field existed. ``basis_kind`` defaults to
+    ``AnywayBasisKinds.UNRECORDED`` for the same legacy case; naming a kind without recording its basis is refused.
+    """
+
+    share: float
+    basis_in_euro: Optional[float] = None
+    basis_kind: str = AnywayBasisKinds.UNRECORDED
+
+    def __post_init__(self) -> None:
+        """Refuse invalid share/basis domains, unknown basis kinds, or a basis kind stated without a basis.
+
+        Raises:
+            ValueError: If ``share`` is not finite in ``(0, 1]``, ``basis_in_euro`` is non-finite or negative,
+                ``basis_kind`` is not a member of :class:`AnywayBasisKinds`, or ``basis_kind`` names a real kind
+                while ``basis_in_euro`` is absent.
+        """
+        if not (math.isfinite(self.share) and 0.0 < self.share <= 1.0):
+            raise ValueError(
+                f"AnywayCredit share must be finite and in (0, 1], got {self.share!r}."
+            )
+        if self.basis_in_euro is not None and not (math.isfinite(self.basis_in_euro) and self.basis_in_euro >= 0.0):
+            raise ValueError(
+                f"AnywayCredit basis_in_euro must be finite and >= 0, got {self.basis_in_euro!r}."
+            )
+        if self.basis_kind not in AnywayBasisKinds.ALL:
+            raise ValueError(
+                f"AnywayCredit basis_kind {self.basis_kind!r} is unknown; expected one of "
+                f"{sorted(AnywayBasisKinds.ALL)}."
+            )
+        if self.basis_kind != AnywayBasisKinds.UNRECORDED and self.basis_in_euro is None:
+            raise ValueError(
+                f"AnywayCredit names basis kind {self.basis_kind!r} but records no basis in euro; "
+                "a basis kind has no meaning without the basis it describes."
+            )
+
+    @property
+    def credit_in_euro(self) -> Optional[float]:
+        """Return ``share * basis_in_euro``, or ``None`` when no basis was recorded."""
+        return self.share * self.basis_in_euro if self.basis_in_euro is not None else None
+
+    @staticmethod
+    def to_json_fields(anyway_credits: Mapping[str, "AnywayCredit"]) -> Dict[str, dict]:
+        """Serialize anyway-credit records into the three legacy JSON subject maps in canonical order."""
+        return {
+            "anyway_share_by_subject": {
+                subject: credit.share for subject, credit in anyway_credits.items()
+            },
+            "anyway_basis_by_subject": {
+                subject: credit.basis_in_euro
+                for subject, credit in anyway_credits.items()
+                if credit.basis_in_euro is not None
+            },
+            "anyway_basis_kind_by_subject": {
+                subject: credit.basis_kind
+                for subject, credit in anyway_credits.items()
+                if credit.basis_in_euro is not None
+                and credit.basis_kind != AnywayBasisKinds.UNRECORDED
+            },
+        }
+
 
 class HeatCostNaming:
     """The display names of the heat-cost figure.
@@ -631,6 +694,14 @@ class LifecycleCostResult:
     # Written-off residual book value of replaced assets, reported but excluded from
     # decision KPIs (§4.1):
     sunk_cost_written_off_in_euro: UncertainValue = field(default_factory=lambda: UncertainValue.exact(0.0))
+    #: The ledger ids the sunk cost is computed from, per subject whose replaced asset it writes off: the replaced
+    #: asset's like-for-like price (or the register's), its size, its service life and its age. Empty for a result
+    #: without replaced assets and for one serialized before the ids were written.
+    sunk_cost_provenance_ids_by_subject: Dict[str, List[int]] = field(default_factory=dict)
+    #: The ledger ids of the heat the levelized cost of heat divides by (`DeliveredHeatRecords`): the useful heat the
+    #: simulation delivered, annualized, or the heat demand the setup declared; for a staged plan those of every stage
+    #: active in a horizon year. Empty when the figure is not computed.
+    delivered_heat_provenance_ids: List[int] = field(default_factory=list)
     ledger: Optional[ProvenanceLedger] = None
     source_resolver: Optional[Dict[str, ResolvedSource]] = None
     # The payer this perspective reports on (§6). `timeline` always holds the FULL allocated
@@ -663,25 +734,9 @@ class LifecycleCostResult:
     #: entry means the load was timed worse than a flat profile and is what the plausibility
     #: panel's flexibility check reads.
     raw_flexibility_value_by_carrier: Dict[str, float] = field(default_factory=dict)
-    #: The Sowieso share each anyway credit was computed at (subject -> share). A credit is
-    #: `share x like-for-like cost`, and a reader looking at a credit against an insulation
-    #: measure has to be told which share produced it — so the report's timeline detail table and
-    #: the captions that name the credit read this. Empty for a run without replaced assets and
-    #: for results serialized before the field existed, in which case the renderers say nothing
-    #: rather than claiming a share they do not know.
-    anyway_share_by_subject: Dict[str, float] = field(default_factory=dict)
-    #: The like-for-like cost each anyway credit was computed *on*, per subject, in nominal euro
-    #: of the credit year. With `anyway_share_by_subject` this makes the credit a visible
-    #: multiplication — `share x basis = credit` — instead of a figure the reader has to trust.
-    #: Empty for a run without replaced assets and for results serialized before the field
-    #: existed, in which case the caption states the share alone as it did before.
-    anyway_basis_by_subject: Dict[str, float] = field(default_factory=dict)
-    #: What each of those bases *is*, per subject, from `AnywayBasisKinds`: the avoided
-    #: like-for-like replacement, or the non-energy share of the measure's own gross cost for a
-    #: coupled measure. The captions word the multiplication from this rather than calling
-    #: both by the name of one. Empty for a result serialized before the field existed, where the
-    #: basis is stated without a name for it.
-    anyway_basis_kind_by_subject: Dict[str, str] = field(default_factory=dict)
+    #: The booked anyway credit per subject: the Sowieso share, the basis it was applied to, and what that basis is.
+    #: Empty for a run without replaced assets and for legacy JSON results that carry no ``anyway_share_by_subject``.
+    anyway_credits: Dict[str, AnywayCredit] = field(default_factory=dict)
     #: The §559/§559e rent increase and whether a statutory cap decided it. Present only for
     #: perspectives the rented-case ruleset allocated; None everywhere else.
     modernization_levy: Optional[ModernizationLevySummary] = None
@@ -698,33 +753,9 @@ class LifecycleCostResult:
     #: serialized: it is derivable from the priced inputs and is read in-process only, so it is
     #: empty for a result read back from ``lifecycle_costs.json``.
     replacement_flows: List[Tuple[str, int, UncertainValue]] = field(default_factory=list)
-
-    def __post_init__(self) -> None:
-        """Check that the three anyway-credit maps describe the same set of credits.
-
-        `share`, `basis` and `basis_kind` are one fact split over three maps, and captions multiply them. A result
-        without kinds at all is valid (such files exist); a basis or kind without a share, or a kind without a basis,
-        is a corrupt file.
-
-        Raises:
-            ValueError: If a basis or a kind is recorded for a subject with no share, or a kind for a subject with no
-                basis.
-        """
-        orphans = (
-            set(self.anyway_basis_by_subject) | set(self.anyway_basis_kind_by_subject)
-        ) - set(self.anyway_share_by_subject)
-        if orphans:
-            raise ValueError(
-                f"Anyway credit records disagree for perspective {self.perspective_id!r}: "
-                f"{sorted(orphans)} carry a basis or a basis kind but no share. An anyway credit "
-                "is share x basis, so neither half stands alone."
-            )
-        nameless = set(self.anyway_basis_kind_by_subject) - set(self.anyway_basis_by_subject)
-        if nameless:
-            raise ValueError(
-                f"Anyway credit records disagree for perspective {self.perspective_id!r}: "
-                f"{sorted(nameless)} name a basis kind but record no basis to apply it to."
-            )
+    #: Per-subject provenance ids backing `replacement_flows`, read in-process by `StagedEvaluator` so staged
+    #: `REPLACEMENT_RESERVE` entries cite only replacements that survive into the staged plan. Not serialized.
+    replacement_flow_provenance_ids: Dict[str, Tuple[int, ...]] = field(default_factory=dict)
 
     def scoped_timeline(self) -> CashFlowTimeline:
         """Return the flows this perspective reports on, filtered by `scope_payer`.
@@ -740,12 +771,16 @@ class LifecycleCostResult:
         """Explain where a result value comes from: its timeline entries and their parameters.
 
         Accepted paths: ``total_npv_in_euro``, ``equivalent_annual_cost_in_euro``, ``npv_by_category[CATEGORY]``,
-        ``npv_by_component[subject]``, ``npv_by_payer[actor]`` (and ``monthly_cost_year1_in_euro``, which has the NPV's
-        entries). The report goes from the value to the contributing entries, to the `ParameterProvenance` records they
-        were built from, to the resolved sources with citation, URL and retrieval date. It backs `python -m
-        hisim.economics explain` and works on archived results, since ledger and result are stored together. Source ids
-        ``inline:...`` are values the engine introduced (a scenario overlay, an override's `override_source`) and
-        appear as `INLINE` sources.
+        ``npv_by_component[subject]``, ``npv_by_payer[actor]`` (and ``monthly_cost_year1_in_euro`` and
+        ``levelized_cost_of_heat_in_euro_per_kwh``, which have the NPV's entries). The report goes from the value to the
+        contributing entries, to the `ParameterProvenance` records they were built from, to the resolved sources with
+        citation, URL and retrieval date. The records of the interest rate and the horizon, which discount every entry,
+        are listed as its `discounting_parameters`; the levelized cost of heat also lists the heat it divides by as its
+        `divisor_parameters` (`delivered_heat_provenance_ids`). It backs `python -m
+        hisim.economics explain` and works on archived results, since ledger and result are stored together. A value
+        HiSim did not source (an override, a request value, a scenario overlay) states its source on its record
+        (`source_text`), not among the sources; a ledger archived before that spells it as the source id
+        ``inline:<text>``, which appears as an `INLINE` source.
 
         Args:
             value_path: One of the paths above, using the result's field names.
@@ -759,8 +794,15 @@ class LifecycleCostResult:
         """
         entries = self._entries_for_path(value_path)
         value = self._value_for_path(value_path)
-        report = ProvenanceReport(value_path=f"{self.perspective_id}/{value_path}", value=value)
+        report = ProvenanceReport(
+            value_path=f"{self.perspective_id}/{value_path}",
+            value=value,
+            discounting_parameters=EngineDefaults.discounting_records(self.ledger) if self.ledger is not None else [],
+        )
         source_ids: List[str] = []
+        if value_path == "levelized_cost_of_heat_in_euro_per_kwh" and self.ledger is not None:
+            report.divisor_parameters = [self.ledger.get(record_id) for record_id in self.delivered_heat_provenance_ids]
+            source_ids.extend(source_id for record in report.divisor_parameters for source_id in record.source_ids)
         for entry in entries:
             parameters = [self.ledger.get(record_id) for record_id in entry.provenance_ids] if self.ledger else []
             report.entries.append(
@@ -774,17 +816,19 @@ class LifecycleCostResult:
             )
             for parameter in parameters:
                 source_ids.extend(parameter.source_ids)
+        for parameter in report.discounting_parameters:
+            source_ids.extend(parameter.source_ids)
         if self.source_resolver:
             seen = set()
             for source_id in source_ids:
                 if source_id in seen:
                     continue
                 seen.add(source_id)
-                if source_id.startswith("inline:"):
+                if source_id.startswith(ParameterProvenance.ARCHIVED_INLINE_PREFIX):
                     report.sources.append(
                         ResolvedSource(
                             source_id=source_id,
-                            citation=source_id[len("inline:"):],
+                            citation=source_id[len(ParameterProvenance.ARCHIVED_INLINE_PREFIX):],
                             url=None,
                             publication_year=None,
                             retrieved=None,
@@ -815,7 +859,7 @@ class LifecycleCostResult:
                 actor = Actor(key)
                 return [entry for entry in self.timeline.entries if entry.payer == actor]
             raise KeyError(f"Unknown result container {container!r} in {value_path!r}.")
-        if value_path in ("total_npv_in_euro", "equivalent_annual_cost_in_euro", "monthly_cost_year1_in_euro"):
+        if value_path in ("total_npv_in_euro", "equivalent_annual_cost_in_euro", "monthly_cost_year1_in_euro", "levelized_cost_of_heat_in_euro_per_kwh"):
             return list(scoped.entries)
         raise KeyError(f"Unknown result value path {value_path!r}.")
 
@@ -843,6 +887,7 @@ class LifecycleCostResult:
         The ledger goes to `cost_provenance.json` and the timeline to `cash_flow_timeline.csv`, which keeps the KPI
         payload small. Fields have only been added over time, so consumers of older files keep working.
         """
+        anyway_fields = AnywayCredit.to_json_fields(self.anyway_credits)
         return {
             "perspective": self.perspective_id,
             "parameters": self.parameters.to_dict(),
@@ -862,6 +907,11 @@ class LifecycleCostResult:
             if self.levelized_cost_of_heat_in_euro_per_kwh
             else None,
             "sunk_cost_written_off_in_euro": self.sunk_cost_written_off_in_euro.to_json(),
+            # The ledger ids behind the two figures above that no cash-flow entry carries.
+            "sunk_cost_provenance_ids_by_subject": {
+                subject: list(ids) for subject, ids in self.sunk_cost_provenance_ids_by_subject.items()
+            },
+            "delivered_heat_provenance_ids": list(self.delivered_heat_provenance_ids),
             "lifecycle_co2": self.lifecycle_co2_result.to_json(),
             "subsidy_decisions": [decision.to_json() for decision in self.subsidy_decisions],
             "component_breakdowns": {
@@ -882,10 +932,8 @@ class LifecycleCostResult:
                 for subject, by_role in self.annual_energy_attribution_by_subject_in_kwh.items()
             },
             # The Sowieso share behind every anyway credit on the timeline, and the cost that share
-            # was applied to.
-            "anyway_share_by_subject": dict(self.anyway_share_by_subject),
-            "anyway_basis_by_subject": dict(self.anyway_basis_by_subject),
-            "anyway_basis_kind_by_subject": dict(self.anyway_basis_kind_by_subject),
+            # was applied to, written as the legacy three maps until the result format changes.
+            **anyway_fields,
             # The levy the landlord statement reports on.
             "modernization_levy": self.modernization_levy.to_json() if self.modernization_levy else None,
             # The resolved assumptions the assumptions section publishes.
@@ -921,9 +969,8 @@ class VariantComparison:
 
     Produced by `compare()` and read by the report's comparison section (delta waterfall, payback curve, warm-rent
     change). Deltas are variant minus reference, per slot, so a negative NPV delta means the variant is cheaper.
-    Payback and warm-rent neutrality are given per slot (`"low"`, `"best_estimate"`, `"high"`), since a retrofit can
-    pay back in one world and not another. A payback range is read by value from :attr:`discounted_payback_envelope`,
-    not from the slots in order.
+    Payback and warm-rent neutrality are given per slot, since a retrofit can pay back in one world and not another. A
+    payback range is read by value from :attr:`discounted_payback_envelope`, not from the slots in order.
     """
 
     reference_id: str
@@ -934,18 +981,40 @@ class VariantComparison:
     #: The equivalent annual cost delta over `TimelineAggregation.MONTHS_PER_YEAR`.
     monthly_equivalent_cost_delta_in_euro: UncertainValue
     npv_delta_by_subject: Dict[str, UncertainValue]
-    # Discounted payback per slot; each independently None-able ("never stays repaid within the horizon"):
-    discounted_payback_years: Dict[str, Optional[int]] = field(default_factory=dict)
+    #: Discounted payback per slot; each independently None-able ("never stays repaid within the horizon").
+    #: None until computed; an all-None PerSlot is a computed result that pays back in no world.
+    discounted_payback_years: Optional[PerSlot[Optional[int]]] = None
     warm_rent_change_per_month_in_euro: Optional[UncertainValue] = None
-    warm_rent_neutral_per_slot: Dict[str, bool] = field(default_factory=dict)
+    #: Whether the warm rent does not rise, per world; None when the perspective has no tenancy.
+    warm_rent_neutral_per_slot: Optional[PerSlot[bool]] = None
     #: The payback *curve* per slot: cumulative discounted savings (reference - variant) for
     #: years 0..T, index = year. `discounted_payback_years` is the first year from which it stays
     #: at or above zero (:func:`discounted_payback_year`), so the curve a report draws and the
-    #: number it prints cannot disagree.
-    cumulative_discounted_savings_in_euro: Dict[str, List[float]] = field(default_factory=dict)
+    #: number it prints cannot disagree. Empty until computed; an empty slot is missing data,
+    #: not a flat curve.
+    cumulative_discounted_savings_in_euro: PerSlot[List[float]] = field(
+        default_factory=lambda: PerSlot([], [], [])
+    )
+
+    def require_warm_rent_neutral_per_slot(self) -> PerSlot[bool]:
+        """Return the warm-rent neutrality verdict per world, refusing a change without one."""
+        neutral = self.warm_rent_neutral_per_slot
+        if neutral is None:
+            raise ValueError(
+                f"The comparison of perspective {self.perspective_id!r} carries a warm-rent change "
+                "without its per-slot neutrality verdict."
+            )
+        return neutral
 
     def to_json(self) -> dict:
         """Serialize the comparison."""
+        if self.discounted_payback_years is None:
+            raise ValueError(
+                f"The comparison of perspective {self.perspective_id!r} has no discounted payback "
+                "years to serialize."
+            )
+        if self.warm_rent_change_per_month_in_euro is not None:
+            self.require_warm_rent_neutral_per_slot()
         return {
             "reference": self.reference_id,
             "variant": self.variant_id,
@@ -954,17 +1023,26 @@ class VariantComparison:
             "equivalent_annual_cost_delta_in_euro": self.equivalent_annual_cost_delta_in_euro.to_json(),
             "monthly_equivalent_cost_delta_in_euro": self.monthly_equivalent_cost_delta_in_euro.to_json(),
             "npv_delta_by_subject": {subject: value.to_json() for subject, value in self.npv_delta_by_subject.items()},
-            "discounted_payback_years": self.discounted_payback_years,
+            "discounted_payback_years": self.discounted_payback_years.to_stored(),
             "warm_rent_change_per_month_in_euro": self.warm_rent_change_per_month_in_euro.to_json()
             if self.warm_rent_change_per_month_in_euro
             else None,
-            "warm_rent_neutral_per_slot": self.warm_rent_neutral_per_slot,
-            "cumulative_discounted_savings_in_euro": self.cumulative_discounted_savings_in_euro,
+            "warm_rent_neutral_per_slot": (
+                self.warm_rent_neutral_per_slot.to_stored()
+                if self.warm_rent_neutral_per_slot is not None
+                else {}
+            ),
+            "cumulative_discounted_savings_in_euro": self.cumulative_discounted_savings_in_euro.to_stored(),
         }
 
     @property
     def discounted_payback_envelope(self) -> "PaybackEnvelope":
         """Return the payback years of the three worlds as one range ordered by value."""
+        if self.discounted_payback_years is None:
+            raise ValueError(
+                f"The comparison of perspective {self.perspective_id!r} has no discounted payback "
+                "years; compute them with compare() before reading the payback envelope."
+            )
         return PaybackEnvelope.of(self.discounted_payback_years)
 
 
@@ -979,22 +1057,30 @@ def _subject_alignment_key(result: LifecycleCostResult, subject: str) -> str:
     return f"{asset_class}|{subject}"
 
 
-class _SlotAccessors:
-    """The three evaluation worlds as (slot name, band accessor), in the order comparisons report them.
+def _cumulative_savings_curve(
+    reference_series: List[UncertainValue],
+    variant_series: List[UncertainValue],
+    slot: Slot,
+    interest: float,
+    horizon: int,
+) -> List[float]:
+    """Return one world's cumulative discounted savings curve, index = year 0..T.
 
-    The names match `VariantComparison.discounted_payback_years`.
+    Years missing on either side count as zero flow, as in the comparison's own series.
     """
-
-    BY_SLOT = (
-        ("low", lambda band: band.minimum),
-        ("best_estimate", lambda band: band.best_estimate),
-        ("high", lambda band: band.maximum),
-    )
+    cumulative = 0.0
+    curve: List[float] = []
+    for year in range(0, horizon + 1):
+        reference_amount = reference_series[year].slot(slot) if year < len(reference_series) else 0.0
+        variant_amount = variant_series[year].slot(slot) if year < len(variant_series) else 0.0
+        cumulative += (reference_amount - variant_amount) * discount_factor(interest, year)
+        curve.append(cumulative)
+    return curve
 
 
 def cumulative_discounted_savings(
     reference: LifecycleCostResult, variant: LifecycleCostResult
-) -> Dict[str, List[float]]:
+) -> PerSlot[List[float]]:
     """Return the payback curve per slot: cumulative discounted (reference - variant) per year.
 
     Index is year 0..T; the last value is the slot's NPV saving. Discounting uses `timeline.discount_factor`. Years
@@ -1005,17 +1091,11 @@ def cumulative_discounted_savings(
     horizon = variant.parameters.observation_period_in_years
     reference_series = reference.annual_cost_series_nominal_in_euro
     variant_series = variant.annual_cost_series_nominal_in_euro
-    curves: Dict[str, List[float]] = {}
-    for slot_name, getter in _SlotAccessors.BY_SLOT:
-        cumulative = 0.0
-        curve: List[float] = []
-        for year in range(0, horizon + 1):
-            reference_amount = getter(reference_series[year]) if year < len(reference_series) else 0.0
-            variant_amount = getter(variant_series[year]) if year < len(variant_series) else 0.0
-            cumulative += (reference_amount - variant_amount) * discount_factor(interest, year)
-            curve.append(cumulative)
-        curves[slot_name] = curve
-    return curves
+    return PerSlot(Slot.LOW, Slot.BEST_ESTIMATE, Slot.HIGH).map(
+        lambda slot: _cumulative_savings_curve(
+            reference_series, variant_series, slot, interest, horizon
+        )
+    )
 
 
 def discounted_payback_year(cumulative_savings: List[float]) -> Optional[int]:
@@ -1063,30 +1143,28 @@ class PaybackEnvelope:
     latest: Optional[int]
 
     @classmethod
-    def of(cls, payback_by_slot: Mapping[str, Optional[int]]) -> "PaybackEnvelope":
-        """Build the envelope from per-slot payback years keyed ``low``, ``best_estimate`` and ``high``.
+    def of(cls, payback_by_slot: PerSlot[Optional[int]]) -> "PaybackEnvelope":
+        """Build the envelope from per-slot payback years.
 
         Args:
-            payback_by_slot: One payback year per world, None meaning never within the horizon; all three must be
-                present.
+            payback_by_slot: One payback year per world as a `PerSlot`; None means never within the horizon.
 
         Returns:
             The range by value.
 
         Raises:
-            ValueError: If a world is missing; a missing world is not read as "never".
+            TypeError: If `payback_by_slot` is not a `PerSlot`.
         """
-        missing = [slot for slot, _getter in _SlotAccessors.BY_SLOT if slot not in payback_by_slot]
-        if missing:
-            raise ValueError(
-                f"The payback range needs the payback year of every world, but {', '.join(missing)} "
-                f"is missing from the per-slot years {dict(payback_by_slot)!r}."
+        if not isinstance(payback_by_slot, PerSlot):
+            raise TypeError(
+                "PaybackEnvelope.of needs a PerSlot of payback years, not "
+                f"{type(payback_by_slot).__name__}."
             )
-        years = [payback_by_slot[slot] for slot, _getter in _SlotAccessors.BY_SLOT]
+        years = [payback_by_slot.low, payback_by_slot.best_estimate, payback_by_slot.high]
         reached = [year for year in years if year is not None]
         return cls(
             earliest=min(reached) if reached else None,
-            central=payback_by_slot["best_estimate"],
+            central=payback_by_slot.best_estimate,
             latest=max(reached) if len(reached) == len(years) else None,
         )
 
@@ -1144,7 +1222,7 @@ def compare(
         npv_delta_by_subject[subject] = variant_value - reference_value
 
     savings = cumulative_discounted_savings(reference, variant)
-    payback = {slot: discounted_payback_year(series) for slot, series in savings.items()}
+    payback = savings.map(discounted_payback_year)
 
     comparison = VariantComparison(
         reference_id=reference_id,
@@ -1167,9 +1245,7 @@ def compare(
         annuity_factor = variant.parameters.annuity_factor()
         delta_per_month = (tenant_variant - tenant_reference).scale(annuity_factor / months_per_year)
         comparison.warm_rent_change_per_month_in_euro = delta_per_month
-        comparison.warm_rent_neutral_per_slot = {
-            "low": delta_per_month.minimum <= 0,
-            "best_estimate": delta_per_month.best_estimate <= 0,
-            "high": delta_per_month.maximum <= 0,
-        }
+        comparison.warm_rent_neutral_per_slot = delta_per_month.per_slot().map(
+            lambda value: value <= 0
+        )
     return comparison

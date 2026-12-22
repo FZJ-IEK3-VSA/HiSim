@@ -58,17 +58,68 @@ Note on the package layout:
 
 """
 
-from hisim.components.building.building import Building, BuildingState
-from hisim.components.building.config import BuildingConfig
-from hisim.components.building.description import (
-    BuildingDescription,
-    ElementDescription,
-    OpaqueElementDescription,
-    WindowDescription,
-)
-from hisim.components.building.model_parameters import BuildingModelParameters, CellarCondition
-from hisim.components.building.tabula_derivation import ZeroReferenceWindowAreaError
-from hisim.components.building.window import Window
+from __future__ import annotations
+
+import importlib
+from typing import TYPE_CHECKING, Any, Dict, List
+
+if TYPE_CHECKING:
+    from hisim.components.building.building import Building, BuildingState
+    from hisim.components.building.config import BuildingConfig
+    from hisim.components.building.description import (
+        BuildingDescription,
+        ElementDescription,
+        OpaqueElementDescription,
+        WindowDescription,
+    )
+    from hisim.components.building.model_parameters import BuildingModelParameters, CellarCondition
+    from hisim.components.building.tabula_derivation import ZeroReferenceWindowAreaError
+    from hisim.components.building.window import Window
+
+#: Public names re-exported from one of the package's submodules, and where each lives.
+_MODULE_PER_NAME: Dict[str, str] = {
+    "Building": "hisim.components.building.building",
+    "BuildingConfig": "hisim.components.building.config",
+    "BuildingDescription": "hisim.components.building.description",
+    "BuildingModelParameters": "hisim.components.building.model_parameters",
+    "BuildingState": "hisim.components.building.building",
+    "CellarCondition": "hisim.components.building.model_parameters",
+    "ElementDescription": "hisim.components.building.description",
+    "OpaqueElementDescription": "hisim.components.building.description",
+    "Window": "hisim.components.building.window",
+    "WindowDescription": "hisim.components.building.description",
+    "ZeroReferenceWindowAreaError": "hisim.components.building.tabula_derivation",
+}
+
+
+def __getattr__(name: str) -> Any:
+    """Resolve a lazily re-exported public name on first access (PEP 562).
+
+    Args:
+        name: the attribute asked of this package.
+
+    Returns:
+        Any: the class of that name.
+
+    Raises:
+        AttributeError: if this package has no such name.
+    """
+    module_name = _MODULE_PER_NAME.get(name)
+    if module_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(importlib.import_module(module_name), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> List[str]:
+    """List the lazy names beside the ones already bound.
+
+    Returns:
+        List[str]: the package's attribute names.
+    """
+    return sorted(set(globals()) | set(_MODULE_PER_NAME))
+
 
 __authors__ = "Vitor Hugo Bellotto Zago"
 __copyright__ = "Copyright 2021, the House Infrastructure Project"

@@ -11,8 +11,9 @@ module holds only the kernel types; the calculators in `hisim/economics/calculat
 from __future__ import annotations
 
 import enum
+import types
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from hisim.economics.uncertainty import UncertainValue
 
@@ -23,9 +24,10 @@ class CostCategory(str, enum.Enum):
     Every cash flow carries exactly one category, and downstream rules key off it: which flows a perspective drops,
     which are revenue-type, which sign they must carry, which a subsidy may count as eligible cost, and which display
     group they stack into. Energy and loans are split finely (working, standing, CO2 price, capacity charge; interest,
-    principal, disbursement) because the parts escalate differently. A new member must be added to the sets on
-    `CategoryRules`, in `calculators/categories.py` and in `presentation_style.py`; otherwise it defaults to
-    positive-signed, non-revenue and display group 0.
+    principal, disbursement) because the parts escalate differently. A new member gets exactly one `CategorySpec` row
+    in `CategorySpecs.BY_CATEGORY`; the kernel, engine, staged, allocation, actor-flow, display, document, statement
+    and burden sets are derived from that table. A few local category selections in reporting, plausibility,
+    subsidies and the evaluator remain hand-declared.
     """
 
     INVESTMENT = "INVESTMENT"
@@ -50,65 +52,669 @@ class CostCategory(str, enum.Enum):
     MODERNIZATION_LEVY = "MODERNIZATION_LEVY"  # tenant pays, landlord receives (§6.4)
 
 
-# The sets below are read together with the engine-side category sets in
-# `hisim/economics/calculators/categories.py`. They live here because `CostCategory` does.
+class SignExpectation:
+    """The sign expectations an entry can carry, as string constants for violation messages.
 
-class CategoryRules:
-    """Category sets that say what each `CostCategory` means.
-
-    Answers four questions once, as data: is a category revenue-type for band assembly, must its entries be negative,
-    is it an investment flow, is it subsidy support. The engine-side sets in `calculators/categories.py` complement
-    these; they live here because `CostCategory` does.
+    Zero is allowed under both, so a subsidy that resolved to nothing is legitimate. `PAYER_DEPENDENT` is the
+    marker a `CategorySpec` uses for the one category whose sign is decided by the payer.
     """
 
-    #: Categories whose parameters are revenue-type for band assembly: the optimistic world takes their
-    #: band maximum, so the band is mirrored with `as_revenue()`. Not the same as "the entry is negative"; see
-    #: `NEGATIVE_SIGN_CATEGORIES` and `expected_sign`.
+    NON_NEGATIVE = "non-negative"
+    NON_POSITIVE = "non-positive"
+    PAYER_DEPENDENT = "payer-dependent"
+
+
+class DisplayGroup(str, enum.Enum):
+    """The eight display groups every report chart stacks and legends, in fixed drawing order."""
+
+    INVESTMENT_AND_FINANCING = "Investment & financing"
+    FEED_IN_REVENUE = "Feed-in revenue"
+    RESIDUAL_VALUE_AND_ANYWAY_CREDIT = "Residual value & anyway credit"
+    SUBSIDIES = "Subsidies"
+    REPLACEMENTS = "Replacements"
+    ENERGY = "Energy"
+    CO2 = "CO2"
+    MAINTENANCE_AND_OPERATION = "Maintenance & operation"
+
+
+class CostGroup(str, enum.Enum):
+    """The eight cost groups of the staged economics document, in the fixed published order."""
+
+    INVESTMENT_AND_FINANCING = "Investment & financing"
+    RESIDUAL_VALUE_AND_ANYWAY_CREDIT = "Residual value & anyway credit"
+    SUBSIDIES = "Subsidies"
+    REPLACEMENTS = "Replacements"
+    ENERGY = "Energy"
+    CO2 = "CO2"
+    MAINTENANCE_AND_OPERATION = "Maintenance & operation"
+    LEVY_AND_TRANSFERS = "Levy & transfers"
+
+
+class FlowCounterparty:
+    """The external counterparty nodes of the actor-flow Sankey, as string constants."""
+
+    MARKET = "market"
+    SUPPLIERS = "suppliers"
+    STATE = "state"
+    BANK = "bank"
+    GRID_OPERATOR = "grid operator"
+
+
+class StagedSpliceSource(str, enum.Enum):
+    """Where the staged splice takes a category's entries from."""
+
+    STAGE_START = "stage_start"
+    LOAN_SCHEDULE = "loan_schedule"
+    OWN_PURCHASE_AGEING = "own_purchase_ageing"
+    ACTIVE_STAGE = "active_stage"
+    COMPUTED = "computed"
+
+
+class AllocationTarget:
+    """How the German allocation ruleset assigns a category to a payer."""
+
+    LANDLORD = "landlord"
+    TENANT = "tenant"
+    CO2_SPLIT = "co2_split"
+    MAINTENANCE_SPLIT = "maintenance_split"
+    SYSTEM = "system"
+    TRANSFER_PAIR = "transfer_pair"
+
+
+@dataclass(frozen=True)
+class CategorySpec:
+    """Every property of one `CostCategory`, declared once in `CategorySpecs.BY_CATEGORY`.
+
+    `sign` and `band_mirroring` are deliberately separate fields: LOAN_DISBURSEMENT is negative-signed but its band
+    follows the investment band, while revenue categories mirror their band. `display_group` (report charts) and
+    `document_cost_group` (staged result document) are separate too, because the two outputs keep their historical
+    groupings. Ordered memberships carry an explicit rank, 1-based, with None when the category is not a member.
+    """
+
+    sign: str
+    band_mirroring: bool
+    investment_caused: bool
+    subsidy_flow: bool
+    bill_part: bool
+    bill_order: Optional[int]
+    display_group: DisplayGroup
+    document_cost_group: CostGroup
+    actor_flow_counterparty: Optional[str]
+    actor_flow_transfer: bool
+    accounting_credit: bool
+    statement_label: str
+    recurring: bool
+    replacement_capital: bool
+    investment_gross: bool
+    financing_year0_principal: bool
+    year_zero_order: Optional[int]
+    society_transfer: bool
+    society_transfer_order: Optional[int]
+    staged_splice_source: StagedSpliceSource
+    residual_basis: bool
+    allocation_target: str
+    statement_label_overrides: Tuple[Tuple[str, str], ...] = ()
+
+
+class CategorySpecs:
+    """The single declaration table of the `CostCategory` taxonomy.
+
+    Adding a member to `CostCategory` means adding its `CategorySpec` here; `tests/test_economics_category_spec.py`
+    asserts the table is total over the enum and that it is a read-only mapping.
+    """
+
+    BY_CATEGORY: Mapping[CostCategory, CategorySpec] = types.MappingProxyType({
+        CostCategory.INVESTMENT: CategorySpec(
+            sign=SignExpectation.NON_NEGATIVE,
+            band_mirroring=False,
+            investment_caused=True,
+            subsidy_flow=False,
+            bill_part=False,
+            bill_order=None,
+            display_group=DisplayGroup.INVESTMENT_AND_FINANCING,
+            document_cost_group=CostGroup.INVESTMENT_AND_FINANCING,
+            actor_flow_counterparty=FlowCounterparty.MARKET,
+            actor_flow_transfer=False,
+            accounting_credit=False,
+            statement_label="investment paid",
+            recurring=False,
+            replacement_capital=False,
+            investment_gross=True,
+            financing_year0_principal=True,
+            year_zero_order=1,
+            society_transfer=False,
+            society_transfer_order=None,
+            staged_splice_source=StagedSpliceSource.STAGE_START,
+            residual_basis=True,
+            allocation_target=AllocationTarget.LANDLORD,
+            statement_label_overrides=(
+                ("owner", "investment paid (gross)"),
+                ("society", "hardware and installation"),
+            ),
+        ),
+        CostCategory.PLANNING: CategorySpec(
+            sign=SignExpectation.NON_NEGATIVE,
+            band_mirroring=False,
+            investment_caused=True,
+            subsidy_flow=False,
+            bill_part=False,
+            bill_order=None,
+            display_group=DisplayGroup.INVESTMENT_AND_FINANCING,
+            document_cost_group=CostGroup.INVESTMENT_AND_FINANCING,
+            actor_flow_counterparty=FlowCounterparty.MARKET,
+            actor_flow_transfer=False,
+            accounting_credit=False,
+            statement_label="planning paid",
+            recurring=False,
+            replacement_capital=False,
+            investment_gross=True,
+            financing_year0_principal=True,
+            year_zero_order=2,
+            society_transfer=False,
+            society_transfer_order=None,
+            staged_splice_source=StagedSpliceSource.STAGE_START,
+            residual_basis=True,
+            allocation_target=AllocationTarget.LANDLORD,
+        ),
+        CostCategory.REMOVAL: CategorySpec(
+            sign=SignExpectation.NON_NEGATIVE,
+            band_mirroring=False,
+            investment_caused=True,
+            subsidy_flow=False,
+            bill_part=False,
+            bill_order=None,
+            display_group=DisplayGroup.INVESTMENT_AND_FINANCING,
+            document_cost_group=CostGroup.INVESTMENT_AND_FINANCING,
+            actor_flow_counterparty=FlowCounterparty.MARKET,
+            actor_flow_transfer=False,
+            accounting_credit=False,
+            statement_label="removal of the old system",
+            recurring=False,
+            replacement_capital=False,
+            investment_gross=True,
+            financing_year0_principal=True,
+            year_zero_order=3,
+            society_transfer=False,
+            society_transfer_order=None,
+            staged_splice_source=StagedSpliceSource.STAGE_START,
+            residual_basis=False,
+            allocation_target=AllocationTarget.LANDLORD,
+        ),
+        CostCategory.REPLACEMENT: CategorySpec(
+            sign=SignExpectation.NON_NEGATIVE,
+            band_mirroring=False,
+            investment_caused=True,
+            subsidy_flow=False,
+            bill_part=False,
+            bill_order=None,
+            display_group=DisplayGroup.REPLACEMENTS,
+            document_cost_group=CostGroup.REPLACEMENTS,
+            actor_flow_counterparty=FlowCounterparty.MARKET,
+            actor_flow_transfer=False,
+            accounting_credit=False,
+            statement_label="replacements paid",
+            recurring=False,
+            replacement_capital=True,
+            investment_gross=False,
+            financing_year0_principal=False,
+            year_zero_order=None,
+            society_transfer=False,
+            society_transfer_order=None,
+            staged_splice_source=StagedSpliceSource.OWN_PURCHASE_AGEING,
+            residual_basis=True,
+            allocation_target=AllocationTarget.LANDLORD,
+            statement_label_overrides=(("society", "replacements"),),
+        ),
+        CostCategory.RESIDUAL_VALUE: CategorySpec(
+            sign=SignExpectation.NON_POSITIVE,
+            band_mirroring=True,
+            investment_caused=True,
+            subsidy_flow=False,
+            bill_part=False,
+            bill_order=None,
+            display_group=DisplayGroup.RESIDUAL_VALUE_AND_ANYWAY_CREDIT,
+            document_cost_group=CostGroup.RESIDUAL_VALUE_AND_ANYWAY_CREDIT,
+            actor_flow_counterparty=FlowCounterparty.MARKET,
+            actor_flow_transfer=False,
+            accounting_credit=True,
+            statement_label="residual value at the horizon",
+            recurring=False,
+            replacement_capital=False,
+            investment_gross=False,
+            financing_year0_principal=False,
+            year_zero_order=None,
+            society_transfer=False,
+            society_transfer_order=None,
+            staged_splice_source=StagedSpliceSource.COMPUTED,
+            residual_basis=False,
+            allocation_target=AllocationTarget.LANDLORD,
+            statement_label_overrides=(
+                ("society", "residual value at the horizon"),
+            ),
+        ),
+        CostCategory.MAINTENANCE: CategorySpec(
+            sign=SignExpectation.NON_NEGATIVE,
+            band_mirroring=False,
+            investment_caused=False,
+            subsidy_flow=False,
+            bill_part=False,
+            bill_order=None,
+            display_group=DisplayGroup.MAINTENANCE_AND_OPERATION,
+            document_cost_group=CostGroup.MAINTENANCE_AND_OPERATION,
+            actor_flow_counterparty=FlowCounterparty.SUPPLIERS,
+            actor_flow_transfer=False,
+            accounting_credit=False,
+            statement_label="maintenance paid",
+            recurring=True,
+            replacement_capital=False,
+            investment_gross=False,
+            financing_year0_principal=False,
+            year_zero_order=None,
+            society_transfer=False,
+            society_transfer_order=None,
+            staged_splice_source=StagedSpliceSource.ACTIVE_STAGE,
+            residual_basis=False,
+            allocation_target=AllocationTarget.MAINTENANCE_SPLIT,
+            statement_label_overrides=(
+                ("tenant", "apportioned operating costs"),
+                ("society", "maintenance performed"),
+            ),
+        ),
+        CostCategory.FIXED_OPERATION: CategorySpec(
+            sign=SignExpectation.NON_NEGATIVE,
+            band_mirroring=False,
+            investment_caused=False,
+            subsidy_flow=False,
+            bill_part=False,
+            bill_order=None,
+            display_group=DisplayGroup.MAINTENANCE_AND_OPERATION,
+            document_cost_group=CostGroup.MAINTENANCE_AND_OPERATION,
+            actor_flow_counterparty=FlowCounterparty.SUPPLIERS,
+            actor_flow_transfer=False,
+            accounting_credit=False,
+            statement_label="fixed operation paid",
+            recurring=True,
+            replacement_capital=False,
+            investment_gross=False,
+            financing_year0_principal=False,
+            year_zero_order=None,
+            society_transfer=False,
+            society_transfer_order=None,
+            staged_splice_source=StagedSpliceSource.ACTIVE_STAGE,
+            residual_basis=False,
+            allocation_target=AllocationTarget.TENANT,
+            statement_label_overrides=(("tenant", "apportioned fixed operation"),),
+        ),
+        CostCategory.ENERGY_WORKING: CategorySpec(
+            sign=SignExpectation.NON_NEGATIVE,
+            band_mirroring=False,
+            investment_caused=False,
+            subsidy_flow=False,
+            bill_part=True,
+            bill_order=1,
+            display_group=DisplayGroup.ENERGY,
+            document_cost_group=CostGroup.ENERGY,
+            actor_flow_counterparty=FlowCounterparty.SUPPLIERS,
+            actor_flow_transfer=False,
+            accounting_credit=False,
+            statement_label="energy, working price",
+            recurring=True,
+            replacement_capital=False,
+            investment_gross=False,
+            financing_year0_principal=False,
+            year_zero_order=None,
+            society_transfer=False,
+            society_transfer_order=None,
+            staged_splice_source=StagedSpliceSource.ACTIVE_STAGE,
+            residual_basis=False,
+            allocation_target=AllocationTarget.TENANT,
+            statement_label_overrides=(("tenant", "energy, working price"),),
+        ),
+        CostCategory.ENERGY_STANDING: CategorySpec(
+            sign=SignExpectation.NON_NEGATIVE,
+            band_mirroring=False,
+            investment_caused=False,
+            subsidy_flow=False,
+            bill_part=True,
+            bill_order=2,
+            display_group=DisplayGroup.ENERGY,
+            document_cost_group=CostGroup.ENERGY,
+            actor_flow_counterparty=FlowCounterparty.SUPPLIERS,
+            actor_flow_transfer=False,
+            accounting_credit=False,
+            statement_label="energy, standing charge",
+            recurring=True,
+            replacement_capital=False,
+            investment_gross=False,
+            financing_year0_principal=False,
+            year_zero_order=None,
+            society_transfer=False,
+            society_transfer_order=None,
+            staged_splice_source=StagedSpliceSource.ACTIVE_STAGE,
+            residual_basis=False,
+            allocation_target=AllocationTarget.TENANT,
+            statement_label_overrides=(("tenant", "energy, standing charge"),),
+        ),
+        CostCategory.ENERGY_CO2_PRICE: CategorySpec(
+            sign=SignExpectation.NON_NEGATIVE,
+            band_mirroring=False,
+            investment_caused=False,
+            subsidy_flow=False,
+            bill_part=True,
+            bill_order=4,
+            display_group=DisplayGroup.CO2,
+            document_cost_group=CostGroup.CO2,
+            actor_flow_counterparty=FlowCounterparty.STATE,
+            actor_flow_transfer=False,
+            accounting_credit=False,
+            statement_label="energy, CO2 price",
+            recurring=True,
+            replacement_capital=False,
+            investment_gross=False,
+            financing_year0_principal=False,
+            year_zero_order=None,
+            society_transfer=True,
+            society_transfer_order=4,
+            staged_splice_source=StagedSpliceSource.ACTIVE_STAGE,
+            residual_basis=False,
+            allocation_target=AllocationTarget.CO2_SPLIT,
+            statement_label_overrides=(
+                ("tenant", "energy, CO2 price"),
+                ("society", "CO2 price on the bill (transfer)"),
+            ),
+        ),
+        CostCategory.ENERGY_CAPACITY_CHARGE: CategorySpec(
+            sign=SignExpectation.NON_NEGATIVE,
+            band_mirroring=False,
+            investment_caused=False,
+            subsidy_flow=False,
+            bill_part=True,
+            bill_order=3,
+            display_group=DisplayGroup.ENERGY,
+            document_cost_group=CostGroup.ENERGY,
+            actor_flow_counterparty=FlowCounterparty.SUPPLIERS,
+            actor_flow_transfer=False,
+            accounting_credit=False,
+            statement_label="energy, capacity charge",
+            recurring=True,
+            replacement_capital=False,
+            investment_gross=False,
+            financing_year0_principal=False,
+            year_zero_order=None,
+            society_transfer=False,
+            society_transfer_order=None,
+            staged_splice_source=StagedSpliceSource.ACTIVE_STAGE,
+            residual_basis=False,
+            allocation_target=AllocationTarget.TENANT,
+        ),
+        CostCategory.FEED_IN_REVENUE: CategorySpec(
+            sign=SignExpectation.NON_POSITIVE,
+            band_mirroring=True,
+            investment_caused=False,
+            subsidy_flow=False,
+            bill_part=False,
+            bill_order=None,
+            display_group=DisplayGroup.FEED_IN_REVENUE,
+            document_cost_group=CostGroup.ENERGY,
+            actor_flow_counterparty=FlowCounterparty.GRID_OPERATOR,
+            actor_flow_transfer=False,
+            accounting_credit=False,
+            statement_label="feed-in revenue",
+            recurring=True,
+            replacement_capital=False,
+            investment_gross=False,
+            financing_year0_principal=False,
+            year_zero_order=None,
+            society_transfer=True,
+            society_transfer_order=3,
+            staged_splice_source=StagedSpliceSource.ACTIVE_STAGE,
+            residual_basis=False,
+            allocation_target=AllocationTarget.LANDLORD,
+            statement_label_overrides=(("society", "feed-in remuneration (transfer)"),),
+        ),
+        CostCategory.SUBSIDY: CategorySpec(
+            sign=SignExpectation.NON_POSITIVE,
+            band_mirroring=True,
+            investment_caused=True,
+            subsidy_flow=True,
+            bill_part=False,
+            bill_order=None,
+            display_group=DisplayGroup.SUBSIDIES,
+            document_cost_group=CostGroup.SUBSIDIES,
+            actor_flow_counterparty=FlowCounterparty.STATE,
+            actor_flow_transfer=False,
+            accounting_credit=False,
+            statement_label="subsidies received",
+            recurring=False,
+            replacement_capital=False,
+            investment_gross=False,
+            financing_year0_principal=True,
+            year_zero_order=4,
+            society_transfer=True,
+            society_transfer_order=1,
+            staged_splice_source=StagedSpliceSource.STAGE_START,
+            residual_basis=False,
+            allocation_target=AllocationTarget.LANDLORD,
+            statement_label_overrides=(
+                ("owner", "subsidies received (deducted from the investment)"),
+                ("society", "subsidies (transfer)"),
+            ),
+        ),
+        CostCategory.LOAN_INTEREST: CategorySpec(
+            sign=SignExpectation.NON_NEGATIVE,
+            band_mirroring=False,
+            investment_caused=True,
+            subsidy_flow=False,
+            bill_part=False,
+            bill_order=None,
+            display_group=DisplayGroup.INVESTMENT_AND_FINANCING,
+            document_cost_group=CostGroup.INVESTMENT_AND_FINANCING,
+            actor_flow_counterparty=FlowCounterparty.BANK,
+            actor_flow_transfer=False,
+            accounting_credit=False,
+            statement_label="loan interest paid",
+            recurring=True,
+            replacement_capital=False,
+            investment_gross=False,
+            financing_year0_principal=False,
+            year_zero_order=None,
+            society_transfer=False,
+            society_transfer_order=None,
+            staged_splice_source=StagedSpliceSource.LOAN_SCHEDULE,
+            residual_basis=False,
+            allocation_target=AllocationTarget.LANDLORD,
+        ),
+        CostCategory.LOAN_PRINCIPAL: CategorySpec(
+            sign=SignExpectation.NON_NEGATIVE,
+            band_mirroring=False,
+            investment_caused=True,
+            subsidy_flow=False,
+            bill_part=False,
+            bill_order=None,
+            display_group=DisplayGroup.INVESTMENT_AND_FINANCING,
+            document_cost_group=CostGroup.INVESTMENT_AND_FINANCING,
+            actor_flow_counterparty=FlowCounterparty.BANK,
+            actor_flow_transfer=False,
+            accounting_credit=False,
+            statement_label="loan principal repaid",
+            recurring=True,
+            replacement_capital=False,
+            investment_gross=False,
+            financing_year0_principal=False,
+            year_zero_order=None,
+            society_transfer=False,
+            society_transfer_order=None,
+            staged_splice_source=StagedSpliceSource.LOAN_SCHEDULE,
+            residual_basis=False,
+            allocation_target=AllocationTarget.LANDLORD,
+        ),
+        CostCategory.LOAN_DISBURSEMENT: CategorySpec(
+            sign=SignExpectation.NON_POSITIVE,
+            band_mirroring=False,
+            investment_caused=True,
+            subsidy_flow=False,
+            bill_part=False,
+            bill_order=None,
+            display_group=DisplayGroup.INVESTMENT_AND_FINANCING,
+            document_cost_group=CostGroup.INVESTMENT_AND_FINANCING,
+            actor_flow_counterparty=FlowCounterparty.BANK,
+            actor_flow_transfer=False,
+            accounting_credit=False,
+            statement_label="loan disbursed",
+            recurring=False,
+            replacement_capital=False,
+            investment_gross=False,
+            financing_year0_principal=False,
+            year_zero_order=5,
+            society_transfer=False,
+            society_transfer_order=None,
+            staged_splice_source=StagedSpliceSource.STAGE_START,
+            residual_basis=False,
+            allocation_target=AllocationTarget.LANDLORD,
+        ),
+        CostCategory.CO2_DAMAGE: CategorySpec(
+            sign=SignExpectation.NON_NEGATIVE,
+            band_mirroring=False,
+            investment_caused=False,
+            subsidy_flow=False,
+            bill_part=False,
+            bill_order=None,
+            display_group=DisplayGroup.CO2,
+            document_cost_group=CostGroup.CO2,
+            actor_flow_counterparty=FlowCounterparty.STATE,
+            actor_flow_transfer=False,
+            accounting_credit=False,
+            statement_label="CO2 at damage cost",
+            recurring=False,
+            replacement_capital=False,
+            investment_gross=False,
+            financing_year0_principal=False,
+            year_zero_order=None,
+            society_transfer=False,
+            society_transfer_order=None,
+            staged_splice_source=StagedSpliceSource.ACTIVE_STAGE,
+            residual_basis=False,
+            allocation_target=AllocationTarget.SYSTEM,
+            statement_label_overrides=(("society", "CO2 at damage cost"),),
+        ),
+        CostCategory.ANYWAY_COST_CREDIT: CategorySpec(
+            sign=SignExpectation.NON_POSITIVE,
+            band_mirroring=True,
+            investment_caused=True,
+            subsidy_flow=False,
+            bill_part=False,
+            bill_order=None,
+            display_group=DisplayGroup.RESIDUAL_VALUE_AND_ANYWAY_CREDIT,
+            document_cost_group=CostGroup.RESIDUAL_VALUE_AND_ANYWAY_CREDIT,
+            actor_flow_counterparty=FlowCounterparty.MARKET,
+            actor_flow_transfer=False,
+            accounting_credit=True,
+            statement_label="anyway credit (avoided renovation)",
+            recurring=False,
+            replacement_capital=False,
+            investment_gross=False,
+            financing_year0_principal=False,
+            year_zero_order=None,
+            society_transfer=False,
+            society_transfer_order=None,
+            staged_splice_source=StagedSpliceSource.STAGE_START,
+            residual_basis=False,
+            allocation_target=AllocationTarget.LANDLORD,
+            statement_label_overrides=(("society", "anyway credit (avoided renovation)"),),
+        ),
+        CostCategory.REPLACEMENT_RESERVE: CategorySpec(
+            sign=SignExpectation.NON_NEGATIVE,
+            band_mirroring=False,
+            investment_caused=False,
+            subsidy_flow=False,
+            bill_part=False,
+            bill_order=None,
+            display_group=DisplayGroup.REPLACEMENTS,
+            document_cost_group=CostGroup.REPLACEMENTS,
+            actor_flow_counterparty=FlowCounterparty.MARKET,
+            actor_flow_transfer=False,
+            accounting_credit=False,
+            statement_label="replacement reserve paid in",
+            recurring=False,
+            replacement_capital=True,
+            investment_gross=False,
+            financing_year0_principal=False,
+            year_zero_order=None,
+            society_transfer=False,
+            society_transfer_order=None,
+            staged_splice_source=StagedSpliceSource.ACTIVE_STAGE,
+            residual_basis=False,
+            allocation_target=AllocationTarget.LANDLORD,
+        ),
+        CostCategory.MODERNIZATION_LEVY: CategorySpec(
+            sign=SignExpectation.PAYER_DEPENDENT,
+            band_mirroring=False,
+            investment_caused=False,
+            subsidy_flow=False,
+            bill_part=False,
+            bill_order=None,
+            display_group=DisplayGroup.MAINTENANCE_AND_OPERATION,
+            document_cost_group=CostGroup.LEVY_AND_TRANSFERS,
+            actor_flow_counterparty=None,
+            actor_flow_transfer=True,
+            accounting_credit=False,
+            statement_label="levy income (from the tenant)",
+            recurring=True,
+            replacement_capital=False,
+            investment_gross=False,
+            financing_year0_principal=False,
+            year_zero_order=None,
+            society_transfer=True,
+            society_transfer_order=2,
+            staged_splice_source=StagedSpliceSource.ACTIVE_STAGE,
+            residual_basis=False,
+            allocation_target=AllocationTarget.TRANSFER_PAIR,
+            statement_label_overrides=(
+                ("owner", "modernization levy"),
+                ("tenant", "modernization levy (added to the rent)"),
+                ("society", "modernization levy (transfer)"),
+            ),
+        ),
+    })
+
+
+class CategoryRules:
+    """Category sets derived from `CategorySpecs.BY_CATEGORY`; each answers a question the engine and views ask.
+
+    `BAND_MIRRORING` and `sign` are deliberately separate: `REVENUE_CATEGORIES` are the categories whose parameter bands
+    are mirrored (`band_mirroring`), while `NEGATIVE_SIGN_CATEGORIES` are those whose entries are negative-signed
+    (`sign == NON_POSITIVE`). LOAN_DISBURSEMENT is negative-signed without band mirroring.
+    """
+
+    #: Categories whose parameters are revenue-type for band assembly: the optimistic world takes their band maximum,
+    #: so the band is mirrored with `as_revenue()`.
     REVENUE_CATEGORIES = frozenset(
-        {
-            CostCategory.FEED_IN_REVENUE,
-            CostCategory.SUBSIDY,
-            CostCategory.RESIDUAL_VALUE,
-            CostCategory.ANYWAY_COST_CREDIT,
-        }
+        category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.band_mirroring
     )
 
     #: Categories whose entries are negative-signed, money arriving rather than leaving.
-    #: `REVENUE_CATEGORIES` plus LOAN_DISBURSEMENT, whose band is not mirrored (it is a share of the year-0
-    #: investment band). MODERNIZATION_LEVY is absent because its sign depends on the payer; see `expected_sign`.
-    NEGATIVE_SIGN_CATEGORIES = frozenset(REVENUE_CATEGORIES | {CostCategory.LOAN_DISBURSEMENT})
+    NEGATIVE_SIGN_CATEGORIES = frozenset(
+        category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.sign == SignExpectation.NON_POSITIVE
+    )
 
-    #: Categories dropped when a perspective excludes investment (OPERATING_ONLY): everything caused by
-    #: investment, including the subsidies and loan flows paying for it and the residual value and anyway credit
-    #: netted against it. The operating-only perspective adds a replacement reserve instead.
-    #: `calculators/categories.py` has two narrower sets.
+    #: Categories dropped when a perspective excludes investment (OPERATING_ONLY): everything caused by investment,
+    #: including the subsidies and loan flows paying for it and the residual value and anyway credit netted against it.
     INVESTMENT_CATEGORIES = frozenset(
-        {
-            CostCategory.INVESTMENT,
-            CostCategory.PLANNING,
-            CostCategory.REMOVAL,
-            CostCategory.REPLACEMENT,
-            CostCategory.RESIDUAL_VALUE,
-            CostCategory.SUBSIDY,
-            CostCategory.LOAN_INTEREST,
-            CostCategory.LOAN_PRINCIPAL,
-            CostCategory.LOAN_DISBURSEMENT,
-            CostCategory.ANYWAY_COST_CREDIT,
-        }
+        category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.investment_caused
     )
 
     #: The support flows that a perspective with `subsidy_mode = NONE` and MACROECONOMIC accounting report none of.
-    #: The evaluator never generates them for such a perspective; this set names the category.
-    SUBSIDY_FLOW_CATEGORIES = frozenset({CostCategory.SUBSIDY})
+    SUBSIDY_FLOW_CATEGORIES = frozenset(
+        category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.subsidy_flow
+    )
 
-    #: The four charge categories `apply_tariff` produces for one energy carrier's bill. Feed-in revenue is
-    #: not one of them: it is what exports earn, not part of what a bought kWh costs. A tuple because consumers
-    #: render it in this order; `plausibility.PlausibilityCategories` and `views.ViewCategories` alias it.
-    BILL_CATEGORIES = (
-        CostCategory.ENERGY_WORKING,
-        CostCategory.ENERGY_STANDING,
-        CostCategory.ENERGY_CAPACITY_CHARGE,
-        CostCategory.ENERGY_CO2_PRICE,
+    #: The four charge categories `apply_tariff` produces for one energy carrier's bill, in the order consumers render
+    #: them. Feed-in revenue is not one of them: it is what exports earn, not part of what a bought kWh costs.
+    BILL_CATEGORIES = tuple(
+        sorted(
+            (category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.bill_part),
+            key=lambda category: CategorySpecs.BY_CATEGORY[category].bill_order or 0,
+        )
     )
 
 
@@ -192,36 +798,21 @@ class CashFlowEntry:
         return replace(self, amount_in_euro=self.amount_in_euro.scale(factor))
 
 
-class SignExpectation:
-    """The two sign expectations an entry can carry, as string constants for violation messages.
-
-    Zero is allowed under both, so a subsidy that resolved to nothing is legitimate.
-    """
-
-    NON_NEGATIVE = "non-negative"
-    NON_POSITIVE = "non-positive"
-
-
 def expected_sign(entry: CashFlowEntry) -> str:
     """Return the sign this entry must have in every slot under the sign convention.
 
-    Cost is positive, money arriving is negative. Three cases:
-
-    * `NEGATIVE_SIGN_CATEGORIES` must be non-positive (revenues, credits, loan disbursement);
-    * MODERNIZATION_LEVY depends on the payer: the tenant pays the rent increase (non-negative), the landlord receives
-      it (non-positive); an unallocated levy (payer SYSTEM) counts as the paying leg;
-    * everything else must be non-negative.
+    Cost is positive, money arriving is negative. The category's `CategorySpec.sign` decides: NEGATIVE_SIGN_CATEGORIES
+    must be non-positive (revenues, credits, loan disbursement), MODERNIZATION_LEVY depends on the payer (the tenant
+    pays the rent increase, non-negative; the landlord receives it, non-positive; an unallocated levy counts as the
+    paying leg), and everything else must be non-negative.
 
     This is a different question from `CategoryRules.REVENUE_CATEGORIES`, which says whose parameter bands are
     mirrored.
     """
-    if entry.category == CostCategory.MODERNIZATION_LEVY:
+    sign = CategorySpecs.BY_CATEGORY[entry.category].sign
+    if sign == SignExpectation.PAYER_DEPENDENT:
         return SignExpectation.NON_POSITIVE if entry.payer == Actor.LANDLORD else SignExpectation.NON_NEGATIVE
-    return (
-        SignExpectation.NON_POSITIVE
-        if entry.category in CategoryRules.NEGATIVE_SIGN_CATEGORIES
-        else SignExpectation.NON_NEGATIVE
-    )
+    return sign
 
 
 @dataclass(frozen=True)

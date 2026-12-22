@@ -2,7 +2,6 @@
 
 import pytest
 
-from hisim.components.heat_distribution_system import HeatDistributionSystemType
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     HeatPumpSpaceHeatingMode,
@@ -11,6 +10,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
 )
 from hisim.config import AUTO, ConfigSizingError, SizingContext
 from hisim.simulationparameters import SimulationParameters
+from hisim.loadtypes import HeatDistributionSystemType
 
 pytestmark = pytest.mark.base
 

@@ -117,6 +117,21 @@ def test_display_config_isolation() -> None:
 
 
 @pytest.mark.base
+def test_example_component_has_no_unread_time_correction_factor() -> None:
+    """The example component carries no unread reciprocal-step attribute named as a correction.
+
+    ``build`` used to store ``1 / seconds_per_timestep`` as ``time_correction_factor``,
+    which nothing read and whose name hid both the reciprocal and its 1/s unit.
+    """
+    mysim: SimulationParameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
+    config = fft.sized_example_component_config()
+
+    component = example_component.ExampleComponent(my_simulation_parameters=mysim, config=config)
+
+    assert not hasattr(component, "time_correction_factor")
+
+
+@pytest.mark.base
 def test_the_default_capacity_resolves_to_the_literal_it_replaced() -> None:
     """The default config, resolved against the default building, still yields 5454.0 J/K.
 

@@ -31,37 +31,23 @@ from pathlib import Path
 from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
-from hisim.components.heat_distribution_system import HeatDistributionSystemType
 from hisim.components.room_thermostat import RoomThermostatConfig
 from hisim.components.weather.config import LocationEnum
 from hisim.config import concrete
 from hisim.energy_system.emitter import EnergySystemEmitter
 from hisim.energy_system.loader import dump_energy_system, load_energy_system
-from hisim.energy_system.model import (
-    ComponentEntry,
-    ConstructorCall,
-    EnergySystemFile,
-    Group,
-    Variant,
-    VariantOption,
-)
+from hisim.energy_system.model import EnergySystemFile
 from hisim.renovisor import TRANSLATOR_VERSION
-from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, MeasureRegistry, OptionLine, RatingLine, SelectsNothing, apply
+from hisim.renovisor.apply import AppliedPackage, GeneratorRatings, HousePaths, MeasureRegistry, OptionLine, SelectsNothing, apply
+from hisim.renovisor.apply_types import RatingLine
+from hisim.renovisor.base_models import load_base_model
 from hisim.renovisor.economics import EconomicContextBuilder, MeasureSubjects, RealizedTwin
 from hisim.renovisor.emitters import DesignDay, EmitterDesignPoint, EmitterRating, HouseDesignCondition
-from hisim.renovisor.constants import (
-    BatteryLaw,
-    BuildingDefaults,
-    DesignTemperatures,
-    OccupancyMode,
-    PredefinedHousehold,
-    RoofDefaults,
-    StorageDefaults,
-)
+from hisim.renovisor.constants import BatteryLaw, BuildingDefaults, DesignTemperatures, OccupancyMode, PredefinedHousehold, RoofDefaults, StorageDefaults
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
 from hisim.renovisor.report import MappingReport
-from hisim.renovisor.request import FaceRecords, House, InventorySchema, Request, SemanticChecks
+from hisim.renovisor.request import FaceRecords, House, InventorySchema, Measure, Request, SemanticChecks
 from hisim.renovisor.tabula import ArchetypeEnvelope, BuildingCode
 from hisim.renovisor.vocabulary import (
     HeatDistributionType,
@@ -71,422 +57,18 @@ from hisim.renovisor.vocabulary import (
     ThermalElement,
 )
 from hisim.renovisor.whitelist import TranslatorError, Unmapped, Whitelist
-
-
-class EditKind(str, Enum):
-    """What kind of change one :class:`Edit` is.
-
-    They are the three kinds the diff rule permits plus the document's own name and description,
-    which carry no simulated meaning. The map page groups the YAML diff by them, and the diff
-    check is written against the same list, so a fifth kind cannot appear in one without the
-    other.
-    """
-
-    VARIANT_SELECTION = "VARIANT_SELECTION"
-    GROUP_FLAG = "GROUP_FLAG"
-    CONSTRUCTOR_SWAP = "CONSTRUCTOR_SWAP"
-    CONFIG_VALUE = "CONFIG_VALUE"
-    DOCUMENT = "DOCUMENT"
-
-
-@dataclass(frozen=True)
-class Edit:
-    """One change the translator made, with what asked for it.
-
-    Every edit carries its provenance because the mapping report and the map page both have to
-    answer "why is this line different from the base file?", and the answer is always a request
-    path or a translator default.
-
-    Args:
-        kind: Which of the permitted kinds of change this is.
-        location: Where in the document it landed, dotted, e.g.
-            ``components.Building.config.roof_u_value_in_watt_per_m2_per_kelvin``.
-        value: The value written; ``None`` for a removal.
-        source: The request path or the default that asked for it.
-        note: One phrase a person can read.
-    """
-
-    kind: EditKind
-    location: str
-    value: Any
-    source: str
-    note: str
-
-
-class TranslateError(TranslatorError):
-    """A translation that produced a file the diff rule or the loader will not accept.
-
-    It is a bug in this package, not in the request: exit 3 like every other translator error.
-    """
-
-
-class DocumentPaths:
-    """The dotted spellings of the places in an energy-system document the translator touches.
-
-    Spelled once so that an :class:`Edit`'s location, the diff check's messages and the map
-    page's hunk annotations all name the same place the same way.
-    """
-
-    #: The top-level blocks.
-    COMPONENTS: ClassVar[str] = "components"
-    GROUPS: ClassVar[str] = "groups"
-    VARIANTS: ClassVar[str] = "variants"
-
-    #: The keys of one component entry.
-    CONFIG: ClassVar[str] = "config"
-    PRESET: ClassVar[str] = "preset"
-    CONSTRUCTOR: ClassVar[str] = "constructor"
-
-    #: The entry keys the translator must never touch: they are the base file's reviewed wiring.
-    IMMUTABLE_ENTRY_KEYS: ClassVar[Tuple[str, ...]] = ("class", "inputs", "sizing_sources")
-
-    @classmethod
-    def config_field(cls, component: str, field_name: str) -> str:
-        """Return the dotted location of one component's configuration field."""
-        return f"{cls.COMPONENTS}.{component}.{cls.CONFIG}.{field_name}"
-
-    @classmethod
-    def constructor_of(cls, component: str) -> str:
-        """Return the dotted location of one component's constructor call."""
-        return f"{cls.COMPONENTS}.{component}.{cls.CONSTRUCTOR}"
-
-    @classmethod
-    def variant_selection(cls, variant: str) -> str:
-        """Return the dotted location of one variant's selection."""
-        return f"{cls.VARIANTS}.{variant}.selected"
-
-    @classmethod
-    def group_flag(cls, group: str) -> str:
-        """Return the dotted location of one group's flag."""
-        return f"{cls.GROUPS}.{group}.enabled"
-
-
-class SystemEditor:
-    """A loaded energy-system file, with the four kinds of permitted edit applied to a copy.
-
-    The model is a frozen pydantic document, which is right for everything that reads it and
-    awkward for the one stage that writes it, so this class keeps the mutable working copy in one
-    place and rebuilds the frozen model once at the end. It also knows *where* a component lives —
-    at the top level, inside a group, or inside one option of one variant — which is what lets the
-    parametriser ask "does the selected file have a ``HeatDistributionController``?" without
-    caring how the file is organised.
-
-    Args:
-        model: The base file as :func:`~hisim.energy_system.loader.load_energy_system` returned it.
-    """
-
-    def __init__(self, model: EnergySystemFile) -> None:
-        """Take a mutable working copy of the document's three component containers."""
-        self._model = model
-        self._components: Dict[str, ComponentEntry] = dict(model.components)
-        self._groups: Dict[str, Tuple[bool, Dict[str, ComponentEntry]]] = {
-            name: (group.enabled, dict(group.components)) for name, group in model.groups.items()
-        }
-        self._variants: Dict[str, Tuple[str, Dict[str, Dict[str, ComponentEntry]]]] = {
-            name: (
-                variant.selected,
-                {option: dict(body.components) for option, body in variant.options.items()},
-            )
-            for name, variant in model.variants.items()
-        }
-        self._name = model.name
-        self._description = model.description
-
-    def selected_component_names(self) -> Tuple[str, ...]:
-        """Return the names of every component of the world the file currently selects, sorted.
-
-        Returns:
-            The top-level components, those of the enabled groups and those of the selected
-            option of every variant.
-        """
-        return tuple(sorted(self._selected().keys()))
-
-    def has(self, component: str) -> bool:
-        """Return whether the currently selected world carries a component of that name."""
-        return component in self._selected()
-
-    def variant_names(self) -> Tuple[str, ...]:
-        """Return the file's variant names, sorted."""
-        return tuple(sorted(self._variants))
-
-    def group_names(self) -> Tuple[str, ...]:
-        """Return the file's group names, sorted."""
-        return tuple(sorted(self._groups))
-
-    def variant_selection(self, variant: str) -> str:
-        """Return which option a variant currently selects.
-
-        Args:
-            variant: The variant's name.
-
-        Returns:
-            The selected option's name.
-
-        Raises:
-            KeyError: When the file has no such variant.
-        """
-        return self._variants[variant][0]
-
-    def variant_options(self, variant: str) -> Tuple[str, ...]:
-        """Return the option names of one variant, sorted.
-
-        Raises:
-            KeyError: When the file has no such variant.
-        """
-        return tuple(sorted(self._variants[variant][1]))
-
-    def select_variant(self, variant: str, option: str) -> None:
-        """Select one option of one variant.
-
-        Args:
-            variant: The variant's name.
-            option: The option to select.
-
-        Raises:
-            KeyError: When the variant or the option does not exist; the parametriser turns that
-                into a refusal naming the base file.
-        """
-        selected, options = self._variants[variant]
-        del selected
-        if option not in options:
-            raise KeyError(option)
-        self._variants[variant] = (option, options)
-
-    def enable_group(self, group: str, enabled: bool) -> None:
-        """Set one group's flag.
-
-        Args:
-            group: The group's name.
-            enabled: Whether its components take part in the run.
-
-        Raises:
-            KeyError: When the file has no such group.
-        """
-        _, components = self._groups[group]
-        self._groups[group] = (enabled, components)
-
-    def entry(self, component: str) -> ComponentEntry:
-        """Return the entry of one component of the selected world.
-
-        Raises:
-            KeyError: When the selected world has no component of that name.
-        """
-        return self._selected()[component]
-
-    def set_config(self, component: str, field: str, value: Any) -> None:
-        """Write one configuration value onto one component of the selected world.
-
-        A value already present under that key is replaced; a new key is appended, which keeps
-        the emitted order stable because the parametriser writes leaves in a fixed order.
-
-        Args:
-            component: The component's recorded key.
-            field: The configuration field's HiSim name.
-            value: The value, as the inventory carries it.
-
-        Raises:
-            KeyError: When the selected world has no component of that name.
-        """
-        entry = self._selected()[component]
-        config = dict(entry.config)
-        config[field] = value
-        self._replace(component, entry.model_copy(update={"config": config}))
-
-    def swap_constructor(
-        self,
-        component: str,
-        constructor: str,
-        arguments: Mapping[str, Any],
-        removed_config_keys: Sequence[str],
-    ) -> None:
-        """Replace a component's preset by a named constructor and drop the keys it now supplies.
-
-        Args:
-            component: The component's recorded key.
-            constructor: The constructor's name, e.g. ``"for_tabula_code"``.
-            arguments: Its arguments, as plain values the file's codec can decode.
-            removed_config_keys: Recorded ``config`` keys the constructor now supplies, which must
-                not stay behind: a leftover value would override the constructor's own.
-
-        Raises:
-            KeyError: When the selected world has no component of that name.
-        """
-        entry = self._selected()[component]
-        config = {key: value for key, value in entry.config.items() if key not in set(removed_config_keys)}
-        self._replace(
-            component,
-            entry.model_copy(
-                update={
-                    "preset": None,
-                    "constructor": ConstructorCall(name=constructor, arguments=dict(arguments)),
-                    "config": config,
-                }
-            ),
-        )
-
-    def set_document(self, name: str, description: str) -> None:
-        """Set the document's name and description, which carry no simulated meaning."""
-        self._name = name
-        self._description = description
-
-    def build(self) -> EnergySystemFile:
-        """Return the edited document as a frozen model again.
-
-        Returns:
-            A new :class:`~hisim.energy_system.model.EnergySystemFile`; the base model handed to
-            the constructor is untouched.
-        """
-        return self._model.model_copy(
-            update={
-                "name": self._name,
-                "description": self._description,
-                "components": dict(self._components),
-                "groups": {
-                    name: Group(name=name, enabled=enabled, components=dict(components))
-                    for name, (enabled, components) in self._groups.items()
-                },
-                "variants": {
-                    name: Variant(
-                        name=name,
-                        selected=selected,
-                        options={
-                            option: VariantOption(name=option, components=dict(members))
-                            for option, members in options.items()
-                        },
-                    )
-                    for name, (selected, options) in self._variants.items()
-                },
-            }
-        )
-
-    def _selected(self) -> Dict[str, ComponentEntry]:
-        """Return the components of the currently selected world, by name."""
-        merged: Dict[str, ComponentEntry] = dict(self._components)
-        for enabled, components in self._groups.values():
-            if enabled:
-                merged.update(components)
-        for selected, options in self._variants.values():
-            merged.update(options.get(selected, {}))
-        return merged
-
-    def _replace(self, component: str, entry: ComponentEntry) -> None:
-        """Put an edited entry back wherever the component lives."""
-        if component in self._components:
-            self._components[component] = entry
-            return
-        for name, (enabled, components) in self._groups.items():
-            if component in components:
-                components[component] = entry
-                self._groups[name] = (enabled, components)
-                return
-        for name, (selected, options) in self._variants.items():
-            members = options.get(selected, {})
-            if component in members:
-                members[component] = entry
-                options[selected] = members
-                self._variants[name] = (selected, options)
-                return
-        raise KeyError(component)
-
-
-class DiffRule:
-    """The mechanical form of requirement R4: which differences a translated file may carry.
-
-    It is written as a walk over two rendered documents rather than as a text diff because the
-    question is structural — "did anything author an input item?" — and a text diff would answer
-    it only as accurately as the formatting allows. The first difference that is not permitted
-    raises, naming its place, so a bug in the parametriser reads as one sentence.
-    """
-
-    #: The top-level keys a translated document may differ in.
-    MUTABLE_TOP_LEVEL_KEYS: ClassVar[Tuple[str, ...]] = ("name", "description")
-
-    #: The entry keys a translated entry may differ in, for the three swapped components.
-    SWAPPABLE_ENTRY_KEYS: ClassVar[Tuple[str, ...]] = ("preset", "constructor", "config")
-
-    @classmethod
-    def check(cls, base: Mapping[str, Any], translated: Mapping[str, Any]) -> None:
-        """Compare two rendered documents and raise on the first forbidden difference.
-
-        Args:
-            base: The base file as :meth:`~hisim.energy_system.emitter.EnergySystemEmitter.
-                to_document` renders it.
-            translated: The translated file, rendered the same way.
-
-        Raises:
-            TranslateError: On the first difference requirement R4 does not permit.
-        """
-        cls._same_keys(base, translated, "the document's top level")
-        for key in base:
-            if key in cls.MUTABLE_TOP_LEVEL_KEYS:
-                continue
-            if key == DocumentPaths.COMPONENTS:
-                cls._components(base[key], translated[key], DocumentPaths.COMPONENTS)
-            elif key == DocumentPaths.GROUPS:
-                cls._groups(base[key], translated[key])
-            elif key == DocumentPaths.VARIANTS:
-                cls._variants(base[key], translated[key])
-            elif base[key] != translated[key]:
-                raise TranslateError(f"the top-level key '{key}'")
-
-    @classmethod
-    def _components(
-        cls, base: Mapping[str, Any], translated: Mapping[str, Any], location: str
-    ) -> None:
-        """Compare two component mappings: the same names, each entry differing only where allowed."""
-        cls._same_keys(base, translated, location)
-        for name in base:
-            cls._entry(base[name], translated[name], f"{location}.{name}", name)
-
-    @classmethod
-    def _entry(
-        cls, base: Mapping[str, Any], translated: Mapping[str, Any], location: str, name: str
-    ) -> None:
-        """Compare two rendered entries of one component."""
-        swappable = name in ConstructorSwaps.component_keys()
-        for key in sorted(set(base) | set(translated)):
-            immutable = key in DocumentPaths.IMMUTABLE_ENTRY_KEYS
-            if not immutable and key == DocumentPaths.CONFIG:
-                continue
-            if not immutable and key in cls.SWAPPABLE_ENTRY_KEYS and swappable:
-                continue
-            if base.get(key) != translated.get(key):
-                raise TranslateError(f"'{location}.{key}'")
-
-    @classmethod
-    def _groups(cls, base: Mapping[str, Any], translated: Mapping[str, Any]) -> None:
-        """Compare two group mappings: the same names, only the flags free to differ."""
-        cls._same_keys(base, translated, DocumentPaths.GROUPS)
-        for name in base:
-            cls._components(
-                base[name]["components"],
-                translated[name]["components"],
-                f"{DocumentPaths.GROUPS}.{name}.components",
-            )
-
-    @classmethod
-    def _variants(cls, base: Mapping[str, Any], translated: Mapping[str, Any]) -> None:
-        """Compare two variant mappings: the same names and options, only the selection free."""
-        cls._same_keys(base, translated, DocumentPaths.VARIANTS)
-        for name in base:
-            options_location = f"{DocumentPaths.VARIANTS}.{name}.options"
-            cls._same_keys(base[name]["options"], translated[name]["options"], options_location)
-            for option in base[name]["options"]:
-                cls._components(
-                    base[name]["options"][option]["components"],
-                    translated[name]["options"][option]["components"],
-                    f"{options_location}.{option}.components",
-                )
-
-    @classmethod
-    def _same_keys(cls, base: Mapping[str, Any], translated: Mapping[str, Any], location: str) -> None:
-        """Raise when two mappings do not carry exactly the same keys."""
-        added = sorted(set(translated) - set(base))
-        removed = sorted(set(base) - set(translated))
-        if added:
-            raise TranslateError(f"{location}: it adds {', '.join(added)}")
-        if removed:
-            raise TranslateError(f"{location}: it removes {', '.join(removed)}")
+from hisim.renovisor.translate_editor import (
+    ConstructorSwap,
+    ConstructorSwaps,
+    DiffRule,
+    DocumentPaths,
+    Edit,
+    EditKind,
+    SystemEditor,
+    TranslateError,
+    config_with_constructor_args_of as _config_with_constructor_args_of,
+    design_temperature_of as _design_temperature_of,
+)
 
 
 class BaseFiles:
@@ -613,74 +195,6 @@ class BaseFiles:
         return tuple(sorted(names))
 
 
-@dataclass(frozen=True)
-class ConstructorSwap:
-    """One component whose recorded preset is replaced by a named constructor.
-
-    Three components of every twin are parameterised by an identifier out of an open space -- a
-    TABULA code, a weather station, a LoadProfileGenerator household -- rather than by a handful
-    of variants, which is why HiSim gives each of them a named constructor and why a preset
-    cannot express what a particular dwelling needs.
-
-    Args:
-        component_key: The recorded key in the twin, e.g. ``"Building"``.
-        constructor: The constructor's name, e.g. ``"for_tabula_code"``.
-        removed_config_keys: Recorded ``config`` keys the constructor now supplies, which are
-            dropped so that a recorded value cannot override the value this dwelling needs.
-    """
-
-    component_key: str
-    constructor: str
-    removed_config_keys: Tuple[str, ...]
-
-
-class ConstructorSwaps:
-    """The three swaps, and what each of them removes.
-
-    Held as data rather than as three methods so that the diff check can ask "is this component
-    allowed to have had its preset swapped?" from the same list the swaps are performed from.
-    """
-
-    #: The building: its TABULA code, floor area, apartment count and reference temperature are
-    #: constructor arguments. Removing the recorded ``weather_identity`` is the point of the
-    #: swap: it is a sized field, so a recorded value pins it, and a building in Dublin carrying
-    #: Aachen's weather identity keys its solar-gain cache on a climate it is not simulated in.
-    BUILDING: ClassVar[ConstructorSwap] = ConstructorSwap(
-        component_key="Building",
-        constructor="for_tabula_code",
-        removed_config_keys=("weather_identity", "number_of_apartments"),
-    )
-
-    #: The weather: the recorded entry carries a complete configuration naming Aachen's files,
-    #: and the station's own constructor knows where every catalogue station's data lives, so
-    #: the recorded location, path and reader all go. So does the recorded design temperature:
-    #: Aachen's -7 °C in the config block overrode the country's design temperature the
-    #: constructor is given, so every house was sized for -7 °C while the mapping report named
-    #: the country's (bead hisim-renovisor-design-temperature-8e0f).
-    WEATHER: ClassVar[ConstructorSwap] = ConstructorSwap(
-        component_key="Weather",
-        constructor="for_location",
-        removed_config_keys=("location", "source_path", "data_source", "heating_reference_temperature_in_celsius"),
-    )
-
-    #: The occupancy: the recorded preset is one fixed household read in the local-generator
-    #: mode, and the MVP writes the predefined CHR01 profile explicitly so that HiSim's own
-    #: fallback chain is never entered (decision D-C).
-    OCCUPANCY: ClassVar[ConstructorSwap] = ConstructorSwap(
-        component_key="UTSPConnector",
-        constructor="for_household",
-        removed_config_keys=("data_acquisition_mode",),
-    )
-
-    #: All three, in the order they are applied.
-    ALL: ClassVar[Tuple[ConstructorSwap, ...]] = (BUILDING, WEATHER, OCCUPANCY)
-
-    @classmethod
-    def component_keys(cls) -> Tuple[str, ...]:
-        """Return the recorded keys of the three swapped components, sorted."""
-        return tuple(sorted(swap.component_key for swap in cls.ALL))
-
-
 class BatteryCapacityLaw:
     """How ``battery.days_to_cover`` becomes a capacity in kilowatt hours.
 
@@ -729,7 +243,7 @@ class BatteryCapacityLaw:
                 UtspLpgConnectorConfig,
             )
             from hisim.simulationparameters import SimulationParameters
-            from utspclient.helpers.lpgdata import Households
+            from pylpg.lpgdata import Households
 
             parameters = SimulationParameters.full_year(
                 year=cls.YEAR, seconds_per_timestep=cls.SECONDS_PER_TIMESTEP
@@ -933,8 +447,9 @@ class Translator:
         """
         # The house before any measure is written first: its heating load rates the emitters a
         # package without the emitter measure keeps (emitter spec D2), and its twin registers the
-        # equipment the house already has. A request without measures is its own base case.
-        base_case = self._base_case_stages(request, applied.code) if request.measures else None
+        # equipment the house already has. A request with no measure the package acts on is its own
+        # base case, a measure matched at measure level in the whitelist acting on nothing.
+        base_case = self._base_case_stages(request, applied.code) if applied.occurrences else None
         stages = self._run_stages(request, applied, base_case)
         base_file_name = stages.base_file_name
         editor = stages.editor
@@ -1023,8 +538,8 @@ class Translator:
             applied: The house to write, with or without its package.
             base_case: The stages of the request's house before any measure, whose heating load
                 rates the emitters a package keeps and whose water circuit, or its absence, decides
-                whether the package's emitters are kept or new; ``None`` when *applied* is that
-                house itself.
+                whether the package's emitters are kept or new; ``None`` when *applied* acts on no
+                measure and its house is its own base case.
 
         Returns:
             The recorded twin, the editor holding the written house, the report, the edit log, the
@@ -1038,7 +553,7 @@ class Translator:
             generator
         )
         base_file_name = BaseFiles.select(generator, with_solar_thermal)
-        base = load_energy_system(self._directory / base_file_name)
+        base = load_base_model(self._directory / base_file_name)
         editor = SystemEditor(base)
         report = MappingReport(request.schema_version, request.country.value)
         report.base_file = base_file_name
@@ -1181,29 +696,6 @@ def _building_config(model: EnergySystemFile) -> Mapping[str, Any]:
     return _config_with_constructor_args_of(entry)
 
 
-def _config_with_constructor_args_of(entry: Optional[ComponentEntry]) -> Mapping[str, Any]:
-    """Every configuration field of one entry: its config block merged with its constructor arguments.
-
-    The entry-level half of :func:`_building_config`, which the stages read from the editor before the model is
-    built. A constructor argument wins, because it is what the constructor will put on the config.
-
-    Args:
-        entry: The component entry, or ``None`` when the twin has none.
-
-    Returns:
-        The merged mapping, or ``{}`` for no entry.
-    """
-    if entry is None:
-        return {}
-    config = getattr(entry, "config", None)
-    merged: Dict[str, Any] = dict(config) if isinstance(config, Mapping) else {}
-    constructor = getattr(entry, "constructor", None)
-    arguments = getattr(constructor, "arguments", None) if constructor is not None else None
-    if isinstance(arguments, Mapping):
-        merged.update(arguments)
-    return merged
-
-
 def _design_temperature(model: EnergySystemFile) -> Optional[float]:
     """The outside design temperature the translated ``Weather`` carries, or ``None``.
 
@@ -1221,25 +713,6 @@ def _design_temperature(model: EnergySystemFile) -> Optional[float]:
     """
     entry = model.components.get(Targets.WEATHER) if isinstance(model.components, Mapping) else None
     return _design_temperature_of(entry)
-
-
-def _design_temperature_of(entry: Optional[ComponentEntry]) -> Optional[float]:
-    """The outside design temperature one ``Weather`` entry's constructor carries, or ``None``.
-
-    The entry-level half of :func:`_design_temperature`, which the stages read from the editor.
-
-    Args:
-        entry: The ``Weather`` entry, or ``None`` when the twin has none.
-
-    Returns:
-        The temperature in degrees Celsius, or ``None`` when the entry states none.
-    """
-    constructor = getattr(entry, "constructor", None) if entry is not None else None
-    arguments = getattr(constructor, "arguments", None) if constructor is not None else None
-    if not isinstance(arguments, Mapping):
-        return None
-    value = arguments.get("heating_reference_temperature_in_celsius")
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 @dataclass
@@ -1290,8 +763,8 @@ class _TranslationState:
         design_condition: The house's heating load and room set temperature, set once the
             envelope and the weather are written.
         base_case: The stages of the house before any measure, whose heating load rates the
-            emitters a package keeps; ``None`` when the request has no measures and is its own
-            base case.
+            emitters a package keeps; ``None`` when the request has no acted-on measures and its
+            house is its own base case.
         design_day: The emitters on the design day, set by the heat distribution stage when the
             twin has a water circuit; the heat pump is rated at their supply.
     """
@@ -1389,6 +862,16 @@ class _TranslationState:
         if entry is None:
             entry = self.whitelist.require(Unmapped(path, value), self.raw)
         self.report.not_implemented_yet(path, entry.note, value=value)
+
+    def planned(self, measure_id: str) -> Optional[Measure]:
+        """Return the package's measure of *measure_id* when translation acted on it, else ``None``.
+
+        A measure matched at measure level in the whitelist is declared by the request but acted on
+        by nothing, so it installs and replaces nothing.
+        """
+        if measure_id not in MeasureSubjects.acted_on(self.applied):
+            return None
+        return next((measure for measure in self.applied.occurrences if measure.id == measure_id), None)
 
     def present(self, path: str) -> bool:
         """Return whether the *request* carried one leaf, by its request path.
@@ -1763,10 +1246,9 @@ def _design_condition(state: _TranslationState) -> HouseDesignCondition:
 def _occupancy(state: _TranslationState) -> None:
     """Write the one household the MVP image ships a profile for, explicitly (decision D-C).
 
-    Explicitly, and never by leaving the recorded preset in place, because the connector's own
-    ``USE_UTSP -> USE_LOCAL_LPG -> USE_PREDEFINED_PROFILE`` fallback chain would otherwise
-    decide which household was simulated. Writing the mode and the household together means the
-    file says what ran.
+    Explicitly, and never by leaving the recorded preset in place, so that the file, not the
+    recorded preset, decides which household is simulated. Writing the mode and the household
+    together means the file says what ran.
     """
     state.swap(
         ConstructorSwaps.OCCUPANCY,
@@ -1837,7 +1319,7 @@ def _catalogue_word(state: _TranslationState, measure_id: str, option: str, fall
     Returns:
         The word.
     """
-    planned = next((measure for measure in state.applied.occurrences if measure.id == measure_id), None)
+    planned = state.planned(measure_id)
     if planned is not None and planned.options.get(option) is not None:
         return str(planned.options[option])
     stated = state.stated(InventoryPaths.occurrence_option(measure_id, option))
@@ -1939,25 +1421,38 @@ def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> No
     gets the substitute so the run is priced and completes, and the report gets the list's
     ``not_implemented_yet`` line so nobody reads the result as the emitter they asked for. A house
     whose inventory says nothing about its emitters (null) gets conventional radiators, reported
-    ``defaulted`` (§4); ``none`` beside electric heating is the house without a water circuit.
+    ``defaulted`` (§4); ``none`` beside electric heating is the house without a water circuit. A
+    package that brings one (a heat pump, boiler or district heating) gives that house conventional
+    radiators too, also reported ``defaulted``: the base case's absence describes the old circuit,
+    not the package's new one.
     """
     path = InventoryPaths.occurrence_option("heat_distribution_system", "type_of_system")
     key = InventoryPaths.occurrence("heat_distribution_system")
     requested = state.house.heat_distribution
     target = Targets.describe(Targets.HEAT_DISTRIBUTION_CONTROLLER, Targets.HEATING_SYSTEM)
+    defaulted = False
     if requested is None:
-        if state.stated(key) == InventorySchema.NOT_PERFORMED:
+        has_water_circuit = state.editor.has(Targets.HEAT_DISTRIBUTION_CONTROLLER)
+        if state.stated(key) == InventorySchema.NOT_PERFORMED and not has_water_circuit:
             state.report.used(
                 key, state.base_file_name, value=InventorySchema.NOT_PERFORMED,
                 note=f"no water circuit, which is what the {generator.value} twin simulates",
             )
             return
         requested = HeatDistributionType.CONVENTIONAL_RADIATOR
-        if state.editor.has(Targets.HEAT_DISTRIBUTION_CONTROLLER):
-            state.report.defaulted(
-                key, {"type_of_system": requested.value},
-                note="nobody has said; conventional radiators, the emitters HiSim simulates by default", target=target,
+        if has_water_circuit:
+            note = (
+                "nobody has said; conventional radiators, the emitters HiSim simulates by default"
+                if state.stated(key) != InventorySchema.NOT_PERFORMED
+                else (
+                    f"the house states no water circuit, but the package's {generator.value} brings one; "
+                    "conventional radiators, the emitters HiSim simulates by default"
+                )
             )
+            state.report.defaulted(
+                key, {"type_of_system": requested.value}, note=note, target=target,
+            )
+            defaulted = True
     member = EmitterSubstitution.written_as(requested).hisim_member
     word = _catalogue_word(state, "heat_distribution_system", "type_of_system", requested.value)
     if not state.write(
@@ -1967,10 +1462,12 @@ def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> No
         source=path,
         note="the emitter, the heating curve and the heat pump's space-heating controller read it as a fact",
     ):
-        if state.present(path) or _writes(state, HousePaths.EMITTER_TYPE):
+        if not defaulted and (state.present(path) or _writes(state, HousePaths.EMITTER_TYPE)):
             state.listed(path, word)
         return
     _emitter_rating(state, member, generator)
+    if defaulted:
+        return
     if EmitterSubstitution.is_substituted(requested) and (state.present(path) or _writes(state, HousePaths.EMITTER_TYPE)):
         state.listed(path, word)
         return
@@ -1978,7 +1475,7 @@ def _heat_distribution(state: _TranslationState, generator: HeatGenerator) -> No
         state.report.used(path, target, value=member.name)
 
 
-def _emitter_rating(state: _TranslationState, emitter_type: HeatDistributionSystemType, generator: HeatGenerator) -> None:
+def _emitter_rating(state: _TranslationState, emitter_type: lt.HeatDistributionSystemType, generator: HeatGenerator) -> None:
     """Rate the emitters of the package, state their design point and remember them on the design day (emitter spec D2, D3, D12).
 
     A package without the emitter measure keeps the emitters of the house before any measure: the
@@ -2076,14 +1573,11 @@ def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heatin
     """Rate a heat pump at the supply its emitters need on the design day, and report the stated flow temperature.
 
     The heat pump's ``flow_temperature_in_celsius`` is the outlet the translator rates the machine at: the
-    translator writes the design-day supply of the emitters, T_dd (emitter spec §4.3, §4.6), but
-    not below the twins' 52 °C until hisim-renovisor-drop-52c-rating-floor-3c7r
-    (:meth:`~hisim.renovisor.emitters.DesignDay.heat_pump_rating_flow_temperature_in_celsius`), so
-    the machine delivers the house's heating load at least at the supply the run's heating curve
-    asks for on the design day. A flow temperature the request states describes how the old circuit was run;
-    the curve now follows from the emitters, so the stated value is reported as
-    ``not_implemented_yet.yaml`` says: ``deliberate`` on a heat pump, tracked by bead
-    hisim-component-physics-4g9.4 on every other generator.
+    translator writes the design-day supply of the emitters, T_dd (emitter spec §4.3, §4.6), so the machine
+    delivers the house's heating load at the supply the run's heating curve asks for on the design day. A flow
+    temperature the request states describes how the old circuit was run; the curve now follows from the emitters,
+    so the stated value is reported as ``not_implemented_yet.yaml`` says: ``deliberate`` on a heat pump, tracked by
+    bead hisim-component-physics-4g9.4 on every other generator.
 
     Raises:
         TranslateError: When a heat pump's twin has no water circuit to rate it at, which every
@@ -2098,26 +1592,23 @@ def _flow_temperature(state: _TranslationState, generator: HeatGenerator, heatin
                 "the heat pump is rated at its emitters' design-day supply, which needs the emitters",
             )
         component = BaseFiles.generator_component(state.base_file_name)
-        supply = design_day.supply_temperature_in_celsius()
+        rating_flow = design_day.rating_flow_temperature_in_celsius()
+        target = Targets.describe(component, Targets.FLOW_TEMPERATURE)
         state.write(
             component,
             Targets.FLOW_TEMPERATURE,
-            design_day.heat_pump_rating_flow_temperature_in_celsius(supply),
-            source="the emitters' design-day supply, not below 52 °C",
-            note="the heat pump is rated at max(the supply its emitters need on the design day, 52 °C)",
+            rating_flow,
+            source="the emitters' design-day supply",
+            note="the heat pump is rated at the supply its emitters need on the design day",
         )
-        # No target: the heat pump's field holds max(T_dd, 52 °C), not T_dd; the note names it and its value.
-        state.report.defaulted(
-            DesignDay.REPORT_PATH, supply, note=design_day.note(Targets.describe(component, Targets.FLOW_TEMPERATURE))
-        )
+        state.report.defaulted(DesignDay.REPORT_PATH, rating_flow, note=design_day.note(target), target=target)
     if not state.present(path):
         return
     if heating.flow_temperature_in_celsius is None:
         state.report.approximated(
             path,
             "a measure of the package replaced the generator or the emitters this value described; a new heat "
-            "pump is rated at its emitters' design-day supply (at least 52 °C), and no other generator has a "
-            "flow-temperature field",
+            "pump is rated at its emitters' design-day supply, and no other generator has a flow-temperature field",
         )
         return
     state.listed(path, heating.flow_temperature_in_celsius)
@@ -2224,7 +1715,7 @@ def _heat_pump_output(state: _TranslationState, component: str, option: str, val
     The machine is rated with one output, at the house's design temperature and the flow temperature
     :func:`_flow_temperature` wrote; of two stated outputs the one whose water temperature lies nearer that
     flow temperature is written (:meth:`GeneratorRatings.written_output`). For example, W35 = 9 kW and
-    W55 = 8 kW on a heat pump rated at 52 °C write 8000 W, and the W35 line says why it is not written.
+    W55 = 8 kW on a heat pump rated at 58.9 °C write 8000 W, and the W35 line says why it is not written.
 
     Raises:
         TranslateError: When the twin has no heat distribution, which every heat-pump twin has.
@@ -2235,7 +1726,7 @@ def _heat_pump_output(state: _TranslationState, component: str, option: str, val
             f"the heat-pump twin {state.base_file_name} has no heat distribution controller",
             "the heat pump's rated output is written at its emitters' design-day supply, which needs the emitters",
         )
-    rating_flow_in_celsius = design_day.heat_pump_rating_flow_temperature_in_celsius(design_day.supply_temperature_in_celsius())
+    rating_flow_in_celsius = design_day.rating_flow_temperature_in_celsius()
     heating = state.house.heating
     stated = {name: float(getattr(heating, name)) for name in GeneratorRatings.HEAT_PUMP_OUTPUTS if getattr(heating, name) is not None}
     written = GeneratorRatings.written_output(stated, rating_flow_in_celsius)
@@ -2345,7 +1836,8 @@ def _standing_ratings(state: _TranslationState) -> None:
         return
     twin = RealizedTwin.of(state.editor.build())
     generator = state.house.heating.type_of_system
-    planned = next((measure.options for measure in state.applied.occurrences if measure.id == "heating_system"), {})
+    heating_measure = state.planned("heating_system")
+    planned = heating_measure.options if heating_measure is not None else {}
     for option, path in pending.items():
         standing = _standing_rating(state, twin, option, replaced)
         if state.stated(path) is None:
@@ -2787,7 +2279,7 @@ def _simulated_records(state: _TranslationState, measure_id: str) -> List[Mappin
     A planned occurrence's records are the whole installation after the measure (contract ``a2dc2f4``);
     a planned collector without records keeps the building's (:meth:`MeasureRegistry.solar_thermal_system`).
     """
-    planned = next((measure for measure in state.applied.occurrences if measure.id == measure_id), None)
+    planned = state.planned(measure_id)
     records = planned.options.get("faces") if planned is not None else None
     if not records:
         records = state.stated(f"{InventoryPaths.occurrence(measure_id)}.faces")
@@ -2961,18 +2453,6 @@ def _solar_thermal(state: _TranslationState) -> None:
     if not BaseFiles.has_solar_thermal_wiring(state.house.heating.type_of_system):
         state.listed(key, None)
         return
-    replaced = _writes(state, HousePaths.SOLAR_THERMAL)
-    supplies_path = InventoryPaths.occurrence_option("solar_thermal_system", "supplies")
-    if collector.supplies is not None and (state.present(supplies_path) and not replaced):
-        word = collector.supplies.value
-        entry = state.whitelist.match(Unmapped.measure(f"solar_thermal_system.supplies={word}", word), state.raw)
-        if entry is not None:
-            state.report.not_implemented_yet(supplies_path, entry.note, value=word)
-        else:
-            state.report.approximated(
-                supplies_path, SelectsNothing.SOLAR_THERMAL_DHW_ONLY,
-                target=f"{Targets.SOLAR_THERMAL} (the twin's recorded wiring and preset)", value=word,
-            )
     faces = f"{key}.faces"
     if collector.area_m2 is not None:
         state.write(Targets.SOLAR_THERMAL, Targets.COLLECTOR_AREA, collector.area_m2, source=faces,
@@ -2998,8 +2478,47 @@ def _solar_thermal(state: _TranslationState) -> None:
     _report_face_areas(state, roof_faces)
 
 
+def _report_building_supplies(state: _TranslationState, planned: Optional[Any]) -> None:
+    """Report the building's collector ``supplies``: approximated when the plan states its own, otherwise as stated.
+
+    A planned ``solar_thermal_system`` measure that states ``supplies`` replaces the building's collector
+    and reports the new collector's supplies on the measure itself, so the building's line is ``approximated``
+    with a replacement note. A measure that leaves ``supplies`` unset still defaults the simulated collector
+    to ``dhw_only``, while the building's stated value is asked of the list just like a building without a plan.
+    The twins feed the hot-water storage only whatever the value states (hisim-l56w): a building's ``dhw_only``
+    is ``approximated`` with :class:`SelectsNothing`'s sentence, and ``dhw_and_space_heating`` is listed.
+    """
+    path = InventoryPaths.occurrence_option("solar_thermal_system", "supplies")
+    if not state.present(path):
+        return
+    stated = state.stated(path)
+    target = f"{Targets.SOLAR_THERMAL} (the twin's recorded wiring and preset)"
+    if stated is None:
+        state.report.defaulted(
+            path,
+            "dhw_only",
+            note="null in the request; the twin feeds the hot-water storage only",
+            target=target,
+        )
+        return
+    word = str(stated.value) if isinstance(stated, Enum) else str(stated)
+    if planned is not None and planned.options.get("supplies") is not None:
+        state.report.approximated(
+            path,
+            "the solar_thermal_system measure replaces the building's collector and states its own supplies (reported on the measure)",
+            target=target,
+            value=word,
+        )
+        return
+    entry = state.whitelist.match(Unmapped.measure(f"solar_thermal_system.supplies={word}", word), state.raw)
+    if entry is not None:
+        state.report.not_implemented_yet(path, entry.note, value=word)
+    else:
+        state.report.approximated(path, SelectsNothing.SOLAR_THERMAL_DHW_ONLY, target=target, value=word)
+
+
 def _report_collector(state: _TranslationState) -> None:
-    """Report the building's collector records: ``used`` or ``approximated`` as simulated, unless a plan states its own.
+    """Report the building's collector records and ``supplies``: ``used`` or ``approximated`` as simulated, unless a plan states its own.
 
     A ``solar_thermal_system`` measure stating ``faces`` describes the new collector field whole, so
     every leaf of the building's records is ``approximated`` with a sentence saying so; a measure
@@ -3009,11 +2528,12 @@ def _report_collector(state: _TranslationState) -> None:
     area), and the orienting record's azimuth and tilt are ``used``, every other record's
     ``approximated`` (:meth:`MeasureRegistry.collector_faces`).
     """
+    planned = state.planned("solar_thermal_system")
+    _report_building_supplies(state, planned)
     key = InventoryPaths.occurrence("solar_thermal_system")
     records = state.stated(f"{key}.faces")
     if not isinstance(records, list) or not records:
         return
-    planned = next((measure for measure in state.applied.occurrences if measure.id == "solar_thermal_system"), None)
     replaced = planned is not None and bool(planned.options.get("faces"))
     mappings = [record if isinstance(record, Mapping) else {} for record in records]
     roof_faces = FaceRecords.roof_faces(state.request.document[InventoryPaths.ROOT])
@@ -3107,7 +2627,7 @@ def _unstated_keys(state: _TranslationState) -> None:
         path = InventoryPaths.occurrence(str(key))
         if isinstance(value, Mapping) or state.report.has(path):
             continue
-        planned = any(measure.id == key for measure in state.applied.occurrences)
+        planned = state.planned(str(key)) is not None
         if value == InventorySchema.NOT_PERFORMED and not planned:
             state.report.approximated(path, f"none: {UnstatedKeys.sentence(str(key))}, which is what the value states; it selects nothing", value=value)
         elif value == InventorySchema.NOT_PERFORMED:

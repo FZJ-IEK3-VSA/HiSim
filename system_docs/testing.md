@@ -27,9 +27,12 @@ touches.
 ## 2. Markers: which one a test carries
 
 Every marker is declared in `pytest.ini`, and `--strict-markers` refuses an undeclared one. Each job of
-`.github/workflows/tests.yml`, the CI of every pull request, runs one job marker, except the catch-all
-`pytest (others)`, which runs every test that carries none of the other jobs' markers. So the marker decides where
-and how often a test runs. `.gitlab-ci.yml` runs the same markers on demand only, one job per marker and none
+`.github/workflows/tests.yml`, the pull-request test CI selected by `scripts/ci_changes.py`, runs one job marker,
+except the catch-all `pytest (others)`, which runs every test that carries none of the other jobs' markers. So the
+marker decides where and how often a test runs. Metadata-only pull requests (for example root or roadmap Markdown, `.github` Markdown, or beads) run only
+the ~10 always-on path-gate and summary jobs and zero simulation, test, or linter jobs, so the
+branch-protection checks still report success. `docs/**` still starts the Sphinx build, and `system_docs/**`
+still starts the pytest matrix because tests read those documents. `.gitlab-ci.yml` runs the same markers on demand only, one job per marker and none
 split, and has no `renovisor_probes` job: its `pytest-others` takes those tests.
 
 | Marker | What belongs there | CI job |
@@ -39,17 +42,25 @@ split, and has no `renovisor_probes` job: its `pytest-others` takes those tests.
 | `system_setups` | Tests that run one of the Python setup files under `system_setups/` end to end. Nothing else. | `pytest (system-setups)` |
 | `buildingtest` | The systematic sweeps of the building component. | `pytest (buildingtest)` |
 | `assemblies` | Every test under `tests/assemblies/` except the nightly tier. `tests/assemblies/conftest.py` adds it and refuses `base`, `extendedbase` and `extendedbase2` there; never written by hand. Needs the local LoadProfileGenerator. | `pytest (assemblies)` |
-| `nightly` | The Latin hypercube tier of the assembly test contracts. | `assemblies nightly tier` in `assemblies-nightly.yml`, daily at 02:00 UTC |
-| `renovisor_probes` | The RenoVisor tests that read the capability document or the translation map rendered from it (the session fixtures of `tests/renovisor/conftest.py`, which build the whole probe set). `tests/renovisor/conftest.py` refuses such a test without this marker or with `base`. | `pytest (renovisor-probes)`, one process |
+| `nightly` | The Latin hypercube tier of the assembly test contracts, and the heat pump's full-year defrost season test (`tests/test_heat_pump_defrost_season.py`, a 60 s and a 900 s year). | `assemblies nightly tier` in `assemblies-nightly.yml`, daily at 02:00 UTC |
+| `renovisor_probes` | The RenoVisor tests that read the capability document, translation map or path-verification report (the session fixtures of `tests/renovisor/conftest.py`, which translate the whole probe set once through one `ArtefactCache`, about 250 s measured). `tests/renovisor/conftest.py` refuses such a test without this marker or with `base`. | `pytest (renovisor-probes)`, one process |
 | `postprocessingoptions` | One named test per `PostProcessingOptions` value. | `pytest (postprocessingoptions)` |
-| `utsp` | Tests that need the LPG/UTSP connector. Networked, needs credentials. | `pytest (utsp)` |
+| `local_lpg` | Tests that run the local LoadProfileGenerator through the occupancy connector; minutes each. | `pytest (local-lpg)` |
 | `mpc` | Model-predictive-control system tests. | `pytest (others)`; no test carries it today |
 | `hpcharness` | The HPC-harness tests. | `pytest (others)` |
 | `upstream_history` | Tests that need the unsquashed upstream history of `golden_references/`; carried instead of `base`. | `pytest (others)`, whose checkout fetches the full history |
 | `verification` | The building-model verification suite under `tests/verification/`: full-year runs of the ANSI/ASHRAE 140 cases at three step lengths, compared with reference ranges that stay outside the repository. Each test skips unless `HISIM_VERIFICATION_DATA` names that private folder. The unit tests of the suite's own helpers (schema, parameter derivation, aggregation) carry the base marker instead. | `pytest (others)`, where every test skips: the data is private; the suite runs where the folder is mounted |
 
-Two markers select a group inside a job and are carried beside a job marker: `worked_examples` (the cost
-module's hand-computed examples, inside `base`) and `xdist_group` (pytest-xdist's grouping).
+Three markers select a group inside a job and are carried beside a job marker: `worked_examples` (the cost
+module's hand-computed examples, inside `base`), `xdist_group` (pytest-xdist's grouping) and `criterion`.
+
+The `criterion` marker ties a test to an acceptance criterion of a component record
+(`roadmap/templates/component_record_template.md`): `@pytest.mark.criterion("<key>/<two-to-four-words>")` on
+a test or class, or in a module's `pytestmark`, where the slug is the record's component key and two to four
+lowercase hyphenated words. A test may carry several criteria. `python scripts/check_criteria.py` runs in CI and
+as a `base` test and checks both directions: every slug on a test is in a record, and every `covered` criterion
+has a test, while a `missing` or `disputed` criterion has none; `--list <key>` prints a record's criteria with
+the tests carrying each slug. The test's name and docstring still state the rule in words.
 
 Rules:
 
@@ -58,7 +69,7 @@ Rules:
   `tests/job_markers.py`, registered by `tests/conftest.py`, fails the collection of every run, `-m base`
   included, naming each test that carries none or more than one, after `tests/assemblies/conftest.py` has added
   its marker. Its list `JobMarkers.NAMES` is this table; `tests/test_job_markers.py` keeps the two equal, keeps
-  every marker of `pytest.ini` a job marker or one of the two group markers (`JobMarkers.GROUP_NAMES`), and keeps
+  every marker of `pytest.ini` a job marker or one of the group markers (`JobMarkers.GROUP_NAMES`), and keeps
   the `marker:` of each `tests.yml` job, and the markers `pytest (others)` excludes, in step with the table's CI
   job column. So a new job marker goes into the table, `pytest.ini`, that list and `tests.yml` together.
   Under pytest-xdist (`-n`, which most `tests.yml` jobs use) a collection guard's refusal loses its message: the
@@ -85,7 +96,8 @@ runs many times a day.
   simulation, is `extendedbase` or `extendedbase2`.
 - **Expensive setup is built once.** A fixture that builds something costly -- a translated energy system, a
   capability document, a simulated week -- has `scope="module"` or `scope="session"` and is not rebuilt per test.
-  Bead hisim-ci-speed-60sv.1 found the RenoVisor capability document built six times per `base` run, about 100 s each.
+  The RenoVisor capability document, translation map and path-verification report now come from one
+  session-scoped probe pass (about 250 s measured), not a build per module.
 - **Measure before adding.** `pytest <file> --durations=10` shows the slowest tests of a module; CI prints the
   slowest of every job, 20 by default and 40 in `pytest (postprocessingoptions)` (`durations` in `tests.yml`). A
   new test that shows up there is moved or made faster in the same pull request.
@@ -146,6 +158,7 @@ runs many times a day.
 - **In a fix loop, run the targeted test files**, not the full suite and not `base` after every edit. The `base`
   set runs once before pushing (§1).
 - **The full suite, the slow markers and whole simulations are not run "to be safe".** They take long and need
-  much memory; CI runs them for every pull request against `main`.
+  much memory; CI runs them for every code pull request against `main`, while metadata-only pull requests skip
+  them through `scripts/ci_changes.py`.
 - **A pull request's Result section lists the tests that ran** (`coding_style.md` §10), so a reviewer knows what
   did not run.

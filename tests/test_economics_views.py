@@ -56,7 +56,7 @@ from hisim.economics.subsidies import (
     SubsidySchemeLabels,
 )
 from hisim.economics.timeline import Actor, CostCategory
-from hisim.economics.uncertainty import Slot, UncertainValue
+from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base
@@ -385,12 +385,13 @@ class TestTheLevySummaryOfARealLandlordRun:
         assert levy.cap_in_euro_per_m2_per_month == pytest.approx(3.0)
         assert set(levy.binding_mechanism_by_slot) == {Slot.LOW, Slot.BEST_ESTIMATE, Slot.HIGH}
         for verdict in levy.binding_mechanism_by_slot.values():
+            assert verdict is not None
             assert LevyBindingMechanism.names_a_cap(verdict) or verdict.endswith(
                 LevyBindingMechanism.RATE_BELOW_CAP
             )
-        assert levy.cap_binding_in_best_estimate == LevyBindingMechanism.names_a_cap(
-            levy.binding_mechanism_by_slot[Slot.BEST_ESTIMATE]
-        )
+        best_estimate = levy.binding_mechanism_by_slot[Slot.BEST_ESTIMATE]
+        assert best_estimate is not None
+        assert levy.cap_binding_in_best_estimate == LevyBindingMechanism.names_a_cap(best_estimate)
 
     def test_the_summary_amount_is_the_amount_the_timeline_books(self, allocated):
         """The record is a statement about the money, so it has to be the money (§6.4).
@@ -699,7 +700,7 @@ class TestYearZeroAndSubsidies:
                 scheme_id="G",
                 payout_kind=PayoutKind.UPFRONT_GRANT,
                 upfront_amount=UncertainValue(3000.0, 2000.0, 4000.0),
-                caps_binding_per_slot={"low": False, "best_estimate": False, "high": True},
+                caps_binding_per_slot=PerSlot(False, False, True),
             )
         )
         assert presentation.caps_binding == ("high",)
@@ -716,7 +717,7 @@ class TestYearZeroAndSubsidies:
                 benefit_rate=0.30,
                 eligible_basis_in_euro=UncertainValue.exact(30000.0),
                 eligible_basis_cap_in_euro=30000.0,
-                caps_binding_per_slot={"low": False, "best_estimate": True, "high": True},
+                caps_binding_per_slot=PerSlot(False, True, True),
             )
         )
         assert capped.arithmetic == "30.0% x 30,000 EUR eligible basis = 9,000 EUR"

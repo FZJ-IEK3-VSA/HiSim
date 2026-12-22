@@ -24,7 +24,6 @@ import pytest
 
 from hisim import component as cp
 from hisim import loadtypes as lt
-from hisim.components.heat_distribution_system import HeatDistributionSystemType
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     HeatPumpSpaceHeatingMode,
@@ -42,10 +41,12 @@ from hisim.setup_rules.components import MandatoryInputConnected
 from hisim.setup_rules.subjects import BuiltSystem
 from hisim.part_load import PartLoadRule, StartOfStepPartLoadRule
 from hisim.simulationparameters import SimulationParameters
+from hisim.loadtypes import HeatDistributionSystemType
 from tests import functions_for_testing as fft
 from tests.test_energy_balance_building import result_column
 from tests.test_energy_balance_generators import run_household
 from tests.test_heat_pump_flow_booking import SingleStep
+from tests.time_resolution_tolerances import RELAXED_TOLERANCES
 
 
 class Expected:
@@ -67,11 +68,10 @@ class Expected:
     #: A whole 60 s step into the iterated mixed node can end a little below the target; the part-load target band
     #: is the tolerance the coarse-step rules themselves accept, in K.
     TARGET_TOLERANCE_IN_KELVIN: ClassVar[float] = PartLoadRule.TARGET_BAND_IN_KELVIN
-    #: The cooling the building receives at 900 s must lie this close to its 60 s reference, dimensionless.
-    #: Measured +5.19 % with the constant nominal secondary flow (76.089 vs 80.035 kWh), because the 60 s run crosses
-    #: the 20 °C switch-off and opens windows across its 5 K hysteresis band while 900 s part-load holds 20 °C;
-    #: tracked in bead ``hisim-cooling-step-length-27a7`` alongside 3600 s (-26.2 %).
-    STEP_LENGTH_TOLERANCE: ClassVar[float] = 0.06
+    #: The cooling the building receives at 900 s must lie this close to its 60 s reference, dimensionless; the 6 %
+    #: exception is registered in tests/time_resolution_tolerances.py (measured +5.19 %: 76.089 vs 80.035 kWh).
+    #: The 3600 s divergence (-26.2 %) remains tracked in bead ``hisim-cooling-step-length-27a7``.
+    STEP_LENGTH_TOLERANCE: ClassVar[float] = RELAXED_TOLERANCES["cooling_building_heat_900s"].tolerance
 
 
 class CoolingControllerStep:
@@ -227,6 +227,14 @@ def electricity_read_by_the_meter(report: Dict[str, Any], *, output: str) -> flo
 def energy_in_kilowatt_hour(results: Path, component: str, output: str, seconds_per_timestep: int) -> float:
     """Return one power column's sum over the week, in kWh."""
     return float(result_column(results, component, output).sum() * seconds_per_timestep / 3600.0 / 1000.0)
+
+
+def report_port_total(report: Dict[str, Any], component: str, output: str) -> float:
+    """Return one component port's total over the run from the balance report, in kWh."""
+    entries = [entry for entry in report["components"] if entry["component"] == component]
+    assert len(entries) == 1, report["components"]
+    ports = {port["output"]: port["total_kwh"] for port in entries[0]["ports"]}
+    return float(ports[output])
 
 
 @pytest.mark.base
@@ -421,6 +429,10 @@ def test_the_passive_branch_runs_the_requested_ratio_of_its_flow_heat_and_brine_
     assert part[hp.MassFlowOutputSH] == pytest.approx(0.4 * whole[hp.MassFlowOutputSH])
     assert part[hp.ThermalOutputPowerSH] == pytest.approx(0.4 * whole[hp.ThermalOutputPowerSH])
     assert part[hp.ElectricalInputPowerBrinePump] == pytest.approx(0.4 * whole[hp.ElectricalInputPowerBrinePump])
+    assert part[hp.ElectricalPowerBrinePumpForCoolingInWatt] == pytest.approx(
+        part[hp.ElectricalInputPowerBrinePump]
+    )
+    assert whole[hp.StartUpLossPowerForCoolingInWatt] == 0.0
 
 
 @pytest.mark.base
@@ -611,6 +623,64 @@ def test_the_buffer_the_cooling_outlet_and_the_distribution_supply_hold_the_cond
     assert np.all(buffer_end_in_celsius[cooling] >= target_in_celsius[cooling] - Expected.TARGET_TOLERANCE_IN_KELVIN)
     assert outlet_in_celsius.min() >= Expected.FLOOR_IN_CELSIUS
     assert distribution_supply_in_celsius.min() >= Expected.FLOOR_IN_CELSIUS
+
+
+@pytest.mark.extendedbase2
+@pytest.mark.parametrize("seconds_per_timestep", Expected.STEP_LENGTHS_IN_SECONDS)
+def test_the_cooling_subsystem_view_closes_and_shows_the_cooling_electricity_and_eer(
+    seconds_per_timestep: int, cooling_weeks: Dict[int, Path]
+) -> None:
+    """The cooling heat-pump fixture writes the cooling_subsystem view with its cooling electricity and EER.
+
+    The view keeps the COOLING links from the building through the distribution system and buffer to the heat pump,
+    the cooling electricity the meter feeds it (active cooling plus the brine pump's cooling share) and its ambient
+    rejection and cooling start-up loss, so the heat-pump node closes within tolerance; the seasonal EER is the
+    cooling width over that cooling electricity width. The pure ``cooling`` key stays the COOLING-carrier filter. Catches
+    a view that repurposes ``cooling``, includes all the device's space-heating and hot-water electricity, or shows a
+    wrong EER on the recorded fixture.
+    """
+    results = cooling_weeks[seconds_per_timestep]
+    hp = MoreAdvancedHeatPumpHPLib
+    report = report_of(results)
+    diagrams = json.loads((results / "energy_sankeys" / "energy_sankey.json").read_text(encoding="utf-8"))
+    assert "cooling" in diagrams and "cooling_subsystem" in diagrams
+    assert all(link["carrier"] == "cooling" for link in diagrams["cooling"]["links"])
+    names = [node["name"] for node in diagrams["cooling_subsystem"]["nodes"]]
+    links = [
+        (names[link["source"]], names[link["target"]], link["carrier"], link["value_kwh"])
+        for link in diagrams["cooling_subsystem"]["links"]
+    ]
+    component = "MoreAdvancedHeatPumpHPLib"
+    inflow = sum(value for source, target, _, value in links if target == component)
+    outflow = sum(value for source, _, _, value in links if source == component)
+    throughput = inflow + outflow
+    assert abs(inflow - outflow) <= max(1e-6, 1e-3 * throughput)
+    cooling = sum(
+        value
+        for source, target, carrier, value in links
+        if carrier == "cooling" and target == component and source == "SimpleHotWaterStorage"
+    )
+    electricity = sum(
+        value
+        for source, target, carrier, value in links
+        if carrier == "electricity" and target == component and source == "ElectricityMeter"
+    )
+    rejected = sum(
+        value
+        for source, target, carrier, value in links
+        if carrier == "ambient_heat" and source == component and target == "ambient heat sink"
+    )
+    expected_electricity = energy_in_kilowatt_hour(
+        results, component, hp.ElectricalInputPowerForCooling, seconds_per_timestep
+    ) + energy_in_kilowatt_hour(
+        results, component, hp.ElectricalPowerBrinePumpForCoolingInWatt, seconds_per_timestep
+    )
+    assert cooling > 0.0
+    assert rejected > cooling
+    assert electricity > 0.0
+    assert electricity == pytest.approx(expected_electricity, rel=1e-9)
+    assert report_port_total(report, component, hp.ElectricalInputPowerDHW) > 0.0
+    assert 1.0 < cooling / electricity < 15.0
 
 
 @pytest.mark.extendedbase2

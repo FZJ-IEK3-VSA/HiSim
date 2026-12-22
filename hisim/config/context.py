@@ -15,14 +15,12 @@ body — the building physics is what turns a ``BuildingConfig`` into sizing fac
 the building package necessarily imports ``ConfigBase`` from this package, so a
 module-level import here would close the cycle.
 
-A fact whose *type* comes from outside the package — ``heat_distribution_system_type``
-from ``hisim.components``, ``energy_carrier`` and ``generator_design_supply_class`` from
-``hisim.loadtypes`` — is annotated as a string and its type imported under
+A fact whose *type* comes from outside the package — ``heat_distribution_system_type``,
+``energy_carrier``, ``generator_design_supply_class`` and ``technical_room_location``
+from ``hisim.loadtypes`` — is annotated as a string and its type imported under
 ``TYPE_CHECKING`` only. Nothing is imported at runtime, so the layering rule holds
 exactly as it does for a purely numeric fact, while type checkers and readers still see
-what the fact is. ``hisim.loadtypes`` is no
-exception to the rule: it sits above this package and is treated like any other module
-of the rest of HiSim.
+what the fact is.
 """
 
 from __future__ import annotations
@@ -40,8 +38,7 @@ FactValue = Optional[Union[float, Tuple[float, ...]]]
 
 if TYPE_CHECKING:
     from hisim.components.building.config import BuildingConfig
-    from hisim.components.heating_curve import HeatDistributionSystemType
-    from hisim.loadtypes import DesignSupplyClass, InstallationLocation, LoadTypes
+    from hisim.loadtypes import DesignSupplyClass, HeatDistributionSystemType, InstallationLocation, LoadTypes
     from hisim.sim_repository import SimRepository
 
 

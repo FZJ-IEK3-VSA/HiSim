@@ -503,6 +503,17 @@ capex_techno_economic_parameters = {
                 "co2_footprint_in_kg_per_m2": 0,  # no idea, assume 0
                 "subsidy_as_percentage_of_investment_costs": 0,
             },
+            ComponentType.HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR: {
+                # Best estimates of the HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR row in
+                # hisim/cost_database/devices_DE.json (investment 46/80/120 EUR/m2, maintenance 0.005-0.015,
+                # embodied CO2 5.9 kgCO2eq/m2; sources: hausjournal 2022, homeandsmart 2026,
+                # Henger et al. 2026, Gergely et al. 2025, Kermi/IBU EPD 2023, VDI 2067 [23], heizsparer [36]).
+                "investment_costs_in_euro_per_m2": 80,
+                "maintenance_costs_as_percentage_of_investment_per_year": 0.01,
+                "technical_lifetime_in_years": 30,
+                "co2_footprint_in_kg_per_m2": 5.9,
+                "subsidy_as_percentage_of_investment_costs": 0,
+            },
             # CAPEX per device
             ComponentType.ELECTRICITY_METER: {
                 "investment_costs_in_euro": 100,  # EUR, Source: [26]
@@ -621,6 +632,18 @@ capex_techno_economic_parameters = {
                 "maintenance_costs_as_percentage_of_investment_per_year": 0.01,  # Source: [23]
                 "technical_lifetime_in_years": 30,  # Source: [36]
                 "co2_footprint_in_kg_per_m2": 0,  # no idea, assume 0
+                "subsidy_as_percentage_of_investment_costs": 0,
+            },
+            ComponentType.HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR: {
+                # Best estimates of the HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR row in
+                # hisim/cost_database/devices_DE.json (investment 46/80/120 EUR/m2, maintenance 0.005-0.015,
+                # embodied CO2 5.9 kgCO2eq/m2; sources: hausjournal 2022, homeandsmart 2026,
+                # Henger et al. 2026, Gergely et al. 2025, Kermi/IBU EPD 2023, VDI 2067 [23], heizsparer [36]),
+                # with Germany + 11% investment factor matching neighboring AT emitter rows.
+                "investment_costs_in_euro_per_m2": 80 + (80 * 0.11),  # Germany + 11%
+                "maintenance_costs_as_percentage_of_investment_per_year": 0.01,
+                "technical_lifetime_in_years": 30,
+                "co2_footprint_in_kg_per_m2": 5.9,
                 "subsidy_as_percentage_of_investment_costs": 0,
             },
             # CAPEX per device
@@ -773,22 +796,6 @@ class PlaceholderCountryFactors:
 # challenges.md, finding F2). Every legacy cost and CO2 KPI of an Irish run therefore reads as
 # -1e9-scaled nonsense on purpose; the lifecycle cost engine has its own Irish data files and is unaffected.
 PlaceholderCountryFactors.register("IE")
-
-
-class HouseholdWarmWaterDemandConfig:
-    """Household warm water demand config."""
-
-    freshwater_temperature = 10  # [°C]
-    ww_temperature_demand = 45  # [°C]
-    # german --> Grädigkeit
-    # difference between T1_in and T2_out
-    temperature_difference_hot = 5  # [°C]
-    temperature_difference_cold = 6  # [°C]
-
-    heat_exchanger_losses = 0
-
-    kwh_per_year = 2000
-    demand_factor = kwh_per_year / 1000
 
 
 @dataclass_json

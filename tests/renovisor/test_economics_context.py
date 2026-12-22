@@ -376,13 +376,6 @@ class TestTheEnvelopeCostSubjects:
         facts = {entry.subject: entry.facts for entry in built.context.extra_cost_facts}
         assert facts["external_insulation"].investment_cost_override_in_euro.best_estimate == 0.0
 
-    def test_a_cost_block_on_the_measure_prices_the_subject_per_square_metre(self) -> None:
-        """The frontend copies the price out of the contract; the translator reads no catalogue."""
-        builder = _builder(_mockup(), with_cost_block=True)
-        # pylint: disable=protected-access
-        assert builder._measure_price("external_insulation") == (100.0, 200.0)
-        assert builder._measure_price("windows") is None
-
     def test_the_request_cost_block_prices_the_envelope_subject(self) -> None:
         """The mockup's facade band times the facade's area is the subject's investment."""
         document = _mockup()
@@ -543,7 +536,7 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         applied = apply(request, request.measures, Whitelist.load())
 
         areas = ElementAreas.resolve(record, House.from_dict(applied.house))
-        layers = EnvelopeLayers.of(applied.layers, areas)
+        layers = EnvelopeLayers.of(applied.layers, areas, {layer.measure_id: InventoryPaths.package_measure_of(document, layer.measure_id) for layer in applied.layers})
         building = _building_areas(translated)
 
         assert not layers.unresolved()
@@ -567,7 +560,7 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         monkeypatch.setattr(SimulatedEnvelope, "information", lambda self: building)
 
         areas = ElementAreas.resolve(_building(), House.from_dict(applied.house))
-        layers = EnvelopeLayers.of(applied.layers, areas)
+        layers = EnvelopeLayers.of(applied.layers, areas, {layer.measure_id: InventoryPaths.package_measure_of(document, layer.measure_id) for layer in applied.layers})
 
         assert areas.area_of(ThermalElement.FACADE) == 100.0
         assert areas.area_of(ThermalElement.FLOOR) is None
@@ -1610,7 +1603,7 @@ class TestTheControllerIsPartOfTheBattery:
         assert controller.installation_year == battery.installation_year
         if stated is not None:
             assert controller.installation_year == stated
-        assert controller.replacement_cost_override_in_euro == UncertainValue.exact(0.0)
+        assert controller.replacement_cost_override_in_euro == UncertainValue.exact(0.0) and controller.removal_cost_in_euro == UncertainValue.exact(0.0)
         assert controller.replaced_by_asset_classes == []
 
     def test_a_replaced_battery_takes_its_controller_with_it(self) -> None:
@@ -2115,14 +2108,12 @@ class TestTheReferenceRenewsTheFabric(FabricPlan):
         assert door.lifetime_override_in_years == ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS
         assert door.lifetime_is_engine_fallback
         assert "EXTERIOR_DOOR" in built.subject_notes["envelope_door"]
-        # pylint: disable=import-outside-toplevel,protected-access
-        from hisim.economics.parameters import EconomicParameters
-        from hisim.economics.staged import LifeOrigin, StagedEvaluator
+        # pylint: disable=import-outside-toplevel
+        from hisim.economics.provenance import ProvenanceLedger
+        from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 
-        _life, origin = StagedEvaluator(CostDatabase(None))._service_life(
-            door, self.BASIS_YEAR, EconomicParameters(country="IE")
-        )
-        assert origin is LifeOrigin.ENGINE_FALLBACK
+        life = ServiceLifeLookup.of_subject(CostDatabase(None), "envelope_door", door, self.BASIS_YEAR, "IE", ProvenanceLedger())
+        assert life.origin is LifeOrigin.ENGINE_FALLBACK
 
 
 @pytest.mark.base

@@ -1,6 +1,6 @@
 # The condensing gas boiler with its modulating L1 controller and its space-heating buffer (D12 b, D25: the assembly
 # WITH the buffer), charging a DHW cylinder through its `dhw` circuit (D29: this assembly serves DHW; a boiler for
-# space heating only is an assembly of its own). Control is hardcoded here (D21): the Controller modulates the burner
+# space heating only is an assembly of its own; the conventional gas sibling is `heating/gas_conventional_boiler`). Control is hardcoded here (D21): the Controller modulates the burner
 # on the buffer temperature against the flow temperature the site's HeatingCurveController sets, and on the
 # cylinder temperature; it reads no energy manager, so the assembly offers no `ems_modifier`.
 #
@@ -18,10 +18,15 @@ description: Condensing gas boiler with a modulating controller and a parallel s
 
 parameters:
   power_in_watt:
-    {type: float, unit: WATT, default: AUTO, range: {min: 5000, max: 40000},
+    {type: float, unit: WATT, default: AUTO, range: {min: 2000, max: 40000},
      description: 'Maximal fuel input power (the heat delivered is this times the combustion efficiency); AUTO
        is the class law, sized from the heating load and the apartments.'}
-     # range: wall-hung condensing boilers of a flat (5 kW) up to a floor-standing one of a large old house (40 kW)
+     # range: the request's generator-power box, 2 to 40 kW (D35)
+
+  buffer_volume_in_liter:
+    {type: float, unit: LITER, default: AUTO, range: {min: 40, max: 1000},
+     description: 'Buffer volume; AUTO is 20 l per kW of the boiler maximal thermal power.'}
+     # range: covers the request's 50 to 1000 l buffer box and the 20 l/kW AUTO law down to the 40 l at 2 kW (D35)
 
 components:
   Boiler:
@@ -48,6 +53,7 @@ components:
     preset: buffer
     config:
       sizing_option: SIZE_ACCORDING_TO_GAS_HEATER           # sized from the boiler's maximal thermal power
+      volume_heating_water_storage_in_liter: {$param: buffer_volume_in_liter}
     inputs:
       - {$port: surroundings}                               # IndoorAirTemperatureInCelsius, UnheatedCellarTemperatureInCelsius
       - {$port: outside_air}                                # OutsideAirTemperatureInCelsius
@@ -58,8 +64,8 @@ interface:
   needs:
     surroundings:     {into: [Buffer], partner: Building}
                       # the house's air at the start of the step and its unheated cellar: the buffer loses its standby
-                      # heat against the one its location picks, and the house reads the heat it releases into the
-                      # heated zone (HeatToHeatedZoneInWatt) through a port of its own
+                      # heat against the one its location picks, and the Building selects the heat it releases into
+                      # the heated zone (HeatToHeatedZoneInWatt) through its HEAT_TO_BUILDING selector
     outside_air:      {into: [Buffer], partner: Weather}
                       # the outside air the buffer loses against when it stands outdoors; wired in every location
     heating_curve:    {into: [Controller], partner: HeatingCurveController}       # a set-point need (G1): supply set point and heating season
@@ -139,8 +145,10 @@ tests:
     - {output: Buffer.ThermalPowerFromSecondaryHeatGenerator, unit: WATT, min: -50000, max: 50000}   # zero here
   monotone:
     - {parameter: power_in_watt, kpi: Standby heat loss of Hot water storage, member: Buffer,
-       direction: increasing}
+       direction: increasing, applies_when: {buffer_volume_in_liter: [AUTO]}}
       # the buffer's volume follows the boiler's power (SIZE_ACCORDING_TO_GAS_HEATER): a larger vessel has more surface
+    - {parameter: buffer_volume_in_liter, kpi: Standby heat loss of Hot water storage, member: Buffer,
+       direction: increasing}                               # a larger vessel has more surface
   expect:
     - {kpi: Total Gas consumption (energy), member: Boiler, min: 85, max: 120}
       # 100.7 kWh measured at the defaults on the test day (1 January, Aachen), 12.9 kWh of it for DHW

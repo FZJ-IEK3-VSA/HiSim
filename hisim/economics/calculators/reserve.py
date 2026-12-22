@@ -3,14 +3,18 @@
 Under the OPERATING_ONLY installation context a perspective (one named way of looking at the costs) sees no capital
 expenditure. So that equipment wear is still charged, the replacements are levelized into a sinking fund: their present
 value, spread over years 1..T with the annuity factor, paid as an equal REPLACEMENT_RESERVE amount each year. The
-investment calculator collects the replacement flows even when their REPLACEMENT entries are suppressed.
+investment calculator collects the replacement flows even when their REPLACEMENT entries are suppressed. A reserve
+entry cites the records of the replacements it levels and of the interest rate and the horizon it discounts and
+annuitizes with.
 """
 
 from __future__ import annotations
 
-from typing import List, Tuple
+from typing import List, Sequence, Tuple
 
+from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.parameters import EconomicParameters
+from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.timeline import CashFlowEntry, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 
@@ -54,31 +58,40 @@ def build_replacement_reserve_entries(
     replacement_flows: List[Tuple[int, UncertainValue]],
     parameters: EconomicParameters,
     horizon: int,
+    flow_provenance_ids: Sequence[int],
+    ledger: ProvenanceLedger,
 ) -> List[CashFlowEntry]:
-    """Return the annual sinking-fund entries that cover the suppressed replacements.
+    """Return the annual sinking-fund entries that cover the suppressed replacements, citing what they are computed from.
 
     The amount is `a * sum_t(F_t / (1+i)^t)` with `a` the VDI 2067-1 annuity factor over the horizon: every replacement
     is discounted to today and the sum annuitized. The payment is level and nominal, not escalated, because it is
     already the annuity of escalated future prices. Only OPERATING_ONLY uses it; other perspectives charge the
-    replacements themselves.
+    replacements themselves. Every entry cites the records of the flows and those of the interest rate and the horizon,
+    which the discount and annuity factors are computed from.
 
     Args:
         replacement_flows: `(year, amount)` pairs from every subject's `InvestmentSchedule`, in collection order;
             amounts are nominal, escalated to their year and cost-positive, years relative to the investment date.
         parameters: Economic parameters; supply the discount factor and the annuity factor.
         horizon: Observation period T in years; one entry is emitted per year 1..T.
+        flow_provenance_ids: The records the flows are computed from (`InvestmentSchedule.reserve_provenance_ids` of
+            every subject).
+        ledger: The evaluation's ledger, holding (or given) the records of the interest rate and the horizon.
 
     Returns:
         T identical cost-positive REPLACEMENT_RESERVE entries in euro per year. An empty list still yields T zero
             entries.
     """
     reserve = replacement_reserve_amount(replacement_flows, parameters)
+    discounting_ids = [EngineDefaults.record(ledger, parameters, parameter) for parameter in EngineDefaults.DISCOUNTING_PARAMETERS]
+    provenance_ids = ProvenanceLedger.union_of_ids([flow_provenance_ids, discounting_ids])
     return [
         CashFlowEntry(
             year=year,
             amount_in_euro=reserve,
             category=CostCategory.REPLACEMENT_RESERVE,
             subject=ReserveConstants.RESERVE_SUBJECT,
+            provenance_ids=provenance_ids,
         )
         for year in range(1, horizon + 1)
     ]

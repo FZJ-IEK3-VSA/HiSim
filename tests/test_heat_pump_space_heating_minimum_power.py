@@ -67,15 +67,45 @@ class MinimumRecordingHeatPump(MoreAdvancedHeatPumpHPLib):
         with patch.object(self, "nominal_flow_operating_point", side_effect=recording_operating_point):
             return call_step()
 
-    def space_heating(self, conditions: HeatPumpStepConditions, timers: HeatPumpRunTimers, *, part_load_ratio: float) -> HeatPumpOperation:
+    def space_heating(
+        self,
+        conditions: HeatPumpStepConditions,
+        timers: HeatPumpRunTimers,
+        *,
+        part_load_ratio: float,
+        frost_capacity_and_cop_factor: float = 1.0,
+    ) -> HeatPumpOperation:
         """Tag the active circuit as space heating, then answer the step."""
         parent = super().space_heating
-        return self._record_circuit_step("heating_building", lambda: parent(conditions, timers, part_load_ratio=part_load_ratio))
+        return self._record_circuit_step(
+            "heating_building",
+            lambda: parent(
+                conditions,
+                timers,
+                part_load_ratio=part_load_ratio,
+                frost_capacity_and_cop_factor=frost_capacity_and_cop_factor,
+            ),
+        )
 
-    def hot_water(self, conditions: HeatPumpStepConditions, timers: HeatPumpRunTimers, *, part_load_ratio: float) -> HeatPumpOperation:
+    def hot_water(
+        self,
+        conditions: HeatPumpStepConditions,
+        timers: HeatPumpRunTimers,
+        *,
+        part_load_ratio: float,
+        frost_capacity_and_cop_factor: float = 1.0,
+    ) -> HeatPumpOperation:
         """Tag the active circuit as hot water, then answer the step."""
         parent = super().hot_water
-        return self._record_circuit_step("heating_dhw", lambda: parent(conditions, timers, part_load_ratio=part_load_ratio))
+        return self._record_circuit_step(
+            "heating_dhw",
+            lambda: parent(
+                conditions,
+                timers,
+                part_load_ratio=part_load_ratio,
+                frost_capacity_and_cop_factor=frost_capacity_and_cop_factor,
+            ),
+        )
 
 
 def heat_pump_with_hot_water(position: PositionHotWaterStorageInSystemSetup) -> MinimumRecordingHeatPump:

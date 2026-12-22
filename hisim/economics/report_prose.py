@@ -36,8 +36,8 @@ class SectionProse:
 class ReportProse:
     """Every section's explanation, keyed by the section name `ReportSections` publishes.
 
-    `SECTIONS` covers every entry of `ReportSections.ORDER` plus `Ledger heatmap`, a PNG in the audit outputs whose
-    caption can only use the `shows` paragraph. Keying by name makes a renamed section fail in `for_section` instead of
+    `SECTIONS` covers every entry of `ReportSections.ORDER` plus `Ledger heatmap`, an opt-in PNG beside the audit
+    outputs whose caption can only use the `shows` paragraph. Keying by name makes a renamed section fail in `for_section` instead of
     losing its explanation.
     """
 

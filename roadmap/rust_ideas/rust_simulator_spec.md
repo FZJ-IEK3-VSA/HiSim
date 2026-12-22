@@ -44,9 +44,9 @@ under active development.
 
 These gate everything in §3. All of them are small, and none requires a Rust toolchain except **M2**.
 
-- [ ] **M0 — per-element container costs on our CPython.** Read and write cost for `list`, → hisim-rust-ideas-9ks.23
+- [x] **M0 — per-element container costs on our CPython.** Read and write cost for `list`, → hisim-rust-ideas-9ks.23
   `array.array('d')`, `memoryview` format `'d'`, and numpy scalar indexing. Establishes where the
-  boxing conversion is cheapest to pay. Expected ordering (to be confirmed, not assumed): list
+  boxing conversion is cheapest to pay. Expected ordering (confirmed in §6): list
   fastest per element, every unboxed buffer slower, numpy slowest — which is why an unboxed buffer
   handed to Python is the wrong shape.
 - [ ] **M1 — call-site variants.** One representative component, four `i_simulate` bodies: → hisim-rust-ideas-9ks.24
@@ -266,6 +266,78 @@ Recorded so they are not re-proposed.
 - **D6 — a Rust binary embedding CPython** (`pyo3` with `auto-initialize`). Buys nothing during
   transition and costs interpreter discovery, venv/site-packages resolution and a new deployment
   story. Build a cdylib with maturin instead and let Python own the process.
+
+## 6. Measured results
+
+### M0 — per-element container costs
+
+Measured 2026-12-17 at `aec1ff8` on CPython 3.11.18 (numpy 2.4.6), Linux 6.8 x86_64, pinned to one CPU.
+Container size 141 (the measured setup's output count), scattered access stride 37, 1,000,000 elements per
+repeat, 3 warm-up passes and 15 timed repeats with `time.process_time_ns`; each figure is the fastest repeat,
+in ns per element, and the empty loop baseline (`for i in indices: pass`) is 5–6 ns (absolute ns vary with CPU
+model; the container ordering and ratios are what bear load). Read accumulates each element with `acc += c[i]`
+(staying a Python `float` for the first three containers and promoting `acc` to `numpy.float64` for numpy,
+reflecting the scalar-arithmetic contagion a Python component pays on numpy reads); write stores a Python `float`
+into the element.
+
+| Container | Read ns/element | Write ns/element |
+|---|---|---|
+| `list` | 20 | 12 |
+| `array.array('d')` | 33 | 37 |
+| `memoryview` format `'d'` | 34 | 25 |
+| numpy `float64` scalar indexing | 77 | 40 |
+
+The expected ordering holds: the list is fastest for both reads and writes, every unboxed buffer is slower,
+and numpy scalar indexing is slowest (about 4× the list on reads and 3× on writes; D1's earlier ~35 / ~130 ns
+figures included `SingleTimeStepValues` wrapper overhead, while M0 isolates bare indexing and confirms the same
+~3× ratio). The list stores and returns the boxed float directly; `array.array` and the `'d'` memoryview unbox
+each written Python float and allocate a new Python float on each read, while numpy wraps every read in a
+`numpy.float64` scalar (and promotes downstream arithmetic) and pays numpy scalar-indexing dispatch on writes.
+Among the buffers the memoryview's write is cheaper than `array.array`'s, but both are still slower than the
+list. This confirms that an unboxed buffer handed to Python is the wrong shape for per-element access: the
+conversion is better paid once per component in a tight Rust loop (O3), and numpy remains a poor value store
+(D1, D2).
+
+Reproduction snippet (run with `taskset -c 0 python3 ...`):
+
+```python
+import array, time, numpy as np
+
+size, stride, total = 141, 37, 1_000_000
+indices = [(i * stride) % size for i in range(total)]
+containers = {
+    "list": [float(i) for i in range(size)],
+    "array('d')": array.array("d", (float(i) for i in range(size))),
+    "memoryview('d')": memoryview(array.array("d", (float(i) for i in range(size)))),
+    "numpy": np.arange(size, dtype=np.float64),
+}
+
+def best_ns(fn, warmup=3, repeats=15):
+    for _ in range(warmup):
+        fn()
+    return min(
+        (t1 - t0) for _ in range(repeats)
+        for t0 in [time.process_time_ns()] for _ in [fn()] for t1 in [time.process_time_ns()]
+    ) / total
+
+def baseline():
+    for _ in indices:
+        pass
+
+print(f"{'empty loop':16s} {best_ns(baseline):.1f} ns")
+
+for name, c in containers.items():
+    def read(c=c):
+        acc = 0.0
+        for i in indices:
+            acc += c[i]
+        return acc
+    def write(c=c):
+        v = 1.5
+        for i in indices:
+            c[i] = v
+    print(f"{name:16s} read={best_ns(read):.1f} ns  write={best_ns(write):.1f} ns")
+```
 
 ---
 

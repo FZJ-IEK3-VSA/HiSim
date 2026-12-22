@@ -22,7 +22,6 @@ bslib==0.7
 psutil
 pydot
 graphviz
-utspclient==0.2.1
 html2image
 control
 plotly
@@ -36,11 +35,10 @@ cdsapi
 xarray
 pygfunction
 pyloadprofilegenerator==0.1.1
-portalocker
 pydantic
 # Assembly test harness (hisim/energy_system/assemblies/testing): the seeded Latin hypercube sample of an
 # assembly's parameter box (scipy.stats.qmc.LatinHypercube). Several components already use scipy.
-scipy>=1.17.1
+scipy>=1.18.1
 # Energy-system files (hisim/energy_system): the YAML read and write path. Also the worked-example
 # library, whose converter (tools/convert_worked_examples.py) writes the YAML fixtures that
 # tests/test_worked_examples.py reads (cost-spec-v2 §3.3).

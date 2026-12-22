@@ -23,6 +23,7 @@ import pytest
 from hisim.renovisor.apply import AddedLayer
 from hisim.components.building.building import Building
 from hisim.config import ComponentID, DisplayConfig
+from hisim.economics.provenance import ParameterOrigin, StatedProvenance
 from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
 from hisim.renovisor.capabilities import ProbeSet
@@ -118,9 +119,14 @@ def layers_of(*additions: AddedLayer) -> EnvelopeLayers:
     """
     areas = ElementAreas(
         areas={element: 100.0 for element in ThermalElement},
-        sources={element: "a test" for element in ThermalElement},
+        statements={element: StatedProvenance(ParameterOrigin.REQUEST, source_text="a test", detail="a test") for element in ThermalElement},
     )
-    return EnvelopeLayers.of(additions, areas)
+    return EnvelopeLayers.of(additions, areas, measure_paths_of(*additions))
+
+
+def measure_paths_of(*additions: AddedLayer) -> Dict[str, str]:
+    """Return a request path per measure of the additions, as if the package listed them in this order."""
+    return {addition.measure_id: f"package.measures[{index}]" for index, addition in enumerate(additions)}
 
 
 def a_material() -> Material:
@@ -293,7 +299,7 @@ def test_a_package_without_an_envelope_measure_has_no_embodied_carbon_field() ->
 
 def test_a_layer_with_no_element_area_makes_the_whole_figure_missing() -> None:
     """A partial sum over some of a building's insulation would read as the whole building's."""
-    areas = ElementAreas(areas={}, sources={})
+    areas = ElementAreas(areas={}, statements={})
     layers = EnvelopeLayers.of(
         (
             AddedLayer(
@@ -305,6 +311,7 @@ def test_a_layer_with_no_element_area_makes_the_whole_figure_missing() -> None:
             ),
         ),
         areas,
+        {"rolled_out_attic_insulation": "package.measures[0]"},
     )
 
     block = build(document_of({}), one_day(), layers)

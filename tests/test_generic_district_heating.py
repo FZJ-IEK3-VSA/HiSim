@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import pandas as pd
 import pytest
 
+from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
 from hisim.components.generic_district_heating import (
     DistrictHeating,
     DistrictHeatingConfig,
@@ -260,3 +262,95 @@ def test_the_connection_contributes_the_conventional_design_supply_class() -> No
     config.connected_load_in_w = 20000.0
     facts = DistrictHeatingConfig.sizing_facts(config, SizingContext())
     assert facts["generator_design_supply_class"] is lt.DesignSupplyClass.CONVENTIONAL
+
+
+@pytest.mark.base
+def test_the_controller_commits_the_mode_it_held_after_a_forced_pass() -> None:
+    """A forced pass must not discard the mode the step decided, or the next step loses the charge latch.
+
+    A forced pass republishes the outputs of the last unforced pass. Restoring the start-of-step mode into the
+    controller on every pass and saving that instead would commit a different mode than the output shows, and the
+    next step would ignore the running hot-water charge.
+    """
+    controller = given_default_controller_testee(with_warm_water=True)
+    stsv, fakes = AllInputsRig.build(controller)
+    step_values = {
+        DistrictHeatingController.WaterTemperatureInputFromHeatDistributionSystem: 30.0,
+        DistrictHeatingController.SpaceHeatingSupplyTemperatureSetInCelsius: 30.0,
+        DistrictHeatingController.HeatingSeason: 0.0,
+        DistrictHeatingController.WaterTemperatureInputFromWarmWaterStorage: 40.0,
+    }
+    controller.i_save_state()
+    controller.i_restore_state()
+    unforced = AllInputsRig.step(controller, stsv, fakes, step_values)
+    assert HeatingMode(unforced[DistrictHeatingController.OperatingMode]) is HeatingMode.DOMESTIC_HOT_WATER
+    controller.i_restore_state()
+    forced = AllInputsRig.step(controller, stsv, fakes, step_values, force_convergence=True)
+    assert forced[DistrictHeatingController.OperatingMode] == unforced[DistrictHeatingController.OperatingMode]
+    controller.i_save_state()
+    assert controller.previous_controller_mode is HeatingMode.DOMESTIC_HOT_WATER
+    controller.i_restore_state()
+    step_values[DistrictHeatingController.WaterTemperatureInputFromWarmWaterStorage] = 50.0
+    next_step = AllInputsRig.step(controller, stsv, fakes, step_values)
+    assert HeatingMode(next_step[DistrictHeatingController.OperatingMode]) is HeatingMode.DOMESTIC_HOT_WATER
+
+
+@pytest.mark.base
+def test_the_controller_decides_every_pass_from_the_start_of_step_mode() -> None:
+    """A second pass in the same step must decide from the start-of-step mode, not latch the first pass's mode.
+
+    The first pass sees a 40 °C tank and starts a hot-water charge. Raising the tank to 50 °C within the same step
+    must end the charge decision because the start-of-step mode was OFF; deciding from the first pass's mode would
+    keep charging to 60 °C.
+    """
+    controller = given_default_controller_testee(with_warm_water=True)
+    stsv, fakes = AllInputsRig.build(controller)
+    step_values = {
+        DistrictHeatingController.WaterTemperatureInputFromHeatDistributionSystem: 30.0,
+        DistrictHeatingController.SpaceHeatingSupplyTemperatureSetInCelsius: 30.0,
+        DistrictHeatingController.HeatingSeason: 0.0,
+        DistrictHeatingController.WaterTemperatureInputFromWarmWaterStorage: 40.0,
+    }
+    controller.i_save_state()
+    controller.i_restore_state()
+    first_pass = AllInputsRig.step(controller, stsv, fakes, step_values)
+    assert HeatingMode(first_pass[DistrictHeatingController.OperatingMode]) is HeatingMode.DOMESTIC_HOT_WATER
+    step_values[DistrictHeatingController.WaterTemperatureInputFromWarmWaterStorage] = 50.0
+    second_pass = AllInputsRig.step(controller, stsv, fakes, step_values)
+    assert HeatingMode(second_pass[DistrictHeatingController.OperatingMode]) is HeatingMode.OFF
+    assert controller.previous_controller_mode is HeatingMode.OFF
+
+
+@pytest.mark.base
+def test_get_cost_opex_rounds_the_total_heat_once_not_each_part() -> None:
+    """Catches district heating summing two rounded parts instead of rounding the total once.
+
+    76.531 kWh of space heat and 10.635 kWh of hot water total 87.166 kWh: rounding each part first gave
+    76.5 + 10.6 = 87.1 kWh; rounding the unrounded total once gives 87.2 kWh.
+    """
+    simulation_parameters = sim.SimulationParameters.one_day_only(2021, 3600)
+    config = DistrictHeatingConfig.preset_standard("DistrictHeating")
+    config.with_domestic_hot_water_preparation = True
+    config.connected_load_in_w = 20000.0
+    district_heating = DistrictHeating(simulation_parameters, config)
+    all_outputs = list(district_heating.outputs)
+
+    def output_index(field_name: str) -> int:
+        """Return the column index for ``field_name`` on this district heating component."""
+        for index, output in enumerate(all_outputs):
+            if output.component_name == district_heating.component_name and output.field_name == field_name:
+                return index
+        raise AssertionError(f"Expected output {field_name} not found in all_outputs")
+
+    data = {index: [0.0, 0.0] for index in range(len(all_outputs))}
+    data[output_index(DistrictHeating.ThermalOutputShPower)] = [38000.0, 38531.0]
+    data[output_index(DistrictHeating.ThermalOutputDhwPower)] = [10000.0, 635.0]
+
+    opex = district_heating.get_cost_opex(all_outputs=all_outputs, postprocessing_results=pd.DataFrame(data))
+
+    assert opex.consumption_for_space_heating_in_kwh == pytest.approx(76.5)
+    assert opex.consumption_for_domestic_hot_water_in_kwh == pytest.approx(10.6)
+    assert opex.total_consumption_in_kwh == pytest.approx(87.2)
+    factors = EmissionFactorsAndCostsForFuelsConfig.get_values_for_year(2021, "DE")
+    assert opex.co2_footprint_in_kg == pytest.approx(87.166 * factors.district_heating_footprint_in_kg_per_kwh)
+    assert opex.opex_energy_cost_in_euro == pytest.approx(87.166 * factors.district_heating_costs_in_euro_per_kwh)

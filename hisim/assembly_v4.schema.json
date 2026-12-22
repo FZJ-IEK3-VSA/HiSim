@@ -35,7 +35,9 @@
           {
             "not": {
               "enum": [
-                "priorities"
+                "priorities",
+                "installation_year",
+                "quote"
               ]
             }
           }
@@ -733,6 +735,7 @@
             "KWH_PER_TIMESTEP",
             "WATT_PER_METER",
             "WATT_PER_SQUARE_METER",
+            "WATT_PER_SQUARE_METER_PER_KELVIN",
             "WATT_HOUR_PER_SQUARE_METER",
             "METER_PER_SECOND",
             "METER",
@@ -973,6 +976,7 @@
             "KWH_PER_TIMESTEP",
             "WATT_PER_METER",
             "WATT_PER_SQUARE_METER",
+            "WATT_PER_SQUARE_METER_PER_KELVIN",
             "WATT_HOUR_PER_SQUARE_METER",
             "METER_PER_SECOND",
             "METER",

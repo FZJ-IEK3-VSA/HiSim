@@ -1,7 +1,7 @@
 # One PV array with its inverter; a house with several arrays imports it with one instance per request system id
 # (spec §10.4, #83). Where the inverter stands follows the building's technical room (its installation_location stays
 # AUTO, roadmap/device_location_spec.md) unless an import states inverter_location, so its loss goes into the heated
-# zone or out of the house; the building reads its HeatToHeatedZoneInWatt by a port of its own in every location, and
+# zone or out of the house; the Building selects its HeatToHeatedZoneInWatt through its HEAT_TO_BUILDING selector in every location, and
 # the modules' loss stays on the roof. The array's size is stated one way, a peak power or a share of the roof's PV potential: AUTO
 # power counts as unstated (spec §2.6), so the default is the twin's array, the whole roof (share 1.0); an importer
 # stating a power unstates the share (D27). The power law reads the roof area and the weather from the site by the
@@ -18,9 +18,10 @@ parameters:
   tilt_in_degree:
     {type: float, unit: DEGREES, default: 30, range: {min: 0, max: 90}, description: Tilt from horizontal.}
   power_in_watt:
-    {type: float, unit: WATT, default: AUTO, range: {min: 500, max: 30000},
+    {type: float, unit: WATT, default: AUTO, range: {min: 200, max: 100000},
      description: Peak power; AUTO is the roof share times the module density.}
-     # range: a balcony module (0.5 kWp) up to a large single-family roof (30 kWp)
+     # range: narrowed at the low end to 200 W so the battery's AUTO laws stay inside their own ranges,
+     # up to the request's 100 kW face-record power ceiling (D35)
   share_of_maximum_pv_potential:
     {type: float, unit: ANY, default: 1.0, range: {min: 0, max: 1},
      description: "Fraction (0..1) of the roof's PV potential the array covers, the alternative to the power."}
@@ -55,21 +56,21 @@ interface:
 
 tests:
   # One day at 900 s on the test weather (1 January, Aachen). The rooftop preset uses the generic PVWatts V5
-  # inverter (zero night standby, AC clipped at Pac0 = peak_power / 1.1 = 27.27 kW for 30 kWp); named microinverter
+  # inverter (zero night standby, AC clipped at Pac0 = peak_power / 1.1 = 90.91 kW for 100 kWp); named microinverter
   # overrides can draw a few watts of night standby.
   bounds:
-    - {output: PVSystem.ElectricityOutput, unit: WATT, min: -100, max: 33000}
-    - {output: PVSystem.ElectricityEnergyOutput, unit: WATT_HOUR, min: -25, max: 8250}     # per step: x 0.25 h
-    - {output: PVSystem.SolarPowerOnModulesInWatt, unit: WATT, min: 0, max: 180000}
-    - {output: PVSystem.DcPowerInWatt, unit: WATT, min: 0, max: 36000}
-      # the modules' DC power: at most 1.1x the box's 30 kWp, and never below zero
-    - {output: PVSystem.ModuleLossInWatt, unit: WATT, min: 0, max: 180000}
-      # the sun on the modules: the box's 30 kWp are 136 m² of 1.98 m² modules of 435 W, under at most about
-      # 1200 W/m² on the plane of the array, 164 kW; the module loss is that minus the DC power
-    - {output: PVSystem.HeatLossInWatt, unit: WATT, min: 0, max: 6000}
-    - {output: PVSystem.HeatToHeatedZoneInWatt, unit: WATT, min: 0, max: 6000}
-      # the DC minus the AC power: ~3 % efficiency loss plus PVWatts AC clipping above Pac0 = 27.27 kW (up to
-      # 5.73 kW at 33 kW DC); placed on the output of where the inverter stands, the other 0
+    - {output: PVSystem.ElectricityOutput, unit: WATT, min: -100, max: 110000}
+    - {output: PVSystem.ElectricityEnergyOutput, unit: WATT_HOUR, min: -25, max: 27500}     # per step: x 0.25 h
+    - {output: PVSystem.SolarPowerOnModulesInWatt, unit: WATT, min: 0, max: 600000}
+    - {output: PVSystem.DcPowerInWatt, unit: WATT, min: 0, max: 120000}
+      # the modules' DC power: at most 1.1x the box's 100 kWp, and never below zero
+    - {output: PVSystem.ModuleLossInWatt, unit: WATT, min: 0, max: 600000}
+      # the sun on the modules: the box's 100 kWp are about 453 m² of 1.98 m² modules of 435 W, under at most
+      # about 1200 W/m² on the plane of the array, 544 kW; the module loss is that minus the DC power
+    - {output: PVSystem.HeatLossInWatt, unit: WATT, min: 0, max: 20000}
+    - {output: PVSystem.HeatToHeatedZoneInWatt, unit: WATT, min: 0, max: 20000}
+      # the DC minus the AC power: ~3 % efficiency loss plus PVWatts AC clipping above Pac0 = 90.91 kW (up to
+      # about 19.1 kW at 110 kW DC); placed on the output of where the inverter stands, the other 0
   monotone:
     - {parameter: power_in_watt, kpi: PV production, direction: increasing}
       # more peak power, more yield on the same weather; PV production is a derived KPI (no member, spec §9.4)

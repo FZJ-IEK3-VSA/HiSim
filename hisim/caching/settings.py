@@ -1,7 +1,7 @@
 """Cache settings: the five environment variables the cache client reads, read in one place.
 
-The variables are described in ``roadmap/cache_service_spec.md`` §5 and follow the ``UTSP_URL`` /
-``UTSP_API_KEY`` precedent of a ``.env`` file in the repository root. All of them are optional. With none
+The variables are described in ``roadmap/cache_service_spec.md`` §5 and may be set in a ``.env`` file in the
+repository root. All of them are optional. With none
 set, HiSim uses only its default cache directory and behaves exactly as it did before the cache client
 existed; the server tier is an opt-in on top of that.
 

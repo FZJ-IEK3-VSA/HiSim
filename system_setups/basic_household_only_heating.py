@@ -16,6 +16,7 @@ from hisim.components import weather
 from hisim.components import building
 from hisim.components import generic_boiler
 from hisim.setup_rules.kinds import SetupKind
+from hisim.loadtypes import HeatDistributionSystemType
 
 
 __authors__ = "Maximilian Hillen"
@@ -127,7 +128,7 @@ def setup_function(my_sim: Any, my_simulation_parameters: Optional[SimulationPar
             )
         )
     )
-    my_heat_distribution_controller_config.heating_system = heat_distribution_system.HeatDistributionSystemType.RADIATOR
+    my_heat_distribution_controller_config.heating_system = HeatDistributionSystemType.RADIATOR
 
     my_heat_distribution_controller = heat_distribution_system.HeatDistributionController(
         my_simulation_parameters=my_simulation_parameters,

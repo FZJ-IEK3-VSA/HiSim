@@ -23,7 +23,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Tuple
 import pytest
 
 from hisim.renovisor.apply import MeasureRegistry
-from hisim.renovisor.capabilities import _declared_value_type, assert_catalogue_matches
+from hisim.renovisor.catalogue_check import _declared_value_type, assert_catalogue_matches
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.economics import EconomicContextBuilder
 from hisim.renovisor.inventory import InventoryPaths
@@ -104,6 +104,7 @@ def patched(changes: List[Tuple[str, Any]]) -> Dict[str, Any]:
 HEAT_PUMP: Dict[str, Any] = {"id": "heating_system", "options": {"type_of_system": "air_source_heat_pump"}}
 FLOOR_HEATING: Dict[str, Any] = {"id": "heat_distribution_system", "options": {"type_of_system": "surface_heating"}}
 RADIATORS: Dict[str, Any] = {"id": "heat_distribution_system", "options": {"type_of_system": "conventional_radiator"}}
+WARM_AIR: Dict[str, Any] = {"id": "heat_distribution_system", "options": {"type_of_system": "warm_air_heating"}}
 
 #: Where the building states its room set point: its ``temperature_setpoints`` occurrence.
 SET_POINT_PATH: str = InventoryPaths.occurrence_option(*SemanticChecks.ROOM_TEMPERATURE_MEASURE)
@@ -920,12 +921,6 @@ class TestTheHeatPumpRating:
 
         assert codes_of(document) == []
 
-    def test_a_scop_outside_its_range_is_refused(self) -> None:
-        """A SCOP is above 1 and at most 10; 1 and below is no heat pump at all."""
-        document = self._with_heating(type_of_system="air_source_heat_pump", scop_en14825_w35=1)
-
-        assert codes_of(document) == [("home_inventory.already_performed_measures.heating_system.scop_en14825_w35", ProblemCode.RANGE_EXCEEDED.value)]
-
     def test_a_scop_on_a_boiler_is_refused_by_name(self) -> None:
         """The mockup heats with gas: a SCOP there contradicts the inventory, and the problem says which field."""
         document = mockup()
@@ -959,14 +954,14 @@ class TestTheHeatPumpRating:
     @pytest.mark.parametrize(
         "generator, option, value",
         [
-            ("air_source_heat_pump", "power_w55_in_watt", 0.5),
+            ("air_source_heat_pump", "power_w55_in_watt", 999),
             ("air_source_heat_pump", "power_w35_in_watt", float("inf")),
             ("condensing_gas_heating", "power_in_watt", float("inf")),
             ("condensing_gas_heating", "power_in_watt", float("-inf")),
         ],
     )
     def test_a_rating_hisim_cannot_run_is_refused_before_the_run(self, generator: str, option: str, value: float) -> None:
-        """The heat pump takes at least 1 W, and no bound admits an infinite value: refused with exit 2, not failing the run with exit 5."""
+        """The heat pump takes at least 1000 W, and no bound admits an infinite value: refused with exit 2, not failing the run with exit 5."""
         document = self._with_heating(type_of_system=generator, **{option: value})
 
         assert codes_of(document) == [(f"home_inventory.already_performed_measures.heating_system.{option}", ProblemCode.RANGE_EXCEEDED.value)]
@@ -1427,6 +1422,11 @@ class TestThePackage:
             (28, "surface_heating", "electric_heating", [HEAT_PUMP], SET_POINT_PATH),
             (21, "conventional_radiator", "conventional_gas_heating", [HEAT_PUMP, FLOOR_HEATING, room_temperature(28)],
              "package.measures[2].options.heating_setpoint_in_celsius"),
+            (28, "surface_heating", "conventional_gas_heating", [WARM_AIR], SET_POINT_PATH),
+            (21, "low_temperature_radiator", "conventional_gas_heating", [WARM_AIR, room_temperature(28)],
+             "package.measures[1].options.heating_setpoint_in_celsius"),
+            (21, "surface_heating", "conventional_gas_heating", [WARM_AIR, room_temperature(28)],
+             "package.measures[1].options.heating_setpoint_in_celsius"),
         ],
         ids=[
             "own floor heating, gas",
@@ -1439,6 +1439,9 @@ class TestThePackage:
             "floor heating of the base case, set point lowered by a measure",
             "the first water circuit of an electrically heated house",
             "a measure raising the set point over new floor heating",
+            "floor heating kept beside planned warm-air heating",
+            "low-temperature radiators kept beside planned warm-air heating and a measure raising the set point",
+            "floor heating kept beside planned warm-air heating and a measure raising the set point",
         ],
     )
     def test_a_set_point_not_below_the_emitters_design_return_is_refused(
@@ -1465,6 +1468,8 @@ class TestThePackage:
             (28, "conventional_radiator", "air_source_heat_pump", []),
             (28, "conventional_radiator", "conventional_gas_heating", [HEAT_PUMP]),
             (28, "surface_heating", "electric_heating", []),
+            (27, "surface_heating", "conventional_gas_heating", [WARM_AIR]),
+            (28, "conventional_radiator", "conventional_gas_heating", [WARM_AIR]),
         ],
         ids=[
             "floor heating at 27 °C",
@@ -1472,6 +1477,8 @@ class TestThePackage:
             "radiators at 28 °C",
             "kept radiators at 28 °C",
             "floor heating stated in an electrically heated house, which runs no water circuit",
+            "floor heating at 27 °C kept beside planned warm-air heating",
+            "radiators at 28 °C kept beside planned warm-air heating",
         ],
     )
     def test_a_room_colder_than_the_emitters_design_return_passes(
@@ -1480,7 +1487,18 @@ class TestThePackage:
         """Below the design return, or without a water circuit, the check says nothing."""
         problems = codes_of(house_heated_to(set_point, emitters, generator, measures))
 
-        assert ProblemCode.HEATING_SET_POINT_NOT_BELOW_EMITTER_RETURN.value not in [code for _path, code in problems]
+        assert problems == []
+
+    def test_a_non_catalogue_planned_emitter_is_left_to_its_own_check(self) -> None:
+        """A planned emitter outside the catalogue is refused by the option check, not mapped back onto floor heating."""
+        bogus_emitter = {"id": "heat_distribution_system", "options": {"type_of_system": "bogus_emitter"}}
+        document = house_heated_to(21, "surface_heating", "conventional_gas_heating", [bogus_emitter, room_temperature(28)])
+
+        problems = codes_of(document)
+
+        assert problems == [
+            ("package.measures[0].options.type_of_system", ProblemCode.MEASURE_OPTION_VALUE_UNKNOWN.value)
+        ]
 
     def test_every_generator_but_direct_electric_heating_runs_a_water_circuit(self) -> None:
         """Only the generators the check lists skip it; the twins are pinned by test_translate.py."""

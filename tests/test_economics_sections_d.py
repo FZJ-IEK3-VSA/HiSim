@@ -370,7 +370,7 @@ class TestAnywayShareCaption:
     def test_a_run_that_credits_nothing_says_nothing(self, database):
         """Most runs have no replaced asset, and the section then carries no caption at all."""
         result = _greenfield_result(database)
-        assert not result.anyway_share_by_subject
+        assert not result.anyway_credits
         assert _anyway_share_caption(EvaluationMatrix(results={result.perspective_id: result})) == ""
 
     def test_a_share_below_100_percent_multiplies_out_and_is_explained(self, database):
@@ -384,15 +384,14 @@ class TestAnywayShareCaption:
         """
         matrix = _matrix_for(database, [_BROWNFIELD], _partial_share_inputs())
         result = next(iter(matrix.results.values()))
-        share = result.anyway_share_by_subject["Envelope.Windows"]
-        basis = result.anyway_basis_by_subject["Envelope.Windows"]
-        assert share == pytest.approx(0.4)
+        credit = result.anyway_credits["Envelope.Windows"]
+        assert credit.share == pytest.approx(0.4)
+        assert credit.basis_in_euro == pytest.approx(19_507.5)
+        assert credit.credit_in_euro == pytest.approx(7_803.0)
         caption = _anyway_share_caption(matrix)
-        assert f"Envelope.Windows 40% x {basis:,.0f} EUR = {share * basis:,.0f} EUR" in caption
+        assert "Envelope.Windows 40% x 19,508 EUR = 7,803 EUR" in caption
         assert "A share below 100 % means the measure was a first-time improvement" in caption
-        assert result.anyway_basis_kind_by_subject["Envelope.Windows"] == (
-            AnywayBasisKinds.LIKE_FOR_LIKE
-        )
+        assert credit.basis_kind == AnywayBasisKinds.LIKE_FOR_LIKE
         assert "<b>share x like-for-like cost = credit</b>" in caption
 
     def test_perspectives_that_credit_alike_collapse_to_one_sentence(self, database):

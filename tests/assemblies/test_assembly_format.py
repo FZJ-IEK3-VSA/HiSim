@@ -13,7 +13,14 @@ import yaml
 from hisim.energy_system.assemblies.reader import AssemblyReader
 from hisim.energy_system.assemblies.schema import AssemblySchemaBuilder, assembly_schema_is_current
 from hisim.energy_system.errors import EnergySystemFormatError
-from hisim.energy_system.imports_model import BindingVerbs, Port, PortKind
+from hisim.energy_system.imports_model import (
+    BindingVerbs,
+    ImportEntry,
+    InstallationYearBounds,
+    InstanceEntry,
+    Port,
+    PortKind,
+)
 from hisim.energy_system.loader import dump_energy_system, parse_energy_system
 from tests.assemblies.helpers import EMPTY_CONTRACT, Library, Mocks, Real, read_system, site
 
@@ -224,6 +231,83 @@ def test_the_verbs_model_refuses_a_port_under_two_verbs() -> None:
 
 @pytest.mark.assemblies
 @pytest.mark.parametrize(
+    ("beside", "field"),
+    [
+        ({"parameters": {"azimuth_in_degree": 90}}, "parameters"),
+        ({"installation_year": 2025}, "installation_year"),
+        ({"quote": {"source": "mock"}}, "quote"),
+    ],
+    ids=lambda value: value if isinstance(value, str) else "case",
+)
+def test_the_import_model_refuses_instances_beside_import_level_fields(beside: dict, field: str) -> None:
+    """Catches a programmatic ImportEntry that the reader refuses and that would silently lose its import-level field."""
+    instances = {"east": InstanceEntry(name="east")}
+    valid = ImportEntry(name="pv", assembly="mock/labelled_array", instances=instances)
+    assert valid.to_document() == {"assembly": "mock/labelled_array", "instances": {"east": {}}}
+    with pytest.raises(pydantic.ValidationError, match=f"instances.*{field}.*each instance states its own"):
+        ImportEntry(name="pv", assembly="mock/labelled_array", instances=instances, **beside)
+
+
+@pytest.mark.assemblies
+@pytest.mark.parametrize("reserved", ImportEntry.RESERVED_KEYS)
+@pytest.mark.parametrize("factory", ["instance", "import"])
+def test_the_model_refuses_reserved_keys_as_ordinary_parameters(factory: str, reserved: str) -> None:
+    """Catches two contradictory years in one entry, which to_document would silently collapse into one."""
+    with pytest.raises(pydantic.ValidationError, match=f"reserved.*{reserved}.*cannot also be a parameter"):
+        if factory == "instance":
+            InstanceEntry(name="east", parameters={reserved: 2025})
+        else:
+            ImportEntry(name="pv", assembly="mock/labelled_array", parameters={reserved: 2025})
+
+
+@pytest.mark.assemblies
+@pytest.mark.parametrize("reserved", ImportEntry.RESERVED_KEYS)
+def test_the_reader_refuses_reserved_keys_inside_import_parameters(reserved: str) -> None:
+    """Catches a reserved field written inside parameters, bypassing the import or instance reserved field."""
+    with pytest.raises(EnergySystemFormatError, match=f"reserved.*{reserved}.*cannot also be a parameter"):
+        read_system(site(imports=f"pv: {{assembly: pv/array, parameters: {{{reserved}: 2025}}}}"))
+
+
+@pytest.mark.assemblies
+def test_the_import_model_refuses_an_explicitly_empty_instances_mapping() -> None:
+    """Catches an import that serializes to a document the reader refuses and expands to no members."""
+    with pytest.raises(pydantic.ValidationError, match="empty instances mapping.*at least one instance"):
+        ImportEntry(name="pv", assembly="mock/labelled_array", instances={})
+
+
+@pytest.mark.assemblies
+@pytest.mark.parametrize("year", [0, -1, 199, InstallationYearBounds.MINIMUM - 1, InstallationYearBounds.MAXIMUM + 1])
+@pytest.mark.parametrize("form", ["import", "instance"])
+def test_an_implausible_installation_year_is_refused_in_the_file_and_the_model(form: str, year: int) -> None:
+    """Catches a typo year silently selecting the 1970s boiler row instead of failing loudly."""
+    if form == "import":
+        text = site(imports=f"boiler: {{assembly: test/boiler_and_controller, installation_year: {year}}}")
+        with pytest.raises(pydantic.ValidationError, match="installation_year.*outside"):
+            ImportEntry(name="boiler", assembly="test/boiler_and_controller", installation_year=year)
+    else:
+        text = site(
+            imports=(
+                "boiler:\n"
+                "  assembly: test/boiler_and_controller\n"
+                f"  instances:\n    old: {{installation_year: {year}}}\n"
+            )
+        )
+        with pytest.raises(pydantic.ValidationError, match="installation_year.*outside"):
+            InstanceEntry(name="old", installation_year=year)
+    with pytest.raises(EnergySystemFormatError, match=f"installation year {year} lies outside"):
+        read_system(text)
+
+
+@pytest.mark.assemblies
+@pytest.mark.parametrize("year", [InstallationYearBounds.MINIMUM, 1950, 2026, InstallationYearBounds.MAXIMUM])
+def test_a_plausible_installation_year_is_read_at_every_boundary(year: int) -> None:
+    """Catches a range check that refuses the endpoints or a plausible old or planned year."""
+    model = read_system(site(imports=f"boiler: {{assembly: test/boiler_and_controller, installation_year: {year}}}"))[0]
+    assert model.imports["boiler"].installation_year == year
+
+
+@pytest.mark.assemblies
+@pytest.mark.parametrize(
     ("fields", "names"),
     [
         ({"kind": PortKind.PROVIDED}, ("provided port 'x'", "None", "Member.Output")),
@@ -290,6 +374,11 @@ def test_every_port_kind_is_read_with_the_fields_it_lowers_by(tmp_path: Path) ->
     text = site(Mocks.WEATHER, imports="later: {assembly: pv/array, observes: [{component_type: PV}]}")
     observes = read_system(text)[0].imports["later"].observes
     assert observes is not None and observes.to_document() == [{"component_type": ["PV"]}]
+    entry_text = site(Mocks.WEATHER.replace("}", ", observes: [{flow: HEAT_TO_BUILDING}]}"))
+    entry_model = read_system(entry_text)[0]
+    entry_observes = entry_model.components["Weather"].observes
+    assert entry_observes is not None and entry_observes.to_document() == [{"flow": ["HEAT_TO_BUILDING"]}]
+    assert parse_energy_system(dump_energy_system(entry_model)) == entry_model
 
 
 @pytest.mark.assemblies
@@ -331,3 +420,12 @@ def test_the_assembly_schema_admits_no_cut_construct(extra: str) -> None:
     """Catches the assembly schema admitting what the v1 reader refuses."""
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(yaml.safe_load(MINIMAL + extra), AssemblySchemaBuilder().build())
+
+
+@pytest.mark.assemblies
+@pytest.mark.parametrize("reserved", ImportEntry.RESERVED_KEYS)
+def test_the_assembly_schema_refuses_reserved_parameter_names(reserved: str) -> None:
+    """Catches the published assembly schema accepting parameters the runtime library check refuses."""
+    text = MINIMAL + f"parameters: {{{reserved}: {{type: string, default: x, description: d}}}}\n"
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(yaml.safe_load(text), AssemblySchemaBuilder().build())

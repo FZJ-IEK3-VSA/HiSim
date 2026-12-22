@@ -349,12 +349,12 @@ line names.
   stated or after the package, is refused (`heating.set_point.not_below_emitter_return`, exit 2):
   floor heating, and the low-temperature radiator written as it, return at 28 °C.
 - **A heat pump is rated at the supply its emitters need on the design day**, T_dd, the heating
-  curve at the design temperature, but not below the twins' 52 °C: the translator writes
-  max(T_dd, 52 °C) as its `flow_temperature_in_celsius` (owner decision 2026-12-01, kept so that the
-  recorded twins' rating point does not move with the sourced capacity law; the former capacity surface
-  rated a machine at W35 23.5 % smaller than at W52 and left floor-heating houses underheated). T_dd is reported under
-  `house.heating.design_day_supply_temperature_in_celsius`, without a target, its note naming the
-  heat pump's field and the rating written there (a derived line, in v1's spelling). A stated
+  curve at the design temperature: the translator writes T_dd as its `flow_temperature_in_celsius`
+  (bead hisim-renovisor-drop-52c-rating-floor-3c7r dropped the former 52 °C floor now that the
+  relative-capacity law replaced hplib's capacity surface, so floor-heated houses rate at 35 °C). T_dd
+  is reported under `house.heating.design_day_supply_temperature_in_celsius`, with the heat pump's
+  field as its target and its note naming the rating written there (a derived line, in v1's
+  spelling). A stated
   `heat_distribution_system.design_flow_temperature_in_celsius` is not used, for any generator: on a
   heat pump by design (`deliberate`), on a boiler until bead hisim-component-physics-4g9.4, on district
   heating by design (the substation follows the heating curve) and on direct electric heating because
@@ -431,10 +431,11 @@ leaves the energy system unchanged (`no_effect`). The `announced` column of a pr
 conditions that gave the status, e.g. `not_implemented_yet (where
 home_inventory.already_performed_measures.heating_system.type_of_system = "electric_heating")`.
 
-CI runs it (`.github/workflows/path-verification.yml`) on every push to `main`, on every pull
-request that targets `main`, and by hand (`workflow_dispatch`); a stacked pull request, whose base
-is another branch, is verified by dispatching the workflow on its branch. Each run uploads the
-directory as the artifact **`path-verification-report`**.
+CI runs it inside the `pytest (renovisor-probes)` job of `tests.yml` on RenoVisor-relevant pull requests
+that target `main` (and stacked `bot/**` pull requests labeled `run-ci`), selected by `scripts/ci_changes.py`,
+and by hand (`workflow_dispatch`); the same single probe pass also builds the capability document and the
+translation map. The job writes the report
+under `results/path-verification-report/` and uploads it as the artifact **`path-verification-report`**.
 
 ## The measure catalogue
 
@@ -484,7 +485,9 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   building's area and orientation. `battery_system.state_of_health_in_percent` is, by the
   catalogue's definition, the usable capacity in percent of the rated one: the translator writes rated
   capacity × share into `Battery`'s capacity, which the capacity line reports as its value, and keeps the
-  inverter at the rated battery's 0.5 C. The battery is priced, and its embodied CO2 counted, at the rated
+  inverter at the rated battery's 0.5 C. The translator pins both numbers itself, unchanged by the class's
+  consumption-and-PV sizing law (`hisim-battery-sizing-plausible-c0e1`), so a run it writes keeps the
+  translator's stated or days-based capacity. The battery is priced, and its embodied CO2 counted, at the rated
   capacity, the size bought: the economic context declares it to the engine (`purchased_sizes_by_subject`),
   for a battery the plan installs and for the building's own. A building's battery stating it as null is
   simulated as new, `defaulted` with 100. A planned `cavity_wall_insulation` states no thickness (contract
@@ -625,7 +628,14 @@ every envelope element with an area that no measure replaces is a cost subject `
 service life (the engine's fallback, `service_life_origin: engine_fallback`, where it has none), dated
 from its `installation_year` (mid-life when the request states none), on the reference and on every
 stage that keeps it. The renewal is unpriced: HiSim prices no envelope work, and a cost band reaches
-the translator only on a measure, so the row states the due years and no money. Its `asset_class` is
+the translator only on a measure, so the row states the due years and no money. A measure's band is recorded in
+`cost_provenance.json` as a `REQUEST` value stating the band's `source`, and each element's area as the request's
+where the request states it, as the Building's simulated TABULA area where it does not. A `REQUEST` value read
+from one request field carries its JSON Pointer, `request_pointer` (`/package/measures/2/cost` for the band,
+`/home_inventory/building_config/envelope_details/facade/area_in_m2` for the facade's area); in a staged plan
+`request_stage` names the stage whose request that is. A value the translator computes from several fields (the
+battery's rated capacity, a placement, an insulated U-value, the array's peak power) is its `CONFIG_OVERRIDE`, "the
+translator's computation from the calculation request: ...", with no pointer. A kept element's `asset_class` is
 the cost class of the like-for-like renewal product that dates those years (a double-glazed window is
 `WindowsTripleGlazed`, a pitched roof `WarmRoofInsulation`), not a description of the element the
 house has; name such a row by its `subject` (renovisorissues #69). The plan is priced by
@@ -692,6 +702,16 @@ Every `by_subject[]` row also carries `fixed_operation_in_euro` (schema version 
 `hisim-cost-data-l07.1`) for the subject's `FIXED_OPERATION` NPV (such as metering fees and chimney
 sweeps), separate from `maintenance_in_euro`, so a subject's category columns keep summing to
 `npv_in_euro`.
+
+Schema version 14 (renovisorissues #145) adds, last, the inputs of every figure:
+`value_inputs` maps the JSON Pointer of a figure, or of a row of a series, to the ids of its inputs
+(a figure without a pointer of its own takes the list of its longest prefix, e.g.
+`/plan/annual/3` for every figure of that row; an empty list beside a zero says nothing was
+booked); `input_values` lists every cited record of `cost_provenance.json` under its id, with an
+English label, the value, unit, origin and evidence and, for a value read from a calculation
+request, `request_pointer` into the request of stage `request_stage`; `input_sources` lists the
+sources they cite. No other key changes. `hisim/economics/staged_inputs.py` builds them and refuses
+to write a document with a band that has no list.
 
 `plan_start_year` (a calendar year, 1900–2100) is the year the plan starts in, the reader's own
 "now". Every `annual[].calendar_year` of the result is `plan_start_year + year`, and `null` when

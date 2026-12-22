@@ -34,10 +34,10 @@ writers, matplotlib's ``savefig`` -- they all end in one of those), ``os.mkdir``
 ``os.utime`` and ``os.chown``, links, ``os.truncate``, the ``shutil`` copy, move, remove and
 archive functions, and ``sqlite3.connect`` (allowed outside the registry's directories only when
 the database is opened read-only, ``file:...?mode=ro``). Writing to a device file (``os.devnull``,
-a character or block device below ``/dev``) is allowed; anything else below ``/dev`` -- ``/dev/shm``
-is an ordinary directory -- is not. The hook cannot be removed again, so it is installed once,
-lazily, the first time a guard is switched on -- a process that never runs a calculation (a plain
-unit test) never gets it -- and it consults a context-local *active guard* that
+the Windows NUL device, a character or block device below ``/dev``) is allowed; anything else below
+``/dev`` -- ``/dev/shm`` is an ordinary directory -- is not. The hook cannot be removed again, so it
+is installed once, lazily, the first time a guard is switched on -- a process that never runs a
+calculation (a plain unit test) never gets it -- and it consults a context-local *active guard* that
 :meth:`WriteGuard.calculation` sets for the length of one calculation. Without an active guard the
 hook returns at once. Reading is never restricted.
 
@@ -76,7 +76,7 @@ each redirect is derived from the registry whenever it changes:
 without an audit event. HiSim starts two during a calculation, and both are pointed at the
 calculation's directories: the local LoadProfileGenerator, which computes in its own directory below
 the cache directory, next to the binaries it is copied from (see
-:mod:`hisim.components.pylpg_workspace`), and Graphviz's ``dot``, which writes the system chart
+:mod:`hisim.lpg.workspace`), and Graphviz's ``dot``, which writes the system chart
 straight into the result directory (:meth:`hisim.postprocessing.system_chart.SystemChart.render_png`).
 Nor are writes through a file descriptor opened *before* the calculation started: the check is made
 when a file is opened, so a descriptor opened earlier and written during the calculation passes
@@ -99,9 +99,10 @@ import sysconfig
 import tempfile
 import threading
 import urllib.parse
+from collections.abc import Hashable
 from contextvars import ContextVar
 from types import FrameType
-from typing import Any, ClassVar, Dict, Hashable, Iterable, Iterator, List, Optional, Sequence, Set, Tuple, Union
+from typing import Any, ClassVar, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple, Union
 
 from hisim import log
 
@@ -596,9 +597,22 @@ class WriteGuard:
         return self.directories.allowed_directories
 
     @staticmethod
-    def _is_device(path: str) -> bool:
-        """Whether *path* is ``os.devnull`` or an existing character or block device."""
-        if path == os.devnull:
+    def _is_windows_null_device(path: str) -> bool:
+        r"""Whether *path* spells the Windows NUL device (``nul``, ``NUL``, ``\\.\nul``, ``<dir>\nul``).
+
+        Every ``\\?\`` extended-length path and UNC path (``\\server\share\...``) is refused:
+        under ``\\`` only the exact device path ``\\.\nul`` is recognized. Win32 aliases such as
+        ``nul.txt`` or ``nul.`` stay fail-closed.
+        """
+        text = path.casefold().replace("/", "\\")
+        if text.startswith("\\\\"):
+            return text == "\\\\.\\nul"
+        return text == "nul" or text.endswith("\\nul")
+
+    @classmethod
+    def _is_device(cls, path: str) -> bool:
+        """Whether *path* is ``os.devnull``, the Windows NUL device or an existing device below ``/dev``."""
+        if path == os.devnull or (os.name == "nt" and cls._is_windows_null_device(path)):
             return True
         if os.name != "posix" or not path.startswith("/dev/"):
             return False
@@ -819,8 +833,8 @@ class WriteGuard:
         guard = cls(label=label, directories=directories, mode=cls.mode_from_environment() if mode is None else mode)
         cls._install_hook()
         # The first gettempdir() of a process probes the candidate directories by creating and
-        # deleting a file in each; a library imported mid-calculation (portalocker evaluates it as a
-        # default argument) would otherwise make that probe the calculation's write. It is the
+        # deleting a file in each; a library imported mid-calculation that evaluates it as a
+        # default argument would otherwise make that probe the calculation's write. It is the
         # interpreter's, it leaves nothing behind, and it happens here, before the guard is on.
         tempfile.gettempdir()
         token = cls._active.set(guard)

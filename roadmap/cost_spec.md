@@ -723,8 +723,8 @@ exports — no separate query language.
 result directory, with no re-run. KPI payloads for the webtool do *not* embed provenance (size);
 they are addressable by (perspective, field), which `explain` resolves against the stored ledger.
 
-**Guarantees, enforced not hoped for** (§9.6): every non-`SIMULATION_OUTPUT`,
-non-`ENGINE_DEFAULT` record has at least one resolvable source id — a datapoint without a source
+**Guarantees, enforced not hoped for** (§9.6): every non-`SIMULATION_OUTPUT`
+record has at least one resolvable source id (engine defaults too, since `roadmap/cost_provenance_spec.md` step 3) — a datapoint without a source
 cannot enter a calculation without failing CI or strict-mode runs; unknown source ids and orphaned
 registry entries fail schema validation; `retrieved` dates feed staleness warnings for all data
 files, not just subsidy catalogs. Cost: the ledger is built once per variant in the structure pass;
@@ -766,6 +766,7 @@ class ExistingAsset:
     size_unit: Units
     installation_year: int                  # → age, remaining life, replacement schedule
     replacement_cost_override_in_euro: Optional[UncertainValue] = None   # scalar accepted = exact (§3.9)
+    removal_cost_in_euro: Optional[UncertainValue] = None   # wins over the row's; required without a row
     is_functional: bool = True              # feeds subsidy conditions (e.g. "functioning oil boiler")
 ```
 
@@ -774,7 +775,8 @@ Brownfield rules:
   maintenance, energy, and a replacement at `service_life − current_age` (like-for-like, at
   then-escalated prices).
 - Components that *replace* an existing asset contribute full investment plus the old asset's
-  `removal_cost`. The written-off residual book value of the replaced asset is reported separately
+  `removal_cost`: the register entry's `removal_cost_in_euro` if stated, else the old class's device row;
+  with neither the evaluation fails rather than book 0 (cost provenance spec D6). The written-off residual book value of the replaced asset is reported separately
   (`sunk_cost_written_off_in_euro`) but excluded from decision KPIs — sunk costs must not distort the
   comparison, yet researchers want to see them.
 - **Anyway-cost (Sowieso-Kosten) credit**: if the replaced asset had ≤ `anyway_threshold_years`
@@ -1806,8 +1808,8 @@ slot reproduces the legacy numbers), `EconomicEvaluator` with the canonical time
 context, SYSTEM actor, flat-percentage subsidy shim (reproducing today's behavior), and the
 compatibility adapter of §10.0 rule 4. **The flat-percentage shim is retired (2026-09-24, owner
 decision on the PR #799 review):** with no subsidy catalogue nothing is booked, on every path —
-evaluator, postprocessing bridge, CLI, reports and scenarios. `legacy_flat_subsidy_share` is kept in
-the device data and still loaded, but read by no calculation, until its removal. The provenance ledger, `explain` API and `sources.json`
+evaluator, postprocessing bridge, CLI, reports and scenarios. The retired `legacy_flat_subsidy_share`
+field was removed from the device data, `DeviceEntry` and the loader (hisim-orsv). The provenance ledger, `explain` API and `sources.json`
 registry (§3.10) also ship in this phase: the citation lists currently in `configuration.py`
 docstrings ([20], [22], …) are migrated 1:1 into registry entries during the data migration, so the
 mandatory-source CI check is green from the first commit. Real min/max ranges are then filled in per

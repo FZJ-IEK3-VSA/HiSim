@@ -143,7 +143,9 @@ class Simulator:
             my_simulation_parameters: Simulation parameters controlling timesteps,
                 duration, etc. May be None if set later via set_simulation_parameter.
             setup_function: Name of the setup function to call within the module.
-            my_module_config: Optional module configuration identifier.
+            my_module_config: Optional path to the module configuration JSON file, as a string,
+                or None when no module configuration was given. A setup reads it through
+                ``read_in_configs`` and leaves it unchanged; it never holds a decoded config.
             force_log_connections: If True, forces logging of component connections.
             simulation_repository: The run's repository, which every added component shares
                 (:meth:`add_component`). A caller that sizes the system before it builds the simulator creates it first
@@ -176,7 +178,10 @@ class Simulator:
         self.setup_function = setup_function
         self.module_filename = module_filename
         self.module_directory = module_directory
-        self.my_module_config = my_module_config
+        #: The path to the module configuration JSON file, or ``None`` when no configuration was
+        #: given. It holds only a path string or ``None``, never a decoded configuration: a setup
+        #: reads it through ``read_in_configs`` and does not replace it.
+        self.my_module_config: Optional[str] = my_module_config
         #: Name of the scenario this run represents, carried into post-processing as the
         #: pyam "scenario" column. A Python setup
         #: function sets it on the simulator it is handed (the building-sizer setups write
@@ -1171,7 +1176,9 @@ class Simulator:
 
         A target that declares no default connections, or none from any source of the run, is
         connected to nothing here; the setup rule ``CB-07`` (``hisim/setup_rules/components.py``)
-        refuses it before the first step.
+        refuses it before the first step. If more than one source of a class matches a static
+        default connection, applying them all would let the last source overwrite the earlier ones
+        on the same target inputs, so the ambiguity is refused rather than silently resolved.
 
         Args:
             source_component_list: Candidate source components to connect from, in the order of the run.
@@ -1179,12 +1186,32 @@ class Simulator:
 
         Raises:
             TypeError: If target_component is not a Component or DynamicComponent.
+            ValueError: If more than one source component matches one class-keyed default connection.
         """
         if not isinstance(target_component, cp.Component):
             raise TypeError(
                 f"Type {type(target_component)} of target_component should be Component or Dynamic Component."
             )
         target_default_connection_dict: Dict[str, List[cp.ComponentConnection]] = target_component.default_connections
+        matches_by_class: Dict[str, List[cp.Component]] = {}
+        for source_component in source_component_list:
+            source_classname = source_component.get_classname()
+            if source_classname in target_default_connection_dict:
+                matches_by_class.setdefault(source_classname, []).append(source_component)
+        for source_classname, matching_sources in matches_by_class.items():
+            if len(matching_sources) <= 1:
+                continue
+            source_names = ", ".join(sorted(source.component_name for source in matching_sources))
+            target_inputs = sorted(
+                {connection.target_input_name for connection in target_default_connection_dict[source_classname]}
+            )
+            raise ValueError(
+                f"Ambiguous automatic default connections for {target_component.component_name}: "
+                f"{len(matching_sources)} components of class '{source_classname}' ({source_names}) "
+                f"match its default connections to {target_inputs}. Connecting them all would let one "
+                "silently overwrite another. Wire the intended source explicitly and add the target "
+                "with connect_automatically=False."
+            )
         # go through all registered components; a source whose class the target names is connected
         for source_component in source_component_list:
             if source_component.get_classname() in target_default_connection_dict:

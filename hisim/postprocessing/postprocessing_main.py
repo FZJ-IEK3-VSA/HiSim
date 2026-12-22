@@ -237,6 +237,9 @@ class PostProcessor:
                 generate_report=(
                     PostProcessingOptions.LIFECYCLE_COST_REPORT in ppdt.post_processing_options
                 ),
+                audit_heatmap=(
+                    PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP in ppdt.post_processing_options
+                ),
             )
         except Exception as err:  # pylint: disable=broad-except
             # Asking for lifecycle costs is opt-in, so an answer that cannot be produced is a
@@ -459,11 +462,8 @@ class PostProcessor:
         # get_cost_capex mutates component configs as a side effect (overwrite_config_values...)
         # and would contaminate the facts the new engine reads (§10.0 rule 4). The parity
         # report, which needs the legacy CSVs, is written in a second block further down.
-        # LIFECYCLE_COST_REPORT implies the computation and adds the human-readable reports.
-        if (
-            PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS in ppdt.post_processing_options
-            or PostProcessingOptions.LIFECYCLE_COST_REPORT in ppdt.post_processing_options
-        ):
+        # LIFECYCLE_COST_REPORT and LIFECYCLE_COST_AUDIT_HEATMAP imply the computation and add files.
+        if PostProcessingOptions.requests_lifecycle_costs(ppdt.post_processing_options):
             self.compute_lifecycle_costs(ppdt, energy_balance)
 
         if PostProcessingOptions.COMPUTE_OPEX in ppdt.post_processing_options:
@@ -511,9 +511,9 @@ class PostProcessor:
         # (read-only) against the facts the lifecycle engine captured BEFORE the legacy path
         # ran, so legacy config mutation cannot fake agreement.
         if (
-            PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS in ppdt.post_processing_options
-            or PostProcessingOptions.LIFECYCLE_COST_REPORT in ppdt.post_processing_options
-        ) and PostProcessingOptions.COMPUTE_CAPEX in ppdt.post_processing_options:
+            PostProcessingOptions.requests_lifecycle_costs(ppdt.post_processing_options)
+            and PostProcessingOptions.COMPUTE_CAPEX in ppdt.post_processing_options
+        ):
             try:
                 write_parity_from_stored_inputs = _load_attribute(
                     "hisim.economics.bridge", "write_parity_from_stored_inputs"

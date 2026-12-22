@@ -336,8 +336,8 @@ protect. So far only `basic_household` is *proven* offline + KPI-complete +
 deterministic — the rest of your chosen list needs to be checked, and that's
 what the validator is for (not to pick setups, only to vet the ones you picked).
 
-`scripts/golden_validate.py` (new, opt-in) — for each setup **currently listed in
-`golden_config.json`**:
+`scripts/golden_validate.py` (new, opt-in) — pass `--setup <id>` to vet one setup
+**currently listed in `golden_config.json`**:
 
 1. Runs it (short horizon) with `[COMPUTE_KPIS, WRITE_KPIS_TO_JSON]`, **UTSP unset**.
 2. Records: runs offline? / KPI computation succeeds? / `all_kpis.json` produced?
@@ -350,9 +350,11 @@ what the validator is for (not to pick setups, only to vet the ones you picked).
 Workflow: edit the list → run the validator → fix or drop the ones it flags →
 bless. Adding a setup later is the same loop: append to the list, validate, bless.
 
-> Optional convenience: the validator can also be pointed at *all*
-> `system_setups/*.py` (`--scan-all`) to suggest candidates, but the authoritative
-> list is always the one you hand-maintain in `golden_config.json`.
+> The validator has no auto-discovery mode: it checks only the setups listed in
+> `golden_config.json`, and requires `--setup <id>` to probe one at a time. `scripts/golden_check.py`
+> is the authoritative gate: it runs pairs in child processes when `--jobs` is above 1 (as CI
+> does), sequentially in this process at the default `--jobs 1`, and compares against the
+> committed goldens with tolerance.
 
 ## 10. Blessing workflow (`golden-update.yml`)
 

@@ -22,7 +22,7 @@ from tests import functions_for_testing as fft
 def test_building_scalability() -> None:
     """Verify building envelope surfaces scale linearly with conditioned floor area.
 
-    Constructs a default German single-family home with occupancy (LPG UTSP connector)
+    Constructs a default German single-family home with occupancy (LPG connector)
     and Aachen weather, simulates one timestep at a baseline conditioned floor area of
     121.2 m², then re-runs the building for scaling factors 1, 5, and 12. Asserts that:
       - opaque envelope surfaces (facade, roof, floor) scale by the factor, and

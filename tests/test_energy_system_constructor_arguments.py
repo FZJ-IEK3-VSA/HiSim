@@ -37,7 +37,7 @@ from typing import Any, Callable, Dict, List
 from dataclasses_json import dataclass_json
 
 import pytest
-from utspclient.helpers.lpgdata import ChargingStationSets, Households
+from pylpg.lpgdata import ChargingStationSets, Households
 
 from hisim import loadtypes as lt
 from hisim.component import Component, SingleTimeStepValues
@@ -110,7 +110,7 @@ MULTI_APARTMENT_ENTRY = """  Occupancy:
     class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
     constructor:
       for_household:
-        data_acquisition_mode: USE_UTSP
+        data_acquisition_mode: USE_LOCAL_LPG
         household:
           - Name: CHR01 Couple both at Work
             Guid:
@@ -378,7 +378,7 @@ def test_a_list_argument_is_decoded_item_by_item() -> None:
     assert origins["Occupancy"] == UtspLpgConnectorConfig.for_household(
         "Occupancy",
         household=[HOUSEHOLD, HOUSEHOLD],
-        data_acquisition_mode=LpgDataAcquisitionMode.USE_UTSP,
+        data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG,
     )
 
 

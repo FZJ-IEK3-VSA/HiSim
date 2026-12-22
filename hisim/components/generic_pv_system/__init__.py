@@ -26,7 +26,7 @@ Note on the package layout:
     fully-qualified class-name strings in the recorded energy-system files.
 
 Note on ``PVSystem.__module__``:
-    It is pinned to this package below. ``get_full_classname`` and the energy-system recorder derive a
+    It is pinned to this package beside the class in ``pv_system.py``. ``get_full_classname`` and the energy-system recorder derive a
     component's class path from ``__module__``, and 27 recorded twins plus the generated JSON schema
     spell the PV system ``hisim.components.generic_pv_system.PVSystem``. Without the pin the split
     would rewrite all of them to ``hisim.components.generic_pv_system.pv_system.PVSystem`` -- a change
@@ -36,20 +36,74 @@ Note on ``PVSystem.__module__``:
     ``describe`` are unaffected.
 """
 
-from hisim.components.generic_pv_system.calculation import (
-    ARTIFACT_KIND,
-    GenericInverter,
-    PVLibModuleAndInverterEnum,
-    PvSeriesColumn,
-    PvSeriesInputs,
-    PvWeatherSeries,
-    content_hash,
-    deserialize_pv_series,
-    produce_pv_series,
-    serialize_pv_series,
-)
-from hisim.components.generic_pv_system.config import PVSystemConfig
-from hisim.components.generic_pv_system.pv_system import PVSystem, read_pv_series, write_pv_series
+from __future__ import annotations
+
+import importlib
+from typing import TYPE_CHECKING, Any, Dict, List
+
+if TYPE_CHECKING:
+    from hisim.components.generic_pv_system.calculation import (
+        ARTIFACT_KIND,
+        GenericInverter,
+        PVLibModuleAndInverterEnum,
+        PvSeriesColumn,
+        PvSeriesInputs,
+        PvWeatherSeries,
+        content_hash,
+        deserialize_pv_series,
+        produce_pv_series,
+        serialize_pv_series,
+    )
+    from hisim.components.generic_pv_system.config import PVSystemConfig
+    from hisim.components.generic_pv_system.pv_system import PVSystem, read_pv_series, write_pv_series
+
+#: Public names re-exported from one of the package's submodules, and where each lives.
+_MODULE_PER_NAME: Dict[str, str] = {
+    "ARTIFACT_KIND": "hisim.components.generic_pv_system.calculation",
+    "GenericInverter": "hisim.components.generic_pv_system.calculation",
+    "PVLibModuleAndInverterEnum": "hisim.components.generic_pv_system.calculation",
+    "PVSystem": "hisim.components.generic_pv_system.pv_system",
+    "PVSystemConfig": "hisim.components.generic_pv_system.config",
+    "PvSeriesColumn": "hisim.components.generic_pv_system.calculation",
+    "PvSeriesInputs": "hisim.components.generic_pv_system.calculation",
+    "PvWeatherSeries": "hisim.components.generic_pv_system.calculation",
+    "content_hash": "hisim.components.generic_pv_system.calculation",
+    "deserialize_pv_series": "hisim.components.generic_pv_system.calculation",
+    "produce_pv_series": "hisim.components.generic_pv_system.calculation",
+    "read_pv_series": "hisim.components.generic_pv_system.pv_system",
+    "serialize_pv_series": "hisim.components.generic_pv_system.calculation",
+    "write_pv_series": "hisim.components.generic_pv_system.pv_system",
+}
+
+
+def __getattr__(name: str) -> Any:
+    """Resolve a lazily re-exported public name on first access (PEP 562).
+
+    Args:
+        name: the attribute asked of this package.
+
+    Returns:
+        Any: the class, enum or function of that name.
+
+    Raises:
+        AttributeError: if this package has no such name.
+    """
+    module_name = _MODULE_PER_NAME.get(name)
+    if module_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(importlib.import_module(module_name), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> List[str]:
+    """List the lazy names beside the ones already bound.
+
+    Returns:
+        List[str]: the package's attribute names.
+    """
+    return sorted(set(globals()) | set(_MODULE_PER_NAME))
+
 
 __authors__ = "Vitor Hugo Bellotto Zago, Kristina Dabrock"
 __copyright__ = "Copyright 2021, the House Infrastructure Project"
@@ -57,9 +111,6 @@ __credits__ = ["Noah Pflugradt", "Kristina Dabrock"]
 __license__ = "MIT"
 __version__ = "0.1"
 __maintainer__ = "Kristina Dabrock"
-
-# The public name of this class is the package, not the submodule; see the note above.
-PVSystem.__module__ = __name__
 
 __all__ = [
     "ARTIFACT_KIND",

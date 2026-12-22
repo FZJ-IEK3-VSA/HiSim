@@ -96,8 +96,9 @@ class BuildingModelParameters:
         adjustment_factor: float
         #: The descriptor's fixed factor, the one used whenever the U-value is configured.
         fixed_adjustment_factor: float
-        #: Whether :py:attr:`adjustment_factor` is the row's largest ``b_Transmission`` column
-        #: rather than the fixed factor: true for floor, wall and roof with a U-value from TABULA.
+        #: Whether :py:attr:`adjustment_factor` is the row's U-value-times-area-weighted
+        #: ``b_Transmission`` factor rather than the fixed factor: true for floor, wall and roof
+        #: with a U-value from TABULA.
         adjustment_factor_from_tabula_row: bool
         #: Where the U-value came from: ``configured``, the TABULA row's columns, or for a door
         #: the row does not state the estimate that replaced it.

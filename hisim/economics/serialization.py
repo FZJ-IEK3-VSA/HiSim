@@ -17,8 +17,9 @@ import os
 from typing import Any, Dict, Optional
 
 from hisim.contracts.port_energies import PortEnergies
+from hisim.economics import heat_flows
 from hisim.economics.calculators.aggregation import TimelineAggregation
-from hisim.economics.carriers import EnergyCarrier, UsefulHeatKind, validate_energy_attribution
+from hisim.economics.carriers import EnergyCarrier, validate_energy_attribution
 from hisim.economics.evaluator import EvaluationInputs, SubjectCostFacts, UnresolvedSubject
 from hisim.economics.exports import ExportFileNames
 from hisim.economics.facts import (
@@ -29,9 +30,11 @@ from hisim.economics.facts import (
     InstallationYearOrigin,
 )
 from hisim.economics.parameters import EconomicParameters
-from hisim.economics.provenance import ProvenanceLedger
+from hisim.economics.provenance import ProvenanceLedger, StatedProvenance
 from hisim.economics.results import (
     AnnualEnergyQuantities,
+    AnywayBasisKinds,
+    AnywayCredit,
     ComponentCostBreakdown,
     EconomicAssumptions,
     EmbodiedCo2Basis,
@@ -54,7 +57,7 @@ from hisim.economics.subsidies import (
 )
 from hisim.economics.tariffs import TariffContract, contract_to_json, load_tariff_contract
 from hisim.economics.timeline import Actor, CashFlowEntry, CashFlowTimeline, CostCategory, SubjectKind
-from hisim.economics.uncertainty import UncertainValue
+from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiSource, KpiTagEnumClass
 
@@ -79,10 +82,11 @@ class SerializationFileNames:
 
 
 def facts_to_json(facts: ComponentCostFacts) -> dict:
-    """Serialize `ComponentCostFacts`, including per-field overrides and `override_source`.
+    """Serialize `ComponentCostFacts`, including per-field overrides, `override_source` and the stated origins.
 
     Enums are stored by name (asset class, size unit) and the KPI tag by its value; `technical_attributes` passes
-    through unchanged, so it must be JSON-serializable.
+    through unchanged, so it must be JSON-serializable. `stated_provenance` is an object of
+    `StatedProvenance.to_json` per field.
     """
     return {
         "asset_class": facts.asset_class.name,
@@ -106,6 +110,7 @@ def facts_to_json(facts: ComponentCostFacts) -> dict:
         "own_register_entry": facts.own_register_entry,
         "share_of_energy_sold": facts.share_of_energy_sold,
         "technical_attributes": facts.technical_attributes,
+        "stated_provenance": {name: statement.to_json() for name, statement in facts.stated_provenance.items()},
     }
 
 
@@ -145,6 +150,8 @@ def facts_from_json(raw: dict) -> ComponentCostFacts:
         own_register_entry=bool(raw.get("own_register_entry", False)),
         share_of_energy_sold=float(raw.get("share_of_energy_sold", 1.0)),
         technical_attributes=raw.get("technical_attributes", {}),
+        # Optional key; a file written before the origins were stated loads with none.
+        stated_provenance={name: StatedProvenance.from_json(item) for name, item in raw.get("stated_provenance", {}).items()},
     )
 
 
@@ -190,9 +197,9 @@ def asset_to_json(asset: ExistingAsset) -> dict:
     """Serialize one existing asset, i.e. a piece of the building as it was before the measure.
 
     The fields are what the brownfield arithmetic needs: installation year (remaining life, first replacement,
-    anyway credit), functionality, carrier, an optional like-for-like replacement price, `anyway_share` (the share of
-    the avoided like-for-like replacement credited, "Sowieso" share) and `replaced_by_asset_classes`, which marks it as
-    replaced by the measure. Used for register entries and for the subsidy context's `existing_heating`.
+    anyway credit), functionality, carrier, an optional like-for-like replacement price and removal cost,
+    `anyway_share` (the share of the avoided like-for-like replacement credited, "Sowieso" share) and
+    `replaced_by_asset_classes`, which marks it as replaced by the measure. Used for register entries and for the subsidy context's `existing_heating`.
     """
     return {
         "asset_class": asset.asset_class.name,
@@ -200,6 +207,7 @@ def asset_to_json(asset: ExistingAsset) -> dict:
         "size_unit": asset.size_unit.name,
         "installation_year": asset.installation_year,
         "replacement_cost_override_in_euro": UncertainValue.optional_to_json(asset.replacement_cost_override_in_euro),
+        "removal_cost_in_euro": UncertainValue.optional_to_json(asset.removal_cost_in_euro),
         "is_functional": asset.is_functional,
         "energy_carrier": asset.energy_carrier.value if asset.energy_carrier else None,
         "replaced_by_asset_classes": [asset_class.name for asset_class in asset.replaced_by_asset_classes],
@@ -207,6 +215,7 @@ def asset_to_json(asset: ExistingAsset) -> dict:
         "installation_year_origin": (
             asset.installation_year_origin.value if asset.installation_year_origin is not None else None
         ),
+        "installation_year_request_pointer": asset.installation_year_request_pointer,
         "subject": asset.subject,
     }
 
@@ -224,6 +233,8 @@ def asset_from_json(item: dict) -> ExistingAsset:
         replacement_cost_override_in_euro=UncertainValue.optional_from_json(
             item.get("replacement_cost_override_in_euro")
         ),
+        # Optional key; older files lack it, and the device row then states the removal cost.
+        removal_cost_in_euro=UncertainValue.optional_from_json(item.get("removal_cost_in_euro")),
         is_functional=item.get("is_functional", True),
         energy_carrier=EnergyCarrier(item["energy_carrier"]) if item.get("energy_carrier") else None,
         replaced_by_asset_classes=[ComponentType[name] for name in item.get("replaced_by_asset_classes", [])],
@@ -235,6 +246,8 @@ def asset_from_json(item: dict) -> ExistingAsset:
             if item.get("installation_year_origin")
             else None
         ),
+        # Optional key; older files lack it.
+        installation_year_request_pointer=item.get("installation_year_request_pointer"),
         # Optional key; older files lack it.
         subject=item.get("subject"),
     )
@@ -262,7 +275,9 @@ def subsidy_context_to_json(context: SubsidyContext) -> dict:
     """Serialize the subsidy context: the applicant and building answers the eligibility conditions read.
 
     Every field is written even when None, because an unanswered field is undetermined in the condition language, not
-    false. `building.existing_heating` matters for the DE catalog's BEG speed bonus.
+    false. `building.existing_heating` matters for the DE catalog's BEG speed bonus. `stated_origins` is written as
+    an object of condition field -> statement, so a staged plan re-priced from the stored file records each answer
+    with the origin its caller stated.
     """
     building = context.building
     return {
@@ -288,13 +303,15 @@ def subsidy_context_to_json(context: SubsidyContext) -> dict:
             "existing_heating": asset_to_json(building.existing_heating) if building.existing_heating else None,
             "has_renovation_roadmap": building.has_renovation_roadmap,
         },
+        "stated_origins": {name: statement.to_json() for name, statement in context.stated_origins.items()},
     }
 
 
 def subsidy_context_from_json(raw: dict) -> SubsidyContext:
     """Deserialize the subsidy context; an empty dict yields an owner-occupier context with nothing answered.
 
-    Only `heritage_status` gets a concrete default (NONE), as in `SubsidyBuildingContext`.
+    Only `heritage_status` gets a concrete default (NONE), as in `SubsidyBuildingContext`. A file without
+    `stated_origins` states none.
     """
     applicant_raw = raw.get("applicant", {})
     building_raw = raw.get("building", {})
@@ -327,6 +344,7 @@ def subsidy_context_from_json(raw: dict) -> SubsidyContext:
             existing_heating=asset_from_json(existing_heating_raw) if existing_heating_raw else None,
             has_renovation_roadmap=building_raw.get("has_renovation_roadmap"),
         ),
+        stated_origins={name: StatedProvenance.from_json(item) for name, item in raw.get("stated_origins", {}).items()},
     )
 
 
@@ -400,6 +418,7 @@ def inputs_to_json(inputs: EvaluationInputs) -> dict:
         "heated_floor_area_in_m2": inputs.heated_floor_area_in_m2,
         "living_area_in_m2": inputs.living_area_in_m2,
         "current_cold_rent_in_euro_per_m2_month": inputs.current_cold_rent_in_euro_per_m2_month,
+        "stated_origins": {name: statement.to_json() for name, statement in inputs.stated_origins.items()},
         # Which subjects are HiSim components, and their KPI source (kpi_address_spec.md); the staged document's
         # rows carry it. None only for a record read from an older file.
         "component_sources": (
@@ -477,20 +496,69 @@ def inputs_from_json(raw: dict, tariffs_base_path: Optional[str] = None) -> Eval
         consumed_tariff_ids=raw.get("consumed_tariff_ids", []),
         annual_heat_demand_in_kwh=raw.get("annual_heat_demand_in_kwh"),
         useful_heat_of_simulated_period_in_kwh=raw.get("useful_heat_of_simulated_period_in_kwh"),
-        # Optional key; older files lack it. `UsefulHeatKind(...)` refuses an unknown kind rather than carrying it
-        # into `heat_cost_omits_hot_water`.
-        useful_heat_of_simulated_period_by_kind_in_kwh={
-            UsefulHeatKind(kind).value: float(kwh)
-            for kind, kwh in (raw.get("useful_heat_of_simulated_period_by_kind_in_kwh") or {}).items()
-        },
+        # Optional key; older files lack it. Carriers use their member names; the two legacy kind
+        # names are mapped onto them, and any other key is refused rather than silently ignored.
+        useful_heat_of_simulated_period_by_kind_in_kwh=_useful_heat_by_carrier_in_kwh_from_json(raw),
         building_specific_emissions_in_kg_per_m2_a=raw.get("building_specific_emissions_in_kg_per_m2_a"),
         heated_floor_area_in_m2=raw.get("heated_floor_area_in_m2"),
         living_area_in_m2=raw.get("living_area_in_m2"),
         current_cold_rent_in_euro_per_m2_month=raw.get("current_cold_rent_in_euro_per_m2_month"),
+        # Optional key; older files load with no stated origin, so their facts are recorded as the setup's.
+        stated_origins={name: StatedProvenance.from_json(item) for name, item in raw.get("stated_origins", {}).items()},
         component_sources=_component_sources_from_json(raw),
         # Optional key; an older file, and inputs built without a run, read as None.
         port_energies=None if raw.get("port_energies") is None else PortEnergies.from_json(raw["port_energies"]),
     )
+
+
+def _useful_heat_by_carrier_in_kwh_from_json(raw: dict) -> Dict[str, float]:
+    """Read the delivered-heat split of an inputs file, accepting the legacy kind names.
+
+    Files written before the ports became the heat source key the map by ``UsefulHeatKind`` value
+    (``ROOM_HEATING``, ``HOT_WATER``); current files use the carriers' member names
+    (``SPACE_HEATING_HEAT``, ``DOMESTIC_HOT_WATER_HEAT``). A legacy key is mapped onto its carrier,
+    and an unknown key or a file naming the same carrier twice is refused instead of dropped.
+
+    Args:
+        raw: The parsed ``economic_inputs.json`` payload.
+
+    Returns:
+        Carrier member name -> useful heat in kWh over the simulated period; empty when the key is absent.
+
+    Raises:
+        ValueError: If the split is not an object, names a carrier other than the two heat carriers or
+            their legacy aliases, or states the same carrier under both its current and legacy key.
+    """
+    entries = raw.get("useful_heat_of_simulated_period_by_kind_in_kwh")
+    if entries is None:
+        return {}
+    if not isinstance(entries, dict):
+        raise ValueError(
+            "economic_inputs.json: useful_heat_of_simulated_period_by_kind_in_kwh is not an object: "
+            f"{entries!r}"
+        )
+    aliases = {
+        heat_flows.HeatFlowRules.ROOM_HEAT_CARRIER.name: heat_flows.HeatFlowRules.ROOM_HEAT_CARRIER.name,
+        heat_flows.HeatFlowRules.HOT_WATER_CARRIER.name: heat_flows.HeatFlowRules.HOT_WATER_CARRIER.name,
+        "ROOM_HEATING": heat_flows.HeatFlowRules.ROOM_HEAT_CARRIER.name,
+        "HOT_WATER": heat_flows.HeatFlowRules.HOT_WATER_CARRIER.name,
+    }
+    by_carrier: Dict[str, float] = {}
+    for key, kwh in entries.items():
+        carrier = aliases.get(key)
+        if carrier is None:
+            raise ValueError(
+                "economic_inputs.json: unknown heat carrier key "
+                f"{key!r} in useful_heat_of_simulated_period_by_kind_in_kwh; expected one of "
+                f"{sorted(aliases)}"
+            )
+        if carrier in by_carrier:
+            raise ValueError(
+                "economic_inputs.json: useful_heat_of_simulated_period_by_kind_in_kwh states the "
+                f"carrier {carrier!r} more than once (current and legacy keys both present)"
+            )
+        by_carrier[carrier] = float(kwh)
+    return by_carrier
 
 
 def _component_sources_from_json(raw: dict) -> Optional[Dict[str, KpiSource]]:
@@ -661,6 +729,7 @@ def _decision_from_json(raw: dict) -> SubsidyDecision:
     Restores the applied schemes (payout kind, schedule, loan terms, which caps bound in which slot), the rejected ones
     with their reason, and the undetermined ones with the most an unanswered question could still be worth.
     """
+    other_slot_combinations = raw.get("other_slot_optimal_combination") or {}
     return SubsidyDecision(
         measure_subject=raw["measure_subject"],
         applied=[
@@ -680,7 +749,14 @@ def _decision_from_json(raw: dict) -> SubsidyDecision:
                 # plan's), which is a different instruction than a stated 0.0.
                 loan_repayment_grant_share=item.get("loan_repayment_grant_share"),
                 reduced_vat_rate=item.get("reduced_vat_rate"),
-                caps_binding_per_slot=dict(item.get("caps_binding_per_slot", {})),
+                caps_binding_per_slot=(
+                    PerSlot.from_stored(
+                        item["caps_binding_per_slot"],
+                        context=f"SubsidyAward[{item.get('scheme_id')}].caps_binding_per_slot",
+                    )
+                    if item.get("caps_binding_per_slot")
+                    else None
+                ),
                 # Optional key; older results lack it, and the report then states the amount without the
                 # multiplication behind it.
                 benefit_rate=item.get("benefit_rate"),
@@ -700,7 +776,15 @@ def _decision_from_json(raw: dict) -> SubsidyDecision:
         rejected=list(raw.get("rejected", [])),
         undetermined=list(raw.get("undetermined", [])),
         undetermined_upper_bound_in_euro=raw.get("undetermined_upper_bound_in_euro", 0.0),
-        other_slot_optimal_combination=dict(raw.get("other_slot_optimal_combination", {})),
+        other_slot_optimal_combination=(
+            PerSlot.from_stored(
+                other_slot_combinations,
+                context="SubsidyDecision.other_slot_optimal_combination",
+                default=None,
+            )
+            if other_slot_combinations
+            else None
+        ),
     )
 
 
@@ -735,6 +819,75 @@ def read_cash_flow_timelines(result_directory: str) -> Dict[str, CashFlowTimelin
                 )
             )
     return timelines
+
+
+def anyway_credits_to_json_fields(anyway_credits: Dict[str, AnywayCredit]) -> Dict[str, dict]:
+    """Serialize anyway-credit records as the three stored JSON keys.
+
+    Delegates to :meth:`AnywayCredit.to_json_fields`.
+
+    Args:
+        anyway_credits: Subject -> the booked anyway credit.
+
+    Returns:
+        The three maps ``anyway_share_by_subject``, ``anyway_basis_by_subject`` and
+            ``anyway_basis_kind_by_subject`` in that order.
+    """
+    return AnywayCredit.to_json_fields(anyway_credits)
+
+
+def anyway_credits_from_json(raw: dict, perspective_id: str = "") -> Dict[str, AnywayCredit]:
+    """Rebuild the per-subject anyway-credit records from the three stored JSON keys.
+
+    Args:
+        raw: One perspective's entry of ``lifecycle_costs.json``.
+        perspective_id: Optional perspective identifier included in validation errors.
+
+    Returns:
+        Subject -> the stored anyway credit, in the stored subject order. An absent
+            ``anyway_share_by_subject`` (with no orphan basis/kind entries) yields an empty map,
+            as for legacy files written before anyway credits existed.
+
+    Raises:
+        ValueError: If the stored maps disagree about which subjects carry a credit (a basis or
+            basis kind without a share, or a basis kind without a basis), or if a basis kind is
+            non-string / unknown.
+    """
+    prefix = f"Perspective {perspective_id!r}: " if perspective_id else ""
+    shares = raw.get("anyway_share_by_subject", {})
+    bases = raw.get("anyway_basis_by_subject", {})
+    kinds = raw.get("anyway_basis_kind_by_subject", {})
+    orphans = (set(bases) | set(kinds)) - set(shares)
+    if orphans:
+        raise ValueError(
+            f"{prefix}Anyway credit records disagree: {sorted(orphans)} carry a basis or a basis kind "
+            "but no share. An anyway credit is share x basis, so neither half stands alone."
+        )
+    nameless = set(kinds) - set(bases)
+    if nameless:
+        raise ValueError(
+            f"{prefix}Anyway credit records disagree: {sorted(nameless)} name a basis kind but record no "
+            "basis to apply it to."
+        )
+    records: Dict[str, AnywayCredit] = {}
+    for subject, share in shares.items():
+        share_value = float(share)
+        basis_value = float(bases[subject]) if subject in bases else None
+        if subject in kinds:
+            raw_kind = kinds[subject]
+            if not isinstance(raw_kind, str):
+                raise ValueError(
+                    f"{prefix}Anyway credit basis kind for {subject!r} must be a string, got {raw_kind!r}."
+                )
+            kind_value = raw_kind
+        else:
+            kind_value = AnywayBasisKinds.UNRECORDED
+        records[subject] = AnywayCredit(
+            share=share_value,
+            basis_in_euro=basis_value,
+            basis_kind=kind_value,
+        )
+    return records
 
 
 def result_from_json(
@@ -805,9 +958,24 @@ def result_from_json(
                 subject: EmbodiedCo2Basis.from_json(value)
                 for subject, value in co2.get("embodied_basis_by_subject", {}).items()
             },
+            # Optional key; a file written before the embodied CO2 was recorded has none.
+            embodied_provenance_ids_by_subject={
+                subject: [int(record_id) for record_id in ids]
+                for subject, ids in co2.get("embodied_provenance_ids_by_subject", {}).items()
+            },
+            operational_provenance_ids_by_carrier={
+                carrier: [int(record_id) for record_id in ids]
+                for carrier, ids in co2.get("operational_provenance_ids_by_carrier", {}).items()
+            },
         ),
         subsidy_decisions=[_decision_from_json(item) for item in raw.get("subsidy_decisions", [])],
         sunk_cost_written_off_in_euro=UncertainValue.from_json(raw["sunk_cost_written_off_in_euro"]),
+        # Optional keys, like the embodied ids: a file written before them loads without the ids.
+        sunk_cost_provenance_ids_by_subject={
+            subject: [int(record_id) for record_id in ids]
+            for subject, ids in raw.get("sunk_cost_provenance_ids_by_subject", {}).items()
+        },
+        delivered_heat_provenance_ids=[int(record_id) for record_id in raw.get("delivered_heat_provenance_ids", [])],
         ledger=ledger,
         scope_payer=Actor(raw.get("scope_payer", Actor.SYSTEM.value)),
         annual_energy_quantities_by_carrier={
@@ -829,20 +997,8 @@ def result_from_json(
             "LifecycleCostResult.annual_energy_attribution_by_subject_in_kwh",
         ),
         raw_flexibility_value_by_carrier=dict(raw.get("raw_flexibility_value_by_carrier", {})),
-        # Optional key; older results lack it, and every credit is then a full one.
-        anyway_share_by_subject={
-            subject: float(share) for subject, share in raw.get("anyway_share_by_subject", {}).items()
-        },
-        # Optional key; without it the anyway caption states the share alone.
-        anyway_basis_by_subject={
-            subject: float(basis) for subject, basis in raw.get("anyway_basis_by_subject", {}).items()
-        },
-        # Optional key; without it the caption calls the basis "basis" rather than naming which of the two §4.1
-        # branches produced it.
-        anyway_basis_kind_by_subject={
-            subject: str(kind)
-            for subject, kind in raw.get("anyway_basis_kind_by_subject", {}).items()
-        },
+        # Rebuilds per-subject records from the three legacy JSON keys; older files without basis/kind keep share only.
+        anyway_credits=anyway_credits_from_json(raw, perspective_id=raw.get("perspective", "")),
         # Optional key; None for every perspective without a levy, which is most of them.
         modernization_levy=ModernizationLevySummary.from_json(raw.get("modernization_levy")),
         # Optional key; None for older files.

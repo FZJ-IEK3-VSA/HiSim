@@ -1,13 +1,13 @@
 """The occupancy connector must run the mode it was configured with, or fail saying why.
 
-Until roadmap/pylpg_flakiness.md F1 landed, any exception in the UTSP or local-LPG path made the
+Until roadmap/pylpg_flakiness.md F1 landed, any exception in the local-LPG path made the
 connector rewrite its own ``data_acquisition_mode`` and continue with the shipped predefined
 profile -- a different household. The run then finished, exited zero and produced a full set of
 plausible indicators that no downstream check could distinguish from the requested household's.
 These tests pin the replacement behaviour from both ends: the exception has to reach the caller,
 and the configuration object has to come back holding exactly what its author put in it.
 
-They are deliberately cheap and marked ``base``. Neither needs a UTSP server, a network or a
+They are deliberately cheap and marked ``base``. Neither needs a network or a
 working pylpg installation, because both make the profile source fail on purpose; what they check
 is the connector's reaction to that failure, which is the part that used to be wrong.
 """
@@ -17,9 +17,8 @@ from typing import Any
 
 import pytest
 
-from hisim import utils
 from hisim.components import loadprofilegenerator_utsp_connector as lpg_connector
-from hisim.components.pylpg_workspace import PylpgWorkspace
+from hisim.lpg.workspace import PylpgWorkspace
 from hisim.simulationparameters import SimulationParameters
 
 __authors__ = "Noah Pflugradt"
@@ -98,38 +97,11 @@ def test_local_lpg_failure_propagates_instead_of_swapping_the_household(
 
 
 @pytest.mark.base
-def test_missing_utsp_credentials_fail_the_run_rather_than_choosing_another_source(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An unconfigured UTSP is an error, not a reason to run the local LPG instead.
-
-    ``UTSP_URL`` and ``UTSP_API_KEY`` are made unreadable, which is the state of any checkout
-    without a ``.env``. The connector used to answer that by switching to the local LPG and, if
-    that failed too, to the predefined profile; both hops changed the household without saying so
-    anywhere a check could see.
-    """
-
-    def raise_for_any_variable(key: str, default: Any = None) -> str:
-        raise UnreachableProfileSourceError(f"no .env in this test, {key} is unset (default {default})")
-
-    monkeypatch.setattr(utils, "get_environment_variable", raise_for_any_variable)
-    config = build_connector_config(lpg_connector.LpgDataAcquisitionMode.USE_UTSP, str(tmp_path))
-    simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
-    simulation_parameters.cache_directories = [str(tmp_path)]
-
-    occupancy = lpg_connector.UtspLpgConnector(config=config, my_simulation_parameters=simulation_parameters)
-    with pytest.raises(UnreachableProfileSourceError):
-        occupancy.build(None)
-
-    assert config.data_acquisition_mode is lpg_connector.LpgDataAcquisitionMode.USE_UTSP
-
-
-@pytest.mark.base
 def test_the_guidance_names_the_configured_mode_and_the_way_out() -> None:
     """The message printed beside the traceback has to be worth reading, so its content is pinned.
 
     It exists because the failure it accompanies is a configuration failure: the reader needs the
-    mode that was asked for, the credentials that mode needs, and the two alternatives. The warning
+    mode that was asked for and the alternative. The warning
     that the predefined profile is a *different* household is the clause most easily lost in a
     later edit, and the one whose absence caused the original defect to go unnoticed for so long.
     """
@@ -140,6 +112,6 @@ def test_the_guidance_names_the_configured_mode_and_the_way_out() -> None:
     guidance = connector.describe_unreachable_profile_source()
 
     assert "USE_LOCAL_LPG" in guidance
-    assert "UTSP_URL" in guidance and "UTSP_API_KEY" in guidance
+    assert "USE_PREDEFINED_PROFILE" in guidance
     assert "DIFFERENT household" in guidance
     assert "not comparable" in guidance

@@ -13,7 +13,6 @@ from typing import Any, Dict, List, Tuple
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.components.heat_distribution_system import HeatDistributionSystemType
 from hisim.energy_system.loader import load_energy_system
 from hisim.renovisor.apply import MeasureRegistry
 from hisim.renovisor.contract import ContractFiles
@@ -34,6 +33,7 @@ from hisim.renovisor.vocabulary import (
     ThermalElement,
     VentilationType,
 )
+from hisim.loadtypes import HeatDistributionSystemType
 
 
 def catalogue_values(measure_id: str, option_name: str) -> List[Any]:
@@ -163,7 +163,7 @@ class TestTheDesignSupplyClassOfAGenerator:
     def test_it_is_the_class_the_twins_controller_resolves(self, generator: HeatGenerator) -> None:
         """Realize the generator's recorded twin and read the class its heat-distribution controller sized."""
         model = load_energy_system(self.REPOSITORY / BaseFiles.DIRECTORY / BaseFiles.select(generator, False))
-        configs = {name: config for name, _, config in RealizedTwin.of(model).components}
+        configs = {name: config for name, _, config in RealizedTwin.of(model, year=2021).components}
         controller = configs.get("HeatDistributionController")
 
         if controller is None:

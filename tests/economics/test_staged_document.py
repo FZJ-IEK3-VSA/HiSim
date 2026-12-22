@@ -25,7 +25,7 @@ from hisim.economics.staged_document import CostGroup, CostGroups, MeasureWithou
 from hisim.economics.staged_parameters import PlanYearBounds, StagedParameters
 from hisim.economics.subsidies import PayoutKind
 from hisim.economics.timeline import CostCategory
-from hisim.economics.uncertainty import UncertainValue
+from hisim.economics.uncertainty import PerSlot, UncertainValue
 from hisim.economics.views import carrier_year_one_bills
 from hisim.loadtypes import ComponentType
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiAddressStep
@@ -528,15 +528,16 @@ class TestTheDocumentShape:
         ``max_amount_in_euro`` on every ``subsidies[]`` row; version 7 (2026-09-27, renovisorissues
         #59, hisim-ryw1) requires ``replaces_subjects`` on every ``by_subject`` row, and its
         reference renews the building fabric, so its reference totals are not a version 6's;
-        version 8 (2026-10-03, hisim-declarative-systems-b3b.1) requires ``source`` on every ``by_subject`` row. A
+        version 8 (2026-10-03, hisim-declarative-systems-b3b.1) requires ``source`` on every ``by_subject`` row;
+        version 14 (2026-12-21, renovisorissues #145) requires ``input_values``, ``input_sources`` and ``value_inputs``. A
         document of that shape stating an older version would tell a consumer it could skip what
         the later versions require.
         """
         import jsonschema
 
-        assert document["schema_version"] == 13
+        assert document["schema_version"] == 14
         StagedDocument.validate(document)
-        for older in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12):
+        for older in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13):
             with pytest.raises(jsonschema.ValidationError):
                 StagedDocument.validate({**document, "schema_version": older})
 
@@ -956,11 +957,11 @@ class TestBandOrder:
             [baseline_stage(), heat_pump_stage(3)], parameters, perspective
         )
         horizon = parameters.observation_period_in_years
-        result.comparison.cumulative_discounted_savings_in_euro = {
-            "low": [-100.0] * (horizon + 1),
-            "best_estimate": [250.0] * (horizon + 1),
-            "high": [700.0] * (horizon + 1),
-        }
+        result.comparison.cumulative_discounted_savings_in_euro = PerSlot(
+            low=[-100.0] * (horizon + 1),
+            best_estimate=[250.0] * (horizon + 1),
+            high=[700.0] * (horizon + 1),
+        )
         written = StagedDocument(result, parameters, perspective).write(tmp_path / "wide.json")
         for row in written["comparison"]["cumulative_delta"]:
             assert row["discounted_in_euro"] == {"min": -700.0, "best": -250.0, "max": 100.0}
@@ -988,21 +989,13 @@ class TestSupportIsStatedOnce:
 
     #: Share of the eligible cost the synthetic grant pays.
     GRANT_RATE = 0.3
+    #: How an awarded soft loan's note begins: the scheme's display name (`always_eligible_scheme`).
+    SOFT_LOAN_NOTE_START = f"Synthetic scheme {SyntheticPlan.SOFT_LOAN_SCHEME}; "
 
     @staticmethod
     def _stages():
         """The three-stage synthetic plan: baseline, envelope in year 0, heat pump in year 4."""
         return [baseline_stage(), envelope_stage(0), heat_pump_stage(4)]
-
-    @pytest.fixture(name="shim_database", scope="class")
-    def fixture_shim_database(self, tmp_path_factory):
-        """The synthetic database plus a heat-pump entry carrying a 25 % legacy flat share.
-
-        The retired shim's share, still in the data: nothing may read it for a price.
-        """
-        return write_database(
-            str(tmp_path_factory.mktemp("shim_cost_database")), heat_pump_legacy_flat_subsidy_share=0.25
-        )
 
     def _write(self, database, parameters, catalog, path, stages=None, perspective=None) -> Dict[str, Any]:
         """Price a plan (the synthetic three stages by default) with subsidies on and write it."""
@@ -1024,9 +1017,14 @@ class TestSupportIsStatedOnce:
             financing=FinancingPlan(term_in_years=20, subsidized_by_scheme_id=SyntheticPlan.SOFT_LOAN_SCHEME),
         )
 
-    def test_without_a_catalogue_no_year_books_support(self, shim_database, parameters, tmp_path):
+    @pytest.fixture
+    def database_with_heat_pump(self, tmp_path):
+        """Synthetic database carrying a priced heat-pump entry so no-catalogue runs price a real device."""
+        return write_database(str(tmp_path / "db_with_hp"), with_heat_pump_entry=True)
+
+    def test_without_a_catalogue_no_year_books_support(self, database_with_heat_pump, parameters, tmp_path):
         """No catalogue: every year's Subsidies stack is zero and the NPV carries no grant."""
-        document = self._write(shim_database, parameters, None, tmp_path / "no_catalogue.json")
+        document = self._write(database_with_heat_pump, parameters, None, tmp_path / "no_catalogue.json")
 
         for variant in ("reference", "plan"):
             for year in document[variant]["annual"]:
@@ -1040,21 +1038,21 @@ class TestSupportIsStatedOnce:
             assert all(row["status"] == "undetermined" for row in document[variant]["subsidies"])
 
     def test_without_a_catalogue_the_plan_equals_one_priced_with_subsidies_off(
-        self, shim_database, parameters
+        self, database_with_heat_pump, parameters
     ):
         """What "priced with subsidy_mode NONE" means, stated as an equality of NPVs."""
         stages = self._stages()
-        with_mode_on = StagedEvaluator(shim_database).evaluate(
+        with_mode_on = StagedEvaluator(database_with_heat_pump).evaluate(
             stages, parameters, brownfield_perspective(subsidies=True)
         )
-        with_mode_off = StagedEvaluator(shim_database).evaluate(
+        with_mode_off = StagedEvaluator(database_with_heat_pump).evaluate(
             stages, parameters, brownfield_perspective(subsidies=False)
         )
         assert with_mode_on.plan.total_npv_in_euro == with_mode_off.plan.total_npv_in_euro
 
-    def test_without_a_catalogue_the_parameters_block_says_none(self, shim_database, parameters, tmp_path):
+    def test_without_a_catalogue_the_parameters_block_says_none(self, database_with_heat_pump, parameters, tmp_path):
         """The echo is a statement about the run, even when the caller passed a FULL perspective."""
-        document = self._write(shim_database, parameters, None, tmp_path / "echo.json")
+        document = self._write(database_with_heat_pump, parameters, None, tmp_path / "echo.json")
         assert document["parameters"]["subsidy_mode"] == "none"
         assert document["parameters"]["subsidy_catalog"] is None
 
@@ -1166,7 +1164,7 @@ class TestSupportIsStatedOnce:
         for stage, year in ((1, 0), (2, 4)):
             assert loans[stage]["amount_in_euro"]["best"] < 0.0, "the repayment grant is support"
             assert [booking["year"] for booking in loans[stage]["amount_by_year_in_euro"]] == [year]
-            assert loans[stage]["note"] == StagedDocument.REPAYMENT_GRANT_NOTE
+            assert loans[stage]["note"] == self.SOFT_LOAN_NOTE_START + StagedDocument.REPAYMENT_GRANT_NOTE
         grants = {
             row["stage"]: row["amount_in_euro"]["best"]
             for row in plan["subsidies"]
@@ -1268,10 +1266,10 @@ class TestSupportIsStatedOnce:
         assert len(loans) == 2
         first, second = loans
         assert first["amount_in_euro"]["best"] < 0.0
-        assert first["note"] == StagedDocument.REPAYMENT_GRANT_NOTE
+        assert first["note"] == self.SOFT_LOAN_NOTE_START + StagedDocument.REPAYMENT_GRANT_NOTE
         assert second["amount_in_euro"] == {"min": 0.0, "best": 0.0, "max": 0.0}
         assert second["amount_by_year_in_euro"] == []
-        assert second["note"] == StagedDocument.LOAN_STATED_ONCE_NOTE
+        assert second["note"] == self.SOFT_LOAN_NOTE_START + StagedDocument.LOAN_STATED_ONCE_NOTE
 
     def test_loan_terms_that_book_no_grant_state_a_zero_and_say_why(self, database, parameters, tmp_path):
         """An awarded non-cash benefit is a zero band with a note, never the null of a question.
@@ -1281,16 +1279,12 @@ class TestSupportIsStatedOnce:
         """
         catalog = grant_and_soft_loan_catalog(self.GRANT_RATE, repayment_grant_rate=0.2)
         document = self._write(database, parameters, catalog, tmp_path / "terms.json")
-        loans = [
-            row
-            for row in document["plan"]["subsidies"]
-            if row["status"] == "awarded" and row["scheme"] == SyntheticPlan.SOFT_LOAN_SCHEME
-        ]
+        loans = [row for row in document["plan"]["subsidies"] if row["status"] == "awarded" and row["scheme"] == SyntheticPlan.SOFT_LOAN_SCHEME]
         assert loans
         for row in loans:
             assert row["amount_in_euro"] == {"min": 0.0, "best": 0.0, "max": 0.0}
             assert row["amount_by_year_in_euro"] == []
-            assert row["note"] == StagedDocument.NON_CASH_NOTES[PayoutKind.LOAN_TERMS]
+            assert row["note"] == self.SOFT_LOAN_NOTE_START + StagedDocument.NON_CASH_NOTES[PayoutKind.LOAN_TERMS]
 
     def test_a_reduced_vat_award_states_a_zero_and_says_why(self):
         """The same rule for the other benefit that books no cash of its own."""

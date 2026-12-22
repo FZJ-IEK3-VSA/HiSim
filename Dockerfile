@@ -1,7 +1,6 @@
 FROM python:3.12-slim
 
 WORKDIR /app
-ENV HISIM_CACHE_DIRECTORIES=/app/.hisim-cache
 
 # Copy relevant files
 COPY setup.py setup.py

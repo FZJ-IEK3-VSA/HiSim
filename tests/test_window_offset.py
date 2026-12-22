@@ -244,7 +244,7 @@ def test_a_full_leap_year_of_weather_is_refused_when_the_weather_prepares(tmp_pa
     Catches: the refusal living anywhere but at the lookup, where the missing date is discovered.
     """
     parameters = SimulationParameters.full_year(year=2020, seconds_per_timestep=3600)
-    parameters.cache_directories = [str(tmp_path)]
+    parameters.cache_dir_path = str(tmp_path)
     component = weather.Weather(
         my_simulation_parameters=parameters, config=weather.WeatherConfig.preset_aachen("Weather")
     )
@@ -504,7 +504,7 @@ def prepared_july_weather(cache_directory: pathlib.Path) -> weather.Weather:
         weather.Weather: the prepared component.
     """
     parameters = SimulationParameters.one_week_july(year=2021, seconds_per_timestep=3600)
-    parameters.cache_directories = [str(cache_directory)]
+    parameters.cache_dir_path = str(cache_directory)
     component: weather.Weather = weather.Weather(
         my_simulation_parameters=parameters, config=weather.WeatherConfig.preset_aachen("Weather")
     )

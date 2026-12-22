@@ -138,8 +138,6 @@ runs:
       env:
         WORK: ${{ steps.key.outputs.work }}
       run: |
-        # Every later simulation step of this job uses the directory the restore populated.
-        echo "HISIM_CACHE_DIRECTORIES=$GITHUB_WORKSPACE/.hisim-cache" >> "$GITHUB_ENV"
         # The baseline upload-new and save compare against: a file not listed here was added by this job.
         mkdir -p "$WORK"
         if [ -d .hisim-cache ]; then

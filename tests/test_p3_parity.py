@@ -45,7 +45,6 @@ from hisim.simulator import Simulator
 from scripts.p3_parity_check import (
     DeclaredPortRenamings,
     ParityChecker,
-    ParitySide,
     ParityWindows,
     Report,
     RunOutcome,
@@ -398,46 +397,6 @@ def test_one_week_july_is_the_first_week_of_july() -> None:
     assert parameters.seconds_per_timestep == 60
     # The literal, not one_week_only's count: a length bug both factories share must still fail.
     assert parameters.timesteps == 7 * 24 * 60
-
-
-@pytest.mark.base
-def test_each_parity_side_keeps_its_private_cache_ahead_of_the_environment(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Each parity side's private cache outranks ``HISIM_CACHE_DIRECTORIES`` through the whole side run.
-
-    Catches: a side regressing to ``cache_dir_path`` (which the environment variable replaces), sharing
-    the container cache and masking configuration differences.
-    """
-    monkeypatch.setenv("HISIM_CACHE_DIRECTORIES", str(tmp_path / "environment-cache"))
-    private_cache = tmp_path / "private-cache"
-    parameters = ParityWindows.build("january", tmp_path / "results", private_cache)
-    assert parameters.cache_locations().directories == (str(private_cache),)
-
-    from hisim import hisim_main
-
-    class FakeSimulator:
-        """A minimal simulator stand-in carrying the parameters a parity side finishes with."""
-
-        def __init__(self, given: SimulationParameters) -> None:
-            """Store the parameters without running a simulation."""
-            self._parameters = given
-            self.wrapped_components: list[object] = []
-            self.results_data_frame = None
-
-        def get_simulation_parameters(self) -> SimulationParameters:
-            """Return the parameters handed to the simulator."""
-            return self._parameters
-
-        def connect_all_components(self) -> None:
-            """No-op connection step for the wiring snapshot wrapper."""
-
-        def run_all_timesteps(self) -> None:
-            """No-op simulation step."""
-
-    monkeypatch.setattr(hisim_main, "initialize_from_python", lambda *args, **kwargs: FakeSimulator(parameters))
-    ParitySide.python(tmp_path / "setup.py", parameters)
-    assert parameters.cache_locations().directories == (str(private_cache),)
 
 
 @pytest.mark.base

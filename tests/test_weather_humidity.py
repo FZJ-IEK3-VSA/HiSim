@@ -163,7 +163,7 @@ def prepared_weather(
     Returns:
         weather.Weather: the prepared component, its outputs numbered so that they can be simulated.
     """
-    parameters.cache_directories = [str(cache_directory)]
+    parameters.cache_dir_path = str(cache_directory)
     component: weather.Weather = weather.Weather(my_simulation_parameters=parameters, config=config)
     component.set_sim_repo(sim_repository.SimRepository())
     component.i_prepare_simulation()

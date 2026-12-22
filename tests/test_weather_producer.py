@@ -408,7 +408,7 @@ def _prepared_weather(
         weather.Weather: the prepared component.
     """
     parameters = parameters or SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-    parameters.cache_directories = [str(cache_directory)]
+    parameters.cache_dir_path = str(cache_directory)
     component: weather.Weather = weather.Weather(
         config=weather.WeatherConfig.preset_aachen("Weather"),
         my_simulation_parameters=parameters,

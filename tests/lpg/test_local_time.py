@@ -212,7 +212,7 @@ class PredefinedOccupancy:
             seconds_per_timestep=seconds_per_timestep,
             result_directory=str(directory / "results"),
             post_processing_options=[],
-            cache_directories=[str(directory / "cache")],
+            cache_dir_path=str(directory / "cache"),
         )
         config = UtspLpgConnectorConfig.preset_couple_both_at_work("Occupancy")
         occupancy: UtspLpgConnector = UtspLpgConnector(my_simulation_parameters=parameters, config=config)

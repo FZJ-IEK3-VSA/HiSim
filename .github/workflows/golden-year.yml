@@ -80,9 +80,6 @@ permissions:
   contents: read
   packages: read
 
-env:
-  HISIM_CACHE_DIRECTORIES: ${{ github.workspace }}/.hisim-cache
-
 concurrency:
   # The weekly cold run (cold_cache) has a group of its own, so it neither waits for nor cancels a push's run.
   group: golden-year-${{ github.ref }}${{ inputs.cold_cache && '-cold' || '' }}${{ (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name != 'run-ci') || (github.event.action != 'labeled' && github.base_ref != 'main' && !contains(github.event.pull_request.labels.*.name, 'run-ci')))) && '-noop' || '' }}

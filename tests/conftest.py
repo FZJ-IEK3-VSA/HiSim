@@ -18,7 +18,6 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,18 +36,14 @@ REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 
 @pytest.fixture(autouse=True)
 def _isolate_cache_environment() -> Iterator[None]:
-    """Clears every ``HISIM_CACHE_*`` variable and isolates the cache to a temporary directory.
+    """Clears every ``HISIM_CACHE_*`` variable, so the suite runs the same on every machine.
 
     ``SimulationParameters.cache_locations()`` and ``hisim.utils.get_cache_entry`` read these variables on
     every call; a developer with ``HISIM_CACHE_DIRECTORIES`` in a ``.env`` or exported shell would otherwise
     have cache paths land outside pytest's ``tmp_path``, and one with a retired ``HISIM_CACHE_DIR`` left
     over would see every run refused. Every name in ``CacheSettings.Variables`` is cleared, the retired
-    ones included, then ``HISIM_CACHE_DIRECTORIES`` is set to a fresh temporary directory so no test
-    writes into the checkout ``.hisim-cache``. In CI (``CI=true``) an explicitly configured
-    ``HISIM_CACHE_DIRECTORIES`` is preserved, so pytest jobs use the cache the workflow restored and
-    the cache action can save what they computed. Tests that exercise a variable set it themselves
-    with ``monkeypatch.setenv``, which applies after this fixture; a test that needs the true
-    checkout default deletes ``HISIM_CACHE_DIRECTORIES`` itself.
+    ones included. Tests that exercise a variable set it themselves with ``monkeypatch.setenv``, which
+    applies after this fixture.
 
     The fixture builds its own ``MonkeyPatch`` instead of requesting the ``monkeypatch`` fixture.
     Requesting it would instantiate the shared function-scoped instance before every later fixture,
@@ -57,25 +52,12 @@ def _isolate_cache_environment() -> Iterator[None]:
     stray-file guard runs its ``git status`` outside every function-scoped fixture anyway, through a
     ``subprocess.run`` it bound at import.)
     """
-    external_directories = os.environ.get(CacheSettings.Variables.DIRECTORIES, "").strip()
-    preserve_external = bool(external_directories) and os.environ.get("CI", "").lower() == "true"
     patcher = pytest.MonkeyPatch()
     for attribute in vars(CacheSettings.Variables).values():
         if isinstance(attribute, str) and attribute.startswith("HISIM_CACHE"):
             patcher.delenv(attribute, raising=False)
-    if preserve_external:
-        patcher.setenv(CacheSettings.Variables.DIRECTORIES, external_directories)
-        try:
-            yield
-        finally:
-            patcher.undo()
-        return
-    with tempfile.TemporaryDirectory(prefix="hisim-cache-") as temporary_cache:
-        patcher.setenv(CacheSettings.Variables.DIRECTORIES, temporary_cache)
-        try:
-            yield
-        finally:
-            patcher.undo()
+    yield
+    patcher.undo()
 
 
 # Make scripts/ importable so tests can ``from hpc_harness import ...`` at the module top.

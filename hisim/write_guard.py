@@ -266,17 +266,20 @@ class CalculationDirectories:
     # ----------------------------------------------------------------------------------------------
 
     @classmethod
-    def _refuse_below_inputs(cls, directory: Union[str, "os.PathLike[str]"], kind: str) -> str:
-        """Normalize *directory* and refuse it when it equals or lies below ``hisim/inputs``."""
+    def _outside_inputs(cls, directory: Union[str, "os.PathLike[str]"], remedy: str) -> str:
+        """Return the normalized directory, refusing one that is or lies below ``hisim/inputs``.
+
+        Args:
+            directory: The result or cache directory of a run.
+            remedy: What the user can do instead; it ends the error message.
+
+        Raises:
+            CalculationDirectoryError: When the directory is or lies below ``hisim/inputs``.
+        """
         root = _normalize(directory)
         if root == cls.INPUTS_DIRECTORY or root.startswith(cls.INPUTS_DIRECTORY + os.sep):
-            if kind == "result":
-                hint = "a calculation's results go to a directory of their own. Point the run's result_directory elsewhere."
-            else:
-                hint = "a calculation's cache goes to a declared cache directory elsewhere. Point cache_directories or HISIM_CACHE_DIRECTORIES elsewhere."
             raise CalculationDirectoryError(
-                f"The {kind} directory '{directory}' lies below '{cls.INPUTS_DIRECTORY}', the data HiSim "
-                f"ships; {hint}"
+                f"The directory '{directory}' lies below '{cls.INPUTS_DIRECTORY}', the data HiSim ships, and a calculation writes nothing there. {remedy}"
             )
         return root
 
@@ -286,7 +289,7 @@ class CalculationDirectories:
         Raises:
             CalculationDirectoryError: When the directory lies below ``hisim/inputs``.
         """
-        root = self._refuse_below_inputs(directory, "result")
+        root = self._outside_inputs(directory, "Point the run's result_directory elsewhere.")
         if root not in self._result_directories:
             self._result_directories.append(root)
             self._changed()
@@ -302,7 +305,11 @@ class CalculationDirectories:
         for directory in directories:
             if not directory:
                 continue
-            root = self._refuse_below_inputs(directory, "cache")
+            root = self._outside_inputs(
+                directory,
+                "Point cache_directories or HISIM_CACHE_DIRECTORIES elsewhere. The cache of an older HiSim keeps its "
+                "entries when you move it to the root of the checkout: mv hisim/inputs/cache .hisim-cache",
+            )
             if root not in self._cache_directories and root not in pending:
                 pending.append(root)
         if pending:

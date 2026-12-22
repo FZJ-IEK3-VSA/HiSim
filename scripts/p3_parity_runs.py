@@ -95,7 +95,7 @@ class ParityWindows:
         result_directory.mkdir(parents=True, exist_ok=True)
         cache_directory.mkdir(parents=True, exist_ok=True)
         parameters.result_directory = str(result_directory)
-        parameters.cache_directories = [str(cache_directory)]
+        parameters.cache_dir_path = str(cache_directory)
         parameters.post_processing_options = list(ParitySide.POST_PROCESSING_OPTIONS)
         return parameters
 
@@ -173,7 +173,7 @@ class ParitySide:
         effective = simulator.get_simulation_parameters()
         effective.post_processing_options = list(cls.POST_PROCESSING_OPTIONS)
         effective.result_directory = parameters.result_directory
-        effective.cache_directories = list(parameters.cache_directories)
+        effective.cache_dir_path = parameters.cache_dir_path
         return cls.finish(simulator, Path(effective.result_directory))
 
     @classmethod

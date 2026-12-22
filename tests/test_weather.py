@@ -95,7 +95,7 @@ def _build_weather_with_cache(
     component looks up.
     """
     mysim = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-    mysim.cache_directories = [str(tmp_path)]
+    mysim.cache_dir_path = str(tmp_path)
     my_config: weather.WeatherConfig = weather.WeatherConfig.preset_aachen("Weather")
     my_weather: weather.Weather = weather.Weather(
         config=my_config, my_simulation_parameters=mysim

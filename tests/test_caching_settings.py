@@ -5,22 +5,18 @@ The others pin how each variable is read, how the cache directories of a run are
 refusal of the two retired variables (owner decision of 2026-11-25).
 """
 
-import datetime
 import os
 from pathlib import Path
+from typing import Any, Dict
 
 import pytest
 
-from hisim import cache_paths
-from hisim.cache_paths import (
-    CACHE_DIRECTORIES_ENVIRONMENT_VARIABLE,
-    DefaultCacheDirectoryError,
-    checkout_cache_directory,
-    checkout_root,
-    default_cache_directory,
-)
 from hisim.caching import CacheNetworkMode, CacheSettings, CacheSettingsError
-from hisim.simulationparameters import CacheDirectoriesError, SimulationParameters
+from hisim.caching.checkout import CheckoutCache
+from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError
+from hisim.energy_system.executor import SimulationParametersReader
+from hisim.energy_system.path_resolver import PathResolver, PathVariable
+from hisim.simulationparameters import SimulationParameters
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -267,119 +263,49 @@ class TestResolveDirectories:
 
 
 @pytest.mark.base
-def test_default_cache_directory_is_hisim_cache_at_the_checkout_root(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A checkout resolves its default cache to ``<repository root>/.hisim-cache``, not ``hisim/inputs/cache``.
-
-    Catches: a stale default under the shipped input tree, or parameters bypassing the checkout default.
-    """
-    monkeypatch.delenv(CACHE_DIRECTORIES_ENVIRONMENT_VARIABLE, raising=False)
+def test_a_checkout_keeps_its_cache_at_its_root() -> None:
+    """Catches a default below the shipped inputs, or parameters that do not use the checkout's directory."""
     expected = str(REPO_ROOT / ".hisim-cache")
 
-    assert checkout_root() == REPO_ROOT
-    assert checkout_cache_directory() == expected
-    assert default_cache_directory() == expected
+    assert CheckoutCache.directory() == expected
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
     assert parameters.cache_dir_path == expected
     assert parameters.cache_locations().directories == (expected,)
 
 
 @pytest.mark.base
-def test_default_cache_directory_refuses_outside_checkout_naming_hisim_cache_directories(tmp_path: Path) -> None:
-    """An installed package has no checkout root and must not create a cache inside its own directory.
-
-    Catches: a silent fallback that places ``.hisim-cache`` inside ``site-packages``.
-    """
+def test_an_installed_hisim_needs_a_named_cache_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a cache created inside the installation, or a refusal although the variable or the parameters name one."""
     package_directory = tmp_path / "site-packages" / "hisim"
     package_directory.mkdir(parents=True)
+    monkeypatch.setattr(CheckoutCache, "PACKAGE_DIRECTORY", package_directory)
 
-    assert checkout_root(package_directory) is None
-    assert checkout_cache_directory(package_directory) is None
-    with pytest.raises(DefaultCacheDirectoryError, match=CACHE_DIRECTORIES_ENVIRONMENT_VARIABLE):
-        default_cache_directory(package_directory)
-    assert not (tmp_path / "site-packages" / ".hisim-cache").exists()
-    assert not (package_directory / ".hisim-cache").exists()
-
-
-@pytest.mark.base
-def test_installed_without_checkout_refuses_only_when_no_cache_is_configured(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An installed HiSim runs with a configured directory and refuses naming the variable only without one.
-
-    Catches: consulting the checkout default despite configured directories, or refusing a configured run.
-    """
-    package_directory = tmp_path / "site-packages" / "hisim"
-    package_directory.mkdir(parents=True)
-    (package_directory / "cache_paths.py").write_text("", encoding="utf-8")
-    monkeypatch.setattr(cache_paths, "__file__", str(package_directory / "cache_paths.py"))
-    monkeypatch.delenv(CACHE_DIRECTORIES_ENVIRONMENT_VARIABLE, raising=False)
-
+    assert CheckoutCache.directory() is None
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-    assert parameters.cache_dir_path is None
-    with pytest.raises(DefaultCacheDirectoryError, match=CACHE_DIRECTORIES_ENVIRONMENT_VARIABLE):
+    with pytest.raises(CacheSettingsError, match=CacheSettings.Variables.DIRECTORIES):
         parameters.cache_locations()
+    assert PathVariable.CACHE.value not in PathResolver.get_default_roots()
 
-    environment_directory = tmp_path / "environment"
-    monkeypatch.setenv(CACHE_DIRECTORIES_ENVIRONMENT_VARIABLE, str(environment_directory))
-    from_environment = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-    assert from_environment.cache_locations().directories == (str(environment_directory),)
-
-    stated_directory = tmp_path / "stated"
-    from_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-    from_parameters.cache_directories = [str(stated_directory)]
-    assert from_parameters.cache_locations().directories == (str(stated_directory),)
-    assert not (package_directory / ".hisim-cache").exists()
+    monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(tmp_path / "environment"))
+    assert parameters.cache_locations().directories == (str(tmp_path / "environment"),)
+    parameters.cache_directories = [str(tmp_path / "stated")]
+    assert parameters.cache_locations().directories == (str(tmp_path / "stated"),)
 
 
 @pytest.mark.base
-def test_resolve_directories_refuses_an_empty_or_relative_default() -> None:
-    """A configured default cache path has to be a non-empty absolute path, not a CWD-relative guess.
+@pytest.mark.parametrize("stated", [{"cache_dir_path": ""}, {"cache_dir_path": "relative/cache"}, {"cache_directories": ["relative/cache"]}])
+def test_a_relative_cache_directory_in_a_parameter_file_is_a_malformed_block(stated: Dict[str, Any]) -> None:
+    """Catches a path that depends on the working directory, or an error that does not name the parameter file."""
+    values = {"start_date": "2021-01-01", "end_date": "2021-01-02", "seconds_per_timestep": 3600, **stated}
 
-    Catches: ``cache_dir_path`` resolving against whatever working directory the process happens to have.
-    """
-    settings = CacheSettings.from_environment({})
-
-    for bad in ("", "relative/cache", "."):
-        with pytest.raises(CacheSettingsError, match="non-empty absolute path"):
-            settings.resolve_directories([], bad)
+    with pytest.raises(EnergySystemFormatError, match="absolute") as refusal:
+        SimulationParametersReader.build(values, "week.simulation.yaml")
+    assert refusal.value.error_id is EnergySystemErrorId.MALFORMED_BLOCK
 
 
 @pytest.mark.base
-def test_parameters_refuse_an_empty_or_relative_cache_dir_path() -> None:
-    """``SimulationParameters.cache_dir_path`` rejects empty and relative explicit values.
-
-    Catches: a relative or empty path reaching ``CacheLocations`` and failing later with a confusing error.
-    """
-    for bad in ("", "relative/cache"):
-        with pytest.raises(CacheDirectoriesError, match="cache_dir_path"):
-            SimulationParameters(
-                datetime.datetime(2021, 1, 1),
-                datetime.datetime(2021, 1, 2),
-                3600,
-                cache_dir_path=bad,
-            )
-
-
-@pytest.mark.base
-def test_path_resolver_cache_root_uses_configured_directories(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """``${cache}`` resolves from ``HISIM_CACHE_DIRECTORIES`` and a run's explicit cache list.
-
-    Catches: the path resolver falling back to the checkout default while a configured cache is active.
-    """
-    from hisim.energy_system.path_resolver import PathResolver
-
-    environment_directory = tmp_path / "environment"
-    monkeypatch.setenv(CACHE_DIRECTORIES_ENVIRONMENT_VARIABLE, str(environment_directory))
-    assert PathResolver.default().resolve("${cache}/entry.cache") == str(
-        environment_directory / "entry.cache"
-    )
-    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
-    parameters.cache_directories = [str(tmp_path / "parameters")]
-    resolver = PathResolver.default(
-        cache_directory_provider=lambda: parameters.cache_locations().directories[0]
-    )
-    assert resolver.resolve("${cache}/entry.cache") == str(tmp_path / "parameters" / "entry.cache")
+def test_the_cache_path_variable_follows_the_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``${cache}`` is the first configured directory, else the checkout's."""
+    assert PathResolver.get_default_roots()[PathVariable.CACHE.value] == CheckoutCache.directory()
+    monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, os.pathsep.join([str(tmp_path / "seed"), str(tmp_path / "volume")]))
+    assert PathResolver.default().resolve("${cache}/entry.cache") == str(tmp_path / "seed" / "entry.cache")

@@ -7,9 +7,6 @@ memoized smart-appliance loader.
 
 import os
 import pathlib
-import subprocess
-import sys
-import textwrap
 
 import pytest
 
@@ -24,15 +21,17 @@ def test_get_cache_entry_returns_cache_path_for_valid_parameters(
 ) -> None:
     """``get_cache_entry`` returns a cache path for valid ``SimulationParameters``.
 
-    Directories resolve via ``my_simulation_parameters.cache_locations()``
-    (the explicit ``cache_directories`` outrank ``HISIM_CACHE_DIRECTORIES``), and
-    the entry is returned for the hashed cache filename.
+    With ``cache_dir_path`` left at its default (``None``) the function resolves
+    directories via ``my_simulation_parameters.cache_locations()`` (falling back
+    to ``my_simulation_parameters.cache_dir_path`` when neither
+    ``cache_directories`` nor ``HISIM_CACHE_DIRECTORIES`` is set) and returns
+    the entry for the hashed cache filename.
     """
 
     my_simulation_parameters = SimulationParameters.one_day_only(
         year=2021, seconds_per_timestep=3600
     )
-    my_simulation_parameters.cache_directories = [str(tmp_path)]
+    my_simulation_parameters.cache_dir_path = str(tmp_path)
     entry = utils.get_cache_entry(
         component_key="demo",
         key_material="the key material",
@@ -42,86 +41,6 @@ def test_get_cache_entry_returns_cache_path_for_valid_parameters(
     assert entry.exists is False
     assert entry.path.startswith(str(tmp_path))
     assert entry.path.endswith(".cache")
-
-
-@pytest.mark.base
-def test_hisimpath_cache_dir_is_the_checkout_hisim_cache(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``HISIMPATH``'s cache entries resolve to the checkout-root ``.hisim-cache``, not ``hisim/inputs/cache``.
-
-    Catches: a stale hard-coded path under the shipped input tree.
-    """
-    monkeypatch.delenv(CacheSettings.Variables.DIRECTORIES, raising=False)
-    repo_root = pathlib.Path(__file__).resolve().parent.parent
-    expected = str(repo_root / ".hisim-cache")
-
-    assert utils.HISIMPATH["cache_dir"] == expected
-    assert utils.HISIMPATH["cache_indices"] == os.path.join(expected, "cache_indices.json")
-    assert not utils.HISIMPATH["cache_dir"].startswith(str(repo_root / "hisim" / "inputs"))
-
-
-@pytest.mark.base
-def test_hisimpath_cache_dir_resolves_lazily_and_refuses_outside_a_checkout(
-    tmp_path: pathlib.Path,
-) -> None:
-    """An installed package can import ``hisim.utils`` in a fresh interpreter; only the default cache refuses.
-
-    Catches: resolving the default eagerly at import time, which would break a configured installed HiSim,
-    ignoring ``HISIM_CACHE_DIRECTORIES`` in ``HISIMPATH``, or a mapping whose iterated keys omit the lazy
-    cache entries. The child process proves the import path rather than reusing the already-imported module.
-    """
-    repo_root = pathlib.Path(__file__).resolve().parent.parent
-    package_directory = tmp_path / "site-packages" / "hisim"
-    package_directory.mkdir(parents=True)
-    cache_paths_file = package_directory / "cache_paths.py"
-    cache_paths_file.write_text("", encoding="utf-8")
-    configured = tmp_path / "configured-cache"
-    program = textwrap.dedent(
-        """
-        import os
-        import sys
-
-        import hisim.cache_paths as cache_paths
-        cache_paths.__file__ = sys.argv[1]
-        import hisim.utils as utils
-        from hisim.cache_paths import DefaultCacheDirectoryError
-
-        configured = sys.argv[2]
-        assert utils.HISIMPATH["cache_dir"] == configured
-        assert utils.HISIMPATH["cache_indices"] == os.path.join(configured, "cache_indices.json")
-        mapping = dict(utils.HISIMPATH)
-        assert mapping["cache_dir"] == configured
-        assert mapping["cache_indices"] == os.path.join(configured, "cache_indices.json")
-        assert utils.HISIMPATH.copy()["cache_dir"] == configured
-        assert "cache_dir" in utils.HISIMPATH and "cache_indices" in utils.HISIMPATH
-        assert len(utils.HISIMPATH) == len(list(utils.HISIMPATH))
-        assert utils.HISIMPATH.get("cache_dir") == configured
-        assert utils.HISIMPATH.get("not_a_path", "fallback") == "fallback"
-
-        del os.environ["HISIM_CACHE_DIRECTORIES"]
-        for key in ("cache_dir", "cache_indices"):
-            try:
-                utils.HISIMPATH[key]
-            except DefaultCacheDirectoryError as error:
-                assert "HISIM_CACHE_DIRECTORIES" in str(error)
-            else:
-                raise AssertionError(f"{key} did not refuse outside a checkout")
-        assert utils.HISIMPATH.get("cache_dir", "fallback") == "fallback"
-        """
-    )
-    environment = os.environ.copy()
-    environment["PYTHONPATH"] = str(repo_root) + (
-        os.pathsep + environment["PYTHONPATH"] if environment.get("PYTHONPATH") else ""
-    )
-    environment[CacheSettings.Variables.DIRECTORIES] = str(configured)
-    completed = subprocess.run(  # nosec B603 - fixed argument vector, no shell
-        [sys.executable, "-c", program, str(cache_paths_file), str(configured)],
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert completed.returncode == 0, completed.stderr
 
 
 @pytest.mark.base

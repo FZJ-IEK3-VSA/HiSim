@@ -23,9 +23,10 @@ from __future__ import annotations
 import enum
 import os
 import re
-from typing import Any, Callable, Dict, Iterable, Mapping, Optional
+from typing import Any, Dict, Iterable, Mapping, Optional
 
-from hisim.cache_paths import DefaultCacheDirectoryError
+from hisim.caching.checkout import CheckoutCache
+from hisim.caching.settings import CacheSettings
 from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError
 
 
@@ -75,136 +76,68 @@ class PathResolver:
     #: which platform produced the file.
     STORAGE_SEPARATOR = "/"
 
-    def __init__(
-        self,
-        roots: Optional[Mapping[str, str]] = None,
-        *,
-        cache_directory_provider: Optional[Callable[[], str]] = None,
-    ) -> None:
+    def __init__(self, roots: Optional[Mapping[str, str]] = None) -> None:
         """Builds a resolver over the given roots, or over the HiSim defaults when omitted.
 
-        When ``roots`` is ``None`` the registry is populated with the three eager
+        When ``roots`` is ``None`` the registry is populated with the four
         :class:`PathVariable` entries taken from :data:`hisim.utils.HISIMPATH` and
-        :func:`os.getcwd`; the ``cache`` root resolves lazily through
-        ``cache_directory_provider`` or :data:`hisim.utils.HISIMPATH` when first used, so a run
-        that never touches a ``${cache}`` reference does not consult the default cache
-        directory. When ``roots`` is given, it fully replaces the defaults — this is what tests
-        and embedding applications use to point the variables at temporary directories. Every
-        root is normalized to an absolute path without a trailing separator so that the
+        :func:`os.getcwd`. When it is given, it fully replaces the defaults — this is what
+        tests and embedding applications use to point the variables at temporary directories.
+        Every root is normalized to an absolute path without a trailing separator so that the
         longest-root comparison in :meth:`symbolize` works on comparable strings.
 
         Args:
             roots: Optional mapping of variable name to root directory. Names are used
                 verbatim in the ``${name}`` references, values may be relative and are
                 converted to absolute paths.
-            cache_directory_provider: Optional callable resolving the ``cache`` root on first
-                use; the run's resolved cache locations when supplied by the executor.
         """
-        self._cache_directory_provider: Optional[Callable[[], str]] = None
-        source: Mapping[str, str]
-        if roots is None:
-            source = self._base_default_roots()
-            self._cache_directory_provider = cache_directory_provider or self._default_cache_root
-        else:
-            source = roots
+        source: Mapping[str, str] = self.get_default_roots() if roots is None else roots
         self.roots: Dict[str, str] = {name: self._normalize(path) for name, path in source.items()}
-        if cache_directory_provider is not None and roots is not None:
-            self._cache_directory_provider = cache_directory_provider
 
     @classmethod
-    def default(
-        cls,
-        cache_directory: Optional[str] = None,
-        *,
-        cache_directory_provider: Optional[Callable[[], str]] = None,
-    ) -> "PathResolver":
+    def default(cls) -> "PathResolver":
         """Builds a resolver over this installation's default roots.
 
         The save direction of the config protocol has no build context — ``to_config_dict``
         takes no arguments — so a config that symbolizes a path needs some way to reach a
-        resolver. This classmethod is that way: it constructs a fresh resolver from the default
-        roots on every call, which keeps the module free of any cached or otherwise mutable
-        global state and lets a test that redirects the working directory or the HiSim inputs
-        tree take effect immediately. The ``cache`` root stays lazy, resolving from
-        :data:`hisim.utils.HISIMPATH` or the supplied directory/provider only when referenced.
+        resolver. This classmethod is that way: it constructs a fresh resolver from
+        :meth:`get_default_roots` on every call, which keeps the module free of any cached or
+        otherwise mutable global state and lets a test that redirects the working directory or
+        the HiSim inputs tree take effect immediately.
 
         The load direction never uses this method; it uses the resolver carried by the build
         context, so that an embedding application can point ``${utsp_results}`` somewhere else
         for one particular run.
 
-        Args:
-            cache_directory: Optional cache directory overriding the default for ``${cache}``.
-            cache_directory_provider: Optional callable resolving ``${cache}`` lazily; ignored
-                when ``cache_directory`` is given.
-
         Returns:
             A new resolver over the default roots.
         """
-        resolver = cls(cache_directory_provider=cache_directory_provider)
-        if cache_directory is not None:
-            resolver.roots[PathVariable.CACHE.value] = resolver._normalize(cache_directory)
-            resolver._cache_directory_provider = None
-        return resolver
+        return cls()
 
-    @staticmethod
-    def _base_default_roots() -> Dict[str, str]:
-        """Return the default roots whose directories are known without the cache default."""
+    @classmethod
+    def get_default_roots(cls) -> Dict[str, str]:
+        """Returns the default variable-to-directory mapping of a HiSim installation.
+
+        ``inputs`` is the packaged inputs tree, ``utsp_results`` the HiSim results directory and ``cwd`` the
+        process working directory at the moment this method is called. ``cache`` is the first directory of
+        ``HISIM_CACHE_DIRECTORIES``, else the checkout's ``.hisim-cache``; it is absent where neither exists.
+        It is recomputed on every call rather than cached in a module-level constant, so a
+        test that changes the working directory gets a resolver that reflects that change.
+
+        Returns:
+            A fresh dict mapping the well-known variable names to absolute directories.
+        """
         from hisim.utils import HISIMPATH  # local: keeps importing this package free of pandas
 
-        return {
+        roots = {
             PathVariable.INPUTS.value: str(HISIMPATH["inputs"]),
             PathVariable.UTSP_RESULTS.value: str(HISIMPATH["utsp_results"]),
             PathVariable.CWD.value: os.getcwd(),
         }
-
-    @staticmethod
-    def _default_cache_root() -> str:
-        """Return the cache root of this installation, resolving configured directories first."""
-        from hisim.utils import HISIMPATH  # local: keeps importing this package free of pandas
-
-        return str(HISIMPATH["cache_dir"])
-
-    @classmethod
-    def get_default_roots(cls, cache_directory: Optional[str] = None) -> Dict[str, str]:
-        """Returns the default variable-to-directory mapping of a HiSim installation.
-
-        The mapping covers every member of :class:`PathVariable`: ``inputs`` and ``cache``
-        come from the packaged inputs tree or the configured cache directories, ``utsp_results``
-        from the HiSim results directory, and ``cwd`` from the process working directory at the
-        moment this method is called. It is recomputed on every call rather than cached in a
-        module-level constant, so a test that changes the working directory gets a resolver that
-        reflects that change.
-
-        Args:
-            cache_directory: Optional cache directory placed under ``cache``; the configured or
-                checkout default when omitted.
-
-        Returns:
-            A fresh dict mapping the four well-known variable names to absolute directories.
-        """
-        roots = cls._base_default_roots()
-        roots[PathVariable.CACHE.value] = (
-            str(cls._default_cache_root()) if cache_directory is None else cache_directory
-        )
+        cache_directory = next(iter(CacheSettings.from_environment().directories), CheckoutCache.directory())
+        if cache_directory is not None:
+            roots[PathVariable.CACHE.value] = cache_directory
         return roots
-
-    def _root(self, name: str) -> Optional[str]:
-        """Return a registered root, resolving the lazy cache root on first use."""
-        if name in self.roots:
-            return self.roots[name]
-        if name == PathVariable.CACHE.value and self._cache_directory_provider is not None:
-            root = self._normalize(self._cache_directory_provider())
-            self.roots[name] = root
-            self._cache_directory_provider = None
-            return root
-        return None
-
-    def _known_root_names(self) -> set[str]:
-        """Return the registered root names plus any still-lazy cache root."""
-        names = set(self.roots)
-        if self._cache_directory_provider is not None:
-            names.add(PathVariable.CACHE.value)
-        return names
 
     def register(self, name: str, path: str) -> None:
         """Adds or replaces a variable in this resolver's registry.
@@ -219,8 +152,6 @@ class PathResolver:
             path: Root directory the variable stands for; converted to an absolute path.
         """
         self.roots[name] = self._normalize(path)
-        if name == PathVariable.CACHE.value:
-            self._cache_directory_provider = None
 
     def resolve(self, stored_path: str) -> str:
         """Expands every ``${var}`` reference in a stored path into a local absolute path.
@@ -245,18 +176,17 @@ class PathResolver:
 
         def _substitute(match: "re.Match[str]") -> str:
             name = match.group(1)
-            root = self._root(name)
-            if root is None:
+            if name not in self.roots:
                 raise EnergySystemFormatError(
                     EnergySystemErrorId.UNRESOLVABLE_PATH_VARIABLE,
                     stored_path,
                     f"the path reference '${{{name}}}' names no registered path variable.",
-                    alternatives=sorted(self._known_root_names()),
+                    alternatives=sorted(self.roots),
                     alternatives_label="path variables",
                     offending_value=name,
                     remedy="Register the variable on the PathResolver before loading this file.",
                 )
-            return root
+            return self.roots[name]
 
         expanded = self.REFERENCE_PATTERN.sub(_substitute, stored_path)
         return self._to_local_separators(expanded)
@@ -284,16 +214,8 @@ class PathResolver:
             return absolute_path
 
         candidate = self._normalize(absolute_path)
-        roots = dict(self.roots)
-        if PathVariable.CACHE.value not in roots and self._cache_directory_provider is not None:
-            try:
-                root = self._root(PathVariable.CACHE.value)
-            except DefaultCacheDirectoryError:
-                root = None
-            if root is not None:
-                roots[PathVariable.CACHE.value] = root
-        for name in sorted(roots, key=lambda key: (-len(roots[key]), key)):
-            relative = self._relative_to_root(candidate, roots[name])
+        for name in sorted(self.roots, key=lambda key: (-len(self.roots[key]), key)):
+            relative = self._relative_to_root(candidate, self.roots[name])
             if relative is None:
                 continue
             if relative == "":

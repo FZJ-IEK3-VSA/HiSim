@@ -24,9 +24,6 @@ permissions:
   contents: read
   packages: read
 
-env:
-  HISIM_CACHE_DIRECTORIES: ${{ github.workspace }}/.hisim-cache
-
 concurrency:
   # The weekly cold run (cold_cache) has a group of its own, so it neither waits for nor cancels a push's run.
   # Unrelated label events or unlabeled stacked PR events use a -noop group so they never cancel a live run.

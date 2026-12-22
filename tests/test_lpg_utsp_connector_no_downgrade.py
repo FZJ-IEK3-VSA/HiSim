@@ -44,8 +44,8 @@ def build_connector_config(
 ) -> lpg_connector.UtspLpgConnectorConfig:
     """Builds a connector configuration in the given acquisition mode, cached in a scratch directory.
 
-    The cache directory is redirected into the test's own temporary path because a hit in the real
-    the checkout ``.hisim-cache`` would satisfy the request before the profile source is ever consulted,
+    The cache directory is redirected into the test's own temporary path because a hit in the
+    checkout's ``.hisim-cache`` would satisfy the request before the profile source is ever consulted,
     and these tests are entirely about what happens when it is consulted and fails.
 
     Args:

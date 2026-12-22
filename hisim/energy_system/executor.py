@@ -72,6 +72,7 @@ from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, ConfiguredD
 from hisim.setup_rules.wiring import UnconsumedSource
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import (
+    CacheDirectoriesError,
     ComponentTraceSettings,
     ComponentTraceSettingsError,
     PartLoadThresholdError,
@@ -161,8 +162,8 @@ class SimulationParametersReader:
             EnergySystemFormatError: ``EF-07`` if a date or an option cannot be interpreted, if
                 ``PLOT_SANKEY`` comes without ``COMPUTE_KPIS``, if a key is not a parameter at all, if the window breaks the window contract
                 (:meth:`SimulationParameters.validated_window`), if ``weather_year`` is not a year in
-                range, if ``part_load_above_seconds`` is not a step length, or if ``component_trace`` is not a
-                valid :class:`ComponentTraceSettings` mapping.
+                range, if ``part_load_above_seconds`` is not a step length, if a cache directory is not an absolute
+                path, or if ``component_trace`` is not a valid :class:`ComponentTraceSettings` mapping.
         """
         prepared = dict(values)
         for key in cls.DATE_KEYS:
@@ -174,7 +175,7 @@ class SimulationParametersReader:
             if prepared.get(cls.COMPONENT_TRACE_KEY) is not None:
                 prepared[cls.COMPONENT_TRACE_KEY] = ComponentTraceSettings.from_mapping(prepared[cls.COMPONENT_TRACE_KEY])
             return SimulationParameters(**prepared)
-        except (TypeError, SimulationWindowError, WeatherYearError, PartLoadThresholdError, ComponentTraceSettingsError) as error:
+        except (TypeError, SimulationWindowError, WeatherYearError, PartLoadThresholdError, CacheDirectoriesError, ComponentTraceSettingsError) as error:
             raise EnergySystemFormatError(
                 EnergySystemErrorId.MALFORMED_BLOCK,
                 location,
@@ -340,13 +341,7 @@ class EnergySystemExecutor:
         """
         self.model = model
         self.simulation_parameters = simulation_parameters
-        self.path_resolver = (
-            path_resolver
-            if path_resolver is not None
-            else PathResolver.default(
-                cache_directory_provider=lambda: self.simulation_parameters.cache_locations().directories[0]
-            )
-        )
+        self.path_resolver = path_resolver
         self.source_directory = source_directory
         self.source_filename = source_filename
         self.source_energy_system = source_energy_system

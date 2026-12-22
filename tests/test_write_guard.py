@@ -27,6 +27,7 @@ import pytest
 from hisim import hisim_main, log, utils
 from hisim import result_path_provider
 from hisim.caching import CacheSettings, CacheSettingsError
+from hisim.caching.checkout import CheckoutCache
 from hisim.calculation_scope import CalculationScope
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProviderSingleton
@@ -345,7 +346,7 @@ def test_a_cache_directory_under_hisim_inputs_is_refused(relative: str) -> None:
     inputs = Path(CalculationDirectories.INPUTS_DIRECTORY)
     target = inputs / relative
 
-    with pytest.raises(CalculationDirectoryError, match="hisim.inputs"):
+    with pytest.raises(CalculationDirectoryError, match="mv hisim/inputs/cache .hisim-cache"):
         CalculationDirectories().add_cache_directories([str(target)])
 
 
@@ -400,16 +401,12 @@ def test_a_small_run_with_no_cache_configuration_writes_under_hisim_cache_not_in
     checkout cache instead of an isolated fake checkout root.
     """
     del clean_provider
-    from hisim import cache_paths
-
     monkeypatch.delenv(CacheSettings.Variables.DIRECTORIES, raising=False)
     checkout = tmp_path / "checkout"
     package_directory = checkout / "hisim"
     package_directory.mkdir(parents=True)
     (checkout / "setup.py").write_text("", encoding="utf-8")
-    cache_paths_file = package_directory / "cache_paths.py"
-    cache_paths_file.write_text("", encoding="utf-8")
-    monkeypatch.setattr(cache_paths, "__file__", str(cache_paths_file))
+    monkeypatch.setattr(CheckoutCache, "PACKAGE_DIRECTORY", package_directory)
     before = _inputs_tree_snapshot()
     cache_root = checkout / ".hisim-cache"
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
@@ -558,12 +555,11 @@ _MATPLOTLIB_PROGRAM = textwrap.dedent(
 @pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root writes into read-only directories")
 @pytest.mark.parametrize("with_cache", [False, True])
 def test_matplotlib_imported_mid_calculation_writes_nothing_in_an_empty_home(tmp_path: Path, with_cache: bool) -> None:
-    """A cold machine: an empty home, matplotlib first imported inside the calculation.
+    """A cold machine: an empty home, no XDG directories, matplotlib first imported inside the calculation.
 
     In a fresh interpreter, because this test process has imported matplotlib long ago. Without a
     cache directory (the economics CLI) matplotlib's configuration goes to the result directory; with
-    a read-only seed and a volume it goes to the volume. Fontconfig's own XDG cache is pointed into
-    the run directory so the empty-home assertion measures HiSim's redirects only.
+    a read-only seed and a volume it goes to the volume.
     """
     home, run = tmp_path / "home", tmp_path / "run"
     home.mkdir()
@@ -578,9 +574,6 @@ def test_matplotlib_imported_mid_calculation_writes_nothing_in_an_empty_home(tmp
     }
     environment["HOME"] = str(home)
     environment["PYTHONPATH"] = str(REPO_ROOT)
-    # Fontconfig (invoked natively by matplotlib) keeps its own per-user cache in XDG_CACHE_HOME;
-    # point it into the run directory so the empty-home assertion measures HiSim's redirects.
-    environment["XDG_CACHE_HOME"] = str(run / "xdg-cache")
     try:
         completed = subprocess.run(  # nosec B603 - fixed argument vector, no shell
             [sys.executable, "-c", _MATPLOTLIB_PROGRAM, str(run), json.dumps(caches)],

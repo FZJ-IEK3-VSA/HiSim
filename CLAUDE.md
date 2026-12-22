@@ -157,16 +157,15 @@ provider registers the result directory as it creates or adopts it, the simulato
 `CacheLocations` register the cache directories, exactly those `SimulationParameters.cache_locations()`
 resolves: the parameters' own `cache_directories`, else the ordered list in `HISIM_CACHE_DIRECTORIES`
 (`os.pathsep`-separated absolute paths, read in order, written to the first writable; one entry is one
-directory; the one variable naming cache directories, read by every run), else `cache_dir_path`. The declared
-default for a checkout is `<checkout>/.hisim-cache`, git-ignored, resolved by `hisim.cache_paths`; an
-installed HiSim without a checkout refuses a run without a configured `HISIM_CACHE_DIRECTORIES` or
-`cache_directories`. The retired
+directory; the one variable naming cache directories, read by every run), else `cache_dir_path`. That default is
+the git-ignored `.hisim-cache` at the root of the checkout (`hisim/caching/checkout.py`); an installed HiSim has
+none and refuses a run that names no cache directory. The retired
 `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` fail the run when set. Outside a
 calculation registering does nothing. The guard computes what it allows from the registry, and the
 library redirects follow it (`tempfile.tempdir` -> result directory, `MPLCONFIGDIR` -> first writable
 cache directory, else the result directory). The result directory holds nothing a later run needs and may be
-deleted whole. Never write to the repository, `hisim/inputs` (NOTHING under `hisim/inputs` may be written,
-registered as a result directory, or registered as a cache directory), the CWD, `~` or `/tmp` from run code;
+deleted whole. Never write to the repository, `hisim/inputs` (a result or cache directory there is
+refused), the CWD, `~` or `/tmp` from run code;
 route caches through `hisim.caching`. `HISIM_WRITE_GUARD=collect`
 lists all stray writes at the end instead of raising at the first. The LoadProfileGenerator binaries are
 installed into the cache directory (`<cache>/pylpg/<release>`), unless `HISIM_LPG_BINARY_ROOT` names a

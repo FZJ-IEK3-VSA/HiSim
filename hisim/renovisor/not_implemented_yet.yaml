@@ -650,6 +650,11 @@
 
 # --- The measures of contract 12da9bb HiSim has no model for: economics-only (EconomicsOnly.SPECS), listed until priced
 
+# chimney_removal: priced and not simulated.
+- path: home_inventory.already_performed_measures.chimney_removal.extent
+  note: No infiltration parameter on Building, so a chimney removed before changes nothing the simulation models.
+  tracked: [hisim-route-e-new-measures-0a81, hisim-component-physics-4g9.6]
+
 # hydraulic_balancing, low_energy_lighting, other_electricity_generation: priced and not simulated.
 - measure: other_electricity_generation.installation_year
   note: Not simulated. The costs read the year of what the house has, to date its renewal, and not the planned year.
@@ -740,10 +745,6 @@
 - measure: external_foundation_insulation.installation_year
   note: No HiSim parameter for the age of a new insulation layer.
   tracked: hisim-9mma
-
-- measure: chimney_removal
-  note: No infiltration parameter on Building, so a removed chimney changes nothing the simulation models.
-  tracked: [hisim-route-e-new-measures-0a81, hisim-component-physics-4g9.6]
 
 - measure: consumer_unit
   note: A consumer unit draws no energy the simulation models.

@@ -28,7 +28,6 @@ pytestmark = pytest.mark.base
 #: literal, never read from apply's status, so wrongly listing another measure fails this test.
 MEASURE_LEVEL_LISTED_ON_THE_ANCHOR: Set[str] = {
     "optimize_behaviour_for_self_consumption_of_pv",
-    "chimney_removal",
     "consumer_unit",
     "wooden_beam_end_survey",
 }

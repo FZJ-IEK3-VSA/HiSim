@@ -1508,7 +1508,7 @@ class Building(DynamicComponent, cp.PhysicsComponent):
         lines.append(f"Total Window Area [m2]: {self.total_scaled_windows_area:.2f}")
         lines.append(f"Set heating temperature in celsius: {self.set_heating_temperature_in_celsius}")
         lines.append(f"Set cooling temperature in celsius: {self.set_cooling_temperature_in_celsius}")
-        lines.extend(self.my_building_information.door_report_lines)
+        lines.extend(self.my_building_information.tabula_report_lines)
 
         lines.append("-------------------------------------------------------------------------------------------")
         lines.append("Building Thermal Capacitances:")

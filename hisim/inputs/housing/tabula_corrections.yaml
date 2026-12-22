@@ -1,0 +1,214 @@
+# Corrections to the processed TABULA table (data_processed/episcope-tabula.csv), which itself stays as published.
+#
+# hisim/components/building/tabula_corrections.py applies them whenever HiSim reads the table. Each correction has:
+#   note     one sentence for the report of a simulation that uses a corrected row
+#   reason   what is wrong with the row, and how the corrected value follows
+#   source   where the corrected value and the reason come from
+#   columns  column -> TABULA code -> the value in the table and the corrected one
+# The table's value is repeated, so a new export of the table cannot be corrected unseen: loading fails when the two
+# differ. A corrected value equal to the table's confirms the value where HiSim would otherwise take it as missing.
+# A remark changes nothing: it is a note on rows whose values are kept although they look unusual.
+#
+# U-values are in W/(m2 K), areas in m2, the solar transmittance g_gl_n is a fraction.
+corrections:
+  - id: roof_insulation_on_the_whole_roof
+    note: >-
+      The roof insulation the TABULA row names is applied to the whole main roof; the table applies it to 0 % of it.
+    reason: >-
+      Every Spanish row that names insulation for the main roof states f_Measure_Roof_1 = 0, so its U_Actual_Roof_1
+      is the roof as built. No Irish or Dutch row does this. The corrected value is the row's own U_Measure_Roof_1,
+      the roof with the named insulation.
+    source: >-
+      Column U_Measure_Roof_1 of the same rows; IVE's typology brochure (ES_TABULA_TypologyBrochure_IVE.pdf,
+      https://episcope.eu/building-typology/country/es/), whose refurbishments insulate the roof. Owner decision of
+      2026-12-22.
+    columns:
+      U_Actual_Roof_1:
+        ES.ME.AB.01.Gen.ReEx.001.002: {table: 4.17, corrected: 1.12}
+        ES.ME.AB.01.Gen.ReEx.001.003: {table: 4.17, corrected: 0.46}
+        ES.ME.AB.02.Gen.ReEx.001.002: {table: 3.08, corrected: 1.03}
+        ES.ME.AB.02.Gen.ReEx.001.003: {table: 3.08, corrected: 0.44}
+        ES.ME.AB.03.Gen.ReEx.001.002: {table: 1.37, corrected: 0.72}
+        ES.ME.AB.03.Gen.ReEx.001.003: {table: 1.37, corrected: 0.37}
+        ES.ME.AB.04.Gen.ReEx.001.002: {table: 1.92, corrected: 0.85}
+        ES.ME.AB.04.Gen.ReEx.001.003: {table: 1.92, corrected: 0.41}
+        ES.ME.AB.05.Gen.ReEx.001.002: {table: 0.61, corrected: 0.44}
+        ES.ME.AB.05.Gen.ReEx.001.003: {table: 0.61, corrected: 0.28}
+        ES.ME.MFH.01.Gen.ReEx.001.002: {table: 4.17, corrected: 1.12}
+        ES.ME.MFH.01.Gen.ReEx.001.003: {table: 4.17, corrected: 0.46}
+        ES.ME.MFH.02.Gen.ReEx.001.002: {table: 3.08, corrected: 1.03}
+        ES.ME.MFH.02.Gen.ReEx.001.003: {table: 3.08, corrected: 0.44}
+        ES.ME.MFH.03.Gen.ReEx.001.002: {table: 1.67, corrected: 0.8}
+        ES.ME.MFH.03.Gen.ReEx.001.003: {table: 1.67, corrected: 0.39}
+        ES.ME.MFH.04.Gen.ReEx.001.002: {table: 1.61, corrected: 0.79}
+        ES.ME.MFH.04.Gen.ReEx.001.003: {table: 1.61, corrected: 0.39}
+        ES.ME.MFH.05.Gen.ReEx.001.002: {table: 0.56, corrected: 0.23}
+        ES.ME.MFH.05.Gen.ReEx.001.003: {table: 0.56, corrected: 0.2}
+        ES.ME.SFH.01.Gen.ReEx.001.002: {table: 2.084, corrected: 0.89}
+        ES.ME.SFH.01.Gen.ReEx.001.003: {table: 2.084, corrected: 0.41}
+        ES.ME.SFH.02.Gen.ReEx.001.002: {table: 3.08, corrected: 1.03}
+        ES.ME.SFH.02.Gen.ReEx.001.003: {table: 3.08, corrected: 0.44}
+        ES.ME.SFH.03.Gen.ReEx.001.002: {table: 1.61, corrected: 0.79}
+        ES.ME.SFH.03.Gen.ReEx.001.003: {table: 1.61, corrected: 0.39}
+        ES.ME.SFH.04.Gen.ReEx.001.002: {table: 4.17, corrected: 1.12}
+        ES.ME.SFH.04.Gen.ReEx.001.003: {table: 4.17, corrected: 0.46}
+        ES.ME.SFH.05.Gen.ReEx.001.002: {table: 0.61, corrected: 0.44}
+        ES.ME.SFH.05.Gen.ReEx.001.003: {table: 0.61, corrected: 0.28}
+        ES.ME.TH.01.Gen.ReEx.001.002: {table: 1.61, corrected: 0.79}
+        ES.ME.TH.01.Gen.ReEx.001.003: {table: 1.61, corrected: 0.39}
+        ES.ME.TH.02.Gen.ReEx.001.002: {table: 4.17, corrected: 1.12}
+        ES.ME.TH.02.Gen.ReEx.001.003: {table: 4.17, corrected: 0.46}
+        ES.ME.TH.03.Gen.ReEx.001.002: {table: 4.17, corrected: 1.12}
+        ES.ME.TH.03.Gen.ReEx.001.003: {table: 4.17, corrected: 0.46}
+        ES.ME.TH.04.Gen.ReEx.001.002: {table: 1.67, corrected: 0.8}
+        ES.ME.TH.04.Gen.ReEx.001.003: {table: 1.67, corrected: 0.39}
+        ES.ME.TH.05.Gen.ReEx.001.002: {table: 1.92, corrected: 0.85}
+        ES.ME.TH.05.Gen.ReEx.001.003: {table: 1.92, corrected: 0.41}
+  - id: floor_without_a_window_as_insulation
+    note: >-
+      The floor keeps its U-value as built; the TABULA row insulates it with a window measure.
+    reason: >-
+      Code_Measure_Floor_1 of these rows is the row's own window measure, for example
+      ES.Window.WindowReplacement.01, and the window's thermal resistance is added to the floor. No other country's
+      rows do this. The corrected value is U_Actual_Floor_1 of the type's existing state 001.
+    source: >-
+      Column Code_Measure_Floor_1 of the same rows; IVE's typology brochure (ES_TABULA_TypologyBrochure_IVE.pdf,
+      https://episcope.eu/building-typology/country/es/), where most floors stay without insulation in the mild
+      climate zones. Owner decision of 2026-12-22.
+    columns:
+      U_Actual_Floor_1:
+        ES.ME.AB.01.Gen.ReEx.001.002: {table: 0.719, corrected: 1.181}
+        ES.ME.AB.01.Gen.ReEx.001.003: {table: 0.879, corrected: 1.181}
+        ES.ME.AB.02.Gen.ReEx.001.002: {table: 0.702, corrected: 1.135}
+        ES.ME.AB.02.Gen.ReEx.001.003: {table: 0.946, corrected: 1.135}
+        ES.ME.AB.03.Gen.ReEx.001.002: {table: 0.611, corrected: 0.914}
+        ES.ME.AB.03.Gen.ReEx.001.003: {table: 0.722, corrected: 0.914}
+        ES.ME.AB.04.Gen.ReEx.001.002: {table: 0.702, corrected: 1.135}
+        ES.ME.AB.04.Gen.ReEx.001.003: {table: 0.946, corrected: 1.135}
+        ES.ME.AB.05.Gen.ReEx.001.002: {table: 0.765, corrected: 1.311}
+        ES.ME.AB.05.Gen.ReEx.001.003: {table: 1.066, corrected: 1.311}
+        ES.ME.MFH.01.Gen.ReEx.001.002: {table: 0.719, corrected: 1.181}
+        ES.ME.MFH.01.Gen.ReEx.001.003: {table: 0.879, corrected: 1.181}
+        ES.ME.MFH.02.Gen.ReEx.001.002: {table: 0.702, corrected: 1.135}
+        ES.ME.MFH.02.Gen.ReEx.001.003: {table: 0.946, corrected: 1.135}
+        ES.ME.MFH.03.Gen.ReEx.001.002: {table: 0.748, corrected: 1.26}
+        ES.ME.MFH.03.Gen.ReEx.001.003: {table: 0.922, corrected: 1.26}
+        ES.ME.MFH.04.Gen.ReEx.001.002: {table: 0.515, corrected: 0.715}
+        ES.ME.MFH.04.Gen.ReEx.001.003: {table: 0.635, corrected: 0.715}
+        ES.ME.MFH.05.Gen.ReEx.001.002: {table: 1.117, corrected: 1.389}
+        ES.ME.MFH.05.Gen.ReEx.001.003: {table: 0.707, corrected: 1.389}
+        ES.ME.TH.01.Gen.ReEx.001.002: {table: 0.581, corrected: 0.85}
+        ES.ME.TH.01.Gen.ReEx.001.003: {table: 0.682, corrected: 0.85}
+        ES.ME.TH.02.Gen.ReEx.001.002: {table: 0.917, corrected: 1.83}
+        ES.ME.TH.02.Gen.ReEx.001.003: {table: 1.195, corrected: 1.83}
+        ES.ME.TH.03.Gen.ReEx.001.002: {table: 0.581, corrected: 0.85}
+        ES.ME.TH.03.Gen.ReEx.001.003: {table: 0.682, corrected: 0.85}
+        ES.ME.TH.04.Gen.ReEx.001.002: {table: 0.581, corrected: 0.85}
+        ES.ME.TH.04.Gen.ReEx.001.003: {table: 0.74, corrected: 0.85}
+        ES.ME.TH.05.Gen.ReEx.001.002: {table: 0.765, corrected: 1.311}
+        ES.ME.TH.05.Gen.ReEx.001.003: {table: 1.066, corrected: 1.311}
+  - id: advanced_window_not_worse_than_the_usual_one
+    note: >-
+      The advanced refurbishment gets the window of the usual one; the TABULA row gives it a worse window.
+    reason: >-
+      These rows add a second window (3.44 W/m2K) or only insulate the roller shutter box (5.70 W/m2K), where the
+      usual refurbishment replaces the window (1.84 W/m2K). The advanced state then needs more heat than the usual
+      one in several types. The corrected U-value and solar transmittance are those of the type's usual state 002.
+    source: >-
+      Columns U_Actual_Window_1 and g_gl_n of the 002 rows; IVE's typology brochure
+      (ES_TABULA_TypologyBrochure_IVE.pdf, https://episcope.eu/building-typology/country/es/), which defines the
+      advanced refurbishment as the usual one plus better equipment. Owner decision of 2026-12-22.
+    columns:
+      U_Actual_Window_1:
+        ES.ME.AB.01.Gen.ReEx.001.003: {table: 3.44, corrected: 1.84}
+        ES.ME.AB.02.Gen.ReEx.001.003: {table: 5.7, corrected: 1.84}
+        ES.ME.AB.03.Gen.ReEx.001.003: {table: 3.44, corrected: 1.84}
+        ES.ME.AB.04.Gen.ReEx.001.003: {table: 5.7, corrected: 1.84}
+        ES.ME.AB.05.Gen.ReEx.001.003: {table: 5.7, corrected: 1.84}
+        ES.ME.MFH.01.Gen.ReEx.001.003: {table: 3.44, corrected: 1.84}
+        ES.ME.MFH.02.Gen.ReEx.001.003: {table: 5.7, corrected: 1.84}
+        ES.ME.MFH.03.Gen.ReEx.001.003: {table: 3.44, corrected: 1.84}
+        ES.ME.MFH.04.Gen.ReEx.001.003: {table: 5.7, corrected: 1.84}
+        ES.ME.SFH.01.Gen.ReEx.001.003: {table: 5.7, corrected: 1.84}
+        ES.ME.SFH.02.Gen.ReEx.001.003: {table: 3.44, corrected: 1.84}
+        ES.ME.SFH.03.Gen.ReEx.001.003: {table: 3.44, corrected: 1.84}
+        ES.ME.SFH.04.Gen.ReEx.001.003: {table: 3.44, corrected: 1.84}
+        ES.ME.SFH.05.Gen.ReEx.001.003: {table: 3.44, corrected: 1.84}
+        ES.ME.TH.01.Gen.ReEx.001.003: {table: 3.44, corrected: 1.84}
+        ES.ME.TH.02.Gen.ReEx.001.003: {table: 3.44, corrected: 1.84}
+        ES.ME.TH.03.Gen.ReEx.001.003: {table: 3.44, corrected: 1.84}
+        ES.ME.TH.04.Gen.ReEx.001.003: {table: 5.7, corrected: 1.84}
+        ES.ME.TH.05.Gen.ReEx.001.003: {table: 5.7, corrected: 1.84}
+      g_gl_n:
+        ES.ME.AB.02.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
+        ES.ME.AB.04.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
+        ES.ME.AB.05.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
+        ES.ME.MFH.02.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
+        ES.ME.MFH.04.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
+        ES.ME.SFH.01.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
+        ES.ME.TH.04.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
+        ES.ME.TH.05.Gen.ReEx.001.003: {table: 0.8, corrected: 0.75}
+  - id: window_area_summed_over_the_directions
+    note: >-
+      The window area is the sum of the areas the TABULA row states per direction; its total is missing.
+    reason: >-
+      The rows state 18.9, 18.9, 55.35 and 60.54 m2 of windows by direction and 0 in A_Window_1. The sum is 1.2
+      times TABULA's own estimate A_Estim_Window of 125.6 m2, inside the table's plausible range of 0.67 to 1.5. The
+      missing total also left the row's solar transmittance at 0; the corrected value is the window's own,
+      g_gl_n_Window_1 as built and g_gl_n_Measure_Window_1 when it is replaced.
+    source: >-
+      Columns A_Window_East, _South, _West, _North, A_Estim_Window, g_gl_n_Window_1 and g_gl_n_Measure_Window_1 of
+      the same rows. Owner decision of 2026-12-22.
+    columns:
+      A_Window_1:
+        ES.ME.MFH.05.Gen.ReEx.001.001: {table: 0, corrected: 153.69}
+        ES.ME.MFH.05.Gen.ReEx.001.002: {table: 0, corrected: 153.69}
+        ES.ME.MFH.05.Gen.ReEx.001.003: {table: 0, corrected: 153.69}
+      g_gl_n:
+        ES.ME.MFH.05.Gen.ReEx.001.001: {table: 0, corrected: 0.85}
+        ES.ME.MFH.05.Gen.ReEx.001.002: {table: 0, corrected: 0.85}
+        ES.ME.MFH.05.Gen.ReEx.001.003: {table: 0, corrected: 0.7}
+  - id: usual_window_not_worse_than_as_built
+    note: >-
+      The usual refurbishment keeps the window as built; the TABULA row gives it a worse one.
+    reason: >-
+      The row only insulates the roller shutter box and states 5.70 W/m2K for the window, although the window as
+      built has 3.37 W/m2K. The corrected value is U_Actual_Window_1 of the type's existing state 001.
+    source: >-
+      Column U_Actual_Window_1 of the type's 001 row. Same principle as
+      advanced_window_not_worse_than_the_usual_one.
+    columns:
+      U_Actual_Window_1:
+        ES.ME.MFH.05.Gen.ReEx.001.002: {table: 5.7, corrected: 3.37}
+  - id: zero_thermal_bridges_confirmed
+    note: >-
+      The thermal-bridge surcharge of 0 is taken as the TABULA row states it, not replaced by HiSim's 0.1 W/(m2 K).
+    reason: >-
+      HiSim reads a surcharge of 0 as missing. In the types from 2007 on it is a statement: the usual state in
+      between has 0.02 W/(m2 K), and other types fall from state to state, for example 0.15, 0.11 and 0.06. With 0.1
+      the advanced state needs more heat than the usual one.
+    source: >-
+      Column delta_U_ThermalBridging of the 001, 002 and 003 rows of these types. Owner decision of 2026-12-22.
+    columns:
+      delta_U_ThermalBridging:
+        ES.ME.AB.06.Gen.ReEx.001.001: {table: 0, corrected: 0}
+        ES.ME.AB.06.Gen.ReEx.001.003: {table: 0, corrected: 0}
+        ES.ME.MFH.06.Gen.ReEx.001.001: {table: 0, corrected: 0}
+        ES.ME.MFH.06.Gen.ReEx.001.003: {table: 0, corrected: 0}
+        ES.ME.SFH.06.Gen.ReEx.001.001: {table: 0, corrected: 0}
+        ES.ME.SFH.06.Gen.ReEx.001.003: {table: 0, corrected: 0}
+        ES.ME.TH.06.Gen.ReEx.001.001: {table: 0, corrected: 0}
+        ES.ME.TH.06.Gen.ReEx.001.003: {table: 0, corrected: 0}
+
+remarks:
+  - id: well_insulating_adobe_wall
+    note: >-
+      The wall U-value of 0.24 W/(m2 K) is that of one metre of adobe, as the Spanish typology states it; it is
+      unusually low for such a wall.
+    source: >-
+      IVE's typology brochure (ES_TABULA_TypologyBrochure_IVE.pdf,
+      https://episcope.eu/building-typology/country/es/), type ES.ME.SFH.01.
+    rows:
+      - ES.ME.SFH.01.Gen.ReEx.001.001
+      - ES.ME.SFH.01.Gen.ReEx.001.002
+      - ES.ME.SFH.01.Gen.ReEx.001.003

@@ -185,16 +185,16 @@ def test_the_last_sample_is_held_to_the_end_of_its_interval() -> None:
 @pytest.mark.base
 @pytest.mark.parametrize("seconds_per_timestep", [60, 300])
 def test_a_quarter_hourly_file_fills_the_year_at_shorter_timesteps(seconds_per_timestep: int) -> None:
-    """The Dublin file used to end 14 minutes early, so no run of it below 900 s could cover the year."""
-    path = pathlib.Path(__file__).resolve().parent.parent / "hisim/inputs/weather/NSRDB_15min/Dublin/165308_53.37_-6.26_2019.csv"
+    """The London file used to end 14 minutes early, so no run of it below 900 s could cover the year."""
+    path = pathlib.Path(__file__).resolve().parent.parent / "hisim/inputs/weather/NSRDB_15min/London/337089_51.49_-0.10_2019.csv"
     series = calculation.produce_weather_series(
         WeatherSeriesInputs(
             data_source=WeatherDataSourceEnum.NSRDB_15MIN,
             source_content_hash="0" * 64,
             year=2019,
             seconds_per_timestep=seconds_per_timestep,
-            latitude_in_degrees=53.37,
-            longitude_in_degrees=-6.26,
+            latitude_in_degrees=51.49,
+            longitude_in_degrees=-0.10,
             source_path=str(path),
         )
     )

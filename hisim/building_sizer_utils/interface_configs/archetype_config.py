@@ -43,7 +43,7 @@ the country prefix of ``building_code`` and from the station's entry in
 field with its source. A TRY region exists only for a German DWD test-reference-year
 station; every other country keeps ``None``. A postal code is pinned only for
 ``LocationEnum.AACHEN``, and coordinates are derived only for
-``LocationEnum.AACHEN`` and ``NSRDB_15MIN`` stations; all other stations (including
+``LocationEnum.AACHEN`` and the ``NSRDB_15MIN`` and ``OPEN_METEO`` stations; all other stations (including
 the fifteen regional German DWD TRY stations) keep ``None`` by design. The former
 Aachen site values live as pinned class constants that the named German reference
 factory and the derivation read, not as class field defaults.
@@ -155,7 +155,7 @@ class ArcheTypeConfig:
       ``coordinates_longitude`` (all default ``None``): derived by
       :meth:`resolved`. A TRY region exists only for a German DWD TRY station;
       postal code is pinned only for ``LocationEnum.AACHEN`` and coordinates
-      only for ``LocationEnum.AACHEN`` and ``NSRDB_15MIN`` stations (all other
+      only for ``LocationEnum.AACHEN``, ``NSRDB_15MIN`` and ``OPEN_METEO`` stations (all other
       stations keep ``None``).
     - ``lpg_households`` (default ``["CHR01_Couple_both_at_Work"]``): LPG
       household profile names; listing several stacks distinct households in one
@@ -248,9 +248,9 @@ class ArcheTypeConfig:
     GERMAN_REFERENCE_LATITUDE: ClassVar[float] = 50.77664
     GERMAN_REFERENCE_LONGITUDE: ClassVar[float] = 6.0834
     GERMAN_REFERENCE_TRY_REGION: ClassVar[int] = 6
-    #: The NSRDB 15-minute station files of ``LocationEnum`` carry their coordinates in the name:
-    #: ``<station id>_<latitude>_<longitude>_<year>.csv``, in decimal degrees.
-    NSRDB_FILE_NAME_PATTERN: ClassVar["re.Pattern[str]"] = re.compile(
+    #: The NSRDB 15-minute and the Open-Meteo station files of ``LocationEnum`` carry their coordinates in the name:
+    #: ``<station id or place>_<latitude>_<longitude>_<year>.csv``, in decimal degrees.
+    COORDINATES_IN_FILE_NAME_PATTERN: ClassVar["re.Pattern[str]"] = re.compile(
         r"^[^_]+_(?P<latitude>-?\d+(?:\.\d+)?)_(?P<longitude>-?\d+(?:\.\d+)?)_\d{4}\.csv$"
     )
     #: The fifteen regional German DWD TRY stations name their region ``weather_region_<NN>``.
@@ -387,7 +387,7 @@ class ArcheTypeConfig:
 
     @staticmethod
     def station_coordinates(station: LocationEnum) -> Optional[StationCoordinates]:
-        """Return the coordinates a station's NSRDB 15-minute file name states, in decimal degrees.
+        """Return the coordinates a station's NSRDB 15-minute or Open-Meteo file name states, in decimal degrees.
 
         Stations of every other data set carry no coordinates in their catalogue entry, so they
         answer ``None`` rather than borrowing another station's site.
@@ -398,7 +398,7 @@ class ArcheTypeConfig:
         Returns:
             Optional[StationCoordinates]: Latitude and longitude in degrees, or ``None``.
         """
-        match = ArcheTypeConfig.NSRDB_FILE_NAME_PATTERN.match(station.value[3])
+        match = ArcheTypeConfig.COORDINATES_IN_FILE_NAME_PATTERN.match(station.value[3])
         if match is None:
             return None
         return StationCoordinates(float(match.group("latitude")), float(match.group("longitude")))
@@ -467,7 +467,7 @@ class ArcheTypeConfig:
     def latitude_for_station(station: LocationEnum) -> Optional[float]:
         """Return a station's latitude in decimal degrees, or ``None`` when its entry states none.
 
-        ``LocationEnum.AACHEN`` returns its pinned reference latitude; ``NSRDB_15MIN`` stations
+        ``LocationEnum.AACHEN`` returns its pinned reference latitude; ``NSRDB_15MIN`` and ``OPEN_METEO`` stations
         parse theirs from the catalogue file name; all other stations (including the fifteen
         regional German DWD TRY stations) return ``None``.
 
@@ -486,7 +486,7 @@ class ArcheTypeConfig:
     def longitude_for_station(station: LocationEnum) -> Optional[float]:
         """Return a station's longitude in decimal degrees, or ``None`` when its entry states none.
 
-        ``LocationEnum.AACHEN`` returns its pinned reference longitude; ``NSRDB_15MIN`` stations
+        ``LocationEnum.AACHEN`` returns its pinned reference longitude; ``NSRDB_15MIN`` and ``OPEN_METEO`` stations
         parse theirs from the catalogue file name; all other stations (including the fifteen
         regional German DWD TRY stations) return ``None``.
 
@@ -560,7 +560,7 @@ class ArcheTypeConfig:
 
         Every derivation is a pure static method above, so it can be tested on its own. Fields
         without a catalogue value -- postal codes outside ``LocationEnum.AACHEN``, coordinates
-        outside ``AACHEN`` and ``NSRDB_15MIN``, and TRY regions outside the German DWD data set --
+        outside ``AACHEN``, ``NSRDB_15MIN`` and ``OPEN_METEO``, and TRY regions outside the German DWD data set --
         stay ``None`` by design instead of borrowing a German value. One log line names every field
         that was derived and the source it came from.
 
@@ -757,7 +757,7 @@ class ResolvedArcheTypeConfig(ArcheTypeConfig):
     system setups hand to typed component configurations are narrowed from ``Optional[str]`` to
     ``str``, so an unresolved config cannot reach a component unnoticed. Fields without a
     catalogue value -- postal codes outside ``LocationEnum.AACHEN``, coordinates outside
-    ``AACHEN`` and ``NSRDB_15MIN``, and TRY regions outside the German DWD data set -- remain
+    ``AACHEN``, ``NSRDB_15MIN`` and ``OPEN_METEO``, and TRY regions outside the German DWD data set -- remain
     ``None`` by design.
     """
 

@@ -19,7 +19,9 @@ files of the Deutscher Wetterdienst carry the relative humidity in their own col
 1 to 100) and the mixing ratio in `x` (g/kg). Nothing was added. The reader keeps `RF`; `x` is not
 published, because no other source carries it.
 
-## NSRDB quarter-hourly files (`NSRDB_15MIN`, `NSRDB_15min/*/*.csv`, 20 files)
+## NSRDB quarter-hourly files (`NSRDB_15MIN`, `NSRDB_15min/*/*.csv`, 18 files)
+
+(20 files when this was written. Dublin and Amsterdam were replaced by Open-Meteo files on 2026-12-22, `open_meteo/README.md`.)
 
 - **Source**: NREL National Solar Radiation Database, the Meteosat Prime Meridian data set (PSM v3) of
   2019, the data set these files were exported from: their file names carry its site id

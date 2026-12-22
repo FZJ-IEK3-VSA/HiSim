@@ -616,7 +616,9 @@ over one January day, the plan priced with a horizon of 20 years, 3 % interest, 
 perspective `brownfield_net`, cash, full subsidies and a reader's quote of 450 EUR for the
 hot-water lagging. A one-day run changes the energy quantities, not the number or kind of
 inputs. The worked example `cost-inputs.example.json` is an excerpt of this run, and the
-test holds it to what the run writes.
+test holds it to what the run writes. Since 2026-12-22 the test simulates the first week of
+January instead of its first day: with the new Irish weather that day is too dark for the
+package's solar panels to sell electricity, and the example would lose the feed-in price.
 
 ### 7.1 Sizes
 

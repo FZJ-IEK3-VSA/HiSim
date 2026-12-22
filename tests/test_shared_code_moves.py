@@ -40,6 +40,7 @@ def test_old_component_modules_no_longer_expose_moved_names(module: object, name
         "hisim.components.lpg_local_time",
         "hisim.components.shared.lpg_local_time",
         "hisim.components.pylpg_workspace",
+        "hisim.components.loadprofilegenerator_utsp_connector",
         "hisim.components.lpg_duplicate_seeding",
         "hisim.lpg.duplicate_seeding",
     ],

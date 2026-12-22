@@ -18,7 +18,7 @@ import datetime
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, Iterator, List, Optional, Sequence, Tuple, cast
+from typing import Any, ClassVar, Generator, Iterator, List, Optional, Sequence, Tuple, cast
 
 from pylpg import lpg_execution
 from pylpg.lpgdata import HouseTypes
@@ -115,9 +115,9 @@ class LocalPylpgSource:
     """Computes households with the LoadProfileGenerator installed below the cache directory, one after another.
 
     Each calcspec of a batch is computed in a working directory of its own (``C<index>`` below
-    :meth:`hisim.lpg.workspace.PylpgWorkspace.work_root`), numbered from the base index upwards. The directories
-    outlive their calculations until the whole batch is read, and are deleted then, whether the batch succeeded or
-    not (:meth:`result_files_of`). A failed calculation raises its own exception, unchanged, and ends the batch.
+    :meth:`hisim.lpg.workspace.PylpgWorkspace.work_root`), numbered from the base index upwards. Each directory is
+    deleted once its files are read, before the next calcspec is computed, because one of a household with a car
+    holds about 5 GB; a batch that fails deletes the one it is in (:meth:`result_files_of`). A failed calculation raises its own exception, unchanged, and ends the batch.
     """
 
     #: The source's name, as the store's count of newly computed profiles records it.
@@ -157,11 +157,12 @@ class LocalPylpgSource:
         self.claimed_calculation_indices: List[int] = []
 
     @contextlib.contextmanager
-    def result_files_of(self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> Iterator[List[LpgResultFiles]]:
-        """Compute the calcspecs one after another and yield the paths of their result files, in their order.
+    def result_files_of(self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> Iterator[Iterator[LpgResultFiles]]:
+        """Hand over the paths of each calcspec's result files in turn, in the order of the calcspecs.
 
-        The files lie in the calculations' working directories, which are deleted when the block ends, so the
-        caller reads them inside it. Example::
+        The files lie in the calculation's working directory, which is deleted when the next files are asked for or
+        the block ends, so the caller reads them before it goes on. Leaving the block early, also by an exception of
+        the reader, deletes the directory in use and computes no further calcspec. Example::
 
             with source.result_files_of(calcspecs, cache_directory) as result_files:
                 profiles = [LpgResultReader.minute_profile(files) for files in result_files]
@@ -171,23 +172,35 @@ class LocalPylpgSource:
             cache_directory: the cache directory the binaries are installed in and the calculations compute below.
 
         Yields:
-            List[LpgResultFiles]: the paths of each calcspec's result files.
+            Iterator[LpgResultFiles]: one set of paths per calcspec, each computed when it is asked for.
         """
-        try:
-            yield [
-                LpgResultFileNames.in_folder(
-                    self.result_folder_of(
-                        PylpgWorkspace.calculation_index(self.base_calculation_index, ordinal), calcspec, cache_directory
-                    )
-                )
-                for ordinal, calcspec in enumerate(calcspecs)
-            ]
-        finally:
-            # Runs whether the batch succeeded, raised or was interrupted. The directories are resolved from the
-            # indices claimed, which are known before each calculation starts, so a failure leaves no debris for
-            # the next run to trip over.
-            PylpgWorkspace.release(self.claimed_calculation_indices, PylpgWorkspace.work_root(cache_directory))
-            self.claimed_calculation_indices.clear()
+        # Closed here and not left to the garbage collector: a reader's exception keeps the suspended iterator alive
+        # through its traceback, and with it the working directory.
+        with contextlib.closing(self.files_one_calcspec_at_a_time(calcspecs, cache_directory)) as result_files:
+            yield result_files
+
+    def files_one_calcspec_at_a_time(
+        self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str
+    ) -> Generator[LpgResultFiles, None, None]:
+        """Compute one calcspec, yield the paths of its files, delete its working directory, and go on to the next.
+
+        Args:
+            calcspecs: the households to compute.
+            cache_directory: the cache directory the binaries are installed in and the calculations compute below.
+
+        Yields:
+            LpgResultFiles: the paths of one calcspec's result files.
+        """
+        for ordinal, calcspec in enumerate(calcspecs):
+            calculation_index = PylpgWorkspace.calculation_index(self.base_calculation_index, ordinal)
+            try:
+                yield LpgResultFileNames.in_folder(self.result_folder_of(calculation_index, calcspec, cache_directory))
+            finally:
+                # Runs whether the files were read, the calculation raised or the iterator was closed. The directory
+                # is resolved from the index claimed, which is known before the calculation starts, so a failure
+                # leaves no debris for the next run to trip over; a directory another run holds was never claimed.
+                PylpgWorkspace.release(self.claimed_calculation_indices, PylpgWorkspace.work_root(cache_directory))
+                self.claimed_calculation_indices.clear()
 
     def result_folder_of(self, calculation_index: int, calcspec: LpgCalcSpec, cache_directory: str) -> str:
         """Compute one calcspec, serialised against every other calculation of this installation, and return its result folder.

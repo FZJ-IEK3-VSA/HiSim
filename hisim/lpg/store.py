@@ -162,7 +162,7 @@ class LpgProfileStore:
         ]
 
     def computed_profiles_of(self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> List[LpgMinuteProfile]:
-        """Have the source compute the calcspecs and read their minute profiles before its working directories go.
+        """Have the source compute the calcspecs, reading each one's minute profile before the source goes on to the next.
 
         Args:
             calcspecs: the households the cache does not hold.

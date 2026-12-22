@@ -341,7 +341,7 @@ configuration's step got.
 | Module | Content |
 |---|---|
 | `calcspec.py` | `LpgCalcSpec`, frozen: household name and guid, energy intensity, the three sets, first and last day, `random_seed`, `lpg_release`. Canonical JSON. `LpgCalcSpec.numbered(calcspecs)`, the seed rule of D17. |
-| `sources.py` | `ShippedProfileSource`, `LocalPylpgSource`, `PylpgServiceSource`. The shipped profile has no calcspec: `ShippedProfileSource.result_files(name, external directory)` finds its files. The two computing sources take a batch, `result_files_of(calcspecs, cache_directory)`: start all, wait for all, hand over each calcspec's result files (`LpgResultFiles`, the paths, as PR 2 defined the hand-over). `LocalPylpgSource` (PR 4) computes one calcspec after another under the installation's lock and raises the first failure unchanged; the failure per calcspec comes with the service source (PR 9). |
+| `sources.py` | `ShippedProfileSource`, `LocalPylpgSource`, `PylpgServiceSource`. The shipped profile has no calcspec: `ShippedProfileSource.result_files(name, external directory)` finds its files. The two computing sources take a batch, `result_files_of(calcspecs, cache_directory)`: start all, wait for all, hand over each calcspec's result files (`LpgResultFiles`, the paths, as PR 2 defined the hand-over). `LocalPylpgSource` (PR 4) computes one calcspec after another under the installation's lock, deletes each working directory once its files are read and before the next calculation starts, and raises the first failure unchanged; the failure per calcspec comes with the service source (PR 9). |
 | `workspace.py` | pylpg working directories and binaries (`pylpg_workspace.py`, moved). |
 | `result_files.py` | The result file names HiSim reads, the car-file search, the reader from a folder to `LpgHouseholdResult`. |
 | `household_result.py` | `LpgHouseholdResult` (PR 4 keeps the name `LpgMinuteProfile` and adds the second electricity series; the rename and the typed car and flexibility records come with the PRs that read them): the minute series with units in their names, the electricity twice (`electricity_per_minute_in_kwh`, `electricity_without_flexible_appliances_per_minute_in_kwh`); `LpgCarRecord` per car (name, location code per minute, `driven_distance_per_minute_in_meter`); `LpgFlexibilityEvent` per event. |
@@ -552,8 +552,11 @@ column is the spread between two seeds on 10.10.0 (0 and 1), the yardstick of §
   is the same (7,922 and 7,889).
 - A battery sized from the household's electricity shrinks from 25.5 to 17.0 kWh.
 - One household's working directory grows from 3.7 to 4.8 GB while it is computed (11.0.0 writes the car's states as
-  2 GB of JSON), and the directories of a batch stay until the whole batch is read. The run time is the same, about
-  two minutes a household.
+  2 GB of JSON). The run time is the same, about two minutes a household.
+- Since bead `hisim-lpg-delete-working-directories-q3vd` the local source keeps one working directory at a time: a
+  batch of two households peaks at 4.8 GB instead of 9.6 GB.
+- Two runs of one calcspec give the same series, car data and flexibility events bit for bit, except for the guids in
+  the events' `Device` records (instance, category, class, load type, location), which the LPG draws anew in each run.
 
 Counted on `lpg/remove-utsp` at `34973bb92` with `wc` and `git grep`: the connector module has 2,080
 lines; 42 energy-system files record `weather_identity`, 2 record `occupancy_identity`; 5 goldens belong to the

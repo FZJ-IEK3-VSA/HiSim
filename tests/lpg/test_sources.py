@@ -7,7 +7,7 @@ import json
 import os
 import pathlib
 import types
-from typing import Any, List, cast
+from typing import Any, ClassVar, List, Optional, cast
 
 import pytest
 from pylpg import lpg_execution
@@ -16,9 +16,11 @@ from pylpg.lpgpythonbindings import CalcOption
 
 from hisim import utils
 from hisim.lpg.calcspec import LpgCalcSpec, LpgCatalogueReference
-from hisim.lpg.result_files import LpgResultFileNames
+from hisim.lpg.household_result import LpgMinuteProfile
+from hisim.lpg.result_files import LpgResultFiles, LpgResultReader
 from hisim.lpg.sources import LocalPylpgSource, ShippedProfileSource
-from hisim.lpg.workspace import PylpgWorkspace
+from hisim.lpg.store import LpgProfileStore
+from hisim.lpg.workspace import PylpgWorkingDirectoryInUseError, PylpgWorkspace
 from tests.lpg.test_calcspec import chr01_calcspec
 
 __authors__ = "Noah Pflugradt"
@@ -158,57 +160,131 @@ def test_a_request_with_all_mobility_sets_enables_transportation_and_asks_for_th
     assert household["ChargingStationSet"]["Name"] == ChargingStationSets.Charging_At_Home_with_11_kW.Name
 
 
+class DirectoriesOnDisk:
+    """Stands in for the calculations of a batch: each claims its index and creates its working directory, as a real one does.
+
+    The release is the real one, so the tests see which directories are on disk at each moment.
+    """
+
+    #: The base index of the batches.
+    BASE_INDEX: ClassVar[int] = 3
+
+    def __init__(self, cache_directory: pathlib.Path, failing_ordinal: Optional[int] = None) -> None:
+        """Prepare a batch below a cache directory.
+
+        Args:
+            cache_directory: the cache directory.
+            failing_ordinal: the household whose calculation dies after it created its directory, or ``None``.
+        """
+        self.cache_directory = cache_directory
+        self.failing_ordinal = failing_ordinal
+        self.source = LocalPylpgSource(base_calculation_index=self.BASE_INDEX)
+        #: Per calculation started, the directories on disk just before it.
+        self.on_disk_before_each_calculation: List[List[str]] = []
+
+    @classmethod
+    def name_of(cls, ordinal: int) -> str:
+        """Return the name of the working directory of the household at a position of the batch."""
+        return f"C{PylpgWorkspace.calculation_index(cls.BASE_INDEX, ordinal)}"
+
+    def on_disk(self) -> List[str]:
+        """Return the names of the working directories that exist."""
+        root = PylpgWorkspace.work_root(str(self.cache_directory))
+        return sorted(path.name for path in root.iterdir()) if root.is_dir() else []
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Replace the calculation of every calcspec by this stand-in.
+
+        Args:
+            monkeypatch: pytest's monkeypatch fixture.
+        """
+
+        def result_folder_of(source: LocalPylpgSource, calculation_index: int, calcspec: LpgCalcSpec, cache_directory: str) -> str:
+            """Claim the index, create its directory with a file in it, and die there if this household is to fail."""
+            del calcspec
+            self.on_disk_before_each_calculation.append(self.on_disk())
+            directory = PylpgWorkspace.claim(calculation_index, PylpgWorkspace.work_root(cache_directory))
+            source.claimed_calculation_indices.append(calculation_index)
+            directory.mkdir(parents=True)
+            (directory / "result.json").write_text("{}", encoding="utf-8")
+            if self.failing_ordinal == len(self.on_disk_before_each_calculation) - 1:
+                raise CalculationFailed("the generator died")
+            return str(directory)
+
+        monkeypatch.setattr(LocalPylpgSource, "result_folder_of", result_folder_of)
+
+
+class CalculationFailed(RuntimeError):
+    """The failure a stand-in calculation raises."""
+
+
 @pytest.mark.base
-def test_a_batch_computes_each_calcspec_in_a_directory_of_its_own_and_releases_them_all(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Catches two calcspecs of one batch computed in one directory, or a directory left behind after the batch is read."""
-    computed: List[int] = []
-    released: List[List[int]] = []
+def test_a_batch_holds_one_working_directory_at_a_time_and_leaves_none(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a directory kept after its files are read, deleted before they are, or shared by two calcspecs.
 
-    def result_folder_of(source: LocalPylpgSource, calculation_index: int, calcspec: LpgCalcSpec, cache_directory: str) -> str:
-        """Claim the index as a calculation does and return a folder named after it."""
-        del calcspec, cache_directory
-        source.claimed_calculation_indices.append(calculation_index)
-        computed.append(calculation_index)
-        return str(tmp_path / f"C{calculation_index}")
+    A household with a car holds about 5 GB, so three kept at once fill a small disk.
+    """
+    batch = DirectoriesOnDisk(tmp_path)
+    batch.install(monkeypatch)
 
-    monkeypatch.setattr(LocalPylpgSource, "result_folder_of", result_folder_of)
-    monkeypatch.setattr(PylpgWorkspace, "release", classmethod(lambda cls, indices, root: released.append(list(indices))))
-    source = LocalPylpgSource(base_calculation_index=3)
+    with batch.source.result_files_of([chr01_calcspec(seed) for seed in (1, 2, 3)], str(tmp_path)) as result_files:
+        for ordinal, files in enumerate(result_files):
+            assert batch.on_disk() == [batch.name_of(ordinal)]
+            assert pathlib.Path(files.electricity).is_relative_to(PylpgWorkspace.work_root(str(tmp_path)) / batch.name_of(ordinal))
 
-    with source.result_files_of([chr01_calcspec(), chr01_calcspec(random_seed=1)], str(tmp_path)) as files:
-        assert [entry.electricity for entry in files] == [
-            os.path.join(str(tmp_path / f"C{index}"), LpgResultFileNames.ELECTRICITY) for index in computed
-        ]
-        assert not released
-
-    assert computed == [PylpgWorkspace.calculation_index(3, 0), PylpgWorkspace.calculation_index(3, 1)]
-    assert released == [computed]
-    assert not source.claimed_calculation_indices
+    assert batch.on_disk_before_each_calculation == [[], [], []]
+    assert not batch.on_disk()
+    assert not batch.source.claimed_calculation_indices
 
 
 @pytest.mark.base
-def test_a_failed_calculation_raises_unchanged_and_still_releases_the_directories(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("failing_ordinal", [0, 1])
+def test_a_failed_calculation_raises_unchanged_ends_the_batch_and_leaves_no_directory(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failing_ordinal: int
 ) -> None:
-    """Catches a failure swallowed or re-wrapped by the batch, or the directories of a failed batch left behind."""
-
-    class CalculationFailed(RuntimeError):
-        """The failure the stand-in calculation raises."""
-
-    released: List[List[int]] = []
-
-    def result_folder_of(source: LocalPylpgSource, calculation_index: int, calcspec: LpgCalcSpec, cache_directory: str) -> str:
-        """Claim the index and fail, as a calculation that dies partway does."""
-        del calcspec, cache_directory
-        source.claimed_calculation_indices.append(calculation_index)
-        raise CalculationFailed("the generator died")
-
-    monkeypatch.setattr(LocalPylpgSource, "result_folder_of", result_folder_of)
-    monkeypatch.setattr(PylpgWorkspace, "release", classmethod(lambda cls, indices, root: released.append(list(indices))))
+    """Catches a failure swallowed or re-wrapped, the households after it still computed, or a directory left behind."""
+    batch = DirectoriesOnDisk(tmp_path, failing_ordinal)
+    batch.install(monkeypatch)
 
     with pytest.raises(CalculationFailed):
-        with LocalPylpgSource(base_calculation_index=3).result_files_of([chr01_calcspec()], str(tmp_path)):
-            pass
-    assert released == [[PylpgWorkspace.calculation_index(3, 0)]]
+        with batch.source.result_files_of([chr01_calcspec(seed) for seed in (1, 2, 3)], str(tmp_path)) as result_files:
+            for _files in result_files:
+                pass
+
+    assert len(batch.on_disk_before_each_calculation) == failing_ordinal + 1
+    assert not batch.on_disk()
+
+
+@pytest.mark.base
+def test_a_reader_that_fails_leaves_no_directory_while_its_exception_is_held(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches the deletion left to the garbage collector, which waits as long as somebody holds the reader's exception."""
+    batch = DirectoriesOnDisk(tmp_path)
+    batch.install(monkeypatch)
+
+    def unreadable(files: LpgResultFiles) -> LpgMinuteProfile:
+        raise ValueError(f"{files.electricity} is cut off")
+
+    monkeypatch.setattr(LpgResultReader, "minute_profile", unreadable)
+    store = LpgProfileStore(str(tmp_path), batch.source)
+
+    with pytest.raises(ValueError, match="is cut off") as held:
+        store.results_of([chr01_calcspec(1), chr01_calcspec(2)])
+
+    assert held.value.__traceback__ is not None
+    assert len(batch.on_disk_before_each_calculation) == 1, "no household is computed after the reader failed"
+    assert not batch.on_disk()
+
+
+@pytest.mark.base
+def test_a_directory_another_run_holds_is_refused_and_not_deleted(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches the cleanup of a batch deleting a working directory it never claimed."""
+    batch = DirectoriesOnDisk(tmp_path)
+    batch.install(monkeypatch)
+    of_another_run = PylpgWorkspace.work_root(str(tmp_path)) / batch.name_of(1)
+    of_another_run.mkdir(parents=True)
+
+    with pytest.raises(PylpgWorkingDirectoryInUseError):
+        with batch.source.result_files_of([chr01_calcspec(1), chr01_calcspec(2)], str(tmp_path)) as result_files:
+            list(result_files)
+
+    assert batch.on_disk() == [batch.name_of(1)]

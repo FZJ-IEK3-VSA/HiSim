@@ -69,11 +69,11 @@ class RecordingSource(LocalPylpgSource):
         self.cache_directories: List[str] = []
 
     @contextlib.contextmanager
-    def result_files_of(self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> Iterator[List[LpgResultFiles]]:
+    def result_files_of(self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> Iterator[Iterator[LpgResultFiles]]:
         """Record the batch's seeds and yield one set of files per calcspec, each naming its seed."""
         self.batches.append([calcspec.random_seed for calcspec in calcspecs])
         self.cache_directories.append(cache_directory)
-        yield [LpgResultFiles(str(calcspec.random_seed), "", "", "", "", "") for calcspec in calcspecs]
+        yield (LpgResultFiles(str(calcspec.random_seed), "", "", "", "", "") for calcspec in calcspecs)
 
     @staticmethod
     def install(monkeypatch: pytest.MonkeyPatch) -> None:

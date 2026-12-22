@@ -341,14 +341,14 @@ the pipeline's first two steps, the TABULA row and the areas.
     are. Each of the three PRs asserts the key digest of one fixed request before and after. The weather's keys did
     not move (PR 12), and neither did the PV system's (PR 13) or the solar gains' (PR 14).
   - **To correct in the next PR that moves these keys anyway.** A package's `__init__.py` is part of the key of its
-    producer, so PR 12 and PR 13 left two of them as they were. In `hisim/components/weather/__init__.py` the docstring
-    still says that `weather.py` looks the cache up; that moved to `preparation.py`. In
-    `hisim/components/generic_pv_system/__init__.py` it says the same of `pv_system.py`, and the names `read_pv_series`
+    producer, so PR 12 and PR 13 left two of them as they were. The weather's was corrected on 2026-12-22, when the
+    correction of the ERA5 reader moved the weather's keys. In
+    `hisim/components/generic_pv_system/__init__.py` the docstring still says that `pv_system.py` looks the cache up;
+    that moved to `preparation.py`. The names `read_pv_series`
     and `write_pv_series` still point there, so `pv_system.py` imports them from `preparation.py` only to pass them on.
     `hisim/components/building/solar_gains.py` and `hisim/components/generic_pv_system/calculation.py` still say that the
     weather component publishes the weather's key to the SimRepository for them; the phase hands it to the steps. The
-    weather's `__init__.py` and the PV system's `calculation.py` also still name the fact `weather_identity`, which PR 15
-    removed without moving a key.
+    PV system's `calculation.py` also still names the fact `weather_identity`, which PR 15 removed without moving a key.
 
 ### 4.6 How results reach components (proposed)
 

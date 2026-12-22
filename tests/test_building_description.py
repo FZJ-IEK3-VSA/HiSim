@@ -2,7 +2,8 @@
 
 Each rule of the description classes has its own test: a number must be an ``int`` or a ``float`` (a ``bool`` is
 refused), finite and in its range; the source must name something; every element must be of its exact class; the solar
-windows must be a tuple of windows; the apartment count must be an integer of at least one; a window's azimuth must be
+windows must be a tuple of windows; the apartment count must be an integer of at least one; the effective mass area
+must not exceed the total internal surface area; a window's azimuth must be
 ``None`` exactly when it is horizontal. A dictionary with a key the classes do not know is refused, at the top level
 and inside a nested element or window. Reading from a dictionary converts nothing: a written value that is not of the
 kind its field holds is refused by the path to it, and so is a missing field.
@@ -489,3 +490,26 @@ def test_the_decorator_puts_the_check_in_front_of_the_class_own_reader() -> None
     assert read(Length, {"length_in_m": 2}) == Length(2.0)
     with pytest.raises(TypeError, match=r"Length\.length_in_m must be a number, not '2' of type str"):
         read(Length, {"length_in_m": "2"})
+
+
+@pytest.mark.base
+def test_an_effective_mass_area_above_the_total_internal_surface_area_is_refused() -> None:
+    """Fails if A_m above A_tot passes, as two swapped areas would: the gains' share for the internal surfaces would be negative."""
+    with pytest.raises(
+        ValueError, match=r"^BuildingDescription\.effective_mass_area_in_m2 must be at most total_internal_surface_area_in_m2 \(250\.0\), not 450\.0$"
+    ):
+        dataclasses.replace(VALID_DESCRIPTION, effective_mass_area_in_m2=450.0, total_internal_surface_area_in_m2=250.0)
+
+
+@pytest.mark.base
+def test_an_effective_mass_area_equal_to_the_total_internal_surface_area_is_accepted() -> None:
+    """Fails if the limit itself is refused: the rule is at most, not less than."""
+    equal = dataclasses.replace(VALID_DESCRIPTION, effective_mass_area_in_m2=450.0)
+    assert equal.effective_mass_area_in_m2 == equal.total_internal_surface_area_in_m2
+
+
+@pytest.mark.base
+def test_a_written_effective_mass_area_above_the_total_internal_surface_area_is_refused() -> None:
+    """Fails if the rule holds for a description built in Python and not for one read from a dictionary."""
+    with pytest.raises(ValueError, match=r"BuildingDescription\.effective_mass_area_in_m2 must be at most"):
+        read(BuildingDescription, written_with(("effective_mass_area_in_m2",), 900.0))

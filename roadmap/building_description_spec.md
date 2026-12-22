@@ -94,7 +94,7 @@ goldens; a discrete flip is a visible failure to decide on.
 **D12 — The solar windows need not add up to the window element's area** (owner, 2026-12-02). In the catalogue the
 per-direction window areas differ from the reference window area for 630 of the 2974 codes (§7), the default
 single-family house among them; a rule that demands the sum would refuse them as TABULA buildings. Whether the
-catalogue's two areas should agree is examined apart from this spec. Consequence: no cross-field rule in §4.3;
+catalogue's two areas should agree is examined apart from this spec. Consequence: no rule in §4.3 ties the two;
 `window.area_in_m2` (transmission) and `solar_windows` (solar gains) are two independent statements for both
 specifications.
 
@@ -250,7 +250,7 @@ Module `hisim/components/building/description.py`, three frozen `dataclass_json`
 | `infiltration_air_change_rate_per_hour` | 1/h | ≥ 0 |
 | `conditioned_air_volume_in_m3` | m³ | > 0 |
 | `thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin` | J/K | > 0; C_m |
-| `effective_mass_area_in_m2` | m² | > 0; A_m |
+| `effective_mass_area_in_m2` | m² | > 0 and at most A_tot; A_m |
 | `total_internal_surface_area_in_m2` | m² | > 0; A_tot |
 | `number_of_apartments` | – | integer ≥ 1 (today the TABULA building derivation truncates with `int()`; a stated 1.5 would silently become 1, so a float is refused) |
 | `thermal_bridging_surcharge_in_watt_per_m2_per_kelvin` | W/(m²K) | ≥ 0; enters the maximum demand only, as today |
@@ -276,6 +276,13 @@ In `__post_init__` of each class, refusing with the field name and the value:
 - The same validation runs on what the TABULA building derivation returns for a TABULA row, so a row outside the ranges
   is refused like a written description; the sweep of PR 1 reports every such code (§7, D13).
 - No cross-field rule ties `solar_windows[*].area_in_m2` to `window.area_in_m2` (D12).
+- `effective_mass_area_in_m2` must not exceed `total_internal_surface_area_in_m2` (owner, 2026-12-21). The model
+  sends the share A_m / A_tot of the internal and solar gains to the thermal mass and the share
+  1 − A_m / A_tot − (share lost through the windows) to the internal surfaces; with A_m above A_tot the second
+  is negative. A TABULA building always satisfies it: A_m is at most 3.5 · A_f and A_tot is 4.5 · A_f. The rule
+  catches two swapped or mistyped areas of an explicit building.
+- Reading a description from a dictionary checks the written values the same way before any class is built; an
+  `int` where a float belongs is read as that float.
 - Unknown keys are refused by `Undefined.RAISE`: the energy-system codec rebuilds a nested dataclass through
   `from_dict` (`hisim/energy_system/codec.py`, `ConfigValueCodec._rebuild_nested_dataclass`), and dataclasses_json
   drops unknown keys unless the class says otherwise. The general rule for every nested config block is bead
@@ -378,7 +385,8 @@ Every rule names the field and the offending value and, where a closed set exist
   `known-config-field` (`hisim/setup_rules/bindings.py`, EF-17) refuses every key of a `config:` block that names no
   field, with or without a preset; it does not look inside a nested block, which is what R5 covers.
 - **R5** Inside `description`: a missing field, an unknown key, `null`, `"AUTO"`, a `bool` or a string where a number
-  belongs, a non-finite number, a value outside its range, a float for the apartments, an azimuth on a horizontal
+  belongs, a non-finite number, a value outside its range, a float for the apartments, an effective mass area
+  above the total internal surface area, an azimuth on a horizontal
   window or none on a tilted one.
 - **R6** `technical_room_location` left `AUTO` on an explicit building: the law refuses, naming `heated_zone` and
   `unheated_space`; it never falls back.

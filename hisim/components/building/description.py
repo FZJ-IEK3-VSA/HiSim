@@ -370,7 +370,8 @@ class BuildingDescription:
     conditioned_air_volume_in_m3: float
     #: The thermal capacity C_m of the building's thermal mass, in J/K.
     thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin: float
-    #: The effective mass area A_m, in m².
+    #: The effective mass area A_m, in m²; at most A_tot, because the share A_m / A_tot of the gains goes to the
+    #: thermal mass and the rest of them to the internal surfaces.
     effective_mass_area_in_m2: float
     #: The total internal surface area A_tot, in m².
     total_internal_surface_area_in_m2: float
@@ -401,13 +402,14 @@ class BuildingDescription:
     }
 
     def __post_init__(self) -> None:
-        """Refuse an empty source, a wrong element, a solar window that is not one, and a number out of its range.
+        """Refuse an empty source, a wrong element, a solar window that is not one, a number out of its range and A_m above A_tot.
 
         Raises:
             TypeError: If a field holds a value of the wrong type: the source not a string, an element not of its
                 class, the solar windows not a tuple of :class:`WindowDescription`, a number not an ``int`` or a
                 ``float``, the apartment count not an ``int``.
-            ValueError: If the source is empty, or a number is not finite or outside its range.
+            ValueError: If the source is empty, a number is not finite or outside its range, or the effective mass
+                area exceeds the total internal surface area.
         """
         owner = type(self).__name__
         require_a_text(owner, "source", self.source)
@@ -424,6 +426,11 @@ class BuildingDescription:
         require_an_integer(owner, "number_of_apartments", self.number_of_apartments)
         if self.number_of_apartments < 1:
             raise ValueError(f"{owner}.number_of_apartments must be >= 1, not {self.number_of_apartments!r}")
+        if self.effective_mass_area_in_m2 > self.total_internal_surface_area_in_m2:
+            raise ValueError(
+                f"{owner}.effective_mass_area_in_m2 must be at most total_internal_surface_area_in_m2 "
+                f"({self.total_internal_surface_area_in_m2!r}), not {self.effective_mass_area_in_m2!r}"
+            )
 
     @classmethod
     def from_tabula(cls, config: "BuildingConfig") -> "BuildingDescription":

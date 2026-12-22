@@ -73,7 +73,7 @@ from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import GeneratorRatings, MeasureRegistry
 from hisim.renovisor.constants import AnywayShareByPlacement
-from hisim.renovisor.cost_origins import RequestCostBand, RequestCostOrigins
+from hisim.renovisor.cost_origins import InstallationYearStatement, RequestCostBand, RequestCostOrigins
 from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
 from hisim.renovisor.layers import SimulatedEnvelope, positive_number
 from hisim.renovisor.report import MappingReport
@@ -2196,7 +2196,7 @@ class EconomicContextBuilder:
             result.approximations.append((self.year_path(block_name), year, note))
         return year
 
-    def _year_statement(self, block_name: Optional[str]) -> Dict[str, Any]:
+    def _year_statement(self, block_name: Optional[str]) -> InstallationYearStatement:
         """Where the installation year the register records for one house-model block came from, as register fields.
 
         A year the block states (:meth:`_stated_year`) is a REQUEST with the JSON Pointer of its request field

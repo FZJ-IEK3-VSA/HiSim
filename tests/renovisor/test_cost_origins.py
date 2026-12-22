@@ -96,8 +96,10 @@ class TestRequestCostOrigins:
         assert RequestCostOrigins.context(True)["purchased_sizes_by_subject"].origin is ParameterOrigin.REQUEST
 
     def test_what_no_single_request_field_states_points_at_none(self):
-        """The technical attributes and a battery's rated capacity are read from several fields: no pointer, and the
-        source text says what they are read from."""
+        """The technical attributes and a battery's rated capacity are read from several fields, so they have no pointer.
+
+        Their source text says what they are read from.
+        """
         origins = RequestCostOrigins.context(True)
         assert origins["technical_attributes_by_subject"].request_pointer is None
         assert origins["purchased_sizes_by_subject"].request_pointer is None
@@ -115,9 +117,11 @@ class TestRequestCostOrigins:
         assert SubsidyContext(stated_origins=origins).stated_origin("building.existing_heating.asset_class") is origins["building.existing_heating.asset_class"]
 
     def test_the_existing_generators_answers_point_at_its_type_and_nothing_else_inherits_the_pointer(self):
-        """Its class and carrier are read from ``type_of_system`` and point there, with the parent's words; a field
-        below the parent that no statement names, such as a stated installation year, shares the parent's statement
-        without the pointer."""
+        """Its class and carrier are read from ``type_of_system`` and point there, with the parent's words.
+
+        A field below the parent that no statement names, such as a stated installation year, shares the parent's
+        statement without the pointer.
+        """
         origins = RequestCostOrigins.subsidy_context([])
         parent = origins["building.existing_heating"]
         type_pointer = "/home_inventory/already_performed_measures/heating_system/type_of_system"

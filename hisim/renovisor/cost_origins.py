@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, ClassVar, Dict, Iterable, Mapping, Optional, Tuple
+from typing import Any, ClassVar, Dict, Iterable, Mapping, Optional, Tuple, TypedDict
 
 from hisim.economics.calculators.context_resolution import RegisterStatement
 from hisim.economics.facts import InstallationYearOrigin
@@ -92,6 +92,17 @@ class RequestCostBand:
         """
         pointer = InventoryPaths.pointer(f"{measure_path}.{RequestCostOrigins.COST_KEY}")
         return StatedProvenance(ParameterOrigin.REQUEST, source_text=self.source, request_pointer=pointer)
+
+
+class InstallationYearStatement(TypedDict):
+    """Where a register entry's installation year came from: the two `ExistingAsset` fields that say so.
+
+    Example: a heating block stating 2008 gives REQUEST and the JSON Pointer of its ``installation_year``; a year the
+    request leaves out gives MID_LIFE_DEFAULT and None.
+    """
+
+    installation_year_origin: InstallationYearOrigin
+    installation_year_request_pointer: Optional[str]
 
 
 class RequestCostOrigins:

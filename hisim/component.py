@@ -360,13 +360,15 @@ class SingleTimeStepValues:
     #: How far a value may move in a pass for the time step to count as converged (``is_close_enough_to_previous``).
     CONVERGENCE_THRESHOLD: ClassVar[float] = 0.0001
 
+    __slots__ = ("values",)
+
     def __init__(self, number_of_values: int):
         """Initializes a new single time step values class."""
         self.values = [0.0] * number_of_values
 
     def copy_values_from_other(self, other):
         """Copy all values from a single time step values."""
-        self.values = other.values[:]
+        self.values[:] = other.values
 
     def clone(self):
         """Makes a copy of the current object."""
@@ -376,9 +378,10 @@ class SingleTimeStepValues:
 
     def get_input_value(self, component_input: ComponentInput) -> float:
         """Return the value an input reads in this pass: its source output's value, or 0.0 when it is unconnected."""
-        if component_input.source_output is None:
+        source_output = component_input.source_output
+        if source_output is None:
             return 0.0
-        return self.values[component_input.source_output.global_index]
+        return self.values[source_output.global_index]
 
     def set_output_value(self, output: ComponentOutput, value: float) -> None:
         """Set an output's value in this pass, as a float (``float(value)``; the class docstring says why)."""
@@ -386,9 +389,9 @@ class SingleTimeStepValues:
 
     def is_close_enough_to_previous(self, previous_values: "SingleTimeStepValues") -> bool:
         """Checks if the values are sufficiently similar to another array."""
-        count = len(self.values)
-        for i in range(count):
-            if abs(previous_values.values[i] - self.values[i]) > self.CONVERGENCE_THRESHOLD:
+        threshold = self.CONVERGENCE_THRESHOLD
+        for before, current in zip(previous_values.values, self.values, strict=True):
+            if abs(before - current) > threshold:
                 return False
         return True
 

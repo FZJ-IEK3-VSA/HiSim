@@ -3412,6 +3412,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 changes for it.
             defrost_state: The ice and the running event at the end of the step.
         """
+        set_output_value = stsv.set_output_value
         counters = self.switch_counters(
             on_off=published.on_off, control_on_off=control.on_off, state=self.state, commanded_starts=commanded_starts
         )
@@ -3445,59 +3446,53 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         if self.group_id in (2, 3, 5, 6):
             self.publish_primary_side(stsv, published.on_off, conditions, operation)
 
-        stsv.set_output_value(self.p_th_space_heating, operation.thermal_power_space_heating_in_watt)
-        stsv.set_output_value(self.p_th_tot, operation.total_thermal_power_in_watt)
-        stsv.set_output_value(
+        set_output_value(self.p_th_space_heating, operation.thermal_power_space_heating_in_watt)
+        set_output_value(self.p_th_tot, operation.total_thermal_power_in_watt)
+        set_output_value(
             self.p_el_space_heating,
             operation.electrical_power_space_heating_in_watt + start_up_loss.space_heating_in_joule / seconds_per_timestep,
         )
-        stsv.set_output_value(
+        set_output_value(
             self.p_el_cooling, operation.electrical_power_cooling_in_watt + start_up_loss.cooling_in_joule / seconds_per_timestep
         )
-        stsv.set_output_value(self.p_el_brine_pump, operation.electrical_power_brine_pump_in_watt)
-        stsv.set_output_value(self.p_el_brine_pump_for_cooling, operation.electrical_power_brine_pump_in_watt if operation.cools else 0.0)
-        stsv.set_output_value(self.p_el_heating_rod, operation.electrical_power_heating_rod_in_watt)
+        set_output_value(self.p_el_brine_pump, operation.electrical_power_brine_pump_in_watt)
+        set_output_value(self.p_el_brine_pump_for_cooling, operation.electrical_power_brine_pump_in_watt if operation.cools else 0.0)
+        set_output_value(self.p_el_heating_rod, operation.electrical_power_heating_rod_in_watt)
         start_up_loss_power_in_watt = start_up_loss.total_in_joule / seconds_per_timestep
-        stsv.set_output_value(self.p_el_start_up_loss, start_up_loss_power_in_watt)
-        stsv.set_output_value(self.start_up_loss, start_up_loss_power_in_watt)
-        stsv.set_output_value(self.start_up_loss_for_cooling, start_up_loss.cooling_in_joule / seconds_per_timestep)
-        stsv.set_output_value(self.p_el_tot, operation.total_electrical_power_in_watt + start_up_loss_power_in_watt)
-        stsv.set_output_value(self.cop, operation.cop)
-        stsv.set_output_value(self.eer, operation.eer)
-        stsv.set_output_value(self.heatpump_state, published.on_off)
-        stsv.set_output_value(self.t_in_space_heating, conditions.space_heating_return_temperature_in_celsius)
-        stsv.set_output_value(self.t_out_space_heating, operation.outlet_temperature_space_heating_in_celsius)
-        stsv.set_output_value(self.m_dot_space_heating, operation.mass_flow_space_heating_in_kg_per_second)
-        stsv.set_output_value(self.time_on_heating, published.timers.time_on_heating_in_seconds)
-        stsv.set_output_value(self.time_on_cooling, published.timers.time_on_cooling_in_seconds)
-        stsv.set_output_value(self.time_off, published.timers.time_off_in_seconds)
-        stsv.set_output_value(self.thermal_power_from_environment, operation.thermal_power_from_environment_in_watt)
-        stsv.set_output_value(self.heat_from_ambient, operation.heat_from_ambient_in_watt)
-        stsv.set_output_value(self.heat_to_ambient, operation.heat_to_ambient_in_watt)
-        stsv.set_output_value(self.electricity_lost, operation.electricity_lost_in_watt)
-        stsv.set_output_value(self.defrost_heat_to_ambient, operation.defrost_heat_to_ambient_in_watt)
-        stsv.set_output_value(
+        set_output_value(self.p_el_start_up_loss, start_up_loss_power_in_watt)
+        set_output_value(self.start_up_loss, start_up_loss_power_in_watt)
+        set_output_value(self.start_up_loss_for_cooling, start_up_loss.cooling_in_joule / seconds_per_timestep)
+        set_output_value(self.p_el_tot, operation.total_electrical_power_in_watt + start_up_loss_power_in_watt)
+        set_output_value(self.cop, operation.cop)
+        set_output_value(self.eer, operation.eer)
+        set_output_value(self.heatpump_state, published.on_off)
+        set_output_value(self.t_in_space_heating, conditions.space_heating_return_temperature_in_celsius)
+        set_output_value(self.t_out_space_heating, operation.outlet_temperature_space_heating_in_celsius)
+        set_output_value(self.m_dot_space_heating, operation.mass_flow_space_heating_in_kg_per_second)
+        set_output_value(self.time_on_heating, published.timers.time_on_heating_in_seconds)
+        set_output_value(self.time_on_cooling, published.timers.time_on_cooling_in_seconds)
+        set_output_value(self.time_off, published.timers.time_off_in_seconds)
+        set_output_value(self.thermal_power_from_environment, operation.thermal_power_from_environment_in_watt)
+        set_output_value(self.heat_from_ambient, operation.heat_from_ambient_in_watt)
+        set_output_value(self.heat_to_ambient, operation.heat_to_ambient_in_watt)
+        set_output_value(self.electricity_lost, operation.electricity_lost_in_watt)
+        set_output_value(self.defrost_heat_to_ambient, operation.defrost_heat_to_ambient_in_watt)
+        set_output_value(
             self.thermal_power_delivered_for_space_heating, max(operation.thermal_power_space_heating_in_watt, 0.0)
         )
-        stsv.set_output_value(
+        set_output_value(
             self.thermal_power_drawn_for_cooling,
             max(-operation.thermal_power_space_heating_in_watt, 0.0) if operation.cools else 0.0,
         )
-        stsv.set_output_value(self.thermal_energy_hp_tot_channel, totals.thermal_total_in_watt_hour)
-        stsv.set_output_value(self.thermal_energy_hp_space_heating_channel, totals.thermal_space_heating_in_watt_hour)
-        stsv.set_output_value(self.electrical_energy_hp_tot_channel, totals.electrical_total_in_watt_hour)
-        stsv.set_output_value(self.electrical_energy_hp_space_heating_channel, totals.electrical_space_heating_in_watt_hour)
-        stsv.set_output_value(self.cumulative_hp_thermal_energy_tot_channel, totals.cumulative_thermal_total_in_watt_hour)
-        stsv.set_output_value(
-            self.cumulative_hp_thermal_energy_space_heating_channel, totals.cumulative_thermal_space_heating_in_watt_hour
-        )
-        stsv.set_output_value(
-            self.cumulative_hp_electrical_energy_tot_channel, totals.cumulative_electrical_total_in_watt_hour
-        )
-        stsv.set_output_value(
-            self.cumulative_hp_electrical_energy_space_heating_channel, totals.cumulative_electrical_space_heating_in_watt_hour
-        )
-        stsv.set_output_value(self.counter_on_off_channel, counters.on_off)
+        set_output_value(self.thermal_energy_hp_tot_channel, totals.thermal_total_in_watt_hour)
+        set_output_value(self.thermal_energy_hp_space_heating_channel, totals.thermal_space_heating_in_watt_hour)
+        set_output_value(self.electrical_energy_hp_tot_channel, totals.electrical_total_in_watt_hour)
+        set_output_value(self.electrical_energy_hp_space_heating_channel, totals.electrical_space_heating_in_watt_hour)
+        set_output_value(self.cumulative_hp_thermal_energy_tot_channel, totals.cumulative_thermal_total_in_watt_hour)
+        set_output_value(self.cumulative_hp_thermal_energy_space_heating_channel, totals.cumulative_thermal_space_heating_in_watt_hour)
+        set_output_value(self.cumulative_hp_electrical_energy_tot_channel, totals.cumulative_electrical_total_in_watt_hour)
+        set_output_value(self.cumulative_hp_electrical_energy_space_heating_channel, totals.cumulative_electrical_space_heating_in_watt_hour)
+        set_output_value(self.counter_on_off_channel, counters.on_off)
         # Publish the active mode's condenser lift (negative while cooling or pure defrost). During a coarse DHW step
         # that also defrosts on the SH loop, both circuits flow; publish the hot-water lift in mode 2.
         if published.on_off == 2 and operation.mass_flow_hot_water_in_kg_per_second > 0.0:
@@ -3509,30 +3504,30 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 operation.outlet_temperature_space_heating_in_celsius
                 - conditions.space_heating_return_temperature_in_celsius
             )
-        stsv.set_output_value(self.delta_t_hp_secondary_side_channel, delta_t_secondary_side_in_kelvin)
-        stsv.set_output_value(self.defrost_heat_from_circuit_channel, defrost.heat_drawn_from_circuit_in_watt)
-        stsv.set_output_value(self.defrost_events_channel, self.state.defrost_events + defrost.events)
-        stsv.set_output_value(self.defrost_time_channel, self.state.defrost_time_in_seconds + defrost.duration_in_seconds)
+        set_output_value(self.delta_t_hp_secondary_side_channel, delta_t_secondary_side_in_kelvin)
+        set_output_value(self.defrost_heat_from_circuit_channel, defrost.heat_drawn_from_circuit_in_watt)
+        set_output_value(self.defrost_events_channel, self.state.defrost_events + defrost.events)
+        set_output_value(self.defrost_time_channel, self.state.defrost_time_in_seconds + defrost.duration_in_seconds)
 
         if self.with_domestic_hot_water_preparation:
-            stsv.set_output_value(self.p_th_dhw, operation.thermal_power_hot_water_in_watt)
-            stsv.set_output_value(
+            set_output_value(self.p_th_dhw, operation.thermal_power_hot_water_in_watt)
+            set_output_value(
                 self.p_el_dhw,
                 operation.electrical_power_hot_water_in_watt + start_up_loss.hot_water_in_joule / seconds_per_timestep,
             )
-            stsv.set_output_value(self.t_in_dhw, conditions.hot_water_return_temperature_in_celsius)
-            stsv.set_output_value(self.t_out_dhw, operation.outlet_temperature_hot_water_in_celsius)
-            stsv.set_output_value(self.m_dot_dhw, operation.mass_flow_hot_water_in_kg_per_second)
-            stsv.set_output_value(self.thermal_energy_hp_dhw_channel, totals.thermal_hot_water_in_watt_hour)
-            stsv.set_output_value(self.electrical_energy_hp_dhw_channel, totals.electrical_hot_water_in_watt_hour)
-            stsv.set_output_value(
+            set_output_value(self.t_in_dhw, conditions.hot_water_return_temperature_in_celsius)
+            set_output_value(self.t_out_dhw, operation.outlet_temperature_hot_water_in_celsius)
+            set_output_value(self.m_dot_dhw, operation.mass_flow_hot_water_in_kg_per_second)
+            set_output_value(self.thermal_energy_hp_dhw_channel, totals.thermal_hot_water_in_watt_hour)
+            set_output_value(self.electrical_energy_hp_dhw_channel, totals.electrical_hot_water_in_watt_hour)
+            set_output_value(
                 self.cumulative_hp_thermal_energy_dhw_channel, totals.cumulative_thermal_hot_water_in_watt_hour
             )
-            stsv.set_output_value(
+            set_output_value(
                 self.cumulative_hp_electrical_energy_dhw_channel, totals.cumulative_electrical_hot_water_in_watt_hour
             )
-            stsv.set_output_value(self.counter_switch_dhw_channel, counters.hot_water)
-            stsv.set_output_value(self.counter_switch_space_heating_channel, counters.space_heating)
+            set_output_value(self.counter_switch_dhw_channel, counters.hot_water)
+            set_output_value(self.counter_switch_space_heating_channel, counters.space_heating)
 
         self.state.time_on_heating = control.timers.time_on_heating_in_seconds
         self.state.time_on_cooling = control.timers.time_on_cooling_in_seconds

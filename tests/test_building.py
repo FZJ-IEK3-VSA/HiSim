@@ -158,3 +158,26 @@ def test_building() -> None:
     t_seven = time.perf_counter()
     log.profile(f"T6: {t_seven - t_six}")
     log.profile(f"Finished @ {datetime.datetime.now():%d-%b-%Y %H:%M:%S}")
+
+
+@pytest.mark.base
+def test_mutating_seconds_per_timestep_refreshes_crank_nicolson_factors() -> None:
+    """Reassigning ``seconds_per_timestep`` after construction updates the Crank-Nicolson step factors."""
+    params_60s = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
+    params_3600s = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
+    weather_config = weather.WeatherConfig.preset_aachen("Weather")
+    config = building.BuildingConfig.preset_german_single_family_home("Building")
+    config.weather_identity = weather_config.identity()
+    config = config.resolve(
+        SizingContext(
+            heating_reference_temperature_in_celsius=weather_config.heating_reference_temperature_in_celsius
+        )
+    )
+    mutated = building.Building(config=config, my_simulation_parameters=params_60s)
+    fresh = building.Building(config=config, my_simulation_parameters=params_3600s)
+
+    mutated.seconds_per_timestep = 3600
+
+    assert mutated.calc_next_thermal_mass_temperature_in_celsius(20.0, 5000.0) == (
+        fresh.calc_next_thermal_mass_temperature_in_celsius(20.0, 5000.0)
+    )

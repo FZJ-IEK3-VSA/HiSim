@@ -980,7 +980,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
 
     def i_save_state(self) -> None:
         """Make the decision the step ends with, that of its last unforced pass, the next step's start."""
-        self.previous_state = dataclasses.replace(self.state)
+        self.previous_state = EMSState(set_temperatures_are_raised=self.state.set_temperatures_are_raised)
 
     def i_restore_state(self) -> None:
         """Restore nothing: a pass reads only the start-of-step state, which no pass changes.

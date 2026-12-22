@@ -13,7 +13,7 @@ and as non-modulating on_off controller (which is used especially for pellet and
 # Owned
 from dataclasses import dataclass, field
 import math
-from typing import ClassVar, Dict, List, NamedTuple, Optional, Tuple
+from typing import ClassVar, List, NamedTuple, Optional, Tuple
 from enum import Enum, unique
 import pandas as pd
 from dataclasses_json import dataclass_json
@@ -1589,83 +1589,72 @@ class GenericBoiler(PhysicsComponent):
         else:
             raise ValueError(f"Unknown operating mode {operating_mode}")
 
-        firings: Dict[str, BoilerFiring] = {}
-        # the requested ratio of each circuit the controller has fired, keyed like the firings
-        requested_ratios: Dict[str, float] = {}
-        # the control signal of each circuit the controller has fired, keyed like the firings
-        commanded_signals: Dict[str, float] = {}
+        space_heating_firing: Optional[BoilerFiring] = None
+        hot_water_firing: Optional[BoilerFiring] = None
+        requested_hot_water_ratio, requested_space_heating_ratio = 0.0, 0.0
+        commanded_space_heating_signal: Optional[float] = None
         # a circuit without a lift moves no water, so it carries no heat and the controller asks for no fire
         if fired is not None and lift_in_kelvin > 0:
             firing, requested_ratio = self.commanded_firing(
-                stsv,
-                fired=fired,
-                control_signal=control_signal,
-                lift_in_kelvin=lift_in_kelvin,
-                is_modulating=is_modulating,
+                stsv, fired=fired, control_signal=control_signal, lift_in_kelvin=lift_in_kelvin, is_modulating=is_modulating
             )
-            circuit_name = "hot_water" if fired is self.hot_water_circuit else "space_heating"
-            firings[circuit_name], requested_ratios[circuit_name] = firing, requested_ratio
-            commanded_signals[circuit_name] = control_signal
+            if fired is self.hot_water_circuit:
+                hot_water_firing, requested_hot_water_ratio = firing, requested_ratio
+            else:
+                space_heating_firing, requested_space_heating_ratio, commanded_space_heating_signal = (
+                    firing,
+                    requested_ratio,
+                    control_signal,
+                )
         if fired is self.hot_water_circuit:
             hot_water_run_fraction = 0.0
-            if "hot_water" in firings:
+            if hot_water_firing is not None:
                 hot_water_run_fraction = self.run_time_fraction_in_step(
                     stsv,
                     fired=self.hot_water_circuit,
                     control_signal=control_signal,
                     lift_in_kelvin=lift_in_kelvin,
-                    requested_ratio=requested_ratios["hot_water"],
+                    requested_ratio=requested_hot_water_ratio,
                     is_modulating=is_modulating,
                 )
             remainder = self.space_heating_remainder_firing(
-                stsv,
-                is_modulating=is_modulating,
-                available_fraction=max(0.0, 1.0 - hot_water_run_fraction),
+                stsv, is_modulating=is_modulating, available_fraction=max(0.0, 1.0 - hot_water_run_fraction)
             )
             if remainder is not None:
-                firings["space_heating"], requested_ratios["space_heating"] = remainder
-                commanded_signals["space_heating"] = stsv.get_input_value(
-                    self.control_signal_for_space_heating_remainder_channel
-                )
-        asked_to_burn = any(firing.fuel_power_in_watt > 0 for firing in firings.values())
+                space_heating_firing, requested_space_heating_ratio = remainder
+                commanded_space_heating_signal = stsv.get_input_value(self.control_signal_for_space_heating_remainder_channel)
+        asked_to_burn = (hot_water_firing is not None and hot_water_firing.fuel_power_in_watt > 0) or (
+            space_heating_firing is not None and space_heating_firing.fuel_power_in_watt > 0
+        )
         seconds_per_timestep = self.my_simulation_parameters.seconds_per_timestep
         burner_is_lit = self.burner_times.burner_is_lit(
-            asked_to_burn=asked_to_burn,
-            committed=self.committed_burner_state,
-            seconds_per_timestep=seconds_per_timestep,
+            asked_to_burn=asked_to_burn, committed=self.committed_burner_state, seconds_per_timestep=seconds_per_timestep
         )
         # From the requested to the actual ratios: a fired circuit runs its requested ratio, a circuit not fired runs 0,
         # and the burner's minimum times override both.
-        actual_ratios = {name: requested_ratios.get(name, 0.0) for name in ("hot_water", "space_heating")}
+        actual_hot_water_ratio, actual_space_heating_ratio = requested_hot_water_ratio, requested_space_heating_ratio
         if burner_is_lit and not asked_to_burn:
             # held lit by the minimum firing time: the whole step to the space-heating buffer at the pump's largest flow
-            firings = {
-                "space_heating": self.whole_step_firing(
-                    stsv, fired=self.space_heating_circuit, control_signal=control_signal, lift_in_kelvin=0.0
-                )
-            }
-            actual_ratios = {"hot_water": 0.0, "space_heating": 1.0}
-            commanded_signals = {"space_heating": control_signal}
+            hot_water_firing, actual_hot_water_ratio, actual_space_heating_ratio = None, 0.0, 1.0
+            space_heating_firing = self.whole_step_firing(
+                stsv, fired=self.space_heating_circuit, control_signal=control_signal, lift_in_kelvin=0.0
+            )
+            commanded_space_heating_signal = control_signal
         elif asked_to_burn and not burner_is_lit:
             # held out by the minimum pause
-            firings = {}
-            actual_ratios = {"hot_water": 0.0, "space_heating": 0.0}
-            commanded_signals = {}
-        self.burner_state = self.committed_burner_state.after_step(
-            is_lit=any(firing.fuel_power_in_watt > 0 for firing in firings.values()),
-            seconds_per_timestep=seconds_per_timestep,
+            hot_water_firing, space_heating_firing, commanded_space_heating_signal = None, None, None
+            actual_hot_water_ratio, actual_space_heating_ratio = 0.0, 0.0
+        fuel_is_burning = (hot_water_firing is not None and hot_water_firing.fuel_power_in_watt > 0) or (
+            space_heating_firing is not None and space_heating_firing.fuel_power_in_watt > 0
         )
-        self.dhw_part_load_command.publish_actual_ratio(stsv, actual_ratios["hot_water"])
-        self.space_heating_part_load_command.publish_actual_ratio(stsv, actual_ratios["space_heating"])
+        self.burner_state = self.committed_burner_state.after_step(is_lit=fuel_is_burning, seconds_per_timestep=seconds_per_timestep)
+        self.dhw_part_load_command.publish_actual_ratio(stsv, actual_hot_water_ratio)
+        self.space_heating_part_load_command.publish_actual_ratio(stsv, actual_space_heating_ratio)
         stsv.set_output_value(
             self.actual_control_signal_sh_channel,
-            self.actual_control_signal(
-                self.burner,
-                commanded_signal=commanded_signals.get("space_heating"),
-                actual_ratio=actual_ratios["space_heating"],
-            ),
+            self.actual_control_signal(self.burner, commanded_signal=commanded_space_heating_signal, actual_ratio=actual_space_heating_ratio),
         )
-        self.publish_firings(stsv, space_heating=firings.get("space_heating"), hot_water=firings.get("hot_water"))
+        self.publish_firings(stsv, space_heating=space_heating_firing, hot_water=hot_water_firing)
 
     @staticmethod
     def actual_control_signal(

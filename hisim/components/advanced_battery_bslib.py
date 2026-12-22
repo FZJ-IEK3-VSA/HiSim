@@ -1,7 +1,6 @@
 """ Battery implementation built upon the bslib library. It contains a Battery Class together with its Configuration and State. """
 
 # Import packages from standard library or the environment e.g. pandas, numpy etc.
-import dataclasses
 import math
 from typing import ClassVar, List, Tuple, Optional
 from dataclasses import dataclass
@@ -1110,4 +1109,7 @@ class BatteryState:
 
     def clone(self) -> "BatteryState":
         """Return a copy of the battery state."""
-        return dataclasses.replace(self)
+        return BatteryState(
+            state_of_charge=self.state_of_charge,
+            recharging_is_blocked=self.recharging_is_blocked,
+        )

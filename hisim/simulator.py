@@ -93,6 +93,16 @@ __email__ = "n.pflugradt@fz-juelich.de"
 __status__ = "production"
 
 
+#: The ComponentWrapper lifecycle methods a call recorder or a test may replace on an instance or class.
+_WRAPPER_LIFECYCLE_METHODS = frozenset(("save_state", "restore_state", "calculate_component", "doublecheck"))
+_WRAPPER_ORIGINAL_METHODS = (
+    ComponentWrapper.save_state,
+    ComponentWrapper.restore_state,
+    ComponentWrapper.calculate_component,
+    ComponentWrapper.doublecheck,
+)
+
+
 class Simulator:
 
     """Core class of HiSim that orchestrates the simulation lifecycle.
@@ -424,16 +434,40 @@ class Simulator:
                 :meth:`pass_limit_error` builds.
         """
 
-        # Save states of all components
-        # Executes save state in the component
-        for wrapped_component in self.wrapped_components:
-            wrapped_component.save_state()
+        # Wrappers delegate every lifecycle call to the wrapped component. When no wrapper has
+        # been replaced (the call recorder and tests may replace a wrapper method on the
+        # instance or on ComponentWrapper itself), call the components directly, which keeps
+        # the per-pass dispatch off the method wrapper; the traced path keeps going through
+        # the wrappers.
+        direct_calls = (
+            ComponentWrapper.save_state is _WRAPPER_ORIGINAL_METHODS[0]
+            and ComponentWrapper.restore_state is _WRAPPER_ORIGINAL_METHODS[1]
+            and ComponentWrapper.calculate_component is _WRAPPER_ORIGINAL_METHODS[2]
+            and ComponentWrapper.doublecheck is _WRAPPER_ORIGINAL_METHODS[3]
+            and all(
+                wrapped_component.__class__ is ComponentWrapper
+                and _WRAPPER_LIFECYCLE_METHODS.isdisjoint(wrapped_component.__dict__)
+                for wrapped_component in self.wrapped_components
+            )
+        )
+        if direct_calls:
+            components = [wrapped_component.my_component for wrapped_component in self.wrapped_components]
+            for component in components:
+                component.i_save_state()
+        else:
+            # Save states of all components
+            # Executes save state in the component
+            for wrapped_component in self.wrapped_components:
+                wrapped_component.save_state()
 
         continue_calculation = True
 
         # Creates List with values
         stsv = previous_stsv.clone()
         evaluation_plan = self.evaluation_plan()
+        plan_components = (
+            [wrapped_component.my_component for wrapped_component in evaluation_plan] if direct_calls else []
+        )
         # Creates a buffer List with values
         previous_values = previous_stsv.clone()
         iterative_tries = 0
@@ -442,11 +476,16 @@ class Simulator:
         # Starts loop
         while continue_calculation:
             # Loops through components
-            for wrapped_component in evaluation_plan:
-                # Executes restore state for each component
-                wrapped_component.restore_state()
-                # Executes i_simulate for component
-                wrapped_component.calculate_component(timestep, stsv, force_convergence)
+            if direct_calls:
+                for component in plan_components:
+                    component.i_restore_state()
+                    component.i_simulate(timestep, stsv, force_convergence)
+            else:
+                for wrapped_component in evaluation_plan:
+                    # Executes restore state for each component
+                    wrapped_component.restore_state()
+                    # Executes i_simulate for component
+                    wrapped_component.calculate_component(timestep, stsv, force_convergence)
 
             # Stops simulation for too small difference between
             # actual values and previous values
@@ -468,8 +507,12 @@ class Simulator:
             previous_values.copy_values_from_other(stsv)
             iterative_tries += 1
 
-        for wrapped_component in self.wrapped_components:
-            wrapped_component.doublecheck(timestep, stsv)
+        if direct_calls:
+            for component in components:
+                component.i_doublecheck(timestep, stsv)
+        else:
+            for wrapped_component in self.wrapped_components:
+                wrapped_component.doublecheck(timestep, stsv)
         return (stsv, iterative_tries, force_convergence)
 
     def pass_limit_error(

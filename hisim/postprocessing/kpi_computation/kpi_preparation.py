@@ -4,6 +4,7 @@ KPis for PV-battery systems in houses:
 https://solar.htw-berlin.de/wp-content/uploads/WENIGER-2017-Vergleich-verschiedener-Kennzahlen-zur-Bewertung-von-PV-Batteriesystemen.pdf.
 """
 
+import math
 import os
 from types import MappingProxyType
 from typing import Any, ClassVar, List, Mapping, Tuple, Dict, Optional
@@ -28,9 +29,6 @@ class KpiPreparation:
     WATT_HOUR_PER_ENERGY_UNIT: ClassVar[Mapping[Units, float]] = MappingProxyType(
         {Units.WATT_HOUR: 1.0, Units.KWH: 1000.0}
     )
-    #: Half the step the total electricity consumption is rounded to, in kWh (it is rounded to one decimal): the most
-    #: the rounded total can fall short of the unrounded self-consumption it bounds.
-    CONSUMPTION_ROUNDING_IN_KILOWATT_HOUR: ClassVar[float] = 0.05
 
     def __init__(
         self, post_processing_data_transfer: PostProcessingDataTransfer, building_objects_in_district_list: list
@@ -330,51 +328,37 @@ class KpiPreparation:
         building_objects_in_district: str,
         kpi_tag: KpiTagEnumClass,
     ) -> Tuple[float, float, float, float, float]:
-        """Compute electricity consumption and production and battery kpis."""
+        """Compute electricity consumption and production and battery kpis, keeping the values unrounded.
+
+        The values are stored as computed so they can be compared with the meters' unrounded totals; the
+        report table rounds them for display.
+        """
 
         # sum consumption and production over time
-        total_electricity_consumption_in_kilowatt_hour = round(
-            self.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=result_dataframe["total_consumption"],
-                timeresolution=self.simulation_parameters.seconds_per_timestep,
-            ),
-            1,
+        total_electricity_consumption_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+            power_timeseries_in_watt=result_dataframe["total_consumption"],
+            timeresolution=self.simulation_parameters.seconds_per_timestep,
         )
-        building_electricity_consumption_in_kilowatt_hour = round(
-            self.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=result_dataframe["building_consumption"],
-                timeresolution=self.simulation_parameters.seconds_per_timestep,
-            ),
-            1,
+        building_electricity_consumption_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+            power_timeseries_in_watt=result_dataframe["building_consumption"],
+            timeresolution=self.simulation_parameters.seconds_per_timestep,
         )
 
-        total_electricity_production_in_kilowatt_hour = round(
-            self.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=result_dataframe["total_production"],
-                timeresolution=self.simulation_parameters.seconds_per_timestep,
-            ),
-            1,
+        total_electricity_production_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+            power_timeseries_in_watt=result_dataframe["total_production"],
+            timeresolution=self.simulation_parameters.seconds_per_timestep,
         )
-        pv_production_in_kilowatt_hour = round(
-            self.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=result_dataframe["pv_production"],
-                timeresolution=self.simulation_parameters.seconds_per_timestep,
-            ),
-            1,
+        pv_production_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+            power_timeseries_in_watt=result_dataframe["pv_production"],
+            timeresolution=self.simulation_parameters.seconds_per_timestep,
         )
-        windturbine_production_in_kilowatt_hour = round(
-            self.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=result_dataframe["windturbine_production"],
-                timeresolution=self.simulation_parameters.seconds_per_timestep,
-            ),
-            1,
+        windturbine_production_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+            power_timeseries_in_watt=result_dataframe["windturbine_production"],
+            timeresolution=self.simulation_parameters.seconds_per_timestep,
         )
-        building_production_in_kilowatt_hour = round(
-            self.compute_total_energy_from_power_timeseries(
-                power_timeseries_in_watt=result_dataframe["building_production"],
-                timeresolution=self.simulation_parameters.seconds_per_timestep,
-            ),
-            1,
+        building_production_in_kilowatt_hour = self.compute_total_energy_from_power_timeseries(
+            power_timeseries_in_watt=result_dataframe["building_production"],
+            timeresolution=self.simulation_parameters.seconds_per_timestep,
         )
 
         # compute battery kpis
@@ -472,40 +456,6 @@ class KpiPreparation:
             building_production_in_kilowatt_hour,
         )
 
-    @classmethod
-    def self_sufficiency_within_rounding(
-        cls,
-        self_sufficiency_rate_in_percent: float,
-        self_consumption_in_kilowatt_hour: float,
-        electricity_consumption_in_kilowatt_hour: float,
-    ) -> float:
-        """Return the self-sufficiency rate, 100 % where it exceeds it only by the rounding of the consumption.
-
-        The self-consumption is the per-step minimum of production and consumption, so it never exceeds the
-        consumption; but the consumption it is divided by is rounded to 0.1 kWh, and a run whose production covers
-        its consumption in every step can come out a hair above 100 %. For example, 5,272,971.74 kWh self-consumed
-        against the same consumption rounded to 5,272,971.7 kWh is 100.0000008 %, which is 100 %. A self-consumption beyond the
-        consumption by more than its rounding is a fault of the computation and is refused.
-
-        Args:
-            self_sufficiency_rate_in_percent: The self-consumption divided by the rounded consumption, in %.
-            self_consumption_in_kilowatt_hour: The self-consumption, in kWh, unrounded.
-            electricity_consumption_in_kilowatt_hour: The consumption, in kWh, rounded to one decimal.
-
-        Returns:
-            The rate, at most 100 %.
-
-        Raises:
-            ValueError: If the self-consumption exceeds the consumption by more than :attr:`CONSUMPTION_ROUNDING_IN_KILOWATT_HOUR`.
-        """
-        if self_sufficiency_rate_in_percent <= 100:
-            return self_sufficiency_rate_in_percent
-        if self_consumption_in_kilowatt_hour - electricity_consumption_in_kilowatt_hour <= cls.CONSUMPTION_ROUNDING_IN_KILOWATT_HOUR:
-            return 100.0
-        raise ValueError(
-            "The self-sufficiency rate should not be over 100 %. Something is wrong here. Please check your code."
-        )
-
     def compute_self_consumption_injection_self_sufficiency(
         self,
         result_dataframe: pd.DataFrame,
@@ -563,9 +513,15 @@ class KpiPreparation:
                 if electricity_consumption_in_kilowatt_hour > 0
                 else 0
             )
-            self_sufficiency_rate_in_percent = self.self_sufficiency_within_rounding(
-                self_sufficiency_rate_in_percent, self_consumption_in_kilowatt_hour, electricity_consumption_in_kilowatt_hour
-            )
+            if self_sufficiency_rate_in_percent > 100:
+                if math.isclose(self_sufficiency_rate_in_percent, 100.0, rel_tol=1e-9):
+                    self_sufficiency_rate_in_percent = 100.0
+                else:
+                    raise ValueError(
+                        "The self-sufficiency rate should not be over 100 %. Something is wrong here. "
+                        f"Self-consumption {self_consumption_in_kilowatt_hour} kWh, "
+                        f"total electricity consumption {electricity_consumption_in_kilowatt_hour} kWh."
+                    )
 
         else:
             self_consumption_series_in_watt = pd.Series([])
@@ -681,30 +637,33 @@ class KpiPreparation:
     ) -> Optional[float]:
         """Return the relative electricity demand: the electricity bought from the grid per electricity consumed, in %.
 
-        A run that consumes nothing and buys nothing (both round to 0.0 kWh) has no relative demand: the entry is
-        emitted with no value, as :meth:`compute_ratio_between_two_values_and_set_as_kpi` does for a total
-        consumption of zero, because 0/0 is undefined, not 0 % or 100 %. For example, the simple air conditioner's
-        household in a January week neither cools nor consumes. A run that buys electricity it does not count as
-        consumed still fails below: that is a consumer the KPIs miss.
+        A run that consumes nothing and buys nothing has no relative demand: the entry is emitted with no value,
+        as :meth:`compute_ratio_between_two_values_and_set_as_kpi` does for a total consumption of zero, because
+        0/0 is undefined, not 0 % or 100 %. For example, the simple air conditioner's household in a January week
+        neither cools nor consumes. A run that buys electricity it does not count as consumed still fails below:
+        that is a consumer the KPIs miss.
         """
 
         relative_electricity_demand_from_grid_in_percent: Optional[float]
         if electricity_from_grid_in_kilowatt_hour is None or (
-            round(electricity_from_grid_in_kilowatt_hour, 1) == 0 and round(total_electricity_consumption_in_kilowatt_hour, 1) == 0
+            electricity_from_grid_in_kilowatt_hour == 0 and total_electricity_consumption_in_kilowatt_hour == 0
         ):
             relative_electricity_demand_from_grid_in_percent = None
         else:
             relative_electricity_demand_from_grid_in_percent = (
-                round(electricity_from_grid_in_kilowatt_hour, 1)
-                / round(total_electricity_consumption_in_kilowatt_hour, 1)
-                * 100
+                electricity_from_grid_in_kilowatt_hour / total_electricity_consumption_in_kilowatt_hour * 100
             )
             if relative_electricity_demand_from_grid_in_percent > 100:
-                raise ValueError(
-                    "The relative elecricity demand should not be over 100 %. Something is wrong here. Please check your code."
-                    f"Electricity from grid {electricity_from_grid_in_kilowatt_hour} kWh, "
-                    f"total electricity consumption {total_electricity_consumption_in_kilowatt_hour} kWh."
-                )
+                if math.isclose(
+                    relative_electricity_demand_from_grid_in_percent, 100.0, rel_tol=1e-9
+                ):
+                    relative_electricity_demand_from_grid_in_percent = 100.0
+                else:
+                    raise ValueError(
+                        "The relative elecricity demand should not be over 100 %. Something is wrong here. Please check your code."
+                        f"Electricity from grid {electricity_from_grid_in_kilowatt_hour} kWh, "
+                        f"total electricity consumption {total_electricity_consumption_in_kilowatt_hour} kWh."
+                    )
 
         # make kpi entry
         relative_electricity_demand_entry = KpiEntry(

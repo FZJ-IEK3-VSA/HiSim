@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from typing import ClassVar, Dict, Optional, Tuple
 
 from hisim.economics.carriers import EnergyCarrier
-from hisim.loadtypes import ComponentType, Units
+from hisim.loadtypes import ComponentType, GasSupply, Units
+from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.constants import Placement
 from hisim.renovisor.request import SemanticChecks
 from hisim.renovisor.vocabulary import HeatGenerator, ThermalElement
@@ -43,12 +44,11 @@ class GeneratorAssets:
         HeatGenerator.HYDROGEN_HEATING: (ComponentType.HYDROGEN_HEATER, EnergyCarrier.HYDROGEN),
         HeatGenerator.CONVENTIONAL_GAS_HEATING: (ComponentType.GAS_HEATER, EnergyCarrier.NATURAL_GAS),
         HeatGenerator.CONVENTIONAL_OIL_HEATING: (ComponentType.OIL_HEATER, EnergyCarrier.HEATING_OIL),
-        # The engine has no LPG carrier; LPG is billed as the gas it is, which is the closest
-        # priced carrier HiSim ships.
-        HeatGenerator.CONVENTIONAL_LPG_HEATING: (ComponentType.GAS_HEATER, EnergyCarrier.NATURAL_GAS),
+        # An LPG boiler is a gas boiler on a tank; its bill is LPG's where HiSim has a price (:meth:`gas_supply`).
+        HeatGenerator.CONVENTIONAL_LPG_HEATING: (ComponentType.GAS_HEATER, EnergyCarrier.LPG),
         HeatGenerator.CONDENSING_GAS_HEATING: (ComponentType.GAS_HEATER, EnergyCarrier.NATURAL_GAS),
         HeatGenerator.CONDENSING_OIL_HEATING: (ComponentType.OIL_HEATER, EnergyCarrier.HEATING_OIL),
-        HeatGenerator.CONDENSING_LPG_HEATING: (ComponentType.GAS_HEATER, EnergyCarrier.NATURAL_GAS),
+        HeatGenerator.CONDENSING_LPG_HEATING: (ComponentType.GAS_HEATER, EnergyCarrier.LPG),
         # solid_fuel_heating has no row: HiSim has no coal or peat carrier, so the request
         # validation refuses it by name (SemanticChecks.UNSUPPORTED_GENERATORS).
     }
@@ -67,13 +67,31 @@ class GeneratorAssets:
         HeatGenerator.HVO_HEATING: "HVO is billed with the price and the CO2 of heating oil, because HiSim has no figures for it",
     }
 
+    #: The note on an LPG boiler in a country without an LPG price.
+    LPG_AS_GAS_NOTE: ClassVar[str] = (
+        "the LPG this boiler burns is billed as natural gas, its price, its connection to the network and its CO2 included, because HiSim has no "
+        "LPG price for {country}"
+    )
+
     @classmethod
-    def stand_in_note(cls, subject: str, generator: HeatGenerator) -> Dict[str, str]:
-        """Return the note on a generator that is priced as another kind, keyed by its cost subject; empty for every other one.
+    def gas_supply(cls, generator: HeatGenerator, country: str) -> GasSupply:
+        """Return where a generator's gas comes from: a tank for an LPG boiler in a country with an LPG price, else the network.
+
+        Example: ``conventional_lpg_heating`` in Ireland is ``LPG_TANK``, so its bill and CO2 are LPG's; in the Netherlands,
+        which has no price yet, it is ``NETWORK`` and the result carries `LPG_AS_GAS_NOTE`.
+        """
+        burns_lpg = cls.of(generator)[1] is EnergyCarrier.LPG
+        return GasSupply.LPG_TANK if burns_lpg and UnknownAge.database().has_energy_price(EnergyCarrier.LPG, country) else GasSupply.NETWORK
+
+    @classmethod
+    def stand_in_note(cls, subject: str, generator: HeatGenerator, country: str) -> Dict[str, str]:
+        """Return the note on a generator that is priced or billed as another kind, keyed by its cost subject; empty for every other one.
 
         Example: a hybrid heat pump of the component ``MoreAdvancedHeatPumpHPLib`` gives that subject the sentence that it is
         priced as a full air-source heat pump; an air-source heat pump gives nothing.
         """
+        if cls.of(generator)[1] is EnergyCarrier.LPG and cls.gas_supply(generator, country) is GasSupply.NETWORK:
+            return {subject: cls.LPG_AS_GAS_NOTE.format(country=country)}
         return {subject: cls.STAND_IN_NOTES[generator]} if generator in cls.STAND_IN_NOTES else {}
 
     @classmethod

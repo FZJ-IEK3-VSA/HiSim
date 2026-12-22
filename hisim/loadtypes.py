@@ -486,6 +486,19 @@ class InstallationLocation(str, enum.Enum):
 
 
 @enum.unique
+class GasSupply(str, enum.Enum):
+
+    """Where the gas a house burns comes from, which decides what its bill and its CO2 are.
+
+    ``NETWORK`` is gas out of the public network, natural gas or hydrogen; ``LPG_TANK`` is liquefied petroleum gas out of
+    a tank or cylinders at the house. The burner is simulated alike: a kilowatt hour of either gas gives the same heat.
+    """
+
+    NETWORK = "NETWORK"
+    LPG_TANK = "LPG_TANK"
+
+
+@enum.unique
 class DesignSupplyClass(str, enum.Enum):
 
     """The supply temperatures a heat generator with a water circuit is built for, which set its emitters' design point.

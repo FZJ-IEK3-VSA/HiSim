@@ -2843,6 +2843,12 @@
                         "const": "AUTO"
                       }
                     ]
+                  },
+                  "gas_supply": {
+                    "enum": [
+                      "NETWORK",
+                      "LPG_TANK"
+                    ]
                   }
                 }
               },

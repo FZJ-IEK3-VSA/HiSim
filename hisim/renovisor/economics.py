@@ -1914,7 +1914,7 @@ class EconomicContextBuilder:
             if device.measure_id in self._measure_ids:
                 result.subjects[device.component] = device.measure_id
         if self._generator_component:
-            result.subject_notes.update(GeneratorAssets.stand_in_note(self._generator_component, self._house.heating.type_of_system))
+            result.subject_notes.update(GeneratorAssets.stand_in_note(self._generator_component, self._house.heating.type_of_system, self._request.country.value))
             if self.HEATING_MEASURE_ID in self._measure_ids:
                 result.subjects[self._generator_component] = self.HEATING_MEASURE_ID
         if self._plan_twin is None:

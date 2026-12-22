@@ -308,14 +308,14 @@
   tracked: hisim-renovisor-translator-epc.20
 
 - measure: heating_system.type_of_system=conventional_lpg_heating
-  note: No LPG fuel in HiSim; modelled as gas.
+  note: The boiler is modelled as a natural gas one; bill and CO2 are LPG's where HiSim has an LPG price (Ireland).
   tracked: hisim-kdvg
 
 - measure: heating_system.type_of_system=condensing_lpg_heating
-  note: No LPG fuel in HiSim; modelled as gas.
+  note: The boiler is modelled as a natural gas one; bill and CO2 are LPG's where HiSim has an LPG price (Ireland).
   tracked: hisim-kdvg
 
-# HVO runs the oil twin and is billed as heating oil (economics.py), as LPG runs as gas.
+# HVO runs the oil twin and is billed as heating oil (economics.py): HiSim has no price for it.
 - measure: heating_system.type_of_system=hvo_heating
   note: No HVO fuel in HiSim; modelled as heating oil.
   tracked: hisim-renovisor-translator-epc.19

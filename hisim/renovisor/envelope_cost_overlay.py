@@ -15,7 +15,6 @@ One row prices one measure in one country for a group of materials, in euro per 
       price_in_euro_per_m2: {min: 40, best_estimate: 55, max: 80}
       price_scope: installed
       provenance: {evidence_class: judgement, author: ai, band_basis: judgement, source_ids: [src_ai_estimates]}
-      offered_in: "renovisorissues #150"
 
 `materials` is a list, as in `materials.yaml`, so that materials of one price are one row.
 """
@@ -24,7 +23,6 @@ from __future__ import annotations
 
 import functools
 import os
-import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -121,7 +119,6 @@ class OverlayRow:
         material_ids: The `materials.yaml` ids it prices, or None for any material of the measure.
         price_in_euro_per_m2: The installed price band per square metre.
         statement: The row's provenance block, its sources resolved against the cost database's registry.
-        offered_in: The renovisorissues issue that offers the row to the materials team.
     """
 
     country: Country
@@ -129,7 +126,6 @@ class OverlayRow:
     material_ids: Optional[Tuple[str, ...]]
     price_in_euro_per_m2: UncertainValue
     statement: EvidenceStatement
-    offered_in: str
 
     @property
     def key(self) -> str:
@@ -171,7 +167,7 @@ class EnvelopeCostOverlay:
     FILENAME: ClassVar[str] = "envelope_cost_overlay.yaml"
 
     #: The keys of a row, every one required.
-    ROW_KEYS: ClassVar[FrozenSet[str]] = frozenset({"country", "measure", "materials", "price_in_euro_per_m2", "price_scope", "provenance", "offered_in"})
+    ROW_KEYS: ClassVar[FrozenSet[str]] = frozenset({"country", "measure", "materials", "price_in_euro_per_m2", "price_scope", "provenance"})
 
     #: The keys of a price band.
     PRICE_KEYS: ClassVar[FrozenSet[str]] = frozenset({"min", "best_estimate", "max"})
@@ -180,9 +176,6 @@ class EnvelopeCostOverlay:
     #: measures, which add a layer, and the two unit replacements. The request's cost block prices these and two
     #: economics-only measures whose own price is a row of the cost database.
     MEASURES: ClassVar[FrozenSet[str]] = frozenset((*MeasureRegistry.INSULATION, *EnvelopeAssets.UNIT_REPLACEMENTS))
-
-    #: How a row names the issue that offers it to the materials team.
-    OFFERED_IN_PATTERN: ClassVar["re.Pattern[str]"] = re.compile(r"^renovisorissues #[1-9][0-9]*$")
 
     def __init__(self, rows: Sequence[OverlayRow]) -> None:
         """Hold checked rows; :meth:`load` builds them from a file.
@@ -253,8 +246,8 @@ class EnvelopeCostOverlay:
             CostDataError: If the row is not a mapping or its keys differ from `ROW_KEYS`; if the country is none a
                 request may name, the measure is not one of `MEASURES`, `materials` is not null or a non-empty list of
                 distinct materials the measure takes; if the price is not a band of `PRICE_KEYS` with a positive
-                minimum; if the price scope is not `installed`; if the provenance block is invalid, states a
-                derivation or cites an unknown source; or if `offered_in` does not name a renovisorissues issue.
+                minimum; if the price scope is not `installed`; or if the provenance block is invalid, states a
+                derivation or cites an unknown source.
         """
         if not isinstance(raw, Mapping) or set(raw) != cls.ROW_KEYS:
             keys = sorted(map(str, raw)) if isinstance(raw, Mapping) else type(raw).__name__
@@ -274,16 +267,12 @@ class EnvelopeCostOverlay:
         if statement.derivation is not None:
             raise CostDataError(f"{context}.provenance states a derivation, which no check of the overlay recomputes yet; state the arithmetic in a source.")
         statement.check_sources(sources.resolve(statement.source_ids, f"{context}.provenance"), f"{context}.provenance")
-        offered_in = raw["offered_in"]
-        if not isinstance(offered_in, str) or not cls.OFFERED_IN_PATTERN.match(offered_in):
-            raise CostDataError(f"{context}: offered_in must name the issue that offers the row, as 'renovisorissues #<n>', got {offered_in!r}.")
         return OverlayRow(
             country=country,
             measure_id=measure_id,
             material_ids=cls.material_ids(raw["materials"], measure_id, f"{context}.materials"),
             price_in_euro_per_m2=price,
             statement=statement,
-            offered_in=offered_in,
         )
 
     def row_for(self, country: Country, measure_id: str, material_id: Optional[str]) -> Optional[OverlayRow]:

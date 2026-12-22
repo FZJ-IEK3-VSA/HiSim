@@ -150,7 +150,8 @@ def validate_estimate_batches(database: CostDatabase) -> ValidationReport:
     the July 2026 placeholders cite a legacy entry without a batch (`CommittedEstimates.LEGACY_SOURCE_IDS`) and are
     let pass. Every batch file in the ``estimates`` directory must load, and loading refuses a pair of estimates that
     disagree without a decision of the owner. A corrected or decided value meets the further rules of
-    `_ruling_errors`. A batch file no entry names and an estimate no value uses are warnings.
+    `_ruling_errors`. A batch file no entry names and an estimate no value uses are warnings, except an estimate of
+    RenoVisor's envelope cost overlay (`EstimateBatch.OVERLAY_PARAMETER_PREFIX`), whose rows this module cannot see.
 
     Args:
         database: The loaded cost database; its ``estimates`` directory is read.
@@ -165,7 +166,10 @@ def validate_estimate_batches(database: CostDatabase) -> ValidationReport:
         report.warnings.append(f"Estimate batch {name} is named by no registry entry (estimate_batch).")
     used = _check_committed_estimates(database, batches, report)
     for name in sorted(set(batches) & set(named)):
-        unused = sorted(parameter for parameter in batches[name].estimates if (name, parameter) not in used)
+        overlay = {parameter for parameter in batches[name].estimates if parameter.startswith(EstimateBatch.OVERLAY_PARAMETER_PREFIX)}
+        if overlay:
+            database.sources.resolve((named[name],), f"Estimate batch {name}")  # cited by the overlay, outside the database
+        unused = sorted(parameter for parameter in batches[name].estimates if (name, parameter) not in used and parameter not in overlay)
         if unused:
             report.warnings.append(f"Estimate batch {name} states estimates no committed value uses: {unused}.")
     return report

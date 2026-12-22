@@ -736,9 +736,9 @@ class EconomicContextBuilder:
     #: The note an unpriced envelope subject carries into the mapping report. It covers the
     #: carbon as well as the money: an unpriced measure books no embodied CO2 (hisim-hq4z).
     UNPRICED_NOTE: ClassVar[str] = (
-        "no cost block on the measure and no row for it in HiSim's envelope cost overlay, so the "
-        "subject is in the economics with an investment of zero and flagged unpriced; its cost and "
-        "embodied CO2 are unknown, not zero, and are left out of every total"
+        "no cost block on the measure and no row of HiSim's envelope cost overlay for its country and material, so the "
+        "subject is in the economics with an investment of zero and flagged unpriced; its cost and embodied CO2 are "
+        "unknown, not zero, and are left out of every total"
     )
 
     #: The note of every kept envelope element's subject (hisim-ryw1).

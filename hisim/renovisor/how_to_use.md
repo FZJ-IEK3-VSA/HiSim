@@ -708,6 +708,10 @@ insulation, since it needs a scaffold of its own. The subject's note says so. Th
 insulation without a price, and beside insulation the request or the reader's quote prices, since such a price does not
 say whether it holds a finish.
 
+A plan that replaces an oil boiler by a generator that burns no oil and no HVO also pays once for taking the tank away: a
+cost subject `heating_system.oil_tank_removal` of the class `OIL_TANK_REMOVAL`. Its price is the mean of Austrian invoices,
+1,900 EUR, in every country until the next round of estimates.
+
 The do-nothing reference renews the building's fabric (renovisorissues #59, schema version 7):
 every envelope element with an area that no measure replaces is a cost subject `envelope_<element>`
 (roof, facade, floor, window, door), kept and renewed like-for-like at the end of the cost database's

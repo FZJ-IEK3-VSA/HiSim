@@ -683,6 +683,7 @@ class ComponentType(str, enum.Enum):
     WINDOW_THERMAL_COVERS = "WindowThermalCovers"
     HYDRAULIC_BALANCING = "HydraulicBalancing"
     HOT_WATER_TANK_AND_PIPE_INSULATION = "HotWaterTankAndPipeInsulation"
+    OIL_TANK_REMOVAL = "OilTankRemoval"
     RADIATOR_REFLECTOR_PANELS = "RadiatorReflectorPanels"
     LOW_ENERGY_LIGHTING = "LowEnergyLighting"
     DEHUMIDIFIER_STAND_ALONE = "DehumidifierStandAlone"

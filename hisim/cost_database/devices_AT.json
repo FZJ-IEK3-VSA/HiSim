@@ -7322,6 +7322,122 @@
       "notes": "AI estimate of batch 2026-12-22_tank_and_pipe_insulation (two blind estimates; brief, sources and reasoning in estimates/2026-12-22_tank_and_pipe_insulation.json). Final household price incl. VAT, before subsidies, for one detached house of 140 m2: a jacket for the 250-litre cylinder and insulation on 15 m of pipe, by a firm."
     },
     {
+      "component_type": "OIL_TANK_REMOVAL",
+      "valid_from_year": 2026,
+      "specific_investment": {
+        "value": {
+          "min": 500,
+          "best_estimate": 1900,
+          "max": 8200
+        },
+        "per_unit": null
+      },
+      "scaling_exponent": null,
+      "fixed_installation_cost_in_euro": 0,
+      "planning_cost_in_euro": 0,
+      "removal_cost_in_euro": 0,
+      "maintenance_rate_per_year": 0,
+      "fixed_operation_cost_in_euro_per_year": 0,
+      "service_life_in_years": 60,
+      "embodied_co2": {
+        "value": 0,
+        "per_unit": null
+      },
+      "vat_rate": 0.2,
+      "energy_related_cost_share": 1.0,
+      "anyway_threshold_years_override": null,
+      "price_basis": "AS_LEGACY",
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {
+          "evidence_class": "published",
+          "author": "ai",
+          "source_ids": [
+            "src_web_bmluk_dam_jcr_595de366_ec1a_497f_b6b1_4841c7a8cc69_klimaheiz"
+          ],
+          "band_basis": "source_range"
+        },
+        "fixed_installation_cost_in_euro": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_bmluk_dam_jcr_595de366_ec1a_497f_b6b1_4841c7a8cc69_klimaheiz"
+          ]
+        },
+        "planning_cost_in_euro": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_bmluk_dam_jcr_595de366_ec1a_497f_b6b1_4841c7a8cc69_klimaheiz"
+          ]
+        },
+        "removal_cost_in_euro": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_bmluk_dam_jcr_595de366_ec1a_497f_b6b1_4841c7a8cc69_klimaheiz"
+          ]
+        },
+        "maintenance_rate_per_year": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_bmluk_dam_jcr_595de366_ec1a_497f_b6b1_4841c7a8cc69_klimaheiz"
+          ]
+        },
+        "fixed_operation_cost_in_euro_per_year": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_bmluk_dam_jcr_595de366_ec1a_497f_b6b1_4841c7a8cc69_klimaheiz"
+          ]
+        },
+        "service_life_in_years": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_bmluk_dam_jcr_595de366_ec1a_497f_b6b1_4841c7a8cc69_klimaheiz"
+          ]
+        },
+        "embodied_co2": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_bmluk_dam_jcr_595de366_ec1a_497f_b6b1_4841c7a8cc69_klimaheiz"
+          ]
+        },
+        "vat_rate": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_usp_themen_steuern_finanzen_umsatzsteuer_ueberblick_steuersa"
+          ]
+        },
+        "scaling_exponent": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_bmluk_dam_jcr_595de366_ec1a_497f_b6b1_4841c7a8cc69_klimaheiz"
+          ]
+        },
+        "energy_related_cost_share": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_bmluk_dam_jcr_595de366_ec1a_497f_b6b1_4841c7a8cc69_klimaheiz"
+          ]
+        },
+        "anyway_threshold_years_override": {
+          "evidence_class": "derived",
+          "author": "ai",
+          "source_ids": [
+            "src_web_bmluk_dam_jcr_595de366_ec1a_497f_b6b1_4841c7a8cc69_klimaheiz"
+          ]
+        }
+      },
+      "notes": "Final household price incl. VAT for emptying, cleaning and taking away a house's oil tank: the mean of 54 Austrian invoices of January 2023 to May 2024, 1,900 EUR, from 500 to 8,200 (Austrian Energy Agency). It happens once: no upkeep, no renewal, and no CO2 is counted for it. The VAT rate is the country's for building work."
+    },
+    {
       "component_type": "HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR",
       "valid_from_year": 2026,
       "specific_investment": {

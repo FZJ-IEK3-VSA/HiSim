@@ -3,16 +3,18 @@
 :meth:`LpgProfileStore.results_of` answers a batch of calcspecs (:class:`hisim.lpg.calcspec.LpgCalcSpec`) with one
 minute profile each (:class:`hisim.lpg.household_result.LpgMinuteProfile`). It removes duplicates, reads the cache
 hits, hands every miss to the source at once, reads the misses' result files, writes them to the cache and counts
-them in ``<cache>/lpg/newly_computed/<process id>.jsonl``.
+them in ``<cache>/lpg/newly_computed/<process id>.jsonl``. Processes that share a cache directory compute a household
+once: whoever misses it holds the household's lock file in ``<cache>/lpg/locks`` while it computes and writes the entry.
 
 An entry's key is a producer key (:class:`hisim.caching.keys.CacheKey`): the calcspec's canonical JSON plus the code
 fingerprint of the reader, :mod:`hisim.lpg.result_files` and :mod:`hisim.lpg.household_result`. An edit to the reader
 therefore makes every entry miss once; an edit to the sources or the workspace does not.
 """
 
+import contextlib
 import json
 import os
-from typing import ClassVar, Dict, List, Sequence, Tuple, Union
+from typing import ClassVar, Dict, Iterator, List, Sequence, Tuple, Union
 
 from hisim import log
 from hisim.caching.client import CacheClient, CacheEntry
@@ -39,6 +41,9 @@ class LpgProfileStore:
 
     #: Where below a cache directory the count of newly computed profiles is kept.
     NEWLY_COMPUTED_DIRECTORY: ClassVar[Tuple[str, ...]] = ("lpg", "newly_computed")
+
+    #: Where below a cache directory the lock files of the households are kept (:meth:`exclusive_access_to`).
+    LOCK_DIRECTORY: ClassVar[Tuple[str, ...]] = ("lpg", "locks")
 
     #: The environment variable pytest sets to the id of the running test; recorded with every newly computed
     #: profile, so CI can name the test that computed it.
@@ -83,9 +88,11 @@ class LpgProfileStore:
     def results_of(self, calcspecs: Sequence[LpgCalcSpec]) -> List[LpgMinuteProfile]:
         """Return the minute profile of every calcspec, in their order: cached ones read, the others computed together.
 
-        Equal calcspecs are looked up and computed once. The misses go to the source in one call, are read from
-        their result files, written to the cache and counted (:meth:`count_newly_computed`). A failure of the source
-        is raised unchanged.
+        Equal calcspecs are looked up and computed once. For the misses the store waits until no other process
+        computes them (:meth:`exclusive_access_to`) and looks them up again. What is still missing goes to the source
+        in one call, is read from its result files, written to the cache and counted (:meth:`count_newly_computed`).
+        Example: two processes need CHR01 and the cache is empty; the first computes it, the second waits and reads
+        the first one's entry. A failure of the source is raised unchanged.
 
         Args:
             calcspecs: the households, in any order, duplicates allowed.
@@ -101,14 +108,55 @@ class LpgProfileStore:
                 profiles[calcspec] = self.read_entry(entry.path)
         misses = [calcspec for calcspec, entry in entries.items() if not entry.exists]
         if misses:
-            log.information(f"LPG data is not in the cache; {len(misses)} profiles are computed by {self.source.NAME}.")
             # The misses' entries all lie in the first writable cache directory, where the source computes too.
             cache_directory = os.path.dirname(entries[misses[0]].path)
-            for calcspec, profile in zip(misses, self.computed_profiles_of(misses, cache_directory)):
-                self.write_entry(entries[calcspec], profile)
-                profiles[calcspec] = profile
-            self.count_newly_computed(cache_directory, misses)
+            with self.exclusive_access_to(misses, cache_directory):
+                for calcspec in misses:
+                    entries[calcspec] = self.entry_of(calcspec)
+                    if entries[calcspec].exists:
+                        log.information(f"LPG data was computed by another process in the meantime. Lpg cache filepath {entries[calcspec].path}")
+                        profiles[calcspec] = self.read_entry(entries[calcspec].path)
+                still_missing = [calcspec for calcspec in misses if calcspec not in profiles]
+                if still_missing:
+                    log.information(f"LPG data is not in the cache; {len(still_missing)} profiles are computed by {self.source.NAME}.")
+                    for calcspec, profile in zip(still_missing, self.computed_profiles_of(still_missing, cache_directory)):
+                        self.write_entry(entries[calcspec], profile)
+                        profiles[calcspec] = profile
+                    self.count_newly_computed(cache_directory, still_missing)
         return [profiles[calcspec] for calcspec in calcspecs]
+
+    @classmethod
+    @contextlib.contextmanager
+    def exclusive_access_to(cls, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> Iterator[None]:
+        """Hold the locks of the calcspecs, so that no other process computes one of them during the block.
+
+        Each calcspec has a lock file of its own, ``<cache>/lpg/locks/<key digest>.lock``, so households no two
+        processes share are computed side by side. Every process takes its locks in the order of the digests:
+        without one order, a process holding A and waiting for B and one holding B and waiting for A would wait for
+        ever. The operating system releases the locks of a process that ends, however it ends.
+
+        The lock files are empty and are never deleted: a process could lock a file another one has just deleted,
+        while a third locks its successor of the same name, and both would compute. They lie in a directory of their
+        own, away from the entries, and the CI cache does not keep them. On a platform without ``fcntl`` (Windows)
+        nothing is locked, as in :meth:`hisim.lpg.workspace.PylpgWorkspace.exclusive_generator_access`: two processes
+        may then compute one household twice, and both write the same entry.
+
+        Args:
+            calcspecs: the households to lock, each stated once: a second lock on one of them would wait for the first.
+            cache_directory: the cache directory the households' entries are written to.
+        """
+        try:
+            import fcntl  # pylint: disable=import-outside-toplevel  # does not exist on Windows
+        except ImportError:
+            yield
+            return
+        directory = os.path.join(cache_directory, *cls.LOCK_DIRECTORY)
+        os.makedirs(directory, exist_ok=True)
+        with contextlib.ExitStack() as lock_files:
+            for digest in sorted(cls.key_of(calcspec).digest for calcspec in calcspecs):
+                lock_file = lock_files.enter_context(open(os.path.join(directory, f"{digest}.lock"), "a", encoding="utf-8"))
+                fcntl.flock(lock_file, fcntl.LOCK_EX)  # released when the file is closed
+            yield
 
     def computed_profiles_of(self, calcspecs: Sequence[LpgCalcSpec], cache_directory: str) -> List[LpgMinuteProfile]:
         """Have the source compute the calcspecs and read their minute profiles before its working directories go.

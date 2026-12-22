@@ -68,7 +68,7 @@ rules:
         # its calculations computed below the cache directory (PylpgWorkspace.binary_root and
         # PylpgWorkspace.work_root), where the local source writes each calculation's request
         # (calcspec.json) and the profile store its count of newly computed profiles
-        # (<cache>/lpg/newly_computed/).
+        # (<cache>/lpg/newly_computed/) and its lock files (<cache>/lpg/locks/).
         - /hisim/caching/
         - /hisim/components/building/building.py
         - /hisim/components/generic_car.py

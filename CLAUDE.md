@@ -127,7 +127,8 @@ What HiSim does with the LoadProfileGenerator that is not a component: the job d
 (`calcspec.py`, `LpgCalcSpec`), the sources of result files (`sources.py`: the shipped profile and the local pylpg),
 the store that answers a batch of calcspecs from the cache or the source and counts what it newly computed in
 `<cache>/lpg/newly_computed/<pid>.jsonl` (`store.py`; key = calcspec + code fingerprint of `result_files.py` and
-`household_result.py`), the working directories and binaries of a local run (`workspace.py`), the seeds of
+`household_result.py`; processes sharing a cache compute a household once, serialised by the lock files in
+`<cache>/lpg/locks/`), the working directories and binaries of a local run (`workspace.py`), the seeds of
 duplicated households, the conversion of the LPG's wall-clock minutes to standard time (`local_time.py`) and to run
 series (`run_series.py`). It imports no component, simulator or
 RenoVisor module (group `lpg` of `system_docs/module_graph.yaml`), because the preparation phase of

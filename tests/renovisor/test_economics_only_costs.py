@@ -451,6 +451,16 @@ class TestTheSizeBases:
             ("package.measures[5].options.cars", ProblemCode.MEASURE_OPTION_MISSING)
         ]
 
+    def test_a_planned_car_without_a_drivetrain_is_refused(self) -> None:
+        """Nobody could say whether it needs a home charger; a car the house already has may leave its drivetrain out."""
+        cars = {"cars": [{"drivetrain": "electric"}, {"charging_location": "home"}]}
+        with pytest.raises(RequestError) as refusal:
+            request_with({"id": "vehicles", "options": cars}, stage_zero={"vehicles": cars})
+
+        assert [(problem.path, problem.code) for problem in refusal.value.problems] == [
+            ("package.measures[5].options.cars[1].drivetrain", ProblemCode.MEASURE_OPTION_MISSING)
+        ]
+
     def test_no_electric_car_charged_at_home_buys_nothing(self) -> None:
         """The measure is then costless, with the note that HiSim does not price the car."""
         facts, _assets, result = built(request_with({"id": "vehicles", "options": {"cars": [{"drivetrain": "diesel", "charging_location": "home"}]}}))

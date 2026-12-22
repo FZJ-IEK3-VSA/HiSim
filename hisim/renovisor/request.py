@@ -647,21 +647,20 @@ class CatalogueTable:
         },
         "windows": ("glazing_panes", "frame_material", "low_emissivity_coating"),
         "external_doors": ("glazing_panes", "frame_material"),
-        **{
-            measure_id: ("type_of_system",)
-            for measure_id in ("heating_system", "heat_distribution_system", "hot_water_system", "ventilation_system", "temperature_control_system")
-        },
+        **dict.fromkeys(("heating_system", "heat_distribution_system", "hot_water_system", "ventilation_system", "temperature_control_system"), ("type_of_system",)),
         "photovoltaic_system": ("faces",),
         "vehicles": ("cars",),
     }
 
-    #: ``measure_id.option`` of an array option -> the fields every record of it must state, in a
-    #: package entry and on the building alike. ``measures.yaml`` (``7df3b02``) says of
-    #: ``air_conditioners``: "The backend refuses a rating point that lacks its temperature, its
-    #: efficiency or its capacity", so HiSim refuses it too (:meth:`required_fields`).
+    #: ``measure_id.option`` of an array option -> the fields every record of it must state in a package entry.
+    #: A rating point of ``air_conditioners`` needs its temperature, its efficiency and its capacity on the building too
+    #: (``measures.yaml``: "The backend refuses a rating point that lacks" one). A planned car needs its drivetrain,
+    #: which decides whether the plan buys a home charger for it; a car the household has may leave it out.
     REQUIRED_RECORD_FIELDS: ClassVar[Dict[str, Tuple[str, ...]]] = {
-        "air_conditioners.cooling_rating_points": ("outdoor_temperature_in_celsius", "efficiency", "capacity_in_watt"),
-        "air_conditioners.heating_rating_points": ("outdoor_temperature_in_celsius", "efficiency", "capacity_in_watt"),
+        **dict.fromkeys(
+            ("air_conditioners.cooling_rating_points", "air_conditioners.heating_rating_points"), ("outdoor_temperature_in_celsius", "efficiency", "capacity_in_watt")
+        ),
+        "vehicles.cars": ("drivetrain",),
     }
 
     @classmethod

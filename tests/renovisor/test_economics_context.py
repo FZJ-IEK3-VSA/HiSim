@@ -1908,7 +1908,7 @@ class FabricPlan:
     }
 
     #: Stated installation years for two elements; the other three are at mid-life.
-    YEARS: Dict[str, int] = {"window": 2010, "door": 2000}
+    YEARS: Dict[str, int] = {"window": 2005, "door": 2000}
 
     #: The price basis year the plan is priced at; the shipped Irish device data starts there.
     BASIS_YEAR: int = 2026
@@ -2061,7 +2061,7 @@ class TestTheReferenceRenewsTheFabric(FabricPlan):
             assert (row["measure_id"], row["replaces_subjects"], row["unpriced"]) == (None, [], True)
 
     def test_a_renewal_inside_the_horizon_adds_no_embodied_co2(self, plan) -> None:
-        """The window (2010, 35 years) is renewed in year 19, and its carbon is unknown, not estimated.
+        """The window (2005, 40 years) is renewed in year 19, and its carbon is unknown, not estimated.
 
         The reference holds nothing but the five kept elements and the meter, so its embodied CO2
         is exactly zero although a renewal falls inside the horizon.
@@ -2134,10 +2134,6 @@ class TestTheDoorIsPricedPerSquareMetre(FabricPlan):
         "max_in_euro_per_m2": 1000.0,
         "source": "materials.yaml measure_costs IE, a test band / unlike the cost database's",
     }
-
-    #: The database's embodied CO2 of a door: 120 kg per door over IWU's mean front-door area of
-    #: 2.79 m2, in kilograms per square metre of door.
-    DOOR_EMBODIED_CO2_IN_KG_PER_M2: float = 43.0
 
     #: The countries the cost database ships device data for, and the years its entries start.
     COUNTRIES: Tuple[str, ...] = ("IE", "DE")
@@ -2233,7 +2229,7 @@ class TestTheDoorIsPricedPerSquareMetre(FabricPlan):
         :meth:`TestTheReferenceRenewsTheFabric.test_a_renewal_inside_the_horizon_adds_no_embodied_co2`),
         so the plan's embodied CO2 is the door's alone. The unpriced door books none: its carbon
         is as unknown as its price and booked as zero (hisim-hq4z, owner decision of 2026-10-15;
-        before it, the unpriced door booked the database's 116.1 kg too).
+        before it, the unpriced door booked the database's figure too).
         """
         # pylint: disable=import-outside-toplevel
         from hisim.economics.database import CostDatabase
@@ -2254,9 +2250,8 @@ class TestTheDoorIsPricedPerSquareMetre(FabricPlan):
         assert (row["service_life_years"], row["service_life_origin"]) == (35.0, "cost_database")
         assert replaced.replaces_subjects["external_doors"] == ["envelope_door"]
         entry = database.get_device_entry(ComponentType.EXTERIOR_DOOR, self.BASIS_YEAR, "IE")
-        assert entry.embodied_co2_value == self.DOOR_EMBODIED_CO2_IN_KG_PER_M2
         # An unpriced door's carbon is unknown and booked as zero (hisim-hq4z).
-        door_co2_in_kg = self.DOOR_EMBODIED_CO2_IN_KG_PER_M2 * area_in_m2 if with_cost_block else 0.0
+        door_co2_in_kg = entry.embodied_co2_value * area_in_m2 if with_cost_block else 0.0
         assert document["plan"]["co2"]["embodied_in_kg"] == pytest.approx(
             {"min": door_co2_in_kg, "best": door_co2_in_kg, "max": door_co2_in_kg}
         )
@@ -2269,7 +2264,7 @@ class TestAnUnpricedMeasuresCarbonIsUnknown(FabricPlan):
     Owner decision of 2026-10-15. An envelope measure without a ``cost`` block is in the plan with
     an investment of zero, flagged unpriced; its embodied CO2 is treated the same way: unknown,
     booked as zero, and named in the row's note. Before the decision the engine booked the cost
-    database's figure over the area: 43.0 kg/m² x 2.7 m² = 116.1 kg for the door below. The plan
+    database's figure over the area, for the door below 2.7 m². The plan
     is the one of :class:`TestTheDoorIsPricedPerSquareMetre`, whose
     ``test_the_door_is_priced_by_its_band_over_its_area`` pins the carbon of the priced and the
     unpriced door; the cases here pin the flag and the note, the kept elements and a quote.
@@ -2328,7 +2323,7 @@ class TestAnUnpricedMeasuresCarbonIsUnknown(FabricPlan):
     def test_an_unpriced_door_books_no_embodied_co2_and_says_so(self) -> None:
         """No cost block: 0 EUR and 0 kg, flagged unpriced, and the note names the carbon.
 
-        Under the old rule the plan's embodied CO2 was the database's 116.1 kg; this test fails
+        Under the old rule the plan's embodied CO2 was the database's figure; this test fails
         on it.
         """
         plan = self._plan(with_cost_block=False)

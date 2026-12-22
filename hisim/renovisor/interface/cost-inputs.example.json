@@ -172,7 +172,7 @@
         "band_basis": null,
         "price_scope": null,
         "source_ids": [
-          "src_ai_estimates"
+          "src_ai_2026_12_22_ie_envelope"
         ],
         "source_text": null,
         "detail": null,
@@ -193,7 +193,7 @@
         "band_basis": null,
         "price_scope": null,
         "source_ids": [
-          "src_ai_estimates"
+          "src_ai_2026_12_22_ie_envelope"
         ],
         "source_text": null,
         "detail": null,
@@ -730,7 +730,7 @@
         "band_basis": null,
         "price_scope": null,
         "source_ids": [
-          "src_ai_estimates"
+          "src_ai_2026_12_22_ie_envelope"
         ],
         "source_text": null,
         "detail": null,
@@ -744,9 +744,9 @@
         "parameter": "devices_IE.WALL_EXTERNAL_INSULATION@2026.specific_investment",
         "label": "External wall insulation, price per m2",
         "value": {
-          "min": 185.0,
-          "best_estimate": 245.0,
-          "max": 325.0
+          "min": 145.0,
+          "best_estimate": 215.0,
+          "max": 310.0
         },
         "unit": "EUR/m2",
         "origin": "DATABASE_ENTRY",
@@ -755,7 +755,7 @@
         "band_basis": "judgement",
         "price_scope": "installed",
         "source_ids": [
-          "src_ai_estimates"
+          "src_ai_2026_12_22_ie_envelope"
         ],
         "source_text": null,
         "detail": null,
@@ -863,6 +863,18 @@
         "retrieved": "2026-12-22",
         "author": "ai",
         "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. Four fields keep the placeholder of July 2026 because the two estimates disagree on them; the notes of their rows say which. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.agriland.ie/farming-news/budget-2027-fuel-excise-cuts-extended-until-end-of-february/.",
+        "excerpts": [],
+        "field_data": null
+      },
+      {
+        "id": "src_ai_2026_12_22_ie_envelope",
+        "kind": "EXPERT_ESTIMATE",
+        "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of insulation, triple windows and an outside door in Ireland",
+        "url": null,
+        "publication_year": 2026,
+        "retrieved": "2026-12-22",
+        "author": "ai",
+        "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.selectra.ie/energy/guides/energy-saving/insulation, https://seai.ie/publications/Homeowners-Guide-To-Attic-Rafter-Insulation, https://www.bestbuilders.co.uk/costs/roof-replacement-cost-uk.",
         "excerpts": [],
         "field_data": null
       },

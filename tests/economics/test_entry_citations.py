@@ -211,6 +211,7 @@ class TestTheEvaluatedEntriesCiteTheirFormulas:
             "parameters.investment_price_escalation_rate",
             "devices_DE.GAS_HEATER@2026.specific_investment",
             "devices_DE.GAS_HEATER@2026.service_life_in_years",
+            "devices_DE.GAS_HEATER@2026.scaling_exponent",
             "existing_assets.GAS_HEATER.size",
             "existing_assets.GAS_HEATER.installation_year",
             "parameters.anyway_threshold_years",

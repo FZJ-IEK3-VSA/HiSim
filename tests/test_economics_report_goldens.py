@@ -111,7 +111,7 @@ def make_inputs(energy_kwh: float = 5200.0, investment: float = 16000.0) -> Eval
                 asset_class=ComponentType.GAS_HEATER,
                 size=18.0,
                 size_unit=Units.KILOWATT,
-                installation_year=2009,
+                installation_year=2007,
                 replaced_by_asset_classes=[ComponentType.HEAT_PUMP],
             ),
             ExistingAsset(

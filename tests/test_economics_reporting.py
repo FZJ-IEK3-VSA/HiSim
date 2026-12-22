@@ -123,12 +123,12 @@ PANEL_BEFORE_W42 = [
     # It is pinned on a catalog-priced run by tests/goldens/cost_summary.md.
     ("effective ELECTRICITY price (year 1)", "PASS", "0.352 EUR/kWh", "0.1 - 0.6 EUR/kWh",
      "1,760 EUR for 5,000 kWh — catches unit mix-ups"),
-    ("equivalent annual cost per m2 (greenfield_gross)", "PASS", "24.032 EUR/m2a", "5 - 80 EUR/m2a", ""),
-    ("system cost per unit of heat", "PASS", "0.240 EUR/kWh", "0.05 - 0.5 EUR/kWh", ""),
-    ("maintenance / investment NPV ratio (greenfield_gross)", "PASS", "0.145 ", "0.02 - 0.8 ",
+    ("equivalent annual cost per m2 (greenfield_gross)", "PASS", "23.295 EUR/m2a", "5 - 80 EUR/m2a", ""),
+    ("system cost per unit of heat", "PASS", "0.233 EUR/kWh", "0.05 - 0.5 EUR/kWh", ""),
+    ("maintenance / investment NPV ratio (greenfield_gross)", "PASS", "0.089 ", "0.02 - 0.8 ",
      "a huge ratio usually means an absolute fee stored as a rate (issues #1)"),
-    ("uncertainty band width (max-min)/gross costs (greenfield_gross)", "PASS", "0.584 x", "0 - 1.1 x",
-     "over 20 years, against 64,876 EUR of costs before credits; very wide bands usually mean a band typo in the data"),
+    ("uncertainty band width (max-min)/gross costs (greenfield_gross)", "PASS", "0.571 x", "0 - 1.1 x",
+     "over 20 years, against 63,231 EUR of costs before credits; very wide bands usually mean a band typo in the data"),
 ]
 
 

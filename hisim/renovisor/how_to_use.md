@@ -313,7 +313,13 @@ Spanish provinces between Bilbao and Barcelona by their ISO 3166-2 code (`ES-BI`
 is required: a missing one is refused with `required.missing`, an unknown one with
 `location.region.unsupported`, and both list the valid codes under `accepted`. A house stated in another
 `climate_zone` than its station's gets a remark on the `location.region` line. Spain itself is still
-refused (`location.country.unsupported`) until its houses and prices are in.
+refused (`location.country.unsupported`) until its prices are in (`SemanticChecks.NOT_SERVED_YET`).
+
+Spanish houses are TABULA's Mediterranean ones (`ES.ME.…`), wherever in Spain the dwelling stands: the
+`tabula_building_type` and `construction_year` lines are `approximated` and say so. Where HiSim corrects the
+TABULA row (`hisim/inputs/housing/tabula_corrections.yaml`) or a value of it is unusual, the
+`retrofit_status` line ends with one sentence per case. No Spanish row states a door, so a door the request does
+not describe gets TABULA's Irish one (3.0 W/m²K), which the line of its U-value says.
 
 ## The emitters and the heat pump's rating
 

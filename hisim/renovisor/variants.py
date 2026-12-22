@@ -41,6 +41,7 @@ from jsonschema import Draft202012Validator
 
 import hisim
 from hisim import utils
+from hisim.components.building.tabula_corrections import TabulaCorrections
 from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor import TRANSLATOR_VERSION
 from hisim.renovisor.contract import ContractFiles
@@ -121,7 +122,8 @@ class ThermalBridgingOrigin(str, Enum):
     """Where a variant's thermal-bridging surcharge comes from, as ``thermal_bridging_surcharge_origin`` says.
 
     ``TABULA_ROW`` is the row's ``delta_U_ThermalBridging``; ``HISIM_DEFAULT_FOR_ZERO_ROW`` is the
-    ``Building``'s constant for a row that says 0, which every Dutch row does.
+    ``Building``'s constant for a row that says 0, which every Dutch row does. A 0 that HiSim's corrections file
+    confirms, as in the Spanish houses from 2007 on, is the row's own value.
     """
 
     TABULA_ROW = "tabula_row"
@@ -156,7 +158,8 @@ class SubElementFigures:
     Args:
         sub_element: The part.
         measure_code: ``Code_Measure_<part>``, verbatim; ``"0"`` where the variant did nothing.
-        measure_type: ``Code_MeasureType_<part>``: ``Add``, ``Replace`` or ``ReplaceInsulation``.
+        measure_type: ``Code_MeasureType_<part>``: ``Add``, ``Replace`` or ``ReplaceInsulation``; ``"0"`` where
+            the row names a measure and no type, as many Spanish rows do.
         area_in_m2: ``A_Calc_<part>``, the row's reference area.
         insulation_thickness_in_m: ``d_Insulation_Measure_<part>``; ``None`` for a window or a door,
             which have no such column.
@@ -323,13 +326,17 @@ class TabulaMeasures:
 
     @classmethod
     def selectable_refurbished_rows(cls) -> Tuple[Mapping[str, str], ...]:
-        """Return every refurbished row (variant ``002`` or ``003``) of a band a request can be placed in, in code order."""
+        """Return every refurbished row (variant ``002`` or ``003``) of the countries the request schema knows, in code order.
+
+        A country HiSim still refuses is included, so its codes are mapped and checked before it is accepted; the
+        document itself lists the accepted countries only.
+        """
         rows = TabulaIndex.rows_by_code()
         refurbished = (RetrofitStatus.USUAL_REFURB.variant, RetrofitStatus.ADVANCED_REFURB.variant)
         return tuple(
-            rows[f"{country}.N.{typology}.{band.band}.Gen.ReEx.001.{variant}"]
+            rows[TabulaIndex.code(country, typology, band.band, variant)]
             for (country, typology), bands in sorted(TabulaIndex.bands().items())
-            if country in SemanticChecks.accepted_countries()
+            if country in {member.value for member in Country}
             for band in bands
             for variant in refurbished
             if variant in band.variants
@@ -545,7 +552,7 @@ class Occurrences:
             "tabula": {
                 "sub_element": figures.sub_element.value,
                 "measure_code": figures.measure_code,
-                "measure_type": figures.measure_type,
+                "measure_type": None if figures.measure_type == SubElementFigures.NOTHING_DONE else figures.measure_type,
                 "mapping_rule": rule.value,
                 "area_in_m2": float(figures.area_in_m2),
                 "insulation_thickness_in_mm": None if thickness is None else int(thickness * cls.MILLIMETRES_PER_METRE),
@@ -712,6 +719,7 @@ class RefurbishmentVariants:
         typologies = TabulaIndex.typologies(country)
         return {
             "country_code": country,
+            **({"note": TabulaIndex.REGION_NOTES[country]} if country in TabulaIndex.REGION_NOTES else {}),
             "typologies": [
                 {
                     "tabula_building_type": typology.value,
@@ -729,7 +737,7 @@ class RefurbishmentVariants:
             "band": band.band,
             "construction_year_from": band.year_start,
             "construction_year_to": None if band.year_end == cls.OPEN_END_YEAR else band.year_end,
-            "tabula_code_stem": f"{country}.N.{typology}.{band.band}.Gen.ReEx.001",
+            "tabula_code_stem": f"{TabulaIndex.stem(country, typology, band.band)}.Gen.ReEx.001",
             "variants": {status.value: cls.variant(country, typology, band, status) for status in RetrofitStatus},
         }
 
@@ -746,7 +754,7 @@ class RefurbishmentVariants:
         selected = BuildingCodeSelector.in_band(country, typology, band, status)
         envelope = ArchetypeEnvelope.of(selected.code, cls.FLOOR_AREA_IN_M2)
         row = TabulaIndex.rows_by_code()[selected.code]
-        unrenovated = TabulaIndex.rows_by_code()[f"{country}.N.{typology}.{band.band}.Gen.ReEx.001.{TabulaIndex.EXISTING_STATE}"]
+        unrenovated = TabulaIndex.rows_by_code()[TabulaIndex.code(country, typology, band.band, TabulaIndex.EXISTING_STATE)]
         measures: Dict[ThermalElement, List[Dict[str, Any]]] = {element: [] for element in ThermalElement}
         if selected.variant != TabulaIndex.EXISTING_STATE:
             entries = TabulaMeasures.entries()
@@ -757,10 +765,12 @@ class RefurbishmentVariants:
                     u_value_unrenovated = TabulaCell.decimal(unrenovated, f"U_Actual_{sub_element.value}")
                     if not Occurrences.leaves_part_unchanged(mapping, figures, u_value_unrenovated):
                         measures[sub_element.element].append(Occurrences.entry(mapping, figures, row, u_value_unrenovated))
-        tabula_surcharge = TabulaCell.decimal(row, "delta_U_ThermalBridging")
+        surcharge_column = "delta_U_ThermalBridging"
+        surcharge_is_missing = TabulaCell.decimal(row, surcharge_column) == 0 and not TabulaCorrections.shipped().states(selected.code, surcharge_column)
         flat = cls.flat_measures(measures)
         cls.validate_occurrences(selected.code, flat)
         return {
+            **({"tabula_row_notes": list(selected.row_notes)} if selected.row_notes else {}),
             "retrofit_status": status.value,
             "tabula_variant": selected.variant,
             "tabula_code": selected.code,
@@ -768,7 +778,7 @@ class RefurbishmentVariants:
             "air_infiltration_rate_per_hour": envelope.air_infiltration_rate_per_hour,
             "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": envelope.thermal_bridging_surcharge_in_watt_per_m2_per_kelvin,
             "thermal_bridging_surcharge_origin": (
-                ThermalBridgingOrigin.HISIM_DEFAULT_FOR_ZERO_ROW if tabula_surcharge == 0 else ThermalBridgingOrigin.TABULA_ROW
+                ThermalBridgingOrigin.HISIM_DEFAULT_FOR_ZERO_ROW if surcharge_is_missing else ThermalBridgingOrigin.TABULA_ROW
             ).value,
             "elements": {element.value: cls.element(envelope, row, element, measures[element]) for element in ThermalElement},
             "already_performed_measures": flat,

@@ -2755,13 +2755,17 @@ class SemanticChecks:
             )
         return problems
 
+    #: The countries HiSim has houses and weather for and still refuses, each with the reason its refusal gives.
+    #: Deleting a row accepts the country (hisim-es-country-data-krhj).
+    NOT_SERVED_YET: ClassVar[Dict[str, str]] = {"ES": "HiSim has house types and weather for Spain, but no prices"}
+
     @classmethod
     def accepted_countries(cls) -> Tuple[str, ...]:
-        """Return the countries a request may name: a TABULA ``.N.`` typology, a design temperature and a weather station."""
-        from hisim.renovisor.constants import DesignTemperatures  # pylint: disable=import-outside-toplevel
+        """Return the countries a request may name: a TABULA typology, a design temperature, a weather station and prices."""
         from hisim.renovisor.tabula import TabulaIndex  # pylint: disable=import-outside-toplevel
+        from hisim.renovisor.weather_regions import WeatherRegions  # pylint: disable=import-outside-toplevel
 
-        return tuple(sorted(member.value for member in Country if member.value in TabulaIndex.countries() and member.value in DesignTemperatures.BY_COUNTRY))
+        return tuple(sorted({member.value for member in Country} & TabulaIndex.countries() & WeatherRegions.countries_with_weather() - set(cls.NOT_SERVED_YET)))
 
     @classmethod
     def _country(cls, inventory: Mapping[str, Any]) -> List[Problem]:
@@ -2783,17 +2787,17 @@ class SemanticChecks:
             )
         ]
 
-    @staticmethod
-    def unsupported_country_message(country: str) -> str:
+    @classmethod
+    def unsupported_country_message(cls, country: str) -> str:
         """Return why a country the request schema admits is refused, the sentence of its ``location.country.unsupported``.
 
         The refurbishment-variants document names each such country with the same sentence, so the
-        two say the same thing. Example: for ``"ES"`` it begins ``'ES' has no TABULA '.N.' building typology``.
+        two say the same thing. Example: for ``"ES"`` it says that HiSim has no prices for Spain, and for ``"DE"`` it
+        begins ``'DE' has no TABULA '.N.' building typology``.
         """
-        return (
-            f"'{country}' has no TABULA '.N.' building typology, reviewed design temperature or weather "
-            "station in HiSim, so no archetype can be chosen for a dwelling there"
-        )
+        gap = f"'{country}' has no TABULA '.N.' building typology, reviewed design temperature or weather station in HiSim"
+        reason = cls.NOT_SERVED_YET.get(country)
+        return f"a dwelling in '{country}' cannot be calculated yet: {reason}" if reason else f"{gap}, so no archetype can be chosen for a dwelling there"
 
     @classmethod
     def _states(cls, inventory: Mapping[str, Any]) -> List[Problem]:

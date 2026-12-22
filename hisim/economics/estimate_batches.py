@@ -108,6 +108,8 @@ class BatchEstimate:
     KEYS: ClassVar[FrozenSet[str]] = frozenset({"parameter", "unit", "value", "sources_read", "reasoning", "second_estimate"})
     #: The keys of the two blocks that change the committed value; an entry holds at most one of them.
     RULING_KEYS: ClassVar[FrozenSet[str]] = frozenset({"correction", "owner_decision"})
+    #: The files whose sources and author stand once for a whole table or path, so that no single number can cite a ruling.
+    FILES_WITHOUT_RULINGS: ClassVar[Tuple[str, ...]] = ("escalation_defaults_", f"{CostDatabase.CO2_FILE_STEM}.")
 
     @property
     def committed(self) -> UncertainValue:
@@ -152,8 +154,8 @@ class BatchEstimate:
         Raises:
             CostDataError: If the entry is not an object, a key is missing or unknown, `parameter` or `unit` is empty,
                 an estimate is invalid (`AgentEstimate.from_json`), `agrees` is not a boolean or differs from what the
-                two bands say, the two estimates disagree without an owner decision, both rulings are present, or the
-                ruling is invalid (`EstimateCorrection`, `OwnerDecision`).
+                two bands say, the two estimates disagree without an owner decision, both rulings are present, the
+                parameter is an escalation rate or a CO2 price point, which can hold no ruling, or the ruling is invalid (`EstimateCorrection`, `OwnerDecision`).
         """
         if not isinstance(raw, dict) or set(raw.keys()) - cls.RULING_KEYS != cls.KEYS:
             got = sorted(raw.keys()) if isinstance(raw, dict) else raw
@@ -170,6 +172,11 @@ class BatchEstimate:
         agree = cls.estimates_agree(first.value, second.value)
         if second_raw["agrees"] != agree:
             raise CostDataError(f"{context}: second_estimate.agrees is {second_raw['agrees']}, but the bands say {agree} (each best estimate inside the other's band).")
+        if cls.RULING_KEYS & set(raw.keys()) and raw["parameter"].startswith(cls.FILES_WITHOUT_RULINGS):
+            raise CostDataError(
+                f"{context}: a correction or an owner decision can be recorded for a field of a device or energy price row only. The escalation "
+                "rates of a table and the points of a CO2 price path share one statement of sources, so a single number of them cannot cite it."
+            )
         if cls.RULING_KEYS <= set(raw.keys()):
             raise CostDataError(f"{context} holds a correction and an owner_decision; the owner's decision alone states the value.")
         if not agree and "owner_decision" not in raw:

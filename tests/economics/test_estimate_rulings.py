@@ -228,6 +228,15 @@ class TestOwnerDecision:
         with pytest.raises(CostDataError, match="the owner's decision alone states the value"):
             Ruling.batch(correction=Ruling.correction(), owner_decision=Ruling.decision())
 
+    @pytest.mark.parametrize("block", ["correction", "owner_decision"])
+    @pytest.mark.parametrize("parameter", ["escalation_defaults_IE.carriers.ELECTRICITY", "co2_price_paths.eu_shared.ets2_central@2030"])
+    def test_a_ruling_on_a_number_without_sources_of_its_own_is_refused(self, block, parameter):
+        """Citing the decision on one CO2 point would put it under every point of the path."""
+        raw = Example.raw()
+        raw["estimates"][0].update({"parameter": parameter, block: Ruling.correction() if block == "correction" else Ruling.decision()})
+        with pytest.raises(CostDataError, match="for a field of a device or energy price row only"):
+            EstimateBatch.from_json(raw, Example.BATCH_NAME)
+
 
 class TestCommittedRulings:
     """The repository check holds the row and the registry to a correction or decision."""

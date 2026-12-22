@@ -63,7 +63,9 @@ to a ceiling that only goes down.
 ## Corrections and owner decisions
 
 Normally the first estimate is committed. An entry may carry one of two blocks that state another value. Both
-estimates stay in the file as they were made.
+estimates stay in the file as they were made. Only a field of a device or energy price row can hold one: an escalation
+rate and a CO2 price point share their sources with the rest of their table or path, so the loader refuses a
+correction or decision of a single one.
 
 **`correction`: a published page proves a factual error both estimates share**, in a rule or in arithmetic. A
 different judgement is no correction.

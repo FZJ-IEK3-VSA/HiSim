@@ -611,7 +611,9 @@ blocks that state another value, which the committed value must then equal
 | refused when | the corrected best estimate lies outside either band, the band grows, the original value is not the first estimate, a text is missing, or the registry entry has no address or does not quote the excerpt | the wording is missing, the date lies before the batch, or the registry entry is not an `EXPERT_ESTIMATE` of author `human` whose citation says "a decision, not a check of the sources" |
 | the row | its note says that no second estimate confirms the correction | the value cites the batch and the decision |
 
-An exact estimate, such as a VAT rate, has no band, so its correction is always the owner's case.
+An exact estimate, such as a VAT rate, has no band, so its correction is always the owner's case. Both blocks exist for
+fields of device and energy price rows only: the rates of an escalation table and the points of a CO2 price path share
+one statement of sources, so a single number of them cannot cite a decision, and the loader refuses the block.
 
 A decided value keeps the author `ai`. The author `human` would fit the words "who set the value" (§3), but published
 KPIs count `human` and `ai_checked_by_human` as reviewed (`hisim/renovisor/interface/cost-inputs.md`), and choosing

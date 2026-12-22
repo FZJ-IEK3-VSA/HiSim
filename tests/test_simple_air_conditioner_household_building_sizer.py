@@ -8,7 +8,7 @@ Covers four concerns:
     gains: the two inputs are optional.
 2.  That :func:`setup_function` in
     ``system_setups/simple_air_conditioner_household_building_sizer.py`` builds
-    the expected seven-component graph (Building, UTSPConnector, Weather,
+    the expected seven-component graph (Building, Household, Weather,
     HeatingCurveController, SimpleAirConditioner, SimpleAirConditionerController, ElectricityMeter) with the
     manual AC → Building ThermalPowerDelivered connection, the residents' heat gains
     and the heating curve's heating season wired to the building, and that all mandatory inputs resolve.
@@ -146,7 +146,7 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any) -> None:
     Uses :func:`hisim_main.initialize_from_python` to load the setup module (which
     handles the ``system_setups`` import path) with a short one-day simulation, then
     verifies:
-    - exactly eight components (Building, RoomThermostat, UTSPConnector, Weather, HeatingCurveController,
+    - exactly eight components (Building, RoomThermostat, Household, Weather, HeatingCurveController,
       SimpleAirConditioner, SimpleAirConditionerController, ElectricityMeter);
     - the manual AC → Building ThermalPowerDelivered and HeatRemovedByCoolingInWatt
       connections are set;
@@ -221,9 +221,9 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any) -> None:
 
     # The residents' body heat and the heat of their devices reach the building through its default
     # connections to the occupancy component.
-    assert my_building.occupancy_heat_gain_channel.src_object_name == "UTSPConnector"
+    assert my_building.occupancy_heat_gain_channel.src_object_name == "Household"
     assert my_building.occupancy_heat_gain_channel.src_field_name == LpgHousehold.HeatingByResidents
-    assert my_building.device_heat_gain_channel.src_object_name == "UTSPConnector"
+    assert my_building.device_heat_gain_channel.src_object_name == "Household"
     assert my_building.device_heat_gain_channel.src_field_name == LpgHousehold.HeatingByDevices
     # The heating curve is the building's season source: the building heats only in the heating season and cools only
     # outside it, and its occupants air only outside it.
@@ -267,18 +267,18 @@ def test_recorded_twin_structure() -> None:
     assert len(components) == 8
     assert components["ElectricityMeter"]["inputs"] == [
         {
-            "from": "SimpleAirConditioner.ElectricalPowerConsumption",
+            "from": "Household.ElectricalPowerConsumption",
             "tags": ["ELECTRICITY_CONSUMPTION_UNCONTROLLED"],
             "weight": 999,
         },
         {
-            "from": "UTSPConnector.ElectricalPowerConsumption",
+            "from": "SimpleAirConditioner.ElectricalPowerConsumption",
             "tags": ["ELECTRICITY_CONSUMPTION_UNCONTROLLED"],
             "weight": 999,
         },
     ]
     # The building reads the residents' heat gains through its default connections, a bare name in the twin.
-    assert "UTSPConnector" in components["Building"]["inputs"]
+    assert "Household" in components["Building"]["inputs"]
     # ... and the heating season of the heating curve the same way.
     assert "HeatingCurveController" in components["Building"]["inputs"]
 

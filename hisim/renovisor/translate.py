@@ -326,7 +326,7 @@ class Targets:
     BUILDING: ClassVar[str] = "Building"
     ROOM_THERMOSTAT: ClassVar[str] = "RoomThermostat"
     WEATHER: ClassVar[str] = "Weather"
-    OCCUPANCY: ClassVar[str] = "UTSPConnector"
+    OCCUPANCY: ClassVar[str] = "Household"
     PV: ClassVar[str] = "PVSystem"
     DHW_STORAGE: ClassVar[str] = "DHWStorage"
 

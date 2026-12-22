@@ -61,5 +61,5 @@ tests:
     - {parameter: building_offset_in_kelvin, kpi: Self-consumption of electricity, direction: increasing}
       # a larger raise on surplus shifts at least as much heating into the surplus hours (a derived KPI)
   expect:
-    - {kpi: Priority for ElectricalPowerConsumptionFromUTSPConnector, member: EMS, min: 0, max: 0}
+    - {kpi: Priority for ElectricalPowerConsumptionFromHousehold, member: EMS, min: 0, max: 0}
       # the residents rank first, at the class's weight 1 (reported zero-based)

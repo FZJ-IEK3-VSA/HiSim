@@ -29,7 +29,7 @@ components:
     config:
       volume_heating_water_storage_in_liter: {$param: volume_in_liter}   # the lean stack declares LITER here
     inputs:
-      - {$port: hot_water_demand}                          # bare UTSPConnector: WaterConsumption
+      - {$port: hot_water_demand}                          # bare Household: WaterConsumption
       - {$port: circuit}                                   # bare generator: WaterTemperatureFromHeatGenerator, WaterMassFlowRateFromHeatGenerator
       - {$port: solar_coil}                                # WaterTemperature/MassFlowFromSecondaryHeatGenerator (D20)
 

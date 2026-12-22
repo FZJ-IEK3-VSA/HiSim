@@ -167,7 +167,7 @@ def test_one_device_each_gives_the_class_defaults_and_a_second_battery_follows_t
     ranked = [(feed.source, feed.weight) for feed in feeds(model, "control-EMS") if feed.weight != MEASURED]
     defaults = L2GenericEnergyManagementSystem.DEFAULT_WEIGHTS
     assert ranked == [
-        ("UTSPConnector", defaults[lt.ComponentType.RESIDENTS]),
+        ("Household", defaults[lt.ComponentType.RESIDENTS]),
         ("battery-garage-Battery", defaults[lt.ComponentType.BATTERY]),
         ("battery-cellar-Battery", defaults[lt.ComponentType.BATTERY] + 1),
     ]
@@ -391,7 +391,7 @@ def test_a_selection_is_the_union_of_its_selectors_matches_in_candidate_order(tm
         "{component_type: PV}]}"
     )
     model = build(light_house(Real.PV, grid), tmp_path)
-    assert [feed.source for feed in feeds(model, "grid-ElectricityMeter")] == ["UTSPConnector", "pv-PVSystem"]
+    assert [feed.source for feed in feeds(model, "grid-ElectricityMeter")] == ["Household", "pv-PVSystem"]
 
 
 @pytest.mark.assemblies
@@ -403,7 +403,7 @@ def test_a_declared_output_the_built_source_does_not_have_is_no_candidate(tmp_pa
     """
     model = build(HeatPumpHouse.space_heating_only(), tmp_path)
     assert [(feed.source, feed.output) for feed in feeds(model, "control-EMS")] == [
-        ("UTSPConnector", "ElectricalPowerConsumption"),
+        ("Household", "ElectricalPowerConsumption"),
         ("pv-pv_system-PVSystem", "ElectricityOutput"),
         # the PV mode's signals (#1237): the space-heating controller's own need, the heat pump's full and minimum load
         ("heating-ControllerSH", "OwnNeedElectricalPowerInWatt"),
@@ -473,7 +473,7 @@ def test_an_observer_whose_class_declares_no_feeds_and_an_import_without_an_obse
     """Catches an ``observes:`` that nothing can honour."""
     residents = Real.OCCUPANCY[:-1] + ", observes: declared}"
     message = refusal(site(Real.WEATHER, residents), tmp_path / "a")
-    assert message.startswith("EF-7S at components.UTSPConnector")
+    assert message.startswith("EF-7S at components.Household")
     assert "declares no dynamic default connections" in message
     array = "pv: {assembly: pv/array, parameters: {power_in_watt: 5000}, observes: declared}"
     message = refusal(light_house(array), tmp_path / "b")
@@ -484,11 +484,11 @@ def test_an_observer_whose_class_declares_no_feeds_and_an_import_without_an_obse
 def test_an_output_selected_and_fed_explicitly_is_refused_as_a_duplicate_feed(tmp_path: Path) -> None:
     """Coexistence (§4.2): written feeds stay legal, the same output selected again is EF-25."""
     written = (
-        "{from: UTSPConnector.ElectricalPowerConsumption, tags: [ELECTRICITY_CONSUMPTION_UNCONTROLLED], weight: 999}"
+        "{from: Household.ElectricalPowerConsumption, tags: [ELECTRICITY_CONSUMPTION_UNCONTROLLED], weight: 999}"
     )
     meter = f"Meter: {{class: {Real.METER_CLASS}, preset: standard, inputs: [{written}], observes: declared}}"
     message = refusal(site(Real.WEATHER, Real.OCCUPANCY, meter), tmp_path)
-    assert message.startswith("EF-25") and "UTSPConnector" in message
+    assert message.startswith("EF-25") and "Household" in message
 
 
 # ---------------------------------------------------------------------------------- the double count
@@ -503,14 +503,14 @@ def test_the_grid_at_its_default_beside_a_controller_reads_the_devices_not_the_b
     """
     model = build(light_house(Real.PV, Real.CONTROL, Real.GRID), tmp_path)
     assert [(feed.source, feed.output, feed.tags) for feed in feeds(model, "grid-ElectricityMeter")] == [
-        ("UTSPConnector", "ElectricalPowerConsumption", ("ELECTRICITY_CONSUMPTION_UNCONTROLLED",)),
+        ("Household", "ElectricalPowerConsumption", ("ELECTRICITY_CONSUMPTION_UNCONTROLLED",)),
         ("pv-PVSystem", "ElectricityOutput", ("ELECTRICITY_PRODUCTION",)),
     ]
 
 
 @pytest.mark.assemblies
 @pytest.mark.parametrize(
-    "residents", ["UTSPConnector.ElectricalPowerConsumption", "UTSPConnector"], ids=["output", "no output"]
+    "residents", ["Household.ElectricalPowerConsumption", "Household"], ids=["output", "no output"]
 )
 def test_the_double_count_check_covers_hand_written_files(tmp_path: Path, residents: str) -> None:
     """A flat file whose meter reads the manager's balance and a flow the manager reads: EF-7T.
@@ -528,7 +528,7 @@ components:
     class: {Real.ENERGY_MANAGER_CLASS}
     preset: optimize_own_consumption
     inputs:
-      - from: UTSPConnector.ElectricalPowerConsumption
+      - from: Household.ElectricalPowerConsumption
         component_type: RESIDENTS
         tags: [ELECTRICITY_CONSUMPTION_EMS_CONTROLLED]
         weight: 1
@@ -542,7 +542,7 @@ components:
 """
     message = refusal(text, tmp_path)
     assert message.startswith("EF-7T at components.Meter.inputs")
-    assert "'Meter' reads an output of 'Ems' and both observe UTSPConnector.ElectricalPowerConsumption" in message
+    assert "'Meter' reads an output of 'Ems' and both observe Household.ElectricalPowerConsumption" in message
 
 
 # --------------------------------------------------------------------------------------- actuation
@@ -637,7 +637,7 @@ def test_the_heat_pump_house_runs_a_day_with_the_balance_closed_and_its_record_r
     written = record["components"]["control-EMS"]["inputs"]
     weights = L2GenericEnergyManagementSystem.DEFAULT_WEIGHTS
     assert [(item["from"], item["weight"]) for item in written] == [
-        ("UTSPConnector.ElectricalPowerConsumption", weights[lt.ComponentType.RESIDENTS]),
+        ("Household.ElectricalPowerConsumption", weights[lt.ComponentType.RESIDENTS]),
         ("pv-pv_system-PVSystem.ElectricityOutput", MEASURED),
         # the PV mode's signals (#1237), measured only: the controllers' own need and charge, the heat pump's range
         ("heating-ControllerSH.OwnNeedElectricalPowerInWatt", MEASURED),

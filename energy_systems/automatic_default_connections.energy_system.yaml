@@ -5,7 +5,7 @@ name: automatic_default_connections
 setup_kind: residential
 description: Household with automatic default connections.
 components:
-  UTSPConnector:
+  Household:
     class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   Weather:
@@ -23,7 +23,7 @@ components:
       - Weather
       - RoomThermostat
       - HeatDistributionSystem
-      - UTSPConnector
+      - Household
       - HeatingCurveController
       - DHWStorage
       - PVSystem
@@ -103,12 +103,16 @@ components:
     inputs:
       - Building
       - Weather
-      - UTSPConnector
+      - Household
       - MoreAdvancedHeatPumpHPLib
   ElectricityMeter:
     class: hisim.components.electricity_meter.ElectricityMeter
     preset: standard
     inputs:
+      - from: Household.ElectricalPowerConsumption
+        tags:
+          - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+        weight: 999
       - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump
         tags:
           - ELECTRICITY_CONSUMPTION_UNCONTROLLED
@@ -133,8 +137,4 @@ components:
         component_type: PV
         tags:
           - ELECTRICITY_PRODUCTION
-        weight: 999
-      - from: UTSPConnector.ElectricalPowerConsumption
-        tags:
-          - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999

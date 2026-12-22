@@ -16,7 +16,7 @@ components:
       - Weather
       - RoomThermostat
       - HeatDistributionSystem
-      - UTSPConnector
+      - Household
       - HeatingCurveController
       - Battery
       - DHWStorage
@@ -27,7 +27,7 @@ components:
     preset: reference_band
     inputs:
       - L2EMSElectricityController
-  UTSPConnector:
+  Household:
     class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
     config:
@@ -104,7 +104,7 @@ components:
     inputs:
       - Building
       - Weather
-      - UTSPConnector
+      - Household
       - MoreAdvancedHeatPumpHPLib
   SimpleHotWaterStorage:
     class: hisim.components.simple_water_storage.SimpleHotWaterStorage
@@ -126,7 +126,7 @@ components:
   CarDriving_1:
     class: hisim.components.car_driving.CarDriving
     config:
-      occupancy_name: UTSPConnector
+      occupancy_name: Household
       household_position: 1
       car_name: Car 2, 22kW Charging Power, avg. Speed 30 km/h
   Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0:
@@ -183,6 +183,10 @@ variants:
                 tags:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999
+              - from: Household.ElectricalPowerConsumption
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
               - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump
                 tags:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
@@ -207,10 +211,6 @@ variants:
                 component_type: PV
                 tags:
                   - ELECTRICITY_PRODUCTION
-                weight: 999
-              - from: UTSPConnector.ElectricalPowerConsumption
-                tags:
-                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999
           Battery:
             class: hisim.components.advanced_battery_bslib.Battery
@@ -247,6 +247,12 @@ variants:
                 tags:
                   - OWN_NEED_CHARGE
                 weight: 999
+              - from: Household.ElectricalPowerConsumption
+                component_type: RESIDENTS
+                tags:
+                  - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+                weight: 1
+                dispatch: {}
               - from: L1EVChargeControl_1.BatteryChargingPowerToEMS
                 component_type: CAR_BATTERY
                 tags:
@@ -286,12 +292,6 @@ variants:
                 tags:
                   - ELECTRICITY_PRODUCTION
                 weight: 999
-              - from: UTSPConnector.ElectricalPowerConsumption
-                component_type: RESIDENTS
-                tags:
-                  - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
-                weight: 1
-                dispatch: {}
       metered_directly:
         components:
           ElectricityMeter:
@@ -300,6 +300,10 @@ variants:
             inputs:
               - from: CarBattery_1.AcBatteryChargingPower
                 component_type: CAR_BATTERY
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
+              - from: Household.ElectricalPowerConsumption
                 tags:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999
@@ -327,8 +331,4 @@ variants:
                 component_type: PV
                 tags:
                   - ELECTRICITY_PRODUCTION
-                weight: 999
-              - from: UTSPConnector.ElectricalPowerConsumption
-                tags:
-                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999

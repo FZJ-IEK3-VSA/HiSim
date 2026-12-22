@@ -111,7 +111,7 @@ def gate(stem: str) -> TwinGate:
         g7_line={
             "pv_peak_power_in_watt": ["PVSystem.pv_peak_power_in_watt"],
             "household_electricity_consumption_in_kwh_per_year": (
-                "UTSPConnector.household_electricity_consumption_in_kwh_per_year"
+                "Household.household_electricity_consumption_in_kwh_per_year"
             ),
         },
     )

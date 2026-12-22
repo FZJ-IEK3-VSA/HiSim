@@ -330,7 +330,7 @@ def test_the_isolation_system_partners_every_port_that_changes_what_the_assembly
         Real.LIBRARY: TestPartnerRegistry.from_directories(real.directories),
         Mocks.LIBRARY: TestPartnerRegistry.from_directories([Mocks.LIBRARY]),
     }
-    heating_site = ["Weather", "UTSPConnector", "RoomThermostat", "HeatingCurveController", "Building"]
+    heating_site = ["Weather", "Household", "RoomThermostat", "HeatingCurveController", "Building"]
     for path, root, components, verbs in (
         (
             "heating/gas_condensing_boiler",
@@ -364,10 +364,10 @@ def test_the_isolation_system_partners_every_port_that_changes_what_the_assembly
         (
             "storage/battery",
             Real.LIBRARY,
-            ["Weather", "UTSPConnector", "RoomThermostat", "HeatingCurveController", "Building", "PVArray", "EnergyManager"],
-            {"bind": {"household_electricity": "UTSPConnector"}},
+            ["Weather", "Household", "RoomThermostat", "HeatingCurveController", "Building", "PVArray", "EnergyManager"],
+            {"bind": {"household_electricity": "Household"}},
         ),
-        ("supply/electricity_grid", Real.LIBRARY, ["UTSPConnector"], {}),
+        ("supply/electricity_grid", Real.LIBRARY, ["Household"], {}),
         (
             "mock/variant_heater",
             Mocks.LIBRARY,
@@ -503,7 +503,7 @@ def test_the_test_building_reading_no_heat_beside_the_electric_heater_fails_both
     resolver = AssemblyResolver([Real.LIBRARY])
     real = TestPartnerRegistry.from_directories(resolver.directories)
     unheated = dict(real.partners["Building"].component)
-    unheated["inputs"] = ["Weather", "RoomThermostat", "UTSPConnector", "HeatingCurveController"]
+    unheated["inputs"] = ["Weather", "RoomThermostat", "Household", "HeatingCurveController"]
     unheated["ports"] = {name: port for name, port in unheated["ports"].items() if name != "heating"}
     registry = TestPartnerRegistry(
         [
@@ -793,7 +793,7 @@ def test_a_need_binds_the_partner_of_its_class_a_circuit_end_brings() -> None:
     """The collector's controller reads the cylinder the collector charges, never the heat pump's cylinder.
 
     The registry serves the need's class, SimpleDHWStorage, by DHWStorage, the cylinder at the other end of a
-    generator's dhw circuit, which requires only UTSPConnector; the solar_dhw circuit end brings SolarCylinder, a
+    generator's dhw circuit, which requires only Household; the solar_dhw circuit end brings SolarCylinder, a
     cylinder of the same class, so the need binds it and the system holds one cylinder.
     """
     library = Path(__file__).resolve().parents[2] / "energy_systems" / "assemblies"

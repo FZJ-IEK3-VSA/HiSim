@@ -5,7 +5,7 @@
 for a household these are its minute-profile entries, one per calcspec in list order (D11). The run series and a shipped
 profile are held in memory and are not listed. Example of one line::
 
-    {"configuration": "UTSPConnector", "kind": "lpg_household_result",
+    {"configuration": "Household", "kind": "lpg_household_result",
      "entries": [{"key": "3f2a...", "cache_file": "/cache/lpg_household_result_3f2a....cache"}]}
 
 Its readers: the cluster, which prepares once and then starts many jobs on a warm cache; CI, which warms the cache

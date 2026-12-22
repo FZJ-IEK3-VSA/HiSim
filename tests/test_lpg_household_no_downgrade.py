@@ -57,7 +57,7 @@ def build_connector_config(mode: lpg_connector.LpgDataAcquisitionMode) -> lpg_co
     Returns:
         LpgHouseholdConfig: the default configuration with the mode applied.
     """
-    config = lpg_connector.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    config = lpg_connector.LpgHouseholdConfig.preset_couple_both_at_work("Household")
     config.data_acquisition_mode = mode
     return config
 
@@ -91,7 +91,7 @@ def test_local_lpg_failure_propagates_instead_of_swapping_the_household(
     simulation_parameters.cache_directories = [str(tmp_path)]
 
     occupancy = lpg_connector.LpgHousehold(config=config, my_simulation_parameters=simulation_parameters)
-    with pytest.raises(PreparationError, match="UTSPConnector: UnreachableProfileSourceError") as failure:
+    with pytest.raises(PreparationError, match="Household: UnreachableProfileSourceError") as failure:
         fft.prepare_components(occupancy)
 
     assert isinstance(failure.value.__cause__, UnreachableProfileSourceError), "the original exception is the cause"

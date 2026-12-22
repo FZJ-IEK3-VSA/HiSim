@@ -737,7 +737,7 @@ def test_occupancy_cache_entries_follow_hisim_cache_directories(
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
     assert parameters.cache_locations().directories == (str(cache_directory),)
 
-    config = lpg_connector.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    config = lpg_connector.LpgHouseholdConfig.preset_couple_both_at_work("Household")
     config.data_acquisition_mode = lpg_connector.LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
     [calcspec] = lpg_connector.LpgHouseholdConfig.calcspecs_of_the_households(config, parameters)
     entry = LpgProfileStore(parameters.cache_locations(), LocalPylpgSource(base_calculation_index=1)).entry_of(calcspec)

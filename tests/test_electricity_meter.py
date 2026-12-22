@@ -83,7 +83,7 @@ def _build_system(
         config=my_building_config, my_simulation_parameters=my_simulation_parameters
     )
     # Occupancy
-    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")
     my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )

@@ -15,13 +15,13 @@ components:
     inputs:
       - Weather
       - RoomThermostat
-      - UTSPConnector
+      - Household
       - HeatingCurveController
       - input: HeatRemovedByCoolingInWatt
         from: SimpleAirConditioner.HeatDrawnForCoolingInWatt
       - input: ThermalPowerDelivered
         from: SimpleAirConditioner.ThermalPowerDelivered
-  UTSPConnector:
+  Household:
     class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
     config:
@@ -59,11 +59,11 @@ components:
     class: hisim.components.electricity_meter.ElectricityMeter
     preset: standard
     inputs:
-      - from: SimpleAirConditioner.ElectricalPowerConsumption
+      - from: Household.ElectricalPowerConsumption
         tags:
           - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999
-      - from: UTSPConnector.ElectricalPowerConsumption
+      - from: SimpleAirConditioner.ElectricalPowerConsumption
         tags:
           - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999

@@ -19,7 +19,7 @@ partners:
         data_source: DWD_TRY
         heating_reference_temperature_in_celsius: -7.0
         predictive_control: false
-  UTSPConnector:
+  Household:
     # The residents: they draw hot water, the energy manager ranks their consumption and the meter measures it;
     # their yearly electricity sizes a battery.
     serves: [{partner: LpgHousehold}, {observed_by: L2GenericEnergyManagementSystem},
@@ -44,14 +44,14 @@ partners:
     # the room thermostat, as every building does.
     serves: [{partner: Building}, {fact: heating_load_in_watt}, {fact: number_of_apartments}, {fact: roof_area_in_m2},
              {fact: technical_room_location}]
-    requires: [Weather, UTSPConnector, RoomThermostat, HeatingCurveController]
+    requires: [Weather, Household, RoomThermostat, HeatingCurveController]
     component:
       class: hisim.components.building.Building
       preset: german_single_family_home
       config:
         number_of_apartments: 1.0
         enable_opening_windows: true
-      inputs: [Weather, RoomThermostat, UTSPConnector, HeatingCurveController, {$port: heating}]
+      inputs: [Weather, RoomThermostat, Household, HeatingCurveController, {$port: heating}]
       ports:
         heating: {partner: [HeatDistribution, ElectricHeating], optional: true}   # ThermalPowerDelivered
       observes: [{flow: HEAT_TO_BUILDING}]                                       # HeatToHeatedZoneInWatt
@@ -132,11 +132,11 @@ partners:
     serves: [{circuit: dhw, other_end: [MoreAdvancedHeatPumpHPLib]}, {circuit: dhw, other_end: [GenericBoiler]},
              {circuit: dhw, other_end: [ElectricHeating]}, {circuit: dhw, other_end: [DistrictHeating]},
              {partner: SimpleDHWStorage}]
-    requires: [UTSPConnector, Building, Weather]
+    requires: [Household, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleDHWStorage
       preset: standard
-      inputs: [Building, Weather, UTSPConnector, {$port: dhw}]
+      inputs: [Building, Weather, Household, {$port: dhw}]
       ports:
         dhw: {circuit: dhw}
 
@@ -146,11 +146,11 @@ partners:
     # a circuit end of the same assembly already brings, isolation.py). Without a back-up generator: the test day's
     # draws cool it, which the collector's contract does not depend on.
     serves: {circuit: solar_dhw, other_end: [SolarThermalSystem]}
-    requires: [UTSPConnector, Building, Weather]
+    requires: [Household, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleDHWStorage
       preset: standard
-      inputs: [Building, Weather, UTSPConnector, {$port: solar_coil}]
+      inputs: [Building, Weather, Household, {$port: solar_coil}]
       ports:
         solar_coil: {circuit: solar_dhw}
 
@@ -274,11 +274,11 @@ partners:
         space_heating: {circuit: space_heating}
   GasCylinder:
     # The boiler's own cylinder; reads the boiler it joins with, without requiring it back.
-    requires: [UTSPConnector, Building, Weather]
+    requires: [Household, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleDHWStorage
       preset: standard
-      inputs: [Building, Weather, UTSPConnector, GasBoiler]
+      inputs: [Building, Weather, Household, GasBoiler]
 
   # -------------------------------------------------------------------- heating oil: meter and burner
   OilMeter:
@@ -318,11 +318,11 @@ partners:
       ports:
         space_heating: {circuit: space_heating}
   OilCylinder:
-    requires: [UTSPConnector, Building, Weather]
+    requires: [Household, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleDHWStorage
       preset: standard
-      inputs: [Building, Weather, UTSPConnector, OilBoiler]
+      inputs: [Building, Weather, Household, OilBoiler]
 
   # ------------------------------------------------------------------------ pellets: meter and burner
   PelletMeter:
@@ -366,11 +366,11 @@ partners:
       ports:
         space_heating: {circuit: space_heating}
   PelletCylinder:
-    requires: [UTSPConnector, Building, Weather]
+    requires: [Household, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleDHWStorage
       preset: standard
-      inputs: [Building, Weather, UTSPConnector, PelletBoiler]
+      inputs: [Building, Weather, Household, PelletBoiler]
 
   # --------------------------------------------------------------------- wood chips: meter and burner
   WoodChipMeter:
@@ -414,11 +414,11 @@ partners:
       ports:
         space_heating: {circuit: space_heating}
   WoodChipCylinder:
-    requires: [UTSPConnector, Building, Weather]
+    requires: [Household, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleDHWStorage
       preset: standard
-      inputs: [Building, Weather, UTSPConnector, WoodChipBoiler]
+      inputs: [Building, Weather, Household, WoodChipBoiler]
 
   # ----------------------------------------------------------------------- hydrogen: meter and burner
   HydrogenMeter:
@@ -460,11 +460,11 @@ partners:
       ports:
         space_heating: {circuit: space_heating}
   HydrogenCylinder:
-    requires: [UTSPConnector, Building, Weather]
+    requires: [Household, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleDHWStorage
       preset: standard
-      inputs: [Building, Weather, UTSPConnector, HydrogenBoiler]
+      inputs: [Building, Weather, Household, HydrogenBoiler]
 
   # ------------------------------------------------------------- district heat: meter and connection
   DistrictHeatMeter:
@@ -503,11 +503,11 @@ partners:
         parallel_space_heating_and_dhw_option: true
       inputs: [HeatingCurveController, HeatDistributionSystemWithoutStorage, DistrictHeatingCylinder]
   DistrictHeatingCylinder:
-    requires: [UTSPConnector, Building, Weather]
+    requires: [Household, Building, Weather]
     component:
       class: hisim.components.simple_water_storage.SimpleDHWStorage
       preset: standard
-      inputs: [Building, Weather, UTSPConnector, DistrictHeatingConsumer]
+      inputs: [Building, Weather, Household, DistrictHeatingConsumer]
 
   # ------------------------------------------------------------- electricity: arrays, control, grid
   PVArray:

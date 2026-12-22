@@ -208,7 +208,7 @@ DEVICE_ENERGY_FLOWS = {
     "Battery": {"BATTERY_CHARGE": 1400.0, "BATTERY_DISCHARGE": 1200.0},
     "ElectricityMeter": {"GRID_IMPORT": 5200.0, "GRID_EXPORT": 2500.0},
     "HeatPump": {"HEAT_PUMP_ELECTRICITY": 6000.0},
-    "UTSPConnector": {"HOUSEHOLD_ELECTRICITY": 4800.0},
+    "Household": {"HOUSEHOLD_ELECTRICITY": 4800.0},
 }
 
 #: The smallest scenario set that still renders section 9 (tornado + robustness): one axis, two

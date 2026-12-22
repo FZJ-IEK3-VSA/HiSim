@@ -284,7 +284,7 @@ def build_lpg_household(
     )
 
     my_occupancy_config = LpgHouseholdConfig(
-        component_id=ComponentID(name="UTSPConnector"),
+        component_id=ComponentID(name="Household"),
         data_acquisition_mode=data_acquisition_mode,
         household=households,
         travel_route_set=travel_route_set,

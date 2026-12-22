@@ -15,11 +15,11 @@ components:
       - Weather
       - RoomThermostat
       - HeatDistributionSystem
-      - UTSPConnector
+      - Household
       - HeatingCurveController
       - DHWStorage
       - SimpleHotWaterStorage
-  UTSPConnector:
+  Household:
     class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   Weather:
@@ -55,7 +55,7 @@ components:
     inputs:
       - Building
       - Weather
-      - UTSPConnector
+      - Household
       - CondensingGasBoiler
       - SolarThermalSystem
   SimpleHotWaterStorage:
@@ -72,11 +72,11 @@ components:
     class: hisim.components.electricity_meter.ElectricityMeter
     preset: standard
     inputs:
-      - from: SolarThermalSystem.ElectricityConsumptionOutput
+      - from: Household.ElectricalPowerConsumption
         tags:
           - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999
-      - from: UTSPConnector.ElectricalPowerConsumption
+      - from: SolarThermalSystem.ElectricityConsumptionOutput
         tags:
           - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999

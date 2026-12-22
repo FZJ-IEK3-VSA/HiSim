@@ -29,7 +29,7 @@ components:
       - Weather
       - RoomThermostat
       - HeatDistributionSystem
-      - UTSPConnector
+      - Household
       - HeatingCurveController
       - Battery
       - DHWStorage
@@ -42,7 +42,7 @@ components:
       set_heating_temperature_in_celsius: 18.9
     inputs:
       - L2EMSElectricityController
-  UTSPConnector:
+  Household:
     class: hisim.components.lpg_household.LpgHousehold
     constructor:
       for_household:
@@ -146,7 +146,7 @@ components:
     inputs:
       - Building
       - Weather
-      - UTSPConnector
+      - Household
       - MoreAdvancedHeatPumpHPLib
       - SolarThermalSystem
   MoreAdvancedHeatPumpHPLibControllerSH:
@@ -211,7 +211,7 @@ variants:
                 tags:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999
-              - from: UTSPConnector.ElectricalPowerConsumption
+              - from: Household.ElectricalPowerConsumption
                 tags:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999
@@ -288,7 +288,7 @@ variants:
                   - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
                 weight: 4
                 dispatch: {}
-              - from: UTSPConnector.ElectricalPowerConsumption
+              - from: Household.ElectricalPowerConsumption
                 component_type: RESIDENTS
                 tags:
                   - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
@@ -329,7 +329,7 @@ variants:
                 tags:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999
-              - from: UTSPConnector.ElectricalPowerConsumption
+              - from: Household.ElectricalPowerConsumption
                 tags:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999

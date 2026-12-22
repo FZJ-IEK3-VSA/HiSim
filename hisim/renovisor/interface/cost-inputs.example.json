@@ -378,9 +378,9 @@
         "parameter": "devices_IE.PV@2026.specific_investment",
         "label": "Photovoltaics, price per kW",
         "value": {
-          "min": 750.0,
-          "best_estimate": 900.0,
-          "max": 1150.0
+          "min": 1400.0,
+          "best_estimate": 1750.0,
+          "max": 2300.0
         },
         "unit": "EUR/kW",
         "origin": "DATABASE_ENTRY",
@@ -389,7 +389,7 @@
         "band_basis": "judgement",
         "price_scope": "installed",
         "source_ids": [
-          "src_ai_estimates"
+          "src_ai_2026_12_22_ie_solar_and_battery"
         ],
         "source_text": null,
         "detail": null,
@@ -410,7 +410,7 @@
         "band_basis": null,
         "price_scope": null,
         "source_ids": [
-          "src_ai_estimates"
+          "src_ai_2026_12_22_ie_solar_and_battery"
         ],
         "source_text": null,
         "detail": null,
@@ -431,7 +431,7 @@
         "band_basis": null,
         "price_scope": null,
         "source_ids": [
-          "src_ai_estimates"
+          "src_ai_2026_12_22_ie_solar_and_battery"
         ],
         "source_text": null,
         "detail": null,
@@ -903,6 +903,18 @@
         "field_data": null
       },
       {
+        "id": "src_ai_2026_12_22_ie_solar_and_battery",
+        "kind": "EXPERT_ESTIMATE",
+        "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of solar panels, a battery and solar thermal collectors in Ireland",
+        "url": null,
+        "publication_year": 2026,
+        "retrieved": "2026-12-22",
+        "author": "ai",
+        "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://fliphtml5.com/wmirx/agyt/3/.",
+        "excerpts": [],
+        "field_data": null
+      },
+      {
         "id": "src_ai_2026_12_22_ie_storages_and_control",
         "kind": "EXPERT_ESTIMATE",
         "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of heat storages, meter changes and an energy management system in Ireland",
@@ -911,18 +923,6 @@
         "retrieved": "2026-12-22",
         "author": "ai",
         "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Both estimators were told to read no other file on the machine, so neither had seen the placeholders of July 2026 or earlier rounds. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.senetic.co.uk/product/KB300L, https://aer.gov.au/system/files/2025-02/PAL%20ATT%2012.03%20-%20Blunomy%20-%20Smart%20meters%20replacement%20benchmark%20study%20-%20Jan2025.pdf.",
-        "excerpts": [],
-        "field_data": null
-      },
-      {
-        "id": "src_ai_estimates",
-        "kind": "EXPERT_ESTIMATE",
-        "citation": "AI Estimates (Claude, July 2026): placeholder techno-economic estimates for DE and IE, 2026 and 2035, for testing",
-        "url": null,
-        "publication_year": 2026,
-        "retrieved": "2026-07-07",
-        "author": "ai",
-        "notes": "Placeholder values so every carrier/asset class has DE/IE data for 2026 and 2035. Bands span plausible market ranges; replace with reviewed sources before scientific use.",
         "excerpts": [],
         "field_data": null
       },

@@ -25,7 +25,7 @@ pytestmark = pytest.mark.base
 class Ruling:
     """A valid correction and a valid owner decision about the example's PV price, and the registry entries they name."""
 
-    PARAMETER = "devices_IE.PV@2026.specific_investment"
+    PARAMETER = "devices_IE.PV@2027.specific_investment"
     PAGE_ID = "src_web_tax_office_example"
     DECISION_ID = "src_owner_decision_2027_01_20"
     EXCERPT = "Relaying the tiles is taxed at the general rate."

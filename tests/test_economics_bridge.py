@@ -138,7 +138,7 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
         my_simulation_parameters=my_simulation_parameters,
     )
     my_occupancy = lpg_household.LpgHousehold(
-        config=lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector"),
+        config=lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household"),
         my_simulation_parameters=my_simulation_parameters,
     )
     my_electricity_meter = electricity_meter.ElectricityMeter(

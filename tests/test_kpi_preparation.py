@@ -882,12 +882,12 @@ class TestANegativeProductionIsConsumption:
             component_id=ComponentID(name="WindTurbine"),
         )
         household = ComponentOutput(
-            object_name="UTSPConnector",
+            object_name="Household",
             field_name="ElectricalPowerConsumption",
             load_type=LoadTypes.ELECTRICITY,
             unit=Units.WATT,
             postprocessing_flag=[InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
-            component_id=ComponentID(name="UTSPConnector"),
+            component_id=ComponentID(name="Household"),
         )
         battery_power = ComponentOutput(
             object_name="Battery",

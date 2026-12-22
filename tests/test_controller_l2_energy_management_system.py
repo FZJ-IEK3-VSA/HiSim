@@ -145,7 +145,7 @@ def test_house(
     my_sim.add_component(my_building, connect_automatically=True)
 
     # Build Occupancy
-    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")
     my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
@@ -667,7 +667,7 @@ def test_the_kpi_block_finds_a_dispatch_port_that_is_not_named_after_a_class() -
     """
     manager = _energy_manager()
     dispatch_output = manager.add_component_output(
-        source_output_name="DispatchForUTSPConnector_",
+        source_output_name="DispatchForHousehold_",
         source_tags=[lt.ComponentType.RESIDENTS, lt.InandOutputType.ELECTRICITY_TARGET],
         source_weight=1,
         source_load_type=lt.LoadTypes.ELECTRICITY,
@@ -675,7 +675,7 @@ def test_the_kpi_block_finds_a_dispatch_port_that_is_not_named_after_a_class() -
         output_description="Target electricity for Occupancy. ",
     )
     assert "LpgHousehold" not in dispatch_output.field_name
-    residents_output = _wire_measured_participant(manager, "UTSPConnector", lt.ComponentType.RESIDENTS, 1)
+    residents_output = _wire_measured_participant(manager, "Household", lt.ComponentType.RESIDENTS, 1)
     results = pd.DataFrame({dispatch_output.field_name: [-1000.0, -1000.0]})
 
     kpi_entries = manager.component_kpi_entries(all_outputs=[dispatch_output], postprocessing_results=results)
@@ -684,7 +684,7 @@ def test_the_kpi_block_finds_a_dispatch_port_that_is_not_named_after_a_class() -
     expected_source = KpiSource.for_component(residents_output.component_id, DisplayConfig.show("Residents"))
     assert kpi_entries[0].source == expected_source
     assert kpi_entries[0].source.display_name == "Residents"
-    assert kpi_entries[0].name_of_source_component == "UTSPConnector"
+    assert kpi_entries[0].name_of_source_component == "Household"
     assert kpi_entries[0].unit == "kWh"
     assert kpi_entries[0].value == pytest.approx(0.5)
 
@@ -824,7 +824,7 @@ def test_a_grid_share_kpi_names_no_participant_it_cannot_find() -> None:
     """
     manager = _energy_manager()
     dispatch_output = manager.add_component_output(
-        source_output_name="DispatchForUTSPConnector_",
+        source_output_name="DispatchForHousehold_",
         source_tags=[lt.ComponentType.RESIDENTS, lt.InandOutputType.ELECTRICITY_TARGET],
         source_weight=1,
         source_load_type=lt.LoadTypes.ELECTRICITY,

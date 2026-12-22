@@ -137,7 +137,7 @@ def setup_function(
     )
 
     """ Occupancy Profile """
-    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")
 
     my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config,

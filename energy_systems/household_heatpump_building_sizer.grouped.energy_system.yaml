@@ -16,7 +16,7 @@ components:
       - Weather
       - RoomThermostat
       - HeatDistributionSystem
-      - UTSPConnector
+      - Household
       - HeatingCurveController
       - Battery
       - DHWStorage
@@ -27,7 +27,7 @@ components:
     preset: reference_band
     inputs:
       - L2EMSElectricityController
-  UTSPConnector:
+  Household:
     class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
     config:
@@ -104,7 +104,7 @@ components:
     inputs:
       - Building
       - Weather
-      - UTSPConnector
+      - Household
       - MoreAdvancedHeatPumpHPLib
   SimpleHotWaterStorage:
     class: hisim.components.simple_water_storage.SimpleHotWaterStorage
@@ -141,6 +141,10 @@ variants:
                 tags:
                   - ELECTRICITY_PRODUCTION
                 weight: 999
+              - from: Household.ElectricalPowerConsumption
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
               - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump
                 tags:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
@@ -165,10 +169,6 @@ variants:
                 component_type: PV
                 tags:
                   - ELECTRICITY_PRODUCTION
-                weight: 999
-              - from: UTSPConnector.ElectricalPowerConsumption
-                tags:
-                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999
           Battery:
             class: hisim.components.advanced_battery_bslib.Battery
@@ -205,6 +205,12 @@ variants:
                 tags:
                   - OWN_NEED_CHARGE
                 weight: 999
+              - from: Household.ElectricalPowerConsumption
+                component_type: RESIDENTS
+                tags:
+                  - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+                weight: 1
+                dispatch: {}
               - from: MoreAdvancedHeatPumpHPLibControllerSH.OwnNeedElectricalPowerInWatt
                 component_type: HEAT_PUMP_BUILDING
                 tags:
@@ -237,12 +243,6 @@ variants:
                 tags:
                   - ELECTRICITY_PRODUCTION
                 weight: 999
-              - from: UTSPConnector.ElectricalPowerConsumption
-                component_type: RESIDENTS
-                tags:
-                  - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
-                weight: 1
-                dispatch: {}
       ems_off_with_battery:
         components:
           ElectricityMeter:
@@ -256,6 +256,10 @@ variants:
               - from: Battery.DischargingPower
                 tags:
                   - ELECTRICITY_PRODUCTION
+                weight: 999
+              - from: Household.ElectricalPowerConsumption
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999
               - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump
                 tags:
@@ -281,10 +285,6 @@ variants:
                 component_type: PV
                 tags:
                   - ELECTRICITY_PRODUCTION
-                weight: 999
-              - from: UTSPConnector.ElectricalPowerConsumption
-                tags:
-                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999
           Battery:
             class: hisim.components.advanced_battery_bslib.Battery
@@ -323,6 +323,12 @@ variants:
                 tags:
                   - OWN_NEED_CHARGE
                 weight: 999
+              - from: Household.ElectricalPowerConsumption
+                component_type: RESIDENTS
+                tags:
+                  - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+                weight: 1
+                dispatch: {}
               - from: MoreAdvancedHeatPumpHPLibControllerSH.OwnNeedElectricalPowerInWatt
                 component_type: HEAT_PUMP_BUILDING
                 tags:
@@ -355,18 +361,16 @@ variants:
                 tags:
                   - ELECTRICITY_PRODUCTION
                 weight: 999
-              - from: UTSPConnector.ElectricalPowerConsumption
-                component_type: RESIDENTS
-                tags:
-                  - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
-                weight: 1
-                dispatch: {}
       metered_directly:
         components:
           ElectricityMeter:
             class: hisim.components.electricity_meter.ElectricityMeter
             preset: standard
             inputs:
+              - from: Household.ElectricalPowerConsumption
+                tags:
+                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+                weight: 999
               - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump
                 tags:
                   - ELECTRICITY_CONSUMPTION_UNCONTROLLED
@@ -391,8 +395,4 @@ variants:
                 component_type: PV
                 tags:
                   - ELECTRICITY_PRODUCTION
-                weight: 999
-              - from: UTSPConnector.ElectricalPowerConsumption
-                tags:
-                  - ELECTRICITY_CONSUMPTION_UNCONTROLLED
                 weight: 999

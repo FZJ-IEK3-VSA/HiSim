@@ -81,7 +81,7 @@ def test_a_member_kpi_is_addressed_as_the_twins_site_component() -> None:
 @pytest.mark.assemblies
 def test_a_port_name_part_in_a_kpi_name_is_renamed_and_a_site_source_kept() -> None:
     """The energy manager's priority quotes the member's port-name part; a site component keeps its source."""
-    site = KpiSource(name="UTSPConnector", member="UTSPConnector")
+    site = KpiSource(name="Household", member="Household")
     name = "Priority for ElectricalInputPowerSHFromheating_HeatPump"
     address = KpiAddress("BUI1", "Energy Management System", name, site)
     assert rename_address(address, HEATPUMP.rename) == KpiAddress(

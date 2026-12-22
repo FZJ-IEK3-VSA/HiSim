@@ -564,7 +564,7 @@ class TestEnergyBalanceFlows:
             "ElectricityMeter": {"GRID_IMPORT": 3000.0, "GRID_EXPORT": 5000.0},
             "Battery": {"BATTERY_CHARGE": 1000.0, "BATTERY_DISCHARGE": 900.0},
             "HeatPump": {"HEAT_PUMP_ELECTRICITY": 3500.0},
-            "UTSPConnector": {"HOUSEHOLD_ELECTRICITY": 3400.0},
+            "Household": {"HOUSEHOLD_ELECTRICITY": 3400.0},
         }
         return make_result(
             entries,
@@ -655,7 +655,7 @@ class TestEnergyBalanceFlows:
                    subject_kind=SubjectKind.CARRIER)],
             attribution={
                 "HeatPump": {"HEAT_PUMP_ELECTRICITY": 4000.0},
-                "UTSPConnector": {"HOUSEHOLD_ELECTRICITY": 3000.0},
+                "Household": {"HOUSEHOLD_ELECTRICITY": 3000.0},
             },
         )
         assert not views.has_energy_balance(result)

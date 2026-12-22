@@ -66,9 +66,9 @@ class DeclaredPortRenamings:
             "Input_PVSystem_ElectricityOutput_1": "ElectricityOutputFromPVSystem",
             # Household demand from the occupancy, inserted first where the meter is fed by the
             # component's own declared defaults.
-            "Input_UTSPConnector_ElectricalPowerConsumption_0": "ElectricalPowerConsumptionFromUTSPConnector",
+            "Input_Household_ElectricalPowerConsumption_0": "ElectricalPowerConsumptionFromHousehold",
             # The same demand, inserted second where the setup wires PV before it.
-            "Input_UTSPConnector_ElectricalPowerConsumption_1": "ElectricalPowerConsumptionFromUTSPConnector",
+            "Input_Household_ElectricalPowerConsumption_1": "ElectricalPowerConsumptionFromHousehold",
             # The simple heat pump's electricity draw in basic_household and default_connections.
             "Input_HeatPump_ElectricityOutput_2": "ElectricityOutputFromHeatPump",
             # The hplib heat pump's two draws, space heating and domestic hot water.
@@ -143,7 +143,7 @@ class DeclaredPortRenamings:
             "Input_Battery2_DischargingPower_3": "DischargingPowerFromBattery2",
             "Input_CHP1_ElectricityOutput_4": "ElectricityOutputFromCHP1",
             "Input_CHP2_ElectricityOutput_5": "ElectricityOutputFromCHP2",
-            "Input_UTSPConnector_ElectricalPowerConsumption_6": "ElectricalPowerConsumptionFromUTSPConnector",
+            "Input_Household_ElectricalPowerConsumption_6": "ElectricalPowerConsumptionFromHousehold",
             "Input_PVSystem_ElectricityOutput_7": "ElectricityOutputFromPVSystem",
             # simple_air_conditioner_household_building_sizer: the air conditioner is the meter's one participant.
             "Input_SimpleAirConditioner_ElectricalPowerConsumption_0": (
@@ -163,8 +163,8 @@ class DeclaredPortRenamings:
         "L2EMSElectricityController": {
             # Household demand from the occupancy, weight 1 and therefore inserted early. Index
             # three is the car sizer, the one setup that inserts a participant before the demand.
-            "Input_UTSPConnector_ElectricalPowerConsumption_2": "ElectricalPowerConsumptionFromUTSPConnector",
-            "Input_UTSPConnector_ElectricalPowerConsumption_3": "ElectricalPowerConsumptionFromUTSPConnector",
+            "Input_Household_ElectricalPowerConsumption_2": "ElectricalPowerConsumptionFromHousehold",
+            "Input_Household_ElectricalPowerConsumption_3": "ElectricalPowerConsumptionFromHousehold",
             # PV production, weight 999 and therefore inserted after the controlled loads.
             "Input_PVSystem_ElectricityOutput_2": "ElectricityOutputFromPVSystem",
             "Input_PVSystem_ElectricityOutput_3": "ElectricityOutputFromPVSystem",
@@ -389,9 +389,9 @@ class DeclaredPortRenamings:
             #
             # The occupancy, weight 1, in all eleven EMS sizers. It is the one pair whose halves
             # name the participant differently: the legacy prefix carries the connector's class
-            # name, ``LpgHousehold``, while the twins call the instance ``UTSPConnector``.
+            # name, ``LpgHousehold``, while the twins call the instance ``Household``.
             "ElectricityToOrFromGridOfLpgHousehold_1": (
-                "DispatchForUTSPConnector_ElectricalPowerConsumption"
+                "DispatchForHousehold_ElectricalPowerConsumption"
             ),
             # The hplib heat pump's two controlled draws, space heating on weight 2 and domestic
             # hot water on weight 3, in the three heat-pump sizers: the plain one, the one with a

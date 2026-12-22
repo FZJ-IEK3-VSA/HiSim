@@ -10,11 +10,11 @@ cylinder, abridged to a boiler's circuit (``energy_systems/assemblies/test_partn
     partners:
       DHWStorage:
         serves: [{circuit: dhw, other_end: [GenericBoiler]}, {partner: SimpleDHWStorage}]
-        requires: [UTSPConnector]
+        requires: [Household]
         component:
           class: hisim.components.simple_water_storage.SimpleDHWStorage
           preset: standard
-          inputs: [UTSPConnector, {$port: dhw}]
+          inputs: [Household, {$port: dhw}]
           ports: {dhw: {circuit: dhw}}
 
 ``serves`` is one of the forms below, or a list of them; a partner without ``serves`` joins a

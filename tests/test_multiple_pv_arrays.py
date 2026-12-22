@@ -200,7 +200,7 @@ class TwoArrays:
     SOUTH: ClassVar[str] = "PVSouth"
     WEST: ClassVar[str] = "PVWest"
     ARRAYS: ClassVar[Tuple[str, ...]] = (SOUTH, WEST)
-    RESIDENTS: ClassVar[str] = "UTSPConnector"
+    RESIDENTS: ClassVar[str] = "Household"
     METER: ClassVar[str] = "ElectricityMeter"
     BATTERY: ClassVar[str] = "Battery"
     BATTERY_CONTROLLER: ClassVar[str] = "BatteryController"

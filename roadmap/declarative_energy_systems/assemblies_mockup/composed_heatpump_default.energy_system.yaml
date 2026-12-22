@@ -16,7 +16,7 @@
 #
 # `order:` (spec §2.3, revised D26) is the evaluation order within a time step, independent of file position: a flat
 # integer on site entries and imports, sorted ascending; an import's members stay one block in their assembly's line
-# order. The numbers reproduce the twin's sequence: Building 1, UTSPConnector 2, Weather 3, pv 4,
+# order. The numbers reproduce the twin's sequence: Building 1, Household 2, Weather 3, pv 4,
 # HeatDistributionController 5, heating 6 (ControllerDHW, ControllerSH, HeatPump, Buffer), dhw 9,
 # HeatDistributionSystem 11, grid 12, battery 13, control 14. The two exchanges against the twin, ControllerDHW before
 # ControllerSH and the buffer before the DHW cylinder, are neutral swaps (dry run §9.1).
@@ -37,13 +37,13 @@ components:
     inputs:
       - Weather
       - {$port: temperature_modifier}
-      - UTSPConnector
+      - Household
       - HeatDistributionSystem
     optional-bind: {temperature_modifier: control}  # G13 resolved: binds the `control` import this file declares;
                                                     # a house without an EMS omits the import and this line (§3.1)
     ports:
       temperature_modifier: {partner: L2GenericEnergyManagementSystem, optional: true}   # BuildingTemperatureModifier
-  UTSPConnector:
+  Household:
     order: 2
     class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work

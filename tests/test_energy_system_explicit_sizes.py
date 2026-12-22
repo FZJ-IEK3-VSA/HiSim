@@ -80,7 +80,7 @@ class PinnedTwin:
         document = yaml.safe_load(cls.TWIN.read_text(encoding="utf-8"))
         # The fixture is about the explicit sizes, not the local generator: use the shipped profile
         # and the year its sizing fact sums, so the test stays offline and deterministic.
-        document["components"]["UTSPConnector"]["config"]["data_acquisition_mode"] = "USE_PREDEFINED_PROFILE"
+        document["components"]["Household"]["config"]["data_acquisition_mode"] = "USE_PREDEFINED_PROFILE"
         if heat_pump:
             document["components"][cls.HEAT_PUMP].setdefault("config", {}).update(heat_pump)
         if battery:

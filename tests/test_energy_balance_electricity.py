@@ -53,7 +53,7 @@ class Expected:
             "HeatToHeatedZoneInWatt": ("production", "room_heat"),
             "HeatLossInWatt": ("loss", "electricity"),
         },
-        "UTSPConnector": {
+        "Household": {
             "ElectricalPowerConsumption": ("consumption", "electricity"),
             "HeatingByResidents": ("production", "room_heat"),
             "HeatingByDevices": ("production", "room_heat"),
@@ -84,10 +84,10 @@ class Expected:
         ("electricity", "Battery", "ElectricityMeter"),
         ("electricity", "Battery", "Battery · HeatLossInWatt"),
         ("electricity", "Battery · HeatLossInWatt", "heat loss to outdoors"),
-        ("electricity", "ElectricityMeter", "UTSPConnector"),
-        ("room_heat", "residents' body heat", "UTSPConnector"),
-        ("room_heat", "UTSPConnector", "Building"),
-        ("electricity", "UTSPConnector", "UTSPConnector · ApplianceElectricityNotReleasedIndoorsInWatt"),
+        ("electricity", "ElectricityMeter", "Household"),
+        ("room_heat", "residents' body heat", "Household"),
+        ("room_heat", "Household", "Building"),
+        ("electricity", "Household", "Household · ApplianceElectricityNotReleasedIndoorsInWatt"),
         ("electricity", "grid import", "ElectricityMeter"),
         ("electricity", "ElectricityMeter", "grid export"),
     }
@@ -138,7 +138,7 @@ def test_the_flows_of_the_electricity_devices_are_physical(twin: Tuple[str, Path
     # in the unheated cellar of the twins' TABULA row the losses leave the house, and the heated zone gets none
     assert battery["HeatLossInWatt"] > 0.0 and battery["HeatToHeatedZoneInWatt"] == 0.0
     assert battery["ChargingPower"] > battery["DischargingPower"] > 0.0
-    occupancy = {port["output"]: port["total_kwh"] for port in balance_entry(results, "UTSPConnector")["ports"]}
+    occupancy = {port["output"]: port["total_kwh"] for port in balance_entry(results, "Household")["ports"]}
     assert occupancy["BodyHeatToBuildingInWatt"] == pytest.approx(occupancy["HeatingByResidents"], rel=1e-12)
     assert 0.0 < occupancy["HeatingByDevices"] < occupancy["ElectricalPowerConsumption"]
 
@@ -160,7 +160,7 @@ def test_the_electricity_meter_publishes_what_it_reads_in_every_step(twin: Tuple
         ("PVSystem", "ElectricityOutput"),
         ("Battery", "ChargingPower"),
         ("Battery", "DischargingPower"),
-        ("UTSPConnector", "ElectricalPowerConsumption"),
+        ("Household", "ElectricalPowerConsumption"),
     } <= reads
     heat_pump_reads = {(component, output) for component, output in reads if component == "MoreAdvancedHeatPumpHPLib"}
     assert heat_pump_reads == (Expected.HEAT_PUMP_READS if setup == "household_heatpump_building_sizer" else set())
@@ -181,7 +181,7 @@ def test_the_connected_diagram_draws_the_electricity_devices(twin: Tuple[str, Pa
     links = overall_links(results)
     assert Expected.LINKS <= links
     nodes = {node for _, source, target in links for node in (source, target)}
-    assert not {"undeclared: PVSystem", "undeclared: Battery", "undeclared: UTSPConnector"} & nodes
+    assert not {"undeclared: PVSystem", "undeclared: Battery", "undeclared: Household"} & nodes
     report: Dict[str, Any] = json.loads((results / "balance_report.json").read_text(encoding="utf-8"))
     assert not report["unlinked"], "every port finds its peer"
 

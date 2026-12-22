@@ -214,7 +214,7 @@ def setup_function(
     # Mode and households stay explicit fields rather than for_household()
     # arguments: the constructor also clears name_of_predefined_loadprofile once the generator
     # computes the household, and that name is part of the recorded occupancy identity.
-    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")
     my_occupancy_config.data_acquisition_mode = lpg_household.LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
     my_occupancy_config.household = lpg_households
 

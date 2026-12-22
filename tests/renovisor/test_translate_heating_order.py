@@ -27,7 +27,7 @@ def test_the_heat_pump_solar_translation_keeps_the_controllers_before_the_pump()
     assert list(system.model.components) == [
         "Building",
         "RoomThermostat",
-        "UTSPConnector",
+        "Household",
         "Weather",
         "PVSystem",
         "HeatDistributionController",

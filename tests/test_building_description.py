@@ -7,14 +7,15 @@ must not exceed the total internal surface area; a window's azimuth must be
 ``None`` exactly when it is horizontal. A dictionary with a key the classes do not know is refused, at the top level
 and inside a nested element or window. Reading from a dictionary converts nothing: a written value that is not of the
 kind its field holds is refused by the path to it, and so is a missing field. The module of the description classes
-imports no other module of HiSim.
+imports no other module of HiSim. The tables of the classes cannot be changed, and an opaque element is no kind of
+window or door element.
 """
 
 import ast
 import dataclasses
 import inspect
 import math
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 import pytest
 from dataclasses_json.undefined import UndefinedParameterError
@@ -22,6 +23,7 @@ from dataclasses_json.undefined import UndefinedParameterError
 from hisim.components.building import BuildingDescription, ElementDescription, OpaqueElementDescription, WindowDescription
 from hisim.components.building import description as description_module
 from hisim.components.building.description import (
+    ElementOrigin,
     Range,
     Ranges,
     checking_written_values,
@@ -154,7 +156,7 @@ def test_an_empty_source_is_refused(source: str) -> None:
 def test_a_source_that_is_no_text_is_refused() -> None:
     """Fails if ``None`` passes as the source."""
     with pytest.raises(TypeError, match=r"BuildingDescription\.source must be a text"):
-        dataclasses.replace(VALID_DESCRIPTION, source=None)  # type: ignore[arg-type]
+        dataclasses.replace(VALID_DESCRIPTION, source=None)  # type: ignore[arg-type]  # the wrong type is the case under test
 
 
 @pytest.mark.base
@@ -257,7 +259,7 @@ def test_a_tilted_window_needs_an_azimuth() -> None:
 @pytest.mark.base
 def test_a_description_reads_back_what_it_writes() -> None:
     """Fails if ``to_dict`` and ``from_dict`` lose a value, the tuple of windows or an element's class."""
-    read_back = BuildingDescription.from_dict(VALID_DESCRIPTION.to_dict())  # type: ignore[attr-defined]
+    read_back = BuildingDescription.from_dict(VALID_DESCRIPTION.to_dict())  # type: ignore[attr-defined]  # dataclass_json adds this method, mypy does not see it
     assert read_back == VALID_DESCRIPTION
     assert isinstance(read_back.solar_windows, tuple)
     assert isinstance(read_back.floor, OpaqueElementDescription)
@@ -267,22 +269,22 @@ def test_a_description_reads_back_what_it_writes() -> None:
 @pytest.mark.parametrize("path", [(), ("floor",), ("door",), ("solar_windows", 0)])
 def test_an_unknown_key_is_refused_at_every_level(path: tuple) -> None:
     """Fails if a misspelt key is dropped silently, at the top level or inside an element or a window."""
-    raw = VALID_DESCRIPTION.to_dict()  # type: ignore[attr-defined]
+    raw = VALID_DESCRIPTION.to_dict()  # type: ignore[attr-defined]  # dataclass_json adds this method, mypy does not see it
     target = raw
     for key in path:
         target = target[key]
     target["unknown_key"] = 1.0
     with pytest.raises(UndefinedParameterError, match="unknown_key"):
-        BuildingDescription.from_dict(raw)  # type: ignore[attr-defined]
+        BuildingDescription.from_dict(raw)  # type: ignore[attr-defined]  # dataclass_json adds this method, mypy does not see it
 
 
 @pytest.mark.base
 def test_a_value_read_from_a_dictionary_is_checked() -> None:
     """Fails if ``from_dict`` builds a description around a value its ranges refuse."""
-    raw = VALID_DESCRIPTION.to_dict()  # type: ignore[attr-defined]
+    raw = VALID_DESCRIPTION.to_dict()  # type: ignore[attr-defined]  # dataclass_json adds this method, mypy does not see it
     raw["wall"]["adjustment_factor"] = 2.0
     with pytest.raises(ValueError, match=r"OpaqueElementDescription\.adjustment_factor must be in \[0, 1\], not 2\.0"):
-        BuildingDescription.from_dict(raw)  # type: ignore[attr-defined]
+        BuildingDescription.from_dict(raw)  # type: ignore[attr-defined]  # dataclass_json adds this method, mypy does not see it
 
 
 def written_description() -> Any:
@@ -529,3 +531,30 @@ def test_the_description_module_imports_no_other_module_of_hisim() -> None:
     imported = [alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names]
     imported += [node.module or "." for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
     assert not [name for name in imported if name.startswith(("hisim", "."))]
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "table",
+    [ElementDescription.RANGES, OpaqueElementDescription.RANGES, WindowDescription.RANGES, BuildingDescription.RANGES, BuildingDescription.ELEMENT_CLASSES],
+)
+def test_the_tables_of_the_description_classes_cannot_be_changed(table: Mapping) -> None:
+    """Fails if a range or an element class can be replaced at run time, which would change the checks of every building."""
+    with pytest.raises(TypeError):
+        table["area_in_m2"] = Ranges.POSITIVE  # type: ignore[index]  # the refused assignment is the case under test
+
+
+@pytest.mark.base
+def test_an_opaque_element_is_no_kind_of_window_or_door_element() -> None:
+    """Fails if one element class inherits from the other, so that a floor would pass where a window belongs."""
+    assert not isinstance(VALID_DESCRIPTION.floor, ElementDescription)
+    assert not isinstance(VALID_DESCRIPTION.window, OpaqueElementDescription)
+    assert set(OpaqueElementDescription.RANGES) == set(ElementDescription.RANGES) | {"adjustment_factor"}
+
+
+@pytest.mark.base
+def test_an_element_origin_cannot_be_changed_after_it_is_recorded() -> None:
+    """Fails if the record of where an element's values came from can be rewritten."""
+    origin = ElementOrigin(u_value_origin="configured", fixed_adjustment_factor=1.0, adjustment_factor_from_tabula_row=False)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        origin.u_value_origin = "U_Actual_Wall_1"  # type: ignore[misc]  # the refused assignment is the case under test

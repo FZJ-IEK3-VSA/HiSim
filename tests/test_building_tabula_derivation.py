@@ -24,11 +24,51 @@ ROW_WITHOUT_OPAQUE_ELEMENTS = "AT.N.AB.05.Gen.ReEx.001.001"
 #: south, east, north, west at 90°, horizontal at 0° without azimuth, the row's areas and the row's optics
 #: ``F_f``, ``g_gl_n``, ``F_w`` and ``F_sh_vert``. These seven numbers per window are the solar-gains cache key.
 DEFAULT_HOME_WINDOW_GEOMETRIES = (
-    WindowGeometry(90.0, 180.0, 6.3, 0.3, 0.6, 0.9, 0.6),
-    WindowGeometry(90.0, 90.0, 5.7, 0.3, 0.6, 0.9, 0.6),
-    WindowGeometry(90.0, 0.0, 4.1, 0.3, 0.6, 0.9, 0.6),
-    WindowGeometry(90.0, 270.0, 8.9, 0.3, 0.6, 0.9, 0.6),
-    WindowGeometry(0.0, None, 0.0, 0.3, 0.6, 0.9, 0.6),
+    WindowGeometry(
+        tilt_angle_in_degrees=90.0,
+        azimuth_angle_in_degrees=180.0,
+        area_in_m2=6.3,
+        frame_area_fraction_reduction_factor=0.3,
+        glass_solar_transmittance=0.6,
+        nonperpendicular_reduction_factor=0.9,
+        external_shading_vertical_reduction_factor=0.6,
+    ),
+    WindowGeometry(
+        tilt_angle_in_degrees=90.0,
+        azimuth_angle_in_degrees=90.0,
+        area_in_m2=5.7,
+        frame_area_fraction_reduction_factor=0.3,
+        glass_solar_transmittance=0.6,
+        nonperpendicular_reduction_factor=0.9,
+        external_shading_vertical_reduction_factor=0.6,
+    ),
+    WindowGeometry(
+        tilt_angle_in_degrees=90.0,
+        azimuth_angle_in_degrees=0.0,
+        area_in_m2=4.1,
+        frame_area_fraction_reduction_factor=0.3,
+        glass_solar_transmittance=0.6,
+        nonperpendicular_reduction_factor=0.9,
+        external_shading_vertical_reduction_factor=0.6,
+    ),
+    WindowGeometry(
+        tilt_angle_in_degrees=90.0,
+        azimuth_angle_in_degrees=270.0,
+        area_in_m2=8.9,
+        frame_area_fraction_reduction_factor=0.3,
+        glass_solar_transmittance=0.6,
+        nonperpendicular_reduction_factor=0.9,
+        external_shading_vertical_reduction_factor=0.6,
+    ),
+    WindowGeometry(
+        tilt_angle_in_degrees=0.0,
+        azimuth_angle_in_degrees=None,
+        area_in_m2=0.0,
+        frame_area_fraction_reduction_factor=0.3,
+        glass_solar_transmittance=0.6,
+        nonperpendicular_reduction_factor=0.9,
+        external_shading_vertical_reduction_factor=0.6,
+    ),
 )
 
 
@@ -152,3 +192,10 @@ def test_r7_refuses_opaque_u_value_overrides_that_leave_the_interval(u_value: fl
     overrides: Dict[str, Any] = {f"{element}_u_value_in_watt_per_m2_per_kelvin": u_value for element in ("floor", "facade", "roof")}
     with pytest.raises(ValueError, match=r"must lie strictly between 0 and H_tr,ms"):
         BuildingModelParameters(_config(**overrides))
+
+
+@pytest.mark.base
+def test_the_azimuths_of_the_window_directions_cannot_be_changed() -> None:
+    """Fails if a direction's azimuth can be replaced at run time, which would turn the windows of every TABULA building."""
+    with pytest.raises(TypeError):
+        TabulaBuildingDerivation.WINDOW_DIRECTION_AZIMUTHS_IN_DEGREES["South"] = 0.0  # type: ignore[index]  # the refused assignment is the case under test

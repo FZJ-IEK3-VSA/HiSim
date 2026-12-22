@@ -2267,14 +2267,11 @@ class Building(DynamicComponent, cp.PhysicsComponent):
             + self.model_parameters.heat_conductance_floor_in_watt_per_kelvin
         )
 
-        if (
-            transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin != 0
-            and internal_part_of_transmission_coeff_opaque_elements_in_watt_per_kelvin != 0
-        ):
-            external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin = 1 / (
-                (1 / transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin)
-                - (1 / internal_part_of_transmission_coeff_opaque_elements_in_watt_per_kelvin)
-            )
+        # Neither conductance is 0 and the first is below the second: the model parameters refuse every other building.
+        external_part_of_transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin = 1 / (
+            (1 / transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin)
+            - (1 / internal_part_of_transmission_coeff_opaque_elements_in_watt_per_kelvin)
+        )
 
         return (
             transmission_heat_transfer_coeff_opaque_elements_in_watt_per_kelvin,

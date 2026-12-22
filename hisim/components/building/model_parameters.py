@@ -17,7 +17,7 @@ import pandas as pd
 from hisim import loadtypes as lt
 from hisim.config import concrete
 from hisim.components.building.config import BuildingConfig
-from hisim.components.building.description import BuildingDescription
+from hisim.components.building.description import BuildingDescription, ElementOrigin
 from hisim.components.building.solar_gains import WindowGeometry
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 
@@ -320,7 +320,7 @@ class BuildingModelParameters:
         )
         self._door_area_origin = derivation.door_area_origin
         self._door_u_value_origin = derivation.door_u_value_origin
-        self._element_origins: Mapping[str, TabulaBuildingDerivation.ElementOrigin] = derivation.element_origins
+        self._element_origins: Mapping[str, ElementOrigin] = derivation.element_origins
 
     def set_envelope_conductances(self) -> None:
         """Compute the area, U-value, adjustment factor and conductance of every envelope element, and their totals.

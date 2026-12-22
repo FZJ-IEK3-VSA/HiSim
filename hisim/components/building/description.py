@@ -240,10 +240,12 @@ class ElementDescription:
     u_value_in_watt_per_m2_per_kelvin: float
 
     #: The interval of every numeric field.
-    RANGES: ClassVar[Mapping[str, Range]] = {
-        "area_in_m2": Ranges.NOT_NEGATIVE,
-        "u_value_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
-    }
+    RANGES: ClassVar[Mapping[str, Range]] = MappingProxyType(
+        {
+            "area_in_m2": Ranges.NOT_NEGATIVE,
+            "u_value_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
+        }
+    )
 
     def __post_init__(self) -> None:
         """Refuse a field that is not a finite number in its range, naming the field and the value."""
@@ -254,21 +256,34 @@ class ElementDescription:
 @checking_written_values
 @dataclass_json(undefined=Undefined.RAISE)
 @dataclass(frozen=True)
-class OpaqueElementDescription(ElementDescription):
+class OpaqueElementDescription:
     """A floor, wall or roof element of the envelope: area, U-value and the adjustment factor b of ISO 13790.
 
     The adjustment factor scales the element's conductance for what lies behind it: 1 for outdoor air, less for an
-    unheated cellar or the ground.
+    unheated cellar or the ground. The class stands beside :class:`ElementDescription` and is no kind of it: a floor
+    is not accepted where a window belongs, nor a window where a floor belongs.
     """
 
+    #: The element's area, in m².
+    area_in_m2: float
+    #: The element's U-value, in W/(m²K). 0 is accepted: the TABULA catalogue states it beside positive areas.
+    u_value_in_watt_per_m2_per_kelvin: float
     #: The adjustment factor b, dimensionless, from 0 to 1.
     adjustment_factor: float
 
     #: The interval of every numeric field.
-    RANGES: ClassVar[Mapping[str, Range]] = {
-        **ElementDescription.RANGES,
-        "adjustment_factor": Ranges.UNIT_INTERVAL,
-    }
+    RANGES: ClassVar[Mapping[str, Range]] = MappingProxyType(
+        {
+            "area_in_m2": Ranges.NOT_NEGATIVE,
+            "u_value_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
+            "adjustment_factor": Ranges.UNIT_INTERVAL,
+        }
+    )
+
+    def __post_init__(self) -> None:
+        """Refuse a field that is not a finite number in its range, naming the field and the value."""
+        for field_name, allowed in self.RANGES.items():
+            require_a_number_in_range(type(self).__name__, field_name, getattr(self, field_name), allowed)
 
 
 @checking_written_values
@@ -298,14 +313,16 @@ class WindowDescription:
     external_shading_vertical_reduction_factor: float
 
     #: The interval of every numeric field but the azimuth, which depends on the tilt.
-    RANGES: ClassVar[Mapping[str, Range]] = {
-        "area_in_m2": Ranges.NOT_NEGATIVE,
-        "tilt_angle_in_degrees": Ranges.TILT_IN_DEGREES,
-        "frame_area_fraction_reduction_factor": Ranges.UNIT_INTERVAL,
-        "glass_solar_transmittance": Ranges.UNIT_INTERVAL,
-        "nonperpendicular_reduction_factor": Ranges.UNIT_INTERVAL,
-        "external_shading_vertical_reduction_factor": Ranges.UNIT_INTERVAL,
-    }
+    RANGES: ClassVar[Mapping[str, Range]] = MappingProxyType(
+        {
+            "area_in_m2": Ranges.NOT_NEGATIVE,
+            "tilt_angle_in_degrees": Ranges.TILT_IN_DEGREES,
+            "frame_area_fraction_reduction_factor": Ranges.UNIT_INTERVAL,
+            "glass_solar_transmittance": Ranges.UNIT_INTERVAL,
+            "nonperpendicular_reduction_factor": Ranges.UNIT_INTERVAL,
+            "external_shading_vertical_reduction_factor": Ranges.UNIT_INTERVAL,
+        }
+    )
 
     def __post_init__(self) -> None:
         """Refuse a field outside its range, and an azimuth on a horizontal window or none on a tilted one.
@@ -325,6 +342,26 @@ class WindowDescription:
                 )
             return
         require_a_number_in_range(owner, "azimuth_angle_in_degrees", self.azimuth_angle_in_degrees, Ranges.AZIMUTH_IN_DEGREES)
+
+
+@dataclass(frozen=True)
+class ElementOrigin:
+    """Where the U-value and the adjustment factor of one element of a building came from.
+
+    The values themselves are in the description; this record says how they got there. For example, the wall of a
+    TABULA building with a configured U-value has the origin ``configured``, the fixed factor 1 and no factor from
+    the row.
+    """
+
+    #: Where the U-value came from: ``configured``, the TABULA row's columns, or for a door
+    #: the row does not state the estimate that replaced it.
+    u_value_origin: str
+    #: The element's fixed adjustment factor, the one used whenever the U-value is configured.
+    fixed_adjustment_factor: float
+    #: Whether the adjustment factor is the row's U-value-times-area-weighted
+    #: ``b_Transmission`` factor rather than the fixed factor: true for floor, wall and roof
+    #: with a U-value from TABULA.
+    adjustment_factor_from_tabula_row: bool
 
 
 @checking_written_values
@@ -379,25 +416,29 @@ class BuildingDescription:
     thermal_bridging_surcharge_in_watt_per_m2_per_kelvin: float
 
     #: The interval of every plain numeric field; the apartment count is checked as an integer of its own.
-    RANGES: ClassVar[Mapping[str, Range]] = {
-        "conditioned_floor_area_in_m2": Ranges.POSITIVE,
-        "use_air_change_rate_per_hour": Ranges.NOT_NEGATIVE,
-        "infiltration_air_change_rate_per_hour": Ranges.NOT_NEGATIVE,
-        "conditioned_air_volume_in_m3": Ranges.POSITIVE,
-        "thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin": Ranges.POSITIVE,
-        "effective_mass_area_in_m2": Ranges.POSITIVE,
-        "total_internal_surface_area_in_m2": Ranges.POSITIVE,
-        "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
-    }
-    #: The class each element field must hold exactly: an opaque element carries an adjustment factor, a window or a
-    #: door none.
-    ELEMENT_CLASSES: ClassVar[Mapping[str, type]] = {
-        "floor": OpaqueElementDescription,
-        "wall": OpaqueElementDescription,
-        "roof": OpaqueElementDescription,
-        "window": ElementDescription,
-        "door": ElementDescription,
-    }
+    RANGES: ClassVar[Mapping[str, Range]] = MappingProxyType(
+        {
+            "conditioned_floor_area_in_m2": Ranges.POSITIVE,
+            "use_air_change_rate_per_hour": Ranges.NOT_NEGATIVE,
+            "infiltration_air_change_rate_per_hour": Ranges.NOT_NEGATIVE,
+            "conditioned_air_volume_in_m3": Ranges.POSITIVE,
+            "thermal_capacity_of_building_thermal_mass_in_joule_per_kelvin": Ranges.POSITIVE,
+            "effective_mass_area_in_m2": Ranges.POSITIVE,
+            "total_internal_surface_area_in_m2": Ranges.POSITIVE,
+            "thermal_bridging_surcharge_in_watt_per_m2_per_kelvin": Ranges.NOT_NEGATIVE,
+        }
+    )
+    #: The class each element field must hold: an opaque element carries an adjustment factor, a window or a door
+    #: none.
+    ELEMENT_CLASSES: ClassVar[Mapping[str, type]] = MappingProxyType(
+        {
+            "floor": OpaqueElementDescription,
+            "wall": OpaqueElementDescription,
+            "roof": OpaqueElementDescription,
+            "window": ElementDescription,
+            "door": ElementDescription,
+        }
+    )
 
     def __post_init__(self) -> None:
         """Refuse an empty source, a wrong element, a solar window that is not one, a number out of its range and A_m above A_tot.
@@ -415,7 +456,7 @@ class BuildingDescription:
             raise ValueError(f"{owner}.source must name where the numbers come from, not {self.source!r}")
         for field_name, element_class in self.ELEMENT_CLASSES.items():
             element = getattr(self, field_name)
-            if type(element) is not element_class:  # pylint: disable=unidiomatic-typecheck  # an opaque element is no window
+            if not isinstance(element, element_class):
                 raise TypeError(f"{owner}.{field_name} must be a {element_class.__name__}, not {element!r}")
         if not isinstance(self.solar_windows, tuple) or not all(isinstance(window, WindowDescription) for window in self.solar_windows):
             raise TypeError(f"{owner}.solar_windows must be a tuple of WindowDescription, not {self.solar_windows!r}")

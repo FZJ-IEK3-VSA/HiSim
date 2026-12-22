@@ -769,6 +769,7 @@ class HydrogenStorage(PhysicsComponent):
             lt.LoadTypes.GREEN_HYDROGEN,
             lt.Units.KG,
             output_description="Current Hydrogen Fill Level",
+            aggregation=lt.OutputAggregation.MEAN,
         )
         self.current_fill_percent: ComponentOutput = self.add_output(
             self.component_name,

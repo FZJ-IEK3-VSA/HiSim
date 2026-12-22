@@ -238,6 +238,7 @@ class PTXController(L2ControllerComponent):
             lt.LoadTypes.ELECTRICITY,
             lt.Units.KWH,
             output_description="Charges or discharges the battery",
+            aggregation=lt.OutputAggregation.LAST,
         )
 
         self.load_to_system: ComponentOutput = self.add_output(

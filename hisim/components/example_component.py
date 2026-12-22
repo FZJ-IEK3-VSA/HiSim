@@ -183,6 +183,7 @@ class ExampleComponent(PhysicsComponent):
             lt.LoadTypes.HEATING,
             lt.Units.WATT_HOUR,
             output_description="Stored Energy",
+            aggregation=lt.OutputAggregation.MEAN,
         )
 
     def build(

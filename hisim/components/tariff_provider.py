@@ -35,18 +35,21 @@ from dataclasses_json import dataclass_json
 from hisim import component as cp
 from hisim import loadtypes as lt
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
+from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDataError
 from hisim.economics.facts import CostRelevance
 from hisim.economics.tariffs import (
     CapacityChargeKind,
     SupplyKind,
     TariffContract,
+    TariffSupply,
     load_spot_series,
     load_tariff_contract,
     marginal_purchase_price_in_euro_per_kwh,
     synthetic_reference_spot_series,
     validate_billing_interval,
 )
+from hisim.economics.uncertainty import UncertainValue
 from hisim.simulationparameters import SimulationParameters
 
 __authors__ = "HiSim Team"
@@ -200,6 +203,7 @@ class TariffProvider(cp.DataSourceComponent):
             load_type=lt.LoadTypes.PRICE,
             unit=lt.Units.EUR_PER_KWH,
             output_description="Total marginal purchase price (all tariff components summed).",
+            aggregation=lt.OutputAggregation.MEAN,
         )
         self.price_injection_output: cp.ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -207,6 +211,7 @@ class TariffProvider(cp.DataSourceComponent):
             load_type=lt.LoadTypes.PRICE,
             unit=lt.Units.EUR_PER_KWH,
             output_description="Marginal injection remuneration.",
+            aggregation=lt.OutputAggregation.MEAN,
         )
         self.peak_so_far_output: cp.ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -214,6 +219,7 @@ class TariffProvider(cp.DataSourceComponent):
             load_type=lt.LoadTypes.ELECTRICITY,
             unit=lt.Units.KILOWATT,
             output_description="Highest billing-interval mean power in the current billing period.",
+            aggregation=lt.OutputAggregation.LAST,
         )
         self.capacity_charge_output: cp.ComponentOutput = self.add_output(
             object_name=self.component_name,
@@ -240,10 +246,6 @@ class TariffProvider(cp.DataSourceComponent):
         of its own.
         """
         if contract_id == "SYNTHETIC_TEST":
-            from hisim.economics.uncertainty import UncertainValue
-            from hisim.economics.tariffs import TariffSupply
-            from hisim.economics.carriers import EnergyCarrier
-
             return TariffContract(
                 id="SYNTHETIC_TEST",
                 carrier=EnergyCarrier.ELECTRICITY,

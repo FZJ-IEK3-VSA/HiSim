@@ -820,8 +820,28 @@ class SimpleAirConditionerControllerConfig(ConfigBase):
     component_id: ComponentID
     #: Indoor air temperature the controller aims at, in °C; the middle of the dead band.
     setpoint_temperature_c: float = 24.0
-    #: Half-width of the hysteresis band around the setpoint, in kelvin.
+    #: Half-width of the hysteresis band around the setpoint, in kelvin; finite and positive.
     deadband_k: float = 0.5
+
+    def __post_init__(self) -> None:
+        """Refuse a thermostat configuration whose band or setpoint is not finite.
+
+        Raises:
+            ValueError: If the setpoint is NaN or infinite, or the dead band is NaN, infinite
+                or not positive. A negative band reverses the upper and lower thresholds and a
+                NaN band freezes the hysteresis comparison, while a zero band removes the
+                hysteresis the controller exists to provide.
+        """
+        if not math.isfinite(self.setpoint_temperature_c):
+            raise ValueError(
+                "The simple air conditioner controller needs a finite setpoint_temperature_c, "
+                f"not {self.setpoint_temperature_c!r} °C."
+            )
+        if not math.isfinite(self.deadband_k) or self.deadband_k <= 0.0:
+            raise ValueError(
+                "The simple air conditioner controller needs a finite positive deadband_k, "
+                f"not {self.deadband_k!r} K."
+            )
 
     @preset
     @classmethod
@@ -847,19 +867,39 @@ class SimpleAirConditionerControllerConfig(ConfigBase):
 
 
 class SimpleAirConditionerControllerState:
-    """Internal state of the :class:`SimpleAirConditionerController`."""
+    """Internal state of the :class:`SimpleAirConditionerController`.
 
-    def __init__(self, state: int = 0) -> None:
+    The controller commits this state at the end of every time step and starts
+    every pass of the next step from that committed copy, so nothing a pass
+    changes here can leak into another pass of the same step.
+
+    Attributes:
+        state: 1 = cooling, 0 = off.
+        indoor_air_temperature_in_celsius: Indoor air temperature sampled at the
+            end of the previous step, in °C, or ``None`` before the first sample.
+    """
+
+    def __init__(
+        self,
+        state: int = 0,
+        indoor_air_temperature_in_celsius: float | None = None,
+    ) -> None:
         """Initialize the controller state.
 
         Args:
             state: 1 = cooling, 0 = off.
+            indoor_air_temperature_in_celsius: Last sampled indoor air temperature,
+                in °C, or ``None`` before any sample.
         """
         self.state: int = state
+        self.indoor_air_temperature_in_celsius: float | None = indoor_air_temperature_in_celsius
 
     def clone(self) -> SimpleAirConditionerControllerState:
         """Return a deep copy of the current state."""
-        return SimpleAirConditionerControllerState(self.state)
+        return SimpleAirConditionerControllerState(
+            self.state,
+            self.indoor_air_temperature_in_celsius,
+        )
 
 
 # ==============================================================================
@@ -870,10 +910,17 @@ class SimpleAirConditionerControllerState:
 class SimpleAirConditionerController(cp.L1ControllerComponent):
     """Hysteresis controller for the :class:`SimpleAirConditioner`.
 
-    Turns cooling on when the indoor temperature rises above
+    Like a digital room thermostat, the controller samples the indoor air
+    temperature once per time step and holds its signal for the next step: every
+    step it decides on the temperature the building reported at the end of the
+    previous step, together with the state it committed then. Every pass of a
+    step therefore sends the same signal.
+
+    Turns cooling on when the sampled indoor temperature rises above
     ``setpoint_temperature_c + deadband_k`` and off when it falls below
-    ``setpoint_temperature_c - deadband_k``.  Within the deadband the previous
-    state is maintained (hysteresis) to prevent rapid cycling.
+    ``setpoint_temperature_c - deadband_k``. Within the deadband the previous
+    state is maintained (hysteresis) to prevent rapid cycling. Before the first
+    sample the unit stays off.
 
     The controller outputs a signed modulating power signal:
     ``-1.0`` for cooling at full capacity, ``0.0`` when off.
@@ -948,11 +995,11 @@ class SimpleAirConditionerController(cp.L1ControllerComponent):
         pass
 
     def i_save_state(self) -> None:
-        """Save the current state before a timestep iteration."""
+        """Commit the state the last pass of the previous step left, for every pass of this step."""
         self.previous_state = self.state.clone()
 
     def i_restore_state(self) -> None:
-        """Restore the state from the beginning of the timestep iteration."""
+        """Start the pass from the committed state, discarding whatever an earlier pass of this step wrote."""
         self.state = self.previous_state.clone()
 
     def i_doublecheck(
@@ -974,22 +1021,44 @@ class SimpleAirConditionerController(cp.L1ControllerComponent):
     def i_simulate(
         self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool
     ) -> None:
-        """Simulate one controller timestep using hysteresis control."""
-        if force_convergence:
-            return
+        """Send this step's signal from the committed state and sample the air for the next step.
 
-        t_in_in_celsius = stsv.get_input_value(self.indoor_air_temperature_channel)
-        upper_threshold_in_celsius = self.config.setpoint_temperature_c + self.config.deadband_k
-        lower_threshold_in_celsius = self.config.setpoint_temperature_c - self.config.deadband_k
+        The hysteresis decision reads only :attr:`previous_state`, committed at
+        the end of the previous step, so every pass of a step sends the same
+        signal. This pass's indoor air temperature is stored in the working
+        state and committed by :meth:`i_save_state` for the next step.
 
-        if t_in_in_celsius > upper_threshold_in_celsius:
-            self.state.state = 1  # turn on cooling
-        elif t_in_in_celsius < lower_threshold_in_celsius:
-            self.state.state = 0  # turn off cooling
-        # else: within deadband -> maintain previous state (hysteresis)
+        Args:
+            timestep: Index of the time step being simulated.
+            stsv: The step's values; the indoor air temperature is read from it
+                and the signal is written to it.
+            force_convergence: Unused; the signal is the same in every pass.
+        """
+        del force_convergence
+        decided_state = self.previous_state.clone()
+        committed_indoor_air_temperature_in_celsius = (
+            self.previous_state.indoor_air_temperature_in_celsius
+        )
+        if committed_indoor_air_temperature_in_celsius is not None:
+            upper_threshold_in_celsius = (
+                self.config.setpoint_temperature_c + self.config.deadband_k
+            )
+            lower_threshold_in_celsius = (
+                self.config.setpoint_temperature_c - self.config.deadband_k
+            )
+            if committed_indoor_air_temperature_in_celsius > upper_threshold_in_celsius:
+                decided_state.state = 1  # turn on cooling
+            elif committed_indoor_air_temperature_in_celsius < lower_threshold_in_celsius:
+                decided_state.state = 0  # turn off cooling
+            # else: within deadband -> maintain previous state (hysteresis)
+
+        decided_state.indoor_air_temperature_in_celsius = stsv.get_input_value(
+            self.indoor_air_temperature_channel
+        )
+        self.state = decided_state
 
         # Encode state as signed modulating signal: 0.0 = off, -1.0 = cooling
-        if self.state.state == 1:
+        if decided_state.state == 1:
             modulation = -1.0
         else:
             modulation = 0.0

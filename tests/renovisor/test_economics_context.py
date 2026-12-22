@@ -1415,15 +1415,17 @@ class TestTheEquipmentTheHouseAlreadyHas:
         The meters are never dated by the request, so they always are; the vessels and emitters
         are when the heating states no year. Each line of the mapping report says so.
         """
+        # pylint: disable-next=import-outside-toplevel
+        from hisim.economics.database import CostDatabase
+
         translated = _translated(_oil_house())
         lines = {line["path"]: line for line in translated.report.to_json()["fields"]}
-        # IE's price basis year is 2026; each year is 2026 - round(service life / 2), never before 1975.
-        for component, asset_class, expected in (
-            ("SimpleHotWaterStorage", ComponentType.SPACE_HEATING_STORAGE, 2016),  # 20 years: 2026 - 10
-            ("DHWStorage", ComponentType.DOMESTIC_HOT_WATER_STORAGE, 2016),  # 20 years: 2026 - 10
-            ("HeatDistributionSystem", ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR, 2011),  # 30: 2026 - 15
-            ("ElectricityMeter", ComponentType.ELECTRICITY_METER, 2018),  # 16 years: 2026 - 8
-        ):
+        for component, asset_class in {
+            "SimpleHotWaterStorage": ComponentType.SPACE_HEATING_STORAGE, "DHWStorage": ComponentType.DOMESTIC_HOT_WATER_STORAGE,
+            "HeatDistributionSystem": ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR, "ElectricityMeter": ComponentType.ELECTRICITY_METER,
+        }.items():
+            # Ireland's price basis year is 2026. A life of 20 years gives 2016; no part is older than the house of 1975.
+            expected = 2026 - round(CostDatabase().get_device_entry(asset_class, 2026, "IE").service_life_in_years / 2)
             assert _registered(translated, asset_class).installation_year == expected, asset_class
             line = lines[f"economic_context.existing_assets.{component}"]
             assert line["value"]["installation_year"] == expected

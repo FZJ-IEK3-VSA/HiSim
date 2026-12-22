@@ -148,8 +148,8 @@ class LpgServiceClient:
     gives the service's versions and channels. Over ``https`` the key of :attr:`KEY_ENVIRONMENT_VARIABLE` goes with every
     request; over ``unix`` (``unix:///run/renovisor/backend.sock``) none does, because the worker adds its own.
 
-    A ``GET`` that breaks off is repeated after each of :attr:`PAUSES_BEFORE_REPEATS_IN_SECONDS`, because it changes nothing on
-    the service. A ``POST`` is sent once.
+    A request that breaks off is repeated after each of :attr:`PAUSES_BEFORE_REPEATS_IN_SECONDS`, a submission too: the service
+    names a job by a hash of the engine, the version and the calcspec, so the same submission gives the same job.
     """
 
     #: The environment variable that holds the key. It is read for each request and stored nowhere.
@@ -423,7 +423,7 @@ class LpgServiceClient:
         )
 
     def call(self, method: str, path: str, body: Optional[Dict[str, Any]] = None, until: Optional[float] = None) -> ServiceAnswer:
-        """Send a request, a ``GET`` again if it breaks off (:meth:`repeated`), and return the answer with the key blanked out.
+        """Send a request, again if it breaks off (:meth:`repeated`), and return the answer with the key blanked out.
 
         Args:
             method: the request's method.
@@ -437,8 +437,6 @@ class LpgServiceClient:
         Raises:
             LpgServiceError: as :meth:`call_once`, for the last attempt.
         """
-        if method != "GET":
-            return self.call_once(method, path, body, until)
         return self.repeated(lambda: self.call_once(method, path, body, until), until)
 
     def call_once(self, method: str, path: str, body: Optional[Dict[str, Any]], until: Optional[float]) -> ServiceAnswer:
@@ -707,7 +705,9 @@ class PylpgServiceSource:
     def submitted(self, version: str, calcspec: LpgCalcSpec, end: float) -> ServiceJob:
         """Submit one calcspec and return its job, counting it if the service has to compute it.
 
-        A submission that fails is a failed job: its household is answered with the reason, and the others are submitted.
+        A submission that fails is a failed job: its household is answered with the reason, and the others are submitted. One
+        whose connection breaks is sent again (:meth:`LpgServiceClient.repeated`). If the lost one made the job and it ended
+        before the repeat, the service answers that it was computed before, and it is counted as such.
 
         Args:
             version: the pylpg version.

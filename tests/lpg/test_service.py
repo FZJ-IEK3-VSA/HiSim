@@ -335,9 +335,9 @@ def test_a_result_without_a_required_file_is_refused_by_name(tmp_path: pathlib.P
         assert "lacks Results/SumProfiles.HH1.Warm Water.csv" in Batch.failure(source, tmp_path / "cache", 1).message
 
 
-@pytest.mark.parametrize("request_name", ["versions", "measures", "ask 1", "manifest 1", "download 1"])
+@pytest.mark.parametrize("request_name", ["versions", "measures", "submit", "ask 1", "manifest 1", "download 1"])
 @pytest.mark.parametrize("disturbance", list(Disturbance))
-def test_a_read_that_breaks_off_is_sent_again(
+def test_a_request_that_breaks_off_is_sent_again(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture, request_name: str, disturbance: Disturbance
 ) -> None:
     """Catches one dropped connection in half an hour of waiting failing a household, half a zip taken for the whole, or a silent repeat."""
@@ -349,7 +349,7 @@ def test_a_read_that_breaks_off_is_sent_again(
         profile = Batch.read(source, tmp_path / "cache", 1)[0]
 
     asked = [service.name_of(method, path) for method, path in service.requests]
-    assert asked.count(request_name) == 4 and asked.count("submit") == 1
+    assert asked.count(request_name) == 4 and asked.count("submit") == (4 if request_name == "submit" else 1)
     assert profile.electricity_per_minute_in_kwh == [0.25, 0.125]
     printed = capfd.readouterr()
     assert [f"({number} of 3)" in printed.out + printed.err for number in (1, 2, 3)] == [True] * 3
@@ -369,26 +369,43 @@ def test_a_read_that_keeps_breaking_off_fails_after_the_last_pause(tmp_path: pat
     assert len(service.requests) == 4
 
 
-@pytest.mark.parametrize("disturbance", list(Disturbance))
-def test_a_submission_whose_answer_is_lost_is_not_sent_again(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, disturbance: Disturbance) -> None:
-    """Catches a repeated submission."""
+def test_a_submission_that_keeps_breaking_off_fails_its_household_alone(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a repeat that asks for another calcspec, or one lost submission ending the batch."""
     service = PylpgServiceStandIn(tmp_path / "service")
-    service.disturbances = {"submit": [disturbance]}
+    service.disturbances = {"submit": [Disturbance.DROPPED] * 4}
     with service.install(monkeypatch) as source:
-        assert "POST /api/v1/pylpg/pylpg-20261221-1/simulations" in Batch.failure(source, tmp_path / "cache", 1).message
+        answers = Batch.answers(source, tmp_path / "cache", 1, 2)
+
+    assert isinstance(answers[0], FailedRequest)
+    assert "POST /api/v1/pylpg/pylpg-20261221-1/simulations: the pylpg service gave no complete answer (RemoteDisconnected" in answers[0].message
+    assert isinstance(answers[1], LpgMinuteProfile)
+    assert [calcspec["CalcSpec"]["RandomSeed"] for calcspec in service.submitted] == [1, 1, 1, 1, 2]
+    assert all(calcspec == service.submitted[0] for calcspec in service.submitted[:4])
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 410])
+def test_a_refused_submission_is_not_sent_again(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, status: int) -> None:
+    """Catches a calcspec the service cannot take, or a wrong key, submitted four times."""
+    service = PylpgServiceStandIn(tmp_path / "service")
+    service.jobs = {1: ScriptedJob(refused_with=status)}
+    with service.install(monkeypatch) as source:
+        assert f"answered {status}" in Batch.failure(source, tmp_path / "cache", 1).message
 
     assert service.submissions_and_polls() == ["submit"]
 
 
-def test_no_read_is_sent_again_after_the_wait_for_the_batch_has_ended(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("request_name", ["submit", "ask 1"])
+def test_no_request_is_sent_again_after_the_wait_for_the_batch_has_ended(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, request_name: str
+) -> None:
     """Catches the pauses stretching the wait for a batch beyond its deadline."""
     service = PylpgServiceStandIn(tmp_path / "service")
-    service.disturbances = {"ask 1": [Disturbance.DROPPED] * 9}
+    service.disturbances = {request_name: [Disturbance.DROPPED] * 9}
     with service.install(monkeypatch) as source:
         monkeypatch.setattr(LpgServiceClient, "PAUSES_BEFORE_REPEATS_IN_SECONDS", (0.001, PylpgServiceSource.DEADLINE_IN_SECONDS))
-        assert "job-1: the pylpg service gave no complete answer" in Batch.failure(source, tmp_path / "cache", 1).message
+        assert ": the pylpg service gave no complete answer" in Batch.failure(source, tmp_path / "cache", 1).message
 
-    assert service.submissions_and_polls() == ["submit", "ask 1", "ask 1"]
+    assert service.submissions_and_polls().count(request_name) == 2
 
 
 @pytest.mark.parametrize("status", [401, 403, 404, 410, 500, 503, 504])

@@ -514,9 +514,9 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   nearest class the cost database has), approximated because the room's gable and knee walls keep the facade's
   U-value. Both require their `material`, and without a `thickness_in_mm` take 30 mm and 150 mm, the defaults
   §7.7 proposes and marks TO BE REVIEWED, which their line says. The building's own layers stay listed with the
-  other existing ones. `external_foundation_insulation` stays listed: EN ISO 13370 treats edge insulation as a
-  correction along the floor's perimeter that needs the insulation's depth or width and the perimeter, which
-  neither the request nor the `Building` has.
+  other existing ones. `external_foundation_insulation` is priced but not simulated: EN ISO 13370 treats edge
+  insulation as a correction along the floor's perimeter that needs the insulation's depth or width and the
+  perimeter, which neither the request nor the `Building` has.
 - **Options whose value is a list of records** (the `faces` of `photovoltaic_system` and
   `solar_thermal_system`, the rating points of `air_conditioners`) are accepted, record by record: the faces
   size the PV and the collector (above), the air conditioner is listed as a whole until the twins have its group.
@@ -775,7 +775,8 @@ installation behind it, and its note says so. Ireland has rows for five assessme
 concept, airtightness test, overheating risk, grid capacity check) and the mould-growth add-on, AI estimates of batch
 `2026-12-21_ie_assessments` (two blind estimates per value, `hisim/cost_database/estimates/`), so these
 five measures are acted on, and so are, with rows of later batches, `radiator_reflector_panels`,
-`temperature_control_system`, `white_appliances` and `vehicles`. A measure leaves `not_implemented_yet.yaml` only when Ireland has a row for every class its
+`temperature_control_system`, `white_appliances`, `vehicles`, `shallow_air_tightness_measures`
+and `external_foundation_insulation`. A measure leaves `not_implemented_yet.yaml` only when Ireland has a row for every class its
 options can select, since a plan with an unpriced class loses its totals; until then its rows wait unused, as those of
 the facade finishes do. A request from a country without device data fails its costs.
 

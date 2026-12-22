@@ -390,11 +390,11 @@ class TestTheEnvelopeCostSubjects:
         assert investment.minimum == pytest.approx(band["min_in_euro_per_m2"] * 173.0)
         assert investment.maximum == pytest.approx(band["max_in_euro_per_m2"] * 173.0)
 
-    def test_only_envelope_measures_are_priced_from_the_request(self) -> None:
-        """A block on any other measure is reported unread, not priced (not_implemented_yet.yaml)."""
+    def test_only_area_sized_measures_are_priced_from_the_request(self) -> None:
+        """The envelope measures and the two economics-only ones priced per m2; any other block is reported unread."""
         assert set(EconomicContextBuilder.PRICED_FROM_REQUEST) == set(MeasureRegistry.INSULATION) | set(
             EnvelopeAssets.UNIT_REPLACEMENTS
-        )
+        ) | {"shallow_air_tightness_measures", "external_foundation_insulation"}
         document = _mockup()
         for measure in document["package"]["measures"]:
             measure.setdefault("cost", {"min_in_euro_per_m2": 1, "max_in_euro_per_m2": 2, "source": "materials.yaml measure_costs IE, a test / a band"})

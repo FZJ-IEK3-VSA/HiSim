@@ -192,6 +192,10 @@
   note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
   tracked: hisim-route-e-existing-layers-8b5d
 
+- path: home_inventory.already_performed_measures.external_foundation_insulation
+  note: "Not applied: insulation the foundation edge already has lowers the floor's heat loss along its perimeter, and HiSim's floor has no perimeter."
+  tracked: hisim-foundation-edge-insulation-d7c2
+
 # --- Location ---------------------------------------------------------------------------------
 
 - path: home_inventory.location.eircode_or_postcode
@@ -661,10 +665,6 @@
   note: Ventilation is not configurable in HiSim; the Building reads the air-change rate from the TABULA row.
   tracked: hisim-component-physics-4g9.6
 
-- measure: shallow_air_tightness_measures
-  note: No infiltration parameter on Building.
-  tracked: hisim-component-physics-4g9.6
-
 - measure: diy_sealing_of_air_leaks
   note: No infiltration parameter on Building.
   tracked: hisim-component-physics-4g9.6
@@ -683,11 +683,19 @@
 
 # --- The measures of contract 12da9bb HiSim has no model for: economics-only (EconomicsOnly.SPECS), listed until priced
 
-# The foundation edge is no layer in series: EN ISO 13370 gives edge insulation as a perimeter correction
-# (a linear thermal transmittance) that needs inputs neither the request nor the Building has.
-- measure: external_foundation_insulation
-  note: "Not modelled: insulation at the foundation edge lowers the ground floor's heat loss along its perimeter only, by an amount EN ISO 13370 computes from the insulation's depth or width, the floor's perimeter and the ground's conductivity (and a skirting under a suspended floor changes the ventilation of the space beneath it). The request states no depth or width and HiSim's floor has no perimeter, so the floor keeps its U-value."
+# The foundation edge is priced per m2 of its strip and not simulated: EN ISO 13370 gives edge insulation as a perimeter
+# correction (a linear thermal transmittance) that needs inputs neither the request nor the Building has.
+- measure: external_foundation_insulation.thickness_in_mm
+  note: "Not modelled: EN ISO 13370 computes the effect of edge insulation from its depth or width, the floor's perimeter and the ground's conductivity, which neither the request nor HiSim's floor states; the price is for one thickness."
   tracked: hisim-foundation-edge-insulation-d7c2
+
+- measure: external_foundation_insulation.declared_thermal_conductivity_in_w_per_m_k
+  note: "Not modelled: EN ISO 13370 computes the effect of edge insulation from its depth or width, the floor's perimeter and the ground's conductivity, which neither the request nor HiSim's floor states."
+  tracked: hisim-foundation-edge-insulation-d7c2
+
+- measure: external_foundation_insulation.installation_year
+  note: No HiSim parameter for the age of a new insulation layer.
+  tracked: hisim-9mma
 
 - measure: facade_surface
   note: No facade surface in HiSim; its condition and finish change nothing the simulation models.

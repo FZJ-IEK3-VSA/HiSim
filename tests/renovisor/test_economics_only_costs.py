@@ -448,10 +448,10 @@ class TestTheEngine:
         return resolve_device(subject, facts, context, register, ProvenanceLedger(), CostDatabase(), self.PARAMETERS, 2026, 2026)
 
     def test_air_sealing_costs_the_row_s_price_over_the_floor_area(self) -> None:
-        """140 m2 at the row's 9 to 20 EUR/m2."""
+        """140 m2 at the row's 4 to 45 EUR/m2."""
         costing = self.resolve("shallow_air_tightness_measures", facts_of({"id": "shallow_air_tightness_measures"}))
 
-        assert (costing.device_cost.minimum, costing.device_cost.maximum) == pytest.approx((140.0 * 9.0, 140.0 * 20.0))
+        assert (costing.device_cost.minimum, costing.device_cost.maximum) == pytest.approx((140.0 * 4.0, 140.0 * 45.0))
 
     def test_an_unpriced_subject_without_a_row_resolves_at_zero(self) -> None:
         """The overrides a rowless class needs are all there, so the engine books it rather than failing."""
@@ -474,7 +474,7 @@ class TestTheEngine:
 class TestTheBuilder:
     """The builder puts the subjects into the economic context, and only for measures a stage acts on."""
 
-    ENTRIES = ({"id": "consumer_unit"}, {"id": "shallow_air_tightness_measures"})
+    ENTRIES = ({"id": "consumer_unit"}, {"id": "diy_sealing_of_air_leaks"})
 
     @staticmethod
     def build(request: Request, whitelist: Whitelist) -> EconomicContextResult:
@@ -486,14 +486,14 @@ class TestTheBuilder:
         """With the committed list both measures are ``not_implemented_yet``: no subject, no fact, no register entry."""
         result = self.build(request_with(*self.ENTRIES), Whitelist.load())
 
-        assert {"consumer_unit", "shallow_air_tightness_measures"} & set(result.subjects) == set()
+        assert {"consumer_unit", "diy_sealing_of_air_leaks"} & set(result.subjects) == set()
 
     def test_an_acted_on_measure_s_subject_is_in_the_context(self) -> None:
         """Without the entries both subjects are cost facts of the context, each named by its measure."""
         result = self.build(request_with(*self.ENTRIES), acting_on_everything())
         subjects = {item.subject for item in result.context.extra_cost_facts}
 
-        assert {"consumer_unit", "shallow_air_tightness_measures"} <= subjects
+        assert {"consumer_unit", "diy_sealing_of_air_leaks"} <= subjects
         assert result.subjects["consumer_unit"] == "consumer_unit"
 
 

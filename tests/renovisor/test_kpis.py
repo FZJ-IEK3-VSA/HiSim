@@ -23,7 +23,8 @@ import pytest
 from hisim.renovisor.apply import AddedLayer
 from hisim.components.building.building import Building
 from hisim.config import ComponentID, DisplayConfig
-from hisim.economics.provenance import ParameterOrigin, StatedProvenance
+from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass, HumanCheck
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, StatedProvenance
 from hisim.postprocessing.kpi_computation.kpi_address import KpiAddress
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
 from hisim.renovisor.capabilities import ProbeSet
@@ -382,37 +383,75 @@ def test_the_map_pane_describes_every_kpi_field() -> None:
     assert described == {field.value for field in KpiField}
 
 
+class Checks:
+    """The check an emission factor an AI set carries once a person checked it."""
+
+    CHECK = HumanCheck(checked_by="A. Person", checked_on=datetime.date(2027, 1, 15), what_was_checked="the factor against its source")
+
+
+def emission_inputs(author: EvidenceAuthor) -> LifecycleCo2:
+    """Return the engine's CO2 accounting of one electricity bill, its emission factor set by `author`."""
+    ledger = ProvenanceLedger()
+    factor = ledger.record(
+        ParameterProvenance(
+            parameter="energy_prices_IE.ELECTRICITY@2026.emission_factor_in_kg_per_kwh", value=0.28, origin=ParameterOrigin.DATABASE_ENTRY,
+            unit="kg/kWh", source_ids=("src_ai_estimates",), evidence_class=EvidenceClass.JUDGEMENT, author=author,
+            checked=Checks.CHECK if author is EvidenceAuthor.AI_CHECKED_BY_HUMAN else None,
+        )
+    )
+    bought = ledger.record(
+        ParameterProvenance(parameter="simulation.ELECTRICITY.energy_bought", value=8928.6, origin=ParameterOrigin.SIMULATION_OUTPUT, unit="kWh/a", detail="a test")
+    )
+    return LifecycleCo2(
+        {
+            "operational_co2_by_year_in_kg": [0.0, 2500.0, 2500.0],
+            "operational_co2_by_carrier_in_kg": {"ELECTRICITY": 50000.0},
+            "emission_factor_by_carrier_in_kg_per_kwh": {"ELECTRICITY": 0.28},
+            "operational_provenance_ids_by_carrier": {"ELECTRICITY": [bought, factor]},
+        },
+        ledger,
+    )
+
+
 def test_emissions_come_from_the_cost_engine_with_the_dwellings_own_factors() -> None:
     """The legacy CO2 KPI is not read: its factor table has rows for DE and AT only.
 
     The cost engine prices and weighs the run against ``energy_prices_<country>.json`` for the
     country the economic parameters name, so an Irish dwelling's operational carbon is Ireland's
-    grid. Over a whole year the figure is a measurement of the run and therefore ``SIMULATED``.
+    grid. Over a whole year, with a reviewed emission factor, the figure is a measurement of the run and
+    therefore ``SIMULATED``; its inputs are the factor and the energy bought.
     """
-    co2 = LifecycleCo2(
-        {
-            "operational_co2_by_year_in_kg": [0.0, 2500.0, 2500.0],
-            "operational_co2_by_carrier_in_kg": {"ELECTRICITY": 50000.0},
-            "emission_factor_by_carrier_in_kg_per_kwh": {"ELECTRICITY": 0.28},
-        }
-    )
-
-    block = build(document_of({}), a_full_year(), layers_of(), co2)
+    block = build(document_of({}), a_full_year(), layers_of(), emission_inputs(EvidenceAuthor.HUMAN))
 
     value = block.values[KpiField.EMISSIONS.value]
     assert value["value"] == pytest.approx(2500.0)
-    assert value["provenance"] == Provenance.SIMULATED.value
+    assert (value["provenance"], value["partial_reasons"]) == (Provenance.SIMULATED.value, [])
     assert "IE" in value["source"]
     assert "ELECTRICITY at 0.28 kg/kWh" in value["source"]
+    assert [record.parameter for record in block.inputs[KpiField.EMISSIONS.value]] == [
+        "energy_prices_IE.ELECTRICITY@2026.emission_factor_in_kg_per_kwh", "simulation.ELECTRICITY.energy_bought"
+    ]
 
 
-def test_emissions_are_partial_over_a_part_year_and_absent_without_the_engine() -> None:
-    """A part-year figure is the engine's extrapolation; no engine export means no figure."""
-    co2 = LifecycleCo2({"operational_co2_by_year_in_kg": [0.0, 2500.0]})
+@pytest.mark.parametrize(
+    "author, full_year, reasons",
+    [
+        (EvidenceAuthor.AI, True, ["unreviewed_input"]),
+        (EvidenceAuthor.AI_CHECKED_BY_HUMAN, True, []),
+        (EvidenceAuthor.HUMAN, False, ["short_run"]),
+        (EvidenceAuthor.AI, False, ["short_run", "unreviewed_input"]),
+    ],
+)
+def test_emissions_are_partial_over_a_part_year_or_on_an_unreviewed_factor(author, full_year, reasons) -> None:
+    """A part-year figure is the engine's extrapolation; an emission factor an AI set and nobody checked is unreviewed."""
+    block = build(document_of({}), a_full_year() if full_year else one_day(), layers_of(), emission_inputs(author))
+    value = block.values[KpiField.EMISSIONS.value]
+    assert value["partial_reasons"] == reasons
+    assert value["provenance"] == (Provenance.PARTIAL.value if reasons else Provenance.SIMULATED.value)
 
-    partial = build(document_of({}), one_day(), layers_of(), co2)
-    assert partial.values[KpiField.EMISSIONS.value]["provenance"] == Provenance.PARTIAL.value
 
+def test_emissions_are_absent_without_the_engine() -> None:
+    """No engine export means no figure."""
     absent = build(document_of({}), a_full_year(), layers_of(), None)
     assert KpiField.EMISSIONS.value not in absent.values
     reasons = {entry.field: entry.reason for entry in absent.missing}

@@ -17,7 +17,7 @@ import pytest
 from hisim.economics.evidence_vocabulary import EvidenceAuthor, HumanCheck
 from hisim.economics.financing import FinancingPlan
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
-from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ResolvedSource
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger, ResolvedSource
 from hisim.economics.staged import StagedEvaluator
 from hisim.economics.staged_document import StagedDocument
 from hisim.economics.staged_inputs import PlanAttribution, StagedInputs
@@ -190,7 +190,23 @@ class TestTheEntries:
     def test_a_pointer_without_a_stage_fails(self):
         """In a staged plan every pointer names the stage whose request it points into."""
         with pytest.raises(ValueError, match="names no stage"):
-            StagedInputs.input_entry(7, _pointed(None), "Wall insulation, stated price")
+            StagedInputs.assert_pointer_names_stage(7, _pointed(None))
+
+    def test_a_pointer_with_its_stage_and_a_value_without_a_pointer_pass(self):
+        """Stage 0 is a stage, and a value no request states needs none."""
+        StagedInputs.assert_pointer_names_stage(7, _pointed(0))
+        StagedInputs.assert_pointer_names_stage(7, replace(_pointed(None), request_pointer=None))
+
+    def test_a_document_checks_the_stage_of_its_inputs(self, result):
+        """A plan whose ledger lost the stage of a pointed input is refused; without the check the document would not say which request to open."""
+        ledger = ProvenanceLedger()
+        cited = {record_id for entry in result.plan.timeline.entries for record_id in entry.provenance_ids}
+        for index, record in enumerate(result.ledger.records):
+            ledger.record(_pointed(None) if index == min(cited) else record)
+        without = replace(result, plan=replace(result.plan, ledger=ledger))
+        document = StagedDocument(result, Plan.PARAMETERS, Plan.PERSPECTIVE, measure_ids=Plan.MEASURE_IDS).to_json()
+        with pytest.raises(ValueError, match="names no stage"):
+            StagedInputs(without, Plan.MEASURE_IDS).sections(document)
 
     def test_a_check_is_written_as_signed(self):
         """The `checked` block of an AI value a person checked."""

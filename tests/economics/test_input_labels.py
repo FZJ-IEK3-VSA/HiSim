@@ -75,7 +75,9 @@ def _labels(names: InputNames, subjects: Optional[SubjectNaming] = None, scheme_
         },
         measure_ids={"hot_water_tank_and_pipe_insulation": "hot_water_tank_and_pipe_insulation", "PVSystem": "photovoltaic_system"},
     )
-    return InputLabels(names, naming, scheme_names or {"IE_SEAI_SOLAR_PV": "SEAI solar PV grant", "SOFT_LOAN": "Soft loan"})
+    return InputLabels(
+        names, naming, scheme_names or {"IE_SEAI_SOLAR_PV": "SEAI solar PV grant", "SOFT_LOAN": "Soft loan"}, {"eps_rigid_board": "EPS Rigid board"}
+    )
 
 
 class TestOneLabelPerKindOfParameter:
@@ -115,6 +117,9 @@ class TestOneLabelPerKindOfParameter:
             ("PVSystem#increment_stage2.count", 1.0, "1", "Photovoltaics, number of units"),
             ("Envelope.Windows.technical_attributes.u_value", 0.8, "W/(m2*K)", "Triple-glazed windows, U-value"),
             ("hot_water_tank_and_pipe_insulation.quoted_purchase_in_euro", 450.0, "EUR", "Hot water tank and pipe insulation, quoted price"),
+            ("materials.eps_rigid_board.co2_footprint_a1_a3_c3_c4_kg_m2", 21.2, "kg/m2", "EPS Rigid board, CO2 footprint per m2"),
+            ("envelope.facade.area_in_m2", 140.0, "m2", "Facade, area"),
+            ("envelope.window.area_in_m2", 20.0, "m2", "Windows, area"),
         ],
     )
     def test_the_label(self, names, parameter, value, unit, label):
@@ -146,6 +151,10 @@ class TestWhatCannotBeNamedIsRefused:
             ("simulation.energy_bought", 1.0, "kWh/a"),
             ("UnknownSubject.size", 1.0, "kW"),
             ("PVSystem.no_such_field", 1.0, "1"),
+            ("materials.unnamed_board.co2_footprint_a1_a3_c3_c4_kg_m2", 1.0, "kg/m2"),
+            ("materials.eps_rigid_board.no_such_property", 1.0, "1"),
+            ("envelope.chimney.area_in_m2", 1.0, "m2"),
+            ("envelope.facade.u_value", 1.0, "W/(m2*K)"),
         ],
     )
     def test_it_raises(self, names, parameter, value, unit):

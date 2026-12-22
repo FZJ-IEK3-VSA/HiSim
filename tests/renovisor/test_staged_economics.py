@@ -24,6 +24,7 @@ from hisim.economics.staged_document import StagedDocument
 from hisim.economics.subsidies import SchemeMaximumNotes, SubsidyCatalog
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.request import CatalogueTable
+from hisim.renovisor.result_inputs import ResultInputs
 from hisim.renovisor.run import Calculation, ExitCode
 from hisim.renovisor.simulation import Period, SimulationSetup
 
@@ -600,6 +601,38 @@ class TestTheRequestPointers:
             assert resolve(requests[record["request_stage"]], record["request_pointer"]) is not None, record
         unpointed = [record for ledger in ledgers.values() for record in ledger["records"] if record["request_pointer"] is None]
         assert all(record["request_stage"] is None for record in unpointed)
+
+
+class TestTheResultInputs:
+    """`result.json` of each run lists the inputs of its CO2 figures and says why a leaf is PARTIAL (schema 1)."""
+
+    def test_the_version_comes_first_and_the_sections_last(self, runs) -> None:
+        """Only keys are added; the three sections hold the economics document's shapes."""
+        _directory, baseline, package = runs
+        for job in (baseline, package):
+            document = json.loads((job / "result.json").read_text(encoding="utf-8"))
+            assert list(document)[0] == "schema_version" and document["schema_version"] == ResultInputs.SCHEMA_VERSION
+            assert list(document)[-3:] == ["input_values", "input_sources", "value_inputs"]
+            ResultInputs.validate({key: document[key] for key in ("input_values", "input_sources", "value_inputs")})
+
+    def test_the_package_lists_its_emissions_and_its_embodied_carbon(self, runs) -> None:
+        """Electricity's factor and energy, then the insulation's footprint and area, numbered by first citation."""
+        _directory, _baseline, package = runs
+        document = json.loads((package / "result.json").read_text(encoding="utf-8"))
+        assert document["value_inputs"] == {"/kpis/emissions_in_kg_co2_per_year": [0, 1], "/kpis/embodied_co2_in_kg": [2, 3]}
+        assert [entry["origin"] for entry in document["input_values"]] == ["SIMULATION_OUTPUT", "DATABASE_ENTRY", "REQUEST", "REQUEST"]
+        request = json.loads((_directory / "package.json").read_text(encoding="utf-8"))
+        for entry in document["input_values"]:
+            assert entry["request_stage"] is None
+            assert entry["request_pointer"] is None or resolve(request, entry["request_pointer"]) is not None
+
+    def test_the_emissions_rest_on_an_ai_estimate_and_a_short_run(self, runs) -> None:
+        """The Irish emission factors are AI estimates nobody checked, and the run is one day."""
+        _directory, baseline, package = runs
+        for job in (baseline, package):
+            kpis = json.loads((job / "result.json").read_text(encoding="utf-8"))["kpis"]
+            assert kpis["emissions_in_kg_co2_per_year"]["partial_reasons"] == ["short_run", "unreviewed_input"]
+            assert kpis["energy_demand_in_kilowatt_hour_per_year"]["partial_reasons"] == ["short_run"]
 
 
 class TestTheEquipmentTheHouseAlreadyHas:

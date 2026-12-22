@@ -384,6 +384,15 @@ line names.
   (b) the hours the supply stayed 2 K below the curve, (c) the hours and energy the emitters fell
   short of the demand, and (d) the backup rod's electricity and its share of the heat pump's heat
   (space heating and hot water together). A generator that cannot reach T_dd runs anyway (D6).
+- `result.json` states `schema_version: 1` (renovisorissues #145; it stated none before). Every KPI leaf carries
+  `partial_reasons`, empty unless the leaf is `PARTIAL`: `short_run` (the period is shorter than a year and the
+  figure was extrapolated) and `unreviewed_input` (an input is a cost-database value whose author is `ai`, such as
+  the Irish emission factors; D18), so the operational CO2 is `PARTIAL` on a full-year run too. The document ends
+  with `input_values`, `input_sources` and `value_inputs` in the shape of `economics_result.json`'s
+  (`hisim/renovisor/result_inputs.py`): the operational CO2 lists per carrier its emission factor and the energy
+  bought, the embodied carbon per layer the material's footprint and the element's area. Its ids are the
+  document's own, 0, 1, 2, ... in order of first citation, because the records come from two ledgers; no input
+  names a stage.
 - **A Dutch heat pump builds at -10 °C**: the sourced capacity law rates the pooled air/water
   machine at NL's -10 °C design temperature like any other, so the former "COP too low!" refusal
   is gone (bead hisim-component-physics-4g9.136). Every NL run still stops at exit 5 today for

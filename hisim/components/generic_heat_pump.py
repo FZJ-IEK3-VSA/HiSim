@@ -9,8 +9,9 @@ This module contains the following classes:
 
 # Generic/Built-in
 import copy
+from dataclasses import dataclass, replace
+from enum import Enum
 from typing import List, Any, Optional
-from dataclasses import dataclass
 import numpy as np
 from dataclasses_json import dataclass_json
 import pandas as pd
@@ -27,6 +28,16 @@ from hisim.energy_port import EnergyPort
 from hisim.simulationparameters import SimulationParameters
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
+
+
+def _validated_heat_pump_control_mode(mode: Any) -> int:
+    """Return ``mode`` after refusing anything but 1 (heating only) or 2 (heating and cooling)."""
+    if isinstance(mode, bool) or mode not in (1, 2):
+        raise ValueError(
+            "GenericHeatPumpController mode must be 1 (heating only) or 2 (heating and cooling), "
+            f"got {mode!r}."
+        )
+    return int(mode)
 
 
 @dataclass_json
@@ -150,6 +161,10 @@ class GenericHeatPumpControllerConfig(ConfigBase):
     offset_in_celsius: float = 0.5
     #: Which control law runs: 1 heats only, 2 heats and cools.
     mode: int = 2
+
+    def __post_init__(self) -> None:
+        """Refuse a control law other than 1 (heating only) or 2 (heating and cooling)."""
+        self.mode = _validated_heat_pump_control_mode(self.mode)
 
     @preset
     @classmethod
@@ -811,12 +826,45 @@ class GenericHeatPump(cp.PhysicsComponent):
         return []
 
 
+class GenericHeatPumpControllerMode(str, Enum):
+    """The mode of the generic heat pump: off, heating or cooling."""
+
+    OFF = "off"
+    HEATING = "heating"
+    COOLING = "cooling"
+
+
+@dataclass
+class GenericHeatPumpControllerState:
+    """The controller's mode and the inputs it sampled at the end of the previous step.
+
+    The controller decides each step on the temperature and electricity balance committed at the
+    end of the previous step, and samples this step's values for the next decision. Keeping both
+    in one state means ``i_save_state`` commits the whole memory and ``i_restore_state`` resets
+    every pass of a step to the same starting point.
+    """
+
+    #: Whether the heat pump is off, heating or cooling.
+    mode: GenericHeatPumpControllerMode = GenericHeatPumpControllerMode.OFF
+    #: The building thermal-mass temperature sampled in the last pass, in °C; None before the first sample.
+    temperature_mean_in_celsius: Optional[float] = None
+    #: The electricity balance (production minus consumption) sampled in the last pass, in W: positive is
+    #: surplus and negative is grid import; None before the first sample.
+    electricity_input_in_watt: Optional[float] = None
+
+
 class GenericHeatPumpController(cp.L1ControllerComponent):
     """Heat Pump Controller.
 
     It takes data from other
     components and sends signal to the heat pump for
     activation or deactivation.
+
+    Like :class:`hisim.components.air_conditioner.AirConditionerController`, it samples the
+    building's thermal-mass temperature and the electricity balance once per step and decides
+    the next step on the sample committed at the end of the previous step. Every pass of a step
+    therefore sends the same signal, and the result does not depend on how the step's iteration
+    starts.
 
     Parameters
     ----------
@@ -893,8 +941,6 @@ class GenericHeatPumpController(cp.L1ControllerComponent):
 
         self.add_default_connections(self.get_default_connections_from_building())
         self.add_default_connections(self.get_default_connections_from_electricity_meter())
-        self.controller_heatpumpmode: Any
-        self.previous_heatpump_mode: Any
 
     def get_default_connections_from_building(self) -> List[cp.ComponentConnection]:
         """Get building default connections."""
@@ -927,34 +973,34 @@ class GenericHeatPumpController(cp.L1ControllerComponent):
         temperature_air_heating_in_celsius: float,
         temperature_air_cooling_in_celsius: float,
         offset_in_celsius: float,
-        mode: float,
+        mode: int,
     ) -> None:
         """Build function.
 
-        The function sets important constants and parameters for the calculations.
+        The function sets important constants and parameters for the calculations and refuses a
+        control-law mode other than 1 or 2.
         """
-        # Sth
-        self.controller_heatpumpmode = "off"
-        self.previous_heatpump_mode = self.controller_heatpumpmode
+        self.state = GenericHeatPumpControllerState()
+        self.previous_state = replace(self.state)
 
         # Configuration
         self.temperature_set_heating_in_celsius = temperature_air_heating_in_celsius
         self.temperature_set_cooling_in_celsius = temperature_air_cooling_in_celsius
         self.offset_in_celsius = offset_in_celsius
 
-        self.mode = mode
+        self.mode = _validated_heat_pump_control_mode(mode)
 
     def i_prepare_simulation(self) -> None:
         """Prepare the simulation."""
         pass
 
     def i_save_state(self) -> None:
-        """Save the current state."""
-        self.previous_heatpump_mode = self.controller_heatpumpmode
+        """Commit the state the last pass of the previous step left, for every pass of this step."""
+        self.previous_state = replace(self.state)
 
     def i_restore_state(self) -> None:
-        """Restore the previous state."""
-        self.controller_heatpumpmode = self.previous_heatpump_mode
+        """Start the pass from the committed state, discarding what an earlier pass of this step wrote."""
+        self.state = replace(self.previous_state)
 
     def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
         """Doublecheck."""
@@ -965,87 +1011,122 @@ class GenericHeatPumpController(cp.L1ControllerComponent):
         return self.heatpump_controller_config.get_string_dict()
 
     def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
-        """Simulate the heat pump comtroller."""
-        # check demand, and change state of self.has_heating_demand, and self._has_cooling_demand
-        if force_convergence:
-            pass
-        else:
-            # Retrieves inputs
-            temperature_mean_old_in_celsius = stsv.get_input_value(self.temperature_mean_channel)
-            electricity_input_in_watt = stsv.get_input_value(self.electricity_input_channel)
+        """Send this step's signal, decided on the committed state, and sample the inputs for the next step.
 
-            if self.mode == 1:
-                self.conditions(temperature_mean_old_in_celsius)
-            elif self.mode == 2:
-                self.smart_conditions(temperature_mean_old_in_celsius, electricity_input_in_watt)
-
-        if self.controller_heatpumpmode == "heating":
+        The decision reads only :attr:`previous_state`, so every pass of a step sends the same
+        signal and forced convergence changes nothing. The temperature and electricity balance
+        this pass reads are stored in the working state, and the last pass's values are what the
+        next step decides on.
+        """
+        decided_state = self.decide(self.previous_state)
+        self.state = replace(
+            decided_state,
+            temperature_mean_in_celsius=stsv.get_input_value(self.temperature_mean_channel),
+            electricity_input_in_watt=stsv.get_input_value(self.electricity_input_channel),
+        )
+        if decided_state.mode == GenericHeatPumpControllerMode.HEATING:
             state = 1
-        elif self.controller_heatpumpmode == "cooling":
+        elif decided_state.mode == GenericHeatPumpControllerMode.COOLING:
             state = -1
-        elif self.controller_heatpumpmode == "off":
+        elif decided_state.mode == GenericHeatPumpControllerMode.OFF:
             state = 0
+        else:
+            raise ValueError(
+                f"{self.component_name}: unknown heat pump controller mode {decided_state.mode!r}."
+            )
         stsv.set_output_value(self.state_channel, state)
 
-    def conditions(self, set_temperature_in_celsius: float) -> None:
-        """Set conditions for the heat pump controller mode."""
+    def decide(self, committed_state: GenericHeatPumpControllerState) -> GenericHeatPumpControllerState:
+        """Return this step's mode decided from the state committed at the end of the previous step.
+
+        Before the first sample the controller stays as it is. The returned state keeps the
+        committed samples; :meth:`i_simulate` replaces them with the values of the current pass.
+
+        Raises:
+            ValueError: If the configured control mode is neither 1 nor 2.
+        """
+        _validated_heat_pump_control_mode(self.mode)
+        if (
+            committed_state.temperature_mean_in_celsius is None
+            or committed_state.electricity_input_in_watt is None
+        ):
+            return replace(committed_state)
+
+        decided_mode = committed_state.mode
+        if self.mode == 1:
+            decided_mode = self.conditions(
+                committed_state.mode, committed_state.temperature_mean_in_celsius
+            )
+        elif self.mode == 2:
+            decided_mode = self.smart_conditions(
+                committed_state.mode,
+                committed_state.temperature_mean_in_celsius,
+                committed_state.electricity_input_in_watt,
+            )
+        else:
+            raise ValueError(
+                f"{self.component_name}: unknown heat pump controller mode {self.mode!r}."
+            )
+        return replace(committed_state, mode=decided_mode)
+
+    def conditions(
+        self,
+        current_mode: GenericHeatPumpControllerMode,
+        temperature_mean_in_celsius: float,
+    ) -> GenericHeatPumpControllerMode:
+        """Return the heat-only mode after comparing the sampled temperature with the heating set point.
+
+        Mode 1 never cools: the cooling set point is not read, and a committed cooling mode is
+        cleared so the heating-only law cannot command cooling on any input.
+        """
         maximum_heating_set_temperature_in_celsius = self.temperature_set_heating_in_celsius + self.offset_in_celsius
         minimum_heating_set_temperature_in_celsius = self.temperature_set_heating_in_celsius
-        minimum_cooling_set_temperature_in_celsius = self.temperature_set_cooling_in_celsius - self.offset_in_celsius
-        maximum_cooling_set_temperature_in_celsius = self.temperature_set_cooling_in_celsius
+        if current_mode == GenericHeatPumpControllerMode.COOLING:
+            current_mode = GenericHeatPumpControllerMode.OFF
 
-        if self.controller_heatpumpmode == "heating":  # and daily_avg_temp < 15:
-            if set_temperature_in_celsius > maximum_heating_set_temperature_in_celsius:  # 23
-                self.controller_heatpumpmode = "off"
-                return
-        if self.controller_heatpumpmode == "cooling":
-            if set_temperature_in_celsius < minimum_cooling_set_temperature_in_celsius:  # 24
-                self.controller_heatpumpmode = "off"
-                return
-        if self.controller_heatpumpmode == "off":
-            # if pvs_surplus > ? and air_temp < minimum_heating_air + 2:
-            if set_temperature_in_celsius < minimum_heating_set_temperature_in_celsius:  # 21
-                self.controller_heatpumpmode = "heating"
-                return
-            if set_temperature_in_celsius > maximum_cooling_set_temperature_in_celsius:  # 26
-                self.controller_heatpumpmode = "cooling"
-                return
+        if current_mode == GenericHeatPumpControllerMode.HEATING:
+            if temperature_mean_in_celsius > maximum_heating_set_temperature_in_celsius:
+                return GenericHeatPumpControllerMode.OFF
+        if current_mode == GenericHeatPumpControllerMode.OFF:
+            if temperature_mean_in_celsius < minimum_heating_set_temperature_in_celsius:
+                return GenericHeatPumpControllerMode.HEATING
+        return current_mode
 
-    def smart_conditions(self, set_temperature_in_celsius: float, electricity_input_in_watt: float) -> None:
-        """Set smart conditions for the heat pump controller mode."""
+    def smart_conditions(
+        self,
+        current_mode: GenericHeatPumpControllerMode,
+        temperature_mean_in_celsius: float,
+        electricity_input_in_watt: float,
+    ) -> GenericHeatPumpControllerMode:
+        """Return the heat-or-cool mode, widening the heating band on a negative electricity balance.
+
+        ``electricity_input_in_watt`` is the meter's balance, production minus consumption.
+        The widening currently triggers on a negative (grid import) balance; the sign
+        convention is tracked separately.
+        """
         smart_offset_upper_in_celsius = 3
         smart_offset_lower_in_celsius = 0.5
         maximum_heating_set_temperature_in_celsius = self.temperature_set_heating_in_celsius + self.offset_in_celsius
         if electricity_input_in_watt < 0:
             maximum_heating_set_temperature_in_celsius += smart_offset_upper_in_celsius
-        # maximum_heating_set_temp = self.t_set_heating
         minimum_heating_set_temperature_in_celsius = self.temperature_set_heating_in_celsius
         if electricity_input_in_watt < 0:
             minimum_heating_set_temperature_in_celsius += smart_offset_lower_in_celsius
         minimum_cooling_set_temperature_in_celsius = self.temperature_set_cooling_in_celsius - self.offset_in_celsius
-        # minimum_cooling_set_temp = self.t_set_cooling
         maximum_cooling_set_temperature_in_celsius = self.temperature_set_cooling_in_celsius
 
-        if self.controller_heatpumpmode == "heating":  # and daily_avg_temp < 15:
-            if set_temperature_in_celsius > maximum_heating_set_temperature_in_celsius:  # 23
-                self.controller_heatpumpmode = "off"
-                return
-        if self.controller_heatpumpmode == "cooling":
-            if set_temperature_in_celsius < minimum_cooling_set_temperature_in_celsius:  # 24
-                self.controller_heatpumpmode = "off"
-                return
-        if self.controller_heatpumpmode == "off":
-            # if pvs_surplus > ? and air_temp < minimum_heating_air + 2:
-            if set_temperature_in_celsius < minimum_heating_set_temperature_in_celsius:  # 21
-                self.controller_heatpumpmode = "heating"
-                return
-            if set_temperature_in_celsius > maximum_cooling_set_temperature_in_celsius:  # 26
-                self.controller_heatpumpmode = "cooling"
-                return
-
-        # if timestep >= 60*24*30*3 and timestep <= 60*24*30*9:  #    state = 0
-
-        # log.information("Final state: {}\n".format(state))
+        if current_mode == GenericHeatPumpControllerMode.HEATING:
+            if temperature_mean_in_celsius > maximum_heating_set_temperature_in_celsius:
+                return GenericHeatPumpControllerMode.OFF
+        if current_mode == GenericHeatPumpControllerMode.COOLING:
+            if temperature_mean_in_celsius < minimum_cooling_set_temperature_in_celsius:
+                return GenericHeatPumpControllerMode.OFF
+        if current_mode == GenericHeatPumpControllerMode.OFF:
+            if temperature_mean_in_celsius < minimum_heating_set_temperature_in_celsius:
+                return GenericHeatPumpControllerMode.HEATING
+            if temperature_mean_in_celsius > maximum_cooling_set_temperature_in_celsius:
+                return GenericHeatPumpControllerMode.COOLING
+        return current_mode
 
     def prin1t_outpu1t(self, t_m_in_celsius: float, state: Any) -> None:
         """Print output of heat pump controller."""

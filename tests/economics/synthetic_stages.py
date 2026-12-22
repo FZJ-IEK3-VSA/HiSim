@@ -282,10 +282,12 @@ def always_eligible_scheme(
 
     Returns:
         The scheme, for :attr:`SyntheticPlan.COUNTRY`, covering the heat pump and the envelope
-        measure, installed or replacing, with no condition.
+        measure, installed or replacing, with no condition. It is named "Synthetic scheme <id>", since a
+        published input of a scheme is labelled with the scheme's display name.
     """
     return SubsidyScheme(
         id=scheme_id,
+        display_name=f"Synthetic scheme {scheme_id}",
         country=SyntheticPlan.COUNTRY,
         region=None,
         valid_from="1900-01-01",

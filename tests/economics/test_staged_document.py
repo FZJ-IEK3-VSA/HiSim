@@ -528,15 +528,16 @@ class TestTheDocumentShape:
         ``max_amount_in_euro`` on every ``subsidies[]`` row; version 7 (2026-09-27, renovisorissues
         #59, hisim-ryw1) requires ``replaces_subjects`` on every ``by_subject`` row, and its
         reference renews the building fabric, so its reference totals are not a version 6's;
-        version 8 (2026-10-03, hisim-declarative-systems-b3b.1) requires ``source`` on every ``by_subject`` row. A
+        version 8 (2026-10-03, hisim-declarative-systems-b3b.1) requires ``source`` on every ``by_subject`` row;
+        version 14 (2026-12-21, renovisorissues #145) requires ``input_values``, ``input_sources`` and ``value_inputs``. A
         document of that shape stating an older version would tell a consumer it could skip what
         the later versions require.
         """
         import jsonschema
 
-        assert document["schema_version"] == 13
+        assert document["schema_version"] == 14
         StagedDocument.validate(document)
-        for older in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12):
+        for older in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13):
             with pytest.raises(jsonschema.ValidationError):
                 StagedDocument.validate({**document, "schema_version": older})
 
@@ -988,6 +989,8 @@ class TestSupportIsStatedOnce:
 
     #: Share of the eligible cost the synthetic grant pays.
     GRANT_RATE = 0.3
+    #: How an awarded soft loan's note begins: the scheme's display name (`always_eligible_scheme`).
+    SOFT_LOAN_NOTE_START = f"Synthetic scheme {SyntheticPlan.SOFT_LOAN_SCHEME}; "
 
     @staticmethod
     def _stages():
@@ -1161,7 +1164,7 @@ class TestSupportIsStatedOnce:
         for stage, year in ((1, 0), (2, 4)):
             assert loans[stage]["amount_in_euro"]["best"] < 0.0, "the repayment grant is support"
             assert [booking["year"] for booking in loans[stage]["amount_by_year_in_euro"]] == [year]
-            assert loans[stage]["note"] == StagedDocument.REPAYMENT_GRANT_NOTE
+            assert loans[stage]["note"] == self.SOFT_LOAN_NOTE_START + StagedDocument.REPAYMENT_GRANT_NOTE
         grants = {
             row["stage"]: row["amount_in_euro"]["best"]
             for row in plan["subsidies"]
@@ -1263,10 +1266,10 @@ class TestSupportIsStatedOnce:
         assert len(loans) == 2
         first, second = loans
         assert first["amount_in_euro"]["best"] < 0.0
-        assert first["note"] == StagedDocument.REPAYMENT_GRANT_NOTE
+        assert first["note"] == self.SOFT_LOAN_NOTE_START + StagedDocument.REPAYMENT_GRANT_NOTE
         assert second["amount_in_euro"] == {"min": 0.0, "best": 0.0, "max": 0.0}
         assert second["amount_by_year_in_euro"] == []
-        assert second["note"] == StagedDocument.LOAN_STATED_ONCE_NOTE
+        assert second["note"] == self.SOFT_LOAN_NOTE_START + StagedDocument.LOAN_STATED_ONCE_NOTE
 
     def test_loan_terms_that_book_no_grant_state_a_zero_and_say_why(self, database, parameters, tmp_path):
         """An awarded non-cash benefit is a zero band with a note, never the null of a question.
@@ -1276,16 +1279,12 @@ class TestSupportIsStatedOnce:
         """
         catalog = grant_and_soft_loan_catalog(self.GRANT_RATE, repayment_grant_rate=0.2)
         document = self._write(database, parameters, catalog, tmp_path / "terms.json")
-        loans = [
-            row
-            for row in document["plan"]["subsidies"]
-            if row["status"] == "awarded" and row["scheme"] == SyntheticPlan.SOFT_LOAN_SCHEME
-        ]
+        loans = [row for row in document["plan"]["subsidies"] if row["status"] == "awarded" and row["scheme"] == SyntheticPlan.SOFT_LOAN_SCHEME]
         assert loans
         for row in loans:
             assert row["amount_in_euro"] == {"min": 0.0, "best": 0.0, "max": 0.0}
             assert row["amount_by_year_in_euro"] == []
-            assert row["note"] == StagedDocument.NON_CASH_NOTES[PayoutKind.LOAN_TERMS]
+            assert row["note"] == self.SOFT_LOAN_NOTE_START + StagedDocument.NON_CASH_NOTES[PayoutKind.LOAN_TERMS]
 
     def test_a_reduced_vat_award_states_a_zero_and_says_why(self):
         """The same rule for the other benefit that books no cash of its own."""

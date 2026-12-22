@@ -100,6 +100,22 @@ class YearZeroPriceLevel:
             return 1.0
         return self.factor(self.subject_rates[subject].rate)
 
+    def purchase_level_ids(self, subject: str, booked_later: bool) -> Tuple[int, ...]:
+        """Return the record of the escalation rate a purchase's price level was computed with, or none.
+
+        Example: a heat pump bought in year 4 of a plan has its grant valued on the price of year 4, so the grant rests on
+        the rate; bought in year 0 of a plan at the price basis year it does not, and neither does a stated price.
+
+        Args:
+            subject: The purchased subject.
+            booked_later: Whether the caller books the purchase at the price level of a later stage's year.
+
+        Returns:
+            The rate's id, or an empty tuple when nothing escalates the purchase.
+        """
+        shifted = self.shifts and subject not in self.stated
+        return (self.subject_rates[subject].provenance_id,) if shifted or booked_later else ()
+
     def add_subject(self, costing: DeviceCosting, asset_rate: RecordedRate, replaced: bool) -> None:
         """Record one costed subject: its rate and whether its purchase is a stated price.
 

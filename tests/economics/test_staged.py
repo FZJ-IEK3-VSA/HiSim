@@ -857,9 +857,9 @@ class TestOnePlanOneLedger:
         ]
         assert {stage for stage, _entry in purchases} >= {1, 2}
         for _stage, entry in purchases:
-            assert entry.provenance_ids
             cited = [result.ledger.get(record_id).parameter for record_id in entry.provenance_ids]
-            assert all(parameter.startswith(f"{entry.subject}.") or parameter.endswith(".removal_cost_in_euro") for parameter in cited), (entry.subject, cited)
+            own = (".removal_cost_in_euro", ".investment_price_escalation_rate")
+            assert cited and all(parameter.startswith(f"{entry.subject}.") or parameter.endswith(own) for parameter in cited), (entry.subject, cited)
 
     def test_one_record_has_one_id_across_the_stages(self, result):
         """A price every stage reads is interned once: no record appears under two ids."""

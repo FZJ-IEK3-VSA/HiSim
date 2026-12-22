@@ -111,9 +111,13 @@ class TestEmbodiedCo2:
         """Named `embodied_co2` as the row names it, in kg per unit of the row's size."""
         co2 = result.lifecycle_co2_result
         assert result.ledger is not None
-        record_id, *size_ids = co2.embodied_provenance_ids_by_subject["Envelope.Windows"]
+        record_id, *other_ids = co2.embodied_provenance_ids_by_subject["Envelope.Windows"]
         record = result.ledger.get(record_id)
-        assert [result.ledger.get(size_id).parameter for size_id in size_ids] == ["Envelope.Windows.size"]
+        # The mass counts every installation inside the horizon, so what dates them is cited beside the size.
+        assert [result.ledger.get(other_id).parameter for other_id in other_ids] == [
+            "Envelope.Windows.size",
+            "devices_DE.WINDOWS_TRIPLE_GLAZED@2026.service_life_in_years", "parameters.observation_period_in_years",
+        ]
         assert record.parameter == "devices_DE.WINDOWS_TRIPLE_GLAZED@2026.embodied_co2"
         assert record.unit == "kg/m2"
         assert record.value == pytest.approx(co2.embodied_basis_by_subject["Envelope.Windows"].factor_in_kg_per_unit)
@@ -135,7 +139,7 @@ class TestEmbodiedCo2:
         inputs.cost_facts[1] = replace(windows, facts=replace(windows.facts, embodied_co2_override_in_kg=0.0, override_source="unpriced"))
         result = EconomicEvaluator(database, PARAMETERS).evaluate(inputs, BROWNFIELD)
         assert result.ledger is not None
-        (record_id,) = result.lifecycle_co2_result.embodied_provenance_ids_by_subject["Envelope.Windows"]
+        record_id = result.lifecycle_co2_result.embodied_provenance_ids_by_subject["Envelope.Windows"][0]
         record = result.ledger.get(record_id)
         assert record.parameter == "Envelope.Windows.embodied_co2_override_in_kg"
         assert record.origin is ParameterOrigin.CONFIG_OVERRIDE

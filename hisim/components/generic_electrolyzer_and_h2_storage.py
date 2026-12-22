@@ -84,7 +84,7 @@ class ElectrolyzerWithHydrogenStorageConfig(ConfigBase):
     MAIN_CLASS = "hisim.components.generic_electrolyzer_and_h2_storage.HydrogenStorage"
 
     component_id: ComponentID
-    #: Hydrogen that always stays in the tank, in kg; withdrawal stops here.
+    #: Hydrogen that always stays in the tank, in kg; withdrawal and losses stop here.
     min_capacity: float = 0  # [kg_H2]
     #: Hydrogen the tank holds when it is full, in kg.
     max_capacity: float = 500  # [kg_H2]
@@ -507,6 +507,9 @@ class HydrogenStorageSimulation:
     Losses are related to the fill level and are given in lost%/24h.
     """
 
+    #: Largest withdrawal shortfall treated as floating-point residue rather than a refused request, in kg.
+    WITHDRAWAL_TOLERANCE_IN_KG: ClassVar[float] = 1e-9
+
     def __init__(
         self,
         fill: float,
@@ -609,41 +612,38 @@ class HydrogenStorageSimulation:
         raise Exception("forgotten case")
 
     def withdraw(self, hydrogen_output: float, seconds_per_timestep: int) -> Any:
-        """Withdraw.
+        """Withdraw, releasing at most the hydrogen above the tank's floor.
 
-        Discharging function. Functionality its the reverse of the store function.
+        Discharging function. Functionality its the reverse of the store function. A request is limited by the
+        discharging rate and by the hydrogen held above min_capacity; only the amount actually released leaves the
+        fill, and the rest is reported as not released. A shortfall no larger than the floating-point tolerance is
+        treated as zero.
 
         :param      hydrogen_output:        Demand on hydrogen [kg_H2]
         :param      seconds_per_timestep:   Seconds in this timestep [s]
-        :return:    hydrogen_output [kg]    Amount of hydrogen which was released in this timestep
+        :return:    amount_released [kg]    Amount of hydrogen which was released in this timestep
                     energy_demand [W]       Consumed Energy for release
                     delta_not_released [kg] Amount of hydrogen which couldn't be released in this timestep
+        :raises:    ValueError if the demand is negative. Non-finite values are caught post-run by AR-01.
         """
+        if hydrogen_output < 0:
+            raise ValueError(
+                f"Hydrogen withdrawal must be a non-negative amount in kg, not {hydrogen_output}."
+            )
         max_discharging = self.max_discharging_rate * seconds_per_timestep
         delta_not_released: float = 0
         if hydrogen_output > max_discharging:
             delta_not_released = hydrogen_output - max_discharging
             hydrogen_output = max_discharging
 
-        if self.fill > hydrogen_output:
-            # has enough
-            self.fill -= hydrogen_output
-            energy_demand = hydrogen_output * self.energy_to_discharge * 3600 * 1000 / seconds_per_timestep  # W
-            return hydrogen_output, energy_demand, delta_not_released
-        if self.fill <= self.min_capacity:
-            # empty
-            energy_demand = 0
-            delta_not_released = hydrogen_output
-            return 0, energy_demand, delta_not_released
-        if self.fill < hydrogen_output:
-            # can provide hydrogen partially,
-            # added recently :but in this case to simplify work of CHP, say that no hydrogen can be provided
-            amount = self.fill
-            delta_not_released = hydrogen_output - self.fill
-            self.fill = 0
-            energy_demand = amount * self.energy_to_discharge * 3600 * 1000 / seconds_per_timestep  # W
-            return 0, 0, delta_not_released
-        raise Exception("forgotten case")
+        available_in_kg = max(0.0, self.fill - self.min_capacity)
+        amount_released_in_kg = min(hydrogen_output, available_in_kg)
+        self.fill -= amount_released_in_kg
+        delta_not_released += hydrogen_output - amount_released_in_kg
+        if delta_not_released <= self.WITHDRAWAL_TOLERANCE_IN_KG:
+            delta_not_released = 0.0
+        energy_demand = amount_released_in_kg * self.energy_to_discharge * 3600 * 1000 / seconds_per_timestep  # W
+        return amount_released_in_kg, energy_demand, delta_not_released
 
     def storage_losses(self, seconds_per_timestep):
         """Storage losses.
@@ -655,7 +655,8 @@ class HydrogenStorageSimulation:
 
         The losses per day are given in %. This means a full tank has more losses compared to a half full tank.
         First, the given loss factor is converted into the losses in the timestep.
-        Loses this timestep are calculated and subtracted from the hydrogen storage
+        Losses this timestep are calculated and subtracted from the hydrogen above min_capacity; the floor always
+        stays in the tank, so a loss that would reach below it is capped there and only the removed loss is returned.
         :param      seconds_per_timestep:   Seconds in this timestep [s]
         :return:    losses in this timestep in kg
         """
@@ -663,7 +664,9 @@ class HydrogenStorageSimulation:
 
         hydrogen_losses_this_timestep = self.loss_factor / 24 * (seconds_per_timestep / 3600)
         # % have to be divided by 100
-        losses_this_timestep = self.fill * (hydrogen_losses_this_timestep / 100)
+        losses_without_floor_in_kg = self.fill * (hydrogen_losses_this_timestep / 100)
+        available_in_kg = max(0.0, self.fill - self.min_capacity)
+        losses_this_timestep = min(losses_without_floor_in_kg, available_in_kg)
         self.fill -= losses_this_timestep
         return losses_this_timestep
 
@@ -682,9 +685,11 @@ class HydrogenStorage(PhysicsComponent):
     same step passes straight through: the tank stores or releases only the difference, and books what passes through
     as received and as handed on. The release is a new output in W, because the consumer's wire to the tank,
     ``DischargingHydrogenAmountTarget``, carries what the consumer asks for, not what the tank gives it (bead
-    hisim-hydrogen-transfer-links-m4tx). A withdrawal above the discharging rate or above the fill takes hydrogen from
-    the fill without releasing it, and hydrogen offered above the charging rate or beyond the capacity is received and
-    not stored, so such a step does not close (bead hisim-hydrogen-tank-drops-hn7k).
+    hisim-hydrogen-transfer-links-m4tx). A withdrawal above the discharging rate or above the hydrogen held above the
+    floor is refused atomically: it leaves the fill unchanged, publishes no release or discharging energy demand, and
+    reports the whole request in ``HydrogenNotReleased``, so the step's hydrogen ports close; hydrogen offered above the
+    charging rate or beyond the capacity is received and not stored, so that step does not close (bead
+    hisim-hydrogen-tank-drops-hn7k).
     """
 
     cost_relevance = CostRelevance.PRICED
@@ -973,9 +978,14 @@ class HydrogenStorage(PhysicsComponent):
                 discharging_energy_demand,
                 hydrogen_not_released,
             ) = self.hydrogenstorage.withdraw(discharging_amount, self.seconds_per_timestep)
-            if hydrogen_not_released > 0:
+            if hydrogen_not_released > HydrogenStorageSimulation.WITHDRAWAL_TOLERANCE_IN_KG:
+                # Refuse atomically: hydrogen that cannot be published stays in the tank.
+                self.hydrogenstorage.fill += hydrogen_output
+                hydrogen_not_released += hydrogen_output
                 hydrogen_output = 0
                 discharging_energy_demand = 0
+            elif hydrogen_not_released > 0:
+                hydrogen_not_released = 0
         losses_this_timestep = self.hydrogenstorage.storage_losses(self.seconds_per_timestep)
         # discharging amount target
         energy_demand = charging_energy_demand + discharging_energy_demand  # W

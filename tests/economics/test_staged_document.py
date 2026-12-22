@@ -1373,7 +1373,8 @@ class TestTheFeedInRevenueReachesTheElectricityRow:
     """
 
     @pytest.fixture(name="selling", scope="class")
-    def fixture_selling(self, tmp_path_factory):
+    @classmethod
+    def fixture_selling(cls, tmp_path_factory):
         """The selling plan's staged result and its written document, read back from disk."""
         directory = tmp_path_factory.mktemp("selling_plan")
         database = write_database(str(directory / "database"))
@@ -1386,10 +1387,7 @@ class TestTheFeedInRevenueReachesTheElectricityRow:
             apply_subsidies=False,
         )
         perspective = brownfield_perspective()
-        stages = [
-            baseline_stage(),
-            heat_pump_stage(0, electricity_sold_in_kwh=SyntheticPlan.SOLD_ELECTRICITY_IN_KWH),
-        ]
+        stages = [baseline_stage(), heat_pump_stage(0, electricity_sold_in_kwh=SyntheticPlan.SOLD_ELECTRICITY_IN_KWH)]
         result = StagedEvaluator(database).evaluate(stages, parameters, perspective)
         path = directory / StagedDocument.FILE_NAME
         StagedDocument(result, parameters, perspective).write(path)

@@ -164,7 +164,7 @@ def opex_calculation(
             # Total values per building
             opex_rows.extend(
                 [
-                    [] * len(headline),
+                    [None] * len(headline),
                     prepare_row_for_writing_to_table(
                         row_name=f"{building_object}_Total", dict_with_values=totals_per_building["all_components"]
                     ),
@@ -195,7 +195,7 @@ def opex_calculation(
 
     opex_rows.extend(
         [
-            [] * len(headline),
+            [None] * len(headline),
             prepare_row_for_writing_to_table(
                 row_name="Total_without_heatpump", dict_with_values=total_summary["without_hp"]
             ),
@@ -205,13 +205,13 @@ def opex_calculation(
     # Total values
     opex_rows.extend(
         [
-            [] * len(headline),
+            [None] * len(headline),
             prepare_row_for_writing_to_table(row_name="Total", dict_with_values=total_summary["all_components"]),
         ]
     )
 
     # Add meter values at the end
-    opex_rows.extend([[] * len(headline)])
+    opex_rows.extend([[None] * len(headline)])
     for meter_row in meter_rows:
         opex_rows.extend([meter_row])
 
@@ -408,7 +408,7 @@ def capex_calculation(
             )
             capex_rows.extend(
                 [
-                    [] * len(headline),
+                    [None] * len(headline),
                     prepare_row_for_writing_to_table(
                         row_name=f"{building_object}_Total_without_heatpump",
                         dict_with_values=totals_per_building["without_hp"],
@@ -421,7 +421,7 @@ def capex_calculation(
             # Total values per building
             capex_rows.extend(
                 [
-                    [] * len(headline),
+                    [None] * len(headline),
                     prepare_row_for_writing_to_table(
                         row_name=f"{building_object}_Total", dict_with_values=totals_per_building["all_components"]
                     ),
@@ -445,7 +445,7 @@ def capex_calculation(
 
     capex_rows.extend(
         [
-            [] * len(headline),
+            [None] * len(headline),
             prepare_row_for_writing_to_table(
                 row_name="Total_without_heatpump", dict_with_values=total_summary["without_hp"]
             ),
@@ -455,7 +455,7 @@ def capex_calculation(
     # Total values
     capex_rows.extend(
         [
-            [] * len(headline),
+            [None] * len(headline),
             prepare_row_for_writing_to_table(row_name="Total", dict_with_values=total_summary["all_components"]),
         ]
     )

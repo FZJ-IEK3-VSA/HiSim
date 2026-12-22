@@ -1984,18 +1984,18 @@ class TestTheReferenceRenewsTheFabric(FabricPlan):
     """
 
     @pytest.fixture(name="plan", scope="class")
-    def fixture_plan(self) -> Any:
+    @classmethod
+    def fixture_plan(cls) -> Any:
         """The two built contexts, the stages made of them and the priced plan's document."""
         # pylint: disable=import-outside-toplevel
         from hisim.economics.database import CostDatabase
 
-        config = _building(**self.AREAS)
-        reference = _built(self._document(with_insulation=False), config)
-        insulated = _built(self._document(with_insulation=True), config)
-        stages = [self._stage(reference, 0, ()), self._stage(insulated, 1, ("external_insulation",))]
+        config = _building(**cls.AREAS)
+        reference = _built(cls._document(with_insulation=False), config)
+        insulated = _built(cls._document(with_insulation=True), config)
+        stages = [cls._stage(reference, 0, ()), cls._stage(insulated, 1, ("external_insulation",))]
         database = CostDatabase(None)
-        document = self._priced_document(database, stages, reference, insulated)
-        return {"stages": stages, "insulated": insulated, "document": document, "database": database}
+        return {"stages": stages, "insulated": insulated, "document": cls._priced_document(database, stages, reference, insulated), "database": database}
 
     def test_every_kept_element_is_a_subject_of_its_register_class(self) -> None:
         """Five subjects, each of its element's register class, sized in m² of the element, the door too."""

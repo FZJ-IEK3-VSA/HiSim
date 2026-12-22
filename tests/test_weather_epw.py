@@ -11,6 +11,7 @@ column sums over its 8760 records), not from the code under test.
 
 import datetime
 import pathlib
+import warnings
 from typing import ClassVar, Dict
 
 import pandas as pd
@@ -83,6 +84,15 @@ def test_the_reader_lays_the_records_at_their_half_hour_in_denvers_standard_time
     assert raw.index[-1] == pd.Timestamp("2021-12-31 23:30", tz=Denver.STANDARD_TIME)
     assert raw.index[4000].utcoffset() == datetime.timedelta(hours=-7)
     assert not raw.index[4000].dst()
+
+
+def test_the_reader_emits_no_deprecated_pandas_accessor_warning() -> None:
+    """Catches a removed pandas accessor such as ``Series.dt.dayofyear``, which raises under ``-W error``."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        raw = calculation.read_epw_data(str(Denver.PATH), 2021)
+
+    assert len(raw) == 8760
 
 
 def test_the_reader_delivers_the_files_values_in_the_raw_frames_units() -> None:

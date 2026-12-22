@@ -1120,7 +1120,7 @@ def read_epw_data(filepath: str, year: int) -> pd.DataFrame:
             f"header lines; a typical meteorological year holds {EpwRecord.HOURS_PER_YEAR}, one per hour."
         )
     stamped_hour = (
-        pd.to_datetime({"year": EpwRecord.NON_LEAP_YEAR, "month": records["Month"], "day": records["Day"]}).dt.dayofyear.to_numpy() * 24 + records["Hour"].to_numpy()
+        pd.to_datetime({"year": EpwRecord.NON_LEAP_YEAR, "month": records["Month"], "day": records["Day"]}).dt.day_of_year.to_numpy() * 24 + records["Hour"].to_numpy()
     )
     if not np.array_equal(stamped_hour, np.arange(1, EpwRecord.HOURS_PER_YEAR + 1) + 24):
         raise ValueError(

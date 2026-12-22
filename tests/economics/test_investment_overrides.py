@@ -425,7 +425,8 @@ class TestAQuotePricesTheMainSubjectsPurchase:
     """The heating_system quote: the generator at the quote, the buffer at zero, the rest as it was."""
 
     @pytest.fixture(name="priced", scope="class")
-    def fixture_priced(self, database):
+    @classmethod
+    def fixture_priced(cls, database):
         """The plan without and with the heat-pump quote, under a 30 % share-of-cost grant."""
         catalog = always_eligible_catalog(0.3)
         return _price(database, catalog), _price(database, catalog, [HEATING_QUOTE])
@@ -569,7 +570,8 @@ class TestTheUnpricedLaggingBecomesPriced:
     """A measure HiSim holds no price and no asset class for is bought once at its quote."""
 
     @pytest.fixture(name="quoted", scope="class")
-    def fixture_quoted(self, database) -> StagedResult:
+    @classmethod
+    def fixture_quoted(cls, database) -> StagedResult:
         """The plan with the heat-pump quote and the lagging's."""
         return _price(database, always_eligible_catalog(0.3), [HEATING_QUOTE, LAGGING_QUOTE])
 
@@ -626,11 +628,12 @@ class TestAQuoteInALaterStage:
     RATE = 0.02
 
     @pytest.fixture(name="later", scope="class")
-    def fixture_later(self, database):
+    @classmethod
+    def fixture_later(cls, database):
         """The plan with its heat-pump stage in year 4 under a 2 % investment escalation."""
         stages = _stages()
-        stages[2] = replace(stages[2], from_year=self.FROM_YEAR)
-        parameters = replace(_parameters(), investment_price_escalation_rate=self.RATE)
+        stages[2] = replace(stages[2], from_year=cls.FROM_YEAR)
+        parameters = replace(_parameters(), investment_price_escalation_rate=cls.RATE)
         evaluator = StagedEvaluator(database)
         catalog = always_eligible_catalog(0.3)
         perspective = brownfield_perspective(subsidies=True)

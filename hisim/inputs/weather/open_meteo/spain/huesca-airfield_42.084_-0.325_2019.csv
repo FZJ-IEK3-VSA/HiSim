@@ -1,5 +1,5 @@
-location,longitude,latitude
-Huesca airfield,-0.325,42.084
+location,longitude,latitude,utc_offset_in_hours
+Huesca airfield,-0.325,42.084,1
 year,month,day,hour,minute,temperature,relative_humidity,pressure,wind_speed,wind_direction,global_irradiance,direct_irradiance
 2019,1,1,0,0,6.8,58,964.1,1.21,24,0.0,0.0
 2019,1,1,1,0,6.9,49,963.8,1.02,11,0.0,0.0

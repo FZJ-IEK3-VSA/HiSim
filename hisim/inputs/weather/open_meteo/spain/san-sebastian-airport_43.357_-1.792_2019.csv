@@ -1,5 +1,5 @@
-location,longitude,latitude
-San Sebastian airport,-1.792,43.357
+location,longitude,latitude,utc_offset_in_hours
+San Sebastian airport,-1.792,43.357,1
 year,month,day,hour,minute,temperature,relative_humidity,pressure,wind_speed,wind_direction,global_irradiance,direct_irradiance
 2019,1,1,0,0,2.9,99,1033.1,1.2,185,0.0,0.0
 2019,1,1,1,0,3.4,94,1033.0,1.2,185,0.0,0.0

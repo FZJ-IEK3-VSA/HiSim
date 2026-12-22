@@ -1,5 +1,5 @@
-location,longitude,latitude
-Pamplona airport,-1.646,42.77
+location,longitude,latitude,utc_offset_in_hours
+Pamplona airport,-1.646,42.77,1
 year,month,day,hour,minute,temperature,relative_humidity,pressure,wind_speed,wind_direction,global_irradiance,direct_irradiance
 2019,1,1,0,0,2.6,89,975.6,3.09,335,0.0,0.0
 2019,1,1,1,0,2.1,88,975.5,2.66,326,0.0,0.0

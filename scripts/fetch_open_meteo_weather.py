@@ -7,7 +7,7 @@ no account. Open-Meteo's free service is for non-commercial use; the data is lic
 Example::
 
     python scripts/fetch_open_meteo_weather.py --name "Bilbao airport" --latitude 43.298 --longitude -2.906 \\
-        --elevation 39 --directory hisim/inputs/weather/open_meteo/spain
+        --elevation 39 --utc-offset 1 --directory hisim/inputs/weather/open_meteo/spain
 """
 
 import argparse
@@ -58,7 +58,7 @@ class OpenMeteoYear:
         )
 
     @classmethod
-    def file_text(cls, answer: Mapping[str, Any], *, name: str, latitude_in_degrees: float, longitude_in_degrees: float) -> str:
+    def file_text(cls, answer: Mapping[str, Any], *, name: str, latitude_in_degrees: float, longitude_in_degrees: float, utc_offset_in_hours: int) -> str:
         """Return the weather file of one answer: the place's header, then one row per hour, values as delivered.
 
         Example: the first hour of Bilbao becomes ``2019,1,1,0,0,`` followed by the seven values.
@@ -68,6 +68,7 @@ class OpenMeteoYear:
             name: The place's name, which the file's header states.
             latitude_in_degrees: The place's latitude, as asked for, not the grid cell's.
             longitude_in_degrees: The place's longitude, likewise.
+            utc_offset_in_hours: How far the place's standard time is ahead of UTC. The rows stay in UTC.
 
         Returns:
             The text of the CSV file.
@@ -76,7 +77,7 @@ class OpenMeteoYear:
             ValueError: If a value is missing.
         """
         hourly: Dict[str, List[Any]] = answer["hourly"]
-        lines = ["location,longitude,latitude", f"{name},{longitude_in_degrees},{latitude_in_degrees}"]
+        lines = ["location,longitude,latitude,utc_offset_in_hours", f"{name},{longitude_in_degrees},{latitude_in_degrees},{utc_offset_in_hours}"]
         lines.append(",".join(["year", "month", "day", "hour", "minute", *cls.VARIABLE_OF_COLUMN]))
         columns = [hourly[variable] for variable in cls.VARIABLE_OF_COLUMN.values()]
         for stamp, *values in zip(hourly["time"], *columns, strict=True):
@@ -99,13 +100,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--latitude", required=True, type=float, help="in degrees")
     parser.add_argument("--longitude", required=True, type=float, help="in degrees")
     parser.add_argument("--elevation", required=True, type=float, help="in m above sea level")
+    parser.add_argument("--utc-offset", required=True, type=int, help="how many hours the place's standard time is ahead of UTC")
     parser.add_argument("--year", type=int, default=2019)
     parser.add_argument("--directory", required=True, type=Path, help="where the file goes")
     arguments = parser.parse_args(argv)
     place = {"latitude_in_degrees": arguments.latitude, "longitude_in_degrees": arguments.longitude}
     address = OpenMeteoYear.address_of(**place, elevation_in_m=arguments.elevation, year=arguments.year)
     with urllib.request.urlopen(address, timeout=120) as answer:
-        text = OpenMeteoYear.file_text(json.load(answer), name=arguments.name, **place)
+        text = OpenMeteoYear.file_text(json.load(answer), name=arguments.name, **place, utc_offset_in_hours=arguments.utc_offset)
     path = arguments.directory / OpenMeteoYear.file_name(name=arguments.name, **place, year=arguments.year)
     arguments.directory.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")

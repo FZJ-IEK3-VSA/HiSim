@@ -936,7 +936,6 @@ def test_dynamic_component_connection_allow_unconnected_mandatory_field() -> Non
     from hisim.dynamic_component import DynamicComponentConnection
 
     conn = DynamicComponentConnection(
-        source_component_class=cp.Component,
         source_class_name="TestSource",
         source_component_field_name="TestOutput",
         source_load_type=lt.LoadTypes.ELECTRICITY,
@@ -947,7 +946,6 @@ def test_dynamic_component_connection_allow_unconnected_mandatory_field() -> Non
     assert conn.allow_unconnected_mandatory is False
 
     conn_opt = DynamicComponentConnection(
-        source_component_class=cp.Component,
         source_class_name="TestSource",
         source_component_field_name="TestOutput",
         source_load_type=lt.LoadTypes.ELECTRICITY,

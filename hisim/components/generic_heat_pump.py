@@ -22,8 +22,6 @@ from hisim import log
 from hisim import utils
 from hisim.component import OpexCostDataClass, CapexCostDataClass
 from hisim.config import ConfigBase, ComponentID, DisplayConfig, constructor, preset
-from hisim.components.building import Building
-from hisim.components.weather import Weather
 import hisim.loadtypes as lt
 from hisim.energy_port import EnergyPort
 from hisim.simulationparameters import SimulationParameters
@@ -483,12 +481,12 @@ class GenericHeatPump(cp.PhysicsComponent):
     def get_default_connections_from_weather(self) -> List[cp.ComponentConnection]:
         """Get weather default connections."""
 
-        weather_classname = Weather.get_classname()
+        weather_classname = "Weather"
         return [
             cp.ComponentConnection(
                 GenericHeatPump.TemperatureOutside,
                 weather_classname,
-                Weather.TemperatureOutside,
+                "TemperatureOutside",
             )
         ]
 
@@ -497,12 +495,12 @@ class GenericHeatPump(cp.PhysicsComponent):
     ) -> List[cp.ComponentConnection]:
         """Get heat pump controller default connections."""
 
-        controller_classname = GenericHeatPumpController.get_classname()
+        controller_classname = "GenericHeatPumpController"
         return [
             cp.ComponentConnection(
                 GenericHeatPump.State,
                 controller_classname,
-                GenericHeatPumpController.State,
+                "State",
             )
         ]
 
@@ -902,12 +900,12 @@ class GenericHeatPumpController(cp.L1ControllerComponent):
         """Get building default connections."""
 
         connections = []
-        building_classname = Building.get_classname()
+        building_classname = "Building"
         connections.append(
             cp.ComponentConnection(
                 GenericHeatPumpController.TemperatureMean,
                 building_classname,
-                Building.TemperatureMeanThermalMass,
+                "TemperatureMeanThermalMass",
             )
         )
         return connections
@@ -915,14 +913,12 @@ class GenericHeatPumpController(cp.L1ControllerComponent):
     def get_default_connections_from_electricity_meter(self) -> List[cp.ComponentConnection]:
         """Get electricity meter default connections."""
 
-        from hisim.components.electricity_meter import ElectricityMeter  # pylint: disable=import-outside-toplevel
-
-        em_classname = ElectricityMeter.get_classname()
+        em_classname = "ElectricityMeter"
         return [
             cp.ComponentConnection(
                 GenericHeatPumpController.ElectricityInput,
                 em_classname,
-                ElectricityMeter.ElectricityAvailable,
+                "ElectricityAvailable",
             )
         ]
 

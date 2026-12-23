@@ -95,7 +95,7 @@ class StageMapping:
     def with_priced(self, notes: Mapping[str, str]) -> "StageMapping":
         """Return the mapping with the given subjects no longer unpriced, each with its new note.
 
-        Example: ``{"envelope_window": "... at the price the plan states for its successor 'windows' ..."}``.
+        Example: ``{"envelope_window": "... costs what the plan states for its successor 'windows' ..."}``.
         """
         return replace(self, unpriced=[subject for subject in self.unpriced if subject not in notes], notes={**self.notes, **notes})
 
@@ -874,10 +874,10 @@ class StagedCli:
         progress.enter(Phase.EVALUATING)
         try:
             mapping = cls.read_mapping(directories, args.stage)
-            renewals = RenewalPrices.of_plan(stages, mapping.replaces)
+            overrides = cls.investment_overrides(parsed, stages, mapping)
+            renewals = RenewalPrices.of_plan(stages, mapping.replaces, mapping.notes, overrides, parameters, database)
             stages = list(renewals.stages)
             mapping = mapping.with_priced(renewals.notes)
-            overrides = cls.investment_overrides(parsed, stages, mapping)
             result = StagedEvaluator(database).evaluate(
                 stages,
                 parameters,

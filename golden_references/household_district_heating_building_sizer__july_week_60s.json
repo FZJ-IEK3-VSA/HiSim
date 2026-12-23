@@ -96,7 +96,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 49.59550283981244
+    "value": 22.985590061798398
   },
   "BUI1.Building.Degree-hours of building indoor air temperature more than 0.5 K below its heating set temperature in the heating season (Building)": {
     "building": "BUI1",
@@ -171,7 +171,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 30.433471330708016
+    "value": 28.18818481277568
   },
   "BUI1.Building.Minimum building indoor air temperature in the heating season (Building)": {
     "building": "BUI1",
@@ -276,7 +276,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 80.4988827160766
+    "value": 56.42452481467643
   },
   "BUI1.Building.Temperature deviation of building indoor air temperature being below set temperature 20.0 Celsius (Building)": {
     "building": "BUI1",
@@ -306,7 +306,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": -412.2325514365535
+    "value": -91.87539370483597
   },
   "BUI1.Building.Theoretical heating demand (Building)": {
     "building": "BUI1",
@@ -532,7 +532,7 @@
     },
     "tag": "District Heating",
     "unit": "kg",
-    "value": 19.079687129902172
+    "value": 19.078565113153992
   },
   "BUI1.District Heating.OPEX - Energy costs (DistrictHeating)": {
     "building": "BUI1",
@@ -547,7 +547,7 @@
     },
     "tag": "District Heating",
     "unit": "EUR",
-    "value": 5.640091799078581
+    "value": 5.6397601229134136
   },
   "BUI1.District Heating.OPEX - Maintenance costs (DistrictHeating)": {
     "building": "BUI1",
@@ -577,7 +577,7 @@
     },
     "tag": "District Heating",
     "unit": "kg",
-    "value": 19.339687129902174
+    "value": 19.338565113153994
   },
   "BUI1.District Heating.Total Costs (CAPEX for simulated period + OPEX fuel and maintenance) (DistrictHeating)": {
     "building": "BUI1",
@@ -592,7 +592,7 @@
     },
     "tag": "District Heating",
     "unit": "EUR",
-    "value": 17.100091799078584
+    "value": 17.099760122913416
   },
   "BUI1.District Heating.Total energy consumption (DistrictHeating)": {
     "building": "BUI1",

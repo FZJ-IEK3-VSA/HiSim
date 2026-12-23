@@ -2219,6 +2219,107 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices (materials.yaml, measure_costs) and the July 2026 placeholder rows of this database; the second was told to read no other file on the machine, and its logged tool calls name neither. After the first estimate was made, an example that hinted at a VAT rate was taken out of the brief and a sentence on the price basis added; items and units did not change. The estimators named no page they had seen only as a search result.",
       "estimate_batch": "2026-12-21_ie_home_charger"
+    },
+    {
+      "id": "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+      "citation": "omgevingsweb.nl: pbl-2026-klimaat-en-energieverkenning-2026-6050.pdf",
+      "url": "https://omgevingsweb.nl/wp-content/uploads/2026/09/pbl-2026-klimaat-en-energieverkenning-2026-6050.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"teitsprijs neemt af van 0,26 euro per kilowattuur in 2025 naar 0,20 euro per kilowattuur in 2030\" Excerpt: \"Prijsindex (HICP) (2025=100) 63,0 78,7 97,1 100,0 111,0 135,2\" Excerpt: \"Gasprijs (eurocent per 32 22 17 - 30 21 13 - 29 23 13 - 31\" Excerpt: \"Groothandelsprijs 87 70 53 - 90 72 49 - 101\" Excerpt: \"Olieprijs (\u20ac per vat) 60 64 42 - 100 76 31 - 100 75 2\" Excerpt: \"naar verwachting toe van 1,23 euro per kubieke meter in 2025 naar 1,39 euro per kubieke meter in\" Excerpt: \"een prijsverhoging van 0,15 euro per kubieke meter. De bijmengverplichting groen gas verhoogt de\" Excerpt: \"Olieprijs (\u20ac per vat) 60 64 42 - 100 76 31 - 100 75 29 - 103\" Excerpt: \"CO2-prijs ETS2c (\u20ac per - 86 57 - 135 139 57 - 202 223 57 - 303\" Excerpt: \"ken we voor de onderkant van de bandbreedte een prijs van 57 euro per ton CO2. Dit is de prijs\" Excerpt: \"CO2 Europees emissiehandelssysteem (ETS2)5 (euro per ton) 86 57 - 135 223 57 - 303\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_officielebekendmakingen_blg_1270687_pdf",
+      "citation": "zoek.officielebekendmakingen.nl: blg-1270687.pdf",
+      "url": "https://zoek.officielebekendmakingen.nl/blg-1270687.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"Levering elektriciteit euro/kWh 0,12 0,10 0,09 0,09 0,09 0,09\" Excerpt: \"Energiebelasting elektriciteit euro/kWh 0,09 0,09 0,08 0,08 0,08 0,08\" Excerpt: \"Terugleververgoeding euro/kWh 0 -0,05 -0,05 -0,05 -0,05 -0,05\" Excerpt: \"Terugleverkosten euro/kWh 0,09 0,04 0,04 0,04 0,04 0,04\" Excerpt: \"Levering aardgas euro/m3 0,48 0,39 0,36 0,35 0,35 0,35\" Excerpt: \"Energiebelasting aardgas euro/m3 0,60 0,60 0,60 0,60 0,60 0,60\" Excerpt: \"Kosten bijmengverplichting euro/m3 0,00 0,02 0,03 0,04 0,06 0,09\" Excerpt: \"Levering warmte euro/GJ 33,86 34,62 31,61 30,69 30,59 30,50\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_rijksoverheid_onderwerpen_energie_thuis_salderingsregeling",
+      "citation": "Salderingsregeling stopt in 2027 | Rijksoverheid.nl",
+      "url": "https://www.rijksoverheid.nl/onderwerpen/energie-thuis/salderingsregeling",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"Tot 2030 moet deze vergoeding minimaal 50% van het kale leveringstarief van stroom zijn. Dat is het stroomtarief zonder belastingen\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+      "citation": "pbl.nl: pbl-2026-ets2-en-de-gevolgen-voor-huishoudens-5921pdf",
+      "url": "https://www.pbl.nl/downloads/pbl-2026-ets2-en-de-gevolgen-voor-huishoudens-5921pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"Brandstofaccijns Diesel 211 250\" Excerpt: \"In 2028 treedt het nieuwe Europese emissiehandelssysteem ETS2 in werking. Vanaf dat moment\" Excerpt: \"ETS2-laag (57 euro per ton in 2030)\" Excerpt: \"de ETS2-prijs hoger wordt dan 57 euro per ton (prijspeil 202\" Excerpt: \"contracten met een levering in december 2028 (71 euro per ton CO2), verhoogd met een groeivoet\" Excerpt: \"ETS2-midden (86 euro per ton in 2030)\" Excerpt: \"contracten met een levering in december 2028 (71 euro per ton CO2), ve\" Excerpt: \"ETS2-hoog (135 euro per ton in 2030)\" Excerpt: \"CO2-prijs van 290 euro2023 per ton in 2040, d\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv",
+      "citation": "carmen-ev.de: Infoschrift_Heizkostenvergleich_2_2026.pdf",
+      "url": "https://www.carmen-ev.de/wp-content/uploads/2026/02/Infoschrift_Heizkostenvergleich_2_2026.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"Pellets 2 %, Nahw\u00e4rme 0,5 %\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_ode_nl_artikel_download_1817",
+      "citation": "bio.ode.be: 1817",
+      "url": "https://bio.ode.be/nl/artikel/Download/1817",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"lijken de prijzen een nieuw evenwicht\" Excerpt: \"gestabiliseerd op een nieuwe ge\u00efndexeerde prijs.\""
+    },
+    {
+      "id": "src_web_acm_nl_warmtetarieven",
+      "citation": "acm.nl: Tarieven warmte en koude | ACM",
+      "url": "https://www.acm.nl/nl/warmtetarieven",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"\u20ac 59,31 \u20ac 40,97\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_ce_wp_content_uploads_2025_03_ce_delft_240365_overzicht_elek",
+      "citation": "ce.nl: CE_Delft_240365_Overzicht_elektrische_verwarmingsopties_def.pdf",
+      "url": "https://ce.nl/wp-content/uploads/2025/03/CE_Delft_240365_Overzicht_elektrische_verwarmingsopties_def.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"waterstof met ongeveer 15% (investeringen zijn circa 30% van de \u2018levelised costs\u20191).\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_autoblog_nieuws_is_deze_brandstof_interessant_nu_die_bijna_d",
+      "citation": "autoblog.nl: Is deze brandstof interessant nu die bijna de helft goedkoper is in Nederland?",
+      "url": "https://www.autoblog.nl/nieuws/is-deze-brandstof-interessant-nu-die-bijna-de-helft-goedkoper-is",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"met 42 procent gedaald naar 10,95 euro per ki\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_22_nl_escalation_and_co2",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): price escalation rates of household energy carriers and ETS2 price paths in the Netherlands",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen both estimates of the Irish rounds, the Irish placeholder rows of July 2026 and the Irish and German energy price rows; the second was told to read no other file on the machine, and a search of its logged tool calls found no access to the first estimator's files. Values an official page states, such as the 2026 points of the paths, are rated judgement like the rest, because no citation archive exists yet that could hold the page. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_nl_escalation_and_co2"
     }
   ]
 }

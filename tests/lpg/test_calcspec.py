@@ -109,8 +109,11 @@ def test_an_unseeded_request_writes_the_seed_a_calcspec_states_for_it() -> None:
 
 @pytest.mark.base
 def test_numbered_seeds_every_calcspec_upwards_and_skips_a_shipped_profile() -> None:
-    """Catches a calcspec left unseeded, two equal households given one seed, a shipped profile counted, or a numbering
-    that depends on anything but the order."""
+    """Every calcspec gets the next seed in the order given, equal households too.
+
+    Catches a calcspec left unseeded, two equal households given one seed, a shipped profile counted, or a numbering
+    that depends on anything but the order.
+    """
     chr01 = chr01_calcspec()
     shipped = ShippedProfileRequest(ShippedProfileSource.DEFAULT_PROFILE_NAME, ShippedProfileSource.result_files(ShippedProfileSource.DEFAULT_PROFILE_NAME, None))
 

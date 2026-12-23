@@ -82,8 +82,11 @@ def test_the_run_series_request_names_the_households_results_the_window_the_time
 
 
 def test_the_phase_seeds_the_households_of_every_configuration_upwards_in_plan_order(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Catches the seeds counted per configuration instead of over the calculation, a shipped profile counted, or a
-    second preparation of the same configurations giving other seeds."""
+    """The seeds count over all configurations of the calculation, and the same configurations get the same seeds again.
+
+    Catches the seeds counted per configuration instead of over the calculation, a shipped profile counted, or a
+    second preparation of the same configurations giving other seeds.
+    """
     computed = UtspLpgConnectorConfig.for_household(
         "Pair", household=[Households.CHR01_Couple_both_at_Work] * 2, data_acquisition_mode=LpgDataAcquisitionMode.USE_LOCAL_LPG
     )

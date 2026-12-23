@@ -8,4 +8,7 @@ python_tests(
         "simulation_parameters:files",
         "hisim:schemas",
     ],
+    overrides={
+        "test_direct_tests.py": {"tags": ["repo_lint"]},
+    },
 )

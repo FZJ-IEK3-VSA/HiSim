@@ -58,15 +58,24 @@ def _isolate_cache_environment(tmp_path_factory: pytest.TempPathFactory) -> Iter
     for attribute in vars(CacheSettings.Variables).values():
         if isinstance(attribute, str) and attribute.startswith("HISIM_CACHE"):
             patcher.delenv(attribute, raising=False)
-    if not (REPO_ROOT / ".git").exists():
-        if preserved_sandbox_cache:
-            patcher.setenv(CacheSettings.Variables.DIRECTORIES, preserved_sandbox_cache)
-        else:
-            sandbox_cache = tmp_path_factory.getbasetemp() / "sandbox_cache"
-            sandbox_cache.mkdir(parents=True, exist_ok=True)
-            patcher.setenv(CacheSettings.Variables.DIRECTORIES, str(sandbox_cache))
+    if not (REPO_ROOT / ".git").exists() and preserved_sandbox_cache:
+        patcher.setenv(CacheSettings.Variables.DIRECTORIES, preserved_sandbox_cache)
     yield
     patcher.undo()
+
+
+@pytest.fixture(autouse=True)
+def _chdir_for_system_setup_tests(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Legacy system_setups tests pass ``../system_setups/...`` assuming cwd is ``tests/``."""
+    if not (REPO_ROOT / ".git").exists() and Path(str(request.path)).name.startswith("test_system_setups_"):
+        previous = Path.cwd()
+        os.chdir(REPO_ROOT / "tests")
+        try:
+            yield
+        finally:
+            os.chdir(previous)
+    else:
+        yield
 
 
 # Make scripts/ importable so tests can ``from hpc_harness import ...`` at the module top.

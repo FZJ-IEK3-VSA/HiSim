@@ -6,7 +6,14 @@ python_sources()
 
 python_tests(
     name="tests0",
-    overrides={
-        "test_part_load_twins.py": {"dependencies": ["energy_systems:files"]},
-    },
+    dependencies=[
+        "energy_systems:files",
+        "simulation_parameters:files",
+        "roadmap/declarative_energy_systems:yamls",
+        "tests/energy_systems:yamls",
+        "hisim:schemas",
+        "//:repo_metadata",
+        "scripts:script_files",
+        "system_setups:setup_files",
+    ],
 )

@@ -56,7 +56,9 @@ def _isolate_cache_environment(tmp_path_factory: pytest.TempPathFactory) -> Iter
         if isinstance(attribute, str) and attribute.startswith("HISIM_CACHE"):
             patcher.delenv(attribute, raising=False)
     if not (REPO_ROOT / ".git").exists():
-        patcher.setenv(CacheSettings.Variables.DIRECTORIES, str(tmp_path_factory.mktemp("sandbox_cache")))
+        sandbox_cache = tmp_path_factory.getbasetemp() / "sandbox_cache"
+        sandbox_cache.mkdir(parents=True, exist_ok=True)
+        patcher.setenv(CacheSettings.Variables.DIRECTORIES, str(sandbox_cache))
     yield
     patcher.undo()
 

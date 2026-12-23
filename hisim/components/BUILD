@@ -1,7 +1,12 @@
 python_sources(
     overrides={
-        "loadprofilegenerator_utsp_connector.py": {"dependencies": ["hisim/inputs:loadprofiles"]},
         "configuration.py": {"dependencies": ["hisim/inputs:costs_and_emissions"]},
+        "generic_fuel_cell.py": {"dependencies": ["hisim/inputs:root_data"]},
+        "generic_electrolyzer_h2.py": {"dependencies": ["hisim/inputs:root_data"]},
+        "generic_electrolyzer_and_h2_storage.py": {"dependencies": ["hisim/inputs:root_data"]},
+        "loadprofilegenerator_utsp_connector.py": {
+            "dependencies": ["hisim/inputs:loadprofiles", "hisim/inputs:smart_devices"]
+        },
     }
 )
 
@@ -15,5 +20,10 @@ target(
         "hisim/components/more_advanced_heat_pump",
         "hisim/components/shared",
         "hisim/components/weather",
+        "hisim/inputs:photovoltaic",
+        "hisim/inputs:smart_devices",
+        "hisim/inputs:chp_system",
+        "hisim/inputs:price_signal",
+        "hisim/inputs:root_data",
     ],
 )

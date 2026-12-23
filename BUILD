@@ -13,3 +13,16 @@ python_requirements(
         "ordered_set": ["ordered_set"],
     },
 )
+
+files(
+    name="repo_metadata",
+    sources=[
+        "Dockerfile",
+        "Dockerfile.test",
+        "setup.py",
+        "setup.cfg",
+        "pyproject.toml",
+        "pytest.ini",
+        ".beads/issues.jsonl",
+    ],
+)

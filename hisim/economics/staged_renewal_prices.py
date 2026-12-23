@@ -12,6 +12,7 @@ A part takes part only if its cost facts say so (`ComponentCostFacts.renewal_pri
 facade, a roof or a floor does not: a facade without insulation has none to renew when a plan adds some.
 """
 
+import enum
 from dataclasses import dataclass, replace
 from typing import ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -25,6 +26,13 @@ from hisim.economics.staged import InvestmentOverride, Stage
 from hisim.economics.uncertainty import UncertainValue
 
 
+class PriceStatement(str, enum.Enum):
+    """Who states the price of a successor, in the words of the note."""
+
+    BY_PLAN = "the plan states"
+    BY_QUOTE = "the reader's quote states"
+
+
 @dataclass(frozen=True)
 class SuccessorPrice:
     """What the plan pays for the part that replaces an old one.
@@ -34,19 +42,15 @@ class SuccessorPrice:
         stage: The index of the stage that buys it.
         facts: Its cost facts in that stage.
         price_per_unit_in_euro: What one of its `count` units costs, at the prices of year 0.
-        stated_by: Who states the price, as the note says it (`BY_PLAN` or `BY_QUOTE`).
+        stated_by: Who states the price.
         origin: The origin of the price for the ledger, or None when the facts state none.
     """
-
-    #: The two ways a price is stated, in the words of the note.
-    BY_PLAN: ClassVar[str] = "the plan states"
-    BY_QUOTE: ClassVar[str] = "the reader's quote states"
 
     subject: str
     stage: int
     facts: ComponentCostFacts
     price_per_unit_in_euro: UncertainValue
-    stated_by: str
+    stated_by: PriceStatement
     origin: Optional[StatedProvenance]
 
     @classmethod
@@ -60,7 +64,7 @@ class SuccessorPrice:
         if stated is None or part.facts.is_unpriced():
             return None
         origin = part.facts.stated_provenance.get("investment_cost_override_in_euro")
-        return cls(part.subject, stage, part.facts, stated, cls.BY_PLAN, None if origin is None else origin.for_another_value())
+        return cls(part.subject, stage, part.facts, stated, PriceStatement.BY_PLAN, None if origin is None else origin.for_another_value())
 
     @classmethod
     def of_quote(cls, part: SubjectCostFacts, quote: InvestmentOverride, from_year: int, escalation_rate: float) -> "SuccessorPrice":
@@ -77,7 +81,7 @@ class SuccessorPrice:
         """
         price_in_year_zero = escalate(UncertainValue.exact(quote.amount_in_euro), escalation_rate, -from_year)
         origin = StatedProvenance(ParameterOrigin.CONFIG_OVERRIDE, source_text=quote.cited(main=True))
-        return cls(part.subject, quote.stage, part.facts, price_in_year_zero.scale(1.0 / part.facts.count), cls.BY_QUOTE, origin)
+        return cls(part.subject, quote.stage, part.facts, price_in_year_zero.scale(1.0 / part.facts.count), PriceStatement.BY_QUOTE, origin)
 
 
 @dataclass(frozen=True)
@@ -231,7 +235,7 @@ class RenewalPrices:
             if carbon_in_kg is not None:
                 carbon_in_kg *= (old.size * old.count) / (new.size * new.count)
         note = cls.PRICE_NOTE.format(
-            stated_by=successor.stated_by, successor=successor.subject, stage=successor.stage,
+            stated_by=successor.stated_by.value, successor=successor.subject, stage=successor.stage,
             price=successor.price_per_unit_in_euro.best_estimate / new.size, size_unit=old.size_unit.value,
         )
         if carbon_in_kg == 0.0:  # no part is free of embodied CO2: a stated zero is the placeholder of an unknown one

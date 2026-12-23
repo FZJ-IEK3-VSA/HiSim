@@ -22,7 +22,7 @@ from hisim.economics.serialization import facts_from_json, facts_to_json, write_
 from hisim.economics.staged import InvestmentOverride, Stage, StagedEvaluator, StagedResult
 from hisim.economics.staged_cli import StageMapping
 from hisim.economics.staged_record import StageCatalogue
-from hisim.economics.staged_renewal_prices import RenewalPrices, SuccessorPrice
+from hisim.economics.staged_renewal_prices import PriceStatement, RenewalPrices, SuccessorPrice
 from hisim.economics.timeline import CashFlowTimeline, CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
@@ -285,7 +285,7 @@ class TestAReadersQuote:
         price = self.successors(Windows.stage(0, Windows.old()), Windows.stage(4, new), quotes=[Windows.quote()])[Windows.OLD]
 
         assert price.price_per_unit_in_euro.best_estimate == pytest.approx(self.QUOTE_IN_YEAR_ZERO_IN_EURO, abs=0.01)
-        assert (price.stage, price.stated_by) == (1, SuccessorPrice.BY_QUOTE)
+        assert (price.stage, price.stated_by) == (1, PriceStatement.BY_QUOTE)
         assert price.origin == StatedProvenance(ParameterOrigin.CONFIG_OVERRIDE, source_text="reader's quote for windows (stage 1): glazier")
 
     def test_a_quote_covers_every_unit(self) -> None:
@@ -369,14 +369,14 @@ class TestTheStagedCommand:
     @pytest.mark.parametrize(
         "new, quoted, price_per_m2_in_euro, stated_by",
         [
-            (Windows.new(), False, 600.0, SuccessorPrice.BY_PLAN),
-            (Windows.new(), True, 750.0 / 1.02 ** 4, SuccessorPrice.BY_QUOTE),
-            (Windows.unpriced_new(), True, 750.0 / 1.02 ** 4, SuccessorPrice.BY_QUOTE),
+            (Windows.new(), False, 600.0, PriceStatement.BY_PLAN),
+            (Windows.new(), True, 750.0 / 1.02 ** 4, PriceStatement.BY_QUOTE),
+            (Windows.unpriced_new(), True, 750.0 / 1.02 ** 4, PriceStatement.BY_QUOTE),
         ],
         ids=["a band", "a band and a quote", "a quote only"],
     )
     def test_the_comparison_pays_the_plan_s_price_when_its_windows_wear_out(
-        self, tmp_path: Path, new: SubjectCostFacts, quoted: bool, price_per_m2_in_euro: float, stated_by: str
+        self, tmp_path: Path, new: SubjectCostFacts, quoted: bool, price_per_m2_in_euro: float, stated_by: PriceStatement
     ) -> None:
         """10 m2 of old windows wear out in year 5 and cost what the plan pays per m2, one year dearer than the quote of year 4.
 
@@ -388,7 +388,7 @@ class TestTheStagedCommand:
 
         assert row["replacement_years"] == [self.WORN_OUT_IN_YEAR] and not row["unpriced"]
         assert row["replacements_in_euro"]["best"] == pytest.approx(10.0 * price_per_m2_in_euro * 1.02 ** self.WORN_OUT_IN_YEAR * discount_factor)
-        assert f"what {stated_by} for its successor 'windows' in stage 1: {price_per_m2_in_euro:g} EUR/m2" in row["note"]
+        assert f"what {stated_by.value} for its successor 'windows' in stage 1: {price_per_m2_in_euro:g} EUR/m2" in row["note"]
 
 
 class TestThePlan:

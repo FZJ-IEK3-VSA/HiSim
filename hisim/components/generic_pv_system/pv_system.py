@@ -496,51 +496,51 @@ class PVSystem(cp.PhysicsComponent):
         """Get default connections from weather."""
 
         connections = []
-        weather_classname = Weather.get_classname()
+        weather_classname = "Weather"
         connections.append(
             cp.ComponentConnection(
                 PVSystem.TemperatureOutside,
                 weather_classname,
-                Weather.TemperatureOutside,
+                "TemperatureOutside",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 PVSystem.DirectNormalIrradiance,
                 weather_classname,
-                Weather.DirectNormalIrradiance,
+                "DirectNormalIrradiance",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 PVSystem.DirectNormalIrradianceExtra,
                 weather_classname,
-                Weather.DirectNormalIrradianceExtra,
+                "DirectNormalIrradianceExtra",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 PVSystem.DiffuseHorizontalIrradiance,
                 weather_classname,
-                Weather.DiffuseHorizontalIrradiance,
+                "DiffuseHorizontalIrradiance",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 PVSystem.GlobalHorizontalIrradiance,
                 weather_classname,
-                Weather.GlobalHorizontalIrradiance,
+                "GlobalHorizontalIrradiance",
             )
         )
-        connections.append(cp.ComponentConnection(PVSystem.Azimuth, weather_classname, Weather.Azimuth))
+        connections.append(cp.ComponentConnection(PVSystem.Azimuth, weather_classname, "Azimuth"))
         connections.append(
             cp.ComponentConnection(
                 PVSystem.ApparentZenith,
                 weather_classname,
-                Weather.ApparentZenith,
+                "ApparentZenith",
             )
         )
-        connections.append(cp.ComponentConnection(PVSystem.WindSpeed, weather_classname, Weather.WindSpeed))
+        connections.append(cp.ComponentConnection(PVSystem.WindSpeed, weather_classname, "WindSpeed"))
         return connections
 
     def i_simulate(

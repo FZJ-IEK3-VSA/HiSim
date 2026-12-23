@@ -6,7 +6,6 @@ supply to space heating and domestic hot water circuits.
 """
 
 # Owned
-# import importlib
 from dataclasses import dataclass
 import logging
 from typing import ClassVar, List, Optional, Tuple
@@ -49,9 +48,6 @@ from hisim.config import (
     preset,
     sized_field,
 )
-from hisim.components.heat_distribution_system import HeatDistribution
-from hisim.components.heating_curve import HeatingCurveController
-from hisim.components.simple_water_storage import SimpleDHWStorage
 from hisim.components.configuration import (
     EmissionFactorsAndCostsForFuelsConfig,
 )
@@ -477,29 +473,27 @@ class DistrictHeating(PhysicsComponent):
         self,
     ):
         """Get Controller District Heating default connections."""
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_class = DistrictHeatingController
         connections = []
-        controller_classname = component_class.get_classname()
+        controller_classname = "DistrictHeatingController"
         connections.append(
             ComponentConnection(
                 DistrictHeating.HeatingMode,
                 controller_classname,
-                component_class.OperatingMode,
+                "HeatingMode",
             )
         )
         connections.append(
             ComponentConnection(
                 DistrictHeating.DeltaTemperatureNeededForDHW,
                 controller_classname,
-                component_class.DeltaTemperatureNeededForDHW,
+                "DeltaTemperatureNeededForDHW",
             )
         )
         connections.append(
             ComponentConnection(
                 DistrictHeating.DeltaTemperatureNeededForSH,
                 controller_classname,
-                component_class.DeltaTemperatureNeededForSH,
+                "DeltaTemperatureNeededForSH",
             )
         )
         if self.config.with_domestic_hot_water_preparation:
@@ -507,7 +501,7 @@ class DistrictHeating(PhysicsComponent):
                 ComponentConnection(
                     DistrictHeating.SupplyTemperatureSetForDHWInCelsius,
                     controller_classname,
-                    component_class.SupplyTemperatureSetForDHWInCelsius,
+                    "SupplyTemperatureSetForDHWInCelsius",
                 )
             )
         return connections
@@ -517,21 +511,20 @@ class DistrictHeating(PhysicsComponent):
     ):
         """Get heat distribution system default connections."""
 
-        component_class = HeatDistribution
         connections = []
-        hws_classname = component_class.get_classname()
+        hws_classname = "HeatDistribution"
         connections.append(
             ComponentConnection(
                 DistrictHeating.WaterInputTemperatureSh,
                 hws_classname,
-                component_class.WaterTemperatureOutput,
+                "WaterTemperatureOutput",
             )
         )
         connections.append(
             ComponentConnection(
                 DistrictHeating.WaterInputMassFlowRateFromHeatDistributionSystem,
                 hws_classname,
-                component_class.WaterMassFlowHDS,
+                "WaterMassFlowHDS",
             )
         )
         return connections
@@ -552,21 +545,20 @@ class DistrictHeating(PhysicsComponent):
             ``WaterInputMassFlowRateReturningDhw``.
         """
 
-        component_class = SimpleDHWStorage
         connections = []
-        hws_classname = component_class.get_classname()
+        hws_classname = "SimpleDHWStorage"
         connections.append(
             ComponentConnection(
                 DistrictHeating.WaterInputTemperatureDhw,
                 hws_classname,
-                component_class.StepMeanWaterTemperatureToHeatGeneratorInCelsius,
+                "StepMeanWaterTemperatureToHeatGeneratorInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 DistrictHeating.WaterInputMassFlowRateReturningDhw,
                 hws_classname,
-                component_class.WaterMassFlowRateToHeatGenerator,
+                "WaterMassFlowRateToHeatGenerator",
             )
         )
         return connections
@@ -1188,14 +1180,14 @@ class DistrictHeatingController(L1ControllerComponent):
         """Get simple_water_storage default connections."""
 
         connections = []
-        storage_classname = SimpleDHWStorage.get_classname()
+        storage_classname = "SimpleDHWStorage"
         connections.append(
             ComponentConnection(
                 DistrictHeatingController.WaterTemperatureInputFromWarmWaterStorage,
                 storage_classname,
                 # the tank's start-of-step temperature T0: the controller decides on a value the step's
                 # iteration does not move
-                SimpleDHWStorage.WaterTemperatureAtStartOfStepInCelsius,
+                "WaterTemperatureAtStartOfStepInCelsius",
             )
         )
         return connections
@@ -1206,12 +1198,12 @@ class DistrictHeatingController(L1ControllerComponent):
         """Get heat ditribution default connections."""
 
         connections = []
-        source_classname = HeatDistribution.get_classname()
+        source_classname = "HeatDistribution"
         connections.append(
             ComponentConnection(
                 DistrictHeatingController.WaterTemperatureInputFromHeatDistributionSystem,
                 source_classname,
-                HeatDistribution.WaterTemperatureOutput,
+                "WaterTemperatureOutput",
             )
         )
         return connections
@@ -1226,13 +1218,13 @@ class DistrictHeatingController(L1ControllerComponent):
         return [
             ComponentConnection(
                 DistrictHeatingController.SpaceHeatingSupplyTemperatureSetInCelsius,
-                HeatingCurveController.get_classname(),
-                HeatingCurveController.SpaceHeatingSupplyTemperatureSetInCelsius,
+                "HeatingCurveController",
+                "SpaceHeatingSupplyTemperatureSetInCelsius",
             ),
             ComponentConnection(
                 DistrictHeatingController.HeatingSeason,
-                HeatingCurveController.get_classname(),
-                HeatingCurveController.HeatingSeason,
+                "HeatingCurveController",
+                "HeatingSeason",
             ),
         ]
 

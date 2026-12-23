@@ -8,7 +8,10 @@ the sizing; KPI (d) as built; the result.json names; §4.5, §4.6, §6), amended
 controller's own heating load), amended 2026-12-10 (D11 to D14: the design point of a base-case emitter follows the
 emitter type and the heat generator, kept emitters keep theirs; §4.8, Appendix B), amended 2026-12-12 (D12 and
 §4.8.4: the translator writes the class for every origin, not for kept emitters alone) and 2026-12-14 (D12: kept
-emitters keep their design point also when the package replaces a heat pump by a boiler or district heating). PR 1 (#1310)
+emitters keep their design point also when the package replaces a heat pump by a boiler or district heating), and
+amended 2026-12-15 (the heat pump is rated at T_dd, without the 52 °C floor; bead
+hisim-renovisor-drop-52c-rating-floor-3c7r) and 2026-12-22 (D6: a T_dd outside 12 to 90 °C is refused; D14: the price of
+a kept heat pump). PR 1 (#1310)
 and PR 2 (#1315) are merged, the rating at the set temperature (#1339) too, and PR 3 (#1369) and PR 4 of §6 build D11 to D14. The step-length dependence of
 case B (§7, Appendix A.7) is understood and does not block this spec (owner, 2026-11-07). Owner: Noah. Epics:
 hisim-hydronics-fxix (beads hisim-s9h7, hisim-emitter-design-point-by-generator-f3c5),
@@ -74,7 +77,7 @@ Today the emitters have no size and the heating curve ignores how big they are.
 | D11 | The base case sizes its emitters at a design point per emitter type and heat generator: radiators 70/55 °C under a boiler or district heating and 55/45 °C under a heat pump, low-temperature radiators 55/45 and 45/35 °C, floor heating 35/28 °C under both (the table under D11) | Noah | 2026-12-10 |
 | D12 | Kept emitters keep the design point they were rated at; the translator writes it explicitly beside their rating | Noah | 2026-12-10 |
 | D13 | The heat generator publishes its design-supply class as a sizing fact; the heat-distribution controller resolves the design point from it (candidate A of the measurement of Appendix B) | Noah | 2026-12-10 |
-| D14 | What stays: the heating curve follows the emitters (D5), the heat pump is rated at max(T_dd, 52 °C), floor heating is 35/28 °C under every generator, a stated `design_flow_temperature_in_celsius` is not read (Q2 of §9) | Noah | 2026-12-10 |
+| D14 | What stays: the heating curve follows the emitters (D5), the heat pump is rated at max(T_dd, 52 °C), floor heating is 35/28 °C under every generator, a stated `design_flow_temperature_in_celsius` is not read (Q2 of §9); amended 2026-12-15: the heat pump is rated at T_dd, without the 52 °C floor | Noah | 2026-12-10, 2026-12-15 |
 | D15 | A RenoVisor plan cannot install emitters that no water circuit feeds: the `heat_distribution_system` measure in a house that heats directly with electricity after the package (`electric_heating`, `electric_storage_heater`) is a request problem, `heat_distribution.no_water_circuit` (exit 2), not a listed measure; with a heat pump, a boiler or district heating it stays used and priced (§4.6) | Noah | 2026-12-14 |
 
 **D0 — whether the distribution circuit flows is decided by the room thermostat in the heat-distribution L1
@@ -144,6 +147,10 @@ not 1.4–3.8 K above it; the owner's three variants and their reasons are in §
 **D6 — a generator that cannot reach the emitters' need runs anyway, and the result flags it** (owner, 2026-11-03).
 RenoVisor compares packages, so a package with a heat pump on old 70/55 °C radiators is a result, not a refusal.
 Consequence: the underheating KPIs and the "generator cannot reach" flags of §4.5.
+*Amendment (owner, 2026-12-22, bead hisim-renovisor-drop-52c-rating-floor-3c7r):* a heat pump whose T_dd lies outside
+the 12 to 90 °C its assemblies declare for the rating flow temperature is refused with a translator error (exit 3)
+instead of being rated at the limit. The mockup's house did not reach the limit: kept 70/55 °C radiators in rooms at
+27 °C need 82.7 °C.
 
 **D7 — the delivered heat enters the building's air node, for every emitter type** (owner, 2026-11-03). Floor heat
 into the 5R1C mass node is not physical: +10 to +14 % yearly heat in the measurement (Appendix A.8); radiant shares
@@ -266,6 +273,13 @@ the generator class) infers a role from component identity. Consequence: §4.8.
 **D14 — what stays** (owner, 2026-12-10). The heating curve is derived from the emitters (D5); the heat pump is rated
 at max(T_dd, 52 °C) until hisim-heat-pump-model-rework-fpqz.5 replaces hplib's capacity surface (§4.6); floor heating is
 35/28 °C under every generator; a stated `design_flow_temperature_in_celsius` is not read (Q2 of §9).
+*Amendment (owner, 2026-12-15, bead hisim-renovisor-drop-52c-rating-floor-3c7r):* with the sourced relative-capacity
+law in place, the 52 °C floor is dropped and the heat pump is rated at T_dd itself (§4.6).
+*Amendment (owner, 2026-12-22, same bead):* of the W35 and W55 outputs an existing heat pump states, the simulation
+takes the one nearer the package's T_dd, and the cost side the one nearer T_dd before any measure. A heat pump the
+package keeps is the same machine, so its renewal costs the same in the do-nothing reference and in a package that
+only changes the emitters. For example, 14 kW at W35 and 12 kW at W55 with new floor heating is simulated with 14 kW
+and priced at 12 kW.
 
 ## 3. Terms
 
@@ -603,6 +617,14 @@ occurred.
   `deliberate` (the substation's secondary side follows the heating curve), and on direct electric heating it is
   `deliberate` (no water circuit, so there is no flow temperature to read). The capability document announces
   each generator's reason as a condition of its own.
+  *Amended (owner, 2026-12-15, bead hisim-renovisor-drop-52c-rating-floor-3c7r):* the 52 °C floor is dropped now
+  that hisim-heat-pump-model-rework-fpqz.5 replaced hplib's capacity surface with the sourced relative-capacity law
+  (rating at W35 vs W52 differs by about 6.4 %, the physical difference between the applications). `_flow_temperature`
+  writes T_dd itself; a floor-heated house rates at 35 °C. The T_dd line's note names the field and the value written
+  there. The derived T_dd is checked against the heat pump assemblies' `flow_temperature_in_celsius` range,
+  12 to 90 °C (the room set point's lower bound to the stated design-flow upper bound): a non-finite T_dd or one
+  outside that range fails the translation (D6 as amended 2026-12-22); the sourced capacity law extrapolates outside its 24 to
+  65 °C evidenced range and refuses a non-positive capacity rather than clamping it.
 - *Amended (owner, 2026-12-05):* a package that gives a house without a water circuit its first one (the base case
   is direct electric heating, the package brings a heat pump without the emitter measure) gets new emitters, rated
   at 1.1 × the package's own load as under D3, not "kept" emitters at the base case's load: the base case ran no
@@ -620,7 +642,8 @@ occurred.
   rule or the base-case load that gave it) and `house.heating.design_day_supply_temperature_in_celsius` (T_dd, its note
   naming the rating and the heat pump's rating point). *Amended 2026-12-05:* the T_dd line has no target, because the
   heat pump's `flow_temperature_in_celsius` holds max(T_dd, 52 °C) and not T_dd; its note names the field and the
-  value written there.
+  value written there. *Amended 2026-12-15 (bead hisim-renovisor-drop-52c-rating-floor-3c7r):* the field holds T_dd,
+  so the T_dd line carries the heat pump's `flow_temperature_in_celsius` as its target.
 - result.json gets the fields of §4.5. The capability probes get the pair "envelope package with and without the
   emitter measure", `pair:heat_pump_and_external_insulation_keeping_the_emitters` and
   `pair:heat_pump_and_external_insulation_with_new_emitters` (`hisim/renovisor/capabilities.py`); the translation map
@@ -666,18 +689,18 @@ still holds:
 - **Signal path.** The energy manager's raise and the night setback go to the room thermostat (L2 to L2), which applies
   both to the heating set point and publishes the effective band; the heating curve reads the effective heating set
   point from the thermostat (L2 to L2) and no longer reads the raise itself; the building publishes its air temperature;
-  the demand becomes a report output. Until PR 3 and uws3, the building reads two L2 signals: the thermostat's band, for
+  the demand becomes a report output. Until bead hisim-building-band-exception-b896 is done, the building reads two L2 signals: the thermostat's band, for
   its theoretical demand, its window-opening rule and its comfort KPIs, and the heating curve's `HeatingSeason`, for the
   same demand and window rule. They are the only L2 signals that reach physics, listed as one exception in
   `system_docs/component_design_principles.md` and closed by bead hisim-building-band-exception-b896: after PR 3 the
-  L1 valve controller decides on the season whether to heat, and the window rule's use goes with uws3.
+  L1 valve controller decides on the season whether to heat; the window rule still reads both after uws3.
 
       energy manager (L2) --BuildingTemperatureModifierInKelvin--> room thermostat (L2)
       night setback (L2)  --BuildingTemperatureModifierInKelvin--> room thermostat (L2)
       room thermostat (L2) --EffectiveSetHeatingTemperatureInCelsius--> heating curve (L2) --supply set point--> generator L1
       room thermostat (L2) --effective band--> heat-distribution controller (L1) --valve opening--> HeatDistribution   [PR 3]
-      room thermostat (L2) --band--> building (physics)   [exception; closes with PR 3 + uws3]
-      heating curve (L2) --HeatingSeason--> building (physics)   [exception; closes with PR 3 + uws3]
+      room thermostat (L2) --band--> building (physics)   [exception; closes with b896]
+      heating curve (L2) --HeatingSeason--> building (physics)   [exception; closes with b896]
       building (physics) --TemperatureIndoorAir--> heat-distribution controller (L1)   [PR 3]
       HeatDistribution (physics) --HeatDeliveredInWatt--> building (physics)
 
@@ -1084,6 +1107,7 @@ hisim-heat-pump-outlet-limit-2vq7 (a configured outlet limit and a rod power of 
 | hisim-heat-pump-outlet-limit-2vq7 (P2, components) | the heat pump's maximal space-heating supply and rod power; replaces the compressor's maximal outlet in flag (a) | – |
 | hisim-heat-pump-model-rework-fpqz.2 (P1, components) | the Carnot COP shape, on main; with 2vq7 it answers the limitation of §9 (the line below −7 °C) | – |
 | hisim-heat-pump-model-rework-fpqz.5 (P1, components) | hplib's thermal-power surface replaced by a sourced capacity law; ends the 52 °C floor on the heat pump's rating point (§4.6) | – |
+| hisim-renovisor-drop-52c-rating-floor-3c7r (P2, renovisor) | drop the 52 °C heat-pump rating floor so heat pumps rate at T_dd (§4.6) | – |
 | hisim-component-physics-4g9.37 (P1, components) | the room thermostat (§4.7) | – |
 | hisim-airing-books-no-heat-uws3 (P2, components) | airing booked as a heat flow; prerequisite of 4g9.37 | – |
 | hisim-ems-raise-within-step-er89 (P2, components) | D10, the er89 row of §6: the raise decided with information about its own effect (Q1 of §9, decided); prerequisite of 4g9.37 | – |

@@ -17,6 +17,7 @@ from hisim.config import SizingContext, concrete
 from hisim.energy_system.assemblies.resolver import AssemblyResolver
 from hisim.loadtypes import InstallationLocation
 from hisim.renovisor.constants import BatteryLaw
+from hisim.renovisor.emitters import DesignDay
 from hisim.renovisor.request import Bounds
 
 #: The request bound (measure item) and every (assembly path, parameter) it feeds.
@@ -163,6 +164,14 @@ def test_derived_request_bounds_fit_their_assembly_ranges() -> None:
     assert collector.low is not None and collector.high is not None
     area_low, area_high = _range(resolver, "heating/solar_thermal", "area_in_m2")
     assert area_low <= collector.low and area_high >= collector.high
+
+    room_bounds = Bounds.of_item("temperature_setpoints.heating_setpoint_in_celsius", stage_zero=False)
+    assert room_bounds is not None and room_bounds.low is not None
+    assert DesignDay.MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS == room_bounds.low
+    for assembly_path in ("heating/air_source_heat_pump", "heating/air_source_heat_pump_space_heating_only"):
+        flow_low, flow_high = _range(resolver, assembly_path, "flow_temperature_in_celsius")
+        assert flow_low <= DesignDay.MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS
+        assert flow_high >= DesignDay.MAXIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS
 
 
 @pytest.mark.base

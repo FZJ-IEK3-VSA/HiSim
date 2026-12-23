@@ -15,7 +15,6 @@ from hisim import loadtypes as lt
 from hisim import log
 from hisim.caching import CacheClient, CacheEntry, CacheKey
 from hisim.components import generic_car_profile
-from hisim.components.advanced_ev_battery_bslib import CarBattery
 from hisim.components.generic_car_profile import CarProfileInputs, produce_car_profile
 from hisim.component import OpexCostDataClass, CapexCostDataClass
 from hisim.config import ConfigBase, ComponentID, DisplayConfig, Sizable, Size, constructor, sized_field
@@ -287,7 +286,7 @@ class Car(cp.PhysicsComponent):
         """
         return [
             cp.ComponentConnection(
-                self.ElectricityFromCarBatteryInWatt, CarBattery.get_classname(), CarBattery.AcBatteryDischargingPower
+                self.ElectricityFromCarBatteryInWatt, "CarBattery", "AcBatteryDischargingPower"
             )
         ]
 

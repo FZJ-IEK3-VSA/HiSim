@@ -6,10 +6,19 @@ refusal of the two retired variables (owner decision of 2026-11-25).
 """
 
 import os
+from pathlib import Path
+from typing import Any, Dict
 
 import pytest
 
 from hisim.caching import CacheNetworkMode, CacheSettings, CacheSettingsError
+from hisim.caching.checkout import CheckoutCache
+from hisim.energy_system.errors import EnergySystemErrorId, EnergySystemFormatError
+from hisim.energy_system.executor import SimulationParametersReader
+from hisim.energy_system.path_resolver import PathResolver, PathVariable
+from hisim.simulationparameters import SimulationParameters
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -251,3 +260,52 @@ class TestResolveDirectories:
         settings = CacheSettings.from_environment({CacheSettings.Variables.DIRECTORIES: "/environment"})
 
         assert settings.resolve_directories(["/explicit", "/second"], "/default") == ["/explicit", "/second"]
+
+
+@pytest.mark.base
+def test_a_checkout_keeps_its_cache_at_its_root() -> None:
+    """Catches a default below the shipped inputs, or parameters that do not use the checkout's directory."""
+    expected = str(REPO_ROOT / ".hisim-cache")
+
+    assert CheckoutCache.directory() == expected
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
+    assert parameters.cache_dir_path == expected
+    assert parameters.cache_locations().directories == (expected,)
+
+
+@pytest.mark.base
+def test_an_installed_hisim_needs_a_named_cache_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a cache created inside the installation, or a refusal although the variable or the parameters name one."""
+    package_directory = tmp_path / "site-packages" / "hisim"
+    package_directory.mkdir(parents=True)
+    monkeypatch.setattr(CheckoutCache, "PACKAGE_DIRECTORY", package_directory)
+
+    assert CheckoutCache.directory() is None
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
+    with pytest.raises(CacheSettingsError, match=CacheSettings.Variables.DIRECTORIES):
+        parameters.cache_locations()
+    assert PathVariable.CACHE.value not in PathResolver.get_default_roots()
+
+    monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(tmp_path / "environment"))
+    assert parameters.cache_locations().directories == (str(tmp_path / "environment"),)
+    parameters.cache_directories = [str(tmp_path / "stated")]
+    assert parameters.cache_locations().directories == (str(tmp_path / "stated"),)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("stated", [{"cache_dir_path": ""}, {"cache_dir_path": "relative/cache"}, {"cache_directories": ["relative/cache"]}])
+def test_a_relative_cache_directory_in_a_parameter_file_is_a_malformed_block(stated: Dict[str, Any]) -> None:
+    """Catches a path that depends on the working directory, or an error that does not name the parameter file."""
+    values = {"start_date": "2021-01-01", "end_date": "2021-01-02", "seconds_per_timestep": 3600, **stated}
+
+    with pytest.raises(EnergySystemFormatError, match="absolute") as refusal:
+        SimulationParametersReader.build(values, "week.simulation.yaml")
+    assert refusal.value.error_id is EnergySystemErrorId.MALFORMED_BLOCK
+
+
+@pytest.mark.base
+def test_the_cache_path_variable_follows_the_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``${cache}`` is the first configured directory, else the checkout's."""
+    assert PathResolver.get_default_roots()[PathVariable.CACHE.value] == CheckoutCache.directory()
+    monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, os.pathsep.join([str(tmp_path / "seed"), str(tmp_path / "volume")]))
+    assert PathResolver.default().resolve("${cache}/entry.cache") == str(tmp_path / "seed" / "entry.cache")

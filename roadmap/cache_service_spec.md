@@ -14,7 +14,7 @@ fails because of the cache service.
 ```
 component ──▶ CacheClient.get_or_compute(key, compute_fn)
                  │
-                 ├─ 1. local file cache (inputs/cache, atomic writes)      hit ▶ return
+                 ├─ 1. local file cache (.hisim-cache, atomic writes)      hit ▶ return
                  ├─ 2. remote GET /cache/{key}                             hit ▶ store locally, return
                  ├─ 3. compute_fn()  ── local atomic write ── best-effort PUT /cache/{key}
                  ▼
@@ -409,7 +409,7 @@ version coupling.
    + LPG connector switched to retrieval functions; then shrink the in-repo weather data.
 4. **CI integration** — OIDC validation on the server, `id-token: write` + token fetch in the
    golden workflows, main-branch-only write policy. (Independently useful regardless of phases
-   2–3: `actions/cache` on `inputs/cache` remains worthwhile for PR-branch runs, which are
+   2–3: `actions/cache` on `.hisim-cache` remains worthwhile for PR-branch runs, which are
    read-only against the service.)
 
 Each phase is independently shippable and independently reversible (`HISIM_CACHE_NETWORK=off`

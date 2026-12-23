@@ -21,7 +21,6 @@ from hisim.component import (
 from hisim import loadtypes as lt
 
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig, PhysicsConfig
-from hisim.components.controller_l1_chp import CHPController
 from hisim.energy_port import EnergyPort
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
@@ -373,8 +372,8 @@ class CHP(PhysicsComponent):
         return [
             ComponentConnection(
                 CHP.ElectricityFromCHPTarget,
-                CHPController.get_classname(),
-                CHPController.ElectricityTargetInWatt,
+                "CHPController",
+                "ElectricityTargetInWatt",
             )
         ]
 

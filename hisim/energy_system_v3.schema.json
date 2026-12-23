@@ -5368,15 +5368,6 @@
                       }
                     ]
                   },
-                  "profile_with_washing_machine_and_dishwasher": {
-                    "type": "boolean"
-                  },
-                  "predictive_control": {
-                    "type": "boolean"
-                  },
-                  "result_dir_path": {
-                    "type": "string"
-                  },
                   "name_of_predefined_loadprofile": {
                     "anyOf": [
                       {
@@ -5401,19 +5392,6 @@
                     "anyOf": [
                       {
                         "type": "integer"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "cars": {
-                    "anyOf": [
-                      {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
                       },
                       {
                         "type": "null"

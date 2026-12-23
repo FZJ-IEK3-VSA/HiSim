@@ -33,13 +33,9 @@ components:
         Name: Charging At Home with 11 kW
         Guid:
           StrVal: 78dae308-24c4-45cc-8bdf-b001d61f45c2
-      profile_with_washing_machine_and_dishwasher: true
-      predictive_control: false
-      result_dir_path: ${utsp_results}
       name_of_predefined_loadprofile: CHR01 Couple both at Work
       predefined_loadprofile_filepaths: null
       calculation_index_for_local_lpg: null
-      cars: null
   room_thermostat:
     class: hisim.components.room_thermostat.RoomThermostat
     config: # built from preset: reference_band

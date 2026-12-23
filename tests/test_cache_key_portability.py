@@ -1,7 +1,7 @@
 """Tests for ``ConfigBase.cache_key_view``: what a configuration hashes into its cache key and what it leaves out.
 
-Two caches used to hash machine-specific paths -- the LoadProfileGenerator connector its
-``result_dir_path``, the weather its absolute ``source_path`` -- so their entries could never be shared
+Two caches used to hash machine-specific paths -- the LoadProfileGenerator connector its result
+directory, the weather its absolute ``source_path`` -- so their entries could never be shared
 between machines. These tests pin what is left of that: the base rule and the connector's override --
 fields that decide the result move the key, fields that only place the run do not, and a key built from
 the repository's own data files contains no absolute path.
@@ -20,7 +20,7 @@ import re
 from typing import Any
 
 import pytest
-from pylpg.lpgdata import EnergyIntensityType
+from pylpg.lpgdata import EnergyIntensityType, Households
 
 from hisim.components.generic_pv_system import PVSystemConfig
 from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnectorConfig
@@ -85,18 +85,14 @@ def test_the_base_view_clears_the_building_and_nothing_else() -> None:
 
 
 @pytest.mark.base
-def test_where_the_occupancy_result_is_written_does_not_change_its_key() -> None:
-    """The run-placement fields are not key material.
+def test_where_the_generator_works_does_not_change_the_occupancys_key() -> None:
+    """The run-placement field is not key material.
 
-    Catches: the defect this change exists for -- an absolute ``result_dir_path`` in the key, so that
-    no LoadProfileGenerator entry computed on one machine is ever found on another.
+    Catches: a machine's own setting in the key, an absolute path or the generator's working directory, so that
+    no entry computed on one machine is ever found on another.
     """
     baseline = UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    elsewhere = dataclasses.replace(
-        baseline,
-        result_dir_path="/home/runner/work/HiSim/HiSim/hisim/results",
-        calculation_index_for_local_lpg=4242,
-    )
+    elsewhere = dataclasses.replace(baseline, calculation_index_for_local_lpg=4242)
 
     assert Keys.of(baseline) == Keys.of(elsewhere)
     assert not Keys.absolute_paths_in(Keys.of(baseline)), Keys.absolute_paths_in(Keys.of(baseline))
@@ -111,7 +107,8 @@ def test_what_decides_the_occupancy_profile_still_moves_its_key() -> None:
     """
     baseline = UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
 
-    assert Keys.of(baseline) != Keys.of(dataclasses.replace(baseline, profile_with_washing_machine_and_dishwasher=False))
+    other_household = Households.CHR02_Couple_30_64_age_with_work
+    assert Keys.of(baseline) != Keys.of(dataclasses.replace(baseline, household=other_household))
     assert baseline.energy_intensity is not EnergyIntensityType.EnergyIntensive, "pick another member below"
     other_intensity = EnergyIntensityType.EnergyIntensive
     assert Keys.of(baseline) != Keys.of(dataclasses.replace(baseline, energy_intensity=other_intensity))
@@ -136,15 +133,14 @@ def test_the_base_rule_survives_an_override() -> None:
 
 @pytest.mark.base
 def test_the_view_never_touches_the_live_configuration() -> None:
-    """The component reads its real paths after the key is built; the view must be a copy.
+    """The component reads its configuration after the key is built; the view must be a copy.
 
-    Catches: an override that assigns into ``self``, which would send the connector's writer to a
-    relative path it cannot open.
+    Catches: an override that assigns into ``self``, so that asking for a key changes the run.
     """
     occupancy = UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    result_dir_before = occupancy.result_dir_path
+    occupancy.calculation_index_for_local_lpg = 4242
 
     Keys.of(occupancy)
 
-    assert occupancy.result_dir_path == result_dir_before
+    assert occupancy.calculation_index_for_local_lpg == 4242
     assert isinstance(occupancy.component_id, ComponentID)

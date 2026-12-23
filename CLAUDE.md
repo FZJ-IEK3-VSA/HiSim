@@ -37,7 +37,7 @@ pytest -m base                                  # only base tests
 pytest -m "not buildingtest and not system_setups"  # exclude slow tests
 ```
 
-Test markers: `base`, `buildingtest`, `system_setups`, `mpc`, `local_lpg` (runs the local LoadProfileGenerator; its own CI job), `assemblies` (every test under
+Test markers: `base`, `buildingtest`, `system_setups`, `mpc`, `local_lpg` (one household from the local LoadProfileGenerator, two from the backend's pylpg service; its own CI job), `assemblies` (every test under
 `tests/assemblies/` but the nightly tier; needs the local LPG; its own CI job), `nightly` (the assembly
 Latin hypercube tier and all but one sweep of each `monotone` entry; run daily at 02:00 UTC by `.github/workflows/assemblies-nightly.yml`, not per PR), `renovisor_probes` (the
 tests that read RenoVisor's capability document, translation map or path-verification report; its own CI job,

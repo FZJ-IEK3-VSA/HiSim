@@ -152,5 +152,5 @@ tests:
     - {parameter: buffer_volume_in_liter, kpi: Standby heat loss of Hot water storage, member: Buffer,
        direction: increasing}                               # a larger vessel has more surface
   expect:
-    - {kpi: Total Oil consumption (energy), member: Boiler, min: 85, max: 120}
-      # 100.7 kWh measured at the defaults on the test day (1 January, Aachen), 12.9 kWh of it for DHW
+    - {kpi: Total Oil consumption (energy), member: Boiler, min: 71, max: 101}
+      # 84.4 kWh measured at the defaults on the test day (1 January, Aachen), 7.8 kWh of it for DHW

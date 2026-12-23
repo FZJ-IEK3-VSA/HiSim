@@ -18,7 +18,7 @@ import datetime
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar, Iterator, List, Optional, Sequence, Tuple, Union
+from typing import Any, ClassVar, Iterator, List, Optional, Sequence, Tuple, Union, cast
 
 from pylpg import lpg_execution
 from pylpg.lpgdata import HouseTypes
@@ -238,9 +238,10 @@ class LocalPylpgSource:
                 self.claimed_calculation_indices.append(calculation_index)
                 executor: lpg_execution.LPGExecutor = PylpgWorkspace.start_executor(calculation_index, cache_directory)
                 request = self.request_of(executor, calcspec)
-                assert request.CalcSpec is not None, "the request has its calculation spec"
+                assert request.CalcSpec is not None and request.CalcSpec.OutputDirectory is not None, "the request names its output directory"
                 with open(Path(executor.calculation_directory, "calcspec.json"), "w", encoding="utf-8") as calcspec_file:
-                    calcspec_file.write(request.to_json(indent=4))
+                    # The dataclass_json decorator adds to_json, which pylpg's type information does not show.
+                    calcspec_file.write(cast(Any, request).to_json(indent=4))
                 result_folder = os.path.join(executor.calculation_directory, request.CalcSpec.OutputDirectory)
                 # The results are checked here, not by the reader. The binary's return code does not decide
                 # success, and a calculation that dies partway leaves some of its outputs behind, so the files the

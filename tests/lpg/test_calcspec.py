@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import types
+from typing import Any, cast
 
 import pytest
 from pylpg import lpg_execution
@@ -39,7 +40,7 @@ def chr01_calcspec(random_seed: int = 0) -> LpgCalcSpec:
         first_day="2021-01-01",
         last_day="2022-01-01",
         random_seed=random_seed,
-        lpg_release="LPG10.10.0",
+        lpg_release="LPG11.0.0",
     )
 
 
@@ -77,7 +78,7 @@ def test_the_canonical_json_states_every_field_with_its_enum_by_value_in_sorted_
         "first_day": "2021-01-01",
         "household": {"guid": "516a33ab-79e1-4221-853b-967fc11cc85a", "name": "CHR01 Couple both at Work"},
         "last_day": "2022-01-01",
-        "lpg_release": "LPG10.10.0",
+        "lpg_release": "LPG11.0.0",
         "random_seed": 7,
         "transportation_device_set": None,
         "travel_route_set": None,
@@ -100,11 +101,11 @@ def test_an_unseeded_request_writes_the_seed_a_calcspec_states_for_it() -> None:
     Before the calcspec, an unseeded request left ``RandomSeed`` alone; pylpg's default settings then write the
     field's default into the request's JSON. The calcspec states that value, so its request is the same file.
     """
-    executor = types.SimpleNamespace(calculation_directory="/calculation")
+    executor = types.SimpleNamespace(calculation_src_directory="/calculation")
     with contextlib.redirect_stdout(io.StringIO()):
         request = lpg_execution.LPGExecutor.make_default_lpg_settings(executor, 2021)  # type: ignore[arg-type]  # only the directory is read
 
-    assert json.loads(request.to_json())["CalcSpec"]["RandomSeed"] == LpgCalcSpec.UNSEEDED_RANDOM_SEED == 0
+    assert json.loads(cast(Any, request).to_json())["CalcSpec"]["RandomSeed"] == LpgCalcSpec.UNSEEDED_RANDOM_SEED == 0
 
 
 @pytest.mark.base

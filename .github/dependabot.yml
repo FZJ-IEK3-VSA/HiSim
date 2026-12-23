@@ -18,9 +18,6 @@ updates:
       interval: "weekly"
       day: "monday"
     ignore:
-      # pyloadprofilegenerator 0.2.0 changes the bindings API and the LPG release it downloads; that
-      # migration is bead hisim-pylpg-0-2-pegf, which removes this entry when it is done.
-      - dependency-name: "pyloadprofilegenerator"
       # pep8-naming==0.10.0 is a locked transitive dependency of prospector==1.21.0 in
       # requirements-ci-linters.txt; bumping it breaks Dockerfile.test builds.
       - dependency-name: "pep8-naming"

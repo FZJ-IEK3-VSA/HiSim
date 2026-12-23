@@ -87,4 +87,4 @@ tests:
       # a slightly different tank temperature (total 84.0 kWh at 8 kW, 83.8 kWh at 14 kW, measured in the kind order)
   expect:
     - {kpi: Total energy consumption, member: Heater, min: 69, max: 95}
-      # 80.9 kWh measured at the defaults on the test day (1 January, Aachen), 8.9 kWh of it for DHW
+      # 80.5 kWh measured at the defaults on the test day (1 January, Aachen), 10.0 kWh of it for DHW

@@ -159,7 +159,8 @@ jobs:
             workers: 4
           - name: local-lpg
             marker: "local_lpg"
-            # One local pylpg smoke/scaling/week-window test + one pylpg-service duplicate test: nothing to spread.
+            # Two tests: one household computed on the runner (tests/test_lpg_local_smoke.py) and two downloaded from
+            # the backend's pylpg service (tests/test_lpg_households_of_the_service.py). Nothing to spread.
             workers: 0
             coverage: "false"
           - name: others
@@ -197,12 +198,24 @@ jobs:
       uses: ./.github/actions/hisim-cache
       with:
         mode: restore
+    # Without the key the test of the pylpg service is skipped. That is right for a pull request from a fork or from
+    # Dependabot, which GitHub gives no secrets; anywhere else a missing key is a fault.
+    - name: Check that the key of the pylpg service is there
+      if: matrix.name == 'local-lpg' && !github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]'
+      env:
+        HAS_KEY: ${{ secrets.RENOVISOR_LPG_KEY != '' }}
+      run: |
+        if [ "$HAS_KEY" != "true" ]; then
+          echo "::error::The repository secret RENOVISOR_LPG_KEY is missing or empty, so the pylpg service cannot be tested."
+          exit 1
+        fi
     - name: Test with pytest
       if: matrix.name != 'renovisor-probes' || needs.changes.outputs.run_renovisor == 'true'
       working-directory: ./tests/
       env:
         COVERAGE_CORE: sysmon
-        RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
+        # Only the shard that asks the pylpg service gets its key.
+        RENOVISOR_LPG_KEY: ${{ matrix.name == 'local-lpg' && secrets.RENOVISOR_LPG_KEY || '' }}
       run: |
         durations="${{ matrix.durations }}"
         durations="${durations:-20}"
@@ -360,7 +373,6 @@ jobs:
     - name: Combine coverage
       env:
         COVERAGE_CORE: sysmon
-        RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
       run: |
         mkdir -p coverage-combine
         index=0

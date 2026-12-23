@@ -18,8 +18,7 @@ the custom-weather setups route a custom weather file through ``WeatherConfig.fo
 one setup also stands in for the fleet in refusing a module-config path it cannot read. Another
 family checks with ``git grep`` that no source tree names a cluster cache path or private cache
 variable and verifies that ``SimulationParameters.cache_locations()`` routes occupancy entries into
-the run's declared cache directory. A ``local_lpg``-marked test runs one setup twice against a fresh
-cache directory to pin cold creation and warm cache reuse end to end.
+the run's declared cache directory.
 """
 import importlib
 import json

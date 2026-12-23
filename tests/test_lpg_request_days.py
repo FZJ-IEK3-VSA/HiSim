@@ -1,4 +1,4 @@
-"""Tests for the days the LoadProfileGenerator is asked to simulate for a run, and what that request gives.
+"""Tests for the days the LoadProfileGenerator is asked to simulate for a run.
 
 The generator always simulates the run's whole calendar year, and the run's window is cut from that year (owner
 decision of 2026-10-19): the household it simulates depends on how many days it simulates, so a week asked for on

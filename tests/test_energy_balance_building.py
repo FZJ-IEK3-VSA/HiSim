@@ -52,8 +52,8 @@ class Expected:
     PORTS: ClassVar[Dict[str, Tuple[str, str, str, str]]] = {
         "HeatReceivedInWatt": ("consumption", "space_heating_heat", "component", "HeatDistributionSystem"),
         "HeatRemovedByCoolingInWatt": ("production", "cooling", "component", "HeatDistributionSystem"),
-        "HeatingByResidents": ("consumption", "room_heat", "component", "UTSPConnector"),
-        "HeatingByDevices": ("consumption", "room_heat", "component", "UTSPConnector"),
+        "HeatingByResidents": ("consumption", "room_heat", "component", "Household"),
+        "HeatingByDevices": ("consumption", "room_heat", "component", "Household"),
         "HeatToHeatedZoneInWattFromBattery": ("consumption", "room_heat", "component", "Battery"),
         "HeatToHeatedZoneInWattFromSimpleHotWaterStorage": ("consumption", "room_heat", "component", "SimpleHotWaterStorage"),
         "HeatToHeatedZoneInWattFromDHWStorage": ("consumption", "room_heat", "component", "DHWStorage"),
@@ -72,8 +72,8 @@ class Expected:
     INPUTS: ClassVar[Tuple[Tuple[str, str], ...]] = (
         ("HeatDistributionSystem", "HeatDeliveredInWatt"),
         ("Building", "SolarGainThroughWindows"),
-        ("UTSPConnector", "HeatingByResidents"),
-        ("UTSPConnector", "HeatingByDevices"),
+        ("Household", "HeatingByResidents"),
+        ("Household", "HeatingByDevices"),
         ("Battery", "HeatToHeatedZoneInWatt"),
         ("SimpleHotWaterStorage", "HeatToHeatedZoneInWatt"),
         ("DHWStorage", "HeatToHeatedZoneInWatt"),
@@ -96,7 +96,7 @@ class Expected:
     #: both weeks because their flows are positive in both.
     LINKS: ClassVar[Set[Tuple[str, str, str]]] = {
         ("solar", "sun", "Building"),
-        ("room_heat", "UTSPConnector", "Building"),
+        ("room_heat", "Household", "Building"),
         ("room_heat", "Building", "Building · VentilationLossInWatt"),
         ("room_heat", "Building · VentilationLossInWatt", "heat loss to outdoors"),
         ("room_heat", "Building", "Building · TransmissionLossWindowsAndDoorsInWatt"),
@@ -244,7 +244,7 @@ def test_the_building_is_linked_to_the_occupancy_the_distribution_system_and_out
     _, week_name, results = week
     report: Dict[str, Any] = json.loads((results / "balance_report.json").read_text(encoding="utf-8"))
     links = {(link["sender"], link["receiver"], link["carrier"]): link for link in report["links"]}
-    assert links[("UTSPConnector", "Building", "room_heat")]["verdict"] == "closes"
+    assert links[("Household", "Building", "room_heat")]["verdict"] == "closes"
     if week_name == "january":
         assert links[("HeatDistributionSystem", "Building", "space_heating_heat")]["verdict"] == "closes"
     # the balance books a hot-water loop whose supplier takes heat back in a step as cooling (§3.4 of the fluid loops

@@ -142,7 +142,7 @@ def test_a_circuit_lowers_to_a_bare_name_of_the_other_end_at_each_end_and_record
     assert model.components["cylinder-DHWStorage"].inputs == (
         DefaultInputs(source="Building"),
         DefaultInputs(source="Weather"),
-        DefaultInputs(source="UTSPConnector"),
+        DefaultInputs(source="Household"),
         DefaultInputs(source="boiler-Boiler"),
     )
     boiler, cylinder = ports(record, "boiler")["dhw"], ports(record, "cylinder")["circuit"]
@@ -292,7 +292,7 @@ def test_a_site_entry_is_a_circuit_end_of_its_own() -> None:
     """Catches a circuit that only imports can end."""
     cylinder = (
         "Cylinder: {class: hisim.components.simple_water_storage.SimpleDHWStorage, preset: standard, "
-        "inputs: [UTSPConnector, {$port: dhw}], ports: {dhw: {circuit: dhw}}}"
+        "inputs: [Household, {$port: dhw}], ports: {dhw: {circuit: dhw}}}"
     )
     model, record = expand_text(Real.heating_site(cylinder) + imports(Gas.CONNECTION, Gas.BOILER))
     assert model.components["Cylinder"].inputs[1] == DefaultInputs(source="boiler-Boiler")
@@ -712,12 +712,12 @@ def test_a_battery_auto_sized_binds_one_occupancy_fact_and_two_need_a_verb() -> 
     chooses.
     """
     array = "pv: {assembly: pv/array, instances: {east: {power_in_watt: 2000, inverter_location: OUTDOORS}}}"
-    other_occupancy = Real.OCCUPANCY.replace("UTSPConnector:", "OtherOccupancy:")
+    other_occupancy = Real.OCCUPANCY.replace("Household:", "OtherOccupancy:")
     site_entries = site(Real.WEATHER, Real.OCCUPANCY, other_occupancy)
     message = refusal(site_entries + imports(array, "battery: {assembly: storage/battery}"))
     assert message.startswith("EF-7B at import 'battery'")
-    assert "UTSPConnector" in message and "OtherOccupancy" in message
-    assert "`bind: {household_electricity: UTSPConnector}`" in message
+    assert "Household" in message and "OtherOccupancy" in message
+    assert "`bind: {household_electricity: Household}`" in message
     model, _record = expand_text(
         site_entries
         + imports(
@@ -910,7 +910,7 @@ def test_the_two_array_house_sizes_its_battery_to_both_arrays_and_its_record_rer
     audit = yaml.safe_load((result / "realized.audit.yaml").read_text(encoding="utf-8"))
     lookups = [item for item in audit["resolution"]["lookups"] if item["consumer"] == "battery-Battery"]
     assert [(item["source"], item.get("many")) for item in lookups] == [
-        ("UTSPConnector", None),
+        ("Household", None),
         ("pv-east-PVSystem", True),
         ("pv-west-PVSystem", True),
         ("Building", None),

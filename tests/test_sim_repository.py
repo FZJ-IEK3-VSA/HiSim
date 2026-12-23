@@ -258,7 +258,7 @@ def test_a_household_run_puts_no_series_into_the_run_repository(
     )
     # Build Occupancy
     my_occupancy_config = (
-        lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+        lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")
     )
     my_occupancy = lpg_household.LpgHousehold(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters

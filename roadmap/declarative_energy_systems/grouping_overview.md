@@ -54,7 +54,7 @@ Recorded from `system_setups/household_district_heating_building_sizer.py`, desc
 ```mermaid
 flowchart TD
     setup["household_district_heating_building_sizer"]
-    fixed["fixed in every configuration (7)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DistrictHeatingController<br/>DHWStorage<br/>FuelMeter"]
+    fixed["fixed in every configuration (7)<br/>RoomThermostat<br/>Household<br/>Weather<br/>HeatingCurveController<br/>DistrictHeatingController<br/>DHWStorage<br/>FuelMeter"]
     knobs["knobs, stated at the baseline value (5)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>DistrictHeating<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
     optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
@@ -109,7 +109,7 @@ Recorded from `system_setups/household_electric_heating_building_sizer.py`, desc
 ```mermaid
 flowchart TD
     setup["household_electric_heating_building_sizer"]
-    fixed["fixed in every configuration (5)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage"]
+    fixed["fixed in every configuration (5)<br/>RoomThermostat<br/>Household<br/>Weather<br/>HeatingCurveController<br/>DHWStorage"]
     knobs["knobs, stated at the baseline value (4)<br/>Building<br/>PVSystem<br/>ElectricHeatingController<br/>ElectricHeating"]
     group1["variant group: electricity_management"]
     optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
@@ -162,7 +162,7 @@ Recorded from `system_setups/household_gas_building_sizer.py`, described in the 
 ```mermaid
 flowchart TD
     setup["household_gas_building_sizer"]
-    fixed["fixed in every configuration (6)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>GasMeter"]
+    fixed["fixed in every configuration (6)<br/>RoomThermostat<br/>Household<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>GasMeter"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>CondensingGasBoiler<br/>ModulatingBoilerController<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
     optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
@@ -219,7 +219,7 @@ Recorded from `system_setups/household_gas_solar_thermal.py`, described in the g
 ```mermaid
 flowchart TD
     setup["household_gas_solar_thermal"]
-    fixed["fixed in every configuration (14)<br/>UTSPConnector<br/>Weather<br/>HeatDistributionSystem<br/>HeatDistributionController<br/>RoomThermostat<br/>HeatingCurveController<br/>DHWStorage<br/>SimpleHotWaterStorage<br/>ElectricityMeter<br/>CondensingGasBoiler<br/>ModulatingBoilerController<br/>GasMeter<br/>SolarThermalSystem<br/>SolarThermalSystemController"]
+    fixed["fixed in every configuration (14)<br/>Household<br/>Weather<br/>HeatDistributionSystem<br/>HeatDistributionController<br/>RoomThermostat<br/>HeatingCurveController<br/>DHWStorage<br/>SimpleHotWaterStorage<br/>ElectricityMeter<br/>CondensingGasBoiler<br/>ModulatingBoilerController<br/>GasMeter<br/>SolarThermalSystem<br/>SolarThermalSystemController"]
     knobs["knobs, stated at the baseline value (1)<br/>Building"]
 
     setup --> fixed
@@ -254,7 +254,7 @@ Recorded from `system_setups/household_gas_solar_thermal_building_sizer.py`, des
 ```mermaid
 flowchart TD
     setup["household_gas_solar_thermal_building_sizer"]
-    fixed["fixed in every configuration (8)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>SolarThermalSystem<br/>SolarThermalSystemController<br/>DHWStorage<br/>GasMeter"]
+    fixed["fixed in every configuration (8)<br/>RoomThermostat<br/>Household<br/>Weather<br/>HeatingCurveController<br/>SolarThermalSystem<br/>SolarThermalSystemController<br/>DHWStorage<br/>GasMeter"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>CondensingGasBoiler<br/>ModulatingBoilerController<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
     optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
@@ -311,7 +311,7 @@ Recorded from `system_setups/household_heatpump_building_sizer.py`, described in
 ```mermaid
 flowchart TD
     setup["household_heatpump_building_sizer"]
-    fixed["fixed in every configuration (6)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>HeatPumpControllerDHW<br/>DHWStorage"]
+    fixed["fixed in every configuration (6)<br/>RoomThermostat<br/>Household<br/>Weather<br/>HeatingCurveController<br/>HeatPumpControllerDHW<br/>DHWStorage"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>MoreAdvancedHeatPumpHPLibControllerSH<br/>MoreAdvancedHeatPumpHPLib<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
     optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
@@ -371,7 +371,7 @@ Recorded from `system_setups/household_heatpump_car_building_sizer.py`, describe
 ```mermaid
 flowchart TD
     setup["household_heatpump_car_building_sizer"]
-    fixed["fixed in every configuration (10)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>HeatPumpControllerDHW<br/>DHWStorage<br/>CarDriving_1<br/>Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0<br/>CarBattery_1<br/>L1EVChargeControl_1"]
+    fixed["fixed in every configuration (10)<br/>RoomThermostat<br/>Household<br/>Weather<br/>HeatingCurveController<br/>HeatPumpControllerDHW<br/>DHWStorage<br/>CarDriving_1<br/>Car_2_22kW_Charging_Power_avg_Speed_30_kmh_0<br/>CarBattery_1<br/>L1EVChargeControl_1"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>MoreAdvancedHeatPumpHPLibControllerSH<br/>MoreAdvancedHeatPumpHPLib<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
     optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
@@ -428,7 +428,7 @@ Recorded from `system_setups/household_heatpump_solar_thermal_building_sizer.py`
 ```mermaid
 flowchart TD
     setup["household_heatpump_solar_thermal_building_sizer"]
-    fixed["fixed in every configuration (8)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>HeatPumpControllerDHW<br/>SolarThermalSystem<br/>SolarThermalSystemController<br/>DHWStorage"]
+    fixed["fixed in every configuration (8)<br/>RoomThermostat<br/>Household<br/>Weather<br/>HeatingCurveController<br/>HeatPumpControllerDHW<br/>SolarThermalSystem<br/>SolarThermalSystemController<br/>DHWStorage"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>MoreAdvancedHeatPumpHPLibControllerSH<br/>MoreAdvancedHeatPumpHPLib<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
     optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
@@ -485,7 +485,7 @@ Recorded from `system_setups/household_hydrogen_boiler_building_sizer.py`, descr
 ```mermaid
 flowchart TD
     setup["household_hydrogen_boiler_building_sizer"]
-    fixed["fixed in every configuration (6)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>GasMeter"]
+    fixed["fixed in every configuration (6)<br/>RoomThermostat<br/>Household<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>GasMeter"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>CondensingHydrogenBoiler<br/>ModulatingBoilerController<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
     optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
@@ -542,7 +542,7 @@ Recorded from `system_setups/household_oil_building_sizer.py`, described in the 
 ```mermaid
 flowchart TD
     setup["household_oil_building_sizer"]
-    fixed["fixed in every configuration (6)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>FuelMeter"]
+    fixed["fixed in every configuration (6)<br/>RoomThermostat<br/>Household<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>FuelMeter"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>ConventionalOilBoiler<br/>ModulatingBoilerController<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
     optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
@@ -599,7 +599,7 @@ Recorded from `system_setups/household_pellets_building_sizer.py`, described in 
 ```mermaid
 flowchart TD
     setup["household_pellets_building_sizer"]
-    fixed["fixed in every configuration (6)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>FuelMeter"]
+    fixed["fixed in every configuration (6)<br/>RoomThermostat<br/>Household<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>FuelMeter"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>ConventionalPelletBoiler<br/>PelletBoilerController<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
     optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
@@ -656,7 +656,7 @@ Recorded from `system_setups/household_wood_chips_building_sizer.py`, described 
 ```mermaid
 flowchart TD
     setup["household_wood_chips_building_sizer"]
-    fixed["fixed in every configuration (6)<br/>RoomThermostat<br/>UTSPConnector<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>FuelMeter"]
+    fixed["fixed in every configuration (6)<br/>RoomThermostat<br/>Household<br/>Weather<br/>HeatingCurveController<br/>DHWStorage<br/>FuelMeter"]
     knobs["knobs, stated at the baseline value (7)<br/>Building<br/>PVSystem<br/>HeatDistributionController<br/>ConventionalWoodChipBoiler<br/>WoodChipBoilerController<br/>SimpleHotWaterStorage<br/>HeatDistributionSystem"]
     group1["variant group: electricity_management"]
     optA["ems_with_battery (selected)<br/>ElectricityMeter<br/>Battery<br/>BatteryController<br/>L2EMSElectricityController"]
@@ -713,7 +713,7 @@ Recorded from `system_setups/simple_air_conditioner_household_building_sizer.py`
 ```mermaid
 flowchart TD
     setup["simple_air_conditioner_household_building_sizer"]
-    fixed["fixed in every configuration (7)<br/>UTSPConnector<br/>Weather<br/>RoomThermostat<br/>HeatingCurveController<br/>SimpleAirConditioner<br/>SimpleAirConditionerController<br/>ElectricityMeter"]
+    fixed["fixed in every configuration (7)<br/>Household<br/>Weather<br/>RoomThermostat<br/>HeatingCurveController<br/>SimpleAirConditioner<br/>SimpleAirConditionerController<br/>ElectricityMeter"]
     knobs["knobs, stated at the baseline value (1)<br/>Building"]
 
     setup --> fixed
@@ -748,7 +748,7 @@ Recorded from `system_setups/air_conditioned_house.py`, described in the recorde
 ```mermaid
 flowchart TD
     setup["air_conditioned_house"]
-    components["components (9)<br/>UTSPConnector<br/>Weather<br/>RoomThermostat<br/>HeatingCurveController<br/>PVSystem<br/>AirConditioner<br/>Building<br/>AirConditionerControllerConfig<br/>ElectricityMeter"]
+    components["components (9)<br/>Household<br/>Weather<br/>RoomThermostat<br/>HeatingCurveController<br/>PVSystem<br/>AirConditioner<br/>Building<br/>AirConditionerControllerConfig<br/>ElectricityMeter"]
 
     setup --> components
 ```
@@ -762,7 +762,7 @@ Recorded from `system_setups/automatic_default_connections.py`, described in the
 ```mermaid
 flowchart TD
     setup["automatic_default_connections"]
-    components["components (14)<br/>UTSPConnector<br/>Weather<br/>PVSystem<br/>Building<br/>MoreAdvancedHeatPumpHPLib<br/>HeatPumpControllerDHW<br/>MoreAdvancedHeatPumpHPLibControllerSH<br/>HeatDistributionSystem<br/>HeatDistributionController<br/>RoomThermostat<br/>HeatingCurveController<br/>SimpleHotWaterStorage<br/>DHWStorage<br/>ElectricityMeter"]
+    components["components (14)<br/>Household<br/>Weather<br/>PVSystem<br/>Building<br/>MoreAdvancedHeatPumpHPLib<br/>HeatPumpControllerDHW<br/>MoreAdvancedHeatPumpHPLibControllerSH<br/>HeatDistributionSystem<br/>HeatDistributionController<br/>RoomThermostat<br/>HeatingCurveController<br/>SimpleHotWaterStorage<br/>DHWStorage<br/>ElectricityMeter"]
 
     setup --> components
 ```
@@ -776,7 +776,7 @@ Recorded from `system_setups/basic_household.py`, described in the recorded twin
 ```mermaid
 flowchart TD
     setup["basic_household"]
-    components["components (9)<br/>UTSPConnector<br/>Weather<br/>RoomThermostat<br/>HeatingCurveController<br/>PVSystem<br/>ElectricityMeter<br/>Building<br/>GenericHeatPumpController<br/>HeatPump"]
+    components["components (9)<br/>Household<br/>Weather<br/>RoomThermostat<br/>HeatingCurveController<br/>PVSystem<br/>ElectricityMeter<br/>Building<br/>GenericHeatPumpController<br/>HeatPump"]
 
     setup --> components
 ```
@@ -790,7 +790,7 @@ Recorded from `system_setups/basic_household_only_heating.py`, described in the 
 ```mermaid
 flowchart TD
     setup["basic_household_only_heating"]
-    components["components (12)<br/>ModulatingBoilerController<br/>HeatDistributionController<br/>RoomThermostat<br/>HeatingCurveController<br/>HeatDistributionSystem<br/>SimpleHotWaterStorage<br/>CondensingGasBoiler<br/>Building<br/>Weather<br/>UTSPConnector<br/>ElectricityMeter<br/>GasMeter"]
+    components["components (12)<br/>ModulatingBoilerController<br/>HeatDistributionController<br/>RoomThermostat<br/>HeatingCurveController<br/>HeatDistributionSystem<br/>SimpleHotWaterStorage<br/>CondensingGasBoiler<br/>Building<br/>Weather<br/>Household<br/>ElectricityMeter<br/>GasMeter"]
 
     setup --> components
 ```
@@ -804,7 +804,7 @@ Recorded from `system_setups/default_connections.py`, described in the recorded 
 ```mermaid
 flowchart TD
     setup["default_connections"]
-    components["components (9)<br/>UTSPConnector<br/>Weather<br/>RoomThermostat<br/>HeatingCurveController<br/>Building<br/>PVSystem<br/>GenericHeatPumpController<br/>HeatPump<br/>ElectricityMeter"]
+    components["components (9)<br/>Household<br/>Weather<br/>RoomThermostat<br/>HeatingCurveController<br/>Building<br/>PVSystem<br/>GenericHeatPumpController<br/>HeatPump<br/>ElectricityMeter"]
 
     setup --> components
 ```
@@ -818,7 +818,7 @@ Recorded from `system_setups/dynamic_components.py`, described in the recorded t
 ```mermaid
 flowchart TD
     setup["dynamic_components"]
-    components["components (14)<br/>BatteryController1<br/>BatteryController2<br/>CHPController1<br/>CHPController2<br/>Battery1<br/>Battery2<br/>CHP1<br/>CHP2<br/>L2EMSElectricityController<br/>Weather<br/>UTSPConnector<br/>PVSystem<br/>ElectricityMeter<br/>HydrogenMeter"]
+    components["components (14)<br/>BatteryController1<br/>BatteryController2<br/>CHPController1<br/>CHPController2<br/>Battery1<br/>Battery2<br/>CHP1<br/>CHP2<br/>L2EMSElectricityController<br/>Weather<br/>Household<br/>PVSystem<br/>ElectricityMeter<br/>HydrogenMeter"]
 
     setup --> components
 ```

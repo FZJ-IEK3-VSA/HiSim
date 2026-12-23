@@ -155,7 +155,7 @@ class ConstructorSwaps:
     #: mode, and the MVP writes the predefined CHR01 profile explicitly so that HiSim's own
     #: fallback chain is never entered (decision D-C).
     OCCUPANCY: ClassVar[ConstructorSwap] = ConstructorSwap(
-        component_key="UTSPConnector",
+        component_key="Household",
         constructor="for_household",
         removed_config_keys=("data_acquisition_mode",),
     )

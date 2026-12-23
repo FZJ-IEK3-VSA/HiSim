@@ -479,13 +479,13 @@ def test_cluster_house_for_several_time_resolutions():
     # PostProcessingChartController.get_variable_name_and_unit_from_ppdt_results_column,
     # which builds the variable name from the component output's pretty name
     # (object_name == component_name). The load-profile generator is configured
-    # with the name "UTSPConnector"
+    # with the name "Household"
     # (the name every setup passes to LpgHouseholdConfig.preset_couple_both_at_work), so its class
     # name "LpgHousehold" does not appear in the yearly-result keys -- match
     # the configured name instead. PVSystem's and Weather's configured names equal
     # their class names, so their get_classname() matches their yearly-result keys.
     lpg_household_name = (
-        lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector").component_id.name
+        lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household").component_id.name
     )
     # Predefined-input components whose aggregated yearly results must be stable
     # across the three time resolutions (15/30/60 min).
@@ -552,7 +552,7 @@ def test_cluster_house_for_several_time_resolutions():
     # The opex CSV (operational_costs_co2_footprint.csv) indexes components by their
     # configured component name (Component.component_name == config.component_id.name for this
     # single-building simulation), not by the Python class name. The load-profile
-    # generator is configured with the name "UTSPConnector"
+    # generator is configured with the name "Household"
     # (the name every setup passes to LpgHouseholdConfig.preset_couple_both_at_work), so its class
     # name "LpgHousehold" does not appear in the opex keys -- match the
     # configured name instead. PVSystem's configured name equals its class name, so
@@ -692,7 +692,7 @@ def run_cluster_house(
     my_sim.add_component(my_building, connect_automatically=True)
 
     # Build Occupancy
-    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")
     my_occupancy_config.data_acquisition_mode = (
         lpg_household.LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE
     )

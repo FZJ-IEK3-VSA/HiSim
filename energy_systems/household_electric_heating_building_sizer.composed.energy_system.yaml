@@ -9,7 +9,7 @@
 # `{$port: <port>}` in its inputs marks where the bound port's items land. Direct electric heating has no water circuit
 # (#854): the site has no heat distribution and no heat-distribution controller, and the Building reads the heater's
 # space-heating heat through its `heating` need, which binds the one ElectricHeating of the file. `order:` is the
-# evaluation order within a time step (spec §2.3): Building 1, RoomThermostat 2, UTSPConnector 3, Weather 4, pv 5, HeatingCurveController 6,
+# evaluation order within a time step (spec §2.3): Building 1, RoomThermostat 2, Household 3, Weather 4, pv 5, HeatingCurveController 6,
 # heating 7 (Controller, Heater), dhw 8, grid 9, battery 10, control 11, the twin's sequence with no swap: there is no
 # buffer. The heating curve owns the heating threshold; the house has no water circuit, so it is built with the preset
 # direct_room_heating. Electricity has no link (§4.3): the heater's electricity need checks the one grid connection,
@@ -32,7 +32,7 @@ components:
       - Weather
       - RoomThermostat
       - {$port: heating}
-      - UTSPConnector
+      - Household
       - HeatingCurveController
     ports:
       heating: {partner: ElectricHeating}                   # the heater's space-heating heat; no water circuit
@@ -46,7 +46,7 @@ components:
     ports:
       temperature_modifier: {partner: L2GenericEnergyManagementSystem, optional: true}   # BuildingTemperatureModifierInKelvin
     optional-bind: {temperature_modifier: control}
-  UTSPConnector:
+  Household:
     order: 3
     class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work

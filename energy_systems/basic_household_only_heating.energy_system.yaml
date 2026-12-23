@@ -63,20 +63,20 @@ components:
       - Weather
       - RoomThermostat
       - HeatDistributionSystem
-      - UTSPConnector
+      - Household
       - HeatingCurveController
       - SimpleHotWaterStorage
   Weather:
     class: hisim.components.weather.Weather
     preset: aachen
-  UTSPConnector:
+  Household:
     class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   ElectricityMeter:
     class: hisim.components.electricity_meter.ElectricityMeter
     preset: standard
     inputs:
-      - from: UTSPConnector.ElectricalPowerConsumption
+      - from: Household.ElectricalPowerConsumption
         tags:
           - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999

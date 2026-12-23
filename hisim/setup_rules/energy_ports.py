@@ -311,7 +311,7 @@ class RoomHeatNeedsReceiver(EnergyPortRule):
     Why: room heat is a transfer into the heated zone, not a loss. An output nobody reads is a transfer with a missing
     end: the heat would vanish from the balance and from the building it should warm.
 
-    Example of a fault: ``room heat needs a receiver: UTSPConnector.HeatingByResidents declares PRODUCTION of
+    Example of a fault: ``room heat needs a receiver: Household.HeatingByResidents declares PRODUCTION of
     ROOM_HEAT and no component reads it; list the component under the inputs of the building whose heated zone it
     heats``.
 

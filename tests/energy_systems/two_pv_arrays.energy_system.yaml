@@ -9,7 +9,7 @@ name: two_pv_arrays
 setup_kind: demo
 description: A household with a south and a west array, a battery and the self-consumption manager.
 components:
-  UTSPConnector:
+  Household:
     class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   Weather:
@@ -55,7 +55,7 @@ components:
         tags:
           - ELECTRICITY_PRODUCTION
         weight: 999
-      - from: UTSPConnector.ElectricalPowerConsumption
+      - from: Household.ElectricalPowerConsumption
         tags:
           - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999
@@ -101,7 +101,7 @@ components:
         tags:
           - ELECTRICITY_PRODUCTION
         weight: 999
-      - from: UTSPConnector.ElectricalPowerConsumption
+      - from: Household.ElectricalPowerConsumption
         component_type: RESIDENTS
         tags:
           - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED

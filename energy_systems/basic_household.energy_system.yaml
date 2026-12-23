@@ -5,7 +5,7 @@ name: basic_household
 setup_kind: residential
 description: Basic household system setup. Shows how to set up a standard system.
 components:
-  UTSPConnector:
+  Household:
     class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   Weather:
@@ -36,14 +36,14 @@ components:
         tags:
           - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999
+      - from: Household.ElectricalPowerConsumption
+        tags:
+          - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+        weight: 999
       - from: PVSystem.ElectricityOutput
         component_type: PV
         tags:
           - ELECTRICITY_PRODUCTION
-        weight: 999
-      - from: UTSPConnector.ElectricalPowerConsumption
-        tags:
-          - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999
   Building:
     class: hisim.components.building.Building
@@ -51,7 +51,7 @@ components:
     inputs:
       - Weather
       - RoomThermostat
-      - UTSPConnector
+      - Household
       - HeatingCurveController
       - PVSystem
       - input: HeatReceivedInWatt

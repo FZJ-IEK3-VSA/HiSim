@@ -15,7 +15,7 @@ components:
       - Weather
       - RoomThermostat
       - HeatDistributionSystem
-      - UTSPConnector
+      - Household
       - HeatingCurveController
       - Battery
       - DHWStorage
@@ -26,7 +26,7 @@ components:
     preset: reference_band
     inputs:
       - L2EMSElectricityController
-  UTSPConnector:
+  Household:
     class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
     config:
@@ -131,7 +131,7 @@ components:
     inputs:
       - Building
       - Weather
-      - UTSPConnector
+      - Household
       - MoreAdvancedHeatPumpHPLib
       - SolarThermalSystem
   ElectricityMeter:
@@ -145,6 +145,10 @@ components:
       - from: Battery.DischargingPower
         tags:
           - ELECTRICITY_PRODUCTION
+        weight: 999
+      - from: Household.ElectricalPowerConsumption
+        tags:
+          - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999
       - from: MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump
         tags:
@@ -172,10 +176,6 @@ components:
           - ELECTRICITY_PRODUCTION
         weight: 999
       - from: SolarThermalSystem.ElectricityConsumptionOutput
-        tags:
-          - ELECTRICITY_CONSUMPTION_UNCONTROLLED
-        weight: 999
-      - from: UTSPConnector.ElectricalPowerConsumption
         tags:
           - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999
@@ -214,6 +214,12 @@ components:
         tags:
           - OWN_NEED_CHARGE
         weight: 999
+      - from: Household.ElectricalPowerConsumption
+        component_type: RESIDENTS
+        tags:
+          - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
+        weight: 1
+        dispatch: {}
       - from: MoreAdvancedHeatPumpHPLibControllerSH.OwnNeedElectricalPowerInWatt
         component_type: HEAT_PUMP_BUILDING
         tags:
@@ -251,10 +257,4 @@ components:
         tags:
           - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
         weight: 4
-        dispatch: {}
-      - from: UTSPConnector.ElectricalPowerConsumption
-        component_type: RESIDENTS
-        tags:
-          - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
-        weight: 1
         dispatch: {}

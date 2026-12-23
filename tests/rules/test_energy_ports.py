@@ -106,13 +106,13 @@ class Rig:
             environment: The environment the occupancy's ports name, ``None`` for the occupancy's own ports.
         """
         produced = EnergyPort(lt.EnergyRole.PRODUCTION, ROOM_HEAT, environment=environment)
-        outputs = [cls.output("UTSPConnector", field, produced) for field in cls.OCCUPANCY_OUTPUTS]
+        outputs = [cls.output("Household", field, produced) for field in cls.OCCUPANCY_OUTPUTS]
         components: List[Any] = LoopRig.stand_ins(outputs, {}, {})
         if reader is not None:
             received = EnergyPort(lt.EnergyRole.CONSUMPTION, ROOM_HEAT)
             reading: Any = SimpleNamespace(
                 component_name=reader,
-                inputs=[LoopRig.wired(field, "UTSPConnector", field, None if reader == "Controller" else received) for field in cls.OCCUPANCY_OUTPUTS],
+                inputs=[LoopRig.wired(field, "Household", field, None if reader == "Controller" else received) for field in cls.OCCUPANCY_OUTPUTS],
                 outputs=[cls.output(reader, "Loss", EnergyPort(lt.EnergyRole.LOSS, ROOM_HEAT))] if reader != "Controller" else [],
                 port_sets=tuple,
             )
@@ -148,7 +148,7 @@ class TestTheFamily:
         wiring = EnergyPortRule.wiring_of(Rig.occupancy("Controller"))
 
         assert set(wiring.exempt) == {"Controller"} and not wiring.moves_energy("Controller")
-        assert wiring.readers[("UTSPConnector", "HeatingByResidents")] == ["Controller"]
+        assert wiring.readers[("Household", "HeatingByResidents")] == ["Controller"]
 
     def test_a_loop_fault_becomes_a_fault_of_the_rule_at_its_component_and_output(self) -> None:
         """Catches a loop fault that loses its location or its pointer to the rule on the way into a refusal."""
@@ -294,11 +294,11 @@ class TestRoomHeatNeedsReceiver:
             fft.EnergyPortRules.refuse_a_broken_wiring(Rig.occupancy().components, kind)
 
         assert codes_and_places(refused.value.faults) == [
-            ("EP-06", "UTSPConnector", "HeatingByDevices"),
-            ("EP-06", "UTSPConnector", "HeatingByResidents"),
+            ("EP-06", "Household", "HeatingByDevices"),
+            ("EP-06", "Household", "HeatingByResidents"),
         ]
         assert (
-            "room heat needs a receiver: UTSPConnector.HeatingByResidents declares PRODUCTION of ROOM_HEAT and no component reads it; "
+            "room heat needs a receiver: Household.HeatingByResidents declares PRODUCTION of ROOM_HEAT and no component reads it; "
             "list the component under the inputs of the building whose heated zone it heats; see: hisim setup-rules show EP-06"
         ) in str(refused.value)
 
@@ -311,7 +311,7 @@ class TestRoomHeatNeedsReceiver:
         """Catches a demo that passes because the rule skips it some other way, not because of the waiver it declares."""
         monkeypatch.setattr(RoomHeatNeedsReceiver, "WAIVED_FOR", MappingProxyType({}))
 
-        with pytest.raises(EnergyPortWiringError, match=r"EP-06 room-heat-needs-receiver: room heat needs a receiver: UTSPConnector\.HeatingByDevices"):
+        with pytest.raises(EnergyPortWiringError, match=r"EP-06 room-heat-needs-receiver: room heat needs a receiver: Household\.HeatingByDevices"):
             fft.EnergyPortRules.refuse_a_broken_wiring(Rig.occupancy().components, SetupKind.DEMO)
 
     def test_a_building_reading_the_heat_satisfies_the_rule_and_an_exempt_reader_does_not(self) -> None:
@@ -343,8 +343,8 @@ class TestRoomHeatNeedsReceiver:
         assert findings.subject == "BuiltSystem"
         expected = (
             [("EP-06", battery, "HeatToHeatedZoneInWatt") for battery in ("Battery1", "Battery2")]
+            + [("EP-06", "Household", output) for output in sorted(Rig.OCCUPANCY_OUTPUTS)]
             + [("EP-06", "PVSystem", "HeatToHeatedZoneInWatt")]
-            + [("EP-06", "UTSPConnector", output) for output in sorted(Rig.OCCUPANCY_OUTPUTS)]
             if refused
             else []
         )

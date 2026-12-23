@@ -197,7 +197,7 @@ Every component entry of an energy-system file lists where its inputs come from 
     preset: german_single_family_home
     inputs:
       - Weather
-      - UTSPConnector
+      - Household
       - input: ThermalPowerDelivered
         from: HeatPump.ThermalPowerDelivered
 ```

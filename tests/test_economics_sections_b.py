@@ -299,7 +299,7 @@ DEVICE_ENERGY_FLOWS = {
     "PVSystem": {"PV_GENERATION": 9000.0},
     "ElectricityMeter": {"GRID_IMPORT": 5000.0, "GRID_EXPORT": 2500.0},
     "HeatPump": {"HEAT_PUMP_ELECTRICITY": 6000.0},
-    "UTSPConnector": {"HOUSEHOLD_ELECTRICITY": 3500.0},
+    "Household": {"HOUSEHOLD_ELECTRICITY": 3500.0},
 }
 
 

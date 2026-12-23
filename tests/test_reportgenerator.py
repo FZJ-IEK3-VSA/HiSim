@@ -145,7 +145,7 @@ def test_a_wide_table_is_wrapped_within_the_page_width(tmp_path: Path) -> None:
     report = ReportGenerator(dirpath=str(tmp_path))
     rows: List[List[Any]] = [
         ["Component", "Total energy consumption [kWh]", "CO2-emissions of energy consumption [kg]", "Costs [EUR]"],
-        ["UTSPConnector", 4658.48, 1909.98, None],
+        ["Household", 4658.48, 1909.98, None],
     ]
     report.write_tables_to_report(rows)
     table = report.story[-1]

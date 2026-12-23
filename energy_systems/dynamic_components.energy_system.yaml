@@ -109,7 +109,7 @@ components:
   Weather:
     class: hisim.components.weather.Weather
     preset: aachen
-  UTSPConnector:
+  Household:
     class: hisim.components.lpg_household.LpgHousehold
     preset: couple_both_at_work
   PVSystem:
@@ -150,14 +150,14 @@ components:
         tags:
           - ELECTRICITY_PRODUCTION
         weight: 999
+      - from: Household.ElectricalPowerConsumption
+        tags:
+          - ELECTRICITY_CONSUMPTION_UNCONTROLLED
+        weight: 999
       - from: PVSystem.ElectricityOutput
         component_type: PV
         tags:
           - ELECTRICITY_PRODUCTION
-        weight: 999
-      - from: UTSPConnector.ElectricalPowerConsumption
-        tags:
-          - ELECTRICITY_CONSUMPTION_UNCONTROLLED
         weight: 999
   HydrogenMeter:
     class: hisim.components.gas_meter.GasMeter

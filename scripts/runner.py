@@ -125,7 +125,7 @@ class SetupConfig:
         not from running it: a household is a ``LpgHousehold`` entry, and it is computed
         locally when its configuration, preset and ``config`` block applied, has the data
         acquisition mode ``USE_COMPUTED_PROFILE``. Example: ``household_gas_building_sizer`` records
-        ``data_acquisition_mode: USE_COMPUTED_PROFILE`` on its ``UTSPConnector`` and is recognised;
+        ``data_acquisition_mode: USE_COMPUTED_PROFILE`` on its ``Household`` and is recognised;
         ``basic_household`` uses its preset's shipped profile (``USE_PREDEFINED_PROFILE``) and is
         not. Such a setup computes the household's whole calendar year on a cache miss, whatever
         its run's window (:meth:`ChildRuns.lpg_year_allowance_in_seconds`).

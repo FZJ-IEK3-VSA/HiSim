@@ -126,7 +126,7 @@ def setup_function(
     # Build Occupancy
     # The residents of the other household building-sizer setups: the archetype's LPG households, computed by the
     # local LoadProfileGenerator. Their heat gains reach the building through its default connections.
-    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector")
+    my_occupancy_config = lpg_household.LpgHouseholdConfig.preset_couple_both_at_work("Household")
     my_occupancy_config.data_acquisition_mode = lpg_household.LpgDataAcquisitionMode.USE_COMPUTED_PROFILE
     my_occupancy_config.household = lpg_households
     my_occupancy = lpg_household.LpgHousehold(

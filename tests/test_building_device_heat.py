@@ -385,7 +385,7 @@ def test_the_occupancy_s_room_heat_is_read_once_by_name_when_connected_automatic
     )
     simulator.set_simulation_parameters(parameters)
     occupancy = LpgHousehold(
-        config=LpgHouseholdConfig.preset_couple_both_at_work("UTSPConnector"), my_simulation_parameters=parameters
+        config=LpgHouseholdConfig.preset_couple_both_at_work("Household"), my_simulation_parameters=parameters
     )
     heater = RoomHeater(parameters, RoomHeaterConfig(component_id=ComponentID("RoomHeater")))
     building = Building(
@@ -400,19 +400,19 @@ def test_the_occupancy_s_room_heat_is_read_once_by_name_when_connected_automatic
     reads: List[Tuple[str, str, str]] = [
         (item.field_name, item.src_object_name or "", item.src_field_name or "")
         for item in building.inputs
-        if item.src_object_name in ("UTSPConnector", "RoomHeater")
+        if item.src_object_name in ("Household", "RoomHeater")
     ]
     assert sorted(source for _, *source in reads) == sorted(
         [
             ["RoomHeater", RoomHeater.HeatReleasedInWatt],
-            ["UTSPConnector", LpgHousehold.HeatingByDevices],
-            ["UTSPConnector", LpgHousehold.HeatingByResidents],
+            ["Household", LpgHousehold.HeatingByDevices],
+            ["Household", LpgHousehold.HeatingByResidents],
         ]
     )
     named = {field: source for field, *source in reads if field in (Building.HeatingByResidents, Building.HeatingByDevices)}
     assert named == {
-        Building.HeatingByResidents: ["UTSPConnector", LpgHousehold.HeatingByResidents],
-        Building.HeatingByDevices: ["UTSPConnector", LpgHousehold.HeatingByDevices],
+        Building.HeatingByResidents: ["Household", LpgHousehold.HeatingByResidents],
+        Building.HeatingByDevices: ["Household", LpgHousehold.HeatingByDevices],
     }
 
 

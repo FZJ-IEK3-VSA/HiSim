@@ -127,7 +127,7 @@ class Systems:
         Raises:
             EnergySystemError: Whatever the file under test provokes.
         """
-        text = f"schema_version: 3\nname: wiring rule under test\nsetup_kind: demo\ncomponents:\n{entries}"
+        text = f"schema_version: 5\nname: wiring rule under test\nsetup_kind: demo\ncomponents:\n{entries}"
         model = EnergySystemReader.build(RawDocument.parse_text(text, "inline"), "inline")
         parameters = SimulationParameters.one_day_only(2021, 900)
         parameters.result_directory = str(result_directory)
@@ -435,10 +435,10 @@ def test_an_input_fed_by_two_sources_is_rejected(tmp_path: Path) -> None:
 
 
 @pytest.mark.base
-def test_a_version_three_file_with_explicit_old_boiler_ports_is_refused_without_is_modulating(tmp_path: Path) -> None:
+def test_a_file_with_explicit_old_boiler_ports_is_refused_without_is_modulating(tmp_path: Path) -> None:
     """An old explicit-port boiler file lacks IsModulating, and the mandatory input must be refused, not defaulted.
 
-    The fixture uses the literal historical port names old version-3 files carry, so renaming a production constant
+    The fixture uses the literal historical port names old files carry, so renaming a production constant
     cannot silently rewrite the fixture and keep it passing. The compatibility policy of hisim-ef6u is to refuse the
     half-wired file and name the missing input, never to guess an efficiency law for an on/off burner.
     """

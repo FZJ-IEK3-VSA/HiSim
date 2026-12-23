@@ -3,7 +3,7 @@
 # wires (the tank's heat), an import whose internal variant decides its members and ports (the heater's thermostat,
 # whose optional port the site's energy manager binds), and a site entry reading an import through a port of its own
 # (the monitor). Four site components and three imports.
-schema_version: 4
+schema_version: 5
 name: mock_house
 setup_kind: demo
 description: A composed mock house for the assemblies tests.

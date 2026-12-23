@@ -1,6 +1,6 @@
 """The parts of the energy-system format that assemblies add: imports, ports, verbs and placeholders.
 
-Schema version 4 of the format (``assemblies_spec.md`` §2, lean v1 of §13.1) lets a file import
+The format (``assemblies_spec.md`` §2, lean v1 of §13.1) lets a file import
 **assemblies** — fragments of an energy system in files of their own — under a new top-level key,
 ``imports``, and gives every top-level component entry a ``ports`` block (what a site component
 needs from an import, §3) and the three binding verbs ``bind:``, ``optional-bind:`` and ``none:``

@@ -15,7 +15,7 @@
 # the electricity meter. The district heating connection is the one provider of district heat, so the heating's fuel
 # need binds it by default.
 
-schema_version: 4
+schema_version: 5
 name: household_district_heating_building_sizer
 setup_kind: residential
 description: District heating household system setup with building sizing support.

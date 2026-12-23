@@ -292,7 +292,7 @@ class ComponentEntry(BaseModel):
     #: Wire spelling of the ``class_path`` field: ``class`` is a Python keyword.
     CLASS_KEY: ClassVar[str] = "class"
 
-    #: The keys schema version 4 adds to a top-level entry (``assemblies_spec.md`` §3.1, §4.1, §2.3):
+    #: The keys only a top-level entry of a file may carry (``assemblies_spec.md`` §3.1, §4.1, §2.3):
     #: the ports an import binds to, the three binding verbs, the entry's own ``observes:`` selection
     #: and the flat evaluation ``order``. The expansion of imports consumes them, and the ``{$port: …}``
     #: placeholders, so no later stage ever sees one.
@@ -309,8 +309,18 @@ class ComponentEntry(BaseModel):
     verbs: BindingVerbs = Field(default_factory=BindingVerbs)
     placeholders: Tuple[PlacedPlaceholder, ...] = ()
     observes: Optional[Selection] = None
-    #: The flat evaluation order of a top-level entry of a version-4 file (D26 revised, §2.3).
+    #: The flat evaluation order of a top-level entry (D26 revised, §2.3).
     order: Optional[int] = None
+
+    def needs_expansion(self) -> bool:
+        """Whether the entry writes something only the expansion turns into ordinary inputs and a place in the sequence.
+
+        For example, a meter with ``observes: declared`` needs it, whether or not the file imports an assembly.
+
+        Returns:
+            ``True`` for an entry with ports, a binding verb, a placeholder, an ``observes:`` selection or an ``order``.
+        """
+        return bool(self.ports or self.placeholders) or not self.verbs.is_empty or self.observes is not None or self.order is not None
 
     def config_is_origin(self) -> bool:
         """Whether the entry's ``config`` block is the whole statement of its configuration.
@@ -459,17 +469,10 @@ class EnergySystemFile(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid", arbitrary_types_allowed=True)
 
-    #: The schema version of a flat file: components, groups and variants, every name an
-    #: identifier. Every committed file is written in it, and the expansion of imports produces it.
-    SUPPORTED_SCHEMA_VERSION: ClassVar[int] = 3
-
-    #: The schema version of a file that imports assemblies (``assemblies_spec.md`` §2): version 3
-    #: plus ``imports``, and ``ports`` and the binding verbs on top-level entries.
-    ASSEMBLIES_SCHEMA_VERSION: ClassVar[int] = 4
-
-    #: Every schema version this package reads. A file naming another version is rejected rather
-    #: than interpreted: a format change that mattered got a new number.
-    SUPPORTED_SCHEMA_VERSIONS: ClassVar[Tuple[int, ...]] = (3, 4)
+    #: The one schema version this package reads and writes, for a file with imports, a file without
+    #: them and an assembly file alike. A file naming another version is refused, not interpreted. The
+    #: number rises with every change after which stored files can no longer be read.
+    SCHEMA_VERSION: ClassVar[int] = 5
 
     #: The keys the document may carry, in the canonical order the emitter writes them.
     TOP_LEVEL_KEYS: ClassVar[Tuple[str, ...]] = (
@@ -500,6 +503,17 @@ class EnergySystemFile(BaseModel):
     #: those names. Not written into the file; a realized record carries the table in its metadata,
     #: from which a re-run restores it.
     addresses: Mapping[str, ComponentID] = Field(default_factory=dict)
+
+    def needs_expansion(self) -> bool:
+        """Whether the file has to be expanded before its components can be wired.
+
+        For example, a file with an import needs it, and so does a file without one whose meter writes
+        ``observes: declared``. A recorded file and the result of an expansion do not.
+
+        Returns:
+            ``True`` if the file imports an assembly or a top-level entry needs the expansion.
+        """
+        return bool(self.imports) or any(entry.needs_expansion() for entry in self.components.values())
 
     def all_components(self) -> Dict[str, ComponentEntry]:
         """Returns every component of the selected system, wherever it is written, by name.

@@ -45,7 +45,7 @@ class Texts:
 
     #: Two components, a source with nothing to say and a consumer taking its defaults; every rule accepts it.
     SKELETON: ClassVar[str] = """\
-schema_version: 3
+schema_version: 5
 name: rule under test
 setup_kind: demo
 components:
@@ -357,7 +357,7 @@ class Executors:
 
     @staticmethod
     def mock_house() -> EnergySystemExecutor:
-        """The executor of the mock house, a version-4 file that imports assemblies; expanded, never built."""
+        """The executor of the mock house, a file that imports assemblies; expanded, never built."""
         return EnergySystemExecutor(
             parse_energy_system(Mocks.HOUSE),
             SimulationParameters.one_day_only(2021),

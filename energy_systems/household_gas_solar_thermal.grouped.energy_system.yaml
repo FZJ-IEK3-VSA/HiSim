@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=../hisim/energy_system_v3.schema.json
 # Recorded from system_setups/household_gas_solar_thermal.py with simulation_parameters/one_day_15min_export.simulation.yaml by the HiSim energy-system recorder v1.
 # Grouped by energy_systems/household_gas_solar_thermal.grouping.yaml from the probe configurations of energy_systems/household_gas_solar_thermal.probes.yaml.
-schema_version: 3
+schema_version: 5
 name: household_gas_solar_thermal
 setup_kind: residential
 description: Household setup with gas boiler and solar thermal system for DHW.

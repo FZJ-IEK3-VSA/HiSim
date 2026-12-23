@@ -104,7 +104,7 @@ class SchemaBuilder:
         return {
             "$schema": self.DIALECT,
             "$id": self.FILENAME,
-            "title": "HiSim energy system, schema versions 3 and 4",
+            "title": f"HiSim energy system, schema version {EnergySystemFile.SCHEMA_VERSION}",
             "description": (
                 "A declarative description of one simulated household: its components, how each "
                 "is configured, where each takes its inputs from and, where that is ambiguous, "
@@ -114,8 +114,6 @@ class SchemaBuilder:
             "additionalProperties": False,
             "required": ["schema_version", "name", "setup_kind"],
             "properties": self._top_level(),
-            "if": {"required": ["imports"]},
-            "then": {"properties": {"schema_version": {"const": EnergySystemFile.ASSEMBLIES_SCHEMA_VERSION}}},
             "$defs": self._definitions(),
         }
 
@@ -127,8 +125,8 @@ class SchemaBuilder:
         """
         return {
             "schema_version": {
-                "enum": list(EnergySystemFile.SUPPORTED_SCHEMA_VERSIONS),
-                "description": "The format version: 3 for a flat file, 4 for a file that imports assemblies.",
+                "const": EnergySystemFile.SCHEMA_VERSION,
+                "description": "The format version, the same for a file with imports and one without.",
             },
             "name": {"type": "string", "description": "The name of the energy system."},
             "setup_kind": {
@@ -144,7 +142,7 @@ class SchemaBuilder:
                 "type": "object",
                 "propertyNames": {"$ref": "#/$defs/name"},
                 "additionalProperties": {"$ref": "#/$defs/import"},
-                "description": "Assemblies this file imports (schema version 4, assemblies_spec.md §2.2).",
+                "description": "Assemblies this file imports (assemblies_spec.md §2.2).",
             },
             "groups": {
                 "type": "object",
@@ -265,7 +263,7 @@ class SchemaBuilder:
     #: The flat evaluation order of a top-level entry or an import (``assemblies_spec.md`` §2.3, D26 revised).
     ORDER: Dict[str, Any] = {
         "type": "integer",
-        "description": "Version 4: the entries and imports carrying order: come first, ascending; the others follow "
+        "description": "The entries and imports carrying order: come first, ascending; the others follow "
         "in file order. Only on a top-level entry or an import.",
     }
 
@@ -285,7 +283,7 @@ class SchemaBuilder:
 
     @classmethod
     def assembly_definitions(cls) -> Dict[str, Any]:
-        """The ``$defs`` schema version 4 adds, which the assembly file's schema shares.
+        """The ``$defs`` assemblies add to the format, which the assembly file's schema shares.
 
         A port's spellings — need, provided output (with ``controllable``), circuit end, carrier,
         fact, observer — and the selections follow :class:`~hisim.energy_system.imports_reader.ImportsReader`;
@@ -441,7 +439,7 @@ class SchemaBuilder:
                     "type": "object",
                     "propertyNames": {"$ref": "#/$defs/name"},
                     "additionalProperties": {"$ref": "#/$defs/site_port"},
-                    "description": "What a top-level entry of a version-4 file needs from an import (§3).",
+                    "description": "What a top-level entry needs from an import or another entry (§3).",
                 },
                 **self.verb_properties(),
                 "observes": {"$ref": "#/$defs/selection"},

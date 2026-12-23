@@ -14,7 +14,7 @@
 # electricity meter. The gas connection is the one provider of natural gas, so the boiler's fuel need binds it by
 # default; the solar collector's solar_coil need binds the cylinder's optional solar_dhw end by default.
 
-schema_version: 4
+schema_version: 5
 name: household_gas_solar_thermal_building_sizer
 setup_kind: residential
 description: Basic household system setup. Shows how to set up a standard system.

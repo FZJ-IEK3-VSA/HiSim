@@ -143,7 +143,7 @@ def test_check_prints_both_faults_as_text_and_as_json_and_exits_non_zero(tmp_pat
     """Catches a check that reports only the first fault, loses the JSON fields, or exits zero on a refused file."""
     fixture = tmp_path / "two_faults.energy_system.yaml"
     fixture.write_text(
-        "schema_version: 3\nname: two faults\nsetup_kind: demo\ncomponents:\n"
+        "schema_version: 5\nname: two faults\nsetup_kind: demo\ncomponents:\n"
         "  weather:\n    class: hisim.components.weather.Weather\n    preset: aachen\n",
         encoding="utf-8",
     )
@@ -192,7 +192,7 @@ def test_check_and_a_run_report_the_same_fault_after_preparing_the_calculation(t
     """Catches a check that runs the built-system rules before ``prepare_calculation``, as a run does not."""
     fixture = tmp_path / "prepared.energy_system.yaml"
     fixture.write_text(
-        "schema_version: 3\nname: prepared probe\nsetup_kind: demo\ncomponents:\n"
+        "schema_version: 5\nname: prepared probe\nsetup_kind: demo\ncomponents:\n"
         f"  Probe:\n    class: {__name__}.PreparedProbe\n    preset: standard\n",
         encoding="utf-8",
     )
@@ -217,7 +217,7 @@ def test_check_and_a_run_report_the_same_import_fault_with_its_file_lines(
     library.add(
         "test/self_output",
         f"""\
-        schema_version: 4
+        schema_version: 5
         kind: assembly
         name: test/self_output
         components:
@@ -231,7 +231,7 @@ def test_check_and_a_run_report_the_same_import_fault_with_its_file_lines(
     monkeypatch.setenv(AssemblyResolver.ENVIRONMENT_VARIABLE, str(library.directory))
     fixture = tmp_path / "imported_fault.energy_system.yaml"
     fixture.write_text(
-        "schema_version: 4\nname: imported fault\nsetup_kind: demo\ncomponents:\n"
+        "schema_version: 5\nname: imported fault\nsetup_kind: demo\ncomponents:\n"
         "  Weather:\n    class: tests.assemblies.mock_components.MockWeather\n    preset: standard\n"
         "imports:\n  bad:\n    assembly: test/self_output\n",
         encoding="utf-8",
@@ -253,7 +253,7 @@ def test_check_and_a_run_report_the_same_metadata_fault_on_a_plain_file(tmp_path
     """Catches a check whose load stage diverges from a plain run on a file carrying a ``metadata:`` block (EF-09)."""
     fixture = tmp_path / "with_metadata.energy_system.yaml"
     fixture.write_text(
-        "schema_version: 3\nname: recorded file\nsetup_kind: demo\n"
+        "schema_version: 5\nname: recorded file\nsetup_kind: demo\n"
         "metadata:\n  hisim_version: 0.0.0\n  git_commit: abcdef123\n"
         "  source_energy_system: example.yaml\n  source_simulation_parameters: params.yaml\n"
         "components:\n  Weather:\n    class: tests.assemblies.mock_components.MockWeather\n    preset: standard\n",
@@ -275,7 +275,7 @@ def test_check_and_a_run_refuse_an_invalid_entry_in_a_disabled_group(tmp_path: P
     """Catches ``hisim setup-rules check`` skipping declared LOAD rules before group expansion."""
     fixture = tmp_path / "disabled_fault.energy_system.yaml"
     fixture.write_text(
-        "schema_version: 3\nname: disabled fault\nsetup_kind: demo\n"
+        "schema_version: 5\nname: disabled fault\nsetup_kind: demo\n"
         "components:\n"
         "  weather:\n"
         "    class: tests.assemblies.mock_components.MockWeather\n"

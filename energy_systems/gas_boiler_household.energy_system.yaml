@@ -6,7 +6,7 @@
 # Run it with:
 #   hisim energy-system run energy_systems/gas_boiler_household.energy_system.yaml \
 #       simulation_parameters/one_day_15min_export.simulation.yaml
-schema_version: 3
+schema_version: 5
 name: Gas boiler household
 setup_kind: residential
 description: Single-family house with a condensing gas boiler, floor heating and grid electricity.

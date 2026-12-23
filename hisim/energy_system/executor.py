@@ -661,7 +661,7 @@ def build_energy_system(
     model = EnergySystemReader.build(document, origin)
     source_lines = (
         LineIndex.from_text(path.read_text(encoding="utf-8"), path.name)
-        if model.schema_version == EnergySystemFile.ASSEMBLIES_SCHEMA_VERSION
+        if model.needs_expansion()
         else None
     )
     executor = EnergySystemExecutor(

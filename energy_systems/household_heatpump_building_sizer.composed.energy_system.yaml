@@ -12,7 +12,7 @@
 # twin's metered_directly) the file drops `control`, `battery` and the `optional-bind:` lines naming `control`; the
 # grid's meter reads every electricity port either way.
 
-schema_version: 4
+schema_version: 5
 name: household_heatpump_building_sizer
 setup_kind: residential
 description: Basic household new system setup.

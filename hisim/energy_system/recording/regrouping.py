@@ -404,7 +404,7 @@ class ColumnRealizer:
         RADIATOR}`` becomes ``{class, preset, config, inputs}``.
 
         The canonical order is :attr:`ComponentEntry.ENTRY_KEYS`, the one the emitter follows. Any
-        other key (the site keys of schema version 4, which a recording never writes) keeps its place
+        other key (the keys only a top-level entry may carry, which a recording never writes) keeps its place
         after those, in the order the document already had it.
 
         Args:

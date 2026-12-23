@@ -1085,15 +1085,14 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
 
         thermal_power_delivered_in_watt = 0.0
         if self.thermal_power_delivered_channel.source_output is not None:
-            thermal_power_delivered_in_watt = thermal_power_delivered_in_watt + stsv.get_input_value(
-                self.thermal_power_delivered_channel
-            )
+            thermal_power_delivered_in_watt += stsv.get_input_value(self.thermal_power_delivered_channel)
         # read before the CHP's heat is added, which would hide a small cooling
-        is_actively_cooled = thermal_power_delivered_in_watt < 0.0
-        if self.thermal_power_chp_channel.source_output is not None:
-            thermal_power_delivered_in_watt = thermal_power_delivered_in_watt + stsv.get_input_value(
-                self.thermal_power_chp_channel
+        if thermal_power_delivered_in_watt < 0.0 and self.buildingconfig.enable_opening_windows:
+            raise ValueError(
+                f"A device cools {self.component_name!r} in timestep {timestep} although its occupants open the windows: set enable_opening_windows to false."
             )
+        if self.thermal_power_chp_channel.source_output is not None:
+            thermal_power_delivered_in_watt += stsv.get_input_value(self.thermal_power_chp_channel)
 
         previous_thermal_mass_temperature_in_celsius = self.state.thermal_mass_temperature_in_celsius
         indoor_air_temperature_at_start_of_step_in_celsius = self.state.indoor_air_temperature_in_celsius
@@ -1160,9 +1159,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
                     + window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
                 )
         airing_conductance_of_step_in_watt_per_kelvin = window_open_share_of_step * self.airing_conductance_in_watt_per_kelvin
-        # The occupants leave the windows open for the next step while the room needs them to stay at the closing
-        # temperature, and shut them when a cooling device takes heat out of the room.
-        self.state.windows_are_open = window_open_share_of_step > 0.0 and not is_actively_cooled
+        # The occupants leave the windows open for the next step while the room needs them to stay at the closing temperature.
+        self.state.windows_are_open = window_open_share_of_step > 0.0
 
         (
             thermal_mass_average_bulk_temperature_in_celsius,

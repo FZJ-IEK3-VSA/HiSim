@@ -135,7 +135,8 @@ def fixture_cooling_run(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The gas household on two summer days at 900 s with its distribution system's cooling switched on.
 
     Cooling is off in every preset and twin, so this run sets ``cooling_enabled`` in the heat distribution
-    controller's configuration; the distribution system copies it as a sizing fact.
+    controller's configuration; the distribution system copies it as a sizing fact. The occupants of a cooled house
+    keep the windows shut.
 
     Returns:
         The result directory.
@@ -147,7 +148,7 @@ def fixture_cooling_run(tmp_path_factory: pytest.TempPathFactory) -> Path:
         start=start,
         end=end,
         post_processing_options=("EXPORT_ENERGY_BALANCE", "EXPORT_TO_CSV"),
-        config_overrides={"HeatDistributionController": {"cooling_enabled": True}},
+        config_overrides={"HeatDistributionController": {"cooling_enabled": True}, "Building": {"enable_opening_windows": False}},
     )
 
 

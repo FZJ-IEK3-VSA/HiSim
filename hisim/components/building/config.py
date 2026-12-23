@@ -120,6 +120,10 @@ class BuildingConfig(ConfigBase):
     window_area_in_m2: Optional[float] = None
     door_u_value_in_watt_per_m2_per_kelvin: Optional[float] = None
     door_area_in_m2: Optional[float] = None
+    #: Whether the occupants open the windows against heat outside the heating season. Off in a house with a cooling
+    #: device, whose occupants keep the windows shut; a building that is cooled with it on stops the run. Side by side,
+    #: the device holds the room at the temperature above which the windows open, so one short step above it would air
+    #: the room for hours, and the cooling would depend on the length of the timestep.
     enable_opening_windows: bool = False
     #: Whether the building's theoretical thermal demand holds both set temperatures on every day: heated below the
     #: heating set temperature and cooled above the cooling one in every step, as ISO 13790 C.4 and ANSI/ASHRAE

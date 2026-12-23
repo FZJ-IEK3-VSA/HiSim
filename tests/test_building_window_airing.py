@@ -452,19 +452,21 @@ def test_a_building_that_does_not_open_windows_keeps_them_shut(redirected_solar_
 
 
 @pytest.mark.base
-def test_open_windows_shut_after_a_step_in_which_a_device_cools_the_room(redirected_solar_gain_cache) -> None:
-    """A device that takes 200 W out of an aired room at 22 °C makes the occupants shut the windows for the next step.
+@pytest.mark.parametrize("enable_opening_windows", [True, False])
+def test_a_cooling_device_in_a_house_whose_occupants_air_is_refused(enable_opening_windows: bool, redirected_solar_gain_cache) -> None:
+    """A device that takes 200 W out of the room stops the run when the occupants also open the windows, and only then.
 
-    The CHP heats the room with more than that in the same step. Catches: windows that stay open for hours beside a
-    running cooling device, and a cooling hidden by the CHP's heat.
+    The CHP heats the room with more than that in the same step. Catches: windows that air for hours beside a cooling
+    device, so that the cooling depends on the length of the timestep, and a cooling hidden by the CHP's heat.
     """
     del redirected_solar_gain_cache
-    aired = AiredBuilding(AiredBuilding.config(), 22.0, 26.0, windows_are_open=True)
+    aired = AiredBuilding(AiredBuilding.config(enable_opening_windows=enable_opening_windows), 22.0, 26.0)
     aired.set_input("thermal_power_delivered_channel", -200.0)
-    steps = aired.simulate_steps(2)
-    assert steps[0][Building.TotalThermalPowerToResidence] > 0.0
-    assert steps[0][Building.WindowOpenShareOfStep] > 0.0
-    assert steps[1][Building.OpenWindow] == 0.0
+    if enable_opening_windows:
+        with pytest.raises(ValueError, match="set enable_opening_windows to false"):
+            aired.simulate_pass()
+    else:
+        assert aired.simulate_pass()[Building.TotalThermalPowerToResidence] > 0.0
 
 
 @pytest.mark.base
@@ -472,22 +474,23 @@ def test_open_windows_shut_after_a_step_in_which_a_device_cools_the_room(redirec
 def test_the_windows_do_not_change_between_the_passes_of_a_step(force_convergence: bool, redirected_solar_gain_cache) -> None:
     """Passes with other delivered heats keep the windows open, and the last pass repeats a first one bit for bit.
 
-    A pass that takes 5 kW out of the room needs no airing and leaves the windows shut for the next step; the restore
-    before the next pass opens them again. Catches: a decision that reads this pass's heat, and windows missing from
+    A heater delivers 5 kW in the first and the last pass. The pass without that heat needs no airing and leaves the
+    windows shut for the next step; the restore before the next pass opens them again. Catches: a decision that reads this pass's heat, and windows missing from
     the saved or the restored state.
     """
     del redirected_solar_gain_cache
-    aired = AiredBuilding(AiredBuilding.config(), 22.0, 25.0, windows_are_open=True)
+    aired = AiredBuilding(AiredBuilding.config(), 22.0, 21.0, windows_are_open=True)
+    aired.set_input("thermal_power_delivered_channel", 5000.0)
     first = aired.simulate_pass(force_convergence=force_convergence)
     mass_in_celsius = aired.building.state.thermal_mass_temperature_in_celsius
     assert 0.0 < first[Building.WindowOpenShareOfStep] < 1.0
     assert aired.building.state.windows_are_open
-    aired.set_input("thermal_power_delivered_channel", -5000.0)
-    cooled = aired.simulate_pass(force_convergence=force_convergence)
-    assert cooled[Building.OpenWindow] == 1.0
-    assert cooled[Building.WindowOpenShareOfStep] == 0.0
-    assert not aired.building.state.windows_are_open
     aired.set_input("thermal_power_delivered_channel", 0.0)
+    unheated = aired.simulate_pass(force_convergence=force_convergence)
+    assert unheated[Building.OpenWindow] == 1.0
+    assert unheated[Building.WindowOpenShareOfStep] == 0.0
+    assert not aired.building.state.windows_are_open
+    aired.set_input("thermal_power_delivered_channel", 5000.0)
     assert aired.simulate_pass(force_convergence=force_convergence) == first
     assert aired.building.state.thermal_mass_temperature_in_celsius == mass_in_celsius
     assert aired.building.state.windows_are_open

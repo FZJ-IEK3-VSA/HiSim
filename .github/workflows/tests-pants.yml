@@ -31,9 +31,13 @@ concurrency:
 
 jobs:
   pants-test:
-    name: pants test
+    name: pants test (${{ matrix.shard }}/8)
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: [self-hosted, hisim-local]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,9 +53,10 @@ jobs:
       - name: Run Pants tests
         run: |
           MARKER_EXPR="not nightly and not local_lpg and not verification"
+          SHARD="${{ matrix.shard }}/8"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.scope }}" = "all" ]; then
-            pants --no-pantsd --stats-log test :: -- -m "$MARKER_EXPR"
+            pants --no-pantsd --stats-log test --shard="$SHARD" :: -- -m "$MARKER_EXPR"
           else
             git fetch origin main || true
-            pants --no-pantsd --stats-log --changed-since=origin/main --changed-dependents=transitive test -- -m "$MARKER_EXPR"
+            pants --no-pantsd --stats-log --changed-since=origin/main --changed-dependents=transitive test --shard="$SHARD" -- -m "$MARKER_EXPR"
           fi

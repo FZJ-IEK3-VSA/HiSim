@@ -52,11 +52,13 @@ from tests.time_resolution_tolerances import RELAXED_TOLERANCES
 class Expected:
     """The configuration of the July week, the floor and the bounds the run must hold."""
 
-    #: The heat-pump sizer twin, with cooling in its space-heating controller's mode 2 and in the distribution valve.
+    #: The heat-pump sizer twin, with cooling in its space-heating controller's mode 2 and in the distribution valve. Its
+    #: occupants keep the windows shut, as in every house with a cooling device.
     SETUP: ClassVar[str] = "household_heatpump_building_sizer"
     OVERRIDES: ClassVar[Mapping[str, Mapping[str, Any]]] = {
         "MoreAdvancedHeatPumpHPLibControllerSH": {"mode": 2},
         "HeatDistributionController": {"cooling_enabled": True},
+        "Building": {"enable_opening_windows": False},
     }
     WEEK: ClassVar[Tuple[str, str]] = ("2021-07-01", "2021-07-08")
     STEP_LENGTHS_IN_SECONDS: ClassVar[Tuple[int, ...]] = (60, 900, 3600)

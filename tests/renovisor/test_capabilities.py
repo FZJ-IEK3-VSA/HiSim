@@ -725,7 +725,7 @@ class TestTheDocument:
 
         # The design flow temperature is listed for every generator, each for its own reason (owner decisions
         # 2026-12-05 and 2026-12-08): a boiler has no flow-temperature field (tracked), a heat pump is rated at
-        # max(T_dd, 52 °C), district heating follows the heating curve and direct electric heating has no water
+        # T_dd, district heating follows the heating curve and direct electric heating has no water
         # circuit (deliberate). The pair's status is the field's, but its note is its own, so it is a condition --
         # one per generator, so no heat pump, district heating or electric heating is announced with the boilers'
         # sentence.
@@ -739,7 +739,7 @@ class TestTheDocument:
                 "electric_heating",
             )
         ]
-        assert all("max(T_dd, 52 °C)" in item["note"] for item in flow["conditions"][:3])
+        assert all("rated at T_dd" in item["note"] for item in flow["conditions"][:3])
         assert "heating curve" in flow["conditions"][3]["note"]
         assert "no water circuit" in flow["conditions"][4]["note"]
         assert not any("boilers" in item["note"] for item in flow["conditions"])

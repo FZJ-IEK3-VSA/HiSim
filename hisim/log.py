@@ -6,9 +6,10 @@
 from __future__ import annotations
 
 import sys
+from datetime import datetime, timezone
 from enum import IntEnum
 from pathlib import Path
-from typing import TextIO
+from typing import ClassVar, TextIO
 
 LOGGING_DEFAULT_LEVEL: int = 3
 
@@ -51,7 +52,13 @@ class Logger:
     ``../logs/`` relative to whatever the working directory was, which put a log file beside the
     repository (or anywhere else) on every run -- a stray write the calculation's write guard
     (``hisim.write_guard``) refuses.
+
+    Every message carries the time it was logged, in UTC as the lines of a CI log do, on the console and in the log
+    file. Example: ``IFO:2026-12-22 16:08:31 Finished postprocessing``.
     """
+
+    #: How the time in front of a message is written, for ``strftime``.
+    TIME_FORMAT: ClassVar[str] = "%Y-%m-%d %H:%M:%S"
 
     # --------------------------------------------------------------------------------------------
     # ----- member variables ---------------------------------------------------------------------
@@ -117,11 +124,13 @@ class Logger:
         """Write and print a log message.
 
         If the parameter logging_message_path is not provided, the instance attribute
-        self.logging_path, which is set during the Logger setup, is used.
+        self.logging_path, which is set during the Logger setup, is used. A message waiting in the
+        buffer keeps the time it was logged. The profile file holds the bare messages.
         """
         if prio > self.logging_level:
             return
         if not use_profile_file:
+            message = f"{datetime.now(timezone.utc).strftime(self.TIME_FORMAT)} {message}"
             print(str(LogPrio.get_prio_string(prio)) + ":" + message)
         if logging_message_path is None:
             logging_message_path = self.logging_path

@@ -1,7 +1,6 @@
 """Simple Water Storage Module for dhw storage and hot water storage for heating."""
 
 # Owned
-import importlib
 import dataclasses
 import math
 from dataclasses import dataclass
@@ -40,9 +39,7 @@ from hisim.config import (
     preset,
     sized_field,
 )
-from hisim.components.building.building import Building
 from hisim.components.configuration import PhysicsConfig
-from hisim.components.weather import Weather
 from hisim.components.shared import HouseholdWarmWaterDemandConfig
 from hisim.simulationparameters import SimulationParameters
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass, KpiEntry, KpiHelperClass
@@ -520,18 +517,18 @@ class SimpleWaterStorage(cp.PhysicsComponent):
             [
                 cp.ComponentConnection(
                     self.IndoorAirTemperatureInCelsius,
-                    Building.get_classname(),
-                    Building.TemperatureIndoorAirAtStartOfStepInCelsius,
+                    "Building",
+                    "TemperatureIndoorAirAtStartOfStepInCelsius",
                 ),
                 cp.ComponentConnection(
                     self.UnheatedCellarTemperatureInCelsius,
-                    Building.get_classname(),
-                    Building.TemperatureUnheatedCellarInCelsius,
+                    "Building",
+                    "TemperatureUnheatedCellarInCelsius",
                 ),
             ]
         )
         self.add_default_connections(
-            [cp.ComponentConnection(self.OutsideAirTemperatureInCelsius, Weather.get_classname(), Weather.TemperatureOutside)]
+            [cp.ComponentConnection(self.OutsideAirTemperatureInCelsius, "Weather", "TemperatureOutside")]
         )
         return inputs[self.SURROUNDING_TEMPERATURE_INPUT_BY_LOCATION[installation_location]]
 
@@ -1429,24 +1426,20 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
     ) -> List[cp.ComponentConnection]:
         """Get heat distribution default connections."""
 
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.heat_distribution_system"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "HeatDistribution")
         connections = []
-        hds_classname = component_class.get_classname()
+        hds_classname = "HeatDistribution"
         connections.append(
             cp.ComponentConnection(
                 SimpleHotWaterStorage.WaterTemperatureFromHeatDistribution,
                 hds_classname,
-                component_class.WaterTemperatureOutput,
+                "WaterTemperatureOutput",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 SimpleHotWaterStorage.WaterMassFlowRateFromHeatDistributionSystem,
                 hds_classname,
-                component_class.WaterMassFlowHDS,
+                "WaterMassFlowHDS",
             )
         )
         return connections
@@ -1456,24 +1449,20 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
     ) -> List[cp.ComponentConnection]:
         """Get advanced het pump default connections."""
 
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.more_advanced_heat_pump.heat_pump"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "MoreAdvancedHeatPumpHPLib")
         connections = []
-        hp_classname = component_class.get_classname()
+        hp_classname = "MoreAdvancedHeatPumpHPLib"
         connections.append(
             cp.ComponentConnection(
                 SimpleHotWaterStorage.WaterTemperatureFromHeatGenerator,
                 hp_classname,
-                component_class.TemperatureOutputSH,
+                "TemperatureOutputSH",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 SimpleHotWaterStorage.WaterMassFlowRateFromHeatGenerator,
                 hp_classname,
-                component_class.MassFlowOutputSH,
+                "MassFlowOutputSH",
             )
         )
         return connections
@@ -1481,24 +1470,20 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
     def get_default_connections_from_generic_boiler(self) -> List[cp.ComponentConnection]:
         """Get gasheater default connections."""
 
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.generic_boiler"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "GenericBoiler")
         connections = []
-        gasheater_classname = component_class.get_classname()
+        gasheater_classname = "GenericBoiler"
         connections.append(
             cp.ComponentConnection(
                 SimpleHotWaterStorage.WaterTemperatureFromHeatGenerator,
                 gasheater_classname,
-                component_class.WaterOutputTemperatureSh,
+                "WaterOutputTemperatureSh",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 SimpleHotWaterStorage.WaterMassFlowRateFromHeatGenerator,
                 gasheater_classname,
-                component_class.WaterOutputMassFlowSh,
+                "WaterOutputMassFlowSh",
             )
         )
         return connections
@@ -2833,24 +2818,20 @@ class SimpleDHWStorage(SimpleWaterStorage):
     ) -> List[cp.ComponentConnection]:
         """Get advanced het pump default connections."""
 
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.more_advanced_heat_pump.heat_pump"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "MoreAdvancedHeatPumpHPLib")
         connections = []
-        hp_classname = component_class.get_classname()
+        hp_classname = "MoreAdvancedHeatPumpHPLib"
         connections.append(
             cp.ComponentConnection(
                 SimpleDHWStorage.WaterTemperatureFromHeatGenerator,
                 hp_classname,
-                component_class.TemperatureOutputDHW,
+                "TemperatureOutputDHW",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator,
                 hp_classname,
-                component_class.MassFlowOutputDHW,
+                "MassFlowOutputDHW",
             )
         )
         return connections
@@ -2860,17 +2841,13 @@ class SimpleDHWStorage(SimpleWaterStorage):
     ) -> List[cp.ComponentConnection]:
         """Get advanced het pump default connections."""
 
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.loadprofilegenerator_utsp_connector"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "UtspLpgConnector")
         connections = []
-        utsp_classname = component_class.get_classname()
+        utsp_classname = "UtspLpgConnector"
         connections.append(
             cp.ComponentConnection(
                 SimpleDHWStorage.WaterConsumption,
                 utsp_classname,
-                component_class.WaterConsumption,
+                "WaterConsumption",
             )
         )
         return connections
@@ -2880,24 +2857,20 @@ class SimpleDHWStorage(SimpleWaterStorage):
     ) -> List[cp.ComponentConnection]:
         """Get generic dhw boiler default connections."""
 
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.generic_boiler"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "GenericBoiler")
         connections = []
-        dhw_boiler_classname = component_class.get_classname()
+        dhw_boiler_classname = "GenericBoiler"
         connections.append(
             cp.ComponentConnection(
                 SimpleDHWStorage.WaterTemperatureFromHeatGenerator,
                 dhw_boiler_classname,
-                component_class.WaterOutputTemperatureDhw,
+                "WaterOutputTemperatureDhw",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator,
                 dhw_boiler_classname,
-                component_class.WaterOutputMassFlowDhw,
+                "WaterOutputMassFlowDhw",
             )
         )
         return connections
@@ -2915,26 +2888,22 @@ class SimpleDHWStorage(SimpleWaterStorage):
             The connection list.
         """
 
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.solar_thermal_system"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "SolarThermalSystem")
         connections = []
-        solar_thermal_system_classname = component_class.get_classname()
+        solar_thermal_system_classname = "SolarThermalSystem"
         # the collector charges the tank's secondary coil, the lower solar coil of a bivalent cylinder; the primary
         # coil is the space-heating generator's (owner decision of 2026-10-21, hisim-dhw-tank-one-return-7kq2)
         connections.append(
             cp.ComponentConnection(
                 SimpleDHWStorage.WaterTemperatureFromSecondaryHeatGenerator,
                 solar_thermal_system_classname,
-                component_class.WaterTemperatureOutput,
+                "WaterTemperatureOutput",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 SimpleDHWStorage.WaterMassFlowRateFromSecondaryHeatGenerator,
                 solar_thermal_system_classname,
-                component_class.WaterMassFlowOutput,
+                "WaterMassFlowOutput",
             )
         )
         return connections
@@ -2944,24 +2913,20 @@ class SimpleDHWStorage(SimpleWaterStorage):
     ) -> List[cp.ComponentConnection]:
         """Get dhw district heating default connections."""
 
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.generic_district_heating"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "DistrictHeating")
         connections = []
-        component_classname = component_class.get_classname()
+        component_classname = "DistrictHeating"
         connections.append(
             cp.ComponentConnection(
                 SimpleDHWStorage.WaterTemperatureFromHeatGenerator,
                 component_classname,
-                component_class.WaterOutputDhwTemperature,
+                "WaterOutputDhwTemperature",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator,
                 component_classname,
-                component_class.WaterOutputDhwMassFlowRate,
+                "WaterOutputDhwMassFlowRate",
             )
         )
         return connections
@@ -2971,24 +2936,20 @@ class SimpleDHWStorage(SimpleWaterStorage):
     ) -> List[cp.ComponentConnection]:
         """Get dhw electric heating default connections."""
 
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.generic_electric_heating"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "ElectricHeating")
         connections = []
-        component_classname = component_class.get_classname()
+        component_classname = "ElectricHeating"
         connections.append(
             cp.ComponentConnection(
                 SimpleDHWStorage.WaterTemperatureFromHeatGenerator,
                 component_classname,
-                component_class.WaterOutputDhwTemperature,
+                "WaterOutputDhwTemperature",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 SimpleDHWStorage.WaterMassFlowRateFromHeatGenerator,
                 component_classname,
-                component_class.WaterOutputDhwMassFlowRate,
+                "WaterOutputDhwMassFlowRate",
             )
         )
         return connections

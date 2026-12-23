@@ -7,6 +7,9 @@ component stacks, tenant view). The input audit, the cross-perspective subsidy c
 PNG/CLI outputs are in `test_economics_reporting_outputs.py`.
 """
 
+import dataclasses
+from typing import Dict, Tuple
+
 import pytest
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDatabase
@@ -14,14 +17,21 @@ from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, Subje
 from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import load_default_bundle, select_applicable
-from hisim.economics.plausibility import PlausibilityConfig, run_plausibility_checks
+from hisim.economics.plausibility import (
+    PlausibilityConfig,
+    PlausibilityReport,
+    _band_width_findings,
+    _gross_costs_npv,
+    run_plausibility_checks,
+)
 from hisim.economics.reporting import (
     all_bands_degenerate,
     build_cost_summary_markdown,
     build_lifecycle_report_html,
     render_plausibility_findings,
 )
-from hisim.economics.results import EvaluationMatrix, compare
+from hisim.economics.results import EvaluationMatrix, LifecycleCostResult, compare
+from hisim.economics.timeline import CostCategory
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
@@ -159,8 +169,6 @@ class TestPlausibilityChecks:
         ``greenfield_net`` still admits every scheme, but with no catalog there is no scheme, so
         no SUBSIDY entry is booked.
         """
-        from hisim.economics.timeline import CostCategory
-
         assert "greenfield_net" in matrix.results
         for result in matrix.results.values():
             assert not [entry for entry in result.timeline.entries if entry.category == CostCategory.SUBSIDY]
@@ -175,6 +183,97 @@ class TestPlausibilityChecks:
         # The bill and the quantity behind the price are data too, not text in a detail string.
         assert price.context["quantity"] == pytest.approx(5000.0)
         assert price.value == pytest.approx(price.context["year1_cost"] / price.context["quantity"])
+
+
+class TestBandWidthCheck:
+    """The band-width check judges every total, also one whose low end is zero or below."""
+
+    @staticmethod
+    def _result(
+        matrix: EvaluationMatrix, total: Tuple[float, float, float], costs: Dict[CostCategory, float]
+    ) -> LifecycleCostResult:
+        """The fixture's reference result with the given total (best, min, max) and best-estimate NPV per category."""
+        reference = next(iter(matrix.results.values()))
+        return dataclasses.replace(
+            reference,
+            total_npv_in_euro=UncertainValue(*total),
+            npv_by_category={category: UncertainValue.exact(value) for category, value in costs.items()},
+        )
+
+    def test_gross_costs_are_the_costs_before_credits_and_without_loan_principal(self, matrix):
+        """A residual value does not lower them, and a loan does not count its purchase twice."""
+        result = self._result(
+            matrix,
+            (62_000.0, 0.0, 90_000.0),
+            {
+                CostCategory.INVESTMENT: 40_000.0,
+                CostCategory.ENERGY_WORKING: 30_000.0,
+                CostCategory.RESIDUAL_VALUE: -10_000.0,
+                CostCategory.LOAN_DISBURSEMENT: -40_000.0,
+                CostCategory.LOAN_PRINCIPAL: 38_000.0,
+                CostCategory.LOAN_INTEREST: 4_000.0,
+            },
+        )
+        assert _gross_costs_npv(result) == pytest.approx(74_000.0)
+        assert _gross_costs_npv(self._result(matrix, (0.0, 0.0, 0.0), {})) == 0.0
+
+    @pytest.mark.parametrize(
+        "total, expected_value, expected_status",
+        [
+            ((40_000.0, 20_000.0, 60_000.0), 3.0, "PASS"),
+            ((40_000.0, 10_000.0, 60_000.0), 6.0, "WARN"),
+        ],
+    )
+    def test_a_total_above_zero_is_judged_by_max_over_min(self, matrix, total, expected_value, expected_status):
+        """The measure and limit of a positive band are those from before the second measure existed."""
+        (finding,) = _band_width_findings(
+            self._result(matrix, total, {CostCategory.INVESTMENT: 60_000.0}), PlausibilityConfig.load()
+        )
+        assert finding.value == pytest.approx(expected_value)
+        assert finding.status == expected_status
+        assert finding.bounds == (1.0, 3.5)
+        assert "gross_costs" not in finding.context
+
+    @pytest.mark.parametrize(
+        "total, expected_value, expected_status",
+        [
+            ((38_000.0, -11_000.0, 99_000.0), 1.375, "WARN"),
+            ((38_000.0, 0.0, 99_000.0), 1.2375, "WARN"),
+            ((10_000.0, -5_000.0, 30_000.0), 0.4375, "PASS"),
+            ((0.0, -60_000.0, 60_000.0), 1.5, "WARN"),
+            ((-50_000.0, -70_000.0, -30_000.0), 0.5, "PASS"),
+        ],
+        ids=["across zero", "low end zero", "narrow across zero", "best estimate zero", "all below zero"],
+    )
+    def test_a_low_end_at_or_below_zero_is_judged_against_the_gross_costs(
+        self, matrix, total, expected_value, expected_status
+    ):
+        """Width over 80,000 EUR of costs; the credits that pull the total down do not enter the measure."""
+        costs = {CostCategory.INVESTMENT: 80_000.0, CostCategory.RESIDUAL_VALUE: total[0] - 80_000.0}
+        (finding,) = _band_width_findings(self._result(matrix, total, costs), PlausibilityConfig.load())
+        assert finding.value == pytest.approx(expected_value)
+        assert finding.status == expected_status
+        assert finding.context["gross_costs"] == pytest.approx(80_000.0)
+
+    def test_a_perspective_that_pays_nothing_has_no_width_to_judge(self, matrix):
+        """Nothing is divided by zero."""
+        assert not _band_width_findings(self._result(matrix, (0.0, 0.0, 0.0), {}), PlausibilityConfig.load())
+
+    def test_the_two_shipped_limits_describe_the_same_width(self):
+        """A band around its best estimate with the limit's max/min has the other limit's width."""
+        config = PlausibilityConfig.load()
+        ratio = config.band_width_warn
+        assert config.band_width_over_gross_costs_warn == pytest.approx(2 * (ratio - 1) / (ratio + 1), abs=0.05)
+        assert config.band_width_over_gross_costs_warn == PlausibilityConfig().band_width_over_gross_costs_warn
+
+    def test_the_panel_states_the_measure_and_the_gross_costs(self, matrix):
+        """The row names what the width was compared with."""
+        result = self._result(matrix, (38_000.0, -11_000.0, 99_000.0), {CostCategory.INVESTMENT: 80_000.0})
+        (row,) = render_plausibility_findings(PlausibilityReport(_band_width_findings(result, PlausibilityConfig.load())))
+        assert (row.name, row.status, row.value, row.expected) == (
+            "uncertainty band width (max-min)/gross costs (greenfield_gross)", "WARN", "1.375 x", "0 - 1.1 x",
+        )
+        assert "80,000 EUR of costs before credits" in row.detail
 
 
 class TestCostSummaryMarkdown:
@@ -475,8 +574,6 @@ class TestEconomicContextAndNewSections:
         """Actor-scoped perspectives plot the scoped timeline: no investment in the tenant view."""
         from hisim.economics.perspectives import ActorScope, InstallationContext, Perspective, SubsidyMode
         from hisim.economics.reporting import _annual_flow_svg
-        from hisim.economics.timeline import CostCategory
-
         inputs = make_inputs()
         evaluator = EconomicEvaluator(database, EconomicParameters(country="DE", price_basis_year=2026))
         tenant = evaluator.evaluate(

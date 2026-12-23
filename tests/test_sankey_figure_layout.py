@@ -63,6 +63,7 @@ SYSTEMS: List[Callable[[], SankeyInputs]] = [
     SankeySystems.summer_tank,
     SankeySystems.hot_water_only,
     SankeySystems.heat_inside_chain_tree,
+    SankeySystems.heat_inside_chain_tree_below_a_line,
 ]
 
 
@@ -441,18 +442,16 @@ def test_turned_sides() -> None:
     assert Repair.turned_sides((Direction.E, Direction.S), tail) == (Side.RIGHT, Side.TAIL)
 
 
-def test_a_connector_inside_the_chain_tree_is_turned_once() -> None:
-    """A failed connector between two nodes of the chain's tree gets both ends on one side, and only once."""
+def test_a_connector_inside_the_chain_tree_is_turned_twice_at_most() -> None:
+    """A failed connector between two nodes of the chain's tree gets both ends on one side, then on the other, then stays."""
     graph = GraphBuilder.build(SankeySystems.heat_inside_chain_tree())
     styles = {node.name: (node.name, "#888888") for node in graph.nodes}
-    parameters = ParameterBuilder.build(graph, TextSizes({}, {}), Adjustments(), CONSTANTS, styles)
-    heat = next(c for c in parameters.connectors if c.label == "Building.HeatToHeatedZoneInWattFromPV")
     adjustments = Adjustments()
-    Repair.turn(parameters, heat, adjustments)
-    assert adjustments.sides == {heat.source_flow: Side.LEFT, heat.target_flow: Side.LEFT}
-    adjustments.sides[heat.target_flow] = Side.RIGHT
-    Repair.turn(parameters, heat, adjustments)
-    assert adjustments.sides[heat.target_flow] is Side.RIGHT
+    for side in (Side.LEFT, Side.RIGHT, Side.RIGHT):
+        parameters = ParameterBuilder.build(graph, TextSizes({}, {}), adjustments, CONSTANTS, styles)
+        heat = next(c for c in parameters.connectors if c.label == "Building.HeatToHeatedZoneInWattFromPV")
+        Repair.turn(parameters, heat, adjustments)
+        assert adjustments.sides == {heat.source_flow: side, heat.target_flow: side}
 
 
 def test_a_connector_inside_the_chain_tree_finds_a_route() -> None:
@@ -467,6 +466,15 @@ def test_a_connector_inside_the_chain_tree_finds_a_route() -> None:
     assert layout.drawing.routes[heat.link_id].shape != "failed"
     assert layout.parameters.diagram("PV").flow(heat.source_flow).orientation == 1
     assert layout.parameters.diagram("Building").flow(heat.target_flow).orientation == 1
+
+
+def test_a_connector_blocked_on_the_first_side_runs_on_the_other() -> None:
+    """The PV's heat to the building runs south of the chain when the air conditioner's line closes the north side."""
+    layout = PlacementSearch.run(SankeySystems.heat_inside_chain_tree_below_a_line())
+    assert layout.drawing is not None and not layout.faults and not layout.overlaps
+    heat = next(c for c in layout.parameters.connectors if c.label == "Building.HeatToHeatedZoneInWattFromPV")
+    assert layout.parameters.diagram("PV").flow(heat.source_flow).orientation == -1
+    assert layout.parameters.diagram("Building").flow(heat.target_flow).orientation == -1
 
 
 def test_outer_sibling() -> None:

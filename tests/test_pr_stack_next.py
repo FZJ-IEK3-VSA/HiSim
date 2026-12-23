@@ -12,17 +12,22 @@ from scripts.pr_stack_roller import parse_pr_snapshot
 pytestmark = pytest.mark.base
 
 
-def _check(workflow: str = "tests", conclusion: str = "SUCCESS", status: str = "COMPLETED") -> Dict[str, Any]:
+def _check(workflow: str = "tests", conclusion: str = "SUCCESS", status: str = "COMPLETED", run: int = 5) -> Dict[str, Any]:
     """One check of a pull request as ``gh pr view`` lists it."""
-    url = "https://github.com/o/r/actions/runs/1/job/2"
+    url = f"https://github.com/o/r/actions/runs/{run}/job/2"
     return {"name": f"{workflow} job", "workflowName": workflow, "status": status, "conclusion": conclusion, "detailsUrl": url}
+
+
+def _green(*without: str) -> List[Dict[str, Any]]:
+    """The successful checks of a complete CI, without those of some workflows."""
+    return [_check(workflow) for workflow in ReadyRule.REQUIRED_WORKFLOWS if workflow not in without]
 
 
 def _pull_request(number: int = 7, **fields: Any) -> Dict[str, Any]:
     """A pull request that can be merged, as ``gh`` describes it, with some fields replaced."""
     return {
         "number": number, "headRefName": f"branch-{number}", "baseRefName": "main", "headRefOid": "a", "state": "OPEN", "isDraft": False,
-        "labels": [{"name": "reviewed: opus"}], "statusCheckRollup": [_check()], "mergeable": "MERGEABLE", **fields,
+        "labels": [{"name": "reviewed: opus"}], "statusCheckRollup": _green(), "mergeable": "MERGEABLE", **fields,
     }
 
 
@@ -54,15 +59,21 @@ class FakeGitHub:
         ({}, []),
         ({"isDraft": True}, ["it is a draft"]),
         ({"labels": [{"name": "run-ci"}]}, ["no review"]),
-        ({"statusCheckRollup": [_check(), _check("quality", "FAILURE")]}, ["CI failed: quality job"]),
-        ({"statusCheckRollup": [_check(), _check("quality", "", "IN_PROGRESS")]}, ["CI is running"]),
+        ({"statusCheckRollup": [*_green("quality"), _check("quality", "FAILURE")]}, ["CI failed: quality job"]),
+        ({"statusCheckRollup": [*_green("quality"), _check("quality", "", "IN_PROGRESS")]}, ["CI is running"]),
         ({"statusCheckRollup": [_check(conclusion="SKIPPED")]}, ["CI is idle"]),
-        ({"statusCheckRollup": [_check("docs-build"), _check(conclusion="SKIPPED")]}, ["the tests did not run"]),
-        ({"statusCheckRollup": [_check(), _check("nightly-status", "FAILURE")]}, []),
+        ({"statusCheckRollup": [*_green("tests"), _check(conclusion="SKIPPED")]}, ["did not run: tests"]),
+        ({"statusCheckRollup": [*_green(), _check("nightly-status", "FAILURE")]}, []),
+        ({"statusCheckRollup": [*_green(), _check(conclusion="FAILURE", run=4)]}, []),
+        ({"statusCheckRollup": [*_green(), _check(conclusion="FAILURE", run=6)]}, ["CI failed: tests job"]),
+        ({"statusCheckRollup": [*_green(), _check(conclusion="CANCELLED", run=6), _check(conclusion="SKIPPED", run=7)]}, []),
+        ({"statusCheckRollup": [*_green(), {"__typename": "StatusContext", "context": "old", "state": "SUCCESS"}]}, []),
+        ({"statusCheckRollup": [*_green(), {"__typename": "StatusContext", "context": "old", "state": "PENDING"}]}, ["CI is running"]),
         ({"mergeable": "CONFLICTING"}, ["conflicts with main"]),
         ({"mergeable": "UNKNOWN"}, ["GitHub has not worked out yet whether it conflicts"]),
     ],
-    ids=["ready", "draft", "not reviewed", "failed", "running", "skipped", "tests skipped", "nightly failed", "conflict", "unknown"],
+    ids=["ready", "draft", "not reviewed", "failed", "running", "skipped", "tests skipped", "nightly failed", "older failure",
+         "newer failure", "idle runs after it", "commit status", "waiting commit status", "conflict", "unknown"],
 )
 def test_what_a_pull_request_misses(fields: Dict[str, Any], missing: List[str]) -> None:
     """Catches a pull request being called ready although one condition is open, or held up by a fault of main."""

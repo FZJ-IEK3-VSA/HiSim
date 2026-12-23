@@ -167,6 +167,10 @@ def parse_pr_snapshot(raw: Mapping[str, Any]) -> PullRequestSnapshot:
             continue
         url = str(entry.get("detailsUrl") or "")
         run_id, job_id = parse_run_and_job_ids(url)
+        if entry.get("__typename") == "StatusContext":  # a commit status: one state instead of status and conclusion
+            state = str(entry.get("state") or "")
+            waiting = state in ("PENDING", "EXPECTED")
+            entry = {"name": entry.get("context"), "status": state if waiting else "COMPLETED", "conclusion": "" if waiting else state}
         checks.append(
             CheckItem(
                 name=str(entry.get("name") or ""),

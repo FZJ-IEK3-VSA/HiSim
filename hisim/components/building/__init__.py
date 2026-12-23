@@ -51,6 +51,9 @@ Note on the package layout:
     ``hisim.components.building.Building`` (and the other classes) keep resolving both
     for Python imports and for the fully-qualified classname strings stored in committed
     scenario JSONs.
+    ``rc_network.py`` holds ``BuildingRcNetwork``, the 5R1C network arithmetic (conductances,
+    node temperatures, losses, theoretical demand) that ``Building`` inherits as a mixin; it is
+    not re-exported, because ``Building`` carries its methods.
 
 """
 

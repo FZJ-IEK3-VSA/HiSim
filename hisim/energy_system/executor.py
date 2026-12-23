@@ -72,6 +72,7 @@ from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, ConfiguredD
 from hisim.setup_rules.wiring import UnconsumedSource
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import (
+    CacheDirectoriesError,
     ComponentTraceSettings,
     ComponentTraceSettingsError,
     LpgServiceSettingsError,
@@ -162,8 +163,9 @@ class SimulationParametersReader:
             EnergySystemFormatError: ``EF-07`` if a date or an option cannot be interpreted, if
                 ``PLOT_SANKEY`` comes without ``COMPUTE_KPIS``, if a key is not a parameter at all, if the window breaks the window contract
                 (:meth:`SimulationParameters.validated_window`), if ``weather_year`` is not a year in
-                range, if ``part_load_above_seconds`` is not a step length, if ``component_trace`` is not a
-                valid :class:`ComponentTraceSettings` mapping, or if ``lpg_source`` or ``lpg_service_address`` is unusable.
+                range, if ``part_load_above_seconds`` is not a step length, if a cache directory is not an absolute
+                path, if ``component_trace`` is not a valid :class:`ComponentTraceSettings` mapping, or if
+                ``lpg_source`` or ``lpg_service_address`` is unusable.
         """
         prepared = dict(values)
         for key in cls.DATE_KEYS:
@@ -176,7 +178,8 @@ class SimulationParametersReader:
                 prepared[cls.COMPONENT_TRACE_KEY] = ComponentTraceSettings.from_mapping(prepared[cls.COMPONENT_TRACE_KEY])
             return SimulationParameters(**prepared)
         except (
-            TypeError, SimulationWindowError, WeatherYearError, PartLoadThresholdError, ComponentTraceSettingsError, LpgServiceSettingsError
+            TypeError, SimulationWindowError, WeatherYearError, PartLoadThresholdError, CacheDirectoriesError, ComponentTraceSettingsError,
+            LpgServiceSettingsError,
         ) as error:
             raise EnergySystemFormatError(
                 EnergySystemErrorId.MALFORMED_BLOCK,

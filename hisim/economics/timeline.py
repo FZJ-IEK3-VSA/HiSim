@@ -666,7 +666,7 @@ class CategorySpecs:
             year_zero_order=None,
             society_transfer=True,
             society_transfer_order=2,
-            staged_splice_source=StagedSpliceSource.ACTIVE_STAGE,
+            staged_splice_source=StagedSpliceSource.COMPUTED,
             residual_basis=False,
             allocation_target=AllocationTarget.TRANSFER_PAIR,
             statement_label_overrides=(

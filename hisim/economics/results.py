@@ -13,7 +13,7 @@ import enum
 import math
 import re
 from dataclasses import dataclass, field
-from typing import ClassVar, Dict, List, Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.economics.engine_defaults import EngineDefaults
 from hisim.economics.parameters import EconomicParameters
@@ -37,6 +37,9 @@ from hisim.economics.timeline import (
 from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.loadtypes import ComponentType
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiTagEnumClass
+
+if TYPE_CHECKING:  # `actors` imports this module; only its record type is needed for typing.
+    from hisim.economics.actors import AllocationContext
 
 
 @dataclass
@@ -256,6 +259,25 @@ class LevyBindingMechanism:
         return verdict.startswith(
             (LevyBindingMechanism.HEATING_CAP, LevyBindingMechanism.GENERAL_CAP)
         )
+
+    @staticmethod
+    def of_several(verdicts: Sequence[Optional[str]]) -> Optional[str]:
+        """Return the verdict on several rent increases together, in one world.
+
+        Example: an increase set by "8% of eligible cost, below cap" and one cut by the "§559 general cap 3.00
+        EUR/m2*mo" were together decided by the cap.
+
+        Args:
+            verdicts: The verdict of each increase, the largest first; None where no cap was evaluated.
+
+        Returns:
+            Every cap that cut one of them, each named once; else the first verdict.
+        """
+        caps = [
+            clause for verdict in verdicts if verdict is not None and LevyBindingMechanism.names_a_cap(verdict)
+            for clause in verdict.split(LevyBindingMechanism.BOTH_CAPS_JOINER)
+        ]
+        return LevyBindingMechanism.BOTH_CAPS_JOINER.join(dict.fromkeys(caps)) if caps else verdicts[0]
 
 
 @dataclass(frozen=True)
@@ -498,7 +520,7 @@ class EconomicAssumptions:
     name>`; tariffs are keyed by carrier value. `annual_heat_demand_in_kwh` is, for one evaluation, the declared demand
     or the measured useful heat, annualized; for a staged plan it is the equivalent annual heat (the annuity factor
     times the discounted sum of each year's heat from the stage active then,
-    `StagedEvaluator._equivalent_annual_heat`).
+    `PlanSideFigures.equivalent_annual_heat`).
     """
 
     escalation_rates: Dict[str, ResolvedRate] = field(default_factory=dict)
@@ -738,8 +760,12 @@ class LifecycleCostResult:
     #: Empty for a run without replaced assets and for legacy JSON results that carry no ``anyway_share_by_subject``.
     anyway_credits: Dict[str, AnywayCredit] = field(default_factory=dict)
     #: The §559/§559e rent increase and whether a statutory cap decided it. Present only for
-    #: perspectives the rented-case ruleset allocated; None everywhere else.
+    #: perspectives the rented-case ruleset allocated; None everywhere else. For a staged plan, all increases its
+    #: stages cause together, in the year they are highest.
     modernization_levy: Optional[ModernizationLevySummary] = None
+    #: What the allocation read: the levy basis per measure, the living area and the cold rent. The staged evaluator
+    #: takes from it the part its stage pays for. None without an allocation; not serialized.
+    allocation_context: Optional["AllocationContext"] = None
     #: The escalation rates, tariffs and heat demand this evaluation resolved. None for a result
     #: serialized before the field existed; the assumptions section then renders the parameter
     #: half only and says which half is missing rather than inventing it.

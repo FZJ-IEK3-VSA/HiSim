@@ -122,7 +122,8 @@ measure and a refurbished door U-value of 0, so the `Building` takes the door as
 
 Nothing is written outside `--out` except the cache directories (`--cache-dir`, or the ordered
 list in `HISIM_CACHE_DIRECTORIES`, which every HiSim run reads; `--cache-dir` outranks it), which are
-shared state rather than output. `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` are retired: a run
+shared state rather than output. Without `--cache-dir` and `HISIM_CACHE_DIRECTORIES` a checkout uses
+`.hisim-cache` at its root; an installed HiSim has no such default and refuses the run. `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` are retired: a run
 with either set fails and names `HISIM_CACHE_DIRECTORIES` instead. `run` and
 `translate` also take `--base-files`, the directory of recorded energy-system files to translate
 against; it defaults to `energy_systems/`.
@@ -144,7 +145,7 @@ once; there is no switch that turns the guard off. Temporary files a library cre
 run land in the result directory (`tempfile.tempdir` points there once it exists), and when
 `MPLCONFIGDIR` is unset matplotlib's configuration and font cache go to `matplotlib/` in the first
 cache directory instead of `~/.config` and `~/.cache`. The LoadProfileGenerator binaries live in the
-cache directory too (`pylpg/<release>/` below it, e.g. `pylpg/LPG10.10.0/LPG_linux/`): the first
+cache directory too (`pylpg/<release>/` below it, e.g. `pylpg/LPG11.0.0/LPG_linux/`): the first
 calculation that needs them downloads them there, so an image that bakes them into its seed or its
 cache volume saves that download, and nothing is ever written into the installed `pylpg` package.
 
@@ -384,6 +385,20 @@ line names.
   (b) the hours the supply stayed 2 K below the curve, (c) the hours and energy the emitters fell
   short of the demand, and (d) the backup rod's electricity and its share of the heat pump's heat
   (space heating and hot water together). A generator that cannot reach T_dd runs anyway (D6).
+- `result.json` states `schema_version: 1` (renovisorissues #145; it stated none before). Every KPI leaf carries
+  `partial_reasons`, empty unless the leaf is `PARTIAL`: `short_run` (the period is shorter than a year and the
+  figure was extrapolated), `unreviewed_input` (an input is a cost-database value whose author is `ai`, such as
+  the Irish emission factors; D18), so the operational CO2 is `PARTIAL` on a full-year run too, and
+  `energy_effect_not_simulated` (the package carries out a measure that changes energy use and HiSim does not
+  simulate; every figure it could change leaves that effect out and its `source` names the measures: the energy
+  demand, the emissions, the self-sufficiency, and the figures of the rooms and their heating unless the measure
+  changes the electricity only). The document ends
+  with `input_values`, `input_sources` and `value_inputs` in the shape of `economics_result.json`'s
+  (`hisim/renovisor/result_inputs.py`): the operational CO2 lists per carrier its emission factor and the energy
+  bought, the embodied carbon per layer the material's footprint and the element's area. Its ids are the
+  document's own, 0, 1, 2, ... in order of first citation, because the records come from two ledgers; no input
+  names a stage. The spec, schema, name tables and example are `cost-inputs.*` of the interface bundle
+  (`hisim/renovisor/interface/`), and the sections are validated against `cost-inputs.schema.json`.
 - **A Dutch heat pump builds at -10 °C**: the sourced capacity law rates the pooled air/water
   machine at NL's -10 °C design temperature like any other, so the former "COP too low!" refusal
   is gone (bead hisim-component-physics-4g9.136). Every NL run still stops at exit 5 today for
@@ -501,9 +516,9 @@ it (32 ids became 50: seven gone, 25 new, eighteen of them new measures; `window
   nearest class the cost database has), approximated because the room's gable and knee walls keep the facade's
   U-value. Both require their `material`, and without a `thickness_in_mm` take 30 mm and 150 mm, the defaults
   §7.7 proposes and marks TO BE REVIEWED, which their line says. The building's own layers stay listed with the
-  other existing ones. `external_foundation_insulation` stays listed: EN ISO 13370 treats edge insulation as a
-  correction along the floor's perimeter that needs the insulation's depth or width and the perimeter, which
-  neither the request nor the `Building` has.
+  other existing ones. `external_foundation_insulation` is priced but not simulated: EN ISO 13370 treats edge
+  insulation as a correction along the floor's perimeter that needs the insulation's depth or width and the
+  perimeter, which neither the request nor the `Building` has.
 - **Options whose value is a list of records** (the `faces` of `photovoltaic_system` and
   `solar_thermal_system`, the rating points of `air_conditioners`) are accepted, record by record: the faces
   size the PV and the collector (above), the air conditioner is listed as a whole until the twins have its group.
@@ -547,11 +562,12 @@ copies. The staged command reads one key of the report, `economics_stage`: a pla
 
 ```json
 "economics_stage": {
-  "schema_version": 1,
+  "schema_version": 2,
   "measures": ["heating_system"],
   "subjects": {"HeatPump": "heating_system", "GenericBoiler": null},
   "unpriced_subjects": [], "costless_subjects": [], "subject_notes": {},
   "replaces_subjects": {"HeatPump": ["GenericBoiler"]},
+  "energy_effect_not_simulated": [],
   "catalogue": {
     "measure_ids": ["external_insulation", "...", "heating_system", "..."],
     "costless_measure_ids": ["temperature_setpoints"],
@@ -562,10 +578,13 @@ copies. The staged command reads one key of the report, `economics_stage`: a pla
 ```
 
 `measures` are the measures the translation acted on (`used` or `approximated`), in catalogue
-order; the five subject keys repeat the report's own; `catalogue` holds the tables a quote is
+order; the five subject keys repeat the report's own; `energy_effect_not_simulated` repeats the
+report's list of the measures whose energy effect HiSim does not simulate (version 2 of the record;
+each is one of `measures`); `catalogue` holds the tables a quote is
 checked against (every measure id, the measures that cost nothing, and per measure the rule naming
 the subject a quote prices). A report written by an image from before the record existed has no
-`economics_stage` and is refused; translate that stage again.
+`economics_stage`, and one with a version-1 record lacks the list; both are refused, translate that
+stage again.
 
 Its `--parameters` file is the document's own `parameters` block, so a reader can feed a
 document's assumptions back in unchanged:
@@ -612,7 +631,7 @@ for a soft loan without a repayment grant), and `max_amount_for_measure_in_euro`
 all of the measure's subjects in the stage (renovisorissues #65; null when one of them is null). A
 grant capped at or a share of the measure's cost (lump sum, per unit, tiered, share, bonus share,
 tax credit, a soft loan's repayment grant) cannot be stated on an unpriced measure (an envelope
-measure without a `cost` block and without a quote): its maximum is null with a note saying why, and
+measure without a `cost` block, an overlay row and a quote): its maximum is null with a note saying why, and
 a grant the answers would award stays `undetermined`, books nothing, and asks for the measure's
 price in `open_questions` (renovisorissues #77); a soft loan without a repayment grant and a per-kWh
 payment keep their rules. An unpriced envelope measure books no embodied CO2 either: its carbon is
@@ -622,13 +641,33 @@ controller that comes with a battery is part of the battery system: a subject of
 (no investment, maintenance or renewal cost), dated and renewed with the battery (no due years of
 its own), carrying `battery_system` where the package installs the battery (renovisorissues #77).
 
+An envelope measure (an insulation measure, `windows` or `external_doors`) is priced per square metre of its
+element from the measure's `cost` block when the request carries one. Without a block, the translator looks in
+HiSim's envelope cost overlay, `hisim/renovisor/envelope_cost_overlay.yaml`: a row of the request's country and the measure naming the layer's material, else the row for any material (`materials:
+null`). A row is one measure in one country for a group of materials of one price (`materials: [...]`, as in
+`materials.yaml`), with an installed price band in EUR/m2, a provenance block whose sources resolve against
+`hisim/cost_database/sources.json`, and the renovisorissues issue that offers it to the materials team
+(`offered_in`). The investment priced from a row is recorded in `cost_provenance.json` as a `DATABASE_ENTRY` with
+`data_file` `envelope_cost_overlay.yaml#<country>.<measure>[<materials>|any]` and the row's class, author, band
+basis and price scope, and its `by_subject` row states `investment_origin` `cost_database`. The materials team's data wins: a request's block is used whenever it is there, and a row that the vendored
+`materials.yaml` `measure_costs` covers fails the load (a team row and an overlay row of one country and
+measure clash when they share a material, and a row without materials prices every material), so the contract refresh that brings the team's price deletes the row. Rows are refused when
+they overlap, name a material the measure does not take, state a scope other than `installed`, a derivation or an
+unknown source. The file holds no rows yet; without a block and a row the measure stays unpriced.
+
 The do-nothing reference renews the building's fabric (renovisorissues #59, schema version 7):
 every envelope element with an area that no measure replaces is a cost subject `envelope_<element>`
 (roof, facade, floor, window, door), kept and renewed like-for-like at the end of the cost database's
 service life (the engine's fallback, `service_life_origin: engine_fallback`, where it has none), dated
 from its `installation_year` (mid-life when the request states none), on the reference and on every
-stage that keeps it. The renewal is unpriced: HiSim prices no envelope work, and a cost band reaches
-the translator only on a measure, so the row states the due years and no money. A measure's band is recorded in
+stage that keeps it. The renewal is unpriced: a cost band reaches the translator only on a measure, and the
+envelope cost overlay prices measures only, so the row states the due years and no money.
+In a plan, an old part without a price is renewed at the price per m2, kW or piece the plan pays for the part that replaces it
+(`hisim/economics/staged_renewal_prices.py`): 12,000 euro for 20 m2 of new windows make the comparison pay 600 euro/m2 when its
+old windows wear out, and the row's `note` says so. A reader's quote for the new part wins over its band, as in the plan, and is
+brought from the prices of its stage's year to those of year 0. This holds for windows, doors and the parts of the house an
+economics-only measure renews, among them external foundation insulation the house already has. It does not hold for the
+insulation of a facade, a roof or a floor: a facade without insulation has none to renew. A measure's band is recorded in
 `cost_provenance.json` as a `REQUEST` value stating the band's `source`, and each element's area as the request's
 where the request states it, as the Building's simulated TABULA area where it does not. A `REQUEST` value read
 from one request field carries its JSON Pointer, `request_pointer` (`/package/measures/2/cost` for the band,
@@ -667,7 +706,7 @@ one that ends above zero gives `null`, so a world with a positive `npv_delta_in_
 year, and year 0 is a valid value for a plan no dearer than the reference from the start.
 
 A plan that buys a subject with no price -- a `by_subject` row with `unpriced: true` and a
-`measure_id`, such as an envelope measure without a cost block or the hot-water lagging -- has an
+`measure_id`, such as an envelope measure without a cost block or an overlay row, or the hot-water lagging -- has an
 unknown investment, not the sum of its priced rows, so the document states `null` in every figure
 that investment enters (schema version 11, renovisorissues #87, owner decisions of 2026-11-13 and
 2026-11-25): in `plan.totals` the investment, NPV, equivalent annual and monthly cost, year-1 monthly
@@ -698,6 +737,71 @@ differences are then sorted into `min <= best <= max`, so a price uncertainty bo
 instead of widening the band. Combining the two evaluations' own bands gives a wider, wrong range. No
 investment enters it, so it is stated when `unpriced_investment` withholds the other differences.
 
+A measure priced in the economics only -- one with no HiSim target (`hisim/renovisor/economics_only.py`) --
+states its energy effect, and there is no default: `none` for a measure that changes no energy use (a
+facade render, a consumer unit, an assessment), `not_simulated` for one that does without HiSim
+simulating it (hydraulic balancing lowers the use, an air conditioner raises it). The second kind is priced
+like any other while the energy the plan is priced with is simulated without its effect. Its
+`by_subject` rows state `energy_effect_not_simulated: true` (every other row `false`), and the
+top-level `energy_effect_not_simulated` names the measures once, with the JSON Pointers of the
+figures that simulating the effect would change (`figures`) and the marked years of the annual
+series (`series`): `{"code": "energy_effect_not_simulated", "measure_ids": [...], "figures": [...],
+"series": [{"series": "/plan/annual", "member": "/by_group/Energy", "from_year": 4, "to_year": 20},
+...], "note": "..."}`, `null` without such a measure. A figure is marked when it rests on simulated
+energy of a year in which the house is run with the measure, so an investment never is, a year-1 figure
+only if the measure's stage starts in year 0, and the reference only for a measure of stage 0
+(`hisim/economics/staged_energy_effect.py`; the full rule: `interface/cost-inputs.md` §6.1). No
+figure is withheld. The measures come from the mapping report's `energy_effect_not_simulated`
+through each stage's record; while `not_implemented_yet.yaml` lists every such measure, none is
+acted on and the key is `null`.
+
+What such a measure buys is its cost subject (`hisim/renovisor/economics_only_costs.py`). Its
+`by_subject` row is named by the measure id, and an add-on an option switches on is a row of its own beside it (`roof_covering.reflective_paint`,
+`facade_surface.hydrophobic_coating`, `hygrothermal_assessment.includes_mould_growth`, and
+`other_electricity_generation.wind` / `.hydro`). Each part has an asset class (one per value of the option
+that chooses it, e.g. a roof covering per `type_of_system`; an option nothing states takes the house's own
+value, else a default the mapping report calls `approximated`), a size basis and a renewal rule:
+
+- **size**: an element's area as the Building simulates it (facade finish, window covers), an area the
+  occurrence states, else the element's (window shading), the roof's covering area (over a cold attic the
+  ceiling divided by the cosine of the largest stated roof face's pitch, else of 30 degrees), the conditioned floor
+  area (air sealing), a strip of 1 m along the outer walls (foundation insulation: facade, windows and doors divided by
+  the storeys and the room height, so a wall to a neighbour does not count), a rated power in kW (an air conditioner by
+  its largest rated cooling capacity, a wind or hydro generator), one unit (a consumer unit, a chimney, a
+  ventilation system), one home charger per electric car charged at home or mixed beyond those the
+  household already charges there (`vehicles`, never the car; an inventory that states no cars counts as
+  none, and the row's note says so), or one flat job (an assessment);
+- **renewal**: a part every house has (facade finish, roof covering, consumer unit, lamps, household appliances) enters the
+  existing-asset register, dated by the inventory's `installation_year` or at mid-life; a part the house may
+  lack (ventilation, shading, cooling, generators, foundation insulation) does so only when
+  `already_performed_measures` states it, and a wind or hydro generator only when that very power is stated:
+  a wind turbine in the house is no old hydro plant. The entry has the type and the size the inventory
+  states; where it states none, those of the new part, which the mapping report calls `approximated`. A new
+  addition is renewed at the end of its life; an assessment, a survey, a chimney removal, hydraulic
+  balancing and DIY sealing are bought once, never renewed and written down to nothing (`one_off` in
+  `economic_inputs.json`).
+
+A part the house has and the calculation's package does not renew is a cost subject too, named
+`existing_<subject>` (`existing_roof_covering`) and created by no measure. It costs nothing in year 0 and is
+renewed like for like at the end of its service life, so the comparison without renovation pays for a new
+roof when the old one wears out. Example: a slate roof of 1990 with a life of 60 years is renewed in 2050 in
+the comparison; a plan that lays a new covering in year 4 pays for that one instead, and the new
+row's `replaces_subjects` names `existing_roof_covering`. A measure `not_implemented_yet.yaml` lists as a whole
+adds no such subject.
+
+The price is the request's per-m2 `cost` band for an area-sized measure that carries one, else the cost database's
+row for the class; without either the row is `unpriced` and its note names the missing row. A band without a row
+still prices the subject: only its service life is then the engine's fallback, and its maintenance and embodied CO2
+are unknown, which the note says. The `consumer_unit` row prices the whole job, the consumer unit and the
+electrical installation behind it, and its note says so. Ireland has rows for five assessments (hygrothermal,
+ventilation concept, airtightness test, overheating risk, grid capacity check) and the mould-growth add-on, AI
+estimates of batch `2026-12-21_ie_assessments` (two blind estimates per value, `hisim/cost_database/estimates/`),
+so these five measures are acted on, and so are, with rows of later batches, `radiator_reflector_panels`,
+`temperature_control_system`, `white_appliances`, `vehicles`, `shallow_air_tightness_measures` and
+`external_foundation_insulation`. A measure leaves `not_implemented_yet.yaml` only when Ireland has a row for every
+class its options can select, since a plan with an unpriced class loses its totals; until then its rows wait
+unused, as those of the facade finishes do. A request from a country without device data fails its costs.
+
 Every `by_subject[]` row also carries `fixed_operation_in_euro` (schema version 13,
 `hisim-cost-data-l07.1`) for the subject's `FIXED_OPERATION` NPV (such as metering fees and chimney
 sweeps), separate from `maintenance_in_euro`, so a subject's category columns keep summing to
@@ -725,6 +829,14 @@ one is stated, and clamped to the earliest year the country's device data covers
 says `"price_basis_year": "plan_start_year"`.
 The plan's year 0 is `plan_start_year`, else the price basis year: the house's own equipment is aged
 at it, and what a stage buys counts as installed in year 0 + the stage's `from_year`.
+
+A stage is paid for in its `from_year` and saves energy from the year after, for every `from_year`: a
+stage of year 0 saves from year 1, one of year 4 from year 5. Until then the energy bill, the running
+costs, the CO2 and the heat are those of the stage before, which `annual[].stage` names, while the
+purchase is in the totals and the `events` of the start year. What a stage replaces is not renewed in
+its start year any more. A stage in the last year of the horizon is paid for and keeps its residual
+value, but saves nothing. A landlord's rent increase also begins the year after the purchase, and it
+stays when the next stage starts.
 
 `energy_prices` states what the household pays in year 1, per carrier (`ELECTRICITY`,
 `NATURAL_GAS`, `HEATING_OIL`, `PELLETS`, `WOOD_CHIPS`, `DISTRICT_HEATING`, `HYDROGEN`, `DIESEL`, and

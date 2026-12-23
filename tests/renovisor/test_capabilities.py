@@ -97,38 +97,36 @@ from hisim.renovisor.whitelist import TranslatorError, Whitelist
 #: predecessor was (14 / 10 / 26 unchanged). Contract a2dc2f4 (2026-12-14) made `solar_thermal_system.supplies`
 #: an `advanced` option, and only `basic` options decide a measure's status (owner decision of 2026-12-14), so the
 #: `dhw_only` the twins wire whatever the request says no longer approximates the collector, which moves from
-#: `approximated` to `supported` (14 / 10 / 26 became 15 / 9 / 26).
-EXPECTED_TALLY: Dict[str, int] = {"supported": 15, "approximated": 9, "not_implemented_yet": 26}
+#: `approximated` to `supported` (14 / 10 / 26 became 15 / 9 / 26). The five assessments with Irish cost rows
+#: (batch 2026-12-21_ie_assessments) left the list and are `supported` (15 / 9 / 26 became 20 / 9 / 21).
+#: The heating controls and the radiator reflector panels got Irish cost rows and are `approximated`,
+#: since their savings are not simulated (20 / 9 / 21 became 20 / 11 / 19).
+#: The white appliances got Irish cost rows and are `approximated`,
+#: since their savings are not simulated (20 / 11 / 19 became 20 / 12 / 18).
+#: The cars, priced as their home charger, got Irish cost rows and are `approximated`,
+#: since their savings are not simulated (20 / 12 / 18 became 20 / 13 / 17).
+#: Air tightness measures and foundation insulation got researched Irish cost rows and are `approximated`,
+#: since their savings are not simulated (20 / 13 / 17 became 20 / 15 / 15).
+EXPECTED_TALLY: Dict[str, int] = {"supported": 20, "approximated": 15, "not_implemented_yet": 15}
 
 #: The measures the list carries at measure level, which is what the tally above counts.
 EXPECTED_NOT_IMPLEMENTED = {
     "window_shading",
     "ventilation_system",
-    "shallow_air_tightness_measures",
-    "white_appliances",
-    "vehicles",
     "diy_sealing_of_air_leaks",
     "window_thermal_covers",
     "air_conditioners",
-    "temperature_control_system",
     "optimize_behaviour_for_self_consumption_of_pv",
-    # Contract 12da9bb's measures HiSim has no model for (MeasureRegistry.not_modelled).
-    "external_foundation_insulation",
+    # Contract 12da9bb's measures HiSim has no model for, economics-only (EconomicsOnly.SPECS) and listed until priced.
     "facade_surface",
     "roof_covering",
     "chimney_removal",
     "dehumidifier",
     "hydraulic_balancing",
-    "radiator_reflector_panels",
     "low_energy_lighting",
     "consumer_unit",
     "other_electricity_generation",
-    "hygrothermal_assessment",
-    "ventilation_concept",
     "wooden_beam_end_survey",
-    "airtightness_test",
-    "overheating_risk_assessment",
-    "electrical_grid_capacity_check",
 }
 
 

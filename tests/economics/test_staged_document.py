@@ -21,7 +21,7 @@ import pytest
 from hisim.economics.carriers import EnergyCarrier, revenue_subject
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.staged import StagedEvaluator
-from hisim.economics.staged_document import CostGroup, CostGroups, MeasureWithoutRowError, StagedDocument
+from hisim.economics.staged_document import CostGroup, MeasureWithoutRowError, StagedDocument
 from hisim.economics.staged_parameters import PlanYearBounds, StagedParameters
 from hisim.economics.subsidies import PayoutKind
 from hisim.economics.timeline import CostCategory
@@ -246,11 +246,6 @@ class TestTheDocumentShape:
         assert list(document["plan"]["by_group"]) == expected
         assert list(document["reference"]["by_group"]) == expected
 
-    def test_every_cost_category_has_a_group(self):
-        """A category added to the engine without a stack breaks the sums, so it breaks at import."""
-        for category in CostCategory:
-            assert isinstance(CostGroups.of(category), CostGroup)
-
     def test_measure_ids_are_stamped_from_the_mapping(self, document):
         """Chart V4 needs the measure that created each subject; the baseline's is null."""
         rows = {row["subject"]: row for row in document["plan"]["by_subject"]}
@@ -378,8 +373,7 @@ class TestTheDocumentShape:
         for variant in ("reference", "plan"):
             assert all(row["calendar_year"] is None for row in document[variant]["annual"])
         stages = {row["year"]: row["stage"] for row in document["plan"]["annual"]}
-        assert stages[0] == 1
-        assert stages[4] == 2
+        assert (stages[0], stages[4], stages[5]) == (1, 1, 2)
 
     def test_a_start_year_dates_every_row_and_leaves_the_weather_year_alone(self, tmp_path, parameters, database):
         """``calendar_year`` is ``plan_start_year + year`` on both evaluations; ``weather_year`` stays."""

@@ -42,10 +42,10 @@ split, and has no `renovisor_probes` job: its `pytest-others` takes those tests.
 | `system_setups` | Tests that run one of the Python setup files under `system_setups/` end to end. Nothing else. | `pytest (system-setups)` |
 | `buildingtest` | The systematic sweeps of the building component. | `pytest (buildingtest)` |
 | `assemblies` | Every test under `tests/assemblies/` except the nightly tier. `tests/assemblies/conftest.py` adds it and refuses `base`, `extendedbase` and `extendedbase2` there; never written by hand. Needs the local LoadProfileGenerator. | `pytest (assemblies)` |
-| `nightly` | The Latin hypercube tier of the assembly test contracts, and the heat pump's full-year defrost season test (`tests/test_heat_pump_defrost_season.py`, a 60 s and a 900 s year). | `assemblies nightly tier` in `assemblies-nightly.yml`, daily at 02:00 UTC |
+| `nightly` | The Latin hypercube tier of the assembly test contracts, their `monotone` sweeps except one per entry, which runs in `assemblies`, and the heat pump's full-year defrost season test (`tests/test_heat_pump_defrost_season.py`, a 60 s and a 900 s year). | `assemblies nightly tier` in `assemblies-nightly.yml`, daily at 02:00 UTC |
 | `renovisor_probes` | The RenoVisor tests that read the capability document, translation map or path-verification report (the session fixtures of `tests/renovisor/conftest.py`, which translate the whole probe set once through one `ArtefactCache`, about 250 s measured). `tests/renovisor/conftest.py` refuses such a test without this marker or with `base`. | `pytest (renovisor-probes)`, one process |
 | `postprocessingoptions` | One named test per `PostProcessingOptions` value. | `pytest (postprocessingoptions)` |
-| `local_lpg` | Tests that run the local LoadProfileGenerator through the occupancy connector; minutes each. | `pytest (local-lpg)` |
+| `local_lpg` | Two tests of the real sources of household profiles: one household computed by the local LoadProfileGenerator, and two downloaded from the backend's pylpg service. The second fails when the service is down and is skipped without `RENOVISOR_LPG_KEY`; CI refuses a missing key, except for forks and Dependabot. | `pytest (local-lpg)` |
 | `mpc` | Model-predictive-control system tests. | `pytest (others)`; no test carries it today |
 | `hpcharness` | The HPC-harness tests. | `pytest (others)` |
 | `upstream_history` | Tests that need the unsquashed upstream history of `golden_references/`; carried instead of `base`. | `pytest (others)`, whose checkout fetches the full history |
@@ -149,7 +149,7 @@ runs many times a day.
   `tests/conftest.py` fails a module that leaves a file git would track anywhere else. The `HISIM_CACHE_*`
   variables (the retired `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` included) are cleared for every test by
   `_isolate_cache_environment`; a test that needs one sets it itself.
-- **A stale input cache fakes failures.** `hisim/inputs/cache` may hold entries written by another branch. When a
+- **A stale cache fakes failures.** Tests use the checkout's `.hisim-cache`, which may hold entries written by another branch. When a
   test fails for a reason the change does not explain, rerun it in a clean worktree before calling the failure
   pre-existing.
 

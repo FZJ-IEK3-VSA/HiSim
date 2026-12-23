@@ -162,16 +162,28 @@ class StagedInputs:
             InputListError: If a band has no list, a pointed record names no stage, or a cited source is in no registry.
             InputLabelError: If an input cannot be named from the name tables.
         """
+        value_inputs = {pointer: ids for pointer, ids in self.pointers(document).items() if self.resolved(document, pointer) is not None}
+        self.assert_every_band_listed(document, value_inputs)
+        cited = sorted({record_id for ids in value_inputs.values() for record_id in ids})
+        labels = self._labels()
+        inputs = []
+        for record_id in cited:
+            record = self._ledger.get(record_id)
+            self.assert_pointer_names_stage(record_id, record)
+            inputs.append(self.input_entry(record_id, record, labels.label(record)))
+        return {"input_values": inputs, "input_sources": self._sources(inputs), "value_inputs": value_inputs}
+
+    def pointers(self, document: Mapping[str, Any]) -> Dict[str, List[int]]:
+        """Return the pointer of every figure of `reference`, `plan` and `comparison` with the ids of its inputs, null figures included.
+
+        Raises:
+            InputListError: If the comparison states a difference this module does not know how to list.
+        """
         pointers: Dict[str, List[int]] = {}
         for name, staged in self.EVALUATIONS:
             pointers.update(self._evaluation(name, document[name], staged))
         pointers.update(self._comparison(pointers, document["comparison"]))
-        value_inputs = {pointer: ids for pointer, ids in pointers.items() if self.resolved(document, pointer) is not None}
-        self.assert_every_band_listed(document, value_inputs)
-        cited = sorted({record_id for ids in value_inputs.values() for record_id in ids})
-        labels = self._labels()
-        inputs = [self.input_entry(record_id, self._ledger.get(record_id), labels.label(self._ledger.get(record_id))) for record_id in cited]
-        return {"input_values": inputs, "input_sources": self._sources(inputs), "value_inputs": value_inputs}
+        return pointers
 
     # ------------------------------------------------------------------ lists of one evaluation
 
@@ -445,18 +457,26 @@ class StagedInputs:
         return InputLabels(InputNames.load(), SubjectNaming(asset_classes, measures), self._result.subsidy_scheme_names)
 
     @staticmethod
+    def assert_pointer_names_stage(record_id: int, record: ParameterProvenance) -> None:
+        """Raise unless a record that points into a calculation request also names the stage whose request it is.
+
+        Every stage of a plan has its own calculation request, so the pointer "/package/measures/0/cost" alone does not
+        say which request to open.
+
+        Raises:
+            InputListError: Naming the record, if it has a pointer and no stage.
+        """
+        if record.request_pointer is not None and record.request_stage is None:
+            raise InputListError(f"Input {record_id} ({record.parameter}) points into a calculation request but names no stage of the plan.")
+
+    @staticmethod
     def input_entry(record_id: int, record: ParameterProvenance, label: str) -> Dict[str, Any]:
         """Return one `input_values` entry: the record as `cost_provenance.json` writes it, with its id and label.
 
-        `data_file` is left out (`parameter` names the row), and `request_stage` is required beside a `request_pointer`,
-        since each stage of a plan has its own calculation request.
-
-        Raises:
-            InputListError: If the record points into a request but names no stage.
+        `data_file` is left out, since `parameter` names the row. Both documents write their entries here. Whether an
+        entry names a stage differs between them, so each document checks that itself.
         """
         written = record.to_json()
-        if written["request_pointer"] is not None and written["request_stage"] is None:
-            raise InputListError(f"Input {record_id} ({record.parameter}) points into a calculation request but names no stage of the plan.")
         return {"id": record_id, "parameter": record.parameter, "label": label, **{key: written[key] for key in StagedInputs.RECORD_KEYS}}
 
     def _sources(self, inputs: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:

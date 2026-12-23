@@ -233,7 +233,7 @@ class TestStagingSemantics:
         assert result.stage_of_subject(SyntheticPlan.HEAT_PUMP_SUBJECT) == 2
         assert result.stage_of_subject("a subject nothing declares") is None
 
-    def test_the_active_stage_of_a_year_is_the_last_one_that_started(self, database, parameters):
+    def test_the_active_stage_of_a_year_is_the_last_one_that_started_before_it(self, database, parameters):
         """``stage_of_year`` is the rule the operating flows are spliced by, stated once."""
         result = StagedEvaluator(database).evaluate(
             [baseline_stage(), envelope_stage(0), heat_pump_stage(4)],
@@ -242,7 +242,7 @@ class TestStagingSemantics:
         )
         assert result.stage_of_year(0) == 1
         assert result.stage_of_year(3) == 1
-        assert result.stage_of_year(4) == 2
+        assert (result.stage_of_year(4), result.stage_of_year(5)) == (1, 2)
         assert result.stage_of_year(SyntheticPlan.HORIZON) == 2
 
 
@@ -591,7 +591,7 @@ class TestThePlansHeatCostDividesByItsDiscountedHeat:
         return replace(stage, inputs=replace(stage.inputs, annual_heat_demand_in_kwh=heat))
 
     def test_two_stages_divide_the_cost_npv_by_the_heat_npv(self, database, parameters):
-        """Heat of 20 MWh a year for years 1..3, then 8 MWh from year 4: the hand-made NPV ratio."""
+        """Heat of 20 MWh a year for years 1..4, then 8 MWh from year 5: the hand-made NPV ratio."""
         stages = [
             self._with_heat(baseline_stage(), self.BASELINE_HEAT_IN_KWH),
             self._with_heat(heat_pump_stage(4), self.RENOVATED_HEAT_IN_KWH),
@@ -601,7 +601,7 @@ class TestThePlansHeatCostDividesByItsDiscountedHeat:
 
         rate = parameters.interest_rate
         heat_npv = sum(
-            (self.BASELINE_HEAT_IN_KWH if year < 4 else self.RENOVATED_HEAT_IN_KWH) / (1.0 + rate) ** year
+            (self.BASELINE_HEAT_IN_KWH if year <= 4 else self.RENOVATED_HEAT_IN_KWH) / (1.0 + rate) ** year
             for year in range(1, SyntheticPlan.HORIZON + 1)
         )
         levelized = plan.levelized_cost_of_heat_in_euro_per_kwh

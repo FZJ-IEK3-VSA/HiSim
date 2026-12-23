@@ -253,8 +253,10 @@ def setup_function(
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
 
-    # Add to simulator
+    # Add to simulator, and prepare its series now: the cars below are counted from its LoadProfileGenerator result,
+    # and the battery is sized from its yearly electricity
     my_sim.add_component(my_occupancy)
+    my_sim.prepare_series([my_occupancy_config])
 
     # Build Weather
     my_weather = weather.Weather(config=my_weather_config, my_simulation_parameters=my_simulation_parameters)
@@ -559,7 +561,7 @@ def setup_function(
                         my_occupancy_config,
                         ContributionContext(
                             simulation_year=my_simulation_parameters.year,
-                            simulation_repository=my_sim.simulation_repository,
+                            prepared_series=my_sim.prepared_series,
                         ),
                     )["household_electricity_consumption_in_kwh_per_year"]
                 ),

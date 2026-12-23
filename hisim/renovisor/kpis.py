@@ -36,14 +36,15 @@ from dataclasses import dataclass, field as dataclass_field
 from enum import Enum
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.components.building.building import Building
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
-from hisim.economics.provenance import ProvenanceLedger
+from hisim.economics.provenance import ParameterProvenance, ProvenanceLedger
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME, KpiFinder
 from hisim.renovisor.constants import ComfortGrades, GradeScale
+from hisim.renovisor.economics_only import EconomicsOnly
 from hisim.renovisor.emitters import DesignDaySupply
 from hisim.renovisor.layers import EnvelopeLayers
 from hisim.renovisor.provenance import MissingField, Period, ProvenancedValue
@@ -459,16 +460,15 @@ class KpiBlock:
             the one nested field (``comfort``).
         missing: One entry per contract field this run could not produce, already prefixed with
             ``kpis.``.
-        input_ledger: The records of the inputs of a published field that are not cost database values: the
-            embodied carbon's request footprints and element areas (cost provenance spec D21). Not written to
-            ``result.json`` yet; the payload's input list reads it.
-        input_ids: Field name -> the ids of its inputs in `input_ledger`; a field without recorded inputs is absent.
+        inputs: Field name -> the records of its inputs, in the order of their ids in the ledger they come from: the
+            operational CO2's emission factors and energy bought from the cost engine's ledger, the embodied carbon's
+            request footprints and element areas from a ledger of the block's own, since the cost engine never sees
+            them. A field without recorded inputs is absent; `result_inputs.ResultInputs` lists them in ``result.json``.
     """
 
     values: Dict[str, Any]
     missing: Tuple[MissingField, ...]
-    input_ledger: ProvenanceLedger = dataclass_field(default_factory=ProvenanceLedger)
-    input_ids: Dict[str, Tuple[int, ...]] = dataclass_field(default_factory=dict)
+    inputs: Dict[str, Tuple[ParameterProvenance, ...]] = dataclass_field(default_factory=dict)
 
 
 class LifecycleCo2:
@@ -483,6 +483,8 @@ class LifecycleCo2:
 
     Args:
         block: The ``lifecycle_co2`` object of the perspective the payload reads.
+        ledger: The cost engine's provenance ledger of the same perspective, out of ``cost_provenance.json``, whose
+            records `OPERATIONAL_IDS` cites.
     """
 
     #: The engine's primary export, in the run's result directory.
@@ -499,14 +501,19 @@ class LifecycleCo2:
     OPERATIONAL_BY_YEAR: ClassVar[str] = "operational_co2_by_year_in_kg"
     OPERATIONAL_BY_CARRIER: ClassVar[str] = "operational_co2_by_carrier_in_kg"
     FACTORS: ClassVar[str] = "emission_factor_by_carrier_in_kg_per_kwh"
+    OPERATIONAL_IDS: ClassVar[str] = "operational_provenance_ids_by_carrier"
+
+    #: The engine's provenance ledgers, one per perspective, beside `FILE_NAME`.
+    PROVENANCE_FILE_NAME: ClassVar[str] = "cost_provenance.json"
 
     #: The index of the first simulated year in the by-year array; index 0 is the investment
     #: year and is always zero.
     FIRST_YEAR: ClassVar[int] = 1
 
-    def __init__(self, block: Mapping[str, Any]) -> None:
-        """Store the parsed ``lifecycle_co2`` object."""
+    def __init__(self, block: Mapping[str, Any], ledger: ProvenanceLedger) -> None:
+        """Store the parsed ``lifecycle_co2`` object and the ledger its ids resolve in."""
         self._block = dict(block)
+        self._ledger = ledger
 
     @classmethod
     def load(cls, results_directory: Path) -> Optional["LifecycleCo2"]:
@@ -519,6 +526,10 @@ class LifecycleCo2:
             The accounting, or ``None`` when the run wrote no lifecycle result -- which is what
             a run without ``COMPUTE_LIFECYCLE_COSTS`` leaves behind, and makes the operational
             CO2 absent with the reason rather than fall back to the German factors.
+
+        Raises:
+            ValueError: If the run wrote a lifecycle result but no provenance ledger of its perspective, so the
+                figure's inputs could not be listed.
         """
         path = results_directory / cls.FILE_NAME
         if not path.is_file():
@@ -531,7 +542,14 @@ class LifecycleCo2:
         if perspective is None:
             return None
         block = perspective.get(cls.BLOCK)
-        return cls(block) if isinstance(block, Mapping) else None
+        if not isinstance(block, Mapping):
+            return None
+        perspective_id = next(key for key, value in document.items() if value is perspective)
+        ledgers_path = results_directory / cls.PROVENANCE_FILE_NAME
+        ledgers = json.loads(ledgers_path.read_text(encoding="utf-8")) if ledgers_path.is_file() else {}
+        if perspective_id not in ledgers:
+            raise ValueError(f"{ledgers_path} holds no ledger of the perspective {perspective_id!r} the operational CO2 is read from.")
+        return cls(block, ProvenanceLedger.from_json(ledgers[perspective_id]))
 
     @classmethod
     def _perspective(cls, document: Mapping[str, Any]) -> Optional[Mapping[str, Any]]:
@@ -573,6 +591,17 @@ class LifecycleCo2:
             return None
         value = series[self.FIRST_YEAR]
         return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+    def operational_inputs(self) -> Tuple[ParameterProvenance, ...]:
+        """Return the records of the operational CO2's inputs: per carrier its emission factor and the energy bought.
+
+        Raises:
+            ValueError: If the accounting cites no inputs, as one written before the engine recorded them.
+        """
+        raw = self._block.get(self.OPERATIONAL_IDS)
+        if not isinstance(raw, Mapping):
+            raise ValueError(f"{self.FILE_NAME} names no {self.OPERATIONAL_IDS}, so the operational CO2 cannot list its inputs.")
+        return tuple(self._ledger.get(record_id) for record_id in ProvenanceLedger.union_of_ids(raw.values()))
 
     def carriers(self) -> Dict[str, float]:
         """Return the operational CO2 over the whole horizon, per energy carrier."""
@@ -629,6 +658,10 @@ class KpiBuilder:
         unread_record_reason: Why the run's realized record was not read
             (:class:`~hisim.renovisor.result.RecordReading`), which is then the reason flag (a) is absent for;
             ``None`` when it was read.
+        energy_effect_not_simulated: The measures of the package that change energy use without HiSim simulating it
+            (the mapping report's list of that name). Every simulated figure such a measure could change is
+            ``PARTIAL`` and its source names the measures: the energy demand, the emissions and the self-sufficiency
+            for all of them, the figures of the rooms and their heating for those that act there.
     """
 
     #: The prefix every missing KPI field carries in ``result.json["missing"]``.
@@ -652,6 +685,9 @@ class KpiBuilder:
         KpiField.THERMAL_INSULATION_EFFECT,
     )
 
+    #: What a figure's source says of the measures whose effect it leaves out.
+    NOT_SIMULATED_CLAUSE: ClassVar[str] = "; leaves out the effect on {what} of {measures}, which HiSim does not simulate"
+
     def __init__(
         self,
         document: Optional[KpiDocument],
@@ -661,8 +697,10 @@ class KpiBuilder:
         country: str,
         design_day_supply: Optional[DesignDaySupply] = None,
         unread_record_reason: Optional[str] = None,
+        energy_effect_not_simulated: Sequence[str] = (),
     ) -> None:
         """Store the inputs; nothing is read until :meth:`build`."""
+        self._not_simulated = tuple(energy_effect_not_simulated)
         self._design_day_supply = design_day_supply
         self._unread_record_reason = unread_record_reason
         self._document = document
@@ -671,8 +709,7 @@ class KpiBuilder:
         self._lifecycle_co2 = lifecycle_co2
         self._country = country
         self._missing: List[MissingField] = []
-        self._input_ledger = ProvenanceLedger()
-        self._input_ids: Dict[str, Tuple[int, ...]] = {}
+        self._inputs: Dict[str, Tuple[ParameterProvenance, ...]] = {}
 
     def build(self) -> KpiBlock:
         """Return the ``kpis`` block and the fields that could not be filled.
@@ -683,8 +720,7 @@ class KpiBuilder:
             bytes (requirement R10).
         """
         self._missing = []
-        self._input_ledger = ProvenanceLedger()
-        self._input_ids = {}
+        self._inputs = {}
         values: Dict[str, Any] = {}
         for field, name in KpiSources.annual_names().items():
             self._put(values, field, self._annual(field, name))
@@ -709,7 +745,7 @@ class KpiBuilder:
         self._put(values, KpiField.COMFORT, self._comfort())
         self._put(values, KpiField.UNDERHEATING, self._kpi_leaves(KpiField.UNDERHEATING, HeatingAdequacySources.UNDERHEATING))
         self._put(values, KpiField.GENERATOR_REACH, self._generator_reach())
-        return KpiBlock(values=values, missing=tuple(self._missing), input_ledger=self._input_ledger, input_ids=dict(self._input_ids))
+        return KpiBlock(values=values, missing=tuple(self._missing), inputs=dict(self._inputs))
 
     def _put(self, values: Dict[str, Any], field: KpiField, value: Optional[Dict[str, Any]]) -> None:
         """Write one field into the block, or leave it out when the builder produced nothing.
@@ -752,8 +788,8 @@ class KpiBuilder:
         if fraction <= 0.0:
             self._absent(field, "the simulated period is empty, so no annual figure can be derived from it")
             return None
-        reviewed = True
         source = f"{KpiDocument.FILE_NAME}: '{name}'"
+        clause, incomplete = self._energy_effect()
         if field is KpiField.ENERGY_DEMAND:
             source += (
                 "; delivered energy bought over every carrier (Q22), summed by HiSim from "
@@ -761,13 +797,35 @@ class KpiBuilder:
             )
         if not self._period.is_full_year():
             source += f"; scaled to a year by 1 / {fraction:.6g}"
-            reviewed = False
-        return ProvenancedValue(
-            value=value / fraction,
-            provenance=Provenance.SIMULATED if reviewed else Provenance.PARTIAL,
-            source=source,
-            period=self._period,
+        return ProvenancedValue.computed(
+            value / fraction,
+            source + clause,
+            self._period,
+            short_run=not self._period.is_full_year(),
+            energy_effect_not_simulated=incomplete,
         ).to_json()
+
+    def _energy_effect(self) -> Tuple[str, bool]:
+        """Return what an energy figure's source says of the package's unsimulated measures, and whether there is one.
+
+        It holds for the energy demand, the emissions and the self-sufficiency: every such measure changes how much
+        energy the home buys, generates or uses itself. Example: ``("; leaves out the effect on energy use of
+        hydraulic_balancing, which HiSim does not simulate", True)``, or ``("", False)`` without such a measure.
+        """
+        return self._left_out("energy use", self._not_simulated)
+
+    def _room_effect(self) -> Tuple[str, bool]:
+        """Return the same for a figure of the rooms and their heating: the comfort grades, the underheating, the generator's reach.
+
+        A measure that changes the home's electricity only, such as a car charged at home, is not named there.
+        """
+        measures = tuple(measure for measure in self._not_simulated if measure not in EconomicsOnly.ELECTRICITY_ONLY)
+        return self._left_out("the rooms and their heating", measures)
+
+    @classmethod
+    def _left_out(cls, what: str, measures: Sequence[str]) -> Tuple[str, bool]:
+        """Return the source clause for the measures whose effect a figure leaves out, and whether there is one."""
+        return (cls.NOT_SIMULATED_CLAUSE.format(what=what, measures=", ".join(measures)), True) if measures else ("", False)
 
     def _rate(self, name: str) -> Optional[Dict[str, Any]]:
         """Return one rate, published as the run computed it.
@@ -784,11 +842,12 @@ class KpiBuilder:
                 KpiField.SELF_SUFFICIENCY, f"the run's {KpiDocument.FILE_NAME} has no KPI '{name}'"
             )
             return None
-        return ProvenancedValue(
-            value=value,
-            provenance=Provenance.SIMULATED,
-            source=f"{KpiDocument.FILE_NAME}: '{name}'; a rate, so it is not scaled to a year",
-            period=self._period,
+        clause, incomplete = self._energy_effect()
+        return ProvenancedValue.computed(
+            value,
+            f"{KpiDocument.FILE_NAME}: '{name}'; a rate, so it is not scaled to a year{clause}",
+            self._period,
+            energy_effect_not_simulated=incomplete,
         ).to_json()
 
     def _emissions(self) -> Optional[Dict[str, Any]]:
@@ -800,7 +859,9 @@ class KpiBuilder:
         while the legacy KPI path reads a table with rows for Germany and Austria only. The
         engine has already extrapolated a part-year run to a year, which is exactly what makes
         such a run ``PARTIAL``: the number is a year of the weather and the occupancy those few
-        days happened to contain.
+        days happened to contain. An emission factor an AI estimated and nobody checked makes it
+        ``PARTIAL`` too, whatever the period; the figure's inputs are the factors and the
+        energy bought the engine cites.
 
         Returns:
             The provenance object, or ``None`` when the run wrote no lifecycle result.
@@ -832,11 +893,16 @@ class KpiBuilder:
                 f"; the engine extrapolated it from the simulated period "
                 f"({self._period.fraction_of_year:.6g} of a year)"
             )
-        return ProvenancedValue(
-            value=value,
-            provenance=Provenance.SIMULATED if self._period.is_full_year() else Provenance.PARTIAL,
-            source=source,
-            period=self._period,
+        inputs = self._lifecycle_co2.operational_inputs()
+        self._inputs[KpiField.EMISSIONS.value] = inputs
+        clause, incomplete = self._energy_effect()
+        return ProvenancedValue.computed(
+            value,
+            source + clause,
+            self._period,
+            short_run=not self._period.is_full_year(),
+            inputs=inputs,
+            energy_effect_not_simulated=incomplete,
         ).to_json()
 
     def _embodied_co2(self) -> Optional[Dict[str, Any]]:
@@ -876,15 +942,11 @@ class KpiBuilder:
         if total is None:
             self._absent(KpiField.EMBODIED_CO2, "the package's embodied carbon is incomplete")
             return None
-        self._input_ids[KpiField.EMBODIED_CO2.value] = self._layers.record_embodied_co2_inputs(self._input_ledger)
-        return ProvenancedValue(
-            value=total,
-            provenance=Provenance.SIMULATED,
-            source=(
-                "the request's own material properties, co2_footprint_a1_a3_c3_c4_kg_m2 x element "
-                "area (Q22): " + self._layers.describe_terms()
-            ),
-        ).to_json()
+        ledger = ProvenanceLedger()
+        inputs = tuple(ledger.get(record_id) for record_id in self._layers.record_embodied_co2_inputs(ledger))
+        self._inputs[KpiField.EMBODIED_CO2.value] = inputs
+        source = "the request's own material properties, co2_footprint_a1_a3_c3_c4_kg_m2 x element area (Q22): " + self._layers.describe_terms()
+        return ProvenancedValue.computed(total, source, inputs=inputs).to_json()
 
     def _mocked(self, field_name: str) -> Dict[str, Any]:
         """Return one mocked field, valued with HiSim's placeholder.
@@ -938,14 +1000,13 @@ class KpiBuilder:
         rounded = ComfortSources.rounded(degree_hours)
         unit = (self._document.unit(name) if self._document is not None else None) or ComfortSources.FALLBACK_UNIT
         decimals = ComfortSources.DECIMALS
-        return ProvenancedValue(
-            value=scale.grade(rounded),
-            provenance=Provenance.SIMULATED,
-            source=(
-                f"{KpiDocument.FILE_NAME}: '{name}' = {rounded:.{decimals}f} {unit} over the simulated "
-                f"year; Rating 5..1, 5 the best: {scale.describe()} (hisim-sska, TO BE REVIEWED)"
-            ),
-            period=self._period,
+        clause, incomplete = self._room_effect()
+        return ProvenancedValue.computed(
+            scale.grade(rounded),
+            f"{KpiDocument.FILE_NAME}: '{name}' = {rounded:.{decimals}f} {unit} over the simulated "
+            f"year; Rating 5..1, 5 the best: {scale.describe()} (hisim-sska, TO BE REVIEWED){clause}",
+            self._period,
+            energy_effect_not_simulated=incomplete,
         ).to_json()
 
     def _comfort(self) -> Optional[Dict[str, Any]]:
@@ -983,6 +1044,7 @@ class KpiBuilder:
             The leaves that could be read, or ``None`` when none could.
         """
         leaves: Dict[str, Any] = {}
+        clause, incomplete = self._room_effect()
         for leaf, name in sources.items():
             value = self._document.number(name) if self._document is not None else None
             if value is None:
@@ -993,11 +1055,11 @@ class KpiBuilder:
                     )
                 )
                 continue
-            leaves[leaf] = ProvenancedValue(
-                value=value,
-                provenance=Provenance.SIMULATED,
-                source=f"{KpiDocument.FILE_NAME}: '{name}', over the simulated period",
-                period=self._period,
+            leaves[leaf] = ProvenancedValue.computed(
+                value,
+                f"{KpiDocument.FILE_NAME}: '{name}', over the simulated period{clause}",
+                self._period,
+                energy_effect_not_simulated=incomplete,
             ).to_json()
         return leaves or None
 
@@ -1030,10 +1092,9 @@ class KpiBuilder:
             for leaf in flag_leaves:
                 self._missing.append(MissingField(field=f"{self.MISSING_PREFIX}.{field.value}.{leaf}", reason=reason))
         else:
-            leaves[HeatingAdequacySources.REQUIRED_SUPPLY] = ProvenancedValue(
-                value=supply.required_supply_temperature_in_celsius,
-                provenance=Provenance.SIMULATED,
-                source=supply.source,
+            clause, incomplete = self._room_effect()
+            leaves[HeatingAdequacySources.REQUIRED_SUPPLY] = ProvenancedValue.computed(
+                supply.required_supply_temperature_in_celsius, supply.source + clause, energy_effect_not_simulated=incomplete
             ).to_json()
             cannot_reach = supply.cannot_reach()
             if supply.maximal_supply_temperature_in_celsius is None or cannot_reach is None:
@@ -1048,13 +1109,11 @@ class KpiBuilder:
                     provenance=Provenance.SIMULATED,
                     source=supply.source,
                 ).to_json()
-                leaves[HeatingAdequacySources.CANNOT_REACH] = ProvenancedValue(
-                    value=cannot_reach,
-                    provenance=Provenance.SIMULATED,
-                    source=(
-                        f"{HeatingAdequacySources.REQUIRED_SUPPLY} > {HeatingAdequacySources.MAXIMAL_SUPPLY}; the run "
-                        "went ahead either way (emitter spec D6)"
-                    ),
+                leaves[HeatingAdequacySources.CANNOT_REACH] = ProvenancedValue.computed(
+                    cannot_reach,
+                    f"{HeatingAdequacySources.REQUIRED_SUPPLY} > {HeatingAdequacySources.MAXIMAL_SUPPLY}; the run "
+                    f"went ahead either way (emitter spec D6){clause}",
+                    energy_effect_not_simulated=incomplete,
                 ).to_json()
         leaves.update(self._kpi_leaves(field, HeatingAdequacySources.GENERATOR_REACH_KPIS) or {})
         return leaves or None
@@ -1165,6 +1224,19 @@ class KpiSchema:
         "PARTIAL when the period is shorter than a year, and the annual figure is scaled from it"
     )
 
+    #: When a figure computed from cost-database values is PARTIAL whatever the period: the Irish
+    #: emission factors, for one, are AI estimates nobody has checked yet.
+    UNREVIEWED_CONDITION: ClassVar[str] = "PARTIAL when an input is a cost-database value an AI estimated and nobody checked"
+
+    #: When an energy figure is PARTIAL whatever the period, and when a figure of the rooms and their heating is.
+    ENERGY_EFFECT_CONDITION: ClassVar[str] = (
+        "PARTIAL when the package carries out a measure that changes energy use without HiSim simulating it; the source names it"
+    )
+    ROOM_EFFECT_CONDITION: ClassVar[str] = (
+        "PARTIAL when the package carries out a measure that changes the rooms or their heating without HiSim simulating it; the "
+        "source names it"
+    )
+
     #: When the embodied-carbon figure is absent instead of published. A partial sum over some of
     #: a building's insulation would read as the whole building's carbon, so it is all or nothing.
     EMBODIED_CO2_WHEN: ClassVar[str] = (
@@ -1202,7 +1274,7 @@ class KpiSchema:
                 KpiField.ENERGY_DEMAND.value,
                 f"all_kpis.json '{KpiSources.ENERGY_DEMAND_NAME}' (energy bought, Q22)",
                 Provenance.SIMULATED,
-                conditions=(cls.SCALED_CONDITION,),
+                conditions=(cls.SCALED_CONDITION, cls.ENERGY_EFFECT_CONDITION),
             ),
             PayloadFieldRow(
                 cls.BLOCK,
@@ -1210,13 +1282,14 @@ class KpiSchema:
                 f"{LifecycleCo2.FILE_NAME} {LifecycleCo2.PERSPECTIVE_ID}.{LifecycleCo2.BLOCK} "
                 "(operational CO2 per year, the cost engine's own country factors, Q22)",
                 Provenance.SIMULATED,
-                conditions=(cls.SCALED_CONDITION,),
+                conditions=(cls.SCALED_CONDITION, cls.UNREVIEWED_CONDITION, cls.ENERGY_EFFECT_CONDITION),
             ),
             PayloadFieldRow(
                 cls.BLOCK,
                 KpiField.SELF_SUFFICIENCY.value,
                 f"all_kpis.json '{KpiSources.SELF_SUFFICIENCY_NAME}' (a rate, never scaled)",
                 Provenance.SIMULATED,
+                conditions=(cls.ENERGY_EFFECT_CONDITION,),
             ),
             PayloadFieldRow(
                 cls.BLOCK,
@@ -1259,6 +1332,7 @@ class KpiSchema:
                 Provenance.SIMULATED,
                 reason=ComfortSources.SHORT_RUN_REASON,
                 when=cls.COMFORT_WHEN,
+                conditions=(cls.ROOM_EFFECT_CONDITION,),
             ),
             PayloadFieldRow(
                 cls.BLOCK,
@@ -1272,6 +1346,7 @@ class KpiSchema:
                 Provenance.SIMULATED,
                 reason=ComfortSources.SHORT_RUN_REASON,
                 when=cls.COMFORT_WHEN,
+                conditions=(cls.ROOM_EFFECT_CONDITION,),
             ),
             PayloadFieldRow(
                 cls.BLOCK,
@@ -1283,6 +1358,7 @@ class KpiSchema:
                 Provenance.SIMULATED,
                 reason="the run's all_kpis.json has no KPI of that leaf",
                 when=cls.KPI_LEAF_WHEN,
+                conditions=(cls.ROOM_EFFECT_CONDITION,),
             ),
             PayloadFieldRow(
                 cls.BLOCK,
@@ -1298,5 +1374,6 @@ class KpiSchema:
                 Provenance.SIMULATED,
                 reason=HeatingAdequacySources.NO_WATER_CIRCUIT_REASON,
                 when=cls.GENERATOR_REACH_WHEN,
+                conditions=(cls.ROOM_EFFECT_CONDITION,),
             ),
         )

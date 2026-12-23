@@ -16,7 +16,7 @@ import argparse
 import json
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
@@ -63,6 +63,7 @@ from hisim.economics.staged_record import (
     StageCatalogue,
     StageRecordError,
 )
+from hisim.economics.staged_renewal_prices import RenewalPrices
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.loadtypes import ComponentType
 
@@ -79,6 +80,8 @@ class StageMapping:
         catalogue: The translator's measure tables, which every stage states alike.
         replaces: Measure subject -> the reference subjects it replaces, which its ``by_subject``
             row carries as ``replaces_subjects``.
+        energy_effect_not_simulated: Per stage, its measures that change energy use without HiSim simulating
+            it.
     """
 
     measure_ids: Dict[str, Optional[str]]
@@ -87,6 +90,14 @@ class StageMapping:
     notes: Dict[str, str]
     catalogue: StageCatalogue
     replaces: Dict[str, List[str]] = field(default_factory=dict)
+    energy_effect_not_simulated: List[Tuple[str, ...]] = field(default_factory=list)
+
+    def with_priced(self, notes: Mapping[str, str]) -> "StageMapping":
+        """Return the mapping with the given subjects no longer unpriced, each with its new note.
+
+        Example: ``{"envelope_window": "... costs what the plan states for its successor 'windows' ..."}``.
+        """
+        return replace(self, unpriced=[subject for subject in self.unpriced if subject not in notes], notes={**self.notes, **notes})
 
 
 class StagedCli:
@@ -350,9 +361,11 @@ class StagedCli:
         Each stage directory must have the translator's `mapping_report.json`, in itself or its parent, with its
         `economics_stage` record: `subjects` says which catalogue measure created which cost subject,
         `unpriced_subjects` which have no price, `costless_subjects` which stand for a measure that costs nothing,
-        `subject_notes` why, and `replaces_subjects` which reference subjects each measure subject replaces. Later
-        stages win. A directory without a report is refused: an unpriced subject reaches the engine with an investment
-        of zero, and only the flag tells that apart from a real price of nothing.
+        `subject_notes` why, `replaces_subjects` which reference subjects each measure subject replaces, and
+        `energy_effect_not_simulated` which measures' effect on energy use HiSim does not simulate. Later stages win;
+        the subject lists are merged, the last list is kept per stage. A directory without a report is refused: an
+        unpriced subject reaches the engine with an investment of zero, and only the flag tells that apart from a real
+        price of nothing.
 
         Args:
             directories: The stage directories, in stage order.
@@ -371,6 +384,7 @@ class StagedCli:
         costless: List[str] = []
         notes: Dict[str, str] = {}
         replaces: Dict[str, List[str]] = {}
+        not_simulated: List[Tuple[str, ...]] = []
         catalogue: Optional[StageCatalogue] = None
         for index, directory in enumerate(directories):
             record = cls.read_record(directory, index, spelled[index])
@@ -403,6 +417,7 @@ class StagedCli:
             for subject in record.costless_subjects:
                 if subject not in costless:
                     costless.append(subject)
+            not_simulated.append(record.energy_effect_not_simulated)
             notes.update(record.subject_notes)
             replaces.update({subject: list(names) for subject, names in record.replaces_subjects.items()})
         if catalogue is None:
@@ -414,6 +429,7 @@ class StagedCli:
             notes=notes,
             catalogue=catalogue,
             replaces=replaces,
+            energy_effect_not_simulated=not_simulated,
         )
 
     @classmethod
@@ -859,6 +875,9 @@ class StagedCli:
         try:
             mapping = cls.read_mapping(directories, args.stage)
             overrides = cls.investment_overrides(parsed, stages, mapping)
+            renewals = RenewalPrices.of_plan(stages, mapping.replaces, mapping.notes, overrides, parameters, database)
+            stages = list(renewals.stages)
+            mapping = mapping.with_priced(renewals.notes)
             result = StagedEvaluator(database).evaluate(
                 stages,
                 parameters,
@@ -892,6 +911,7 @@ class StagedCli:
             costless_subjects=mapping.costless,
             subject_notes=mapping.notes,
             replaces_subjects=mapping.replaces,
+            energy_effect_not_simulated=mapping.energy_effect_not_simulated,
         )
         progress.enter(Phase.WRITING)
         try:

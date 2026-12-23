@@ -34,6 +34,7 @@ from hisim.renovisor.vocabulary import (
     VentilationType,
 )
 from hisim.loadtypes import HeatDistributionSystemType
+from hisim.simulationparameters import SimulationParameters
 
 
 def catalogue_values(measure_id: str, option_name: str) -> List[Any]:
@@ -163,7 +164,7 @@ class TestTheDesignSupplyClassOfAGenerator:
     def test_it_is_the_class_the_twins_controller_resolves(self, generator: HeatGenerator) -> None:
         """Realize the generator's recorded twin and read the class its heat-distribution controller sized."""
         model = load_energy_system(self.REPOSITORY / BaseFiles.DIRECTORY / BaseFiles.select(generator, False))
-        configs = {name: config for name, _, config in RealizedTwin.of(model, year=2021).components}
+        configs = {name: config for name, _, config in RealizedTwin.of(model, simulation_parameters=SimulationParameters.one_day_only(year=2021)).components}
         controller = configs.get("HeatDistributionController")
 
         if controller is None:

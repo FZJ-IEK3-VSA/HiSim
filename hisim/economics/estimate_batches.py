@@ -6,6 +6,7 @@ and per estimated value the first agent's band, the registry sources it read and
 second agent that saw neither the first value nor its sources (the blind second estimate). A registry entry of kind
 EXPERT_ESTIMATE and author `ai` names the file in its `estimate_batch` field, and every value that cites that entry
 must equal the estimate the file states. The procedure the agents follow is in the README of the estimates directory.
+Two cases differ: a correction of a factual error and a decision of the project owner (`estimate_rulings.py`).
 
 The July 2026 placeholders cite `src_ai_estimates`, an AI estimate entry that has no batch file. It is the one
 legacy entry (`CommittedEstimates.LEGACY_SOURCE_IDS`) the check lets pass without a batch; a test holds the number of
@@ -19,11 +20,12 @@ import os
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Tuple, Union
+from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Tuple, Union
 
 from hisim.economics.calculators.escalation import EscalationRecords
 from hisim.economics.catalog_entries import CostDataError, DeviceEntry, EnergyPriceEntry
 from hisim.economics.database import CostDatabase
+from hisim.economics.estimate_rulings import EstimateCorrection, OwnerDecision, RulingFields
 from hisim.economics.evidence_vocabulary import EvidenceAuthor
 from hisim.economics.provenance import ParameterProvenance
 from hisim.economics.sources import EvidenceStatement, SourceRegistry
@@ -68,10 +70,7 @@ class AgentEstimate:
             raise CostDataError(f"{context} must be an object {{value, sources_read, reasoning}}, got {raw!r}.")
         if set(raw.keys()) != cls.KEYS:
             raise CostDataError(f"{context} must hold exactly {sorted(cls.KEYS)}, got {sorted(raw.keys())}.")
-        try:
-            value = UncertainValue.from_json(raw["value"], context=f"{context}.value")
-        except ValueError as err:
-            raise CostDataError(f"{context}.value: {err}") from err
+        value = RulingFields.band(raw["value"], f"{context}.value")
         sources_read = raw["sources_read"]
         if not isinstance(sources_read, list) or not all(isinstance(source_id, str) and source_id for source_id in sources_read):
             raise CostDataError(f"{context}.sources_read must be a list of registry source ids, got {sources_read!r}.")
@@ -92,15 +91,32 @@ class BatchEstimate:
     `second` the blind second estimate. The file states whether the two agree (`agrees`); the loader recomputes it and
     refuses a file whose flag differs or whose estimates disagree, because a disagreeing pair goes to a person and is
     not committed.
+
+    At most one of two blocks beside the estimates changes the committed value: `correction`, where a published page
+    proves a factual error of both estimates, and `owner_decision`, where the project owner chose the value. Only an
+    owner decision lets a disagreeing pair into a batch file.
     """
 
     parameter: str
     unit: str
     first: AgentEstimate
     second: AgentEstimate
+    correction: Optional[EstimateCorrection] = None
+    owner_decision: Optional[OwnerDecision] = None
 
     #: The keys of an estimate entry in the batch file.
     KEYS: ClassVar[FrozenSet[str]] = frozenset({"parameter", "unit", "value", "sources_read", "reasoning", "second_estimate"})
+    #: The keys of the two blocks that change the committed value; an entry holds at most one of them.
+    RULING_KEYS: ClassVar[FrozenSet[str]] = frozenset({"correction", "owner_decision"})
+    #: The files whose sources and author stand once for a whole table or path, so that no single number can cite a ruling.
+    FILES_WITHOUT_RULINGS: ClassVar[Tuple[str, ...]] = ("escalation_defaults_", f"{CostDatabase.CO2_FILE_STEM}.")
+
+    @property
+    def committed(self) -> UncertainValue:
+        """The band the database must state: the owner's or the corrected one where there is one, else the first estimate's."""
+        if self.owner_decision is not None:
+            return self.owner_decision.value
+        return self.first.value if self.correction is None else self.correction.value
 
     @staticmethod
     def estimates_agree(first: UncertainValue, second: UncertainValue) -> bool:
@@ -120,15 +136,16 @@ class BatchEstimate:
         return first.minimum <= second.best_estimate <= first.maximum and second.minimum <= first.best_estimate <= second.maximum
 
     @classmethod
-    def from_json(cls, raw: Any, context: str) -> "BatchEstimate":
+    def from_json(cls, raw: Any, batch_date: date, context: str) -> "BatchEstimate":
         """Parse one estimate entry of a batch file and check the agreement of its two estimates.
 
         Example: ``{"parameter": "devices_IE.HEAT_PUMP@2026.specific_investment", "unit": "EUR/kW", "value": {...},
         "sources_read": [...], "reasoning": "...", "second_estimate": {"value": {...}, "sources_read": [...],
-        "reasoning": "...", "agrees": true}}``.
+        "reasoning": "...", "agrees": true}}``, and optionally a `correction` or an `owner_decision`.
 
         Args:
             raw: The entry as it stands in the file.
+            batch_date: The date of the batch; an owner decision about it cannot be older.
             context: The location of the entry, quoted in the errors.
 
         Returns:
@@ -137,11 +154,12 @@ class BatchEstimate:
         Raises:
             CostDataError: If the entry is not an object, a key is missing or unknown, `parameter` or `unit` is empty,
                 an estimate is invalid (`AgentEstimate.from_json`), `agrees` is not a boolean or differs from what the
-                two bands say, or the two estimates disagree.
+                two bands say, the two estimates disagree without an owner decision, both rulings are present, the
+                parameter is an escalation rate or a CO2 price point, which can hold no ruling, or the ruling is invalid (`EstimateCorrection`, `OwnerDecision`).
         """
-        if not isinstance(raw, dict) or set(raw.keys()) != cls.KEYS:
+        if not isinstance(raw, dict) or set(raw.keys()) - cls.RULING_KEYS != cls.KEYS:
             got = sorted(raw.keys()) if isinstance(raw, dict) else raw
-            raise CostDataError(f"{context} must be an object with exactly {sorted(cls.KEYS)}, got {got!r}.")
+            raise CostDataError(f"{context} must be an object with exactly {sorted(cls.KEYS)} and at most one of {sorted(cls.RULING_KEYS)}, got {got!r}.")
         for key in ("parameter", "unit"):
             if not isinstance(raw[key], str) or not raw[key].strip():
                 raise CostDataError(f"{context}.{key} must be a non-empty text, got {raw[key]!r}.")
@@ -154,12 +172,25 @@ class BatchEstimate:
         agree = cls.estimates_agree(first.value, second.value)
         if second_raw["agrees"] != agree:
             raise CostDataError(f"{context}: second_estimate.agrees is {second_raw['agrees']}, but the bands say {agree} (each best estimate inside the other's band).")
-        if not agree:
+        if cls.RULING_KEYS & set(raw.keys()) and raw["parameter"].startswith(cls.FILES_WITHOUT_RULINGS):
+            raise CostDataError(
+                f"{context}: a correction or an owner decision can be recorded for a field of a device or energy price row only. The escalation "
+                "rates of a table and the points of a CO2 price path share one statement of sources, so a single number of them cannot cite it."
+            )
+        if cls.RULING_KEYS <= set(raw.keys()):
+            raise CostDataError(f"{context} holds a correction and an owner_decision; the owner's decision alone states the value.")
+        if not agree and "owner_decision" not in raw:
             raise CostDataError(f"{context}: the two estimates disagree; a disagreeing pair goes to a person and is not committed.")
-        return cls(parameter=raw["parameter"], unit=raw["unit"], first=first, second=second)
+        correction, owner_decision = None, None
+        if "correction" in raw:
+            correction = EstimateCorrection.from_json(raw["correction"], f"{context}.correction")
+            correction.check_against(first.value, second.value, f"{context}.correction")
+        if "owner_decision" in raw:
+            owner_decision = OwnerDecision.from_json(raw["owner_decision"], batch_date, f"{context}.owner_decision")
+        return cls(parameter=raw["parameter"], unit=raw["unit"], first=first, second=second, correction=correction, owner_decision=owner_decision)
 
     def states(self, value: Union[UncertainValue, float]) -> bool:
-        """Return whether a committed value is the first estimate: the whole band for a band, the best estimate for a number.
+        """Return whether a value of the database equals the band `committed` of this entry.
 
         A field the database stores as a band (a price) must equal the estimate's minimum, best estimate and maximum.
         A field it stores as one number (a service life, an emission factor) must equal the best estimate; the band
@@ -172,9 +203,10 @@ class BatchEstimate:
         Returns:
             True if the value is what the estimate states.
         """
+        stated = self.committed
         if isinstance(value, UncertainValue):
-            return (value.minimum, value.best_estimate, value.maximum) == (self.first.value.minimum, self.first.value.best_estimate, self.first.value.maximum)
-        return float(value) == self.first.value.best_estimate
+            return (value.minimum, value.best_estimate, value.maximum) == (stated.minimum, stated.best_estimate, stated.maximum)
+        return float(value) == stated.best_estimate
 
 
 @dataclass(frozen=True)
@@ -255,17 +287,20 @@ class EstimateBatch:
             raise CostDataError(f"{context}: estimates must be a non-empty list.")
         estimates: Dict[str, BatchEstimate] = {}
         for index, estimate_raw in enumerate(raw["estimates"]):
-            estimate = BatchEstimate.from_json(estimate_raw, f"{context}.estimates[{index}]")
+            estimate = BatchEstimate.from_json(estimate_raw, batch_date, f"{context}.estimates[{index}]")
             if estimate.parameter in estimates:
                 raise CostDataError(f"{context}: two estimates name {estimate.parameter!r}; a batch estimates each value once.")
             estimates[estimate.parameter] = estimate
         return cls(name=raw["batch"], batch_date=batch_date, model=raw["model"], brief=raw["brief"], estimates=estimates)
 
     def sources_read(self) -> Tuple[str, ...]:
-        """Return the registry ids both agents of every estimate read, each once, in order of first mention."""
+        """Return the registry ids the estimates, corrections and decisions name, each once, in order of first mention."""
         cited: List[str] = []
         for estimate in self.estimates.values():
-            for source_id in estimate.first.sources_read + estimate.second.sources_read:
+            ruling_ids = () if estimate.correction is None else tuple(item.source_id for item in estimate.correction.evidence)
+            if estimate.owner_decision is not None:
+                ruling_ids = (estimate.owner_decision.source_id,)
+            for source_id in estimate.first.sources_read + estimate.second.sources_read + ruling_ids:
                 if source_id not in cited:
                     cited.append(source_id)
         return tuple(cited)

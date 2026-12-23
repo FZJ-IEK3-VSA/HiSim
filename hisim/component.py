@@ -24,6 +24,7 @@ from hisim import loadtypes as lt
 from hisim import log
 from hisim.economics.facts import ComponentCostFacts, CostRelevance, EnergyFlowFacts
 from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoopError, LoopQuantity, MeteredExchange
+from hisim.preparation.store import PreparedSeriesStore
 from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiSource, KpiTagEnumClass
@@ -508,6 +509,9 @@ class Component:
         if my_simulation_parameters is None:
             raise ValueError("My Simulation parameters was None.")
         self.simulation_repository: SimRepository
+        #: The calculation's prepared series, which the simulator hands over when it adds the component
+        #: (:meth:`set_prepared_series`); a component reads its own results there in ``i_prepare_simulation``.
+        self.prepared_series: PreparedSeriesStore
         self.default_connections: Dict[str, List[ComponentConnection]] = {}
         if isinstance(my_config, cfg.ConfigBase):
             # The central sizing check: a config that still
@@ -598,6 +602,14 @@ class Component:
         if simulation_repository is None:
             raise ValueError("simulation repository was none")
         self.simulation_repository = simulation_repository
+
+    def set_prepared_series(self, prepared_series: PreparedSeriesStore) -> None:
+        """Hands the component the calculation's prepared series, where it looks up its own results.
+
+        Args:
+            prepared_series: the store of the calculation the component runs in.
+        """
+        self.prepared_series = prepared_series
 
     def add_input(
         self,

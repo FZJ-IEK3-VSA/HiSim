@@ -160,16 +160,29 @@ data covers — the one clamp `effective_price_basis_year` applies to the CLI an
 — and `origins.price_basis_year` says `plan_start_year`. The plan's year 0 is `plan_start_year`, else
 the price basis year: every asset the house already has is aged at it (its replacements, the book
 value a measure writes off), and a subject a stage buys counts as installed in year 0 + the stage's
-`from_year`, which is its published `installation_year` (hisim-dutz, hisim-nl6j). A stage that
-enlarges a subject the house keeps (5 kWp from stage 1, 8 kWp in stage 2) buys the increment as a
-purchase of its own, the subject `<subject>#increment_stage<k>` (`IncrementSubjects`, hisim-1y0m):
+`from_year`, which is its published `installation_year` (hisim-dutz, hisim-nl6j). A stage is paid for in its
+`from_year` and is the active stage from the year after, for every `from_year` (`staged_years.StageYears`): energy,
+maintenance, fees, CO2, heat, per-kWh payments and rent increases follow it from then on, as those of a purchase of
+year 0 start in year 1. Year 0 shows the last stage of year 0. What is renewed follows the parts installed: a part a
+stage replaces is not renewed in the stage's start year. A stage of the last year of the horizon is paid for and has
+its residual value, but is never active. Across stages the
+parts are told apart by their subject, not by their asset class (`staged_register.StagedRegister`):
+facade_south, bought in year 4 beside facade_north of year 1, is paid for, ages and is renewed on its
+own. A part a new part of its class takes the place of is written off once, with all its units, by one
+successor; a removed part answers for no later one. Only what is in the house in the last year of the
+period earns a residual value: a part a stage removes or replaces up to that year earns none, and a part
+that is removed without a successor is not written off, whether the plan or the house bought it. The house's inventory names no subjects, so its entries stay with the
+parts the reference has, and a new part of the same class beside them is bought. Where the house's part
+leaves and a new part of its class arrives in the same stage without a declared replacement
+(`replaced_by_asset_classes`), the entry still means "kept" and the new part is not charged. A stage that
+enlarges a subject the house keeps (5 kWp from stage 1, 8 kWp in stage 2), or has more units of it (a
+second home charger), buys the increment, the added size times count, as a purchase of its own, the subject `<subject>#increment_stage<k>` (`IncrementSubjects`, hisim-1y0m):
 priced as a new unit of that size by the database's law (device cost for 3 kWp plus the entry's
 fixed installation and planning cost; an investment override states no law, so the increment takes
 the stage's per-unit figure times its size), escalated to the stage's year, replaced on its own life,
 and replaced exactly by a reader's quote for the stage's measure; the unit it enlarges keeps ageing
 on its own schedule at the price its own stage paid. Per-kWh subsidies pay each piece on its size
-share of the energy sold (5/8 and 3/8), each at its own scheme's terms; an increment a later stage
-removes again earns no residual value. The document gives the increment a `by_subject` row of its
+share of the energy sold (5/8 and 3/8), each at its own scheme's terms. The document gives the increment a `by_subject` row of its
 own under the enlarged subject's measure. `escalation.energy` names a
 per-carrier rate (`ELECTRICITY_FEED_IN` is refused: a fixed tariff is held for 20 years and
 then follows `escalation.feed_in`, and a market-linked one follows `ELECTRICITY`). `energy_prices` states what the household pays in year 1
@@ -231,7 +244,7 @@ after its own year 0 is dated from the stage's start: instalment `y` of a tax cr
 year `from_year + y`, valued on the cost the stage books (so escalated once, with that cost), and
 every instalment is kept whichever stage is active by then; an `OPERATIONAL` payment is a nominal
 rate per kWh, never escalated, dated the same way and kept while the installation that earns it is
-in the house (until a later stage no longer has the subject or buys it whole again). Payments past
+run (up to the year in which a later stage no longer has the subject or buys it whole again). Payments past
 the horizon are dropped (hisim-staged-tax-credit-placement-nvz7). A measure HiSim holds no price for
 (`hot_water_tank_and_pipe_insulation`) becomes priced: one year-0 purchase, never replaced,
 maintained or written down. A stage the plan does not have
@@ -407,8 +420,12 @@ simulation in shadow mode).
 | `results.py` | `LifecycleCostResult`, `ComponentCostBreakdown`, `LifecycleCo2Result`, `EvaluationMatrix`, `VariantComparison` + `compare()` (slot-wise deltas, per-slot payback years and their range by value, `PaybackEnvelope`, warm-rent neutrality) (§3.7). |
 | `scenarios.py` | Scenario sets (FACTORIAL / ONE_AT_A_TIME), parameter axes and data overlays, the evaluation cube, tornado / break-even / robustness helpers, cube exports (§4.6). |
 | `staged.py` | `Stage`, `StagedResult`, `StagedEvaluator`: one renovation plan spread over several years, priced as a **splice** of per-stage evaluations, with each earlier stage's equipment ageing into the next stage's register. Adds no money of its own -- a plan of one stage equals `EconomicEvaluator` entry for entry. |
-| `staged_side_figures.py` | `PlanSideFigures`: the plan's figures outside its timeline -- its CO2 accounting and the ids of its sunk cost and of the heat its levelized cost of heat divides by -- composed from the per-stage results by the stage active in each year. |
+| `staged_side_figures.py` | `PlanSideFigures`: the plan's figures outside its timeline -- its CO2 accounting, the heat its levelized cost of heat divides by and the ids of that heat and of its sunk cost -- composed from the per-stage results by the stage active in each year. |
 | `staged_operational.py` | `OperationalRebasing`: how a staged plan books the per-kWh subsidy payments of a subject a later stage splits into pieces, each on its size share of the active stage's energy sold, citing both. |
+| `staged_levy.py` | `StagedLevy`: the rent increases of a staged plan. Each stage's purchases raise the rent from the year after the stage's start, for good or for the rule's duration, whatever stage is active later; the statutory caps hold for all increases that begin within the rule's `cap_window_in_years`. |
+| `staged_renewal_prices.py` | `RenewalPrices`: an old part whose renewal has no price (windows, doors, a roof covering, the external foundation insulation a house already has; not the insulation of a facade, a roof or a floor) is renewed at the price per unit of size the plan pays for the part that replaces it: the reader's quote, else the price the part states. |
+| `staged_years.py` | `StageYears`: which stage of a plan is installed (from its start year) and which is active (from the year after) in each year of the horizon. |
+| `staged_register.py` | `StagedRegister`: the register a later stage of a plan is evaluated with, every entry bound to the one part (subject) that is this asset or replaces it. |
 | `staged_document.py` | `economics_result.json`: one staged plan in the shape a frontend draws from -- eight cost groups in a fixed order, per-subject build-up with the measure and the stage that bought it (and, per row, the investment each stage booked), annual series with markers, subsidies, financing and the comparison against doing nothing. Every document is validated against `economics_result.schema.json`, which ships beside it. |
 | `staged_inputs.py` | The inputs of every figure of `economics_result.json` (schema 14): `value_inputs` maps a figure's JSON Pointer to the ids of the `cost_provenance.json` records it was computed from, `input_values` lists those records with their English labels, `input_sources` the sources they cite. Refuses a document with a band that has no list. Also says which stage made a loan instalment or a subsidy decision (`PlanAttribution`). |
 | `serialization.py` | `economic_inputs.json` round-trip — post-hoc re-pricing without re-simulation (§4.6). |
@@ -418,6 +435,7 @@ simulation in shadow mode).
 | `bridge.py` | The postprocessing entry point behind `COMPUTE_LIFECYCLE_COSTS`: collects facts/flows from a finished run, picks a covered price basis year, evaluates the default bundle, writes everything. Opt-in, and loud: a fleet the cost model cannot describe — an undeclared component (§9.2), a recognized one whose facts don't build, a meter missing a column it declares, a declared fact the database can't price — fails the run rather than producing a cost report with a hole in it (D7). |
 | `validation.py` | Data-file CI: source completeness, coverage matrix, question coverage, staleness, every AI estimate equal to its batch file (§9.6). |
 | `estimate_batches.py` | The batch files of AI cost estimates (`cost_database/estimates/`): their loader, the agreement rule of the two blind estimates, and the committed values named as the ledger names them (§3.6). |
+| `estimate_rulings.py` | What a batch file may record beside two estimates: the correction of a factual error, and the owner's decision after a disagreement (§3.6). |
 | `reporting/` | Human-readable reports (option `LIFECYCLE_COST_REPORT`): plausibility panel, `cost_summary.md`, self-contained `lifecycle_report.html` with inline-SVG charts, told as the building / owner-occupied / rented-out / society chapters plus the comparison block. |
 | `report_plots.py` | Matplotlib PNG companions, same display groups and colors as the HTML. `write_report_plots` writes the report-side set **once per perspective**, as `lifecycle_<chart>_<perspective_id>.png` — `annual_cash_flows`, `investment_waterfall`, `component_costs`, `swimlane` (V9), `liquidity_fan` (V2), `sources_and_uses` (V10), `cost_treemap` (V8), `actor_flows` (V1), `monthly_burden` (V14) — plus the matrix-wide `lifecycle_perspective_costs.png`, which is drawn once. Only with a comparison reference, and only for the perspective that reference names: `lifecycle_payback_curve_<id>.png`, `lifecycle_comparison_bridge_<id>.png` (V4) and `lifecycle_wealth_benchmark_<id>.png` (V13); a reference whose perspective the matrix does not carry skips them rather than substituting another. `write_audit_plots` writes `cost_audit_timeline_heatmap.png` (V6) next to `cost_audit.csv`, only when the run opts in (`LIFECYCLE_COST_AUDIT_HEATMAP`, or `evaluate --audit-heatmap`); without it or the report, the cost path imports no matplotlib. A chart whose view has nothing to draw writes no file and returns a `SkippedPlot` (chart, perspective, reason); nothing here logs. The callers report: the bridge logs each skip and writes `lifecycle_plots_not_drawn.txt` beside the images, the CLI prints the same lines. |
 | `staged_record.py` | The economics stage record a stage's mapping report carries (`EconomicsStageRecord`, `StageCatalogue`, `MainSubjectRule`): what `staged` reads about a stage beyond its stored inputs, as plain JSON with a schema version. |
@@ -539,7 +557,8 @@ the financing plan's: of the origin its builder states (`FinancingPlan.stated_or
 `ENGINE_DEFAULT` at the `FinancingPlan` default (100 % financed, 4 %/a, 20 a, annuity, no repayment
 grant) and `CONFIG_OVERRIDE` otherwise. The modernization levy cites the records
 of its basis (the year-0 investment, planning and removal, every subsidy, the anyway credits) and one
-record per parameter of the `modernization_levy` rule of `allocation_DE_2024.json`. The replacement
+record per parameter of the `modernization_levy` rule of `allocation_DE_2024.json`; in a staged plan a year's
+levy cites the records of every rent increase it contains. The replacement
 reserve cites the records of the replacements it levels and of the interest rate and the horizon. The
 CO2 damage cites the damage cost and, per carrier, the price row's emission factor
 (`<row>.emission_factor_in_kg_per_kwh`, recorded for every billed carrier) and the annualized
@@ -552,7 +571,7 @@ The rules and shares an amount is computed with are records too. A new subject r
 purchase cites; a share of an eligible cost cites the records of that cost. An `ANYWAY_COST_CREDIT`
 entry cites the row's `energy_related_cost_share` and its `anyway_threshold_years_override` (or the run's
 threshold), and the replaced asset's installation year (or stated age) and size
-(`existing_assets.<CLASS>.installation_year`, `.size`, stating the source text `existing-asset register`; a
+(`existing_assets.<CLASS>.installation_year`, `.size`, and `.count` of several units, stating the source text `existing-asset register`; a
 year the request stated is `REQUEST`, an assumed one `CONFIG_OVERRIDE` naming the assumption, and a
 mid-life year also cites the life it halves). A subject without a row takes the engine's VAT rate (0)
 and energy-related share (1) as `ENGINE_DEFAULT` records. The service lives the staged plan writes down
@@ -710,7 +729,8 @@ Three envelope-specific mechanics, all data-driven:
   `ExistingAssetRegister` with `replaced_by_asset_classes` naming the measure's class (also
   when both are e.g. `WINDOWS_TRIPLE_GLAZED`) — the measure is then charged as an investment and the dead
   element's avoided like-for-like replacement is credited. Without the `replaced_by`
-  declaration, a same-class register entry still means "kept".
+  declaration, a same-class register entry still means "kept" (in a staged plan, for the part it
+  belongs to).
 - **`energy_related_cost_share`** (coupled costs / Ohnehin-Kosten): when < 1 and the element
   was due anyway, the credit becomes `(1 − share) × gross` — the scaffolding/render share that
   would have been spent regardless — *replacing* the like-for-like credit so the two never
@@ -820,7 +840,7 @@ labeled guess is fine; a number without provenance is not.
 An AI estimate (an EXPERT_ESTIMATE entry of author `ai`) names its batch file in `estimate_batch`:
 `hisim/cost_database/estimates/<date>_<name>.json` records the brief, both blind estimates and the
 sources read, and `validate` holds every value citing the entry equal to the estimate the file
-states. The format and the two-agent procedure are in `hisim/cost_database/estimates/README.md`;
+states, or to the correction or owner decision it records. The format and the two-agent procedure are in `hisim/cost_database/estimates/README.md`;
 `src_ai_estimates`, the July 2026 placeholders, is the one AI estimate entry without a batch file.
 `retrieved` feeds the 12-month staleness warning; entries referenced by no datapoint are
 flagged as orphans. When you add a data entry, either reuse an existing source id or add a
@@ -829,7 +849,7 @@ registry entry first.
 ### 3.7 `perspectives_default.json`, `allocation_DE_2024.json`
 
 The default perspective bundle (§7.1) and the German rented-building allocation parameters:
-modernization-levy rate/caps (§559 BGB), the avoided-maintenance deduction, the apportionable
+modernization-levy rates and caps (§559 BGB) with the years within which all increases share the caps, the avoided-maintenance deduction, the apportionable
 maintenance share, and the CO2KostAufG tenant/landlord tier table. All legally sensitive —
 flagged for legal review (issues #10). The allocation file has one provenance block per rule:
 `maintenance_apportionable_share`, `modernization_levy` and `co2_cost_split_tiers` (§3.0a).

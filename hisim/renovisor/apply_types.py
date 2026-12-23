@@ -139,6 +139,10 @@ class MeasureLine:
         targets: The HiSim components and fields this measure caused to be written.
         note: The whitelist entry's note when the measure is listed, or the approximation's own
             sentence, or ``None``.
+        energy_effect_not_simulated: Whether the measure changes energy use and HiSim does not simulate it, so the
+            figures leave that effect out; set by the economics-only handler
+            (:class:`~hisim.renovisor.economics_only.EconomicsOnly`). The line does not write it: the report lists
+            the measures of the acted-on lines that state it under ``energy_effect_not_simulated``.
     """
 
     id: str
@@ -146,6 +150,7 @@ class MeasureLine:
     options: List[OptionLine] = field(default_factory=list)
     targets: List[str] = field(default_factory=list)
     note: Optional[str] = None
+    energy_effect_not_simulated: bool = False
 
     def to_json(self) -> Dict[str, Any]:
         """Return the entry as the mapping report writes it."""

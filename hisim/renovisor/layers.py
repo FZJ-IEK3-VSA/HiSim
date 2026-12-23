@@ -232,6 +232,33 @@ class SimulatedEnvelope:
         """Return the area the configuration itself carries for one element, or ``None``."""
         return positive_number(self._config.get(self.config_field(element)))
 
+    def exposed_edge_length_in_m(self, number_of_storeys: Optional[int]) -> float:
+        """Return the length of the outer walls along the ground: the outer surface of all storeys over their height.
+
+        The surface is the facade with its windows and doors. TABULA counts no wall to a neighbouring house, so a terraced
+        house gets its two exposed sides only. The surface and the storeys must describe one shape: with a stated facade
+        area and a stated number of storeys both are the house's own, otherwise both are the TABULA archetype's, scaled
+        to the floor area as the Building scales it. The room height is the archetype's.
+
+        Example: the Irish mid-terrace house IE.N.TH.08 has 51.5 m2 of outer surface on 2 storeys of 2.5 m, so 10.3 m are
+        exposed. A free-standing square house on its 41 m2 would have 25.7 m.
+
+        Args:
+            number_of_storeys: The full storeys the request states, or None.
+
+        Returns:
+            The length in metres.
+        """
+        own_shape = number_of_storeys is not None and self.stated_area(ThermalElement.FACADE) is not None
+        envelope = self if own_shape else SimulatedEnvelope(
+            {name: value for name, value in self._config.items() if name in self.CONSTRUCTOR_KEYS or not name.endswith(self.AREA_SUFFIX)},
+            self._temperature,
+        )
+        archetype = envelope.information().buildingdata_ref
+        storeys = float(number_of_storeys) if own_shape and number_of_storeys is not None else float(archetype["n_Storey_effective_envelope"].values[0])
+        surface_in_m2 = sum(envelope.area_of(element) or 0.0 for element in (ThermalElement.FACADE, ThermalElement.WINDOW, ThermalElement.DOOR))
+        return surface_in_m2 / (storeys * float(archetype["h_room"].values[0]))
+
     def area_of(self, element: ThermalElement) -> Optional[float]:
         """Return one element's area as the Building simulates it.
 
@@ -564,8 +591,8 @@ class EnvelopeLayers:
 
         The figure is the sum over the layers of footprint x area, so its inputs are each layer's footprint record and
         its element's area record; two layers on one element share the area record. The records are request values and
-        simulation outputs, not cost database values, so they go into a ledger of the KPI block's own
-        (`KpiBlock.input_ledger`), which the payload's input list reads.
+        simulation outputs, not cost database values, so they go into a ledger of the KPI block's own, whose records
+        `KpiBlock.inputs` carries into the payload's input list.
 
         Example: one EPS layer on a facade of 173 m2, recorded into an empty ledger, gives two records, the footprint
         (REQUEST, 11.42 kg/m2) and the area (REQUEST, 173 m2), and returns ``(0, 1)``.

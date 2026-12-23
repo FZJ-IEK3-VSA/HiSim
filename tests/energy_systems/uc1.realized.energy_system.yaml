@@ -33,14 +33,9 @@ components:
         Name: Charging At Home with 11 kW
         Guid:
           StrVal: 78dae308-24c4-45cc-8bdf-b001d61f45c2
-      profile_with_washing_machine_and_dishwasher: true
-      predictive_control: false
-      result_dir_path: ${utsp_results}
       name_of_predefined_loadprofile: CHR01 Couple both at Work
       predefined_loadprofile_filepaths: null
-      guid: ''
       calculation_index_for_local_lpg: null
-      cars: null
   room_thermostat:
     class: hisim.components.room_thermostat.RoomThermostat
     config: # built from preset: reference_band
@@ -52,6 +47,7 @@ components:
       building_code: DE.N.SFH.05.Gen.ReEx.001.002
       building_heat_capacity_class: medium
       initial_internal_temperature_in_celsius: 22.0
+      window_closing_temperature_in_celsius: 22.0
       absolute_conditioned_floor_area_in_m2: 121.2
       total_base_area_in_m2: null
       number_of_apartments: null

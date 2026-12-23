@@ -261,7 +261,8 @@ is hidden state: it survives between calculations in one process and between tes
   `MoreAdvancedHeatPumpHPLibControllerSH`) are addresses in energy-system files and goldens and change only in
   a planned migration.
 - **Field, output and connection names are referenced through the class constants** that declare them, never
-  repeated as string literals (AGENTS.md).
+  repeated as string literals. Only a default connection names its partner's class and output by string, so that
+  no component imports another one for its wiring (AGENTS.md).
 
 ## 6. Docstrings
 

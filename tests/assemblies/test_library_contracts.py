@@ -8,10 +8,10 @@ check kind reads: the run, the energy balance, finiteness, the member contract, 
 to what it heats, every applicable ``bounds`` entry, and ``expect`` and the heated room at the
 defaults. Every ``monotone`` entry sweeps its parameter from the samples admitting a sweep, once
 per distinct point set (:func:`~hisim.energy_system.assemblies.testing.checks.evaluate_monotone`). The deterministic
-samples run under the ``assemblies`` marker (the PR gate's job ``pytest (assemblies)``), the Latin
-hypercube under ``nightly`` (the daily workflow ``assemblies-nightly.yml``), sized and seeded by ``--samples`` and
-``--seed``. A failure reads ``pv/array sample s003 bounds PVSystem.ElectricityOutput [WATT] in
-[-100, 33000]: …``.
+samples and the first applicable deterministic sweep of each ``monotone`` entry run under the ``assemblies`` marker
+(the PR gate's job ``pytest (assemblies)``); the remaining corner-sample monotone sweeps and the Latin hypercube run under ``nightly`` (the daily workflow
+``assemblies-nightly.yml``), sized and seeded by ``--samples`` and ``--seed``. A failure reads
+``pv/array sample s003 bounds PVSystem.ElectricityOutput [WATT] in [-100, 33000]: …``.
 
 A sample's run is made once by the module's run cache, which keeps the run of one sample at a
 time: ``tests/assemblies/conftest.py`` puts the tests of one sample next to each other, and the
@@ -123,19 +123,29 @@ class ContractLibrary:
                     Case(self.directory, path, sample, members[sample.sample_id], first_order + len(self.cases))
                 )
             for index, declaration in enumerate(assembly.model.tests.monotone if assembly.model.tests else ()):
-                # A hypercube base reaching a deterministic base's sweep is that sweep, run in the PR tier.
+                # Only the first applicable deterministic sweep of each monotone declaration runs in the PR tier
+                # (proving parameter wiring and physical sign once per declaration); all remaining corner-sample
+                # and hypercube sweeps run in the nightly tier.
                 bases = [
                     base
                     for base in deterministic + hypercube
                     if declaration.member in (None,) + members[base.sample_id]
                 ]
+                pr_sweep_assigned = False
                 for base, _ in sweeps(space, bases, declaration):
+                    is_pr_sweep = (
+                        not pr_sweep_assigned
+                        and not base.nightly
+                        and declaration.unmet_condition(base.values, space.declarations) is None
+                    )
+                    if is_pr_sweep:
+                        pr_sweep_assigned = True
                     self.sweeps.append(
                         pytest.param(
                             Sweep(self.directory, path, declaration, base),
                             id=f"{path}:{base.sample_id}:monotone[{index}]",
                             marks=[
-                                pytest.mark.nightly if base.nightly else pytest.mark.assemblies,
+                                pytest.mark.assemblies if is_pr_sweep else pytest.mark.nightly,
                                 pytest.mark.xdist_group(f"{path}:{base.sample_id}:monotone{index}"),
                             ],
                         )

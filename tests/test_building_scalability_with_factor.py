@@ -83,6 +83,7 @@ def test_building_scalability() -> None:
         config=my_occupancy_config, my_simulation_parameters=my_simulation_parameters
     )
     my_occupancy.set_sim_repo(repo)
+    fft.prepare_components(my_occupancy)
     my_occupancy.i_prepare_simulation()
 
     # Set Weather

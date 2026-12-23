@@ -40,6 +40,7 @@ from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.energy_system.executor import build_energy_system
 from hisim.energy_system.schema_classes import recorded_class_path
 from hisim.explicit_state_controller import ExplicitStateController
+from hisim.preparation.store import PreparedSeriesStore
 from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
@@ -64,6 +65,7 @@ class Memory:
         ConfigBase,
         SimulationParameters,
         SimRepository,
+        PreparedSeriesStore,
     )
     #: The base's state references, the only attributes that may change.
     STATE_REFERENCES: ClassVar[Tuple[str, ...]] = ("state_at_step_start", "state_of_last_free_pass")

@@ -66,14 +66,19 @@ rules:
         # Cache managers: entries go to SimulationParameters.cache_locations() through
         # hisim.caching.atomic_cache_write; the LoadProfileGenerator's binaries are installed and
         # its calculations computed below the cache directory (PylpgWorkspace.binary_root and
-        # PylpgWorkspace.work_root).
+        # PylpgWorkspace.work_root), where the local source writes each calculation's request
+        # (calcspec.json), the service source unpacks the results it downloads there and the profile
+        # store writes its count of newly computed profiles (<cache>/lpg/newly_computed/) and its lock
+        # files (<cache>/lpg/locks/).
         - /hisim/caching/
         - /hisim/components/building/building.py
         - /hisim/components/generic_car.py
         - /hisim/components/generic_pv_system/pv_system.py
         - /hisim/components/solar_thermal_system.py
         - /hisim/components/weather/weather.py
-        - /hisim/components/loadprofilegenerator_utsp_connector.py
+        - /hisim/lpg/service.py
+        - /hisim/lpg/sources.py
+        - /hisim/lpg/store.py
         - /hisim/lpg/workspace.py
         # Developer tools, never part of a calculation: each writes the file or directory its
         # caller names (recording, schema export, the RenoVisor map, capability document,

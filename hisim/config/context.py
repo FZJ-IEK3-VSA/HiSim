@@ -39,7 +39,6 @@ FactValue = Optional[Union[float, Tuple[float, ...]]]
 if TYPE_CHECKING:
     from hisim.components.building.config import BuildingConfig
     from hisim.loadtypes import DesignSupplyClass, HeatDistributionSystemType, InstallationLocation, LoadTypes
-    from hisim.sim_repository import SimRepository
 
 
 @dataclass(frozen=True)
@@ -189,20 +188,20 @@ class SizingContext:
 
 @dataclass(frozen=True)
 class ContributionContext(SizingContext):
-    """What a contribution computes from: the facts it reads, and the store of the run it sizes, if any.
+    """What a contribution computes from: the facts it reads, and the prepared series of the calculation it sizes, if any.
 
     The engine hands every contribution (``FactContribution.compute``) this view rather than a bare
-    :class:`SizingContext`. Its facts are the ones the contribution declares it reads; the repository is not a fact,
-    so no law reads it and no ``sizing_sources`` line names it. It is the run's ``SimRepository``, which the run
-    creates before its sizing and later hands to the simulator, so a contribution that loads something costly can
-    leave it there for the component that loads the same thing in the run. Example: the occupancy's yearly
-    electricity loads the household's minute profile and stores it, and the run's occupancy takes it from there
-    instead of parsing its files again. Sizing without a run, and a Python setup that seeds no repository, give
-    ``None``, and a contribution then only computes.
+    :class:`SizingContext`. Its facts are the ones the contribution declares it reads; the prepared series are not a
+    fact, so no law reads them and no ``sizing_sources`` line names them. They are the calculation's
+    ``hisim.preparation.store.PreparedSeriesStore``, which the preparation phase filled before the sizing, and a
+    contribution reads only its own configuration's results there, the kinds its ``FactContribution.prepared`` names.
+    Example: the occupancy's yearly electricity sums its prepared
+    household results. Sizing without a run gives ``None``.
     """
 
-    #: The run's repository, or ``None`` when no run is being sized.
-    simulation_repository: Optional["SimRepository"] = None
+    #: The calculation's ``PreparedSeriesStore``, or ``None`` when no run is being sized. Typed ``Any`` because the
+    #: configuration layer imports nothing of the preparation package, which builds on it.
+    prepared_series: Optional[Any] = None
 
 
 class Size:

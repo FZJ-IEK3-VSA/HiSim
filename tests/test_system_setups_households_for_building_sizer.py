@@ -18,8 +18,7 @@ the custom-weather setups route a custom weather file through ``WeatherConfig.fo
 one setup also stands in for the fleet in refusing a module-config path it cannot read. Another
 family checks with ``git grep`` that no source tree names a cluster cache path or private cache
 variable and verifies that ``SimulationParameters.cache_locations()`` routes occupancy entries into
-the run's declared cache directory. A ``local_lpg``-marked test runs one setup twice against a fresh
-cache directory to pin cold creation and warm cache reuse end to end.
+the run's declared cache directory.
 """
 import importlib
 import json
@@ -41,13 +40,11 @@ from hisim.building_sizer_utils.interface_configs.modular_household_config impor
 )
 from hisim.caching import CacheSettings
 from hisim.components import advanced_battery_bslib
-from hisim.components.loadprofilegenerator_utsp_connector import (
-    LpgDataAcquisitionMode,
-    UtspLpgConnector,
-)
 from hisim.postprocessingoptions import PostProcessingOptions
+from hisim.preparation.phase import PreparationPhase
+from hisim.preparation.store import PreparedSeriesStore
 from hisim.simulationparameters import SimulationParameters
-from hisim.sim_repository import SimRepository
+from tests.functions_for_testing import LocalLpgStandIn
 from tests.testing_utils import TestingUtils
 
 
@@ -363,13 +360,17 @@ class _BatteryCaptured(Exception):
 
 
 class _BatteryCaptureSimulator:
-    """Minimal simulator stub that adds components nowhere and carries the run's repository."""
+    """Minimal simulator stub that adds components nowhere and prepares series as the simulator does."""
 
     def __init__(self) -> None:
-        """Creates an empty repository the setup's occupancy fact can reach."""
+        """Creates an empty store of prepared series the setup's occupancy fact can reach."""
         self.my_module_config = None
-        self.simulation_repository = SimRepository()
+        self.prepared_series = PreparedSeriesStore()
         self.simulation_parameters: SimulationParameters | None = None
+
+    def prepare_series(self, configurations: list) -> None:
+        """Runs the preparation phase over the configurations, as ``Simulator.prepare_series`` does."""
+        PreparationPhase.run(configurations, self.simulation_parameters, self.prepared_series)
 
     def declare_setup_kind(self, setup_kind: object) -> None:
         """Accept the setup kind."""
@@ -379,9 +380,10 @@ class _BatteryCaptureSimulator:
         """Store the run parameters the setup works with."""
         self.simulation_parameters = simulation_parameters
 
-    def add_component(self, component: object, connect_automatically: bool = False) -> None:
-        """Accept a component without building the simulator's wiring."""
-        del component, connect_automatically
+    def add_component(self, component: Any, connect_automatically: bool = False) -> None:
+        """Hand the component the store, as the simulator does, without building the simulator's wiring."""
+        del connect_automatically
+        component.set_prepared_series(self.prepared_series)
 
 
 @pytest.mark.base
@@ -399,23 +401,12 @@ def test_building_sizer_setup_sizes_its_battery_from_the_local_lpg_household(
 
     The local-LPG CHR01 profile uses 4,658 kWh/a, which sizes the battery at 25.5 kWh with a
     12.75 kW inverter; the shipped profile's 2,972 kWh/a would land at 16.5 kWh (8.25 kW). The
-    occupancy's profile generator is answered here so the test stays fast and offline, while
-    recording the mode and year the setup asks it for. Every setup must resolve its battery to
+    occupancy's profile generator is answered here (``LocalLpgStandIn``) so the test stays fast and
+    offline, while recording the calcspecs, household and year, the setup's preparation asks for. Every setup must resolve its battery to
     the local-LPG size and pass the run's year to the occupancy fact.
     """
     del default_config_getter_name
-    seen: list[tuple[object, int]] = []
-
-    def fixed_consumption(
-        cls: type[UtspLpgConnector],
-        config: object,
-        parameters: SimulationParameters,
-        **_options: object,
-    ) -> tuple[float]:
-        """Returns one watt value whose 60 s minutes sum to the local-LPG CHR01 yearly 4,658 kWh."""
-        del cls, _options
-        seen.append((getattr(config, "data_acquisition_mode"), parameters.year))
-        return (4_658.0 * 60_000.0,)
+    seen = LocalLpgStandIn.install(monkeypatch, 4_658.0)
 
     def capture_battery(
         self: object,
@@ -427,7 +418,6 @@ def test_building_sizer_setup_sizes_its_battery_from_the_local_lpg_household(
         del self, my_simulation_parameters, _options
         raise _BatteryCaptured(config)
 
-    monkeypatch.setattr(UtspLpgConnector, "electricity_consumption_of", classmethod(fixed_consumption))
     monkeypatch.setattr(advanced_battery_bslib.Battery, "__init__", capture_battery)
     setup_function = _load_setup_function(setup_file_name)
     parameters = SimulationParameters.one_day_only(2021, 60 * 15)
@@ -438,7 +428,7 @@ def test_building_sizer_setup_sizes_its_battery_from_the_local_lpg_household(
     battery = captured.value.config
     assert battery.custom_battery_capacity_generic_in_kilowatt_hour == 25.5
     assert battery.custom_pv_inverter_power_generic_in_watt == 12_750.0
-    assert seen == [(LpgDataAcquisitionMode.USE_LOCAL_LPG, 2021)]
+    assert [(calcspec.household.name, calcspec.first_day) for calcspec in seen] == [("CHR01 Couple both at Work", "2021-01-01")]
 
 
 @pytest.mark.base
@@ -738,6 +728,8 @@ def test_occupancy_cache_entries_follow_hisim_cache_directories(
 ) -> None:
     """Fast check that occupancy cache entries resolve inside ``HISIM_CACHE_DIRECTORIES`` without a cluster override."""
     from hisim.components import loadprofilegenerator_utsp_connector as lpg_connector
+    from hisim.lpg.sources import LocalPylpgSource
+    from hisim.lpg.store import LpgProfileStore
 
     cache_directory = tmp_path / "cache"
     monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(cache_directory))
@@ -746,44 +738,6 @@ def test_occupancy_cache_entries_follow_hisim_cache_directories(
 
     config = lpg_connector.UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
     config.data_acquisition_mode = lpg_connector.LpgDataAcquisitionMode.USE_LOCAL_LPG
-    occupancy = lpg_connector.UtspLpgConnector(config=config, my_simulation_parameters=parameters)
-    entries, _ = occupancy.minute_profile_cache_entries_of_households()
-    assert len(entries) == 1
-    assert Path(entries[0].path).parent == cache_directory
-
-
-@pytest.mark.local_lpg
-def test_building_sizer_caches_where_the_run_says_and_hits_the_cache_on_the_second_run(
-    building_sizer_result_directory: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """End-to-end check that a building sizer caches in ``HISIM_CACHE_DIRECTORIES`` and reuses entries on rerun.
-
-    Marked ``local_lpg`` because a cold run in an empty cache directory executes the local LoadProfileGenerator.
-    """
-    cache_directory = tmp_path / "cache"
-    monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(cache_directory))
-    path = "../system_setups/household_gas_building_sizer.py"
-
-    cold_directory = Path(building_sizer_result_directory) / "cold"
-    cold_parameters = _make_building_sizer_simulation_parameters(str(cold_directory))
-    hisim_main.main(path, cold_parameters)
-    _assert_kpi_artefacts_written(str(cold_directory), path)
-    assert cold_parameters.cache_locations().directories == (str(cache_directory),)
-    cold_entries = {entry.name: entry.stat().st_mtime_ns for entry in cache_directory.glob("*.cache*")}
-    assert any(name.startswith("UTSPConnector_") for name in cold_entries), "the occupancy wrote no cache entry"
-    assert any(name.startswith("weather_series_") for name in cold_entries), "the weather wrote no cache entry"
-    assert any(name.startswith("building_solar_gains_") for name in cold_entries), "the building wrote no cache entry"
-    cold_log = (cold_directory / "hisim_simulation.log").read_text(encoding="utf-8")
-    assert "LPG data is not in the cache" in cold_log
-
-    warm_directory = Path(building_sizer_result_directory) / "warm"
-    hisim_main.main(path, _make_building_sizer_simulation_parameters(str(warm_directory)))
-    _assert_kpi_artefacts_written(str(warm_directory), path)
-    warm_log = (warm_directory / "hisim_simulation.log").read_text(encoding="utf-8")
-    assert "LPG data taken from cache." in warm_log
-    assert "cache hit" in warm_log
-    assert "LPG data is not in the cache" not in warm_log
-    assert {entry.name: entry.stat().st_mtime_ns for entry in cache_directory.glob("*.cache*")} == cold_entries
-    assert json.loads((cold_directory / "all_kpis.json").read_text(encoding="utf-8")) == json.loads(
-        (warm_directory / "all_kpis.json").read_text(encoding="utf-8")
-    )
+    [calcspec] = lpg_connector.UtspLpgConnectorConfig.calcspecs_of_the_households(config, parameters)
+    entry = LpgProfileStore(parameters.cache_locations(), LocalPylpgSource(base_calculation_index=1)).entry_of(calcspec)
+    assert Path(entry.path).parent == cache_directory

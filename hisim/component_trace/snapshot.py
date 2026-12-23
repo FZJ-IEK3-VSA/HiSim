@@ -68,6 +68,7 @@ class StateSnapshot:
             "default_connections",
             "simulation_repository",
             "my_simulation_repository",
+            "prepared_series",
         }
     )
 

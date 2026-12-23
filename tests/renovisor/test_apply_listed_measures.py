@@ -29,30 +29,19 @@ pytestmark = pytest.mark.base
 MEASURE_LEVEL_LISTED_ON_THE_ANCHOR: Set[str] = {
     "window_shading",
     "ventilation_system",
-    "shallow_air_tightness_measures",
-    "white_appliances",
-    "vehicles",
     "diy_sealing_of_air_leaks",
     "window_thermal_covers",
     "air_conditioners",
-    "temperature_control_system",
     "optimize_behaviour_for_self_consumption_of_pv",
-    "external_foundation_insulation",
     "facade_surface",
     "roof_covering",
     "chimney_removal",
     "dehumidifier",
     "hydraulic_balancing",
-    "radiator_reflector_panels",
     "low_energy_lighting",
     "consumer_unit",
     "other_electricity_generation",
-    "hygrothermal_assessment",
-    "ventilation_concept",
     "wooden_beam_end_survey",
-    "airtightness_test",
-    "overheating_risk_assessment",
-    "electrical_grid_capacity_check",
 }
 
 #: measure id -> the options it needs beyond its smallest package to write anything: a shading type
@@ -222,11 +211,10 @@ class TestListedMeasureWritesAndResolution:
     def test_a_listed_measure_discards_its_house_writes_and_occurrence(self) -> None:
         """No measure the whitelist matches at measure level leaves a block or counts as planned."""
         house = anchor_house()
-        house.pop("temperature_control", None)
         before = copy.deepcopy(house)
         applied = apply(
             request_of(house),
-            measures_of({"id": "temperature_control_system", "options": {"type_of_system": "smart_heating_control_system"}}),
+            measures_of({"id": "window_shading", "options": {"type_of_system": "outside_manual_exterior"}}),
             whitelist(),
         )
 

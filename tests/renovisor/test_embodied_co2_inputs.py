@@ -2,8 +2,8 @@
 
 `result.json`'s embodied carbon is the request material's CO2 footprint times the element's area, summed over the
 package's insulation layers. Neither number is a cost database value, so the records live in the RenoVisor layer: the
-KPI block keeps a ledger of its own (`KpiBlock.input_ledger`) and the ids of each figure's inputs
-(`KpiBlock.input_ids`), which the payload's input list reads. `result.json` itself is unchanged.
+KPI block records them into a ledger of its own and carries each figure's input records (`KpiBlock.inputs`) into the
+payload's input list.
 """
 
 import types
@@ -137,17 +137,17 @@ class TestResolvedStatements:
 
 
 class TestTheKpiBlock:
-    """`KpiBlock.input_ledger` and `KpiBlock.input_ids`."""
+    """`KpiBlock.inputs`."""
 
     def test_the_published_figure_names_its_inputs(self):
-        """The ids index the block's own ledger and reproduce the figure."""
+        """The records reproduce the figure, which is no extrapolation and rests on no cost database value."""
         block = build(document_of({}), one_day(), layers_of(_layer()))
-        ids = block.input_ids[KpiField.EMBODIED_CO2.value]
-        footprint, area = (block.input_ledger.get(record_id) for record_id in ids)
-        assert block.values[KpiField.EMBODIED_CO2.value]["value"] == pytest.approx(footprint.value * area.value)
+        footprint, area = block.inputs[KpiField.EMBODIED_CO2.value]
+        leaf = block.values[KpiField.EMBODIED_CO2.value]
+        assert leaf["value"] == pytest.approx(footprint.value * area.value)
+        assert (leaf["provenance"], leaf["partial_reasons"]) == ("SIMULATED", [])
 
     def test_a_missing_figure_names_none(self):
         """No envelope measure, no figure, no inputs."""
         block = build(document_of({}), one_day(), layers_of())
-        assert KpiField.EMBODIED_CO2.value not in block.input_ids
-        assert len(block.input_ledger) == 0
+        assert block.inputs == {}

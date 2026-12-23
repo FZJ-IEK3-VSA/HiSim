@@ -23,6 +23,8 @@ from hisim.simulationparameters import SimulationParameters
 from hisim import utils
 from hisim import postprocessingoptions
 from hisim.loadtypes import OutputAggregation
+from hisim.preparation.phase import PreparationPhase
+from hisim.preparation.store import PreparedSeriesStore
 from hisim.result_path_provider import ResultPathProviderSingleton
 from hisim.write_guard import CalculationDirectories
 from hisim.setup_rules.kinds import SetupKind
@@ -134,6 +136,7 @@ class Simulator:
         my_module_config: Optional[str] = None,
         force_log_connections: bool = False,
         simulation_repository: Optional[sim_repository.SimRepository] = None,
+        prepared_series: Optional[PreparedSeriesStore] = None,
     ) -> None:
         """Initializes the simulator with module path, parameters, and setup config.
 
@@ -151,6 +154,9 @@ class Simulator:
                 (:meth:`add_component`). A caller that sizes the system before it builds the simulator creates it first
                 and hands it in, so the run has one repository from its sizing on; ``None`` creates a new one, which is
                 what a Python setup needs, since its simulator exists before the setup sizes anything.
+            prepared_series: The calculation's prepared series, which every added component shares
+                (:meth:`add_component`). An energy-system run prepares them before it sizes and hands the store in;
+                ``None`` creates an empty one, which :meth:`prepare_series` and :meth:`prepare_calculation` fill.
         """
 
         # When set, the simulation parameters used for this run always log component
@@ -204,6 +210,8 @@ class Simulator:
         self.simulation_repository: sim_repository.SimRepository = (
             simulation_repository if simulation_repository is not None else sim_repository.SimRepository()
         )
+        #: The calculation's prepared series, dropped with the simulator.
+        self.prepared_series: PreparedSeriesStore = prepared_series if prepared_series is not None else PreparedSeriesStore()
         self.results_data_frame: pd.DataFrame
         self.iteration_logging_path: str = ""
         self.config_dictionary: Dict[str, Any] = {}
@@ -353,8 +361,9 @@ class Simulator:
         # ensure result directory exists before any connect_input calls log to it
         if not self._simulation_parameters.result_directory:
             self.prepare_simulation_directory()
-        # set the repository
+        # set the repository and the prepared series
         component.set_sim_repo(self.simulation_repository)
+        component.set_prepared_series(self.prepared_series)
 
         # set the wrapper
         wrap = ComponentWrapper(component, is_cachable, connect_automatically=connect_automatically)
@@ -375,11 +384,41 @@ class Simulator:
             wrapped_component.connect_inputs(self.all_outputs)
         self._evaluation_plan = None
 
+    def prepare_series(self, configurations: Sequence[Any]) -> None:
+        """Runs the preparation phase for the configurations given, filling the simulator's prepared series.
+
+        A Python setup that reads a prepared result before the run calls it before it sizes, as the setups that size a
+        battery from the household's yearly electricity do::
+
+            my_sim.prepare_series([my_occupancy_config])
+
+        A configuration prepared already is left as it is, so :meth:`prepare_calculation` prepares only the rest. The
+        households the LoadProfileGenerator computes are seeded 1, 2, 3, ... over the whole calculation, so a setup with
+        several occupancies hands them over in one call, in the order it adds them. Prepared one by one, both would have
+        seed 1; :meth:`prepare_calculation` then refuses the second.
+
+        Args:
+            configurations: the configurations to prepare, in the order whose LPG households are numbered.
+
+        Raises:
+            ValueError: If simulation parameters are not initialized.
+            PreparationPlanError: If the steps cannot be planned.
+            PreparationError: If a producer failed, listing every failed request of its kind, or if a configuration
+                prepared earlier would now get other numbers.
+        """
+        # The attribute is only annotated until the parameters are set, so it is read with a default here.
+        simulation_parameters = getattr(self, "_simulation_parameters", None)
+        if simulation_parameters is None:
+            raise ValueError("Simulation Parameters were not initialized")
+        PreparationPhase.run(configurations, simulation_parameters, self.prepared_series)
+
     @utils.measure_execution_time
     def prepare_calculation(self) -> None:
         """Prepares all components for the simulation run.
 
-        For each wrapped component, if automatic connection is enabled, attempts to
+        First the preparation phase runs for every added component's configuration not yet prepared
+        (:meth:`prepare_series`), so each component finds its series in ``i_prepare_simulation``. For each wrapped
+        component, if automatic connection is enabled, attempts to
         connect it to matching source components via default connections. Then calls
         `prepare_calculation` on every wrapped component so they can initialise
         internal state before the timestep loop begins.
@@ -390,6 +429,7 @@ class Simulator:
         ports are registered here, while `run_all_timesteps` has still to size its values vector
         from the global output list.
         """
+        self.prepare_series([wrapped_component.my_component.config for wrapped_component in self.wrapped_components])
         for wrapped_component in self.wrapped_components:
             # check if component should be connected to default connections automatically
             if wrapped_component.connect_automatically is True:

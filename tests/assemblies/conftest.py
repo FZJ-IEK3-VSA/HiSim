@@ -1,7 +1,8 @@
 """The test tier of every test in this directory, and the collection order of the assembly test contracts.
 
 **The tier.** Every test under ``tests/assemblies/`` runs in exactly one of two tiers: the
-``nightly`` tier (the Latin hypercube samples of ``test_library_contracts.py``) or the
+``nightly`` tier (in ``test_library_contracts.py``, the Latin hypercube samples and every
+``monotone`` sweep but the first applicable one of each entry) or the
 ``assemblies`` tier, its own CI job (``pytest (assemblies)`` in ``tests.yml``). The hook below adds
 the ``assemblies`` marker to every test here that is not ``nightly``, so a test written without a
 marker lands in the right job. A test here that carries ``base``, ``extendedbase`` or

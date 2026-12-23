@@ -5,14 +5,21 @@ minute of a whole year. :meth:`HouseholdRunSeries.of_household` turns it into on
 three steps: the occupancy's quantities per minute (:meth:`HouseholdRunSeries.minute_values_of`), the run's
 standard-time window cut out (:meth:`hisim.lpg.local_time.LpgLocalTime.window_in_standard_time`), and the minutes
 averaged to the run's timestep. The functions are pure: they read only their arguments, so the Rust engine can
-repeat them (``roadmap/preparation_phase_spec.md``, D11).
+repeat them.
+
+:meth:`HouseholdRunSeries.produce_missing` is the producer of the preparation phase's ``HOUSEHOLD_RUN_SERIES``: one
+:class:`HouseholdRunSeriesRequest` per occupancy, answered with its households' series summed in list order
+(:class:`SummedOccupancySeries`).
 """
 
 import datetime
-from typing import ClassVar, List, NamedTuple, Tuple
+from dataclasses import dataclass, field
+from typing import Any, ClassVar, Dict, List, NamedTuple, Sequence, Tuple
 
+import numpy as np
 import pandas as pd
 
+from hisim.caching.keys import KeyMaterial
 from hisim.lpg.household_result import LpgMinuteProfile
 from hisim.lpg.local_time import LpgLocalTime
 
@@ -32,6 +39,108 @@ class OccupancySeries(NamedTuple):
     number_of_residents: List[float]
 
 
+@dataclass(frozen=True)
+class SummedOccupancySeries:
+    """The five series an occupancy publishes, summed over its households, as read-only arrays of one value per timestep.
+
+    A component keeps a reference to these arrays, not a copy; they are marked read-only so that no reader can change
+    them for another.
+    """
+
+    #: The electrical power the households draw, in W.
+    electricity_consumption_in_watt: np.ndarray
+    #: The heat the devices release into the building, in W.
+    heating_by_devices_in_watt: np.ndarray
+    #: The warm water drawn in each timestep, in l.
+    water_consumption_in_liter: np.ndarray
+    #: The residents' body heat, in W.
+    heating_by_residents_in_watt: np.ndarray
+    #: The number of residents at home.
+    number_of_residents: np.ndarray
+
+    @classmethod
+    def sum_of(cls, series_of_the_households: Sequence[OccupancySeries]) -> "SummedOccupancySeries":
+        """Sum the households' series value by value, as Python's built-in ``sum()`` over the households does.
+
+        The occupancy always took ``sum()`` over the households' values of a timestep, so this sum gives the same
+        values bit for bit and of the same type (:meth:`builtin_sum_of`). Example: two households drawing 100 W and
+        50 W in a timestep give 150 W there; residents counted in whole numbers stay whole numbers.
+
+        Args:
+            series_of_the_households: one series per household, all of one length.
+
+        Returns:
+            SummedOccupancySeries: the sums, as read-only arrays.
+
+        Raises:
+            ValueError: if no household is given.
+        """
+        if not series_of_the_households:
+            raise ValueError("An occupancy's run series sums at least one household.")
+        sums: Dict[str, np.ndarray] = {}
+        for name in OccupancySeries._fields:
+            total = cls.builtin_sum_of([np.asarray(getattr(series, name)) for series in series_of_the_households])
+            total.setflags(write=False)
+            sums[name] = total
+        return cls(**sums)
+
+    @staticmethod
+    def builtin_sum_of(columns: Sequence[np.ndarray]) -> np.ndarray:
+        """Return, value by value, what Python's built-in ``sum()`` gives over the columns' values, in the same type.
+
+        Whole numbers are added exactly. Floats are added as CPython (3.12 on) adds them: from ``0 + first`` on, with
+        Neumaier's compensation, whose sum is added at the end when it is not zero and finite. So three households of
+        1e16, 1 and -1e16 W give 1 W, as ``sum()`` does, where adding them one after the other gives 0 W, and a single
+        household's -0.0 becomes 0.0, as ``0 + -0.0`` does.
+
+        Args:
+            columns: one array of values per household, all of one length.
+
+        Returns:
+            np.ndarray: the sums, of integers when every column holds integers, else of floats.
+        """
+        if all(column.dtype.kind in "iub" for column in columns):
+            exact = np.zeros(len(columns[0]), dtype=np.int64)
+            for column in columns:
+                exact = exact + column
+            return exact
+        result = 0.0 + columns[0].astype(float)
+        compensation = np.zeros(len(result))
+        with np.errstate(invalid="ignore", over="ignore"):
+            for column in columns[1:]:
+                values = column.astype(float)
+                total = result + values
+                compensation = compensation + np.where(np.abs(result) >= np.abs(values), (result - total) + values, (values - total) + result)
+                result = total
+            compensated: np.ndarray = np.where((compensation != 0) & np.isfinite(compensation), result + compensation, result)
+        return compensated
+
+
+@dataclass(frozen=True)
+class HouseholdRunSeriesRequest:
+    """The request of one occupancy's run series: its households' results by key, the run's window and timestep.
+
+    The households' minute profiles travel with the request as a payload that is not hashed; their keys stand for
+    them in the key. Example: an occupancy of CHR01 run as a week at 900 s asks for the one key of CHR01's result, the
+    year 2021, the week's start and end, 900 and the profile with the flexible appliances.
+    """
+
+    #: The keys of the households' ``LPG_HOUSEHOLD_RESULT``, in list order.
+    lpg_result_keys: Tuple[str, ...]
+    #: The run's year, onto which the profiles are laid.
+    year: int
+    #: The run's first instant, in standard time, ISO 8601.
+    window_start: str
+    #: The run's end, in standard time, ISO 8601.
+    window_end: str
+    #: The run's timestep, in s.
+    seconds_per_timestep: int
+    #: Whether the electricity includes the washing machine and the dishwasher.
+    with_flexible_appliances: bool
+    #: The households' minute profiles, in the order of :attr:`lpg_result_keys`; not key material.
+    minute_profiles: Tuple[LpgMinuteProfile, ...] = field(default=(), metadata=KeyMaterial.PAYLOAD)
+
+
 class HouseholdRunSeries:
     """Turns one household's minute profile into its series for a run: standard time, window, averaging."""
 
@@ -39,26 +148,33 @@ class HouseholdRunSeries:
     BODY_HEAT_PER_PERSON_IN_WATT: ClassVar[Tuple[float, float]] = (150, 100)
 
     @classmethod
-    def minute_values_of(cls, minute_profile: LpgMinuteProfile) -> pd.DataFrame:
+    def minute_values_of(cls, minute_profile: LpgMinuteProfile, with_flexible_appliances: bool) -> pd.DataFrame:
         """Return a household's minute profile in the occupancy's quantities, one row per minute of the profile.
 
         The residents' number is the sum of the persons at a high and at a low activity level, and their body heat
         is :attr:`BODY_HEAT_PER_PERSON_IN_WATT` per person at each level. An energy per minute in kWh becomes a
-        power in W by a factor of 1000 * 60. The rows run as long as the shortest series. Example: two persons at a
-        high and one at a low activity level, 0.001 kWh of electricity and 0.5 l of warm water in a minute give 3
-        residents, 400 W of body heat, 60 W of electricity and 0.5 l.
+        power in W by a factor of 1000 * 60. The electricity is the profile's series with or without the washing
+        machine and the dishwasher, as ``with_flexible_appliances`` says. The rows run as long as the shortest series.
+        Example: two persons at a high and one at a low activity level, 0.001 kWh of electricity and 0.5 l of warm
+        water in a minute give 3 residents, 400 W of body heat, 60 W of electricity and 0.5 l.
 
         The arithmetic and its order are the ones the occupancy has always used, so a profile gives the same values
         bit for bit whether it was just computed or read from the cache.
 
         Args:
             minute_profile: the household's profile as the LoadProfileGenerator wrote it.
+            with_flexible_appliances: whether the electricity includes the washing machine and the dishwasher.
 
         Returns:
             pd.DataFrame: the columns ``number_of_residents``, ``heating_by_residents_in_watt``,
                 ``electricity_consumption_in_watt``, ``water_consumption_in_liter`` and
                 ``inner_device_heat_gains_in_watt``.
         """
+        electricity_per_minute_in_kwh = (
+            minute_profile.electricity_per_minute_in_kwh
+            if with_flexible_appliances
+            else minute_profile.electricity_without_flexible_appliances_per_minute_in_kwh
+        )
         activity_values = [minute_profile.persons_at_high_activity, minute_profile.persons_at_low_activity]
         minutes_of_activity = min(len(values) for values in activity_values)
         heating_by_residents = [0.0] * minutes_of_activity
@@ -73,7 +189,7 @@ class HouseholdRunSeries:
             "heating_by_residents_in_watt": heating_by_residents,
             # 1 kWh per minute is 60 000 W
             "electricity_consumption_in_watt": pd.to_numeric(
-                pd.Series(minute_profile.electricity_per_minute_in_kwh) * 1000 * 60
+                pd.Series(electricity_per_minute_in_kwh) * 1000 * 60
             ).tolist(),
             "water_consumption_in_liter": pd.to_numeric(pd.Series(minute_profile.warm_water_per_minute_in_liter)).tolist(),
             "inner_device_heat_gains_in_watt": pd.to_numeric(
@@ -93,6 +209,7 @@ class HouseholdRunSeries:
         window_end: datetime.datetime,
         seconds_per_timestep: int,
         clipped_to_the_profile: bool,
+        with_flexible_appliances: bool,
         source: str,
     ) -> OccupancySeries:
         """Return the run's series of one household: its minutes on the run's clock, cut to the window and averaged.
@@ -116,6 +233,7 @@ class HouseholdRunSeries:
             window_end: the run's end, in standard time; only the whole days between start and end count.
             seconds_per_timestep: the run's timestep, in s; a whole number of minutes.
             clipped_to_the_profile: whether the window ends where the profile does, when that is earlier.
+            with_flexible_appliances: whether the electricity includes the washing machine and the dishwasher.
             source: names the profile in error messages, e.g. ``"The LoadProfileGenerator profile of Occupancy"``.
 
         Returns:
@@ -135,7 +253,7 @@ class HouseholdRunSeries:
         simulation_time_span = window_end - window_start
         minutes_per_timestep = int(seconds_per_timestep / 60)
         steps_desired = int(simulation_time_span.days * 24 * (3600 / seconds_per_timestep))
-        minute_values = cls.minute_values_of(minute_profile)
+        minute_values = cls.minute_values_of(minute_profile, with_flexible_appliances)
         first_label = LpgLocalTime.first_label_in_year(minute_profile.start_time, year)
         if clipped_to_the_profile:
             # The standard-time labels are a gapless grid of minutes, so the profile covers as many minutes from the
@@ -190,3 +308,37 @@ class HouseholdRunSeries:
             heating_by_residents_in_watt=heating_by_residents,
             number_of_residents=number_of_residents,
         )
+
+    @classmethod
+    def produce_missing(cls, requests: Sequence[HouseholdRunSeriesRequest], simulation_parameters: Any) -> List[SummedOccupancySeries]:
+        """Return the run series of every request: the preparation phase's producer of ``HOUSEHOLD_RUN_SERIES``.
+
+        Each household's series is cut to the request's window, which the profile must cover
+        (:meth:`of_household`), and the households are summed in list order (:meth:`SummedOccupancySeries.sum_of`).
+
+        Args:
+            requests: one request per occupancy.
+            simulation_parameters: unused; the request carries what the series depend on.
+
+        Returns:
+            List[SummedOccupancySeries]: one summed series per request, in their order.
+        """
+        del simulation_parameters
+        return [
+            SummedOccupancySeries.sum_of(
+                [
+                    cls.of_household(
+                        minute_profile,
+                        year=request.year,
+                        window_start=datetime.datetime.fromisoformat(request.window_start),
+                        window_end=datetime.datetime.fromisoformat(request.window_end),
+                        seconds_per_timestep=request.seconds_per_timestep,
+                        clipped_to_the_profile=False,
+                        with_flexible_appliances=request.with_flexible_appliances,
+                        source=f"The LoadProfileGenerator profile {key}",
+                    )
+                    for key, minute_profile in zip(request.lpg_result_keys, request.minute_profiles, strict=True)
+                ]
+            )
+            for request in requests
+        ]

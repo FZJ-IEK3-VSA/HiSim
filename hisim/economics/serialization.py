@@ -106,9 +106,11 @@ def facts_to_json(facts: ComponentCostFacts) -> dict:
         "override_source": facts.override_source,
         "lifetime_is_engine_fallback": facts.lifetime_is_engine_fallback,
         "price_is_unknown": facts.price_is_unknown,
+        "renewal_priced_by_successor": facts.renewal_priced_by_successor,
         "lifetime_of_asset_class": facts.lifetime_of_asset_class.name if facts.lifetime_of_asset_class else None,
         "own_register_entry": facts.own_register_entry,
         "share_of_energy_sold": facts.share_of_energy_sold,
+        "one_off": facts.one_off,
         "technical_attributes": facts.technical_attributes,
         "stated_provenance": {name: statement.to_json() for name, statement in facts.stated_provenance.items()},
     }
@@ -143,12 +145,16 @@ def facts_from_json(raw: dict) -> ComponentCostFacts:
         override_source=raw.get("override_source"),
         lifetime_is_engine_fallback=bool(raw.get("lifetime_is_engine_fallback", False)),
         price_is_unknown=bool(raw.get("price_is_unknown", False)),
+        # Optional key; a file written before the rule existed holds none, and its parts keep an unknown price.
+        renewal_priced_by_successor=bool(raw.get("renewal_priced_by_successor", False)),
         lifetime_of_asset_class=(
             ComponentType[raw["lifetime_of_asset_class"]] if raw.get("lifetime_of_asset_class") else None
         ),
         # Both keys are optional; older files lack them.
         own_register_entry=bool(raw.get("own_register_entry", False)),
         share_of_energy_sold=float(raw.get("share_of_energy_sold", 1.0)),
+        # Optional key; a file written before one-off purchases existed holds none.
+        one_off=bool(raw.get("one_off", False)),
         technical_attributes=raw.get("technical_attributes", {}),
         # Optional key; a file written before the origins were stated loads with none.
         stated_provenance={name: StatedProvenance.from_json(item) for name, item in raw.get("stated_provenance", {}).items()},

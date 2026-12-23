@@ -1,28 +1,22 @@
 """Contains a component that provides LoadProfileGenerator data, computed locally or from shipped profiles."""
 
 import datetime
-import json
 import os
-import contextlib
-from dataclasses import astuple, dataclass
-from pathlib import Path
-from typing import Any, Callable, ClassVar, Dict, List, Optional, Sequence, Tuple, Union, Set
-import copy
+from dataclasses import dataclass
+from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
 import enum
-import functools
+import numpy as np
 import pandas as pd
 from dataclasses_json import dataclass_json
 
-from pylpg import lpg_execution
 from pylpg.lpgdata import (
     ChargingStationSets,
     Households,
-    HouseTypes,
     TransportationDeviceSets,
     TravelRouteSets,
     EnergyIntensityType,
 )
-from pylpg.lpgpythonbindings import CalcOption, JsonReference
+from pylpg.lpgpythonbindings import JsonReference
 
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
@@ -31,7 +25,6 @@ from hisim import component as cp
 from hisim import loadtypes as lt
 from hisim import log, utils
 from hisim.components.shared import HouseholdWarmWaterDemandConfig
-from hisim.caching import CacheEntry
 from hisim.components.configuration import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 from hisim.component import OpexCostDataClass
@@ -39,17 +32,16 @@ from hisim.config import ConfigBase, ComponentID, DisplayConfig, FactContributio
 from hisim.components.shared.lpg_car_information import CarProfileHandover, GenericCarInformation
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
-from hisim.sim_repository import SimRepository
-from hisim.lpg import duplicate_seeding
+from hisim.lpg import result_files, run_series
+from hisim.lpg.calcspec import LpgCalcSpec, LpgCatalogueReference
 from hisim.lpg.local_time import LpgLocalTime
 from hisim.lpg.household_result import LpgMinuteProfile
-from hisim.lpg.result_files import LpgResultFileNames, LpgResultFiles, LpgResultReader
-from hisim.lpg.run_series import HouseholdRunSeries, OccupancySeries
+from hisim.lpg.run_series import HouseholdRunSeries, HouseholdRunSeriesRequest, SummedOccupancySeries
+from hisim.lpg.sources import ShippedProfileRequest, ShippedProfileSource
+from hisim.lpg.store import LpgProfileStore
 from hisim.lpg.workspace import PylpgWorkspace
-
-# Constants for warm water fallback values used in i_simulate
-DEFAULT_WW_TEMPERATURE_INPUT: float = 40.45  # °C - default warm water temperature fallback
-DEFAULT_WW_MASS_INPUT: float = 9.3  # kg/s - default warm water mass input fallback
+from hisim.preparation.step import PreparationStep, PreparedKind
+from hisim.preparation.store import SeriesNotPreparedError
 
 
 class LpgDataAcquisitionMode(enum.Enum):
@@ -74,36 +66,29 @@ class UtspLpgConnectorConfig(ConfigBase):
     component_id: ComponentID
     #: Where the profile comes from: the shipped predefined one or a local LoadProfileGenerator.
     data_acquisition_mode: LpgDataAcquisitionMode
-    #: The catalogue household to simulate, or one reference per apartment. In ``USE_LOCAL_LPG`` mode the first
-    #: occurrence of each household type keeps the generator default seed while later duplicates get distinct
-    #: deterministic seeds derived from their guids.
+    #: The catalogue household to simulate, or one reference per apartment. In ``USE_LOCAL_LPG`` mode each household
+    #: is one calcspec, and the preparation phase seeds the calcspecs of a calculation 1, 2, 3, ..., so two equal
+    #: households get different profiles.
     household: Union[JsonReference, List[JsonReference]]
     energy_intensity: EnergyIntensityType
     travel_route_set: Optional[JsonReference]
     transportation_device_set: Optional[JsonReference]
     charging_station_set: Optional[JsonReference]
-    profile_with_washing_machine_and_dishwasher: bool
-    predictive_control: bool
-    #: Where the result file is written. Not part of the cache key; see
-    #: :meth:`_clear_non_key_fields`.
-    result_dir_path: str
     name_of_predefined_loadprofile: Optional[str] = "CHR01 Couple both at Work"
     predefined_loadprofile_filepaths: Optional[str] = None
-    guid: str = ""
     calculation_index_for_local_lpg: Optional[int] = None
-    cars: Optional[List[str]] = None
 
     def identity(self) -> str:
-        """Return a string that says which occupancy this is: everything that decides the LoadProfileGenerator run.
+        """Return a string that says which occupancy this is: everything the configuration states that changes its profile.
 
         The car component stores this string in its configuration, sized from the occupancy through the
-        sizing engine, so that its cache key includes which occupancy produced its driving profile. The
-        household name alone is not enough: the energy intensity, the travel-route and device sets, the
-        appliance flag, the predefined profile (name and file) and the request guid all change the
-        profile. In ``USE_LOCAL_LPG`` mode, duplicated households derive deterministic per-occurrence
-        random seeds from their request guids (first occurrence of each type stays unseeded) for local
-        generation and minute-profile cache keys; ``identity()`` stays type-level because those seeds are
-        derived from the household list and request guid already captured here.
+        sizing engine, so that a recorded car names the occupancy whose driving profile it uses. The
+        household name alone is not enough: the energy intensity, the travel-route and device sets and
+        the predefined profile (name and file) all change the profile. The random seed
+        is not part of it, because the preparation phase numbers the households of the whole calculation and one
+        configuration does not know its position. Two equal occupancies of one calculation therefore have the
+        same identity and different profiles; the car's cache key hashes the driving profile itself, so
+        their cars do not share an entry.
         ``calculation_index_for_local_lpg`` is deliberately not part of it either: it selects the
         scratch directory a profile is computed in, not the profile's content, and parallel drivers
         vary it per worker slot.
@@ -112,8 +97,8 @@ class UtspLpgConnectorConfig(ConfigBase):
         and readable; the string is written into every recorded energy-system file.
 
         Returns:
-            str: the acquisition mode, household names, energy intensity, the three sets, the appliance flag,
-            the predefined profile name, the predefined profile file and the request guid, separated by ``/``.
+            str: the acquisition mode, household names, energy intensity, the three sets,
+            the predefined profile name and the predefined profile file, separated by ``/``.
         """
         households = self.household if isinstance(self.household, list) else [self.household]
         parts = [
@@ -123,10 +108,8 @@ class UtspLpgConnectorConfig(ConfigBase):
             self._reference_name(self.travel_route_set),
             self._reference_name(self.transportation_device_set),
             self._reference_name(self.charging_station_set),
-            "with-appliances" if self.profile_with_washing_machine_and_dishwasher else "no-appliances",
             str(self.name_of_predefined_loadprofile) if self.name_of_predefined_loadprofile else "-",
             os.path.basename(str(self.predefined_loadprofile_filepaths)) if self.predefined_loadprofile_filepaths else "-",
-            self.guid or "-",
         ]
         return "/".join(parts)
 
@@ -163,36 +146,155 @@ class UtspLpgConnectorConfig(ConfigBase):
         """Provide the household's yearly electricity, the sum of its own profile over the run's calendar year, in kWh.
 
         Registered in :attr:`SIZING_CONTRIBUTIONS` as an on-demand contribution: the sizing engine calls it only when a
-        law reads ``household_electricity_consumption_in_kwh_per_year``, because it loads the profile. The profile is
-        loaded through :meth:`UtspLpgConnector.electricity_consumption_of`, the run's own loading path, for the whole
-        calendar year whatever the run's window, clipped to the minutes the profile source delivers. A leap year
-        therefore sums what the source has: the shipped profiles have 365 days, so a leap year sums them from
-        1 January to 30 December, about the same kWh as any other year; a profile the LoadProfileGenerator computes
-        covers the whole requested year and is summed over all its 366 days.
-        A Python setup calls it with ``SizingContext(simulation_year=my_simulation_parameters.year)``.
+        law reads ``household_electricity_consumption_in_kwh_per_year``. It loads nothing: it reads the household's
+        prepared ``LPG_HOUSEHOLD_RESULT`` (``ctx.prepared_series``), one minute profile per household, lays each onto the
+        whole calendar year whatever the run's window, clipped to the minutes the profile delivers, and sums the
+        households in list order. It always sums the electricity with the flexible appliances, because the fact means
+        the household's whole electricity, whoever books it. A leap year
+        sums what the profile has: the shipped profiles have 365 days, so a leap year sums them from 1 January to
+        30 December, about the same kWh as any other year; a profile the LoadProfileGenerator computes covers the whole
+        requested year and is summed over all its 366 days.
 
-        The profile is loaded once per run: the minute profile this call loads is stored in the run's repository
-        (``ctx.simulation_repository``), and the run's occupancy takes it from there in its preparation instead of
-        loading it again (:meth:`UtspLpgConnector.build`). Without a repository, when no run is being sized, the
-        profile is loaded and not kept.
+        An energy-system run prepares the household before it sizes. A Python setup prepares it first and passes the
+        simulator's store::
+
+            my_sim.prepare_series([my_occupancy_config])
+            UtspLpgConnectorConfig.household_electricity_facts(
+                my_occupancy_config,
+                ContributionContext(simulation_year=my_simulation_parameters.year, prepared_series=my_sim.prepared_series),
+            )
 
         Example: the shipped CHR01 profile gives 2,972 kWh in 2021, for a one-day run of 2021 too, and in 2024.
 
         Args:
             config: this connector configuration.
             ctx: the contribution's context (:class:`hisim.config.ContributionContext`), carrying ``simulation_year``
-                and the run's repository.
+                and the calculation's prepared series.
 
         Returns:
             Dict[str, Any]: ``{"household_electricity_consumption_in_kwh_per_year": <kWh>}``.
+
+        Raises:
+            SeriesNotPreparedError: if the context carries no prepared series, or none of this household.
         """
-        year = ctx.one("simulation_year")
+        name = config.component_id.key
+        if ctx.prepared_series is None:
+            raise SeriesNotPreparedError(
+                f"The yearly electricity of {name} reads its prepared LPG_HOUSEHOLD_RESULT, and the sizing was given no "
+                "prepared series: a Python setup calls Simulator.prepare_series([...]) and passes "
+                "ContributionContext(prepared_series=my_sim.prepared_series)."
+            )
         seconds = LpgLocalTime.SECONDS_PER_MINUTE
-        parameters = SimulationParameters.full_year(year=int(year), seconds_per_timestep=seconds)
-        watts = UtspLpgConnector.electricity_consumption_of(
-            config, parameters, window_clipped_to_the_profile=True, simulation_repository=ctx.simulation_repository
+        parameters = SimulationParameters.full_year(year=int(ctx.one("simulation_year")), seconds_per_timestep=seconds)
+        series = SummedOccupancySeries.sum_of(
+            [
+                HouseholdRunSeries.of_household(
+                    minute_profile,
+                    year=parameters.year,
+                    window_start=parameters.start_date,
+                    window_end=parameters.end_date,
+                    seconds_per_timestep=seconds,
+                    clipped_to_the_profile=True,
+                    with_flexible_appliances=True,
+                    source=f"The LoadProfileGenerator profile of {name}",
+                )
+                for minute_profile in ctx.prepared_series.results_for(name, PreparedKind.LPG_HOUSEHOLD_RESULT)
+            ]
         )
+        # Python floats, summed by the built-in sum as before: a sum over numpy scalars would add them in another way.
+        watts = series.electricity_consumption_in_watt.tolist()
         return {"household_electricity_consumption_in_kwh_per_year": sum(watts) * seconds / 3_600_000}
+
+    #: How a request names its first and last day to the LoadProfileGenerator: ISO 8601, which it reads
+    #: unambiguously. A day-first ``01-07-2021`` is read month-first, as 7 January.
+    LPG_DATE_FORMAT: ClassVar[str] = "%Y-%m-%d"
+
+    @staticmethod
+    def lpg_requests_of(config: Any, simulation_parameters: SimulationParameters, upstream: Any) -> List[Union[LpgCalcSpec, ShippedProfileRequest]]:
+        """Return the requests of the household step ``LPG_HOUSEHOLD_RESULT``: the shipped profile, or one calcspec per household.
+
+        A configuration of the predefined mode requests its shipped profile, found by name
+        (:meth:`hisim.lpg.sources.ShippedProfileSource.result_files`), so a shipped profile that does not exist refuses
+        the configuration in the preparation phase. A computing configuration requests the calcspec of every household
+        (:meth:`calcspecs_of_the_households`).
+
+        Args:
+            config: the configuration, as the phase's unsized view.
+            simulation_parameters: the run's parameters, for the calendar year.
+            upstream: unused; the step reads no other kind.
+
+        Returns:
+            The requests, in list order.
+
+        Raises:
+            ValueError: if the configuration states ``calculation_index_for_local_lpg``, which the phase no longer reads.
+        """
+        del upstream
+        if config.data_acquisition_mode == LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE:
+            profile_name = config.name_of_predefined_loadprofile
+            if profile_name is None:
+                profile_name = ShippedProfileSource.DEFAULT_PROFILE_NAME
+                log.information(
+                    f"You choose {config.data_acquisition_mode}, but did not specify a predefined loadprofile. "
+                    f"Using default profile {profile_name}."
+                )
+            return [ShippedProfileRequest(profile_name, ShippedProfileSource.result_files(profile_name, config.predefined_loadprofile_filepaths))]
+        if config.calculation_index_for_local_lpg is not None:
+            raise ValueError(
+                f"{config.component_id.key} states calculation_index_for_local_lpg={config.calculation_index_for_local_lpg}, "
+                "which is no longer read: the preparation phase computes every household of a calculation in one batch, "
+                "in working directories numbered from PylpgWorkspace.default_base_index(). Remove the field, or set "
+                f"{PylpgWorkspace.INDEX_ENVIRONMENT_VARIABLE} to choose the base index."
+            )
+        return list(UtspLpgConnectorConfig.calcspecs_of_the_households(config, simulation_parameters))
+
+    @staticmethod
+    def run_series_requests_of(config: Any, simulation_parameters: SimulationParameters, upstream: Any) -> List[HouseholdRunSeriesRequest]:
+        """Return the request of the household step ``HOUSEHOLD_RUN_SERIES``: its LPG results, the run's window and timestep.
+
+        Example: an occupancy of two households run as a week at 900 s asks for the keys of both results, the week
+        and 900; the producer cuts both profiles to the week and sums them in list order.
+
+        Args:
+            config: the configuration, as the phase's unsized view; unused, as it decides only the LPG results.
+            simulation_parameters: the run's parameters.
+            upstream: the occupancy's own ``LPG_HOUSEHOLD_RESULT`` results, in list order.
+
+        Returns:
+            One request.
+        """
+        del config
+        lpg_results = upstream[PreparedKind.LPG_HOUSEHOLD_RESULT]
+        return [
+            HouseholdRunSeriesRequest(
+                lpg_result_keys=tuple(prepared.key for prepared in lpg_results),
+                year=simulation_parameters.year,
+                window_start=simulation_parameters.start_date.isoformat(),
+                window_end=simulation_parameters.end_date.isoformat(),
+                seconds_per_timestep=simulation_parameters.seconds_per_timestep,
+                with_flexible_appliances=True,
+                minute_profiles=tuple(prepared.result for prepared in lpg_results),
+            )
+        ]
+
+    #: The household's two preparation steps: its LPG results, keyed by calcspec and the reader's code and seeded
+    #: 1, 2, 3, ... over the calculation, and its run series, summed over the households and held in memory.
+    PREPARATION_STEPS: ClassVar[Tuple[PreparationStep, ...]] = (
+        PreparationStep(
+            kind=PreparedKind.LPG_HOUSEHOLD_RESULT,
+            requests_of=lpg_requests_of,
+            produce_missing=LpgProfileStore.produce_household_results,
+            key_module=result_files,
+            number_requests=LpgCalcSpec.numbered,
+        ),
+        PreparationStep(
+            kind=PreparedKind.HOUSEHOLD_RUN_SERIES,
+            reads=(PreparedKind.LPG_HOUSEHOLD_RESULT,),
+            requests_of=run_series_requests_of,
+            produce_missing=HouseholdRunSeries.produce_missing,
+            key_module=run_series,
+        ),
+    )
 
     #: A scenario normally has one occupancy, so the bare fact ``occupancy_identity`` binds
     #: without the car naming a source; a scenario with several names the one its car belongs to
@@ -203,9 +305,81 @@ class UtspLpgConnectorConfig(ConfigBase):
             facts=("household_electricity_consumption_in_kwh_per_year",),
             compute=household_electricity_facts,
             reads=("simulation_year",),
+            prepared=(PreparedKind.LPG_HOUSEHOLD_RESULT,),
             on_demand=True,
         ),
     )
+
+    @staticmethod
+    def calcspecs_of_the_households(config: Any, simulation_parameters: SimulationParameters) -> Tuple[LpgCalcSpec, ...]:
+        """Return the calcspec of every household the LoadProfileGenerator computes for an occupancy, in list order.
+
+        Each household of a list is a calcspec of its own, equal households too. The calcspecs carry pylpg's default
+        seed (:attr:`LpgCalcSpec.UNSEEDED_RANDOM_SEED`) until the preparation phase numbers them
+        (:meth:`LpgCalcSpec.numbered`). The days are the run's calendar year (:meth:`lpg_request_days`); the
+        run's window and timestep are not part of a calcspec, because they are applied when the run series are cut
+        from the profile.
+
+        Example: ``[CHR01, CHR01]`` gives two equal calcspecs of CHR01, which the phase seeds 1 and 2.
+
+        Args:
+            config: the occupancy configuration, or its unsized view.
+            simulation_parameters: the run's parameters, for the calendar year.
+
+        Returns:
+            Tuple[LpgCalcSpec, ...]: one calcspec per household.
+        """
+        households = config.household if isinstance(config.household, list) else [config.household]
+        first_day, last_day = UtspLpgConnectorConfig.lpg_request_days(simulation_parameters)
+        lpg_release = PylpgWorkspace.lpg_release()
+        mobility_sets = [
+            None if mobility_set is None else LpgCatalogueReference.of(mobility_set)
+            for mobility_set in (config.travel_route_set, config.transportation_device_set, config.charging_station_set)
+        ]
+        return tuple(
+            LpgCalcSpec(
+                household=LpgCatalogueReference.of(household),
+                energy_intensity=config.energy_intensity,
+                travel_route_set=mobility_sets[0],
+                transportation_device_set=mobility_sets[1],
+                charging_station_set=mobility_sets[2],
+                first_day=first_day,
+                last_day=last_day,
+                random_seed=LpgCalcSpec.UNSEEDED_RANDOM_SEED,
+                lpg_release=lpg_release,
+            )
+            for household in households
+        )
+
+    @classmethod
+    def lpg_request_days(cls, parameters: SimulationParameters) -> Tuple[str, str]:
+        """Return the first and the last day the LoadProfileGenerator simulates for a run, as it reads them.
+
+        The generator always simulates the run's whole calendar year, whatever the run's length or start, and the
+        run's window is cut from that year when the run series are made (:mod:`hisim.lpg.run_series`). The household
+        a generator simulates depends on how many days it simulates, so a week asked for on its own differs from the
+        same week of the year; with the year always asked for, a window gets the same profile as the same days of a
+        full-year run (owner decision of 2026-10-19).
+
+        The request starts on 1 January of the run's year and ends on 1 January of the next year, that day
+        included, as the generator simulates its end day. The extra 1 January is the end day the local full-year
+        request always had, so a local full-year run's request, and its profile, stay as they were. No window needs
+        it to cover the hour the wall clock runs ahead in summer: a run lies within one calendar year
+        (:class:`hisim.simulationparameters.SimulationParameters` refuses one that does not), and its last
+        minute, on 31 December at the latest, is on standard time.
+
+        Example: a day, a week, a July week and the whole of 2021 are all requested as
+        ``("2021-01-01", "2022-01-01")``. Written day-first, ``08-01-2021`` was read as 1 August.
+
+        Args:
+            parameters: the run's simulation parameters.
+
+        Returns:
+            Tuple[str, str]: the first and the last day, in :attr:`LPG_DATE_FORMAT`.
+        """
+        first_day = datetime.date(parameters.start_date.year, 1, 1)
+        last_day = datetime.date(parameters.start_date.year + 1, 1, 1)
+        return first_day.strftime(cls.LPG_DATE_FORMAT), last_day.strftime(cls.LPG_DATE_FORMAT)
 
     @preset(note="CHR01, a couple both at work, on the shipped predefined profile")
     @classmethod
@@ -293,11 +467,9 @@ class UtspLpgConnectorConfig(ConfigBase):
         return name
 
     def _clear_non_key_fields(self, view: "UtspLpgConnectorConfig") -> None:
-        """Clear the fields that only place the run from the copy hashed into the occupancy cache key.
+        """Clear the field that only places the run from the copy hashed into the occupancy cache key.
 
-        ``result_dir_path`` (where the result file is written) and ``calculation_index_for_local_lpg``
-        (which working directory the generator used) do not change the profile. The first is an absolute path that
-        differs between machines, which is why an occupancy entry computed on one machine was never found on another.
+        ``calculation_index_for_local_lpg`` (which working directory the generator used) does not change the profile.
         Every other field stays key material, including ``predefined_loadprofile_filepaths``: an external profile
         directory decides the result, and it is machine-specific by nature, so an entry computed from one is not
         portable.
@@ -305,7 +477,6 @@ class UtspLpgConnectorConfig(ConfigBase):
         Args:
             view: the copy to adjust.
         """
-        view.result_dir_path = ""
         view.calculation_index_for_local_lpg = None
 
     @constructor(note="the household catalogue of the LoadProfileGenerator")
@@ -358,7 +529,6 @@ class UtspLpgConnectorConfig(ConfigBase):
             data_acquisition_mode=data_acquisition_mode,
             name_of_predefined_loadprofile=cls.predefined_profile_of(household, data_acquisition_mode),
             household=household,
-            result_dir_path=utils.HISIMPATH["utsp_results"],
             energy_intensity=energy_intensity,
             travel_route_set=(
                 travel_route_set
@@ -375,8 +545,6 @@ class UtspLpgConnectorConfig(ConfigBase):
                 if charging_station_set is not None
                 else ChargingStationSets.Charging_At_Home_with_11_kW
             ),
-            profile_with_washing_machine_and_dishwasher=True,
-            predictive_control=False,
         )
 
 
@@ -384,24 +552,15 @@ class UtspLpgConnector(cp.DataSourceComponent):
     """Component that provides data from the LoadProfileGenerator.
 
     This component provides the heating generated, the electricity and water consumed
-    by the residents. Furthermore, transportation and device flexibility data is stored
-    in separate files, configurable via the config object.
+    by the residents, and it publishes the driving profiles of their cars. The electricity
+    always includes the washing machine and the dishwasher.
     The data is computed by a local LoadProfileGenerator, which simulates the specified
     household, or read from a profile shipped with the repository.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST
 
-    # Inputs
-    WW_MassInput: str = "WarmWaterMassInput"  # kg/s
-    WW_TemperatureInput: str = "WarmWaterTemperatureInput"  # °C
-
     # Outputs
-    WW_MassOutput: str = "MassOutput"  # kg/s
-    WW_TemperatureOutput: str = "TemperatureOutput"  # °C
-    EnergyDischarged: str = "EnergyDischarged"  # W
-    DemandSatisfied: str = "DemandSatisfied"  # 0 or 1
-
     NumberOfResidents: str = "NumberOfResidents"
     HeatingByResidents: str = "HeatingByResidents"
     HeatingByDevices: str = "HeatingByDevices"
@@ -413,96 +572,6 @@ class UtspLpgConnector(cp.DataSourceComponent):
     #: The appliances' electricity that does not heat the building, in W: consumption minus device heat gains.
     ApplianceElectricityNotReleasedIndoorsInWatt: str = "ApplianceElectricityNotReleasedIndoorsInWatt"
 
-    Electricity_Demand_Forecast_24h: str = "Electricity_Demand_Forecast_24h"
-
-    #: How a request names its first and last day to the LoadProfileGenerator: ISO 8601, which it reads
-    #: unambiguously. A day-first ``01-07-2021`` is read month-first, as 7 January.
-    LPG_DATE_FORMAT: ClassVar[str] = "%Y-%m-%d"
-
-    #: The resolution a request asks the LoadProfileGenerator to write its result files in, ``h:mm:ss``: one
-    #: minute, its own resolution, at which it writes no files beside the one-minute files the occupancy reads.
-    #: The occupancy averages the minutes to the run's timestep itself (:meth:`series_of_the_run`). The request
-    #: used to ask for the run's timestep, so a 900 s run had the generator write ``SumProfiles_900s.*`` files
-    #: that nothing read, and a request that differed from that of a 60 s run.
-    LPG_EXTERNAL_TIME_RESOLUTION: ClassVar[str] = "0:01:00"
-
-    #: What an occupancy cache entry holds: the minute profiles of one request (:class:`LpgMinuteProfile`), as a
-    #: JSON list. Part of the entry's key (:meth:`minute_profile_key_material`), so that entries of another layout,
-    #: such as the windowed and averaged series cached before, are never read as one.
-    MINUTE_PROFILE_CACHE_CONTENT: ClassVar[str] = "lpg_minute_profiles"
-
-    #: The version of the cached minute profiles, part of the entry's key (:meth:`minute_profile_key_material`).
-    #: Raise it by one whenever entries already cached must not be read again although the request is the same,
-    #: so every cache (CI, each machine, each container) misses once and computes them afresh. Example: version 2
-    #: dropped the profiles parsed by pandas before 3.1, whose CSV reader read the generator's result files up to
-    #: ten units in the last place off.
-    MINUTE_PROFILE_CACHE_VERSION: ClassVar[int] = 2
-
-    #: Number of leading SHA-256 bytes reduced to a local duplicate's random seed.
-    LOCAL_LPG_SEED_HASH_BYTES: ClassVar[int] = duplicate_seeding.LOCAL_LPG_SEED_HASH_BYTES
-    #: Mask keeping a local duplicate's random seed in pylpg's non-negative signed 32-bit seed range.
-    LOCAL_LPG_SEED_MASK: ClassVar[int] = duplicate_seeding.LOCAL_LPG_SEED_MASK
-
-    @staticmethod
-    def seed_of(guid: str) -> int:
-        """Return a stable non-negative 32-bit random seed derived from a request guid."""
-        return duplicate_seeding.seed_of(guid)
-
-    @staticmethod
-    def local_lpg_random_seeds_of_households(
-        households: Sequence[Any], guids: Sequence[str]
-    ) -> List[Optional[int]]:
-        """Return one stable local-LPG random seed per household, ``None`` for each type's first occurrence."""
-        return duplicate_seeding.local_lpg_random_seeds_of_households(households, guids)
-
-    @classmethod
-    def electricity_consumption_of(
-        cls,
-        config: UtspLpgConnectorConfig,
-        my_simulation_parameters: SimulationParameters,
-        window_clipped_to_the_profile: bool = False,
-        simulation_repository: Optional[SimRepository] = None,
-    ) -> Tuple[float, ...]:
-        """Return one household's electricity consumption in watt per timestep, without a simulation.
-
-        A caller that has to know how much electricity a household uses before any simulation
-        exists -- the RenoVisor translation layer sizes a battery from it, decision Q12 of
-        ``roadmap/renovisor/challenges.md`` -- would otherwise have to reach into this component's
-        attributes, or run a whole system to learn one number about one household. This is the
-        supported way to ask.
-
-        The profile is obtained through the component's own loading path (:meth:`build`), with the configuration the
-        run itself will use. Which source the profile comes from is the configuration's, exactly as in a run. Given the
-        run's repository, the minute profile is stored there and the run's occupancy does not load it again: the
-        profile is loaded once per run. Without one it is loaded for this call alone.
-
-        Example::
-
-            watts = UtspLpgConnector.electricity_consumption_of(config, parameters)
-            kilowatt_hours = sum(watts) * parameters.seconds_per_timestep / 3_600_000
-
-        Args:
-            config: The occupancy configuration, as the run's own energy-system file builds it.
-            my_simulation_parameters: The parameters of the run, which decide the period and the
-                resolution the profile is loaded for.
-            window_clipped_to_the_profile: Whether the period ends where the profile ends, instead of being refused
-                when the profile ends earlier (see :meth:`series_of_the_run`).
-            simulation_repository: The repository of the run this profile is asked for, or ``None`` outside a run.
-
-        Returns:
-            The electrical power of the household, in watt, one value per timestep of the period, or of its part the
-            profile covers.
-
-        Raises:
-            ValueError: If the configured profile source cannot serve the requested household;
-                there is no fallback to a different household here either (see :meth:`build`).
-        """
-        connector = cls(
-            my_simulation_parameters=my_simulation_parameters, config=config, window_clipped_to_the_profile=window_clipped_to_the_profile
-        )
-        connector.build(simulation_repository)
-        return tuple(float(value) for value in connector.electricity_consumption)
-
     # Similar components to connect to:
     # None
     @utils.measure_execution_time
@@ -511,19 +580,14 @@ class UtspLpgConnector(cp.DataSourceComponent):
         my_simulation_parameters: SimulationParameters,
         config: UtspLpgConnectorConfig,
         my_display_config: DisplayConfig = DisplayConfig(),
-        window_clipped_to_the_profile: bool = False,
     ) -> None:
-        """Initializes the component; its series are read when the run prepares it (:meth:`i_prepare_simulation`).
+        """Initializes the component; it looks its series up when the run prepares it (:meth:`i_prepare_simulation`).
 
         Args:
-            my_simulation_parameters: the run's parameters, which decide the window the series are cut from.
+            my_simulation_parameters: the run's parameters.
             config: the occupancy configuration.
             my_display_config: how the component is shown in the results.
-            window_clipped_to_the_profile: ``False`` for a run, which refuses a window the profile does not cover;
-                ``True`` only for a profile read outside a run, which ends the window where the profile ends
-                (:meth:`series_of_the_run`), so its series may be shorter than the window.
         """
-        self.window_clipped_to_the_profile = window_clipped_to_the_profile
         self.utsp_config: UtspLpgConnectorConfig = config
         self.my_simulation_parameters = my_simulation_parameters
         self.config = config
@@ -534,60 +598,16 @@ class UtspLpgConnector(cp.DataSourceComponent):
             my_config=config,
             my_display_config=my_display_config,
         )
-        self.name_of_predefined_loadprofile: Optional[str] = config.name_of_predefined_loadprofile
-        self.predefined_loadprofile_filepaths: Optional[str] = config.predefined_loadprofile_filepaths
-        #: The shipped profile's files in the predefined mode, ``None`` in the two generator modes. They are found here
-        #: and read when the run prepares the component (:meth:`build`), so a shipped profile that does not exist still
-        #: refuses the configuration when the component is built.
-        self.predefined_result_files: Optional[LpgResultFiles] = (
-            self.get_profiles_from_predefined_profile()
-            if config.data_acquisition_mode == LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE
-            else None
-        )
-
-        # The base index decides which C<index> directories (below the cache) this process computes in. It used
-        # to default to the constant 1, so every local-LPG run in one virtual environment shared one
-        # directory; the default is now derived from the process instead. See PylpgWorkspace.
-        self.calculation_index_for_local_lpg: int = (
-            config.calculation_index_for_local_lpg or PylpgWorkspace.default_base_index()
-        )
-        # Every index this run has claimed a pylpg working directory for. The cleanup is driven from
-        # here rather than from the result folder, because a run that fails before producing one
-        # still has a directory to remove -- see PylpgWorkspace.release.
-        self.claimed_pylpg_calculation_indices: List[int] = []
-
-        # The series of the run and what the profile reports beside them, read once, by the first of the run's
-        # preparation and any earlier reader (:meth:`ensure_built`); empty until then, so a reader of the series before
-        # the run calls ensure_built first. The car report is read through :attr:`car_data_dict`, which does that itself.
-        self.profile_loaded: bool = False
-        self.electricity_consumption: List[float] = []
-        self.heating_by_devices: List[float] = []
-        self.water_consumption: List[float] = []
-        self.heating_by_residents: List[float] = []
-        self.number_of_residents: List[float] = []
-        self.max_hot_water_demand: float = 0.0
-        self.lpg_car_report: Dict[str, Any] = {}
-        self.flexibility_data_dict: Dict[str, Any] = {}
-        self.minute_profile_cache_entries: List[CacheEntry] = []
+        # The run's series, looked up in the run's preparation (:meth:`i_prepare_simulation`): read-only arrays the
+        # preparation phase made, kept by reference. Empty until then.
+        self.electricity_consumption: np.ndarray = np.zeros(0)
+        self.heating_by_devices: np.ndarray = np.zeros(0)
+        self.water_consumption: np.ndarray = np.zeros(0)
+        self.heating_by_residents: np.ndarray = np.zeros(0)
+        self.number_of_residents: np.ndarray = np.zeros(0)
 
         # dummy value as long as there is no way to consider multiple households in one house
         self.scaling_factor_according_to_number_of_apartments: float = 1.0
-
-        # Inputs - Not Mandatory
-        self.ww_mass_input_channel: cp.ComponentInput = self.add_input(
-            self.component_name,
-            self.WW_MassInput,
-            lt.LoadTypes.WARM_WATER,
-            lt.Units.KG_PER_SEC,
-            False,
-        )
-        self.ww_temperature_input_channel: cp.ComponentInput = self.add_input(
-            self.component_name,
-            self.WW_TemperatureInput,
-            lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
-            False,
-        )
 
         self.number_of_residents_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
@@ -681,12 +701,12 @@ class UtspLpgConnector(cp.DataSourceComponent):
         pass
 
     def i_prepare_simulation(self) -> None:
-        """Reads the occupancy's series for the run, then publishes the driving profile of every car the LoadProfileGenerator reported.
+        """Looks the occupancy's run series up in the calculation's prepared series, then publishes the driving profile of every car.
 
-        The series are read here rather than in ``__init__`` because they come from the run's repository when the
-        sizing already loaded the profile (:meth:`build`), and the repository reaches a component only once it has
-        been registered with a simulator. A reader before the run, such as a setup counting its cars, may have read
-        them already (:meth:`ensure_built`); then they are not read again.
+        The preparation phase made the series before sizing (``HOUSEHOLD_RUN_SERIES``,
+        :meth:`UtspLpgConnectorConfig.run_series_requests_of`); the component keeps a reference to them and computes
+        nothing. A component whose configuration did not pass the phase raises
+        :class:`hisim.preparation.store.SeriesNotPreparedError`.
 
         The car components are built from their configurations alone and therefore cannot be
         handed a time series through their constructors; they look their own profile up in the
@@ -698,7 +718,12 @@ class UtspLpgConnector(cp.DataSourceComponent):
         ordinary household that simply owns no simulated car; it publishes nothing and stays
         silent. The complaint belongs to the car that cannot find itself, not to the occupancy.
         """
-        self.ensure_built()
+        series: SummedOccupancySeries = self.prepared_series.result_for(self.component_name, PreparedKind.HOUSEHOLD_RUN_SERIES)
+        self.electricity_consumption = series.electricity_consumption_in_watt
+        self.heating_by_devices = series.heating_by_devices_in_watt
+        self.water_consumption = series.water_consumption_in_liter
+        self.heating_by_residents = series.heating_by_residents_in_watt
+        self.number_of_residents = series.number_of_residents
         if not GenericCarInformation.has_car_data(self.car_data_dict):
             return
         CarProfileHandover.publish(
@@ -712,52 +737,6 @@ class UtspLpgConnector(cp.DataSourceComponent):
 
     def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
         """Sets the current output values with the series read in the preparation (:meth:`i_prepare_simulation`)."""
-        if self.ww_mass_input_channel.source_output is not None:
-            # ww demand
-            ww_temperature_demand = HouseholdWarmWaterDemandConfig.ww_temperature_demand
-
-            # From Thermal Energy Storage
-            ww_mass_input_per_sec = stsv.get_input_value(self.ww_mass_input_channel)  # kg/s
-            # ww_mass_input = ww_mass_input_per_sec * self.seconds_per_timestep           # kg
-            ww_mass_input: float = ww_mass_input_per_sec
-            ww_temperature_input = stsv.get_input_value(self.ww_temperature_input_channel)  # °C
-
-            # Information import
-            freshwater_temperature = HouseholdWarmWaterDemandConfig.freshwater_temperature
-            temperature_difference_cold = HouseholdWarmWaterDemandConfig.temperature_difference_cold
-            energy_losses = 0
-            specific_heat = 4180 / 3600
-
-            ww_energy_demand = (
-                specific_heat * self.water_consumption[timestep] * (ww_temperature_demand - freshwater_temperature)
-            )
-
-            if ww_energy_demand > 0 and (ww_mass_input == 0 and ww_temperature_input == 0):
-                # nothing published yet --> placeholder values: the first pass of step 0 starts from zeros, so this
-                # connector reads 0 from a warm-water storage later in the order, which has not published yet; every
-                # later step starts from the values the previous step converged to (the simulator's warm start)
-                ww_temperature_input = DEFAULT_WW_TEMPERATURE_INPUT
-                ww_mass_input = DEFAULT_WW_MASS_INPUT
-
-            # Warm water is provided by the warmwater stoage.
-            # The household needs water at a certain temperature. To get the correct temperature the amount of water from
-            # the wws is regulated and is depending on the temperature provided by the wws. The backflowing water to wws
-            # is cooled down to the temperature of (freshwater+temperature_difference_cold) --> ww_temperature_output.
-            if ww_energy_demand > 0:
-                # heating up the freshwater. The mass is consistent
-                energy_discharged = ww_energy_demand + energy_losses
-                ww_temperature_output: float = freshwater_temperature + temperature_difference_cold
-                ww_mass_input = energy_discharged / (
-                    PhysicsConfig.get_properties_for_energy_carrier(
-                        energy_carrier=lt.LoadTypes.WATER
-                    ).specific_heat_capacity_in_joule_per_kg_per_kelvin
-                    * (ww_temperature_input - ww_temperature_output)
-                )
-            else:
-                ww_temperature_output = ww_temperature_input
-                ww_mass_input = 0
-                energy_discharged = 0
-
         stsv.set_output_value(self.number_of_residents_channel, self.number_of_residents[timestep])
         stsv.set_output_value(self.heating_by_residents_channel, self.heating_by_residents[timestep])
         stsv.set_output_value(self.heating_by_devices_channel, self.heating_by_devices[timestep])
@@ -773,791 +752,40 @@ class UtspLpgConnector(cp.DataSourceComponent):
         )
         stsv.set_output_value(self.water_consumption_channel, self.water_consumption[timestep])
 
-        if self.config.predictive_control:
-            last_forecast_timestep = int(timestep + 24 * 3600 / self.my_simulation_parameters.seconds_per_timestep)
-            if last_forecast_timestep > len(self.electricity_consumption):
-                last_forecast_timestep = len(self.electricity_consumption)
-            demandforecast = self.electricity_consumption[timestep:last_forecast_timestep]
-            self.simulation_repository.set_entry(self.Electricity_Demand_Forecast_24h, demandforecast)
-
-    def get_profiles_from_local_lpg(
-        self,
-        lpg_households: Union[JsonReference, List[JsonReference]],
-        random_seeds: Optional[Sequence[Optional[int]]] = None,
-    ) -> List[LpgResultFiles]:
-        """Compute the households' profiles with the local LoadProfileGenerator and return the paths of their result files.
-
-        The files lie in the generator's working directories, which :meth:`build` deletes once the profiles are
-        read, so the paths are valid only until then. The profiles are deterministic and reproducible.
-
-        Args:
-            lpg_households: one household reference, or a list of them, computed one after another.
-            random_seeds: optional per-household random seeds; required when ``lpg_households`` is a list with
-                duplicated household types so duplicates are never silently given the same default seed.
-
-        Returns:
-            List[LpgResultFiles]: one entry per household, in the order requested, holding each file's path.
-
-        Raises:
-            TypeError: if ``lpg_households`` is neither a reference nor a list of them.
-            ValueError: if ``random_seeds`` does not match ``lpg_households`` or duplicates omit ``random_seeds``.
-        """
-        seeds = duplicate_seeding.resolve_local_lpg_seeds(lpg_households, random_seeds)
-        if isinstance(lpg_households, JsonReference):
-            return [self.calculate_one_lpg_request(household=lpg_households, random_seed=seeds[0])]
-        return self.calculate_multiple_lpg_request(households=lpg_households, random_seeds=seeds)
-
-    def get_profiles_from_predefined_profile(self) -> LpgResultFiles:
-        """Return the paths of the shipped profile's files, from ``hisim/inputs/loadprofiles`` or an external directory.
-
-        The shipped profile has no flexibility and no car files, so those stay empty.
-
-        Returns:
-            LpgResultFiles: the paths of the six files the shipped profile has.
-
-        Raises:
-            ValueError: if an external profile directory is configured and does not exist or is empty.
-        """
-        if self.name_of_predefined_loadprofile is None:
-            self.name_of_predefined_loadprofile = "CHR01 Couple both at Work"
-            log.information(f"You choose {self.utsp_config.data_acquisition_mode}, "
-                            f"but did not specify a predefined loadprofile."
-                            f" Using default profile {self.name_of_predefined_loadprofile}.")
-
-        if self.predefined_loadprofile_filepaths is None:
-            log.information("Filepath of predefined loadprofile defined in hisim.utils.py is used")
-            predefined_profile_filepaths = utils.HISIMPATH["occupancy"][self.name_of_predefined_loadprofile]
-            # get first bodily activity files
-            bodily_activity_filepaths = predefined_profile_filepaths["number_of_residents"]
-
-            high_activity_file = bodily_activity_filepaths[0]
-            low_activity_file = bodily_activity_filepaths[1]
-            # get other files
-            electricity_file = predefined_profile_filepaths["electricity_consumption"]
-            electricity_without_flexible_appliances_file = predefined_profile_filepaths[
-                "electricity_consumption_without_washing_machine_and_dishwasher"
-            ]
-
-            warm_water_file = predefined_profile_filepaths["water_consumption"]
-            inner_device_heat_gains_file = predefined_profile_filepaths["heating_by_devices"]
-
-        else:
-            clean_basename = os.path.basename(self.predefined_loadprofile_filepaths).replace("_", " ").lower().strip()
-            clean_target = self.name_of_predefined_loadprofile.replace("_", " ").lower().strip()
-
-            if clean_target in clean_basename:
-                predefined_profile_filepaths = self.predefined_loadprofile_filepaths
-            else:
-                predefined_profile_filepaths = os.path.join(self.predefined_loadprofile_filepaths,
-                                                            self.name_of_predefined_loadprofile)
-
-            if os.path.isdir(predefined_profile_filepaths):
-                files_in_dir = os.listdir(predefined_profile_filepaths)
-                if not files_in_dir:
-                    raise ValueError("Something in name or path of external predefinded loadprofile is wrong!")
-                log.information(f"{len(files_in_dir)} files of loadprofles found.")
-            else:
-                raise ValueError(f"External path of loadprofle {predefined_profile_filepaths} doesn´t exist!")
-
-            log.information(f"External Filepath of predefined loadprofile is used: {predefined_profile_filepaths}")
-
-            high_activity_file = os.path.join(predefined_profile_filepaths, "BodilyActivityLevel.High.HH1.json")
-            low_activity_file = os.path.join(predefined_profile_filepaths, "BodilyActivityLevel.Low.HH1.json")
-            electricity_file = os.path.join(predefined_profile_filepaths, "SumProfiles.HH1.Electricity.csv")
-            electricity_without_flexible_appliances_file = os.path.join(predefined_profile_filepaths, "SumProfiles.NoFlex.HH1.Electricity.csv")
-
-            warm_water_file = os.path.join(predefined_profile_filepaths, "SumProfiles.HH1.Warm Water.csv")
-            inner_device_heat_gains_file = os.path.join(predefined_profile_filepaths, "SumProfiles.HH1.Inner Device Heat Gains.csv")
-
-        return LpgResultFiles(
-            electricity=electricity_file,
-            electricity_without_flexible_appliances=electricity_without_flexible_appliances_file,
-            warm_water=warm_water_file,
-            inner_device_heat_gains=inner_device_heat_gains_file,
-            high_activity=high_activity_file,
-            low_activity=low_activity_file,
-        )
-
-    def describe_unreachable_profile_source(self) -> str:
-        """Builds the guidance printed when the configured profile source cannot deliver a profile.
-
-        The connector used to answer an unreachable profile source by rewriting its own
-        ``data_acquisition_mode`` and continuing with a shipped profile, which produced a full set of
-        plausible results for a household nobody had asked for. That chain is gone, so the remaining
-        job is to make the resulting failure worth reading: name the mode that was configured, and
-        say exactly which one-line configuration change reaches a source that works.
-
-        The note about the predefined profile is the important half. It is not a degraded version of
-        the requested household but a different household altogether, so anyone switching to it has
-        to know that the numbers stop being comparable with the computed ones.
-
-        Returns:
-            str: a multi-line message meant to be logged next to the original traceback, never in
-                place of it.
-        """
-        return (
-            f"Occupancy profile could not be obtained in {self.utsp_config.data_acquisition_mode.name} mode; "
-            "the underlying error follows this message.\n"
-            "\n"
-            "USE_LOCAL_LPG generates the profile locally with pylpg. If it cannot run here, set\n"
-            "data_acquisition_mode on UtspLpgConnectorConfig to\n"
-            "  USE_PREDEFINED_PROFILE - use a shipped profile; NOTE this is a DIFFERENT household\n"
-            "                           and results are not comparable with computed ones."
-        )
-
-    def build(self, simulation_repository: Optional[SimRepository]) -> None:
-        """Read the occupancy's series for the run: from the shipped profile, or from the cache or the LoadProfileGenerator.
-
-        A household the LoadProfileGenerator computes is computed once per configuration and year: the cache holds
-        its minute profile of the whole requested year (:class:`LpgMinuteProfile`), and every run, whatever its
-        window and timestep, reads the profile from there and cuts its own series from it
-        (:meth:`series_of_the_run`). Several households, given as a list, are read one by one and summed. The shipped
-        profile is read from its files, which the constructor found (:attr:`predefined_result_files`); it needs no
-        generator and is not cached.
-
-        The profile is loaded once per run. Every minute profile read is kept in the run's repository, under the key
-        of its source (:meth:`minute_profile_repository_key`), and one already there is taken from it instead of
-        being read again: the sizing loads the profile when a law reads the household's yearly electricity
-        (:meth:`UtspLpgConnectorConfig.household_electricity_facts`), and the run's occupancy then takes it from the
-        repository. Without a repository, outside a run, the profile is read and not kept. Readers in a run call
-        :meth:`ensure_built`, which calls this once.
-
-        There is deliberately no fallback chain here. The configured mode is the mode that runs: a profile source
-        that cannot be reached is a configuration error, not an invitation to substitute a different household
-        (roadmap/pylpg_flakiness.md F1).
-
-        Args:
-            simulation_repository: the run's repository, or ``None`` outside a run.
-        """
-        self.lpg_car_report = {
-            "car_states": [],
-            "car_locations": [],
-            "driving_distances": [],
-        }
-        self.flexibility_data_dict = {"flexibility": []}
-        mode = self.utsp_config.data_acquisition_mode
-
-        if self.predefined_result_files is not None:
-            result_files: LpgResultFiles = self.predefined_result_files
-            log.information(
-                f"LPG data acquisition mode: {mode}. "
-                f"This means the {self.name_of_predefined_loadprofile} from hisim/inputs/loadprofiles/ is taken."
-            )
-            [minute_profile] = self.minute_profiles_kept_in(
-                simulation_repository,
-                self.minute_profile_repository_key(mode, "|".join(astuple(result_files))),
-                lambda: [LpgResultReader.minute_profile(result_files, self.utsp_config.profile_with_washing_machine_and_dishwasher)],
-            )
-            (
-                self.electricity_consumption,
-                self.heating_by_devices,
-                self.water_consumption,
-                self.heating_by_residents,
-                self.number_of_residents,
-            ) = self.series_of_the_run(minute_profile)
-            self.max_hot_water_demand = max(self.water_consumption)
-            self.profile_loaded = True
-            return
-
-        self.minute_profile_cache_entries, household_configs = self.minute_profile_cache_entries_of_households()
-        value_dict: Dict[str, List[List[float]]] = {
-            "electricity_consumption_in_watt": [],
-            "water_consumption_in_liter": [],
-            "heating_by_devices_in_watt": [],
-            "heating_by_residents_in_watt": [],
-            "number_of_residents": [],
-        }
-        for cache_entry, household_config in zip(self.minute_profile_cache_entries, household_configs):
-            minute_profiles = self.minute_profiles_kept_in(
-                simulation_repository,
-                self.minute_profile_repository_key(mode, self.minute_profile_key_material(household_config, self.my_simulation_parameters)),
-                functools.partial(self.minute_profiles_of_the_request, cache_entry, household_config),
-            )
-            for minute_profile in minute_profiles:
-                series = self.series_of_the_run(minute_profile)
-                for name, values_of_the_households in value_dict.items():
-                    values_of_the_households.append(getattr(series, name))
-                self.flexibility_data_dict["flexibility"].append(minute_profile.flexibility)
-                self.lpg_car_report["car_states"].append(minute_profile.car_states)
-                self.lpg_car_report["car_locations"].append(minute_profile.car_locations)
-                self.lpg_car_report["driving_distances"].append(minute_profile.driving_distances)
-
-        # sum over all household profiles
-        (
-            self.electricity_consumption,
-            self.heating_by_residents,
-            self.water_consumption,
-            self.heating_by_devices,
-            self.number_of_residents,
-        ) = self.get_result_lists_by_summing_over_value_dict(value_dict=value_dict)
-        self.max_hot_water_demand = max(self.water_consumption)
-        self.profile_loaded = True
-
-    def ensure_built(self) -> None:
-        """Read the occupancy's series unless they are read already: the first reader loads the profile, later ones do not.
-
-        The run's preparation calls it (:meth:`i_prepare_simulation`), and so does every reader before the run, such as
-        a setup that counts the cars of the household through :attr:`car_data_dict` while it builds them. Whoever comes
-        first loads the profile (:meth:`build`): through the run's repository once the occupancy is registered with a
-        simulator, so the sizing's entry is taken and the profile is parsed once per run; without keeping it before
-        then. Example: a setup adds the occupancy to the simulator and reads its car report; the profile is loaded
-        then, kept in the repository, and the run's preparation loads nothing.
-        """
-        if self.profile_loaded:
-            return
-        # The simulator hands the component its repository when it is added (Component.set_sim_repo); before then the
-        # attribute does not exist.
-        self.build(getattr(self, "simulation_repository", None))
-
     @property
     def car_data_dict(self) -> Dict[str, Any]:
-        """The occupancy's raw LPG car report, read with the profile, which this loads first when no one has yet.
+        """The occupancy's raw LPG car report, from its prepared household results.
 
         The report holds ``car_states``, ``car_locations`` and ``driving_distances``, each a list with one entry per
-        household of the profile. It is what :class:`~hisim.components.shared.lpg_car_information.GenericCarInformation` reads
-        (:class:`~hisim.components.shared.lpg_car_information.CarDataProvider`), in the run's preparation and in a setup that
-        counts the cars before the run; the profile is loaded by whichever comes first (:meth:`ensure_built`).
-        """
-        self.ensure_built()
-        return self.lpg_car_report
-
-    @classmethod
-    def minute_profile_repository_key(cls, data_acquisition_mode: LpgDataAcquisitionMode, profile_source: str) -> str:
-        """Return the key the minute profiles of one profile source are kept under in the run's repository.
-
-        The key names where the profiles come from, never the component that reads them: the shipped profile by the
-        paths of its files, a profile the LoadProfileGenerator computes by the key material of its cache entry
-        (:meth:`minute_profile_key_material`). Two occupancies that read one source therefore share an entry, and
-        two sources never collide. :attr:`MINUTE_PROFILE_CACHE_CONTENT` and the mode come first, so the key says what
-        the entry holds.
-
-        Example: ``minute_profile_repository_key(LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE, "a.csv|b.csv")``
-        gives ``'lpg_minute_profiles:use_predefined_profile:a.csv|b.csv'``.
-
-        Args:
-            data_acquisition_mode: the mode the profiles are read in.
-            profile_source: the shipped profile's file paths, joined by ``|``, or the cache entry's key material.
-
-        Returns:
-            str: the key.
-        """
-        return f"{cls.MINUTE_PROFILE_CACHE_CONTENT}:{data_acquisition_mode.value}:{profile_source}"
-
-    @staticmethod
-    def minute_profiles_kept_in(
-        simulation_repository: Optional[SimRepository], key: str, load: Callable[[], List[LpgMinuteProfile]]
-    ) -> List[LpgMinuteProfile]:
-        """Return the minute profiles kept under ``key`` in the repository, loading and keeping them when they are not there.
-
-        Example: the sizing calls it first and ``load`` parses the profile's files; the run's occupancy calls it
-        with the same key and gets the same list back without ``load`` being called. Without a repository, ``load``
-        is called every time and nothing is kept.
-
-        Args:
-            simulation_repository: the run's repository, or ``None`` outside a run.
-            key: the key of the profiles' source (:meth:`UtspLpgConnector.minute_profile_repository_key`).
-            load: reads the profiles when they are not kept yet.
-
-        Returns:
-            List[LpgMinuteProfile]: the profiles, one per household of the source.
-        """
-        if simulation_repository is not None and simulation_repository.entry_exists(key):
-            kept: List[LpgMinuteProfile] = simulation_repository.get_entry(key)
-            return kept
-        minute_profiles = load()
-        if simulation_repository is not None:
-            simulation_repository.set_entry(key, minute_profiles)
-        return minute_profiles
-
-    def minute_profiles_of_the_request(self, cache_entry: CacheEntry, household_config: UtspLpgConnectorConfig) -> List[LpgMinuteProfile]:
-        """Read one request's minute profiles from its cache entry, or have the LoadProfileGenerator compute and cache them.
-
-        Args:
-            cache_entry: the request's entry (:meth:`minute_profile_cache_entries_of_households`).
-            household_config: the configuration of the request.
-
-        Returns:
-            List[LpgMinuteProfile]: one profile per household of the request, in its order.
-        """
-        log.information("Lpg cache filepath " + cache_entry.path)
-        if cache_entry.exists:
-            log.information("LPG data taken from cache.")
-            return self.read_cached_minute_profiles(cache_entry.path)
-        log.information(f"LPG data is not in the cache; it is computed in {self.utsp_config.data_acquisition_mode}.")
-        minute_profiles = self.minute_profiles_from_the_generator(household_config)
-        self.write_minute_profiles(cache_entry, minute_profiles)
-        return minute_profiles
-
-    def minute_profiles_from_the_generator(self, household_config: UtspLpgConnectorConfig) -> List[LpgMinuteProfile]:
-        """Have the LoadProfileGenerator compute one configuration's households and read their minute profiles.
-
-        The configuration is the effective one the request is made with -- one household, or a list of them that
-        share a request guid -- so the cache entry the profiles are written to is named after what produced them.
-        A local generator's working directories are deleted afterwards, whether the calculation succeeded or not.
-
-        Args:
-            household_config: the configuration of the request, from :meth:`minute_profile_cache_entries_of_households`.
-
-        Returns:
-            List[LpgMinuteProfile]: one profile per household of the request, in its order.
+        household the LoadProfileGenerator computed, and empty lists for a shipped profile, which has no cars. It is
+        what :class:`~hisim.components.shared.lpg_car_information.GenericCarInformation` reads
+        (:class:`~hisim.components.shared.lpg_car_information.CarDataProvider`), in the run's preparation and in a setup
+        that counts the cars before the run, which prepares the occupancy first (``Simulator.prepare_series``).
 
         Raises:
-            Exception: whatever the profile source raised, unchanged, after the guidance of
-                :meth:`describe_unreachable_profile_source` was logged.
+            SeriesNotPreparedError: if the occupancy's configuration did not pass the preparation phase.
         """
-        try:
-            log.information(f"LPG data acquisition mode: {self.utsp_config.data_acquisition_mode}")
-            result_files = self.get_profiles_from_local_lpg(
-                lpg_households=household_config.household,
-                random_seeds=duplicate_seeding.local_lpg_seeds_for_config(household_config),
-            )
-            # Read before the finally block deletes the local generator's working directories.
-            return [LpgResultReader.minute_profile(files, self.utsp_config.profile_with_washing_machine_and_dishwasher) for files in result_files]
+        minute_profiles = self.computed_minute_profiles()
+        return {
+            "car_states": [minute_profile.car_states for minute_profile in minute_profiles],
+            "car_locations": [minute_profile.car_locations for minute_profile in minute_profiles],
+            "driving_distances": [minute_profile.driving_distances for minute_profile in minute_profiles],
+        }
 
-        except Exception:
-            # Unwrapped on purpose: the original exception and its traceback reach the caller untouched, with the
-            # guidance printed beside it rather than instead of it. Narrowing or re-wrapping here would only
-            # mistranslate failures that nobody has observed yet.
-            log.error(self.describe_unreachable_profile_source())
-            raise
+    def computed_minute_profiles(self) -> Tuple[LpgMinuteProfile, ...]:
+        """Return the prepared minute profiles of the households the LoadProfileGenerator computed; none for a shipped profile.
 
-        finally:
-            # Runs whether the attempt succeeded, raised or was interrupted. The directories are resolved from the
-            # indices claimed above, which are known before the calculation starts, so a failure cannot leave
-            # debris for the next run to trip over.
-            PylpgWorkspace.release(self.claimed_pylpg_calculation_indices, self.pylpg_work_root())
-            self.claimed_pylpg_calculation_indices.clear()
-
-    def get_result_lists_by_summing_over_value_dict(
-        self, value_dict: Dict[Any, Any]
-    ) -> Tuple[List, List, List, List, List]:
-        """Get the result lists by summing over the value dict entries."""
-
-        electricity_consumption = [sum(x) for x in zip(*value_dict["electricity_consumption_in_watt"])]
-        heating_by_residents = [sum(x) for x in zip(*value_dict["heating_by_residents_in_watt"])]
-        water_consumption = [sum(x) for x in zip(*value_dict["water_consumption_in_liter"])]
-        heating_by_devices = [sum(x) for x in zip(*value_dict["heating_by_devices_in_watt"])]
-        number_of_residents = [sum(x) for x in zip(*value_dict["number_of_residents"])]
-
-        return (
-            electricity_consumption,
-            heating_by_residents,
-            water_consumption,
-            heating_by_devices,
-            number_of_residents,
-        )
+        Raises:
+            SeriesNotPreparedError: if the occupancy's configuration did not pass the preparation phase.
+        """
+        minute_profiles = self.prepared_series.results_for(self.component_name, PreparedKind.LPG_HOUSEHOLD_RESULT)
+        if self.utsp_config.data_acquisition_mode == LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE:
+            return ()
+        return minute_profiles
 
     def write_to_report(self):
         """Adds a report entry for this component."""
         return self.utsp_config.get_string_dict()
-
-    def minute_profile_cache_entries_of_households(
-        self,
-    ) -> Tuple[List[CacheEntry], List[UtspLpgConnectorConfig]]:
-        """Return the cache entry of every request this occupancy makes, and the configuration of each request.
-
-        A list of households without a request guid is requested, and cached, household by household, each with a
-        guid of its own so that duplicates get different profiles
-        (:meth:`vary_guids_for_lpg_utsp_requests_if_config_household_is_a_list_and_contains_duplicated_household_types`).
-        Any other configuration is one request. Each entry is named after its request's configuration
-        (:meth:`minute_profile_key_material`) and located through ``my_simulation_parameters.cache_locations()``.
-
-        Returns:
-            Tuple[List[CacheEntry], List[UtspLpgConnectorConfig]]: the entries and the configurations, in the same
-                order.
-        """
-        if isinstance(self.utsp_config.household, List) and self.utsp_config.guid == "":
-            guid_list = (
-                self.vary_guids_for_lpg_utsp_requests_if_config_household_is_a_list_and_contains_duplicated_household_types()
-            )
-            local_seeds = (
-                duplicate_seeding.local_lpg_random_seeds_of_households(self.utsp_config.household, guid_list)
-                if self.utsp_config.data_acquisition_mode == LpgDataAcquisitionMode.USE_LOCAL_LPG
-                else [None] * len(self.utsp_config.household)
-            )
-            household_configs = []
-            for household, guid, local_seed in zip(self.utsp_config.household, guid_list, local_seeds):
-                household_config = copy.deepcopy(self.utsp_config)
-                household_config.household = household
-                household_config.guid = guid
-                if self.utsp_config.data_acquisition_mode == LpgDataAcquisitionMode.USE_LOCAL_LPG:
-                    setattr(household_config, "_local_lpg_random_seed", local_seed)
-                household_configs.append(household_config)
-        else:
-            household_configs = [self.utsp_config]
-
-        cache_entries = [
-            utils.get_cache_entry(
-                component_key=self.config.component_id.name,
-                key_material=self.minute_profile_key_material(household_config, self.my_simulation_parameters),
-                my_simulation_parameters=self.my_simulation_parameters,
-            )
-            for household_config in household_configs
-        ]
-        return cache_entries, household_configs
-
-    @classmethod
-    def minute_profile_key_material(cls, household_config: UtspLpgConnectorConfig, parameters: SimulationParameters) -> str:
-        """Return the string a minute-profile cache entry is named after, and that its ``.meta`` file records.
-
-        An entry holds the minute profiles the LoadProfileGenerator computed for one request
-        (:class:`LpgMinuteProfile`), so the key names what decides them and nothing else: the request's
-        configuration (household, acquisition mode, energy intensity, mobility sets, appliances, guid; the fields
-        that only place the run are cleared, :meth:`UtspLpgConnectorConfig.cache_key_view`) and the days the
-        generator simulates, which are the run's calendar year (:meth:`lpg_request_days`). The run's window, its
-        timestep and its part-load threshold are not part of it, because they are applied when the profile is
-        read. :attr:`MINUTE_PROFILE_CACHE_CONTENT` names what the entry holds, so an entry of another layout is a
-        miss, and :attr:`MINUTE_PROFILE_CACHE_VERSION` drops every entry cached under an earlier version.
-
-        Example: a week, a July week and the whole of 2021, at 60 s or 900 s, all give
-        ``'{...configuration...}:lpg_minute_profiles:version=2:lpg_request=2021-01-01..2022-01-01'``.
-
-        Args:
-            household_config: the configuration the request is made with.
-            parameters: the run's simulation parameters; only their year is read.
-
-        Returns:
-            str: the configuration's key JSON, the content name, the version and the requested days.
-        """
-        return (
-            household_config.cache_key_view().to_json()
-            + f":{cls.MINUTE_PROFILE_CACHE_CONTENT}:version={cls.MINUTE_PROFILE_CACHE_VERSION}:lpg_request="
-            + "..".join(cls.lpg_request_days(parameters))
-            + duplicate_seeding.local_lpg_seed_key_suffix(
-                household_config,
-                is_local_lpg=household_config.data_acquisition_mode == LpgDataAcquisitionMode.USE_LOCAL_LPG,
-            )
-        )
-
-    def vary_guids_for_lpg_utsp_requests_if_config_household_is_a_list_and_contains_duplicated_household_types(
-        self,
-    ) -> List[str]:
-        """Return one varied guid per household in a list so duplicate household types stay distinct.
-
-        In ``USE_LOCAL_LPG`` mode the varied guids drive deterministic per-duplicate random seeds via
-        :meth:`seed_of` (while each household type's first occurrence stays unseeded).
-        """
-        # check if household is list and return guid list
-        if isinstance(self.utsp_config.household, List):
-            copied_households = copy.deepcopy(self.utsp_config.household)
-            guid_list = []
-
-            for household in self.utsp_config.household:
-                number_of_duplicated_households = copied_households.count(household)
-                if number_of_duplicated_households == 1:
-                    guid_list.append(str(1))
-                elif number_of_duplicated_households > 1:
-                    guid_list.append(str(number_of_duplicated_households))
-                    copied_households.remove(household)
-
-        return guid_list
-
-    def pylpg_cache_directory(self) -> str:
-        """Returns the cache directory this component's local LoadProfileGenerator runs use.
-
-        The directory its cache entries are written to: the profile may be computed in the sizing, before the
-        run's result directory exists, and the installed ``pylpg`` package is not a place a calculation may
-        write to. Both the binaries (``PylpgWorkspace.binary_root``)
-        and the calculation directories (``PylpgWorkspace.work_root``) live below it.
-        """
-        # A missing entry's path names the write directory; an existing one may sit in a read-only seed.
-        missing = [entry.path for entry in self.minute_profile_cache_entries if not entry.exists]
-        cache_filepath = missing[0] if missing else self.minute_profile_cache_entries[0].path
-        return str(os.path.dirname(cache_filepath))
-
-    def pylpg_work_root(self) -> Path:
-        """Returns where this component's local LoadProfileGenerator calculations compute.
-
-        See ``PylpgWorkspace.work_root`` and :meth:`pylpg_cache_directory`.
-        """
-        return PylpgWorkspace.work_root(self.pylpg_cache_directory())
-
-    def execute_local_lpg_single_household(self,
-                                           calculation_index,
-                                           household: JsonReference,
-                                           random_seed: Optional[int] = None
-                                           ) -> str:
-        """Runs one local LPG calculation, serialised against every other in this installation.
-
-        The LoadProfileGenerator cannot have two calculations running at once inside one
-        installation: separate working directories were not enough and separate copies of the
-        executable and its database were not either, so the lock is held for the whole calculation
-        and they take turns. See PylpgWorkspace.exclusive_generator_access for why, and for why this
-        is expected to be deleted rather than maintained.
-        """
-        with PylpgWorkspace.exclusive_generator_access():
-            return self._execute_local_lpg_single_household(calculation_index, household, random_seed)
-
-    def _execute_local_lpg_single_household(self,
-                                            calculation_index,
-                                            household: JsonReference,
-                                            random_seed: Optional[int] = None
-                                            ) -> str:
-        """Using local (offline) LPG to calculate the profiles for one household."""
-
-        mobility_set: Set[Optional[str]] = set()
-        for elem in [
-            self.utsp_config.charging_station_set,
-            self.utsp_config.transportation_device_set,
-            self.utsp_config.travel_route_set,
-        ]:
-            if elem is None:
-                mobility_set.add(None)
-            else:
-                mobility_set.add(elem.Name)
-
-        if len(mobility_set) == 1 and None in mobility_set:
-            simulate_transportation = False
-        elif len(mobility_set) == 3:
-            for entry in mobility_set:
-                if entry is None:
-                    log.warning(
-                        "One element in the mobility configuration is None. Simulation of mobility will be deactivated."
-                    )
-                    simulate_transportation = False
-                    break
-            else:
-                simulate_transportation = True
-        else:
-            log.warning("Mobility configuration incomplete. Simulation of mobility  will be deactivated.")
-            simulate_transportation = False
-
-        with contextlib.redirect_stdout(None):
-            with contextlib.redirect_stderr(None):
-
-                householdref = household
-                housetype = HouseTypes.HT23_No_Infrastructure_at_all
-                startdate, enddate = self.lpg_request_days(self.my_simulation_parameters)
-                geographic_location = None
-
-                chargingset = self.utsp_config.charging_station_set
-                transportation_device_set = self.utsp_config.transportation_device_set
-                travel_route_set = self.utsp_config.travel_route_set
-                energy_intensity = self.utsp_config.energy_intensity
-
-                calc_options = [
-                    CalcOption.JsonHouseholdSumFiles,
-                    CalcOption.HouseholdSumProfilesFromDetailedDats,
-                    CalcOption.HouseholdSumProfilesCsvNoFlex,
-                    CalcOption.BodilyActivityStatistics,
-                    CalcOption.FlexibilityEvents,
-                ]
-
-                # Claimed before the executor is built, because LPGExecutor clears whatever it finds
-                # and starts writing: a directory that already exists belongs either to a run still
-                # using it or to one that died, and both deserve a named failure rather than a shared
-                # folder.
-                # Before the executor exists, and into the cache directory rather than the installed
-                # package (hisim.write_guard): LPGExecutor.__init__ would install the binaries into
-                # the package when they are missing, and doing that in several processes at once is
-                # how one of them ends up writing the executable another is running (ETXTBSY).
-                cache_directory = self.pylpg_cache_directory()
-                PylpgWorkspace.install_binaries_if_missing(cache_directory)
-                PylpgWorkspace.claim(calculation_index, PylpgWorkspace.work_root(cache_directory))
-                self.claimed_pylpg_calculation_indices.append(calculation_index)
-                # Built by the workspace rather than by LPGExecutor(...), whose constructor copies the
-                # toolchain into the installed package; this copies it from the binaries below the
-                # cache directory to a calculation directory beside them, and runs that copy rather
-                # than the shared original.
-                lpe: lpg_execution.LPGExecutor = PylpgWorkspace.start_executor(calculation_index, cache_directory)
-
-                request = lpe.make_default_lpg_settings(self.my_simulation_parameters.year)
-                if random_seed is not None and request.CalcSpec is not None:
-                    request.CalcSpec.RandomSeed = random_seed
-                assert request.House is not None, "HouseData was None"
-
-                request.House.HouseTypeCode = housetype
-                hhnamespec = lpg_execution.HouseholdNameSpecification(householdref)
-                hhn = lpg_execution.HouseholdData(
-                    HouseholdDataPersonSpec=None,
-                    HouseholdTemplateSpec=None,
-                    HouseholdNameSpec=hhnamespec,
-                    UniqueHouseholdId="hhid",
-                    Name="hhname",
-                    ChargingStationSet=chargingset,
-                    TransportationDeviceSet=transportation_device_set,
-                    TravelRouteSet=travel_route_set,
-                    TransportationDistanceModifiers=None,
-                    HouseholdDataSpecification=lpg_execution.HouseholdDataSpecificationType.ByHouseholdName,
-                )
-                request.House.Households.append(hhn)
-
-                if request.CalcSpec is None:
-                    raise Exception("Failed to initialize the calculation spec")
-                if startdate is not None:
-                    request.CalcSpec.set_StartDate(startdate)
-                if enddate is not None:
-                    request.CalcSpec.set_EndDate(enddate)
-                request.CalcSpec.EnergyIntensityType = energy_intensity
-                request.CalcSpec.GeographicLocation = geographic_location
-                request.CalcSpec.set_EnableFlexibility(True)
-                if calc_options:
-                    request.CalcSpec.CalcOptions = calc_options
-                if simulate_transportation:
-                    request.CalcSpec.set_EnableTransportation(True)
-                    request.CalcSpec.CalcOptions.append(CalcOption.TansportationDeviceJsons)
-
-                request.CalcSpec.ExternalTimeResolution = self.LPG_EXTERNAL_TIME_RESOLUTION
-                calcspecfilename = Path(lpe.calculation_directory, "calcspec.json")
-                with open(calcspecfilename, "w", encoding="utf-8") as calcspecfile:
-                    jsonrequest = request.to_json(indent=4)
-                    calcspecfile.write(jsonrequest)
-                path_to_result_folder = os.path.join(lpe.calculation_directory, request.CalcSpec.OutputDirectory)
-                # The results are checked here, not by the readers downstream. The binary's return
-                # code does not decide success, so a failed calculation is indistinguishable from a
-                # successful one until somebody opens a file that was never written -- and the FileNotFoundError
-                # that results names one arbitrary json and never mentions the LoadProfileGenerator.
-                # The names, not merely the count: a calculation that dies partway leaves some of
-                # its outputs behind, and a directory that is non-empty tells the reader nothing
-                # about whether what it needs is in it. Which files are indispensable is stated by
-                # LpgResultFileNames.required.
-                # Run and check are one call, because whether to retry (only for a locked database)
-                # is known only after the check. See PylpgWorkspace.execute_and_verify.
-                PylpgWorkspace.execute_and_verify(
-                    lpe,
-                    calculation_index,
-                    str(path_to_result_folder),
-                    required_files=LpgResultFileNames.required(),
-                )
-
-        return str(path_to_result_folder)
-
-    @classmethod
-    def lpg_request_days(cls, parameters: SimulationParameters) -> Tuple[str, str]:
-        """Return the first and the last day the LoadProfileGenerator simulates for a run, as it reads them.
-
-        The generator always simulates
-        the run's whole calendar year, whatever the run's length or start, and the run's window is cut from that
-        year when the profile is read (:meth:`series_of_the_run`). The household a
-        generator simulates depends on how many days it simulates, so a week asked for on its own differs from
-        the same week of the year; with the year always asked for, a window gets the same profile as the same
-        days of a full-year run (owner decision of 2026-10-19).
-
-        The request starts on 1 January of the run's year and ends on 1 January of the next year, that day
-        included, as the generator simulates its end day. The extra 1 January is the end day the local full-year
-        request always had, so a local full-year run's request, and its profile, stay as they were. No window needs
-        it to cover the hour the wall clock runs ahead in summer: a run lies within one calendar year
-        (:class:`hisim.simulationparameters.SimulationParameters` refuses one that does not), and its last
-        minute, on 31 December at the latest, is on standard time.
-
-        Example: a day, a week, a July week and the whole of 2021 are all requested as
-        ``("2021-01-01", "2022-01-01")``. Written day-first, ``08-01-2021`` was read as 1 August.
-
-        Args:
-            parameters: the run's simulation parameters.
-
-        Returns:
-            Tuple[str, str]: the first and the last day, in :attr:`LPG_DATE_FORMAT`.
-        """
-        first_day = datetime.date(parameters.start_date.year, 1, 1)
-        last_day = datetime.date(parameters.start_date.year + 1, 1, 1)
-        return first_day.strftime(cls.LPG_DATE_FORMAT), last_day.strftime(cls.LPG_DATE_FORMAT)
-
-    def calculate_one_lpg_request(self, household: JsonReference, random_seed: Optional[int] = None) -> LpgResultFiles:
-        """Calculate one household with the local LoadProfileGenerator and return the paths of its result files.
-
-        Args:
-            household: the catalogue household.
-            random_seed: an optional deterministic random seed of the calculation.
-
-        Returns:
-            LpgResultFiles: the paths of the files the occupancy reads (:meth:`hisim.lpg.result_files.LpgResultFileNames.in_folder`).
-        """
-        log.information("Requesting LPG profiles from local lpg for one household.")
-        calculation_index = PylpgWorkspace.calculation_index(self.calculation_index_for_local_lpg, 0)
-        result_folder = self.execute_local_lpg_single_household(
-            calculation_index=calculation_index, household=household, random_seed=random_seed
-        )
-        return LpgResultFileNames.in_folder(result_folder)
-
-    def calculate_multiple_lpg_request(
-        self,
-        households: List[JsonReference],
-        random_seeds: Optional[Sequence[Optional[int]]] = None,
-    ) -> List[LpgResultFiles]:
-        """Calculate several households one after another, passing each household's seed in order.
-
-        Each household is computed in a calculation directory of its own, which outlives its calculation until all
-        households are read together.
-
-        Args:
-            households: the catalogue households.
-            random_seeds: optional per-household random seeds (:func:`hisim.lpg.duplicate_seeding.resolve_local_lpg_seeds`).
-
-        Returns:
-            List[LpgResultFiles]: the paths of each household's result files, in the order of ``households``.
-        """
-        seeds = duplicate_seeding.resolve_local_lpg_seeds(households, random_seeds)
-        log.information("Requesting LPG profiles from local lpg for multiple household.")
-        return [
-            LpgResultFileNames.in_folder(
-                self.execute_local_lpg_single_household(
-                    calculation_index=PylpgWorkspace.calculation_index(self.calculation_index_for_local_lpg, ordinal),
-                    household=household,
-                    random_seed=seed,
-                )
-            )
-            for ordinal, (household, seed) in enumerate(zip(households, seeds))
-        ]
-
-    def series_of_the_run(self, minute_profile: LpgMinuteProfile) -> OccupancySeries:
-        """Return the run's series of one household, cut from its minute profile by the run's parameters.
-
-        The conversion is :meth:`hisim.lpg.run_series.HouseholdRunSeries.of_household`; this hands it the run's year,
-        window and timestep and :attr:`window_clipped_to_the_profile`. It runs on every read, of a profile just
-        computed and of one from the cache alike, which is why the cache can serve every window and timestep of a
-        year.
-
-        Args:
-            minute_profile: the household's profile as the LoadProfileGenerator wrote it.
-
-        Returns:
-            OccupancySeries: one value per timestep of the run.
-        """
-        return HouseholdRunSeries.of_household(
-            minute_profile,
-            year=self.my_simulation_parameters.year,
-            window_start=self.my_simulation_parameters.start_date,
-            window_end=self.my_simulation_parameters.end_date,
-            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
-            clipped_to_the_profile=self.window_clipped_to_the_profile,
-            source=f"The LoadProfileGenerator profile of {self.component_name} ({self.utsp_config.data_acquisition_mode.name})",
-        )
-
-    @staticmethod
-    def write_minute_profiles(cache_entry: CacheEntry, minute_profiles: List[LpgMinuteProfile]) -> None:
-        """Write the minute profiles of one request into its cache entry, as a JSON list of their fields.
-
-        The entry lands atomically, with its ``.meta`` file recording the key material it was looked up under
-        (:meth:`hisim.caching.CacheEntry.writing`). That material names the configuration the request was made with,
-        so the metadata names what produced the profiles (roadmap/pylpg_flakiness.md F5). JSON keeps every float
-        exact, so :meth:`read_cached_minute_profiles` gives back the same values bit for bit.
-
-        Args:
-            cache_entry: the entry, from :meth:`minute_profile_cache_entries_of_households`.
-            minute_profiles: the profiles of the request's households, in its order.
-        """
-        with cache_entry.writing() as temporary_cache_filepath:
-            with open(temporary_cache_filepath, "w", encoding="utf-8") as file:
-                json.dump([vars(minute_profile) for minute_profile in minute_profiles], file)
-        log.information(f"Caching of LoadProfileGenerator results finished. Cache filepath is {cache_entry.path}.")
-
-    @staticmethod
-    def read_cached_minute_profiles(cache_filepath: str) -> List[LpgMinuteProfile]:
-        """Read the minute profiles of one request from its cache entry, as :meth:`write_minute_profiles` wrote them.
-
-        Args:
-            cache_filepath: the path of a validated entry.
-
-        Returns:
-            List[LpgMinuteProfile]: the profiles of the request's households, in its order.
-
-        Raises:
-            TypeError: if the entry's fields are not those of :class:`LpgMinuteProfile`.
-        """
-        with open(cache_filepath, encoding="utf-8") as file:
-            households = json.load(file)
-        return [LpgMinuteProfile(**household) for household in households]
 
     def get_component_kpi_entries(
         self,

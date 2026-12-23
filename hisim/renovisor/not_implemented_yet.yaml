@@ -29,7 +29,7 @@
 # --- The building ---------------------------------------------------------------------------
 
 - path: home_inventory.building_config.general.number_of_storeys
-  note: "Not used yet: the building keeps the shape of its TABULA archetype -- that row's own number of storeys and its roof, floor and facade areas, scaled to the floor area -- so two houses that differ only in their storeys are simulated alike."
+  note: "Not used yet: the building keeps the shape of its TABULA archetype -- that row's own number of storeys and its roof, floor and facade areas, scaled to the floor area -- so two houses that differ only in their storeys are simulated alike. Only the cost of a foundation insulation reads it."
   tracked: hisim-9b0m
 
 - path: home_inventory.building_config.general.number_of_apartments
@@ -37,7 +37,7 @@
   tracked: hisim-renovisor-translator-epc.6
 
 - path: home_inventory.building_config.general.attic
-  note: "Not used: the building keeps the geometry of its TABULA archetype."
+  note: "Not simulated: the building keeps the geometry of its TABULA archetype. Only the cost of a roof covering reads it."
   tracked: hisim-9b0m
 
 - path: home_inventory.building_config.general.basement
@@ -57,7 +57,7 @@
 # (translate._report_orienting_face, _report_face_areas). A face's shading, and every face no
 # simulated record reads, has no target.
 - path: home_inventory.building_config.envelope_details.roof.faces
-  note: "Not used: a roof face is read only where the largest PV or collector record names it (its azimuth and tilt) or a collector record takes its share of the face's area, and its shading has no target, since HiSim's PV system and collector are simulated unshaded."
+  note: "Not used: a roof face is read only where the largest PV or collector record names it (its azimuth and tilt) or a collector record takes its share of the face's area, and its shading has no target, since HiSim's PV system and collector are simulated unshaded. Beside that, the cost of a roof covering over an unheated attic reads the pitch of the largest face."
   tracked: hisim-8ik8
 
 - path: home_inventory.building_config.envelope_details.facade.cavity_width_in_mm
@@ -115,9 +115,27 @@
   note: No pane-count parameter on Building; the U-value carries the whole door.
   tracked: hisim-hxaj
 
+# An assessment the building already had is a fact about the past: it costs nothing now and changes
+# nothing the simulation models, so the option of such an occurrence is not read.
+- path: home_inventory.already_performed_measures.hygrothermal_assessment.includes_mould_growth
+  note: An assessment the building already had is not priced again, so its scope is not read.
+  deliberate: A past assessment carries neither a cost nor an energy flow.
+
+# The heating controls the building has: HiSim's twins are recorded with their own control, and the costs price a new
+# control as an addition, so the kind in place is not read.
+- path: home_inventory.already_performed_measures.temperature_control_system.type_of_system
+  note: The heating control in place is not simulated and not priced; the recorded base files carry their own.
+  tracked: hisim-renovisor-translator-epc.4
+
+# The cars the household has: their electricity needs a computed driving profile, so the simulation leaves them out. The
+# costs count them, since a plan buys home chargers only for cars beyond those already charged at home.
+- path: home_inventory.already_performed_measures.vehicles.cars
+  note: The household's present cars only count for the home chargers a plan buys; their electricity use is not simulated.
+  tracked: [hisim-component-physics-4g9.8, hisim-renovisor-translator-epc.6]
+
 # The building's existing insulation layers: the contract's DRAFT rule (calculation-request.md
-# §3.3.3) that lowers an element's typology U-value by them is not implemented. The foundation edge,
-# which HiSim has no model for at all, takes its measure entry below.
+# §3.3.3) that lowers an element's typology U-value by them is not implemented. The foundation edge
+# has no model at all; its installation year is read by the costs and reported as used.
 - path: home_inventory.already_performed_measures.external_insulation
   note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
   tracked: hisim-route-e-existing-layers-8b5d
@@ -173,6 +191,10 @@
 - path: home_inventory.already_performed_measures.top_floor_ceiling_insulation
   note: "Not applied: an existing layer counts only through the element's stated U-value; without one the TABULA variant's U-value stands."
   tracked: hisim-route-e-existing-layers-8b5d
+
+- path: home_inventory.already_performed_measures.external_foundation_insulation
+  note: "Not simulated: insulation the foundation edge already has lowers the floor's heat loss along its perimeter, and HiSim's floor has no perimeter. The costs renew it like for like, at one price per m2 whatever its material and thickness."
+  tracked: hisim-foundation-edge-insulation-d7c2
 
 # --- Location ---------------------------------------------------------------------------------
 
@@ -258,13 +280,13 @@
   note: "Not read: the building's emitters are dated by its heat generator's installation year."
   tracked: hisim-9mma
 
-# A measure's `cost` block prices the envelope subject an insulation measure or a window or door
-# replacement creates (EconomicContextBuilder.PRICED_FROM_REQUEST). On every other measure it is
+# A measure's `cost` block prices the cost subject of an insulation measure, a window or door replacement,
+# air sealing and foundation insulation (EconomicContextBuilder.PRICED_FROM_REQUEST). On every other measure it is
 # accepted and not read; on the array it is in euro per kWp. The report line sits at the block's own
 # `package.measures[i].cost` path; the `[]` here stands for every measure of the package.
 - path: package.measures[].cost
-  note: HiSim prices this measure from its cost database; a request's cost block is used for envelope
-    measures only so far.
+  note: HiSim prices this measure from its cost database; a request's cost block is used only for insulation,
+    windows, doors and air sealing so far.
   tracked: hisim-5j3h
 
 # --- Measures -------------------------------------------------------------------------------
@@ -641,25 +663,9 @@
   note: Ventilation is not configurable in HiSim; the Building reads the air-change rate from the TABULA row.
   tracked: hisim-component-physics-4g9.6
 
-- measure: shallow_air_tightness_measures
-  note: No infiltration parameter on Building.
-  tracked: hisim-component-physics-4g9.6
-
 - measure: diy_sealing_of_air_leaks
   note: No infiltration parameter on Building.
   tracked: hisim-component-physics-4g9.6
-
-- measure: white_appliances
-  note: The precomputed occupancy profile has a fixed appliance intensity.
-  tracked: hisim-renovisor-translator-epc.6
-
-- measure: vehicles
-  note: An electric car needs a computed driving profile, which the image has no LoadProfileGenerator for; a fuel car draws nothing from the building's energy system.
-  tracked: [hisim-component-physics-4g9.8, hisim-renovisor-translator-epc.6]
-
-- measure: temperature_control_system
-  note: No night-setback group in the recorded base files yet.
-  tracked: hisim-renovisor-translator-epc.4
 
 - measure: air_conditioners
   note: No air-conditioner group in the recorded base files yet.
@@ -673,13 +679,25 @@
   note: No cooling in the recorded base files; the cooling setpoint is recorded only.
   tracked: hisim-route-e-physics-options-2f38
 
-# --- The measures of contract 12da9bb HiSim has no model for (MeasureRegistry.not_modelled)
+# --- The measures of contract 12da9bb HiSim has no model for: economics-only (EconomicsOnly.SPECS), listed until priced
 
-# The foundation edge is no layer in series: EN ISO 13370 gives edge insulation as a perimeter correction
-# (a linear thermal transmittance) that needs inputs neither the request nor the Building has.
-- measure: external_foundation_insulation
-  note: "Not modelled: insulation at the foundation edge lowers the ground floor's heat loss along its perimeter only, by an amount EN ISO 13370 computes from the insulation's depth or width, the floor's perimeter and the ground's conductivity (and a skirting under a suspended floor changes the ventilation of the space beneath it). The request states no depth or width and HiSim's floor has no perimeter, so the floor keeps its U-value."
+# The foundation edge is priced per m2 of its strip and not simulated: EN ISO 13370 gives edge insulation as a perimeter
+# correction (a linear thermal transmittance) that needs inputs neither the request nor the Building has.
+- measure: external_foundation_insulation.material
+  note: "Not read: the edge's insulation is not simulated, and the cost database has one price per m2 for every material."
   tracked: hisim-foundation-edge-insulation-d7c2
+
+- measure: external_foundation_insulation.thickness_in_mm
+  note: "Not modelled: EN ISO 13370 computes the effect of edge insulation from its depth or width, the floor's perimeter and the ground's conductivity, which neither the request nor HiSim's floor states; the price is for one thickness."
+  tracked: hisim-foundation-edge-insulation-d7c2
+
+- measure: external_foundation_insulation.declared_thermal_conductivity_in_w_per_m_k
+  note: "Not modelled: EN ISO 13370 computes the effect of edge insulation from its depth or width, the floor's perimeter and the ground's conductivity, which neither the request nor HiSim's floor states."
+  tracked: hisim-foundation-edge-insulation-d7c2
+
+- measure: external_foundation_insulation.installation_year
+  note: No HiSim parameter for the age of a new insulation layer.
+  tracked: hisim-9mma
 
 - measure: facade_surface
   note: No facade surface in HiSim; its condition and finish change nothing the simulation models.
@@ -701,10 +719,6 @@
   note: Not modelled; every emitter is simulated as balanced.
   tracked: hisim-route-e-new-measures-0a81
 
-- measure: radiator_reflector_panels
-  note: No radiator reflector panel in HiSim; the emitters keep their losses.
-  tracked: hisim-route-e-new-measures-0a81
-
 - measure: low_energy_lighting
   note: The precomputed occupancy profile has a fixed lighting load.
   tracked: [hisim-route-e-new-measures-0a81, hisim-renovisor-translator-epc.6]
@@ -717,26 +731,7 @@
   note: No wind turbine or hydro generator in the recorded base files.
   tracked: hisim-route-e-new-measures-0a81
 
-- measure: hygrothermal_assessment
-  note: An assessment informs the plan and changes nothing the simulation models.
-  deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.
-
-- measure: ventilation_concept
-  note: An assessment informs the plan and changes nothing the simulation models.
-  deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.
-
 - measure: wooden_beam_end_survey
   note: An assessment informs the plan and changes nothing the simulation models.
   deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.
 
-- measure: airtightness_test
-  note: An assessment informs the plan and changes nothing the simulation models.
-  deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.
-
-- measure: overheating_risk_assessment
-  note: An assessment informs the plan and changes nothing the simulation models.
-  deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.
-
-- measure: electrical_grid_capacity_check
-  note: An assessment informs the plan and changes nothing the simulation models.
-  deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.

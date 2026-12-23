@@ -457,6 +457,11 @@ triplets; every step below is evaluated in the three slots of §3.9):
    VDI 2067-1 and DIN EN 15459-1 both prescribe the book value, and it is the figure a reviewer can
    re-derive from the timeline. Worked example:
    `tests/worked_examples/end_to_end/replacement_and_residual_value.xlsx`.
+
+   A **one-off purchase** (`ComponentCostFacts.one_off`: an assessment, a survey, a chimney removal) gets
+   rule 1 only: no replacement under rule 2 and no residual value under rule 3, whatever service life its
+   row states, because nothing of it wears out or is left at `T`. A staged plan applies the same rule to
+   its spliced residual values.
 4. **Maintenance & fixed operation**: `(maintenance_rate · I_gross + fixed_operation_cost) · (1+r_gen)^t`.
 5. **Energy costs** per carrier: year-1 cost from `EnergyFlowFacts` (or the meter's simulated dynamic-
    tariff cost), split into working price (escalated), standing charge (escalated with the general

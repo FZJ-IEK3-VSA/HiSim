@@ -628,7 +628,7 @@
       "retrieved": "2026-07-07",
       "kind": "EXPERT_ESTIMATE",
       "author": "human",
-      "notes": "Backs the engine defaults of EconomicParameters (horizon 20 a, interest 3 %/a, general and investment price escalation 2 %/a, feed-in escalation 0 %/a, CO2 damage cost 250 EUR/t, anyway threshold 2 a), the fallback service life of 20 a of a replaced asset without a database row, the VAT rate 0 and the energy-related cost share 1 of a subject without a device row, the tenant's CO2-price share 1 where no CO2KostAufG tier applies and the apportionable maintenance share 0 of a rented building outside Germany, the default loan of a financing plan (financed share 100 %, interest 4 %/a, term 20 a, annuity, no repayment grant), the escalation defaults files of DE and AT, the Austrian CO2 path points, and the subsidy context's answers nobody states (an owner-occupier applicant living in the dwelling as main residence, one dwelling unit, no commercial floor area, no heritage protection). No source states these values; rated judgement until the data track sources each one. Pending team review (roadmap/cost_module_issues.md Q2)."
+      "notes": "Backs the engine defaults of EconomicParameters (horizon 20 a, interest 3 %/a, general and investment price escalation 2 %/a, feed-in escalation 0 %/a, CO2 damage cost 250 EUR/t, anyway threshold 2 a, and 5 a for the envelope classes and whole-house ventilation: roadmap/cost_module_issues.md item 12 (c)), the fallback service life of 20 a of a replaced asset without a database row, the VAT rate 0 and the energy-related cost share 1 of a subject without a device row, the tenant's CO2-price share 1 where no CO2KostAufG tier applies and the apportionable maintenance share 0 of a rented building outside Germany, the default loan of a financing plan (financed share 100 %, interest 4 %/a, term 20 a, annuity, no repayment grant), the escalation defaults files of DE and AT, the Austrian CO2 path points, and the subsidy context's answers nobody states (an owner-occupier applicant living in the dwelling as main residence, one dwelling unit, no commercial floor area, no heritage protection). No source states these values; rated judgement until the data track sources each one. Pending team review (roadmap/cost_module_issues.md Q2)."
     },
     {
       "id": "src_expert_eu_ets2_corridor",
@@ -879,6 +879,1568 @@
       "kind": "MANUFACTURER",
       "author": "human",
       "notes": "Declared unit 1 kg steel radiator (panel, flat-tube, convector and design radiators; plants Pankofen and Stribro, data 2021). Reference service life of at least 30 years (p. 2). GWP-total A1-A3 2.66 kgCO2eq/kg, A4 0.0075, A5 0.216, C2 0.0033, D -1.59 (p. 4)."
+    },
+    {
+      "id": "src_web_ri_en_construction_service_moisture_and_mould_calculations_o",
+      "citation": "Research Institutes of Sweden (RISE): Moisture and mould calculations of building constructions",
+      "url": "https://www.ri.se/en/construction/service/moisture-and-mould-calculations-of-building-constructions",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the estimator for the first estimate of the hygrothermal assessment and the mould-growth add-on in batch 2026-12-21_ie_assessments. Excerpt: \"A one-dimensional calculation with report usually requires 10-15 hours. Two-dimensional calculation often requires double the working time depending on its complexity and number of materials etc.\" Excerpt: \"We use the hygrothermal calculation program WUFI (1D or 2D) together with one or more mould models such as WUFI-Bio or the MRD model.\" The page states no publication date; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_onlinetradesmen_blog_meet_the_expert_house_rewiring_explaine",
+      "citation": "Onlinetradesmen: A Guide: House Rewiring Costs Ireland (5 October 2025)",
+      "url": "https://www.onlinetradesmen.ie/Blog/meet-the-expert-house-rewiring-explained.aspx",
+      "publication_year": 2025,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the estimator for the first estimate of the hygrothermal assessment and the electrical grid capacity check in batch 2026-12-21_ie_assessments. Excerpt: \"Location \u2013 Electricians in Dublin and major cities tend to charge higher rates (\u20ac65\u2013\u20ac150/hr).\" Excerpt: \"Electrical safety check & certification \u20ac550 \u20ac250\u2013\u20ac1,200\""
+    },
+    {
+      "id": "src_web_insulation_gb_en_knowledge_articles_what_to_consider_assessi",
+      "citation": "Kingspan Insulation: What to consider when assessing moisture risk for IWI applications (7 December 2023, updated 13 August 2026)",
+      "url": "https://www.insulation.kingspan.com/gb/en/knowledge-articles/what-to-consider-assessing-moisture-risk",
+      "publication_year": 2023,
+      "retrieved": "2026-12-21",
+      "kind": "MANUFACTURER",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the hygrothermal assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"there is currently no background guidance for the use of BS EN 15026: 2022 and its correct use requires expertise\" It supports that the simulation needs an expert and states no price."
+    },
+    {
+      "id": "src_web_designingbuildings_wiki_how_to_deal_with_retrofit_risks",
+      "citation": "Designing Buildings: How to deal with retrofit risks (C. King, IHBC Context 149, May 2017)",
+      "url": "https://www.designingbuildings.co.uk/wiki/How_to_deal_with_retrofit_risks",
+      "publication_year": 2017,
+      "retrieved": "2026-12-21",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the hygrothermal assessment and the mould-growth add-on in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"EN 15026 describes and models only one-dimensional movement of heat and moisture.\" It supports that junctions need a calculation of their own and states no price."
+    },
+    {
+      "id": "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx",
+      "citation": "Revenue (Irish tax authority): Services taxable at the rate of the goods (the two-thirds rule) (20 August 2026)",
+      "url": "https://www.revenue.ie/en/vat/vat-on-services/two-thirds-rule/index.aspx",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the hygrothermal assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"If the cost of the goods used in carrying out the work does not exceed two-thirds of the total price, the rate which applies to the service then applies to the entire transaction.\" It does not support the point it was listed for, that a consultant's service carries 23 % VAT: the page does not state the rate of professional services. Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"If the cost of the goods used in carrying out the work exceeds two-thirds of the total price, the rate which applies to the goods then applies to the entire transaction.\""
+    },
+    {
+      "id": "src_web_aivc_sites_default_files_vip_48_3_pdf",
+      "citation": "Air Infiltration and Ventilation Centre (AIVC): Ventilation Information Paper 48.3 on Ireland (January 2025)",
+      "url": "https://www.aivc.org/sites/default/files/VIP_48.3.pdf",
+      "publication_year": 2025,
+      "retrieved": "2026-12-21",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Seen only as a search result for the first estimate of the ventilation concept in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"In all new dwellings, ventilation systems should be designed by competent designers\" It supports the statement on who designs ventilation systems and states no price."
+    },
+    {
+      "id": "src_web_seai_grants_home_energy_grants_individual_grants_heat_pump_s",
+      "citation": "Sustainable Energy Authority of Ireland (SEAI): Air Source Heat Pump System Grants",
+      "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/heat-pump-systems",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the estimator for the first estimate of the ventilation concept and the overheating risk assessment in batch 2026-12-21_ie_assessments. Excerpt: \"A \u20ac200 grant is available for a technical assessment to measure heat loss.\" The \u20ac200 is a grant amount, not the price of an assessment. The page states no publication date; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_homeenergyguide_ventilation",
+      "citation": "HomeEnergyGuide.ie: Ventilation After Retrofit Ireland: Guide & Options",
+      "url": "https://homeenergyguide.ie/ventilation/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the ventilation concept in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"Cost: \u20ac3,500\u20136,000 fully installed.\" The price is that of an installed MVHR system; the page states no fee for a ventilation concept. The page states no publication date; publication_year is the year it was retrieved. Page opened by the first estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"Cost: \u20ac1,500\u20133,000 for a whole-house system of demand-controlled extracts plus trickle vents in bedrooms and living rooms.\""
+    },
+    {
+      "id": "src_web_ecovent_heat_recovery_ventilation_cost_ireland",
+      "citation": "Eco Vent Ireland: Heat Recovery Ventilation Cost in Ireland (21 October 2025)",
+      "url": "https://ecovent.ie/heat-recovery-ventilation-cost-ireland/",
+      "publication_year": 2025,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the ventilation concept in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"whole-house MVHR (heat recovery ventilation) in Ireland costs from \u20ac6,200 including VAT for a home up to about 100 m\u00b2\" Excerpt: \"Send us your floor plans and we reply by e-mail with a design-based quote.\" It supports that an installer's quote includes the design and states no separate fee for it. Page opened by the first estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"Installed MVHR from \u20ac6,200 incl. VAT, MEV/DCV from \u20ac2,200.\""
+    },
+    {
+      "id": "src_web_osber_how_much_do_home_ventilation_systems_cost_in_ireland",
+      "citation": "Osber: Ventilation System Cost Ireland: MEV, DCV and MVHR Prices",
+      "url": "https://osber.ie/how-much-do-home-ventilation-systems-cost-in-ireland/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the ventilation concept in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"A proper ventilation layout must be designed to suit your home\u2019s structure and air requirements. Cost: \u20ac500 \u2013 \u20ac1500 Some installers include this in the overall quote\" Excerpt: \"Once installed, the system must be tested to meet ventilation standards. Cost: \u20ac300 \u2013 \u20ac800\" The estimate's reasoning calls the \u20ac300-800 for balancing and certificates the nearest published design-stage item; the page also prices the design of an MVHR system, at \u20ac500-1500, which the search result did not show. The page states no publication date; publication_year is the year it was retrieved. Page opened by the first estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"MEV (Mechanical Extract Ventilation) \u20ac2,500 \u2013 \u20ac5,500 Renovations or small homes\" Excerpt: \"DCV (Demand Controlled Ventilation) \u20ac3,000 \u2013 \u20ac6,000 Retrofit projects, SEAI upgrades\""
+    },
+    {
+      "id": "src_web_boards_discussion_2057705974_ber_cert_and_air_tightness_test",
+      "citation": "boards.ie forum: ber cert and air tightness test",
+      "url": "https://boards.ie/discussion/2057705974/ber-cert-and-air-tightness-test",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for both estimates of the airtightness test in batch 2026-12-21_ie_assessments, page not opened: the site refused it (Cloudflare check or no answer) on 2026-12-21, which is the date of the search. No excerpt of the page exists; the wording below is the search tool's. The first estimator took from its search \"I've heard of people paying approx. \u20ac400 for the test but I'd say \u20ac500 is more realistic.\", which the search result ascribes to a 2026 thread about a new build; the second took \"\u20ac425 incl VAT\", which its search result ascribes only to \"a boards.ie thread\" and the first estimator's search result to a post of 2009. Whether either stands in this thread is unverified. publication_year is the year the search result names."
+    },
+    {
+      "id": "src_web_nsai_certification_agrement_certification_air_tightness_test",
+      "citation": "National Standards Authority of Ireland (NSAI): Certified Air Tightness Tester Scheme",
+      "url": "https://www.nsai.ie/certification/agrement-certification/air-tightness-testing/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the first estimate of the airtightness test in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"NSAI operates a registration scheme that certifies testers to I.S. EN ISO 9972:2015\" It supports that testers are registered; its fees are what testers pay NSAI, and it states no price of a test. The page states no publication date; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_airtightnesstesting",
+      "citation": "airtightnesstesting.ie: Air Tightness Test - \u20ac250",
+      "url": "https://airtightnesstesting.ie/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the estimator for the second estimate of the airtightness test in batch 2026-12-21_ie_assessments. Excerpt: \"Air Tightness Testing for \u20ac249 for all houses under 200 m sq.\" The page states no publication date; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_homeenergyguide_airtightness_testing",
+      "citation": "HomeEnergyGuide.ie: Airtightness Testing Ireland: What Is It and Do I Need It?",
+      "url": "https://homeenergyguide.ie/airtightness-testing/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the estimator for the second estimate of the airtightness test in batch 2026-12-21_ie_assessments. Excerpt: \"Cost \u20ac200\u2013400\" The page does not say whether the price includes VAT. The page states no publication date; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_newbuildber_blog_new_build_ber_cost",
+      "citation": "NewBuildBER.ie: New Build BER Cost Ireland 2025",
+      "url": "https://newbuildber.ie/blog/new-build-ber-cost/",
+      "publication_year": 2025,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the airtightness test in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"Airtightness Test: From \u20ac300 + VAT \u2014 on-site blower door test with calibration certificate\" It supports the price quoted, for a new dwelling."
+    },
+    {
+      "id": "src_web_berkerry",
+      "citation": "berkerry.ie: Air Tightness Testing Kerry - NSAI Certified - \u20ac249",
+      "url": "https://berkerry.ie/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the airtightness test in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"Air Tightness Testing on New and Existing Houses - \u20ac249\" It supports the price quoted. The page states no publication date; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_greenopalmedia_airtightness_part_1",
+      "citation": "Green Opal Media: Airtightness Part 1",
+      "url": "https://greenopalmedia.ie/airtightness-part-1/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the airtightness test in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"The costs for testing residential buildings can vary from about \u20ac500 to \u20ac1000.\" It supports the price range quoted. The page states no publication date; publication_year is the year it was retrieved. It cites EN 13829:2001, a superseded standard, so the price may be old."
+    },
+    {
+      "id": "src_web_cibse_knowledge_research_knowledge_portal_technical_memorand",
+      "citation": "CIBSE TM59: Design methodology for the assessment of overheating risk in homes (2017), product page",
+      "url": "https://cibse.org/knowledge-research/knowledge-portal/technical-memorandum-59-design-methodology-for-the-assessment-of-overheating-risk-in-homes",
+      "publication_year": 2017,
+      "retrieved": "2026-12-21",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Seen only as a search result for the first estimate of the overheating risk assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"Dynamic thermal modelling can be used to simulate the internal temperature conditions\" It supports the method and states no price of an assessment."
+    },
+    {
+      "id": "src_web_cibse_knowledge_research_knowledge_portal_tm59_overheating_r",
+      "citation": "CIBSE TM59: Overheating risk in dwellings - a design stage methodology (July 2026), product page",
+      "url": "https://www.cibse.org/knowledge-research/knowledge-portal/tm59-overheating-risk-in-dwellings-a-design-stage-methodology-2026/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the overheating risk assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"TM59 provides the industry blueprint for assessing overheating risk in new dwellings and major refurbishments using dynamic thermal models.\" It supports the method and states no price of an assessment."
+    },
+    {
+      "id": "src_web_kb_knowledgebase_assessing_overheating_risk_in_homes_tm59",
+      "citation": "BREEAM Knowledge Base: Assessing overheating risk in homes \u2013 TM59 (1 August 2017)",
+      "url": "https://kb.breeam.com/knowledgebase/assessing-overheating-risk-in-homes-tm59/",
+      "publication_year": 2017,
+      "retrieved": "2026-12-21",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the overheating risk assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"CIBSE TM59 can be used to demonstrate compliance with the requirements in HQM\u2019s Temperature issue\" It supports only that TM59 is an accepted method and states no price."
+    },
+    {
+      "id": "src_web_boards_discussion_2057285797_periodic_electrical_assessment",
+      "citation": "boards.ie forum: periodic electrical assessment",
+      "url": "https://www.boards.ie/discussion/2057285797/periodic-electrical-assessment",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the electrical grid capacity check in batch 2026-12-21_ie_assessments, page not opened: the site refused it (Cloudflare check or no answer) on 2026-12-21, which is the date of the search. No excerpt of the page exists; the wording below is the search tool's. The search result read \"one quote of \u20ac300\" for the inspection of a three-bedroom duplex. The thread's date is unknown; publication_year is the year of the search."
+    },
+    {
+      "id": "src_web_checkatrade_search_electrical_installation_condition_report",
+      "citation": "Checkatrade: Electrical Installation Condition Report Services (EICR) in Ireland",
+      "url": "https://www.checkatrade.com/Search/Electrical-Installation-Condition-Report-Safety-Checks-Eicr/in/Ireland",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the electrical grid capacity check in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"\u00a3139\" It does not support the range the estimate quotes from the search result, \"\u00a3150 - \u00a3300+\", which is not on the page; the \u00a3139 is the page's price of a \"Domestic EICR - Safety Check\". The page states no publication date; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_esbnetworks_services_existing_connections_increase_decrease",
+      "citation": "ESB Networks: Change domestic level of supply",
+      "url": "https://esbnetworks.ie/services/existing-connections/increase-decrease-my-supply/change-domestic-level-of-supply",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the electrical grid capacity check in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"Each connection point on the electricity network has a Maximum Import Capacity (MIC) associated with it.\" It supports that a connection has a limited capacity; it states neither the 12 kVA of the reasoning nor a price. The page states no publication date; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_boards_discussion_2058340166_upgrade_mic_from_12kva_to_16kva",
+      "citation": "boards.ie forum: upgrade MIC from 12kVA to 16kVA",
+      "url": "https://www.boards.ie/discussion/2058340166/upgrade-mic-from-12kva-to-16kva",
+      "publication_year": 2024,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the electrical grid capacity check in batch 2026-12-21_ie_assessments, page not opened: the site refused it (Cloudflare check or no answer) on 2026-12-21, which is the date of the search. No excerpt of the page exists; the wording below is the search tool's. The search result read \"\u20ac2k to the ESB if I want an upgrade of my MIC\", ascribed to a post of March 2024."
+    },
+    {
+      "id": "src_ai_2026_12_21_ie_assessments",
+      "citation": "AI estimate (Claude Opus 5.5 (claude-opus-5-5), two separate agent runs with web search, 2026-12-21): installed prices of five building assessments and the mould-growth add-on in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two agent runs of the same model; brief, sources read and reasoning in the batch file. The committed first estimate is a replacement. The agent that ran the batch was to make the first estimate itself, but received the second estimate's values before it had finished; it discarded its own work, and a fresh agent that saw neither made the first estimate from the same brief, after the second. Outside the brief that agent was also told to quote an excerpt for every number and allowed a browser for pages that refuse automated reading. The brief also covers a consumer unit and a wooden beam end survey: their two estimates disagree, so the batch does not hold them. sources_read lists only the pages an estimator opened; a page it saw only as a search result is a registry entry whose notes say so.",
+      "estimate_batch": "2026-12-21_ie_assessments"
+    },
+    {
+      "id": "src_web_bookabuilderuk_blog_render_replacement_cost_2026",
+      "citation": "Render Replacement Cost UK 2026: Removal, Scaffold & Finish | BookaBuilderUK.com",
+      "url": "https://www.bookabuilderuk.com/blog/render-replacement-cost-2026",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_facades. Excerpt: \"Total \u00a380 to \u00a3180 Typical full replacement range\" Excerpt: \"Render removal \u00a315 to \u00a335\" Excerpt: \"Scaffolding \u00a320 to \u00a340\""
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_house_rendering_cost",
+      "citation": "checkatrade.com: House Rendering Cost: Price Breakdown 2026 | Checkatrade",
+      "url": "https://www.checkatrade.com/blog/cost-guides/house-rendering-cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_facades. Excerpt: \"Rendering usually costs \u00a330\u2013\u00a380 per m\u00b2 of facing wall\" Excerpt: \"142m\u00b2 x \u00a368.25/m\u00b2\" Excerpt: \"Average repointing costs for brick walls: \u00a355 per m\u00b2\" Excerpt: \"Replacing spalling bricks: costs around \u00a312\u2013\u00a326 per brick\""
+    },
+    {
+      "id": "src_web_facadecolorizer_en_blog_exterior_rendering_cost_belfast_2026",
+      "citation": "facadecolorizer.com: Exterior Rendering Cost Belfast: 2026 Guide",
+      "url": "https://facadecolorizer.com/en/blog/exterior-rendering-cost-belfast-2026-guide",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_facades. Excerpt: \"Expect \u00a360-\u00a3108 per m\u00b2 for the main render systems\" Excerpt: \"Pebbledash / wet-dash (traditional NI) \u00a355 \u2013 \u00a380 30-40 years\" Excerpt: \"adds \u00a315-\u00a325 per m\u00b2\""
+    },
+    {
+      "id": "src_web_tilemerchant_blog_what_is_the_best_exterior_cladding",
+      "citation": "tilemerchant.ie: Best Cladding for Outdoor Walls: Pros, Cons, and Installation Tips",
+      "url": "https://www.tilemerchant.ie/blog/what-is-the-best-exterior-cladding",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_facades. Excerpt: \"Our sources suggest that cement rendering can cost as little as \u20ac50 per m2.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_fertighaus_ratgeber_finanzierung_kosten_foerderung_lebensdau",
+      "citation": "Lebensdauer von Bauteilen & Bauteilschichten | Fertighaus.de Ratgeber",
+      "url": "https://www.fertighaus.de/ratgeber/finanzierung-kosten-foerderung/lebensdauer-von-bauteilen-und-bauteilschichten/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings. Excerpt: \"Zementputz, Kalkzementputz 20 - 50 40\" Excerpt: \"Faserzementplatten, Bleiblech 40 - 60 55\" Excerpt: \"Verfugung, Sichtmauerwerk 30 - 40 35\" Excerpt: \"Naturstein, Schiefer-, Kunststeinplatten 60 - 100 80\" Excerpt: \"Zinkblech, Stahlblech verzinkt 30 - 60 45\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_revenue_en_vat_vat_on_property_and_construction_construction",
+      "citation": "revenue.ie: Construction services",
+      "url": "https://www.revenue.ie/en/vat/vat-on-property-and-construction/construction-fixtures-fittings-solar-panels/construction-services.aspx",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls. Excerpt: \"Generally, the reduced rate of Value-Added Tax (VAT) applies to construction services.\" Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"reduced rate of Value-Added Tax (VAT) applies to construction services. The supply of constr\""
+    },
+    {
+      "id": "src_web_homebuilding_advice_house_rendering_costs",
+      "citation": "homebuilding.co.uk: How much does house rendering cost? | Homebuilding",
+      "url": "https://homebuilding.co.uk/advice/house-rendering-costs",
+      "publication_year": 2024,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_facades. Excerpt: \"The cost of preparation work could increase by \u00a310 to \u00a330/m2.\" Excerpt: \"Factor in painting cement-based render every four years\""
+    },
+    {
+      "id": "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+      "citation": "revenue.ie: construction-servcies.pdf",
+      "url": "https://www.revenue.ie/en/tax-professionals/tdm/value-added-tax/part11-immovable-goods/construction-services/construction-servcies.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"The supply of construction services which includes construction work generally; renovation and demolition of buildings; maintenance and repair of buildings; the installation of plumbing, heating and electrical services\" Excerpt: \"Building materials, except for ready to pour concrete and concrete blocks, are liable to VAT at the standard rate of VAT.\""
+    },
+    {
+      "id": "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates",
+      "citation": "revenue.ie: Current VAT rates",
+      "url": "https://www.revenue.ie/en/vat/vat-rates/search-vat-rates/current-vat-rates.aspx",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_white_appliances, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"1 January 2026 23 13.5 9 4.8 4.5\" Excerpt: \"1 January 2026 23 13.5 9\""
+    },
+    {
+      "id": "src_web_bbntimes_financial_pound_to_euro_gbp_eur_rate",
+      "citation": "bbntimes.com: Pound to Euro Today: Sterling Near \u20ac1.20, Its Strongest in a Year. Will It Last Through Christmas?",
+      "url": "https://www.bbntimes.com/financial/pound-to-euro-gbp-eur-rate",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro. Excerpt: \"\u00a31 buys about \u20ac1.20\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_greencalculus_standards_ice_database_embodied_carbon",
+      "citation": "greencalculus.com: ICE Database: Embodied Carbon Factors Guide",
+      "url": "https://greencalculus.com/standards/ice-database-embodied-carbon/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_facades, 2026-12-21_ie_roof_coverings, 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_small_hydro. Excerpt: \"Portland cement (CEM I) ~0.91\" Excerpt: \"Brick, common (fired clay) ~0.23\" Excerpt: \"Softwood timber (kiln-dried) ~0.31\" Excerpt: \"Aluminium, EU/world average ~6.67\" Excerpt: \"Concrete, generic 30 MPa (RC30) ~0.13\" Excerpt: \"Steel, virgin (primary, BF-BOF route) ~2.46\" Excerpt: \"XPS (extruded polystyrene) ~3.60\u20134.50\" Excerpt: \"Steel, EU/world average (recycled-content blend) ~1.55\""
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_house_cladding_cost",
+      "citation": "checkatrade.com: House Cladding Cost UK: 2026 Price Guide | Checkatrade",
+      "url": "https://www.checkatrade.com/blog/cost-guides/house-cladding-cost/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_facades. Excerpt: \"uPVC is the cheapest cladding material for most UK homes, costing between around \u00a360 and \u00a3100 per m\u00b2 including labour.\" Excerpt: \"uPVC - including labour Per m\u00b2 \u00a360 \u00a3100 \u00a380\" Excerpt: \"Cedral - including labour Per m\u00b2 \u00a370 \u00a390 \u00a380\" Excerpt: \"Scaffolding Per m\u00b2 \u00a315 \u00a325 \u00a320\" Excerpt: \"Aluminium cladding is becoming increasingly popular and comes in at around \u00a3215 per m\u00b2, including labour.\" Excerpt: \"Aluminium cladding panels - including labour Per m\u00b2 \u00a3200 \u00a3230 \u00a3215\" Excerpt: \"Zinc - including labour Per m\u00b2 \u00a3300 \u00a3350 \u00a3325\""
+    },
+    {
+      "id": "src_web_bookabuilderuk_blog_house_cladding_cost_square_metre_2026",
+      "citation": "House Cladding Cost Per Square Metre UK 2026 Guide | BookaBuilderUK.com",
+      "url": "https://www.bookabuilderuk.com/blog/house-cladding-cost-square-metre-2026",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_facades. Excerpt: \"Fibre Cement Boards \u00a340 to \u00a370 \u00a345 to \u00a375 \u00a390 to \u00a3140 30 to 50 years\" Excerpt: \"uPVC Cladding \u00a320 to \u00a335 \u00a325 to \u00a345 \u00a360 to \u00a380 20 to 30 years\""
+    },
+    {
+      "id": "src_web_trade2base_blog_cladding_installation_costs_uk",
+      "citation": "trade2base.com: Cladding Installation Costs UK \u2014 What to Charge for External Wall Cladding in 2026 | Trade2Base Blog",
+      "url": "https://www.trade2base.com/blog/cladding-installation-costs-uk",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_facades. Excerpt: \"Fibre Cement (HardiePlank, Cedral) \u2014 \u00a370\u2013\u00a3130/m\u00b2\" Excerpt: \"Metal Cladding (Zinc, Aluminium) \u2014 \u00a3120\u2013\u00a3250/m\u00b2\" Excerpt: \"Counter-batten and batten systems in treated softwood add \u00a310\u2013\u00a318/m\u00b2 to your installed cost.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_ribaj_products_costed_envelope_and_cladding_uk_2025_gleeds_n",
+      "citation": "ribaj.com: Costed: UK envelope and cladding materials 2025",
+      "url": "https://ribaj.com/products/costed-envelope-and-cladding-uk-2025-gleeds-nicola-sharkey",
+      "publication_year": 2025,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_facades. Excerpt: \"Clay plain tiles, machine-made, including battens and underlay \u00a355-75/m\u00b2\" Excerpt: \"8mm thick panels \u00a3325-425/m\u00b2\""
+    },
+    {
+      "id": "src_web_less_home_improvements_repointing_cost",
+      "citation": "less.co.uk: Repointing Cost 2026 | Brickwork \u00a340 to \u00a370 per m\u00b2 | Less",
+      "url": "https://less.co.uk/home-improvements/repointing/cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_facades. Excerpt: \"Repointing brickwork costs about \u00a355 per m\u00b2 with cement mortar, and most quotes fall between \u00a340 and \u00a370.\" Excerpt: \"costs \u00a3650 to \u00a31,200 for one side of a two-storey house\" Excerpt: \"\u00a3900 to \u00a32,000 for a terrace or semi\""
+    },
+    {
+      "id": "src_web_mybuilder_bricklaying_repointing_price_guides_repointing_cos",
+      "citation": "mybuilder.com: How Much Does Repointing Cost in 2026? Get Informed - MyBuilder",
+      "url": "https://www.mybuilder.com/bricklaying-repointing/price-guides/repointing-cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_facades. Excerpt: \"On average, repointing costs around \u00a320 to \u00a340 per square metre\" Excerpt: \"Semi-detached full house \u00a34,000 \u2013 \u00a35,500\""
+    },
+    {
+      "id": "src_web_trade2base_blog_brick_cleaning_costs_uk",
+      "citation": "trade2base.com: Brick Cleaning Costs UK \u2014 What to Charge to Clean Brickwork in 2026",
+      "url": "https://www.trade2base.com/blog/brick-cleaning-costs-uk",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_facades. Excerpt: \"Per m\u00b2 (all methods): \u00a38\u2013\u00a325/m\u00b2\" Excerpt: \"Scaffold (2-storey, add) \u00a3800\u2013\u00a32,500\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_bcis_p_1723",
+      "citation": "bcis.co.uk: Cladding remediation costs | BCIS",
+      "url": "https://bcis.co.uk/?p=1723",
+      "publication_year": 2021,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_facades. Excerpt: \"The costs per square metre for rainscreen cladding ranging from \u00a3220/m2 to \u00a3265/m2.\""
+    },
+    {
+      "id": "src_web_myjobquote_costs_external_cladding_or_rendering_costs",
+      "citation": "myjobquote.co.uk: House Cladding Cost Guide 2026: How Much to Clad a House?",
+      "url": "https://www.myjobquote.co.uk/costs/external-cladding-or-rendering-costs",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_facades. Excerpt: \"Aluminium / Metal Cladding \u00a350\u2013\u00a3100 \u00a3100\u2013\u00a3160 40+ years\""
+    },
+    {
+      "id": "src_ai_2026_12_21_ie_facades",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-21): installed prices of facade finishes in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices (materials.yaml, measure_costs) and the July 2026 placeholder rows of this database; the second was told to read no other file on the machine, and its logged tool calls name neither. After the first estimate was made, an example that hinted at a VAT rate was taken out of the brief and a sentence on the price basis added; items and units did not change. The estimators named no page they had seen only as a search result.",
+      "estimate_batch": "2026-12-21_ie_facades"
+    },
+    {
+      "id": "src_web_bookmyroofer_ie_blog_posts_how_much_does_new_roof_cost_irela",
+      "citation": "bookmyroofer-ie.pages.dev: How Much Does a New Roof Cost in Ireland? (2026) - BookMyRoofer.ie Blog",
+      "url": "https://bookmyroofer-ie.pages.dev/blog/posts/how-much-does-new-roof-cost-ireland-2026",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Concrete Tile \u20ac65-\u20ac120 40-60 yrs\" Excerpt: \"Semi-detached \u20ac9,000-\u20ac18,000\" Excerpt: \"Clay Tile \u20ac85-\u20ac150 50-80 yrs\" Excerpt: \"Natural Slate \u20ac95-\u20ac180 70-120 yrs\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_roof_installation_cost",
+      "citation": "checkatrade.com: How Much Does Roof Installation Cost in 2026? | Checkatrade",
+      "url": "https://www.checkatrade.com/blog/cost-guides/roof-installation-cost/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Average cost of plain roof tiling: \u00a3120\u2013\u00a3230 per m\u00b2.\" Excerpt: \"Average cost of clay roof tiling: \u00a3160\u2013\u00a3275 per m\u00b2.\""
+    },
+    {
+      "id": "src_web_designingbuildings_wiki_a_carbon_case_for_indigenous_slate",
+      "citation": "designingbuildings.co.uk: A carbon case for indigenous slate - Designing Buildings",
+      "url": "https://www.designingbuildings.co.uk/wiki/A_carbon_case_for_indigenous_slate",
+      "publication_year": 2025,
+      "retrieved": "2026-12-21",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Concrete tiles: 9.1 kgCO\u2082e/m\u00b2\" Excerpt: \"Clay tiles from Germany: 7.2 kgCO\u2082e/m\u00b2\" Excerpt: \"EPDs for Spanish slate, which dominate the dataset\""
+    },
+    {
+      "id": "src_web_mybuilder_roofing_price_guides_slate_roof_cost",
+      "citation": "mybuilder.com: Slate Roof Costs Guide for 2026 - MyBuilder",
+      "url": "https://www.mybuilder.com/roofing/price-guides/slate-roof-cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_roof_coverings. Excerpt: \"concrete tiles typically need replacing after 30-50 years and clay tiles after 40-60 years\" Excerpt: \"The average slate roof cost in the UK ranges from \u00a3100-\u00a3180 per m\u00b2 fully installed\""
+    },
+    {
+      "id": "src_web_bookmyroofer_ie_blog_posts_roof_replacement_quote_factors_20",
+      "citation": "bookmyroofer-ie.pages.dev: What Affects Your Roof Replacement Quote in 2026: The Factors Nobody Tells You About - BookMyRoofer.ie Blog",
+      "url": "https://bookmyroofer-ie.pages.dev/blog/posts/roof-replacement-quote-factors-2026",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Concrete tiles: \u20ac45-70/m\u00b2\" Excerpt: \"Scaffold: \u20ac800.\" Excerpt: \"Clay tiles: \u20ac70-110/m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_bestbuilders_guides_costs_metal_roof_cost",
+      "citation": "bestbuilders.co.uk: Metal Roof Cost UK: Prices per m2 & Options",
+      "url": "https://www.bestbuilders.co.uk/guides/costs/metal-roof-cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Concrete tile \u00a375\u2013\u00a3130\" Excerpt: \"Clay tile \u00a3100\u2013\u00a3180\" Excerpt: \"Natural slate (Spanish) \u00a3130\u2013\u00a3220\" Excerpt: \"Standing seam steel \u00a3120\u2013\u00a3160\" Excerpt: \"Zinc \u00a3150\u2013\u00a3200+\" Excerpt: \"A metal roof typically costs \u00a380\u2013\u00a3180 per m\u00b2 installed in 2026.\""
+    },
+    {
+      "id": "src_web_bookmyroofer_ie_blog_posts_slate_vs_tile_durability_ireland",
+      "citation": "bookmyroofer-ie.pages.dev: Slate vs Tile Durability Ireland: 50-Year Data Study - BookMyRoofer.ie Blog",
+      "url": "https://bookmyroofer-ie.pages.dev/blog/posts/slate-vs-tile-durability-ireland-study",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Ridge repointing (Year 10, 20, 30, 40): \u20ac1,000 \u00d7 4 = \u20ac4,000\" Excerpt: \"Moss treatment (7 years): \u20ac300 \u00d7 7 = \u20ac2,100\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_climatiq_data_emission_factor_85430517_0f1d_4abe_aba0_dcf518",
+      "citation": "climatiq.io: Emission Factor: Roofing tiles (including accessories) | Materials and Manufacturing | Building Materials | Germany | Climatiq",
+      "url": "https://www.climatiq.io/data/emission-factor/85430517-0f1d-4abe-aba0-dcf518e7b9a3",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_roof_coverings. Excerpt: \"12.221 kgCO2e/m2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_bark_en_ie_home_improvement_hub_roof_installation_or_replace",
+      "citation": "bark.com: Roof installation & replacement cost | Bark Ireland",
+      "url": "https://www.bark.com/en/ie/home-improvement-hub/roof-installation-or-replacement-cost-in-ireland/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Natural slate costs approximately \u20ac180 to \u20ac260 per m\u00b2 before VAT, with a midpoint of about \u20ac220 per m\u00b2.\" Excerpt: \"natural slate at approximately \u20ac180 to \u20ac260 per m\u00b2 before VAT\""
+    },
+    {
+      "id": "src_web_roofers_334_blog_posts_emergency_roof_leak_what_to_do_irelan",
+      "citation": "roofers-334.pages.dev: Metal Roofing in Ireland: Copper, Zinc, and Standing Seam - IrishRoofers.ie Blog",
+      "url": "https://roofers-334.pages.dev/blog/posts/emergency-roof-leak-what-to-do-ireland",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Standing seam systems: typically \u20ac110\u2013\u20ac180/m\u00b2 (spec dependent)\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_myjobquote_costs_metal_roof",
+      "citation": "myjobquote.co.uk: Metal Roof Cost UK | 2026 Installation & Material Prices",
+      "url": "https://www.myjobquote.co.uk/costs/metal-roof",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Zinc panels Long lifespan, recyclable, excellent corrosion resistance \u00a3110\u2013\u00a3140 per m\u00b2\" Excerpt: \"Steel sheets Galvanised or powder-coated panels for cost-effective roofing \u00a370\u2013\u00a390 per m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_ribaj_products_costed_roofing",
+      "citation": "ribaj.com: Costed: Roofing",
+      "url": "https://www.ribaj.com/products/costed-roofing",
+      "publication_year": 2017,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Stainless steel; terne coated sheet \u00a3115-140/m2\" Excerpt: \"Bitumen three-layer polymer modified bitumen system \u00a383-120/m2\""
+    },
+    {
+      "id": "src_web_bookmyroofer_ie_blog_posts_felt_roof_cost_per_m2_ireland",
+      "citation": "bookmyroofer-ie.pages.dev: Felt Roof Cost Per m2 Ireland 2026: Pricing Guide - BookMyRoofer.ie Blog",
+      "url": "https://bookmyroofer-ie.pages.dev/blog/posts/felt-roof-cost-per-m2-ireland",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Torch-on felt (3-layer) EUR 55-85 15-25 years Most domestic flat roofs\" Excerpt: \"Torch-on felt (3-layer) EUR 55-85 15-25 years\" Excerpt: \"35-50 m2 (extension) EUR 2,000-4,200\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_flat_roof_replacement_costs",
+      "citation": "checkatrade.com: Flat Roof Replacement Costs in 2026 | Checkatrade",
+      "url": "https://www.checkatrade.com/blog/cost-guides/flat-roof-replacement-costs/",
+      "publication_year": 2024,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_roof_coverings. Excerpt: \"you're looking at paying \u00a365per m\u00b2 for torch-on felt\" Excerpt: \"Has a life expectancy of 15\u201320 years when installed and maintained properly\""
+    },
+    {
+      "id": "src_web_bookmyroofer_ie_blog_posts_flat_roof_replacement_cost_irelan",
+      "citation": "bookmyroofer-ie.pages.dev: Flat Roof Replacement Cost Ireland 2026: Full Pricing Guide - BookMyRoofer.ie Blog",
+      "url": "https://bookmyroofer-ie.pages.dev/blog/posts/flat-roof-replacement-cost-ireland-2026",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Torch-on felt \u20ac55-\u20ac85 15-25 years\" Excerpt: \"40-60 m2 (large extension) \u20ac4,500-\u20ac8,500\""
+    },
+    {
+      "id": "src_web_climatiq_data_emission_factor_b1d5d748_e799_4a6e_bd0c_799845",
+      "citation": "climatiq.io: Emission Factor: Roofing and waterproofing membrane systems | Materials and Manufacturing | Building Materials | Germany | Climatiq",
+      "url": "https://www.climatiq.io/data/emission-factor/b1d5d748-e799-4a6e-bd0c-799845a36660",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_roof_coverings. Excerpt: \"7.99 kgCO2e/m2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_bookmyroofer_ie_tools_green_roof_calculator",
+      "citation": "bookmyroofer-ie.pages.dev: Green Roof Cost Ireland 2025 | Living Roof Calculator",
+      "url": "https://bookmyroofer-ie.pages.dev/tools/green-roof-calculator",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Extensive / Sedum Roof (\u20ac75-120/m\u00b2)\" Excerpt: \"40-50+ years when properly installed.\" Excerpt: \"Eco-friendly \u2022 Improves insulation \u2022 25+ year lifespan\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_roofers_334_blog_posts_green_roof_benefits_costs_ireland",
+      "citation": "roofers-334.pages.dev: Green Roofs in Ireland: Benefits, Costs, and Planning Guide (2025) - IrishRoofers.ie Blog",
+      "url": "https://roofers-334.pages.dev/blog/posts/green-roof-benefits-costs-ireland",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Extensive: \u20ac90\u2013\u20ac160/m\u00b2 depending on build-up and access\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_myjobquote_costs_green_roof",
+      "citation": "myjobquote.co.uk: How Much Does a Green Roof Cost? (UK 2026 Prices)",
+      "url": "https://www.myjobquote.co.uk/costs/green-roof",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_roof_coverings. Excerpt: \"Medium extensive green roof 1 to 3 days \u00a350\u2013\u00a3100 per m\u00b2\" Excerpt: \"Maintenance (e.g. weeding, reseeding) Initial monthly checks, then twice yearly \u00a33\u2013\u00a310 per m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_21_ie_roof_coverings",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-21): installed prices of roof coverings in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices (materials.yaml, measure_costs) and the July 2026 placeholder rows of this database; the second was told to read no other file on the machine, and its logged tool calls name neither. After the first estimate was made, an example that hinted at a VAT rate was taken out of the brief and a sentence on the price basis added; items and units did not change. The estimators named no page they had seen only as a search result.",
+      "estimate_batch": "2026-12-21_ie_roof_coverings"
+    },
+    {
+      "id": "src_web_hausjournal_rolladen_nachruesten_kosten",
+      "citation": "hausjournal.net: Rolladen nachr\u00fcsten - \u27b1 Kosten & Tipps \u3010Update: 2022\u3011",
+      "url": "https://hausjournal.net/rolladen-nachruesten-kosten",
+      "publication_year": 2022,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_window_shading. Excerpt: \"Gesamtkosten 990 EUR\" Excerpt: \"liegen im Durchschnitt zwischen 250 und 450 EUR\""
+    },
+    {
+      "id": "src_web_zoofy_en_price_guides_rollar_shutter_prices",
+      "citation": "zoofy.nl: Rollar shutter prices | Zoofy",
+      "url": "https://zoofy.nl/en/price-guides/rollar-shutter-prices/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_window_shading. Excerpt: \"Installing roller shutters costs between \u20ac200 and \u20ac1,050 per shutter, including installation and VAT.\" Excerpt: \"Aluminium roller shutters last 20 to 30 years with good maintenance.\""
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_window_shutter_installation_cos",
+      "citation": "checkatrade.com: Window Shutter Installation Cost Guide 2026 | Checkatrade",
+      "url": "https://www.checkatrade.com/blog/cost-guides/window-shutter-installation-cost/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_window_shading. Excerpt: \"Electric roller shutter installation cost (supply + install per window) \u00a31,500\u2013\u00a33,000 \u00a32,250\" Excerpt: \"Manual roller shutter installation cost (supply + install per window) \u00a3500\u2013\u00a31,500 \u00a31,000\""
+    },
+    {
+      "id": "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo_2",
+      "citation": "revenue.ie: fixtures-and-fittings.pdf",
+      "url": "https://revenue.ie/en/tax-professionals/tdm/value-added-tax/part11-immovable-goods/fixtures-and-fittings/fixtures-and-fittings.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_white_appliances, 2026-12-21_ie_cooling, 2026-12-21_ie_small_hydro, 2026-12-21_ie_home_charger. Excerpt: \"The supply and installation of a fixture is work on immovable goods and is taxable at the reduced rate of VAT, subject to the two-thirds rule.\" Excerpt: \"For example, roller shutters, such as a blackout unit and sunshield.\" Excerpt: \"The supply and installation of a fitting and is taxable at the standard rate of VAT.\" Excerpt: \"Blinds are not normally regarded as fixtures.\" Excerpt: \"Curtains\" Excerpt: \"Dishwashers \u2013 including plumbed in machines\" Excerpt: \"Refrigeration units, including deep freezes\" Excerpt: \"Air-conditioning equipment\" Excerpt: \"Generators\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_clean_invoice_wissen_allgemein_rolllaeden_nachruesten_kosten",
+      "citation": "clean-invoice.com: Rolll\u00e4den nachr\u00fcsten: Kosten pro Fenster | Clean Invoice",
+      "url": "https://www.clean-invoice.com/wissen/allgemein/rolllaeden-nachruesten-kosten",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_window_shading. Excerpt: \"Vorbau-Rollladen (elektrisch, Alu) 250 \u2013 450 \u20ac 500 \u2013 850 \u20ac\" Excerpt: \"Vorbau-Rollladen (manuell, Alu) 150 \u2013 280 \u20ac 350 \u2013 580 \u20ac\""
+    },
+    {
+      "id": "src_web_donedeal_windows_for_sale_storm_protection_aluminium_roller",
+      "citation": "donedeal.ie: Storm Protection Aluminium Roller Shutters for sale in Dublin for \u20ac220 on DoneDeal",
+      "url": "https://www.donedeal.ie/windows-for-sale/storm-protection-aluminium-roller-shutters/23427497",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_window_shading. Excerpt: \"Prices start from \u20ac220 per square meter (10,76 square feet) supply only.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_cibsejournal_technical_embodied_energy_the_whole_picture",
+      "citation": "cibsejournal.com: Embodied energy: the whole picture - CIBSE Journal",
+      "url": "https://www.cibsejournal.com/technical/embodied-energy-the-whole-picture/",
+      "publication_year": 2021,
+      "retrieved": "2026-12-21",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_window_shading, 2026-12-21_ie_ventilation, 2026-12-21_ie_heating_controls, 2026-12-21_ie_cooling, 2026-12-21_ie_home_charger. Excerpt: \"an average measure of 9kgCO2e per kg of product weight\""
+    },
+    {
+      "id": "src_web_42watt_magazin_rollladenkasten_daemmen",
+      "citation": "42watt.de: Rollladenkasten d\u00e4mmen: Material, Kosten und Anleitung 2026",
+      "url": "https://42watt.de/magazin/rollladenkasten-daemmen",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_window_shading. Excerpt: \"Fachbetrieb ca. 150\u2013250 \u20ac je Kasten\" Excerpt: \"Vorbaurollladen ca. 500\u20131.000 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_myjobquote_costs_installing_blinds",
+      "citation": "myjobquote.co.uk: Installing Blinds Cost Guide 2026: How Much is Fitting Blinds?",
+      "url": "https://www.myjobquote.co.uk/costs/installing-blinds",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_window_shading. Excerpt: \"Costs for installing a blind for a standard-sized domestic window usually range between \u00a335 and \u00a3110, with the average price around \u00a370.\" Excerpt: \"Electric Blinds \u00a380\u2013\u00a3170\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_hillarys_looking_for_prices",
+      "citation": "hillarys.ie: Looking for prices | Hillarys\u2122",
+      "url": "https://www.hillarys.ie/looking-for-prices/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_window_shading. Excerpt: \"Measuring, fitting and a professional in-home service are all included in the price\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_how_much_do_blinds_cost_to_be_f",
+      "citation": "checkatrade.com: How Much Do Blinds Cost To Be Fitted in 2026? | Checkatrade",
+      "url": "https://www.checkatrade.com/blog/cost-guides/how-much-do-blinds-cost-to-be-fitted/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_window_shading. Excerpt: \"Large Roller Blind 120cm x 140cm \u00a347 \u00a357 \u00a352\" Excerpt: \"Large Venetian Blind 120cm x 140cm \u00a383 \u00a393 \u00a388\" Excerpt: \"Average blind fitting costs range from \u00a320 to \u00a330\""
+    },
+    {
+      "id": "src_web_makemyblinds_blog_post_cost_of_electric_blinds",
+      "citation": "makemyblinds.ie: How Much Do Electric Blinds Cost?",
+      "url": "https://www.makemyblinds.ie/blog/post/cost-of-electric-blinds",
+      "publication_year": 2022,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_window_shading. Excerpt: \"Roller Blind 120 x 120 cm \u00a331.46\" Excerpt: \"Day and Night Blind 120 x 120 cm \u00a382.10\" Excerpt: \"Riva Bare 120 x 120 cm \u00a397.51\" Excerpt: \"Electric Roller Blind 120 x 120 cm \u00a397.51\" Excerpt: \"full-on automation could add as much as \u00a3100 extra for the whole home\""
+    },
+    {
+      "id": "src_web_mybuilder_electrical_price_guides_electric_blind_cost",
+      "citation": "mybuilder.com: Electric Blind Cost Guide - MyBuilder",
+      "url": "https://www.mybuilder.com/electrical/price-guides/electric-blind-cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_window_shading. Excerpt: \"costs can range from \u00a3200 to \u00a31,200 per blind\""
+    },
+    {
+      "id": "src_web_homeguide_costs_motorized_blinds_cost",
+      "citation": "homeguide.com: How Much Do Motorized Blinds Cost? (2026)",
+      "url": "https://homeguide.com/costs/motorized-blinds-cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_window_shading. Excerpt: \"Motorized blinds cost $300 to $1,000 per window installed on average.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_21_ie_window_shading",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-21): installed prices of roller shutters and inside blinds in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices (materials.yaml, measure_costs) and the July 2026 placeholder rows of this database; the second was told to read no other file on the machine, and its logged tool calls name neither. After the first estimate was made, an example that hinted at a VAT rate was taken out of the brief and a sentence on the price basis added; items and units did not change. Pages seen only as search results, never opened: https://www.hillarys.ie/value-collection/.",
+      "estimate_batch": "2026-12-21_ie_window_shading"
+    },
+    {
+      "id": "src_web_effy_travaux_energetique_ventilation_vmc_simple_flux_prix",
+      "citation": "effy.fr: Prix VMC simple flux : tarifs d'achat et d\u2019installation en 2026 | Effy",
+      "url": "https://www.effy.fr/travaux-energetique/ventilation/vmc-simple-flux/prix",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"co\u00fbte entre 2 000 et 3 500 \u20ac en moyenne, installation comprise\" Excerpt: \"tous les 3 ans environ, et l'op\u00e9ration est en moyenne factur\u00e9e entre 100 et 200 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_hellowatt_isolation_installation_ventilation_vmc_simple_flux",
+      "citation": "hellowatt.fr: VMC hygror\u00e9glable : avantages, prix, installation et entretien",
+      "url": "https://www.hellowatt.fr/isolation/installation-ventilation-vmc/simple-flux-hygroreglable",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"1 100 \u00e0 2 400 \u20ac installation comprise\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_bookabuilderuk_blog_bathroom_extractor_fan_installation_cost",
+      "citation": "Bathroom Extractor Fan Installation Cost UK 2026 Guide | BookaBuilderUK.com",
+      "url": "https://www.bookabuilderuk.com/blog/bathroom-extractor-fan-installation-cost-2026",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"New fan install with short wall duct \u00a3300 to \u00a3550\" Excerpt: \"Ceiling fan with loft duct run \u00a3450 to \u00a3850\" Excerpt: \"Core drilling through brick or stone, \u00a380 to \u00a3200\""
+    },
+    {
+      "id": "src_web_trade2base_blog_mvhr_installation_costs_uk",
+      "citation": "trade2base.com: MVHR Installation Costs UK \u2014 What to Charge to Supply and Fit a Whole-House MVHR System in 2026",
+      "url": "https://www.trade2base.com/blog/mvhr-installation-costs-uk",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"Typical 3-bed house (supply & fit) \u00a34,000\u2013\u00a37,000\" Excerpt: \"Ducting & terminals (per house) \u00a3550\u2013\u00a32,400\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_taskmatch_extractor_fan_installer",
+      "citation": "taskmatch.ie: Extractor Fan Installation in your area",
+      "url": "https://taskmatch.ie/extractor-fan-installer",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"new fan installations will start from around \u20ac250\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_extractor_fan_installation_cost",
+      "citation": "checkatrade.com: Extractor Fan Installation Cost Breakdown 2026 | Try Our Job Estimator Tool",
+      "url": "https://www.checkatrade.com/blog/cost-guides/extractor-fan-installation-cost/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_ventilation. Excerpt: \"Total extractor fan and installation cost (new installation of fan) \u00a3250 - \u00a3350 \u00a3300\" Excerpt: \"Extractor fans tend to last around ten years.\""
+    },
+    {
+      "id": "src_web_squote_knowledge_costs_trickle_vent_installation_pricing_gui",
+      "citation": "squote.app: Trickle Vent Installation Costs: Labour & Materials | squote",
+      "url": "https://squote.app/knowledge/costs/trickle-vent-installation-pricing-guide",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"\u00a360\u2013\u00a3120 per vent fitted for the first one and \u00a340\u2013\u00a380 for each further vent on the same visit\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_revenue_en_vat_vat_rates_search_vat_rates_e_electrician_serv",
+      "citation": "revenue.ie: ELECTRICIAN SERVICES - WORK ON FIXTURES (Private dwellings, Non-residential immovable goods)",
+      "url": "https://www.revenue.ie/en/vat/vat-rates/search-vat-rates/E/electrician-services-work-on-fixtures-private-dwellings-nonresidential-immovable-goods-.aspx",
+      "publication_year": 2022,
+      "retrieved": "2026-12-21",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batches 2026-12-21_ie_ventilation, 2026-12-21_ie_home_charger. Excerpt: \"Subject to the two-thirds rule. Excludes wiring work beyond powerpoints, fuseboards and lampholders\""
+    },
+    {
+      "id": "src_web_zoofy_en_price_guides_ventilation_in_window_costs",
+      "citation": "zoofy.nl: Ventilation grille in window cost in the Netherlands (2026) | Zoofy",
+      "url": "https://zoofy.nl/en/price-guides/ventilation-in-window-costs/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"Half of all customers paid between \u20ac91* and \u20ac177*.\""
+    },
+    {
+      "id": "src_web_bookabuilderuk_blog_fit_trickle_vents_existing_windows",
+      "citation": "How to Fit Trickle Vents to Existing Windows in the UK | BookaBuilderUK.com",
+      "url": "https://www.bookabuilderuk.com/blog/fit-trickle-vents-existing-windows",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"Professional installation per window \u00a340 to \u00a380\" Excerpt: \"Full house installation \u00a3200 to \u00a3600 depending on size\""
+    },
+    {
+      "id": "src_web_fmb_homepicks_windows_window_trickle_vents",
+      "citation": "fmb.org.uk: Window Trickle Vents | FMB",
+      "url": "https://fmb.org.uk/homepicks/windows/window-trickle-vents",
+      "publication_year": 2022,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_ventilation. Excerpt: \"Prices can range from around \u00a315 for basic models to at least \u00a325\""
+    },
+    {
+      "id": "src_ai_2026_12_21_ie_ventilation",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-21): installed prices of extract ventilation and trickle vents in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices (materials.yaml, measure_costs) and the July 2026 placeholder rows of this database; the second was told to read no other file on the machine, and its logged tool calls name neither. After the first estimate was made, an example that hinted at a VAT rate was taken out of the brief and a sentence on the price basis added; items and units did not change. The estimators named no page they had seen only as a search result.",
+      "estimate_batch": "2026-12-21_ie_ventilation"
+    },
+    {
+      "id": "src_web_savemoneycutcarbon_product_radiator_insulation_radpack_8_she",
+      "citation": "savemoneycutcarbon.com: Radiator Reflector Foil Sheets | 8 Pack | SaveMoneyCutCarbon",
+      "url": "https://savemoneycutcarbon.com/product/radiator-insulation-radpack-8-sheet-pack",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_heating_controls. Excerpt: \"\u00a348.49\" Excerpt: \"\u00a346.07 Inc. VAT\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_energysavingtrust_advice_radiator_reflector_panels",
+      "citation": "energysavingtrust.org.uk: Radiator reflector panels explained - Energy Saving Trust",
+      "url": "https://energysavingtrust.org.uk/advice/radiator-reflector-panels/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_heating_controls. Excerpt: \"It costs around \u00a325 for a roll\""
+    },
+    {
+      "id": "src_web_diy_departments_easi_plumb_radiator_reflector_6m_795470_bq_p",
+      "citation": "diy.ie: Easi Plumb Radiator reflector 6m\u00b2",
+      "url": "https://www.diy.ie/departments/easi-plumb-radiator-reflector-6m-/795470_BQ.prd",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_heating_controls. Excerpt: \"\u20ac21.25 \u20ac4.25 per m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_seai_sites_default_files_publications_median_costs_of_indivi",
+      "citation": "seai.ie: Median-costs-of-individual-energy-upgrades.pdf",
+      "url": "https://seai.ie/sites/default/files/publications/Median-costs-of-individual-energy-upgrades.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_heating_controls. Excerpt: \"Semi-D / End Terrace \u20ac3,000 \u20ac700\" Excerpt: \"Mid Terrace \u20ac2,374 \u20ac700\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_selectra_energy_guides_energy_saving_compare_smart_thermosta",
+      "citation": "selectra.ie: Best Smart Thermostat & Heating Control in Ireland",
+      "url": "https://selectra.ie/energy/guides/energy-saving/compare-smart-thermostats",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_heating_controls. Excerpt: \"covers a full heating controls upgrade (zones, radiator valves, boiler interlock) by a registered contractor\" Excerpt: \"Smart heating controls cost about \u20ac100 to \u20ac300 in Ireland, depending on the brand, the kit and whether you add radiator valves for multi-zone control.\""
+    },
+    {
+      "id": "src_web_askaboutmoney_threads_cost_of_heating_controls_159327",
+      "citation": "Cost of heating controls | Askaboutmoney.com - the Irish consumer forum",
+      "url": "https://www.askaboutmoney.com/threads/cost-of-heating-controls.159327/",
+      "publication_year": 2011,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_heating_controls. Excerpt: \"Typical cost for 2-zone heating control installation for a 3 or 4 bed semi is \u20ac2,372.\""
+    },
+    {
+      "id": "src_web_irishtimes_business_technology_smarter_ways_to_heat_your_hom",
+      "citation": "irishtimes.com: Smarter ways to heat your home: Eight of the best modern systems \u2013 The Irish Times",
+      "url": "https://www.irishtimes.com/business/technology/smarter-ways-to-heat-your-home-eight-of-the-best-modern-systems-1.4416944",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_heating_controls. Excerpt: \"You can buy the Climote Hub directly from Climote itself for \u20ac400, including installation.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_cost_smart_thermostat",
+      "citation": "checkatrade.com: Smart Thermostat Cost UK: 2026 Prices & Fitting | Checkatrade",
+      "url": "https://www.checkatrade.com/blog/cost-guides/cost-smart-thermostat/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_heating_controls. Excerpt: \"Smart thermostat supply + fit \u00a3174\u2013\u00a3274\""
+    },
+    {
+      "id": "src_web_trade2base_blog_smart_thermostat_installation_costs_uk",
+      "citation": "trade2base.com: Smart Thermostat Installation Costs UK \u2014 What to Charge to Fit One in 2026",
+      "url": "https://www.trade2base.com/blog/smart-thermostat-installation-costs-uk",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_heating_controls. Excerpt: \"Multi-zone wiring centre setup (separate heating zones): \u00a3150\u2013\u00a3350 on top\" Excerpt: \"Wiring centre rework on S-plan / Y-plan: \u00a3200\u2013\u00a3400 extra\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_21_ie_heating_controls",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-21): prices of heating controls and radiator reflector panels in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices (materials.yaml, measure_costs) and the July 2026 placeholder rows of this database; the second was told to read no other file on the machine, and its logged tool calls name neither. After the first estimate was made, an example that hinted at a VAT rate was taken out of the brief and a sentence on the price basis added; items and units did not change. Pages seen only as search results, never opened: https://www.boards.ie/discussion/comment/123446304, https://www.boards.ie/discussion/comment/114970594/.",
+      "estimate_batch": "2026-12-21_ie_heating_controls"
+    },
+    {
+      "id": "src_web_euronics_collections_a_rated_appliances",
+      "citation": "euronics.ie: A Rated Appliances and Eco Appliances",
+      "url": "https://euronics.ie/collections/a-rated-appliances",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_white_appliances. Excerpt: \"8kg 1400rpm Washing Machine with SpinSave White \u20ac459.00\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_euronics_collections_dishwashers",
+      "citation": "euronics.ie: Dishwashers",
+      "url": "https://euronics.ie/collections/dishwashers",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_white_appliances. Excerpt: \"\u20ac469.00\" Excerpt: \"\u20ac699.00\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_euronics_collections_fridge_freezers",
+      "citation": "Buy Fridge Freezers Ireland | Euronics.ie",
+      "url": "https://euronics.ie/collections/fridge-freezers",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_white_appliances. Excerpt: \"\u20ac499.00\" Excerpt: \"\u20ac899.00\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_expert_a_rated_appliances",
+      "citation": "A Rated Appliances - expert.ie",
+      "url": "https://www.expert.ie/a-rated-appliances/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_white_appliances. Excerpt: \"Samsung Series 6 AI Energy 9KG Condenser Tumble Dryer - Black | DV90DG6845LBU1\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_samsung_ie_offer_carbon_offset",
+      "citation": "samsung.com: Go Eco | Samsung Ireland",
+      "url": "https://www.samsung.com/ie/offer/carbon-offset/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_white_appliances. Excerpt: \"-11 years / 284 cycles/year for a Washing Machine\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_euronics_collections_washing_machines",
+      "citation": "euronics.ie: Washing Machines \u2013 Energy Efficient Deals | Euronics Ireland",
+      "url": "https://euronics.ie/collections/washing-machines",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_white_appliances. Excerpt: \"\u20ac479.00\" Excerpt: \"\u20ac699.00\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_keanscm_products_haier_x_series_5_8kg_heat_pump_tumble_dryer",
+      "citation": "keanscm.ie: Haier X Series 5 8kg Heat Pump Tumble Dryer White | HD80-D357U1-UK",
+      "url": "https://www.keanscm.ie/products/haier-x-series-5-8kg-heat-pump-tumble-dryer-white-hd80-d357u1-uk",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_white_appliances. Excerpt: \"\u20ac429.00\" Excerpt: \"Large Shipping \u20ac39.99\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_arnotts_electrical_laundry_tumble_dryers_hotpoint_9kg_heat_p",
+      "citation": "arnotts.ie: 9Kg Heat Pump Tumble Dryer",
+      "url": "https://www.arnotts.ie/electrical/laundry/tumble-dryers/hotpoint/9kg-heat-pump-tumble-dryer/2000332799.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_white_appliances. Excerpt: \"\u20ac849.95\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_21_ie_white_appliances",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-21): price of a household's large appliances in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices (materials.yaml, measure_costs) and the July 2026 placeholder rows of this database; the second was told to read no other file on the machine, and its logged tool calls name neither. After the first estimate was made, an example that hinted at a VAT rate was taken out of the brief and a sentence on the price basis added; items and units did not change. The estimators named no page they had seen only as a search result.",
+      "estimate_batch": "2026-12-21_ie_white_appliances"
+    },
+    {
+      "id": "src_web_quote_comfort_circle_ireland",
+      "citation": "quote-comfort-circle.lovable.app: Air Conditioning Ireland \u2014 Compare Installer Quotes & Costs",
+      "url": "https://quote-comfort-circle.lovable.app/ireland",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_cooling. Excerpt: \"Installation costs in Ireland typically range from \u20ac2,500 for a single-room split system to \u20ac8,000 or more for a whole-home multi-split installation.\" Excerpt: \"\u20ac2,500 for a single-room split system to \u20ac8,000 or more for a whole-home multi-split installation\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_heatable_air_conditioning_advice_air_conditioning_costs",
+      "citation": "heatable.co.uk: How much does air conditioning cost to install?",
+      "url": "https://heatable.co.uk/air-conditioning/advice/air-conditioning-costs",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_cooling. Excerpt: \"Single-room split system installation: usually \u00a32,000 to \u00a33,500\" Excerpt: \"usually costs \u00a32,000 to \u00a33,500 installed in the UK\" Excerpt: \"Quality split systems last 10\u201315 years with proper maintenance.\""
+    },
+    {
+      "id": "src_web_mybuilder_central_heating_price_guides_air_conditioning_inst",
+      "citation": "mybuilder.com: Air Conditioning Installation Costs in 2026 - MyBuilder",
+      "url": "https://www.mybuilder.com/central-heating/price-guides/air-conditioning-installation-cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_cooling. Excerpt: \"\u00a31,500-\u00a33,000 covers a single split-system unit fully installed, suitable for one room.\""
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_air_conditioner_installation_co",
+      "citation": "checkatrade.com: Average Air Conditioning Installation Costs in 2026 | Checkatrade",
+      "url": "https://www.checkatrade.com/blog/cost-guides/air-conditioner-installation-cost/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_cooling. Excerpt: \"a 12000 BTU wall-mounted unit costs around \u00a3750, plus \u00a31,150 for installation\""
+    },
+    {
+      "id": "src_web_mybuilder_air_conditioning_price_guides_air_conditioning_ins",
+      "citation": "mybuilder.com: Air Conditioning Installation Costs in 2026 - MyBuilder",
+      "url": "https://www.mybuilder.com/air-conditioning/price-guides/air-conditioning-installation-cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_cooling. Excerpt: \"Annual servicing for split-system and multi-split units typically costs \u00a380-\u00a3150\""
+    },
+    {
+      "id": "src_web_bestbuilders_costs_multi_split_air_conditioning_cost_uk",
+      "citation": "bestbuilders.co.uk: Multi-Split Air Conditioning Cost UK | \u00a32,330\u2013\u00a35,830",
+      "url": "https://www.bestbuilders.co.uk/costs/multi-split-air-conditioning-cost-uk",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_cooling. Excerpt: \"Prices are supply and installation by an F-Gas engineer, with no VAT (0% rate).\""
+    },
+    {
+      "id": "src_web_com_services_evaporative_cooling_installation_vic",
+      "citation": "thequoteyard.com.au: Evaporative Cooling Installation VIC - Whole-Home Evaporative Cooling Systems | The Quote Yard",
+      "url": "https://www.thequoteyard.com.au/services/evaporative-cooling-installation-vic",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_cooling. Excerpt: \"New installation $3,675-$7,350 Unit, ducting, outlets, controller\" Excerpt: \"Annual service $158-$368 Not optional on evaporative\""
+    },
+    {
+      "id": "src_web_hellopro_combien_coute_un_rafraichisseur_adiabatique_3246_ht",
+      "citation": "conseils.hellopro.fr: Prix d'un rafra\u00eechisseur adiabatique en 2026 | Tarif & Conseil",
+      "url": "https://conseils.hellopro.fr/combien-coute-un-rafraichisseur-adiabatique-3246.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_cooling. Excerpt: \"entre 2 500 et 4 200 \u20ac hors installation\" Excerpt: \"entre 1 500 et 3 000 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_homeguide_costs_swamp_cooler_installation_cost",
+      "citation": "homeguide.com: How Much Does a Swamp Cooler Cost to Install? (2026)",
+      "url": "https://homeguide.com/costs/swamp-cooler-installation-cost",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_cooling. Excerpt: \"Swamp cooler installation costs $1,200 to $3,600 on average\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_21_ie_cooling",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-21): installed prices of split air conditioners and evaporative coolers in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices (materials.yaml, measure_costs) and the July 2026 placeholder rows of this database; the second was told to read no other file on the machine, and its logged tool calls name neither. After the first estimate was made, an example that hinted at a VAT rate was taken out of the brief and a sentence on the price basis added; items and units did not change. The estimators named no page they had seen only as a search result.",
+      "estimate_batch": "2026-12-21_ie_cooling"
+    },
+    {
+      "id": "src_web_renewableenergyhub_main_hydroelectricity_information_costs_a",
+      "citation": "renewableenergyhub.co.uk: Hydroelectric System Costs and Financing in the UK",
+      "url": "https://www.renewableenergyhub.co.uk/main/hydroelectricity-information/costs-associated-with-hydroelectricity/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_small_hydro. Excerpt: \"5kW 22,000kWh \u00a320,000\u2013\u00a360,000 \u00a31,000\""
+    },
+    {
+      "id": "src_web_westernrenew_financial_aspects",
+      "citation": "westernrenew.co.uk: Financial Aspects | Western Renewable Energy",
+      "url": "https://westernrenew.co.uk/financial-aspects/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_small_hydro. Excerpt: \"0 15 8,000 8,000 2,500\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_teagasc_wp_content_uploads_media_website_rural_economy_rural",
+      "citation": "teagasc.ie: Energy-10-Small-Scale-Hydro-Generation.pdf",
+      "url": "https://teagasc.ie/wp-content/uploads/media/website/rural-economy/rural-development/diversification/Energy-10-Small-Scale-Hydro-Generation.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_small_hydro. Excerpt: \"commence informal discussions with planning\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_theecoexperts_blog_potential_of_hydropower",
+      "citation": "theecoexperts.co.uk: What\u2019s the potential of hydropower in the UK? | The Eco Experts",
+      "url": "https://theecoexperts.co.uk/blog/potential-of-hydropower",
+      "publication_year": 2024,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-21_ie_small_hydro. Excerpt: \"5 kW \u00a32,200\""
+    },
+    {
+      "id": "src_web_ukpower_domestic_hydro_electricity",
+      "citation": "ukpower.co.uk: Using Water to Power Your Home | Hydro-Electricy | UKPower",
+      "url": "https://www.ukpower.co.uk/domestic-hydro-electricity",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_small_hydro. Excerpt: \"so a typical 5kW domestic scheme might cost \u00a320,000-\u00a325,000\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_21_ie_small_hydro",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-21): installed price of a micro hydro plant in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices (materials.yaml, measure_costs) and the July 2026 placeholder rows of this database; the second was told to read no other file on the machine, and its logged tool calls name neither. After the first estimate was made, an example that hinted at a VAT rate was taken out of the brief and a sentence on the price basis added; items and units did not change. Pages seen only as search results, never opened: https://british-hydro.org/i-want-to-install-a-hydro/, https://www.tara.tcd.ie/bitstreams/f36eb286-04b7-49ac-b6c0-6c2c9be2033d/download, https://teagasc.ie/wp-content/uploads/media/website/rural-economy/rural-development/diversification/Energy-10-Small-Scale-Hydro-Generation.pdf.",
+      "estimate_batch": "2026-12-21_ie_small_hydro"
+    },
+    {
+      "id": "src_web_seai_technologies_electric_vehicles_ev_charging",
+      "citation": "seai.ie: Charging an Electric Vehicle | Electric Vehicles | SEAI",
+      "url": "https://seai.ie/technologies/electric-vehicles/ev-charging",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_home_charger. Excerpt: \"A typical home charger and installation will cost somewhere between \u20ac1,200 - \u20ac1,600.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_irishtimes_special_reports_2025_10_24_charging_at_home_the_i",
+      "citation": "irishtimes.com: Charging at home: The issues you will face when looking to set up a charger \u2013 The Irish Times",
+      "url": "https://www.irishtimes.com/special-reports/2025/10/24/charging-at-home-the-issues-you-will-face-when-looking-to-set-up-a-home-charger",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_home_charger. Excerpt: \"the cost of a standard home charger installation is either \u20ac1,249 or \u20ac1,299\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_electricireland_ev",
+      "citation": "electricireland.ie: EV home chargers",
+      "url": "https://www.electricireland.ie/ev",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-21_ie_home_charger. Excerpt: \"Prices start from \u20ac1,199 (including standard installation and SEAI grant)\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_energia_about_energia_latest_news_ev_charging_costs",
+      "citation": "energia.ie: EV Charging Costs in Ireland: A 2026 Guide | Energia",
+      "url": "https://www.energia.ie/about-energia/latest-news/ev-charging-costs",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-21_ie_home_charger. Excerpt: \"Charger Unit \u20ac500\u2013\u20ac800\" Excerpt: \"Standard Installation \u20ac400\u2013\u20ac700\""
+    },
+    {
+      "id": "src_ai_2026_12_21_ie_home_charger",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-21): installed price of a home charger for an electric car in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more classes than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen the materials team's Irish envelope prices (materials.yaml, measure_costs) and the July 2026 placeholder rows of this database; the second was told to read no other file on the machine, and its logged tool calls name neither. After the first estimate was made, an example that hinted at a VAT rate was taken out of the brief and a sentence on the price basis added; items and units did not change. The estimators named no page they had seen only as a search result.",
+      "estimate_batch": "2026-12-21_ie_home_charger"
+    },
+    {
+      "id": "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+      "citation": "omgevingsweb.nl: pbl-2026-klimaat-en-energieverkenning-2026-6050.pdf",
+      "url": "https://omgevingsweb.nl/wp-content/uploads/2026/09/pbl-2026-klimaat-en-energieverkenning-2026-6050.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"teitsprijs neemt af van 0,26 euro per kilowattuur in 2025 naar 0,20 euro per kilowattuur in 2030\" Excerpt: \"Prijsindex (HICP) (2025=100) 63,0 78,7 97,1 100,0 111,0 135,2\" Excerpt: \"Gasprijs (eurocent per 32 22 17 - 30 21 13 - 29 23 13 - 31\" Excerpt: \"Groothandelsprijs 87 70 53 - 90 72 49 - 101\" Excerpt: \"Olieprijs (\u20ac per vat) 60 64 42 - 100 76 31 - 100 75 2\" Excerpt: \"naar verwachting toe van 1,23 euro per kubieke meter in 2025 naar 1,39 euro per kubieke meter in\" Excerpt: \"een prijsverhoging van 0,15 euro per kubieke meter. De bijmengverplichting groen gas verhoogt de\" Excerpt: \"Olieprijs (\u20ac per vat) 60 64 42 - 100 76 31 - 100 75 29 - 103\" Excerpt: \"CO2-prijs ETS2c (\u20ac per - 86 57 - 135 139 57 - 202 223 57 - 303\" Excerpt: \"ken we voor de onderkant van de bandbreedte een prijs van 57 euro per ton CO2. Dit is de prijs\" Excerpt: \"CO2 Europees emissiehandelssysteem (ETS2)5 (euro per ton) 86 57 - 135 223 57 - 303\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_officielebekendmakingen_blg_1270687_pdf",
+      "citation": "zoek.officielebekendmakingen.nl: blg-1270687.pdf",
+      "url": "https://zoek.officielebekendmakingen.nl/blg-1270687.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"Levering elektriciteit euro/kWh 0,12 0,10 0,09 0,09 0,09 0,09\" Excerpt: \"Energiebelasting elektriciteit euro/kWh 0,09 0,09 0,08 0,08 0,08 0,08\" Excerpt: \"Terugleververgoeding euro/kWh 0 -0,05 -0,05 -0,05 -0,05 -0,05\" Excerpt: \"Terugleverkosten euro/kWh 0,09 0,04 0,04 0,04 0,04 0,04\" Excerpt: \"Levering aardgas euro/m3 0,48 0,39 0,36 0,35 0,35 0,35\" Excerpt: \"Energiebelasting aardgas euro/m3 0,60 0,60 0,60 0,60 0,60 0,60\" Excerpt: \"Kosten bijmengverplichting euro/m3 0,00 0,02 0,03 0,04 0,06 0,09\" Excerpt: \"Levering warmte euro/GJ 33,86 34,62 31,61 30,69 30,59 30,50\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_rijksoverheid_onderwerpen_energie_thuis_salderingsregeling",
+      "citation": "Salderingsregeling stopt in 2027 | Rijksoverheid.nl",
+      "url": "https://www.rijksoverheid.nl/onderwerpen/energie-thuis/salderingsregeling",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"Tot 2030 moet deze vergoeding minimaal 50% van het kale leveringstarief van stroom zijn. Dat is het stroomtarief zonder belastingen\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+      "citation": "pbl.nl: pbl-2026-ets2-en-de-gevolgen-voor-huishoudens-5921pdf",
+      "url": "https://www.pbl.nl/downloads/pbl-2026-ets2-en-de-gevolgen-voor-huishoudens-5921pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"Brandstofaccijns Diesel 211 250\" Excerpt: \"In 2028 treedt het nieuwe Europese emissiehandelssysteem ETS2 in werking. Vanaf dat moment\" Excerpt: \"ETS2-laag (57 euro per ton in 2030)\" Excerpt: \"de ETS2-prijs hoger wordt dan 57 euro per ton (prijspeil 202\" Excerpt: \"contracten met een levering in december 2028 (71 euro per ton CO2), verhoogd met een groeivoet\" Excerpt: \"ETS2-midden (86 euro per ton in 2030)\" Excerpt: \"contracten met een levering in december 2028 (71 euro per ton CO2), ve\" Excerpt: \"ETS2-hoog (135 euro per ton in 2030)\" Excerpt: \"CO2-prijs van 290 euro2023 per ton in 2040, d\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv",
+      "citation": "carmen-ev.de: Infoschrift_Heizkostenvergleich_2_2026.pdf",
+      "url": "https://www.carmen-ev.de/wp-content/uploads/2026/02/Infoschrift_Heizkostenvergleich_2_2026.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"Pellets 2 %, Nahw\u00e4rme 0,5 %\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_ode_nl_artikel_download_1817",
+      "citation": "bio.ode.be: 1817",
+      "url": "https://bio.ode.be/nl/artikel/Download/1817",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"lijken de prijzen een nieuw evenwicht\" Excerpt: \"gestabiliseerd op een nieuwe ge\u00efndexeerde prijs.\""
+    },
+    {
+      "id": "src_web_acm_nl_warmtetarieven",
+      "citation": "acm.nl: Tarieven warmte en koude | ACM",
+      "url": "https://www.acm.nl/nl/warmtetarieven",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"\u20ac 59,31 \u20ac 40,97\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_ce_wp_content_uploads_2025_03_ce_delft_240365_overzicht_elek",
+      "citation": "ce.nl: CE_Delft_240365_Overzicht_elektrische_verwarmingsopties_def.pdf",
+      "url": "https://ce.nl/wp-content/uploads/2025/03/CE_Delft_240365_Overzicht_elektrische_verwarmingsopties_def.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"waterstof met ongeveer 15% (investeringen zijn circa 30% van de \u2018levelised costs\u20191).\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_autoblog_nieuws_is_deze_brandstof_interessant_nu_die_bijna_d",
+      "citation": "autoblog.nl: Is deze brandstof interessant nu die bijna de helft goedkoper is in Nederland?",
+      "url": "https://www.autoblog.nl/nieuws/is-deze-brandstof-interessant-nu-die-bijna-de-helft-goedkoper-is",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_escalation_and_co2. Excerpt: \"met 42 procent gedaald naar 10,95 euro per ki\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_22_nl_escalation_and_co2",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): price escalation rates of household energy carriers and ETS2 price paths in the Netherlands",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen both estimates of the Irish rounds, the Irish placeholder rows of July 2026 and the Irish and German energy price rows; the second was told to read no other file on the machine, and a search of its logged tool calls found no access to the first estimator's files. Values an official page states, such as the 2026 points of the paths, are rated judgement like the rest, because no citation archive exists yet that could hold the page. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_nl_escalation_and_co2"
+    },
+    {
+      "id": "src_web_selectra_energy_guides_home_heating_draught_proofing",
+      "citation": "selectra.ie: How Do I Draught Proof My House?",
+      "url": "https://selectra.ie/energy/guides/home-heating/draught-proofing",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Full house service \u20ac500 - over \u20ac1,000 Includes all windows, doors, and a chimney, depending on ho\" Excerpt: \"Full house service \u20ac500 - over \u20ac1,000 Includes all\""
+    },
+    {
+      "id": "src_web_checkatrade_blog_cost_guides_draught_proofing_cost",
+      "citation": "checkatrade.com: How Much Does Draught Proofing Cost In 2026? | Checkatrade",
+      "url": "https://www.checkatrade.com/blog/cost-guides/draught-proofing-cost/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Window (applying strips or caulk/sealant) Per window \u00a350\" Excerpt: \"Loft hatch (applying strips around the edges) Per loft hatch \u00a350\""
+    },
+    {
+      "id": "src_web_greencalculus_factors_construction_material_embodied_carbon",
+      "citation": "greencalculus.com: Embodied Carbon Factors | Construction Materials",
+      "url": "https://greencalculus.com/factors/construction-material-embodied-carbon-factors/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Average plastics (mixed stream) \u2014 Module A1-A3 cradle-to-gate, primary virgin production (embodied carbon)\" Excerpt: \"XPS \u2014 extruded polystyrene \u2014 Module A1-A3 (embodied carbon) 93.84 kg CO2e per m3 CO\u2082e OEKOBAUDAT_2024\""
+    },
+    {
+      "id": "src_web_regelhulpenvoorbedrijven_kostenkentallen_kostenkentallen_won",
+      "citation": "regelhulpenvoorbedrijven.nl: woningbouw.xlsx",
+      "url": "https://regelhulpenvoorbedrijven.nl/kostenkentallen/kostenkentallen/woningbouw.xlsx",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"49 | egw-tus-enk-mid | 4 | WB441a | Goede verbetering luchtdichtheid (qv10~0,7) | naad- en kierdichting uitgebreid, kozijnafdichting | 1 | won | 56.89 | 56.89 | | 3407.41 | 1263.29 | | 1263.29 | | | 4670.7 | 4670.7 | 1008.87 | 5679.57 | 5679.57\" Excerpt: \"Investeringskosten exclusief btw structureel kostenniveau, peildatum juni 2026 bij uitvoering van \u00e9\u00e9n of een beperkt aantal maatregelen voor \u00e9\u00e9n of enkele woningen.\""
+    },
+    {
+      "id": "src_web_revenue_en_vat_vat_rates_search_vat_rates_p_property_insulat",
+      "citation": "revenue.ie: PROPERTY INSULATION (Private dwellings/Non-residential immovable goods)",
+      "url": "https://www.revenue.ie/en/vat/vat-rates/search-vat-rates/P/property-insulation-private-dwellings-nonresidential-immovable-goods-.aspx",
+      "publication_year": 2021,
+      "retrieved": "2026-12-22",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Reduced rate\" Excerpt: \"Supply and installation, subject to the two-thirds rule.\""
+    },
+    {
+      "id": "src_web_service_media_6a29392bade52dc0882218a8_ghg_conversion_factor",
+      "citation": "assets.publishing.service.gov.uk: ghg-conversion-factors-2026-full-set.xlsx",
+      "url": "https://assets.publishing.service.gov.uk/media/6a29392bade52dc0882218a8/ghg-conversion-factors-2026-full-set.xlsx",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Plastics: average plastic rigid | tonnes | 3351.9645500000001 | 1913.3966600000001\" Excerpt: \"Metal: steel cans | tonnes | 2861.5825100000002 | 1821.58251\" Excerpt: \"Plastics: PS (incl. forming) | tonnes | 4374.3868499999999 | 2667.3454900000002\" Excerpt: \"Plastics: HDPE (incl. forming) | tonnes | 3092.8926999999999 | 1768.47219\" Excerpt: \"Concrete | tonnes | 118.80307000000001 | 3.2239800000000001\" Excerpt: \"Aggregates | tonnes | 7.80307 | 2.21 | 3.2239800000000001\""
+    },
+    {
+      "id": "src_web_enter_blog_perimeterdammung_fur_kellerraume",
+      "citation": "enter.de: \ud83c\udfe0 Perimeterd\u00e4mmung: Kosten, Aufbau & F\u00f6rderung | Enter",
+      "url": "https://www.enter.de/blog/perimeterdammung-fur-kellerraume",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Gesamt Altbau 60\u2013150 \u20ac pro m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_slimster_isolatie_isolatiematerialen_xps_isolatie",
+      "citation": "slimster.nl: XPS isolatie \u2192 Mogelijkheden & kosten 2026 - Slimster",
+      "url": "https://slimster.nl/isolatie/isolatiematerialen/xps-isolatie/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"XPS funderingsisolatie \u20ac35 - 60\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_dublincity_ga_node_12025",
+      "citation": "dublincity.ie: The works | Dublin City Council",
+      "url": "https://www.dublincity.ie/ga/node/12025",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"External wall insulation below ground level\" Excerpt: \"\u20ac4,700\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_haus_keller_nachtraeglich_daemmen",
+      "citation": "gruenes.haus: Keller nachtr\u00e4glich d\u00e4mmen \u00bb M\u00f6glichkeiten, Kosten & Tipps",
+      "url": "https://gruenes.haus/keller-nachtraeglich-daemmen/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"Kosten: 250 bis 500 Euro je m\u00b2\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_werkspot_isolatie_prijzen_kosten_huis_isoleren",
+      "citation": "werkspot.nl: Gemiddelde kosten van huis isoleren - Werkspot",
+      "url": "https://www.werkspot.nl/isolatie/prijzen-kosten/huis-isoleren",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_ie_air_sealing_and_foundation. Excerpt: \"De meeste isolatiematerialen hebben een levensduur van 30 tot 50 jaar. Bij\""
+    },
+    {
+      "id": "src_ai_2026_12_22_ie_air_sealing_and_foundation",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of air sealing and foundation insulation in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch: a class whose two estimates disagree on any value is not committed. Before making the first estimate, the first estimator had seen both estimates of the Irish rounds, the Irish placeholder rows of July 2026 and the Irish and German energy price rows; the second was told to read no other file on the machine, and a search of its logged tool calls found no access to the first estimator's files. Values an official page states are rated judgement like the rest, because no citation archive exists yet that could hold the page. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_ie_air_sealing_and_foundation"
     }
   ]
 }

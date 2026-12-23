@@ -5,21 +5,22 @@ figures are not: the CO2 masses, the sunk cost written off and the heat the leve
 composed here from the stages' own evaluations, by the same active-year rule the timeline is spliced with, together
 with the ids of the records it rests on, which all point into the plan's one ledger (cost provenance spec §4.6).
 
-Example: a plan whose baseline (stage 0) is active in year 1 and whose package (stage 1) is active in years 2 to 20
-has the baseline's operational CO2 in year 1 and the package's afterwards; its gas mass cites the baseline's gas
+Example: a plan whose package (stage 1) is bought in year 1, so that its baseline (stage 0) is active in year 1 and the
+package in years 2 to 20, has the baseline's operational CO2 in year 1 and the package's afterwards; its gas mass cites the baseline's gas
 emission factor and gas bought, its electricity mass the package's.
 """
 
 from __future__ import annotations
 
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
+from hisim.economics.parameters import EconomicParameters
 from hisim.economics.provenance import ProvenanceLedger
 from hisim.economics.results import LifecycleCo2Result, LifecycleCostResult
 
 
 class PlanSideFigures:
-    """Composes the plan's CO2 accounting, sunk-cost ids and delivered-heat ids from its stages' evaluations."""
+    """Composes the plan's CO2 accounting, sunk-cost ids, heat and delivered-heat ids from its stages' evaluations."""
 
     @staticmethod
     def splice_co2(per_stage: Sequence[LifecycleCostResult], active: Sequence[int], horizon: int) -> LifecycleCo2Result:
@@ -37,7 +38,7 @@ class PlanSideFigures:
 
         Args:
             per_stage: Each stage's own evaluation, in stage order.
-            active: Which stage is active in each horizon year 0..T (`StagedEvaluator._active_by_year`).
+            active: Which stage is active in each horizon year 0..T (`StageYears.active`).
             horizon: The last year index of the horizon.
 
         Returns:
@@ -112,7 +113,7 @@ class PlanSideFigures:
         """Return the ledger ids of the heat the plan's levelized cost of heat divides by.
 
         The plan divides by its equivalent annual heat, the annuity of the heat of the stage active in each year 1..T
-        (`StagedEvaluator._equivalent_annual_heat`), so it cites the heat record of every stage active in some year;
+        (`equivalent_annual_heat`), so it cites the heat record of every stage active in some year;
         the discounting records are listed with every present value already.
 
         Example: stage 0 active in year 1 and stage 1 in years 2..20 cite both stages' ``simulation.useful_heat_delivered``.
@@ -127,3 +128,31 @@ class PlanSideFigures:
         """
         stages = {active[year] for year in range(1, horizon + 1)}
         return list(ProvenanceLedger.union_of_ids(per_stage[index].delivered_heat_provenance_ids for index in sorted(stages)))
+
+    @staticmethod
+    def equivalent_annual_heat(heat_by_stage_in_kwh: Sequence[Optional[float]], active: Sequence[int], parameters: EconomicParameters) -> Optional[float]:
+        """Return the plan's heat as one annual figure: the annuity of its discounted per-year heat.
+
+        The plan's levelized cost of heat is NPV(costs) / NPV(heat), with each year's heat that of the stage active in
+        it. The aggregation divides `total_npv x annuity` by this figure, `annuity x sum_y heat_active[y] x df_y` over
+        years 1..T with the discount factors `CashFlowTimeline.npv` uses, so the annuity cancels. When every year's
+        heat is the same, that figure is returned unchanged, to avoid rounding and match the unstaged evaluation.
+
+        Args:
+            heat_by_stage_in_kwh: The annual heat of each stage in kWh/a, None for one that states none.
+            active: Which stage is active in each horizon year (`StageYears.active`).
+            parameters: The assumptions: interest rate, horizon and annuity factor.
+
+        Returns:
+            The equivalent annual heat in kWh/a, or None when any active stage states no heat (the heat-cost figure is
+                then omitted).
+        """
+        years = range(1, parameters.observation_period_in_years + 1)
+        stated = [heat_by_stage_in_kwh[active[year]] for year in years]
+        heat_by_year = [heat for heat in stated if heat is not None]
+        if len(heat_by_year) < len(stated):
+            return None
+        if len(set(heat_by_year)) == 1:
+            return heat_by_year[0]
+        discounted = sum(heat * parameters.discount_factor(year) for year, heat in zip(years, heat_by_year))
+        return parameters.annuity_factor() * discounted

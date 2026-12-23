@@ -237,23 +237,25 @@ class BatteryCapacityLaw:
             The annual sum of the shipped profile divided by 365, computed once per process.
         """
         if cls._daily_kilowatt_hours is None:
-            from hisim.components.loadprofilegenerator_utsp_connector import (
-                LpgDataAcquisitionMode,
-                UtspLpgConnector,
-                UtspLpgConnectorConfig,
-            )
+            from hisim.components.loadprofilegenerator_utsp_connector import LpgDataAcquisitionMode, UtspLpgConnectorConfig
+            from hisim.preparation.phase import PreparationPhase
+            from hisim.preparation.step import PreparedKind
+            from hisim.preparation.store import PreparedSeriesStore
             from hisim.simulationparameters import SimulationParameters
             from pylpg.lpgdata import Households
 
-            parameters = SimulationParameters.full_year(
-                year=cls.YEAR, seconds_per_timestep=cls.SECONDS_PER_TIMESTEP
-            )
+            parameters = SimulationParameters.full_year(year=cls.YEAR, seconds_per_timestep=cls.SECONDS_PER_TIMESTEP)
             config = UtspLpgConnectorConfig.for_household(
                 ConstructorSwaps.OCCUPANCY.component_key,
                 household=Households.CHR01_Couple_both_at_Work,
                 data_acquisition_mode=LpgDataAcquisitionMode.USE_PREDEFINED_PROFILE,
             )
-            watts = UtspLpgConnector.electricity_consumption_of(config, parameters)
+            # The household's own preparation steps give its run series of the year, without a component.
+            store = PreparedSeriesStore()
+            PreparationPhase.run([config], parameters, store)
+            series = store.result_for(config.component_id.key, PreparedKind.HOUSEHOLD_RUN_SERIES)
+            # Python floats, summed by the built-in sum as before: a sum over numpy scalars adds them in another way.
+            watts = series.electricity_consumption_in_watt.tolist()
             energy = sum(watts) * cls.SECONDS_PER_TIMESTEP / cls.WATT_SECONDS_PER_KILOWATT_HOUR
             cls._daily_kilowatt_hours = energy / cls.DAYS_PER_YEAR
         return cls._daily_kilowatt_hours
@@ -410,8 +412,9 @@ class Translator:
     )
 
     #: The target the ``used`` lines of the economics-only leaves name. These leaves write no
-    #: simulation component; they feed the economic context the engine evaluates.
-    ECONOMICS_TARGET: ClassVar[str] = "the economic context the lifecycle engine evaluates"
+    #: simulation component; they feed the economic context the engine evaluates, as an
+    #: economics-only measure does (one definition, ``EconomicsOnly.TARGET``).
+    ECONOMICS_TARGET: ClassVar[str] = MeasureRegistry.ECONOMICS_TARGET
 
     #: The path of the outside design temperature's line: a derived line, no request leaf (§4), in v1's
     #: spelling, the only name it has.
@@ -475,7 +478,7 @@ class Translator:
         text = dump_energy_system(model)
         file_name = f"{name}{BaseFiles.SUFFIX}"
         report.energy_system_file = file_name
-        report.set_measures([line.to_json() for line in applied.measures])
+        report.set_measures(applied.measures)
         # The economic context is built from the *edited* model, because its envelope subjects are
         # sized in square metres of the building the run will actually simulate; the equipment the
         # house already has is sized from the twin of the house before the package.
@@ -487,7 +490,7 @@ class Translator:
             generator_component=BaseFiles.generator_component(base_file_name),
             heating_reference_temperature_in_celsius=_design_temperature(model),
             baseline_twin=plan_twin if base_case is None else RealizedTwin.of(base_case.editor.build()),
-            plan_twin=plan_twin,
+            plan_twin=plan_twin, whitelist=self._whitelist,
         ).build()
         # Every measure the package acts on stands for a cost subject, or the result document would
         # have no row for it (renovisorissues #58).
@@ -560,7 +563,7 @@ class Translator:
         # The economics-only leaves are covered before the stages run: the fail-loud stage below
         # accounts for every leftover leaf, and the builder that reads these leaves needs the
         # translated model, which only exists after it.
-        for path, value, note in EconomicContextBuilder.stated_leaves(request.document):
+        for path, value, note in EconomicContextBuilder.stated_leaves(request.document, self._whitelist):
             report.used(path, self.ECONOMICS_TARGET, value=value, note=note)
         self._cost_blocks(request, raw, report)
         edits: List[Edit] = []
@@ -630,12 +633,13 @@ class Translator:
         return self._run_stages(request, original)
 
     def _cost_blocks(self, request: Request, house: Mapping[str, Any], report: MappingReport) -> None:
-        """Report every ``measures[i].cost`` block: used on an envelope measure, listed on any other.
+        """Report every ``measures[i].cost`` block: used where it prices the measure, listed on any other.
 
         The fail-loud stage walks the house, not the package, so a block nobody reads would pass
-        it silently. An envelope measure's block prices its cost subject; any other measure is
-        priced from HiSim's cost database, and its block is asked of ``not_implemented_yet.yaml``
-        like every other leaf the translator does not act on.
+        it silently. The block of an envelope measure, of air sealing and of foundation insulation
+        prices the measure's cost subject; any other measure is priced from HiSim's cost database,
+        and its block is asked of ``not_implemented_yet.yaml`` like every other leaf the translator
+        does not act on.
 
         Args:
             request: The validated request.

@@ -38,4 +38,4 @@ tests:
   monotone: []                                              # no numeric parameter: nothing to sweep
   expect:
     - {kpi: Total energy consumption, member: FuelMeter, min: 78, max: 110}
-      # 93.4 kWh measured: the boiler partner's day (1 January, Aachen), the boiler assembly's own figure
+      # 88.3 kWh measured: the boiler partner's day (1 January, Aachen), the boiler assembly's own figure

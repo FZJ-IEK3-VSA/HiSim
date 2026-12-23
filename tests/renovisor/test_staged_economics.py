@@ -18,15 +18,19 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from hisim.economics.__main__ import main as economics_main
 from hisim.economics.staged_document import StagedDocument
 from hisim.economics.subsidies import SchemeMaximumNotes, SubsidyCatalog
 from hisim.renovisor.contract import ContractFiles
+from hisim.renovisor.interface import InterfaceFiles
 from hisim.renovisor.request import CatalogueTable
+from hisim.renovisor.result_inputs import ResultInputs
 from hisim.renovisor.run import Calculation, ExitCode
 from hisim.renovisor.simulation import Period, SimulationSetup
 
+from tests.renovisor.cost_inputs_example import CostInputsExample
 from tests.renovisor.test_request_pointers import resolve
 
 pytestmark = pytest.mark.system_setups
@@ -600,6 +604,52 @@ class TestTheRequestPointers:
             assert resolve(requests[record["request_stage"]], record["request_pointer"]) is not None, record
         unpointed = [record for ledger in ledgers.values() for record in ledger["records"] if record["request_pointer"] is None]
         assert all(record["request_stage"] is None for record in unpointed)
+
+
+class TestTheResultInputs:
+    """`result.json` of each run lists the inputs of its CO2 figures and says why a leaf is PARTIAL (schema 1)."""
+
+    def test_the_version_comes_first_and_the_sections_last(self, runs) -> None:
+        """Only keys are added; the three sections hold the economics document's shapes."""
+        _directory, baseline, package = runs
+        for job in (baseline, package):
+            document = json.loads((job / "result.json").read_text(encoding="utf-8"))
+            assert list(document)[0] == "schema_version" and document["schema_version"] == ResultInputs.SCHEMA_VERSION
+            assert list(document)[-3:] == ["input_values", "input_sources", "value_inputs"]
+            ResultInputs.validate({key: document[key] for key in ("input_values", "input_sources", "value_inputs")})
+            bundle = InterfaceFiles.cost_inputs_schema()
+            Draft202012Validator(bundle).evolve(schema=bundle["$defs"]["resultJsonAdditions"]).validate(document)
+
+    def test_the_package_lists_its_emissions_and_its_embodied_carbon(self, runs) -> None:
+        """Electricity's factor and energy, then the insulation's footprint and area, numbered by first citation."""
+        _directory, _baseline, package = runs
+        document = json.loads((package / "result.json").read_text(encoding="utf-8"))
+        assert document["value_inputs"] == {"/kpis/emissions_in_kg_co2_per_year": [0, 1], "/kpis/embodied_co2_in_kg": [2, 3]}
+        assert [entry["origin"] for entry in document["input_values"]] == ["SIMULATION_OUTPUT", "DATABASE_ENTRY", "REQUEST", "REQUEST"]
+        request = json.loads((_directory / "package.json").read_text(encoding="utf-8"))
+        for entry in document["input_values"]:
+            assert entry["request_stage"] is None
+            assert entry["request_pointer"] is None or resolve(request, entry["request_pointer"]) is not None
+
+    def test_the_emissions_rest_on_an_ai_estimate_and_a_short_run(self, runs) -> None:
+        """The Irish emission factors are AI estimates nobody checked, and the run is one day."""
+        _directory, baseline, package = runs
+        for job in (baseline, package):
+            kpis = json.loads((job / "result.json").read_text(encoding="utf-8"))["kpis"]
+            assert kpis["emissions_in_kg_co2_per_year"]["partial_reasons"] == ["short_run", "unreviewed_input"]
+            assert kpis["energy_demand_in_kilowatt_hour_per_year"]["partial_reasons"] == ["short_run"]
+
+
+class TestTheCostInputsExample:
+    """The interface bundle's ``cost-inputs.example.json`` is an excerpt of what this run writes."""
+
+    def test_the_example_is_what_the_run_writes(self, runs, priced_document, tmp_path) -> None:
+        """The priced plan's chosen figures with their inputs, and the package's result.json; a stale example names the fresh one."""
+        _directory, _baseline, package = runs
+        written = CostInputsExample.excerpt(priced_document, json.loads((package / "result.json").read_text(encoding="utf-8")))
+        fresh = tmp_path / InterfaceFiles.COST_INPUTS_EXAMPLE_FILENAME
+        fresh.write_text(json.dumps(written, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        assert CostInputsExample.close(InterfaceFiles.cost_inputs_example(), written), f"the example is stale: copy {fresh} over it"
 
 
 class TestTheEquipmentTheHouseAlreadyHas:

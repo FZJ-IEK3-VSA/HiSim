@@ -303,8 +303,10 @@ Exactly today's expressions in today's order of operations, for both specificati
   `"description"`, `adjustment_factor` the description's b and `adjustment_factor_from_tabula_row` false;
   `Building.__init__` reads the floor's factor for the cellar temperature, `__str__` reads the door lines;
 - the window geometries, one per entry of `solar_windows`;
-- maximum demand = (total transmission + H_ve) · (initial internal temperature − heating reference temperature),
-  unless `max_thermal_building_demand_in_watt` is configured;
+- maximum demand = (total transmission + H_ve) · (indoor design temperature − heating reference temperature),
+  unless `max_thermal_building_demand_in_watt` is configured; the design temperature is the fixed
+  `BuildingModelParameters.INDOOR_DESIGN_TEMPERATURE_IN_CELSIUS` (22 °C, formerly the default initial temperature), not
+  the run's initial temperature;
 - refusal R7 unless 0 < H_tr,op < H_tr,ms, with both numbers in the message (D7).
 
 What only a TABULA building has stays set by the TABULA building derivation: `buildingdata_ref`, `windows_directions`,

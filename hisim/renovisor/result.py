@@ -15,14 +15,22 @@ it (requirement R14, decision Q26), and every contract field that could not be p
 under ``missing`` with a reason rather than being filled with a plausible zero (decision R8)::
 
     {
+      "schema_version": 1,
       "translator_version": "...", "calculation_version": {"image_digest": null},
       "contract": {"commit": "...", "files": {...}},
       "base_file": "household_heatpump_building_sizer.grouped.energy_system.yaml",
       "weather_basis": {"location": "IE", "dataset": "NSRDB_15MIN", "year": 2019},
       "period": {"start": "...", "end": "...", "fraction_of_year": 0.0027},
       "kpis": {...},
-      "missing": [{"field": "costs.grant_in_euro", "reason": "..."}]
+      "missing": [{"field": "costs.grant_in_euro", "reason": "..."}],
+      "input_values": [...], "input_sources": [...], "value_inputs": {"/kpis/embodied_co2_in_kg": [2, 3], ...}
     }
+
+``schema_version`` 1 added the version, ``partial_reasons`` on every KPI leaf (``short_run``,
+``unreviewed_input``: an input of the cost database an AI estimated and nobody checked makes a figure ``PARTIAL``;
+``energy_effect_not_simulated``: the package carries out a measure that changes energy use and HiSim does not simulate,
+so the figures it would change leave its effect out) and the three input sections of
+:mod:`hisim.renovisor.result_inputs`; the document stated no version before.
 
 A failure inside the builder is a crash, not a degraded payload: the run's records and its report
 are already on disk and stay there, the outcome becomes ``failed`` with reason code
@@ -46,6 +54,7 @@ from hisim.renovisor.emitters import DesignDaySupply
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.translate import BaseFiles, TranslatedSystem
 from hisim.renovisor.provenance import MissingField, Period
+from hisim.renovisor.result_inputs import ResultInputs
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -286,6 +295,7 @@ class ResultBuilder:
                 else None
             ),
             unread_record_reason=reading.unread_reason,
+            energy_effect_not_simulated=self._translated.report.energy_effect_not_simulated(),
         ).build()
         # No figures, only the reasons: the money moved to economics_result.json in step 10, and
         # `missing` is where the payload says so field by field.
@@ -293,6 +303,7 @@ class ResultBuilder:
 
         missing: List[MissingField] = list(kpis.missing) + list(costs.missing)
         return {
+            "schema_version": ResultInputs.SCHEMA_VERSION,
             "translator_version": TRANSLATOR_VERSION,
             "calculation_version": {"image_digest": self._image_digest},
             "contract": dict(contract),
@@ -301,6 +312,7 @@ class ResultBuilder:
             "period": period.to_json(),
             "kpis": kpis.values,
             "missing": [entry.to_json() for entry in missing],
+            **ResultInputs(kpis.inputs).sections(),
         }
 
     def _country(self) -> str:

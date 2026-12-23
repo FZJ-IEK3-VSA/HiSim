@@ -12,6 +12,7 @@
     "groups",
     "stages",
     "unpriced_investment",
+    "energy_effect_not_simulated",
     "reference",
     "plan",
     "comparison",
@@ -23,7 +24,7 @@
   "properties": {
     "schema_version": {
       "const": 14,
-      "description": "14 since 2026-12-21 (cost provenance step 4, renovisorissues #145, hisim-cost-inputs-payload-6pp4): the document carries the required input_values, input_sources and value_inputs, the inputs behind every figure: value_inputs maps the JSON Pointer of a figure, or of a row or series, to the ids of its inputs; input_values lists every cited input of the cost ledger with its English label, value, unit, origin, evidence and, for a value read from a calculation request, the pointer into that request and the stage whose request it is; input_sources lists every source the inputs cite. No other key changes. 13 since 2026-12-16 (hisim-cost-data-l07.1): every by_subject row carries the required fixed_operation_in_euro (the subject's FIXED_OPERATION NPV, e.g. metering fees and chimney sweeps), separate from maintenance_in_euro, so the row's category columns keep summing to npv_in_euro. 12 since 2026-11-25 (hisim-energy-bill-delta-band-e41f, renovisorissues #95): comparison carries the required energy_bill_year1_delta_in_euro, the year-1 energy bill of the plan minus the reference over every carrier, charges minus feed-in revenue, computed world by world and then sorted; it is stated also when the investment is unknown. 11 since 2026-11-25 (renovisorissues #87, hisim-npv-unpriced-unknown-a0aa): the top-level unpriced_investment replaces comparison.discounted_payback_year_null_reason (same object, the subjects of the plan and the reference), and an evaluation that buys a subject whose price is unknown states null in every figure its investment enters, not only in the payback year: the totals but the written-off sunk cost (investment, NPV, equivalent annual and monthly cost, year-1 monthly cost, levelized cost of heat), the NPV split by group, category and payer but the Energy and CO2 groups, the annual totals and group stacks but Energy and CO2, the cumulative series and the loans; the comparison states null in every difference but the CO2 difference. Before, these figures booked the unpriced subjects at zero. 10 since 2026-11-13 (renovisorissues #87 point 1, hisim-payback-unpriced-null-58d1): comparison carries the required discounted_payback_year_null_reason, and a plan that buys a subject whose price is unknown (a by_subject row of the plan with unpriced true and a measure_id) states null in every end of discounted_payback_year, with the reason naming the subjects; before, such a plan stated a payback year over an investment that booked the unpriced subjects at zero. 9 since 2026-11-13 (renovisorissues #102, hisim-payback-stays-repaid-3c9a): comparison.discounted_payback_year is the first year from which the cumulative discounted difference stays at or below zero until the horizon, null when it ends above zero, and year 0 is a valid value; in 8 it was the first year after 0 the difference reached zero, whatever it did later, so the payback years of 8 and 9 are not comparable. 8 since 2026-10-03 (roadmap/kpi_address_spec.md, hisim-declarative-systems-b3b.1): every by_subject row carries the required source, the KPI source of the HiSim component its subject is (the same object every KPI entry of that component carries in all_kpis.json: import, instance, path, member, assembly, name, display_name, label; path lists every address step outermost first, import and instance are its first step, the path is empty and import and instance are null for a flat energy-system file, name is the subject), or null for a subject that is no HiSim component (an envelope element or measure, a carrier, a synthetic subject such as financing, a measure-only row); the increment a later stage bought for a kept component carries that component's source. 7 since 2026-09-27 (renovisorissues #59, hisim-ryw1): every by_subject row carries the required replaces_subjects, the reference subjects the row's subject replaces (empty for a row no measure created), and the do-nothing reference renews the building fabric: every existing envelope element no measure replaces is a subject envelope_<element> of its own (roof, facade, floor, window, door), kept and renewed like-for-like at the end of its service life (the cost database's life for the class, else the engine's fallback, service_life_origin engine_fallback), dated from its installation_year (mid-life when the request states none), on the reference and on every stage that keeps it; its renewals are unpriced (HiSim prices no envelope work, and no cost band reaches a kept element), so the row states the years and no money. Also in 7: the plan books no anyway-cost credit for what it replaces (full-cost method: the reference pays every end-of-life renewal), so plan totals and comparison deltas of version 6 are not comparable. Also in 7 (renovisorissues #65): every subsidies[] row carries the required max_amount_for_measure_in_euro, the scheme's maximum over all of the row's measure's subjects in its stage; a soft loan with no repayment grant states max_amount_in_euro null, not a zero band; a by_subject row of a subject no stage paid for (kept equipment, a kept envelope element) states stage null on the plan too. 6 since 2026-09-26 (renovisorissues #53, #54): parameters carries the required investment_overrides, the reader's quotes the plan was priced with (each replaces the year-0 investment of the measure's main subject in its stage; the measure's other subjects there are bought at zero), every by_subject row carries the required investment_origin and investment_source, and every subsidies[] row carries the required max_amount_in_euro, the most the scheme can pay for the row's subject whatever the row's status. 5 since 2026-09-26 (renovisorissues #57), a breaking change: parameters.simulation_year is renamed parameters.weather_year (the year of the weather the stages were simulated with; it dates nothing), parameters carries the required plan_start_year (the calendar year of the plan's year 0, or null), and every annual[].calendar_year is plan_start_year + year, null when plan_start_year is null, no longer simulation_year + year. Also in 5: every by_subject row carries the required service_life_origin, installation_year, installation_year_origin and note, service_life_years states the lifetime the engine used whether the cost database or the request gave it, and every measure a stage carries out has a by_subject row, a zero one of its own for a measure the engine prices no subject for (renovisorissues #58). 4 since 2026-09-26: parameters.escalation.energy states the per-carrier rate actually used for every carrier a stage bills and every carrier the plan named, no longer only the stated ones, and parameters carries the required energy_prices (the year-1 prices used, the working price all-in with carbon) and origins (where each came from) (renovisorissues #52). 3 since 2026-09-26: every by_subject row carries the required investment_by_stage, the subject's investment split by the stage that bought it (renovisorissues #48, hisim-fig7). 2 since 2026-09-24: a subsidies[] row the plan awarded states amount_by_year_in_euro and an amount (hisim-economics-engine-cyc.5), and totals and comparison carry the headline monthly_equivalent_cost_in_euro / monthly_equivalent_cost_delta_in_euro (hisim-economics-engine-cyc.6)."
+      "description": "14 since 2026-12-21 (cost provenance step 4, renovisorissues #145, hisim-cost-inputs-payload-6pp4): the document carries the required input_values, input_sources and value_inputs, the inputs behind every figure: value_inputs maps the JSON Pointer of a figure, or of a row or series, to the ids of its inputs; input_values lists every cited input of the cost ledger with its English label, value, unit, origin, evidence and, for a value read from a calculation request, the pointer into that request and the stage whose request it is; input_sources lists every source the inputs cite. Also in 14: every by_subject row carries the required energy_effect_not_simulated, and the document the required top-level energy_effect_not_simulated, which name the measures that change energy use without HiSim simulating it and the figures and years that leave their effect out. The figures of a plan with a later stage differ from 13 without a change of a key: annual[].stage and the running costs change to a stage in the year after its from_year, a rent increase lasts after the next stage starts, and a part that is no longer in the house has no residual value. No other key changes. 13 since 2026-12-16 (hisim-cost-data-l07.1): every by_subject row carries the required fixed_operation_in_euro (the subject's FIXED_OPERATION NPV, e.g. metering fees and chimney sweeps), separate from maintenance_in_euro, so the row's category columns keep summing to npv_in_euro. 12 since 2026-11-25 (hisim-energy-bill-delta-band-e41f, renovisorissues #95): comparison carries the required energy_bill_year1_delta_in_euro, the year-1 energy bill of the plan minus the reference over every carrier, charges minus feed-in revenue, computed world by world and then sorted; it is stated also when the investment is unknown. 11 since 2026-11-25 (renovisorissues #87, hisim-npv-unpriced-unknown-a0aa): the top-level unpriced_investment replaces comparison.discounted_payback_year_null_reason (same object, the subjects of the plan and the reference), and an evaluation that buys a subject whose price is unknown states null in every figure its investment enters, not only in the payback year: the totals but the written-off sunk cost (investment, NPV, equivalent annual and monthly cost, year-1 monthly cost, levelized cost of heat), the NPV split by group, category and payer but the Energy and CO2 groups, the annual totals and group stacks but Energy and CO2, the cumulative series and the loans; the comparison states null in every difference but the CO2 difference. Before, these figures booked the unpriced subjects at zero. 10 since 2026-11-13 (renovisorissues #87 point 1, hisim-payback-unpriced-null-58d1): comparison carries the required discounted_payback_year_null_reason, and a plan that buys a subject whose price is unknown (a by_subject row of the plan with unpriced true and a measure_id) states null in every end of discounted_payback_year, with the reason naming the subjects; before, such a plan stated a payback year over an investment that booked the unpriced subjects at zero. 9 since 2026-11-13 (renovisorissues #102, hisim-payback-stays-repaid-3c9a): comparison.discounted_payback_year is the first year from which the cumulative discounted difference stays at or below zero until the horizon, null when it ends above zero, and year 0 is a valid value; in 8 it was the first year after 0 the difference reached zero, whatever it did later, so the payback years of 8 and 9 are not comparable. 8 since 2026-10-03 (roadmap/kpi_address_spec.md, hisim-declarative-systems-b3b.1): every by_subject row carries the required source, the KPI source of the HiSim component its subject is (the same object every KPI entry of that component carries in all_kpis.json: import, instance, path, member, assembly, name, display_name, label; path lists every address step outermost first, import and instance are its first step, the path is empty and import and instance are null for a flat energy-system file, name is the subject), or null for a subject that is no HiSim component (an envelope element or measure, a carrier, a synthetic subject such as financing, a measure-only row); the increment a later stage bought for a kept component carries that component's source. 7 since 2026-09-27 (renovisorissues #59, hisim-ryw1): every by_subject row carries the required replaces_subjects, the reference subjects the row's subject replaces (empty for a row no measure created), and the do-nothing reference renews the building fabric: every existing envelope element no measure replaces is a subject envelope_<element> of its own (roof, facade, floor, window, door), kept and renewed like-for-like at the end of its service life (the cost database's life for the class, else the engine's fallback, service_life_origin engine_fallback), dated from its installation_year (mid-life when the request states none), on the reference and on every stage that keeps it; its renewals are unpriced (HiSim prices no envelope work, and no cost band reaches a kept element), so the row states the years and no money. Also in 7: the plan books no anyway-cost credit for what it replaces (full-cost method: the reference pays every end-of-life renewal), so plan totals and comparison deltas of version 6 are not comparable. Also in 7 (renovisorissues #65): every subsidies[] row carries the required max_amount_for_measure_in_euro, the scheme's maximum over all of the row's measure's subjects in its stage; a soft loan with no repayment grant states max_amount_in_euro null, not a zero band; a by_subject row of a subject no stage paid for (kept equipment, a kept envelope element) states stage null on the plan too. 6 since 2026-09-26 (renovisorissues #53, #54): parameters carries the required investment_overrides, the reader's quotes the plan was priced with (each replaces the year-0 investment of the measure's main subject in its stage; the measure's other subjects there are bought at zero), every by_subject row carries the required investment_origin and investment_source, and every subsidies[] row carries the required max_amount_in_euro, the most the scheme can pay for the row's subject whatever the row's status. 5 since 2026-09-26 (renovisorissues #57), a breaking change: parameters.simulation_year is renamed parameters.weather_year (the year of the weather the stages were simulated with; it dates nothing), parameters carries the required plan_start_year (the calendar year of the plan's year 0, or null), and every annual[].calendar_year is plan_start_year + year, null when plan_start_year is null, no longer simulation_year + year. Also in 5: every by_subject row carries the required service_life_origin, installation_year, installation_year_origin and note, service_life_years states the lifetime the engine used whether the cost database or the request gave it, and every measure a stage carries out has a by_subject row, a zero one of its own for a measure the engine prices no subject for (renovisorissues #58). 4 since 2026-09-26: parameters.escalation.energy states the per-carrier rate actually used for every carrier a stage bills and every carrier the plan named, no longer only the stated ones, and parameters carries the required energy_prices (the year-1 prices used, the working price all-in with carbon) and origins (where each came from) (renovisorissues #52). 3 since 2026-09-26: every by_subject row carries the required investment_by_stage, the subject's investment split by the stage that bought it (renovisorissues #48, hisim-fig7). 2 since 2026-09-24: a subsidies[] row the plan awarded states amount_by_year_in_euro and an amount (hisim-economics-engine-cyc.5), and totals and comparison carry the headline monthly_equivalent_cost_in_euro / monthly_equivalent_cost_delta_in_euro (hisim-economics-engine-cyc.6)."
     },
     "engine": {
       "type": "object",
@@ -211,7 +212,11 @@
         "properties": {
           "index": {"type": "integer", "minimum": 0},
           "label": {"type": "string"},
-          "from_year": {"type": "integer", "minimum": 0},
+          "from_year": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The year the stage is paid for and installed in. Its energy use, running costs, CO2 and rent increase count from the year after, for every start year: a purchase of year 0 saves from year 1, one of year 4 from year 5. A stage of the last year is paid for and keeps its residual value, but saves nothing."
+          },
           "job_id": {"type": ["string", "null"]},
           "measures": {"type": "array", "items": {"type": "string"}}
         }
@@ -238,6 +243,7 @@
         "note": {"type": "string"}
       }
     },
+    "energy_effect_not_simulated": {"$ref": "#/$defs/energyEffectNotSimulated"},
     "reference": {"$ref": "#/$defs/evaluation"},
     "plan": {"$ref": "#/$defs/evaluation"},
     "comparison": {
@@ -290,10 +296,8 @@
     },
     "input_values": {
       "type": "array",
-      "description": "Every input that at least one list of `value_inputs` cites, in ascending id order.",
-      "items": {
-        "$ref": "#/$defs/inputValue"
-      }
+      "description": "Every input that at least one list of `value_inputs` cites, in ascending id order. An input that points into a request names the stage whose request it is.",
+      "items": {"$ref": "#/$defs/economicsResultInputValue"}
     },
     "input_sources": {
       "type": "array",
@@ -320,6 +324,59 @@
     }
   },
   "$defs": {
+    "energyEffectNotSimulated": {
+      "description": "Which figures leave out the effect on energy use of a measure HiSim does not simulate, or null when the plan carries out none. A measure that changes energy use but has no physics in HiSim yet (hydraulic balancing lowers the use, an air conditioner raises it) is priced, so its investment, maintenance and replacements are in every figure, while the energy the plan is priced with is simulated without it. Nothing is withheld: each figure is the price of the plan with its energy as simulated, and `figures` and `series` mark exactly those that simulating the effect would change. The by_subject rows of the measures state energy_effect_not_simulated true.",
+      "type": ["object", "null"],
+      "required": ["code", "measure_ids", "figures", "series", "note"],
+      "additionalProperties": false,
+      "properties": {
+        "code": {"type": "string", "enum": ["energy_effect_not_simulated"]},
+        "measure_ids": {
+          "description": "The catalogue measures whose effect on energy use is missing, sorted; each is the measure_id of a by_subject row of the plan.",
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string"}
+        },
+        "figures": {
+          "description": "The JSON Pointers of the figures the missing effect would change. A pointer covers everything beneath it. A figure is named when it rests on simulated energy of a year in which the house is run with such a measure, from the year after its stage starts on, so a year-1 figure is named only when that stage starts in year 0, and a figure of the reference only when the measure is part of stage 0. A difference of `comparison` is named when it rests on a year in which the house is run in a stage after stage 0; before, both sides lack the same effect. No investment is ever named, and no figure that is null for want of a price. Empty when no published figure rests on the affected energy.",
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "series": {
+          "description": "The marked years of the annual series, whose rows are the years 0..T: the figure `member` of every row from `from_year` to `to_year` is marked, and a row outside every range is complete. Example: {\"series\": \"/plan/annual\", \"member\": \"/by_group/Energy\", \"from_year\": 4, \"to_year\": 20} marks /plan/annual/4/by_group/Energy to /plan/annual/20/by_group/Energy. `member` is empty for a series of bare figures (co2/by_year_in_kg).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "series",
+              "member",
+              "from_year",
+              "to_year"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "series": {
+                "type": "string",
+                "description": "The JSON Pointer of the array."
+              },
+              "member": {
+                "type": "string",
+                "description": "The rest of the pointer beneath one row."
+              },
+              "from_year": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "to_year": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "note": {"type": "string"}
+      }
+    },
     "band": {
       "description": "One amount in the engine's three uncertainty slots.",
       "type": "object",
@@ -451,6 +508,7 @@
               "measure_id",
               "stage",
               "unpriced",
+              "energy_effect_not_simulated",
               "npv_in_euro",
               "investment_in_euro",
               "investment_origin",
@@ -515,6 +573,10 @@
                 "description": "On the plan, the stage the row is attributed to: the last stage that paid for the subject, or, for a row of a measure the engine prices no subject for, the first stage carrying the measure out; null for a subject no stage paid for and on every reference row."
               },
               "unpriced": {"type": "boolean"},
+              "energy_effect_not_simulated": {
+                "type": "boolean",
+                "description": "True on the row of a measure that changes energy use without HiSim simulating it: the row's cost is counted, and the measure's effect on energy use is missing from every figure the top-level energy_effect_not_simulated names. On the reference only a measure of stage 0 can be true; false on every other row."
+              },
               "npv_in_euro": {"$ref": "#/$defs/band"},
               "investment_in_euro": {
                 "$ref": "#/$defs/band",
@@ -522,7 +584,7 @@
               },
               "investment_origin": {
                 "enum": ["reader_quote", "included_in_reader_quote", "request", "cost_database", null],
-                "description": "Where the purchase the row describes was priced from (on the plan the purchase of the row's stage, on the reference stage 0's): the reader's quote from parameters.investment_overrides, as the measure's main subject (reader_quote); within that quote, as a further subject of the quoted measure, bought at zero (included_in_reader_quote); the request's own price (request); the cost database (cost_database). Null on a carrier row, an unpriced row and a measure-only row."
+                "description": "Where the purchase the row describes was priced from (on the plan the purchase of the row's stage, on the reference stage 0's): the reader's quote from parameters.investment_overrides, as the measure's main subject (reader_quote); within that quote, as a further subject of the quoted measure, bought at zero (included_in_reader_quote); the request's own price (request); the cost database, or HiSim's envelope cost overlay for an envelope measure (cost_database). Null on a carrier row, an unpriced row and a measure-only row."
               },
               "investment_source": {
                 "type": ["string", "null"],
@@ -613,7 +675,11 @@
                 "type": ["integer", "null"],
                 "description": "parameters.plan_start_year + year; null when the plan states no start year."
               },
-              "stage": {"type": "integer", "minimum": 0},
+              "stage": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The stage the house is run in during the year, whose energy use and running costs the year has: on the plan the last stage with from_year below the year, and in year 0 the last stage with from_year 0; always 0 on the reference. In the year a stage starts, its purchases are in the totals and the events (stage_start, investment), while this is still the stage before."
+              },
               "total_nominal_in_euro": {"$ref": "#/$defs/investmentDependentBand"},
               "total_discounted_in_euro": {"$ref": "#/$defs/investmentDependentBand"},
               "by_group": {"$ref": "#/$defs/groupStack"},
@@ -761,9 +827,19 @@
         }
       }
     },
+    "economicsResultInputValue": {
+      "description": "An entry of `input_values` in economics_result.json: an input that points into a calculation request names the stage whose request it is, since each stage of a plan is translated from a request of its own.",
+      "allOf": [
+        {"$ref": "#/$defs/inputValue"},
+        {
+          "if": {"properties": {"request_pointer": {"type": "string"}}},
+          "then": {"properties": {"request_stage": {"type": "integer"}}}
+        }
+      ]
+    },
     "inputValue": {
       "type": "object",
-      "description": "One record of the cost engine's provenance ledger that a figure of this document was computed from: one resolved number or categorical choice. Its id is the record's index in the cost_provenance.json written beside the document.",
+      "description": "One recorded input that a figure of this document was computed from: one resolved number or categorical choice. The same definition serves economics_result.json and result.json (the interface bundle's cost-inputs.schema.json).",
       "required": [
         "id",
         "parameter",
@@ -788,7 +864,7 @@
         "id": {
           "type": "integer",
           "minimum": 0,
-          "description": "The id `value_inputs` cites: the record's index in the cost_provenance.json written beside the document."
+          "description": "The id `value_inputs` cites. In economics_result.json the record's index in the cost_provenance.json written beside the document; in result.json, whose inputs come from two ledgers, the document's own number, 0, 1, 2, ... in order of first citation."
         },
         "parameter": {
           "type": "string",
@@ -831,7 +907,7 @@
             "SIMULATION_OUTPUT",
             "IN_MEMORY_DEFINITION"
           ],
-          "description": "Where the value came from. DATABASE_ENTRY: HiSim's cost database or subsidy catalogue. ENGINE_DEFAULT: a default of the cost engine. REQUEST: the calculation request. CONFIG_OVERRIDE: a value stated by whoever set the calculation up, in place of a database value or an engine default (the horizon and interest rate of the pricing parameters, a reader's quote, an assumption of the translator). SCENARIO_OVERLAY: a what-if value of a scenario. SIMULATION_OUTPUT: a quantity the simulation computed. IN_MEMORY_DEFINITION: a contract term defined in code."
+          "description": "Where the value came from. DATABASE_ENTRY: HiSim's cost database, envelope cost overlay or subsidy catalogue. ENGINE_DEFAULT: a default of the cost engine. REQUEST: the calculation request. CONFIG_OVERRIDE: a value stated by whoever set the calculation up, in place of a database value or an engine default (the horizon and interest rate of the pricing parameters, a reader's quote, an assumption of the translator). SCENARIO_OVERLAY: a what-if value of a scenario. SIMULATION_OUTPUT: a quantity the simulation computed. IN_MEMORY_DEFINITION: a contract term defined in code."
         },
         "evidence_class": {
           "enum": [
@@ -867,7 +943,7 @@
             "device_only",
             null
           ],
-          "description": "What a device price of the cost database covers; stated on the `specific_investment` of a device row, null on every other input."
+          "description": "What a price HiSim sourced covers; stated on the `specific_investment` of a device row and on an investment priced from the envelope cost overlay, null on every other input."
         },
         "source_ids": {
           "type": "array",
@@ -928,7 +1004,7 @@
             "null"
           ],
           "minimum": 0,
-          "description": "The index of the stage (`stages[].index`) whose calculation request `request_pointer` points into, since each stage of a plan is translated from a request of its own; null exactly when `request_pointer` is null."
+          "description": "In economics_result.json, the index of the stage (`stages[].index`) whose calculation request `request_pointer` points into, since each stage of a plan is translated from a request of its own; stated exactly when `request_pointer` is. Null in result.json, which answers one request, and beside a null `request_pointer`."
         }
       },
       "allOf": [
@@ -1169,18 +1245,11 @@
           "if": {
             "properties": {
               "request_pointer": {
-                "type": "string"
+                "type": "null"
               }
             }
           },
           "then": {
-            "properties": {
-              "request_stage": {
-                "type": "integer"
-              }
-            }
-          },
-          "else": {
             "properties": {
               "request_stage": {
                 "type": "null"

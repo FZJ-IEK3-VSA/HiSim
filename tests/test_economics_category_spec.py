@@ -13,7 +13,7 @@ from typing import Any, Dict, List
 
 import pytest
 
-from hisim.economics import actors, plausibility, presentation_style, staged, staged_document, timeline, views
+from hisim.economics import actors, plausibility, presentation_style, staged, staged_document, staged_figures, timeline, views
 from hisim.economics.actors import AllocationContext, DE2024Ruleset, Co2CostSplitTier, allocation_entries_for_target
 from hisim.economics.calculators.categories import EngineCategoryRules
 from hisim.economics.catalog_entries import CostDataError
@@ -128,9 +128,14 @@ class TestDerivedCategoryViews:
         assert views.ViewCategories.BILL_CATEGORIES is CategoryRules.BILL_CATEGORIES
         assert plausibility.PlausibilityCategories.BILL_CATEGORIES is CategoryRules.BILL_CATEGORIES
 
+    def test_every_cost_category_has_a_group(self):
+        """A category added to the engine without a stack breaks the document's sums."""
+        for category in CostCategory:
+            assert isinstance(staged_figures.CostGroups.of(category), staged_document.CostGroup)
+
     def test_document_groups_and_display_groups_cover_every_category(self):
         """Both group maps are total and keep their published group orders."""
-        assert set(staged_document.CostGroups.BY_CATEGORY) == set(CostCategory)
+        assert set(staged_figures.CostGroups.BY_CATEGORY) == set(CostCategory)
         assert set(presentation_style.PresentationStyle.CATEGORY_TO_GROUP) == set(CostCategory)
         assert [group.value for group in staged_document.CostGroup] == [
             "Investment & financing",
@@ -193,7 +198,7 @@ class TestDerivedCategoryViews:
             CostCategory.FIXED_OPERATION: 7,
             CostCategory.MODERNIZATION_LEVY: 7,
         }
-        assert staged_document.CostGroups.BY_CATEGORY == {
+        assert staged_figures.CostGroups.BY_CATEGORY == {
             CostCategory.INVESTMENT: staged_document.CostGroup.INVESTMENT_AND_FINANCING,
             CostCategory.PLANNING: staged_document.CostGroup.INVESTMENT_AND_FINANCING,
             CostCategory.REMOVAL: staged_document.CostGroup.INVESTMENT_AND_FINANCING,
@@ -215,7 +220,7 @@ class TestDerivedCategoryViews:
             CostCategory.FIXED_OPERATION: staged_document.CostGroup.MAINTENANCE_AND_OPERATION,
             CostCategory.MODERNIZATION_LEVY: staged_document.CostGroup.LEVY_AND_TRANSFERS,
         }
-        assert staged_document.CostGroups.of(CostCategory.MODERNIZATION_LEVY) is staged_document.CostGroup.LEVY_AND_TRANSFERS
+        assert staged_figures.CostGroups.of(CostCategory.MODERNIZATION_LEVY) is staged_document.CostGroup.LEVY_AND_TRANSFERS
         assert presentation_style.group_of(CostCategory.MODERNIZATION_LEVY) == 7
 
     def test_statement_view_tables(self):

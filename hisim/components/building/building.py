@@ -15,18 +15,13 @@ import pandas as pd
 from hisim import component as cp
 from hisim import loadtypes as lt
 from hisim import log, utils
-from hisim.caching import CacheClient, CacheEntry, CacheKey
 from hisim.components.building.config import BuildingConfig
 from hisim.components.building.information import BuildingInformation
 from hisim.components.building.rc_network import BuildingRcNetwork
-# The module object itself is what the cache key is fingerprinted from: ``CacheKey.for_producer``
-# walks its import closure and hashes the source of everything in it, the window optics included, so
-# an edit to the calculation changes the key without anyone declaring anything.
-from hisim.components.building import solar_gains
-from hisim.components.building.solar_gains import SolarGainsInputs, WindowGeometry, produce_solar_gains
+from hisim.components.building.preparation import SolarGainSeries
 from hisim.components.heating_curve import HeatingCurveController
-from hisim.components.weather import Weather
 from hisim.loadtypes import OutputPostprocessingRules
+from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass, KpiHelperClass
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
@@ -367,9 +362,9 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         self.set_heating_temperature_in_celsius: float = math.nan
         self.set_cooling_temperature_in_celsius: float = math.nan
 
-        #: The produced solar-gain series, one value per timestep. ``None`` until the first
-        #: simulated timestep fetches it; see :meth:`fetch_solar_heat_gains_through_windows`.
-        self.solar_heat_gain_through_windows: Optional[List[float]] = None
+        #: The solar gains through the windows over the run's window, a reference to the calculation's prepared
+        #: result. Set in :meth:`i_prepare_simulation`.
+        self.solar_gain_series: SolarGainSeries
         #: Whether the first simulated timestep has checked the internal-heat-gain inputs yet; see
         #: :meth:`warn_about_unconnected_internal_heat_gains`.
         self.internal_heat_gain_inputs_checked: bool = False
@@ -1041,8 +1036,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     def i_simulate(self, timestep: int, stsv: cp.SingleTimeStepValues, force_convergence: bool) -> None:
         """Simulate the thermal behaviour of the building."""
 
-        if self.solar_heat_gain_through_windows is None:
-            self.solar_heat_gain_through_windows = self.fetch_solar_heat_gains_through_windows()
         if not self.internal_heat_gain_inputs_checked:
             self.warn_about_unconnected_internal_heat_gains()
             # The wiring has grown every dynamic input by now; their order is the summation order of the channel.
@@ -1086,7 +1079,8 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
         indoor_air_temperature_at_start_of_step_in_celsius = self.state.indoor_air_temperature_in_celsius
 
         # Performs calculations
-        solar_heat_gain_through_windows_in_watt = self.solar_heat_gain_through_windows[timestep]
+        # item() gives a Python float, with which the step's arithmetic is faster than with a numpy scalar.
+        solar_heat_gain_through_windows_in_watt = self.solar_gain_series.solar_gain_through_windows_in_watt.item(timestep)
 
         # calc total thermal power to building from all heat sources
 
@@ -1443,7 +1437,13 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     def i_prepare_simulation(
         self,
     ) -> None:
-        """Prepare the simulation."""
+        """Look the solar gains through the windows up in the calculation's prepared series.
+
+        The preparation phase read or computed them before sizing (``BUILDING_SOLAR_GAIN_SERIES``,
+        :class:`hisim.components.building.preparation.SolarGainsStep`). A building whose configuration did not pass the phase
+        raises :class:`hisim.preparation.store.SeriesNotPreparedError`.
+        """
+        self.solar_gain_series = self.prepared_series.result_for(self.component_name, PreparedKind.BUILDING_SOLAR_GAIN_SERIES)
 
     def warn_about_unconnected_internal_heat_gains(self) -> None:
         """Warn about each internal-heat-gain input that the finished wiring left unconnected.
@@ -1467,139 +1467,6 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
                 f"Building '{self.component_name}': the 'HeatingByDevices' input is not "
                 "connected. Internal heat gains from devices default to 0 W."
             )
-
-    def fetch_solar_heat_gains_through_windows(self) -> List[float]:
-        """Fetch the whole solar-gain series -- from the cache when it is there, from the producer when it is not.
-
-        Called once, from the first simulated timestep, rather than from
-        :meth:`i_prepare_simulation`: sixteen of the eighteen system setups that build a Building add
-        it to the Simulator *before* the Weather, and ``prepare_calculation`` walks the components in
-        the order the setup added them, so at prepare time the weather series are not published yet.
-        Reordering those setups would change the order the convergence loop evaluates the components
-        in, and with it their results, which is not a thing this change is allowed to do. By the first
-        timestep every component has been prepared, so the series and the key identifying them are
-        there.
-
-        It is still "compute, write, then simulate": the whole series is produced and filed before the
-        first value of it is used, which is what retires the deferred write of spec §12 -- the legacy
-        cache was filled during ``i_simulate`` and written only at the last timestep, so an
-        interrupted run cached nothing.
-
-        Returns:
-            List[float]: the gains in watt, one value per timestep.
-        """
-        calculation_inputs = self.build_solar_gains_inputs()
-        entry = self.cache_entry(calculation_inputs)
-        if entry.exists:
-            log.information(f"Building solar gains cache hit: {entry.path}")
-            cached_series = pd.read_csv(entry.path, sep=",", decimal=".")
-            cached_gains_in_watt: List[float] = cached_series[solar_gains.SERIES_COLUMN].tolist()
-            return cached_gains_in_watt
-        log.information(f"Building solar gains cache miss: computing them and filing them at {entry.path}")
-        produced_series = produce_solar_gains(calculation_inputs)
-        with entry.writing() as temporary_cache_filepath:
-            produced_series.to_csv(
-                temporary_cache_filepath,
-                sep=",",
-                decimal=".",
-                index=False,
-            )
-        produced_gains_in_watt: List[float] = produced_series[solar_gains.SERIES_COLUMN].tolist()
-        return produced_gains_in_watt
-
-    def build_solar_gains_inputs(self) -> SolarGainsInputs:
-        """Build the DTO the solar-gains producer is a pure function of.
-
-        The windows enter as the plain numbers :meth:`get_windows` collected, the weather as the six
-        series it publishes plus the artifact key that says which series they are: the key is the
-        material, the series are the payload that travels with it (spec §3.1). Nothing the component
-        keeps to itself -- its name, its setpoints, its costs, its display settings -- is part of the
-        calculation and therefore part of its key.
-
-        Returns:
-            SolarGainsInputs: the producer's single argument.
-        """
-        return SolarGainsInputs(
-            weather_artifact_key=self.weather_artifact_key(),
-            year=self.my_simulation_parameters.year,
-            seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
-            timesteps=self.my_simulation_parameters.timesteps,
-            window_start=self.my_simulation_parameters.start_date.isoformat(),
-            windows=self.window_geometries,
-            azimuth_in_degrees=self.published_weather_series(Weather.RUN_WINDOW_AZIMUTH),
-            direct_normal_irradiance_in_watt_per_square_meter=self.published_weather_series(
-                Weather.RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE
-            ),
-            diffuse_horizontal_irradiance_in_watt_per_square_meter=self.published_weather_series(
-                Weather.RUN_WINDOW_DIFFUSE_HORIZONTAL_IRRADIANCE
-            ),
-            global_horizontal_irradiance_in_watt_per_square_meter=self.published_weather_series(
-                Weather.RUN_WINDOW_GLOBAL_HORIZONTAL_IRRADIANCE
-            ),
-            direct_normal_irradiance_extra_in_watt_per_square_meter=self.published_weather_series(
-                Weather.RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE_EXTRA
-            ),
-            apparent_zenith_in_degrees=self.published_weather_series(Weather.RUN_WINDOW_APPARENT_ZENITH),
-        )
-
-    def weather_artifact_key(self) -> str:
-        """Return the digest identifying the weather series this building computes its gains from.
-
-        Returns:
-            str: the artifact key the Weather published.
-
-        Raises:
-            KeyError: if no weather component published one. The gains are a function of the weather,
-                and a key that did not say which weather would be shared between buildings that do not
-                have the same one -- so a missing key stops the run instead of guessing.
-        """
-        if not self.simulation_repository.entry_exists(Weather.SERIES_ARTIFACT_KEY):
-            raise KeyError(
-                f"Building '{self.component_name}': no weather series were published under "
-                f"'{Weather.SERIES_ARTIFACT_KEY}'. The solar gains through the windows are computed from "
-                "the weather series, so a weather component has to take part in the simulation and to "
-                "publish them in its i_prepare_simulation."
-            )
-        return str(self.simulation_repository.get_entry(Weather.SERIES_ARTIFACT_KEY))
-
-    def published_weather_series(self, key: str) -> Tuple[float, ...]:
-        """Return one weather series the Weather published over the run's window, as an immutable tuple.
-
-        Args:
-            key: the repository key, one of the ``Weather.RUN_WINDOW_*`` names.
-
-        Returns:
-            Tuple[float, ...]: the series, one value per timestep of the run.
-
-        Raises:
-            KeyError: if the series is missing although the artifact key is there, which would mean a
-                weather that publishes half of what this component reads.
-        """
-        if not self.simulation_repository.entry_exists(key):
-            raise KeyError(
-                f"Building '{self.component_name}': the weather series '{key}' was not published, "
-                "although the weather artifact key was. The Building reads six series; a weather that "
-                "publishes fewer of them cannot drive it."
-            )
-        # As Python floats, which the solar-gains producer computes with value by value.
-        return tuple(np.asarray(self.simulation_repository.get_entry(key)).tolist())
-
-    def cache_entry(self, calculation_inputs: SolarGainsInputs) -> CacheEntry:
-        """Look the produced series up in the cache under the key of the producer that makes it.
-
-        The key is ``sha256(artifact kind : code fingerprint : third-party fingerprint : DTO JSON)``
-        (``roadmap/cache_service_spec.md`` §3), and the DTO JSON names the weather by its own key, so
-        the two compose Merkle-style: a changed weather file, a changed station or an edit to the
-        weather calculation moves this entry as well.
-
-        Args:
-            calculation_inputs: the DTO from :meth:`build_solar_gains_inputs`.
-
-        Returns:
-            CacheEntry: where the entry is or will be, and whether it is there.
-        """
-        key = CacheKey.for_producer(solar_gains.ARTIFACT_KIND, solar_gains, calculation_inputs)
-        return CacheClient.from_environment().lookup_producer(key, self.my_simulation_parameters.cache_locations())
 
     def i_restore_state(
         self,
@@ -1662,71 +1529,10 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
             * self.my_building_information.total_internal_surface_area_in_m2
         )
 
-        # Get windows
-        self.window_geometries, self.total_scaled_windows_area = self.get_windows()
-
-    def get_windows(
-        self,
-    ) -> Tuple[Tuple[WindowGeometry, ...], float]:
-        """Retrieve data about windows sizes.
-
-        Returns the geometry of every window as plain numbers rather than as
-        :class:`hisim.components.building.window.Window` objects: the optics live in the solar-gains
-        producer now, and these seven numbers per window are exactly what travels in its calculation
-        DTO and therefore in its cache key.
-
-        Returns:
-            Tuple[Tuple[WindowGeometry, ...], float]: the windows and their total scaled area in m².
-        """
-
-        windows = []
-        total_windows_area = 0.0
-        south_angle = 180
-
-        windows_azimuth_angles = {
-            "South": south_angle,
-            "East": south_angle - 90,
-            "North": south_angle - 180,
-            "West": south_angle + 90,
-            "Horizontal": None,
-        }
-
-        reduction_factor_for_non_perpedicular_radiation = (
-            self.my_building_information.reduction_factor_for_non_perpedicular_radiation
-        )
-        reduction_factor_for_frame_area_fraction_of_window = (
-            self.my_building_information.reduction_factor_for_frame_area_fraction_of_window
-        )
-        reduction_factor_for_external_vertical_shading = (
-            self.my_building_information.reduction_factor_for_external_vertical_shading
-        )
-        total_solar_energy_transmittance_for_perpedicular_radiation = (
-            self.my_building_information.total_solar_energy_transmittance_for_perpedicular_radiation
-        )
-
-        for index, windows_direction in enumerate(self.my_building_information.windows_directions):
-            if windows_direction == "Horizontal":
-                window_tilt_angle = 0.0
-            else:
-                window_tilt_angle = 90.0
-
-            azimuth_angle = windows_azimuth_angles[windows_direction]
-            azimuth_angle_in_degrees = None if azimuth_angle is None else float(azimuth_angle)
-            windows.append(
-                WindowGeometry(
-                    tilt_angle_in_degrees=window_tilt_angle,
-                    azimuth_angle_in_degrees=azimuth_angle_in_degrees,
-                    area_in_m2=float(self.my_building_information.scaled_window_areas_in_m2[index]),
-                    frame_area_fraction_reduction_factor=float(reduction_factor_for_frame_area_fraction_of_window),
-                    glass_solar_transmittance=float(total_solar_energy_transmittance_for_perpedicular_radiation),
-                    nonperpendicular_reduction_factor=float(reduction_factor_for_non_perpedicular_radiation),
-                    external_shading_vertical_reduction_factor=float(reduction_factor_for_external_vertical_shading),
-                )
-            )
-
-            total_windows_area += self.my_building_information.scaled_window_areas_in_m2[index]
-
-        return tuple(windows), total_windows_area
+        #: The area of all windows, added direction by direction, in m².
+        self.total_scaled_windows_area = 0.0
+        for window_area_in_m2 in self.my_building_information.scaled_window_areas_in_m2:
+            self.total_scaled_windows_area += window_area_in_m2
 
     def __str__(
         self,

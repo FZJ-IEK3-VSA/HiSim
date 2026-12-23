@@ -11,6 +11,8 @@ import dataclasses
 import math
 from typing import Dict, List, NamedTuple
 
+import numpy as np
+import pandas as pd
 import pytest
 
 from hisim import component as cp
@@ -22,8 +24,8 @@ from hisim.components.air_conditioner import (
     AirConditionerControllerState,
 )
 from hisim.components.building import Building, BuildingConfig, BuildingInformation
-from hisim.components.weather import Weather
 from hisim.config import ComponentID
+from hisim.preparation.step import PreparedResult
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 from tests.test_building_one_day_snapshot import OneDaySnapshot, SyntheticDayProfiles
@@ -57,7 +59,7 @@ class AiredBuilding:
     ) -> None:
         """Build and wire the building and save the given temperatures, in °C, and windows as its start-of-step state."""
         self.building = Building(config=config, my_simulation_parameters=OneDaySnapshot.simulation_parameters())
-        self.building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
+        OneDaySnapshot.hand_over_the_synthetic_day(self.building)
         self.source_outputs = OneDaySnapshot.wire_synthetic_inputs(self.building, variant_name)
         fft.add_global_index_of_components([*self.source_outputs.values(), self.building])
         self.stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*self.source_outputs.values(), self.building]))
@@ -653,25 +655,17 @@ class HotWeekResolution:
             window_closing_temperature_in_celsius=22.0,
         )
         building = Building(config=config, my_simulation_parameters=simulation_parameters)
-        repository = cp.SimRepository()
-        repository.set_entry(
-            Weather.SERIES_ARTIFACT_KEY, f"{cls.ARTIFACT_KEY_PREFIX}-{seconds_per_timestep}s"
+        weather = dataclasses.replace(
+            fft.synthetic_weather_year(timestep_count, seconds_per_timestep),
+            standard_time_labels=pd.date_range(simulation_parameters.start_date, periods=timestep_count, freq=f"{seconds_per_timestep}s"),
+            azimuth_in_degrees=np.array(forcing["azimuth"]),
+            apparent_zenith_in_degrees=np.array(forcing["apparent_zenith"]),
+            direct_normal_irradiance_in_watt_per_square_meter=np.array(forcing["direct_normal_irradiance"]),
+            direct_normal_irradiance_extra_in_watt_per_square_meter=np.array(forcing["direct_normal_irradiance_extra"]),
+            diffuse_horizontal_irradiance_in_watt_per_square_meter=np.array(forcing["diffuse_horizontal_irradiance"]),
+            global_horizontal_irradiance_in_watt_per_square_meter=np.array(forcing["global_horizontal_irradiance"]),
         )
-        repository.set_entry(Weather.RUN_WINDOW_AZIMUTH, forcing["azimuth"])
-        repository.set_entry(Weather.RUN_WINDOW_APPARENT_ZENITH, forcing["apparent_zenith"])
-        repository.set_entry(
-            Weather.RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE, forcing["direct_normal_irradiance"]
-        )
-        repository.set_entry(
-            Weather.RUN_WINDOW_DIRECT_NORMAL_IRRADIANCE_EXTRA, forcing["direct_normal_irradiance_extra"]
-        )
-        repository.set_entry(
-            Weather.RUN_WINDOW_DIFFUSE_HORIZONTAL_IRRADIANCE, forcing["diffuse_horizontal_irradiance"]
-        )
-        repository.set_entry(
-            Weather.RUN_WINDOW_GLOBAL_HORIZONTAL_IRRADIANCE, forcing["global_horizontal_irradiance"]
-        )
-        building.set_sim_repo(repository)
+        OneDaySnapshot.hand_over_weather(building, PreparedResult(key=f"{cls.ARTIFACT_KEY_PREFIX}-{seconds_per_timestep}s", result=weather))
         source_outputs = OneDaySnapshot.wire_synthetic_inputs(building, OneDaySnapshot.DEFAULT_VARIANT_NAME)
         fft.add_global_index_of_components([*source_outputs.values(), building])
         stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs.values(), building]))

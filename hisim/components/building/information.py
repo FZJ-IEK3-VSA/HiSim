@@ -9,7 +9,7 @@ import enum
 import re
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import ClassVar, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import Any, ClassVar, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import pandas as pd
 
@@ -18,6 +18,7 @@ from hisim import loadtypes as lt
 from hisim import log, utils
 from hisim.config import concrete
 from hisim.components.building.config import BuildingConfig
+from hisim.components.building.solar_gains import WindowGeometry
 
 
 class ZeroReferenceWindowAreaError(ValueError):
@@ -294,6 +295,16 @@ class BuildingInformation:
     #: ``A_Window_<direction>`` columns), in the order the per-direction scaling reads
     #: them and in which ``scaled_window_areas_in_m2`` is laid out.
     WINDOWS_DIRECTIONS: ClassVar[Tuple[str, ...]] = ("South", "East", "North", "West", "Horizontal")
+
+    #: The tilt against the horizontal and the azimuth (180 being south) of the windows of each direction, in degrees; a
+    #: horizontal window has no azimuth.
+    WINDOW_ANGLES_IN_DEGREES: ClassVar[Mapping[str, Tuple[float, Optional[float]]]] = {
+        "South": (90.0, 180.0),
+        "East": (90.0, 90.0),
+        "North": (90.0, 0.0),
+        "West": (90.0, 270.0),
+        "Horizontal": (0.0, None),
+    }
 
     #: TABULA column holding the typology's own estimate of the door area [m2]. It is
     #: filled in on every row whose ``A_Door_1`` is 0, and it stands in for the reference
@@ -575,6 +586,50 @@ class BuildingInformation:
         # Gets parameters from chosen building (copied, so the shared cached frame stays untouched)
         self.buildingdata_ref = d_f.loc[d_f["Code_BuildingVariant"] == self.buildingconfig.building_code].copy()
         self.buildingcode = self.buildingconfig.building_code
+
+    def window_geometries(self) -> Tuple[WindowGeometry, ...]:
+        """Return the building's windows as the plain numbers the solar-gains producer computes from, one per direction.
+
+        The area is the scaled one of the direction (:py:meth:`get_building_area_parameters`); the four reduction factors
+        are the TABULA row's. A direction without windows has an area of 0.
+        """
+        row = self.buildingdata_ref
+        return tuple(
+            WindowGeometry(
+                tilt_angle_in_degrees=self.WINDOW_ANGLES_IN_DEGREES[direction][0],
+                azimuth_angle_in_degrees=self.WINDOW_ANGLES_IN_DEGREES[direction][1],
+                area_in_m2=float(area_in_m2),
+                frame_area_fraction_reduction_factor=float(row["F_f"].values[0]),
+                glass_solar_transmittance=float(row["g_gl_n"].values[0]),
+                nonperpendicular_reduction_factor=float(row["F_w"].values[0]),
+                external_shading_vertical_reduction_factor=float(row["F_sh_vert"].values[0]),
+            )
+            for direction, area_in_m2 in zip(self.windows_directions, self.scaled_window_areas_in_m2)
+        )
+
+    @classmethod
+    def window_geometries_of(cls, config: Any) -> Tuple[WindowGeometry, ...]:
+        """Return the windows of a building whose configuration is not sized yet.
+
+        The windows follow from the TABULA row and the stated areas, so only the first two steps of the pipeline in
+        :py:meth:`__init__` run. The whole pipeline also needs the outside design temperature, which the sizing takes
+        from the weather, for the heating load; no window depends on it. The preparation phase, which runs before the
+        sizing, asks here.
+
+        Args:
+            config: the building configuration, or a view of it that refuses its sized fields.
+
+        Returns:
+            Tuple[WindowGeometry, ...]: the same windows :py:meth:`window_geometries` gives for the sized configuration.
+
+        Raises:
+            ZeroReferenceWindowAreaError: if the row cannot distribute the windows it is asked for.
+        """
+        information = cls.__new__(cls)
+        information.buildingconfig = config
+        information.get_building_from_tabula()
+        information.get_building_area_parameters()
+        return information.window_geometries()
 
     def get_constants(
         self,

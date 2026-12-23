@@ -72,9 +72,6 @@ def test_building_scalability() -> None:
         config=my_residence_config,
         my_simulation_parameters=my_simulation_parameters,
     )
-    my_residence.set_sim_repo(repo)
-    my_residence.i_prepare_simulation()
-
     log.information(my_residence_config.building_code)
 
     # Set Occupancy
@@ -88,7 +85,7 @@ def test_building_scalability() -> None:
     my_weather = weather.Weather(
         config=my_weather_config, my_simulation_parameters=my_simulation_parameters
     )
-    fft.prepare_alone(my_weather, repo)
+    fft.prepare_together(repo, my_weather, my_residence)
 
     number_of_outputs = fft.get_number_of_outputs(
         [my_occupancy, my_weather, my_residence]
@@ -156,8 +153,7 @@ def test_building_scalability() -> None:
             config=my_residence_config,
             my_simulation_parameters=my_simulation_parameters,
         )
-        my_residence.set_sim_repo(repo)
-        my_residence.i_prepare_simulation()
+        fft.prepare_together(repo, my_weather, my_residence)
         my_residence.i_simulate(0, stsv, False)
 
         opaque_surfaces_with_scaling = [my_residence.my_building_information.facade_area_in_m2,

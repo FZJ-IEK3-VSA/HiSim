@@ -149,9 +149,10 @@ Python setup that sizes from a prepared result, and in `Simulator.prepare_calcul
 contribution names the kinds it reads (`FactContribution.prepared`) and reads them from `ContributionContext.prepared_series`;
 a component looks its results up in `self.prepared_series` in `i_prepare_simulation`. The users so far: the
 household (its LPG results and its run series), the weather (`WEATHER_SERIES`, the source's year,
-`hisim/components/weather/preparation.py`; the component publishes views of it to the SimRepository for the building)
-and the PV system (`PV_POWER_RATIO_SERIES`, reading the weather, `hisim/components/generic_pv_system/preparation.py`:
-ratios to the peak power, so arrays that differ only in size share one result). A step may number its requests over the
+`hisim/components/weather/preparation.py`), the PV system (`PV_POWER_RATIO_SERIES`, reading the weather,
+`hisim/components/generic_pv_system/preparation.py`: ratios to the peak power, so arrays that differ only in size share
+one result) and the building (`BUILDING_SOLAR_GAIN_SERIES`, reading the weather, the gains through its windows,
+`hisim/components/building/preparation.py`). A step may number its requests over the
 whole calculation (`PreparationStep.number_requests`): the LPG calcspecs get the seeds 1, 2, 3, ... in plan order
 (`LpgCalcSpec.numbered`), so a Python setup with several households hands them to `Simulator.prepare_series` in one call;
 a household whose number a later call would change is refused.

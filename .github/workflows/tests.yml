@@ -159,7 +159,7 @@ jobs:
             workers: 4
           - name: local-lpg
             marker: "local_lpg"
-            # One test (test_occupancy_scaling_with_local_lpg, 328 s) at 11.5 GB peak: nothing to spread.
+            # One local pylpg smoke/scaling/week-window test + one pylpg-service duplicate test: nothing to spread.
             workers: 0
             coverage: "false"
           - name: others
@@ -202,6 +202,7 @@ jobs:
       working-directory: ./tests/
       env:
         COVERAGE_CORE: sysmon
+        RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
       run: |
         durations="${{ matrix.durations }}"
         durations="${durations:-20}"
@@ -359,6 +360,7 @@ jobs:
     - name: Combine coverage
       env:
         COVERAGE_CORE: sysmon
+        RENOVISOR_LPG_KEY: ${{ secrets.RENOVISOR_LPG_KEY }}
       run: |
         mkdir -p coverage-combine
         index=0

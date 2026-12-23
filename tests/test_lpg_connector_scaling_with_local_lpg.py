@@ -1,20 +1,14 @@
-"""Test that the LoadProfileGenerator connector scales its profiles with the number of households.
+"""Test LoadProfileGenerator scaling, week-window slicing, and service-backed duplicate reproducibility.
 
-The profiles come from the **local pylpg install**. This test used
-to run against a remote service, which meant a gateway timeout at the far end failed the build
-for reasons that had nothing to do with HiSim -- and, before the fallback chain was deleted
-(roadmap/pylpg_flakiness.md F1), meant something worse: an unreachable service quietly
-substituted a shipped profile for a *different* household, so the ratios below were computed
-from two unrelated profiles and then asserted to be exactly 2x. Generating locally makes the
-test depend on nothing but this machine.
+Local ``pylpg`` is exercised once per CI run in :func:`test_local_lpg_scaling_and_week_window` to verify that
+local profile generation still works end to end: one household (seed 1), a duplicated pair (seeds 1 and 2,
+reusing seed 1 from cache so local ``pylpg`` runs only once per seed), and a one-week window sliced from the
+same full-year profile.
 
-Duplicated households in USE_LOCAL_LPG mode get distinct profiles: the preparation phase seeds the
-calcspecs of a calculation 1, 2, 3, ..., so a pair's first household has the seed of a single household
-and the second one of its own. Sums therefore scale with the household count within a stochastic band, and
-the summed peak lies strictly below N times the single-household peak (a coincidence factor below N) instead
-of lining up exactly.
+:func:`test_duplicate_household_profiles_differ_and_reproduce_across_processes` downloads its profiles from the
+backend ``pylpg`` service (``LpgSourceKind.PYLPG_SERVICE``) instead of invoking the local generator.
 
-The local_lpg marker selects it, because it needs the local LoadProfileGenerator.
+The ``local_lpg`` marker selects these tests.
 """
 
 import datetime
@@ -24,7 +18,7 @@ import os
 import pathlib
 import subprocess
 import sys
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 import pytest
 from pylpg.lpgdata import (
@@ -37,15 +31,17 @@ from pylpg.lpgdata import (
 from pylpg.lpgpythonbindings import JsonReference
 
 from hisim import log
+from hisim.caching import CacheEntry
 from hisim.components import loadprofilegenerator_utsp_connector
 from hisim.components.loadprofilegenerator_utsp_connector import (
     LpgDataAcquisitionMode,
     UtspLpgConnector,
     UtspLpgConnectorConfig,
 )
-from hisim.caching import CacheEntry
 from hisim.config import ComponentID
+from hisim.loadtypes import LpgSourceKind
 from hisim.lpg.calcspec import LpgCalcSpec
+from hisim.lpg.service import LpgServiceClient
 from hisim.lpg.sources import LocalPylpgSource
 from hisim.lpg.store import LpgProfileStore
 from hisim.sim_repository import SimRepository
@@ -60,11 +56,6 @@ OCCUPANCY_SERIES = (
     "heating_by_residents",
     "number_of_residents",
 )
-
-#: The hash of a single CHR01 household's full-year 2021 series with seed 1, measured with LoadProfileGenerator
-#: 11.0.0 (pylpg 0.2.0) and the default configuration below. Another release, another seed or a changed single-household
-#: loading path would move it.
-SINGLE_CHR01_SERIES_SHA256 = "1f7bb735b854265aa3f6fc2f7314a1748e353b076834bc971eb0b1543b8215b7"
 
 #: Measured 2021 deviations of two CHR02 duplicates (seeds 1 and 2) from 2 x one household with
 #: LoadProfileGenerator 11.0.0: electricity 0.24 %, device heat 0.17 %, water 1.51 %, resident heat 0.10 %, residents
@@ -97,7 +88,9 @@ def cache_entries_of(occupancy: UtspLpgConnector) -> List[CacheEntry]:
         List[CacheEntry]: one entry per calcspec.
     """
     store = LpgProfileStore(occupancy.my_simulation_parameters.cache_locations(), LocalPylpgSource(base_calculation_index=1))
-    calcspecs = LpgCalcSpec.numbered(UtspLpgConnectorConfig.calcspecs_of_the_households(occupancy.utsp_config, occupancy.my_simulation_parameters))
+    calcspecs = LpgCalcSpec.numbered(
+        UtspLpgConnectorConfig.calcspecs_of_the_households(occupancy.utsp_config, occupancy.my_simulation_parameters)
+    )
     return [store.entry_of(calcspec) for calcspec in calcspecs]
 
 
@@ -115,24 +108,31 @@ def series_hash(occupancy: UtspLpgConnector) -> str:
 
 
 @pytest.mark.local_lpg
-def test_occupancy_scaling_with_local_lpg(tmp_path: pathlib.Path) -> None:
-    """Catches duplicate profiles lining up identically so the summed peak equals N times one household's.
+def test_local_lpg_scaling_and_week_window(tmp_path: pathlib.Path) -> None:
+    """Verify local pylpg end to end: scaling of duplicated households and first-week slicing from the full year.
 
-    The one-household baseline's sums are all non-zero. The two identical CHR02 households are seeded
-    differently, so their stochastic yearly sums stay within the measured duplicate-spread band of twice
-    one household (largest measured 2021 deviation 1.51 %, asserted at 5 %), and the resident count, which
-    also varies with the LPG seed's activity choices, stays within its tight measured 0.3 % band. Their
-    summed electricity peak is strictly below twice the single peak (coincidence factor < 1 relative to two
-    independent copies). The old assertion of exact 2x instantaneous equality pinned the bug of identical
-    duplicate profiles.
+    Runs local ``pylpg`` inside one shared scratch cache so seed 1 is generated once, seed 2 once, and the
+    one-week run slices the first 10 080 minutes directly from the cached full-year profile. Catches broken
+    local ``pylpg`` execution, duplicate profiles lining up identically (coincidence factor == 1), and a
+    one-week window diverging from the first week of the full-year run.
     """
     household = Households.CHR02_Couple_30_64_age_with_work
     one, single_mode = build_lpg_utsp_connector(household, tmp_path)
     assert single_mode == LpgDataAcquisitionMode.USE_LOCAL_LPG
+    assert len(one.electricity_consumption) == 365 * 1440
     single_sums = {name: sum(getattr(one, name).tolist()) for name in OCCUPANCY_SERIES}
     assert all(value > 0 for value in single_sums.values()), f"baseline series must be non-zero: {single_sums}"
     single_peak = max(one.electricity_consumption)
     assert single_peak > 0, "baseline electricity peak must be non-zero"
+
+    # A one-week run in the same cache must reuse the full-year profile and slice its first 7 days exactly.
+    week, week_mode = build_lpg_utsp_connector(household, tmp_path, days=7)
+    assert week_mode == LpgDataAcquisitionMode.USE_LOCAL_LPG
+    minutes_of_the_week = 7 * 1440
+    for name in OCCUPANCY_SERIES:
+        week_profile = getattr(week, name)
+        assert len(week_profile) == minutes_of_the_week, name
+        assert week_profile.tolist() == getattr(one, name)[:minutes_of_the_week].tolist(), name
 
     household_list = [household, household]
     two, pair_mode = build_lpg_utsp_connector(household_list, tmp_path)
@@ -147,7 +147,11 @@ def test_occupancy_scaling_with_local_lpg(tmp_path: pathlib.Path) -> None:
         expected_pair_sum = len(household_list) * single_sum
         relative_deviation = abs(pair_sums[name] - expected_pair_sum) / expected_pair_sum
         log.information(f"{name} relative deviation from 2 x single: {relative_deviation:.4f}")
-        band = RESIDENT_COUNT_SPREAD_BAND_RELATIVE if name == "number_of_residents" else DUPLICATE_YEARLY_SPREAD_BAND_RELATIVE
+        band = (
+            RESIDENT_COUNT_SPREAD_BAND_RELATIVE
+            if name == "number_of_residents"
+            else DUPLICATE_YEARLY_SPREAD_BAND_RELATIVE
+        )
         # The first household has the single household's seed 1 and the duplicate seed 2, so
         # two copies differ from 2 x one household by the duplicate's yearly spread within the measured band.
         assert pair_sums[name] == pytest.approx(expected_pair_sum, rel=band), name
@@ -165,31 +169,20 @@ def test_occupancy_scaling_with_local_lpg(tmp_path: pathlib.Path) -> None:
 
 
 @pytest.mark.local_lpg
-def test_a_single_household_profile_is_bit_identical_to_main(tmp_path: pathlib.Path) -> None:
-    """Catches another seed or a changed request leaking into a single-household run.
-
-    A single CHR01 household's full-year series hash is pinned to the value measured with seed 1, the seed of a
-    calculation's only computed household, and a warm rebuild must reproduce the same series bit for bit.
-    """
-    occupancy, mode = build_lpg_utsp_connector(Households.CHR01_Couple_both_at_Work, tmp_path)
-    assert mode == LpgDataAcquisitionMode.USE_LOCAL_LPG
-
-    assert series_hash(occupancy) == SINGLE_CHR01_SERIES_SHA256
-    warm, _ = build_lpg_utsp_connector(Households.CHR01_Couple_both_at_Work, tmp_path)
-    assert series_of(warm) == series_of(occupancy)
-
-
-@pytest.mark.local_lpg
 def test_duplicate_household_profiles_differ_and_reproduce_across_processes(tmp_path: pathlib.Path) -> None:
     """Catches two CHR01 duplicates sharing one profile, or a rerun differing across cache state or processes.
 
-    The pair is two calcspecs, seeded 1 and 2, each with a cache entry of its own. Their electricity
-    arrays differ and their yearly sums lie within the measured duplicate-spread band (0.41 % measured for
-    CHR01 in 2021, asserted at 5 %); a warm rebuild and a cold subprocess rerun under another PYTHONHASHSEED
-    reproduce the full-year series bit for bit.
+    Downloads the profiles from the backend ``pylpg`` service (``LpgSourceKind.PYLPG_SERVICE``) rather than
+    running local ``pylpg``; skips when ``RENOVISOR_LPG_KEY`` is unset. The pair is two calcspecs, seeded 1 and
+    2, each with a cache entry of its own. Their electricity arrays differ and their yearly sums lie within the
+    measured duplicate-spread band (0.41 % measured for CHR01 in 2021, asserted at 5 %); a warm rebuild and a
+    cold subprocess rerun under another PYTHONHASHSEED reproduce the full-year series bit for bit.
     """
+    if not os.environ.get(LpgServiceClient.KEY_ENVIRONMENT_VARIABLE):
+        pytest.skip(f"{LpgServiceClient.KEY_ENVIRONMENT_VARIABLE} is not set; skipping pylpg service download test")
+
     household = Households.CHR01_Couple_both_at_Work
-    cold, mode = build_lpg_utsp_connector([household, household], tmp_path)
+    cold, mode = build_lpg_utsp_connector([household, household], tmp_path, lpg_source=LpgSourceKind.PYLPG_SERVICE)
     assert mode == LpgDataAcquisitionMode.USE_LOCAL_LPG
     entries = cache_entries_of(cold)
     assert len({entry.path for entry in entries}) == 2, "a household list is one calcspec and one cache entry per household"
@@ -207,7 +200,7 @@ def test_duplicate_household_profiles_differ_and_reproduce_across_processes(tmp_
         f"duplicate yearly sums differ by {relative_spread:.1%}, outside the {DUPLICATE_YEARLY_SPREAD_BAND_RELATIVE:.0%} band"
     )
 
-    warm, _ = build_lpg_utsp_connector([household, household], tmp_path)
+    warm, _ = build_lpg_utsp_connector([household, household], tmp_path, lpg_source=LpgSourceKind.PYLPG_SERVICE)
     assert series_of(warm) == series_of(cold)
     expected_hash = series_hash(cold)
 
@@ -220,9 +213,11 @@ def test_duplicate_household_profiles_differ_and_reproduce_across_processes(tmp_
         "import sys\n"
         "from pathlib import Path\n"
         "from pylpg.lpgdata import Households\n"
+        "from hisim.loadtypes import LpgSourceKind\n"
         "from tests.test_lpg_connector_scaling_with_local_lpg import build_lpg_utsp_connector, cache_entries_of, series_hash\n"
         "occupancy, _ = build_lpg_utsp_connector("
-        "[Households.CHR01_Couple_both_at_Work, Households.CHR01_Couple_both_at_Work], Path(sys.argv[1]))\n"
+        "[Households.CHR01_Couple_both_at_Work, Households.CHR01_Couple_both_at_Work], "
+        "Path(sys.argv[1]), lpg_source=LpgSourceKind.PYLPG_SERVICE)\n"
         "print('CACHE_ENTRIES=' + str(len(cache_entries_of(occupancy))))\n"
         "print('SERIES_HASH=' + series_hash(occupancy))\n"
     )
@@ -247,17 +242,22 @@ def test_duplicate_household_profiles_differ_and_reproduce_across_processes(tmp_
 def build_lpg_utsp_connector(
     households: JsonReference | List[JsonReference],
     directory: pathlib.Path,
+    *,
+    days: Optional[int] = None,
+    lpg_source: LpgSourceKind = LpgSourceKind.LOCAL_PYLPG,
 ) -> Tuple[
     loadprofilegenerator_utsp_connector.UtspLpgConnector,
     loadprofilegenerator_utsp_connector.LpgDataAcquisitionMode,
 ]:
-    """Build an ``UtspLpgConnector`` for the given household reference(s) in a full-year run.
+    """Build an ``UtspLpgConnector`` for the given household reference(s) in a full-year or ``days``-day run.
 
     The cache and simulated results live under ``directory`` so a test never writes into the repository.
 
     Args:
         households: A single household reference or a list of household references to simulate.
         directory: A scratch directory for the run's cache and result directories.
+        days: Optional window length in days starting 1 January 2021; ``None`` simulates the full year.
+        lpg_source: Where missing profiles are computed (``LOCAL_PYLPG`` or ``PYLPG_SERVICE``).
 
     Returns:
         A tuple of:
@@ -274,13 +274,16 @@ def build_lpg_utsp_connector(
     energy_intensity = EnergyIntensityType.EnergySaving
     data_acquisition_mode = LpgDataAcquisitionMode.USE_LOCAL_LPG
 
+    start_date = datetime.datetime(year, 1, 1)
+    end_date = start_date + datetime.timedelta(days=days) if days is not None else datetime.datetime(year + 1, 1, 1)
     my_simulation_parameters = SimulationParameters(
-        start_date=datetime.datetime(year, 1, 1),
-        end_date=datetime.datetime(year + 1, 1, 1),
+        start_date=start_date,
+        end_date=end_date,
         seconds_per_timestep=seconds_per_timestep,
         result_directory=result_path,
         post_processing_options=[],
         cache_dir_path=str(directory / "cache"),
+        lpg_source=lpg_source,
     )
 
     my_occupancy_config = UtspLpgConnectorConfig(

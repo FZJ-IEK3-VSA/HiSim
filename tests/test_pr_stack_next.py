@@ -6,8 +6,8 @@ from typing import Any, Dict, List, Sequence
 
 import pytest
 
+from scripts.pr_stack.checks import parse_pr_snapshot
 from scripts.pr_stack.next_up import NextClient, ReadyRule, next_pull_requests
-from scripts.pr_stack_roller import parse_pr_snapshot
 
 pytestmark = pytest.mark.base
 

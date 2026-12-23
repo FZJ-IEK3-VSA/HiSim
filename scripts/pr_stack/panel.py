@@ -12,8 +12,8 @@ import json
 import re
 from typing import Any, List, Optional, Sequence
 
+from scripts.pr_stack.checks import PullRequestSnapshot
 from scripts.pr_stack.client import StackClient
-from scripts.pr_stack_roller import PullRequestSnapshot
 
 
 @dataclass(frozen=True)

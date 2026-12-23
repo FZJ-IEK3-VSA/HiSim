@@ -26,7 +26,22 @@ import subprocess
 import sys
 import threading
 import urllib.parse
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+
+# Make the package importable also when this file is run as ``python scripts/pr_stack_roller.py``.
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.pr_stack.checks import (  # noqa: E402  pylint: disable=wrong-import-position
+    FAIL_CONCLUSIONS,
+    CheckItem,
+    PrEvaluation,
+    PullRequestSnapshot,
+    classify_pr,
+    parse_pr_snapshot,
+)
 
 DEFAULT_REPO = "FZJ-IEK3-VSA/HiSim"
 RUN_CI_LABEL = "run-ci"
@@ -37,11 +52,6 @@ GOLDEN_UPDATE_WORKFLOW = "golden-update.yml"
 EXIT_ALL_GREEN = 0
 EXIT_REAL_FAILURE = 1
 EXIT_BLESS_READY = 10
-
-FAIL_CONCLUSIONS: frozenset[str] = frozenset(
-    {"FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}
-)
-CANCELLED_CONCLUSIONS: frozenset[str] = frozenset({"CANCELLED"})
 
 #: Patterns matching known transient self-hosted runner / cache / LPG infrastructure flakes.
 TRANSIENT_FLAKE_PATTERNS: Tuple[re.Pattern[str], ...] = (
@@ -56,7 +66,6 @@ TRANSIENT_FLAKE_PATTERNS: Tuple[re.Pattern[str], ...] = (
     re.compile(r"killed after\s+\d+(?:\.\d+)?\s*s.*(?:lpg|full_year)", re.IGNORECASE),
 )
 
-_RUN_JOB_URL_RE = re.compile(r"/actions/runs/(\d+)/job/(\d+)")
 _LOCALREVIEW_MARKER_RE = re.compile(r"<!--\s*localreview:\s*([^>]+?)\s*-->")
 
 
@@ -106,94 +115,6 @@ def _default_runner(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(list(cmd), capture_output=True, text=True, check=False)
 
 
-@dataclass(frozen=True)
-class CheckItem:
-    """One status check entry from ``gh pr view --json statusCheckRollup``."""
-
-    name: str
-    workflow: str
-    status: str
-    conclusion: str
-    details_url: str
-    run_id: Optional[int]
-    job_id: Optional[int]
-
-
-@dataclass(frozen=True)
-class PullRequestSnapshot:
-    """Immutable snapshot of a GitHub pull request's metadata and check rollup."""
-
-    number: int
-    head_ref: str
-    base_ref: str
-    head_sha: str
-    state: str
-    is_draft: bool
-    labels: Tuple[str, ...]
-    checks: Tuple[CheckItem, ...]
-
-
-@dataclass(frozen=True)
-class PrEvaluation:
-    """Classified CI state of a single pull request."""
-
-    phase: str  # "MERGED" | "CLOSED" | "GREEN" | "RUNNING" | "FAILED" | "CANCELLED" | "IDLE"
-    total_checks: int
-    passed_checks: int
-    skipped_checks: int
-    pending_checks: int
-    failed_checks: Tuple[CheckItem, ...]
-    cancelled_checks: Tuple[CheckItem, ...]
-
-
-def parse_run_and_job_ids(details_url: str) -> Tuple[Optional[int], Optional[int]]:
-    """Extract ``(run_id, job_id)`` from a GitHub Actions job URL, or ``(None, None)``."""
-    match = _RUN_JOB_URL_RE.search(details_url or "")
-    if not match:
-        return None, None
-    return int(match.group(1)), int(match.group(2))
-
-
-def parse_pr_snapshot(raw: Mapping[str, Any]) -> PullRequestSnapshot:
-    """Parse ``gh pr view --json ...`` JSON into a :class:`PullRequestSnapshot`."""
-    labels = tuple(
-        str(item.get("name", ""))
-        for item in (raw.get("labels") or [])
-        if isinstance(item, Mapping) and item.get("name")
-    )
-    checks: List[CheckItem] = []
-    for entry in raw.get("statusCheckRollup") or []:
-        if not isinstance(entry, Mapping):
-            continue
-        url = str(entry.get("detailsUrl") or "")
-        run_id, job_id = parse_run_and_job_ids(url)
-        if entry.get("__typename") == "StatusContext":  # a commit status: one state instead of status and conclusion
-            state = str(entry.get("state") or "")
-            waiting = state in ("PENDING", "EXPECTED")
-            entry = {"name": entry.get("context"), "status": state if waiting else "COMPLETED", "conclusion": "" if waiting else state}
-        checks.append(
-            CheckItem(
-                name=str(entry.get("name") or ""),
-                workflow=str(entry.get("workflowName") or ""),
-                status=str(entry.get("status") or ""),
-                conclusion=str(entry.get("conclusion") or ""),
-                details_url=url,
-                run_id=run_id,
-                job_id=job_id,
-            )
-        )
-    return PullRequestSnapshot(
-        number=int(raw["number"]),
-        head_ref=str(raw["headRefName"]),
-        base_ref=str(raw["baseRefName"]),
-        head_sha=str(raw.get("headRefOid") or ""),
-        state=str(raw.get("state") or "OPEN"),
-        is_draft=bool(raw.get("isDraft", False)),
-        labels=labels,
-        checks=tuple(checks),
-    )
-
-
 def order_stack(prs: Sequence[PullRequestSnapshot]) -> List[PullRequestSnapshot]:
     """Order pull requests bottom-up by ``base_ref -> head_ref`` dependency, breaking ties by PR number."""
     by_number: Dict[int, PullRequestSnapshot] = {pr.number: pr for pr in prs}
@@ -214,68 +135,6 @@ def order_stack(prs: Sequence[PullRequestSnapshot]) -> List[PullRequestSnapshot]
             ordered.append(by_number[num])
             remaining.remove(num)
     return ordered
-
-
-def _is_superseded_cancelled_check(
-    check: CheckItem,
-    latest_success_run_by_workflow: Mapping[str, int],
-) -> bool:
-    """Return True if a ``CANCELLED`` check is a stale ghost entry superseded by a newer run."""
-    if "${{" in check.name:
-        return True
-    if check.workflow and check.run_id is not None:
-        latest_ok = latest_success_run_by_workflow.get(check.workflow)
-        if latest_ok is not None and check.run_id < latest_ok:
-            return True
-    return False
-
-
-def classify_pr(pr: PullRequestSnapshot) -> PrEvaluation:
-    """Classify a pull request's current CI status into a single roller phase."""
-    if pr.state == "MERGED":
-        return PrEvaluation("MERGED", 0, 0, 0, 0, (), ())
-    if pr.state == "CLOSED":
-        return PrEvaluation("CLOSED", 0, 0, 0, 0, (), ())
-
-    latest_success_run: Dict[str, int] = {}
-    for check in pr.checks:
-        if check.conclusion == "SUCCESS" and check.workflow and check.run_id is not None:
-            prev = latest_success_run.get(check.workflow)
-            if prev is None or check.run_id > prev:
-                latest_success_run[check.workflow] = check.run_id
-
-    failed = tuple(c for c in pr.checks if c.conclusion in FAIL_CONCLUSIONS)
-    all_cancelled = tuple(c for c in pr.checks if c.conclusion in CANCELLED_CONCLUSIONS)
-    cancelled = tuple(
-        c for c in all_cancelled if not _is_superseded_cancelled_check(c, latest_success_run)
-    )
-    ignored_cancelled = len(all_cancelled) - len(cancelled)
-    pending = sum(1 for c in pr.checks if c.status != "COMPLETED")
-    passed = sum(1 for c in pr.checks if c.conclusion == "SUCCESS")
-    skipped = sum(1 for c in pr.checks if c.conclusion == "SKIPPED")
-    total = len(pr.checks)
-
-    if failed:
-        phase = "FAILED"
-    elif pending > 0:
-        phase = "RUNNING"
-    elif cancelled:
-        phase = "CANCELLED"
-    elif total == 0 or (passed == 0 and skipped + ignored_cancelled == total):
-        # An unlabeled stacked PR either has 0 checks or only skipped/ghost-cancelled entries.
-        phase = "IDLE"
-    else:
-        phase = "GREEN"
-
-    return PrEvaluation(
-        phase=phase,
-        total_checks=total,
-        passed_checks=passed,
-        skipped_checks=skipped,
-        pending_checks=pending,
-        failed_checks=failed,
-        cancelled_checks=cancelled,
-    )
 
 
 def is_transient_infra_flake(log_text: str) -> Optional[str]:

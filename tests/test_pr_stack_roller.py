@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 import pytest
 
 from scripts import pr_stack_roller as roller
+from scripts.pr_stack.checks import PullRequestSnapshot, classify_pr, parse_pr_snapshot
 
 pytestmark = pytest.mark.base
 
@@ -23,8 +24,8 @@ def _make_pr(
     labels: Sequence[str] = (),
     checks: Sequence[Mapping[str, Any]] = (),
     head_sha: str = "abc1234",
-) -> roller.PullRequestSnapshot:
-    return roller.parse_pr_snapshot(
+) -> PullRequestSnapshot:
+    return parse_pr_snapshot(
         {
             "number": number,
             "headRefName": head_ref,
@@ -61,7 +62,7 @@ class FakeGitHubClient(roller.GitHubClient):
 
     def __init__(
         self,
-        prs: Mapping[int, roller.PullRequestSnapshot],
+        prs: Mapping[int, PullRequestSnapshot],
         *,
         job_logs: Mapping[int, str] = (),  # type: ignore[assignment]
         latest_runs: Mapping[str, Dict[str, Any]] = (),  # type: ignore[assignment]
@@ -71,7 +72,7 @@ class FakeGitHubClient(roller.GitHubClient):
     ) -> None:
         """Initialize the in-memory stub with fixture snapshots and logs."""
         super().__init__(runner=lambda _cmd: subprocess.CompletedProcess([], 0, "", ""))
-        self.prs: Dict[int, roller.PullRequestSnapshot] = dict(prs)
+        self.prs: Dict[int, PullRequestSnapshot] = dict(prs)
         self.job_logs: Dict[int, str] = dict(job_logs)
         self.latest_runs: Dict[str, Dict[str, Any]] = dict(latest_runs)
         self.bless_prs: Dict[int, Dict[str, Any]] = dict(bless_prs)
@@ -85,7 +86,7 @@ class FakeGitHubClient(roller.GitHubClient):
         self.reruns: List[int] = []
         self.dispatched_blesses: List[Tuple[str, bool]] = []
 
-    def fetch_pr(self, pr_number: int) -> roller.PullRequestSnapshot:
+    def fetch_pr(self, pr_number: int) -> PullRequestSnapshot:
         """Return the canned pull-request snapshot."""
         return self.prs[pr_number]
 
@@ -152,7 +153,7 @@ def test_classify_pr_treats_all_skipped_unlabeled_stacked_pr_as_idle() -> None:
         "bot/parent",
         checks=[_check("detect changed paths", conclusion="SKIPPED")],
     )
-    assert roller.classify_pr(pr).phase == "IDLE"
+    assert classify_pr(pr).phase == "IDLE"
 
 
 def test_roll_once_respects_max_slots_and_uses_run_ci_label() -> None:
@@ -301,7 +302,7 @@ def test_classify_pr_ignores_unexpanded_matrix_ghost_cancelled_check() -> None:
             _check("golden ${{ matrix.horizon }}", workflow="golden-check", conclusion="CANCELLED", run_id=1001),
         ],
     )
-    ev = roller.classify_pr(pr)
+    ev = classify_pr(pr)
     assert ev.phase == "GREEN"
     assert not ev.cancelled_checks
 
@@ -318,7 +319,7 @@ def test_classify_pr_ignores_superseded_cancelled_run_in_same_workflow() -> None
             _check("pytest (old-shard)", workflow="tests", conclusion="CANCELLED", run_id=1999),
         ],
     )
-    assert roller.classify_pr(pr).phase == "GREEN"
+    assert classify_pr(pr).phase == "GREEN"
 
 
 def test_classify_pr_ghost_cancelled_without_passes_is_idle_not_green() -> None:
@@ -332,7 +333,23 @@ def test_classify_pr_ghost_cancelled_without_passes_is_idle_not_green() -> None:
             _check("detect changed paths", workflow="tests", conclusion="SKIPPED", run_id=1002),
         ],
     )
-    assert roller.classify_pr(pr).phase == "IDLE"
+    assert classify_pr(pr).phase == "IDLE"
+
+
+@pytest.mark.parametrize(
+    ("checks", "phase"),
+    [
+        ([_check("a", conclusion="FAILURE", run_id=1), _check("a", run_id=2)], "GREEN"),
+        ([_check("a", run_id=1), _check("a", conclusion="FAILURE", run_id=2)], "FAILED"),
+        ([_check("a", run_id=1), _check("a", conclusion="CANCELLED", run_id=2)], "GREEN"),
+        ([_check("Dependabot", workflow="/.github/dependabot.yml", run_id=1), _check("a", conclusion="SKIPPED", run_id=2)], "IDLE"),
+        ([_check("a", run_id=1), _check("last nightly", workflow="nightly-status", conclusion="FAILURE", run_id=2)], "GREEN"),
+    ],
+    ids=["failed then green", "green then failed", "green then a cancelled no-op", "only GitHub's own check", "nightly failed"],
+)
+def test_only_the_newest_ci_run_counts(checks: List[Any], phase: str) -> None:
+    """Catches an outdated failure stopping the stack, and a pull request without CI being passed over as green."""
+    assert classify_pr(_make_pr(1, "a", "main", checks=checks)).phase == phase
 
 
 def test_roll_once_never_retriggers_same_sha_twice_on_webhook_lag_or_repeat_cancel() -> None:

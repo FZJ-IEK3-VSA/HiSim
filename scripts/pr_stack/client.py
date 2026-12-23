@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 from typing import List
 
-from scripts.pr_stack_roller import GitHubClient, PullRequestSnapshot, parse_pr_snapshot
+from scripts.pr_stack.checks import PullRequestSnapshot, parse_pr_snapshot
+from scripts.pr_stack_roller import GitHubClient
 
 
 class StackClient(GitHubClient):

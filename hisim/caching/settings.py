@@ -142,7 +142,7 @@ class CacheSettings:
         )
         return not network_possible
 
-    def resolve_directories(self, explicit_directories: Sequence[str], default_directory: str) -> List[str]:
+    def resolve_directories(self, explicit_directories: Sequence[str], default_directory: Optional[str]) -> List[str]:
         """Return the cache directories a run reads, in order: the explicit list, else the variable's, else the default.
 
         Example: with ``HISIM_CACHE_DIRECTORIES=/seed:/volume``, a run whose parameters list no directories
@@ -156,15 +156,24 @@ class CacheSettings:
 
         Args:
             explicit_directories: ``SimulationParameters.cache_directories``; empty when none were given.
-            default_directory: ``SimulationParameters.cache_dir_path``.
+            default_directory: ``SimulationParameters.cache_dir_path``; ``None`` when there is no default, as for an
+                installed HiSim, which runs from no checkout.
 
         Returns:
             List[str]: at least one directory, in read order; new entries go to the first writable one.
+
+        Raises:
+            CacheSettingsError: If nothing names a directory: no list, no variable and no default.
         """
         if explicit_directories:
             return list(explicit_directories)
         if self.directories:
             return list(self.directories)
+        if default_directory is None:
+            raise CacheSettingsError(
+                "HiSim does not run from a checkout, so it has no default cache directory. Name one in "
+                f"{self.Variables.DIRECTORIES} or in SimulationParameters.cache_directories."
+            )
         return [default_directory]
 
     @classmethod

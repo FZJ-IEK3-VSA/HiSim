@@ -896,6 +896,9 @@
                   "initial_internal_temperature_in_celsius": {
                     "type": "number"
                   },
+                  "window_closing_temperature_in_celsius": {
+                    "type": "number"
+                  },
                   "absolute_conditioned_floor_area_in_m2": {
                     "anyOf": [
                       {

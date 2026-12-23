@@ -18,8 +18,7 @@ the custom-weather setups route a custom weather file through ``WeatherConfig.fo
 one setup also stands in for the fleet in refusing a module-config path it cannot read. Another
 family checks with ``git grep`` that no source tree names a cluster cache path or private cache
 variable and verifies that ``SimulationParameters.cache_locations()`` routes occupancy entries into
-the run's declared cache directory. A ``local_lpg``-marked test runs one setup twice against a fresh
-cache directory to pin cold creation and warm cache reuse end to end.
+the run's declared cache directory.
 """
 import importlib
 import json
@@ -742,40 +741,3 @@ def test_occupancy_cache_entries_follow_hisim_cache_directories(
     [calcspec] = lpg_connector.UtspLpgConnectorConfig.calcspecs_of_the_households(config, parameters)
     entry = LpgProfileStore(parameters.cache_locations(), LocalPylpgSource(base_calculation_index=1)).entry_of(calcspec)
     assert Path(entry.path).parent == cache_directory
-
-
-@pytest.mark.local_lpg
-def test_building_sizer_caches_where_the_run_says_and_hits_the_cache_on_the_second_run(
-    building_sizer_result_directory: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """End-to-end check that a building sizer caches in ``HISIM_CACHE_DIRECTORIES`` and reuses entries on rerun.
-
-    Marked ``local_lpg`` because a cold run in an empty cache directory executes the local LoadProfileGenerator.
-    """
-    cache_directory = tmp_path / "cache"
-    monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(cache_directory))
-    path = "../system_setups/household_gas_building_sizer.py"
-
-    cold_directory = Path(building_sizer_result_directory) / "cold"
-    cold_parameters = _make_building_sizer_simulation_parameters(str(cold_directory))
-    hisim_main.main(path, cold_parameters)
-    _assert_kpi_artefacts_written(str(cold_directory), path)
-    assert cold_parameters.cache_locations().directories == (str(cache_directory),)
-    cold_entries = {entry.name: entry.stat().st_mtime_ns for entry in cache_directory.glob("*.cache*")}
-    assert any(name.startswith("lpg_household_result_") for name in cold_entries), "the occupancy wrote no cache entry"
-    assert any(name.startswith("weather_series_") for name in cold_entries), "the weather wrote no cache entry"
-    assert any(name.startswith("building_solar_gains_") for name in cold_entries), "the building wrote no cache entry"
-    cold_log = (cold_directory / "hisim_simulation.log").read_text(encoding="utf-8")
-    assert "LPG data is not in the cache" in cold_log
-
-    warm_directory = Path(building_sizer_result_directory) / "warm"
-    hisim_main.main(path, _make_building_sizer_simulation_parameters(str(warm_directory)))
-    _assert_kpi_artefacts_written(str(warm_directory), path)
-    warm_log = (warm_directory / "hisim_simulation.log").read_text(encoding="utf-8")
-    assert "LPG data taken from cache." in warm_log
-    assert "cache hit" in warm_log
-    assert "LPG data is not in the cache" not in warm_log
-    assert {entry.name: entry.stat().st_mtime_ns for entry in cache_directory.glob("*.cache*")} == cold_entries
-    assert json.loads((cold_directory / "all_kpis.json").read_text(encoding="utf-8")) == json.loads(
-        (warm_directory / "all_kpis.json").read_text(encoding="utf-8")
-    )

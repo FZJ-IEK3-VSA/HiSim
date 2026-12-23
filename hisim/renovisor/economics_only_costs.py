@@ -412,6 +412,11 @@ class EconomicsOnlyCosts:
 
     #: The renewal rules of a part that may renew one the house has.
     COUNTERPART_RULES: ClassVar[Tuple[Renewal, ...]] = (Renewal.REGISTER, Renewal.REGISTER_WHEN_PRESENT)
+    #: The bases that buy exactly one, each with the statement of why.
+    STATEMENTS_OF_ONE: ClassVar[Dict[SizeBasis, str]] = {
+        SizeBasis.FLAT: "one job, priced as a whole",
+        SizeBasis.ONE_UNIT: "one unit: the measure states no number of units",
+    }
     #: The unit of a size read from an option.
     STATED_SIZE_UNITS: ClassVar[Dict[SizeBasis, Units]] = {SizeBasis.STATED_AREA: Units.SQUARE_METER, SizeBasis.CAPACITY: Units.KILOWATT}
     WATT_PER_KILOWATT: ClassVar[float] = 1000.0
@@ -706,10 +711,8 @@ class EconomicsOnlyCosts:
                 conditioned floor area.
         """
         basis = part.size
-        if basis is SizeBasis.FLAT:
-            return SizedPart(1.0, Units.ANY, 1, RequestCostOrigins.translator_computation("one job, priced as a whole"))
-        if basis is SizeBasis.ONE_UNIT:
-            return SizedPart(1.0, Units.ANY, 1, RequestCostOrigins.translator_computation("one unit: the measure states no number of units"))
+        if basis in self.STATEMENTS_OF_ONE:
+            return SizedPart(1.0, Units.ANY, 1, RequestCostOrigins.translator_computation(self.STATEMENTS_OF_ONE[basis]))
         if basis is SizeBasis.CARS_CHARGED_AT_HOME:
             cars = self.cars_charged_at_home(occurrence.options.get(str(part.option)))
             return SizedPart(1.0, Units.ANY, cars, RequestCostOrigins.translator_computation(

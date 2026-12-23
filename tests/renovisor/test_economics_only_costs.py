@@ -59,6 +59,7 @@ class RowsFor(CostDatabase):
     """A cost database that holds a row for the given classes only, and nothing else a test reads."""
 
     def __init__(self, *classes: ComponentType) -> None:  # pylint: disable=super-init-not-called  # nothing is loaded
+        """Hold a row for each of the given component classes."""
         self._classes: FrozenSet[ComponentType] = frozenset(classes)
 
     def has_device_entry(self, component_type: ComponentType, country: str) -> bool:

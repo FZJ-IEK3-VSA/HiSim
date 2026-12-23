@@ -163,7 +163,7 @@ class TestServiceLifeOfAnAssetClass:
     def test_a_country_without_a_row_takes_the_engines_fallback(self, database):
         """A class the country does not price gets the fallback life, cited as the engine default it is."""
         ledger = ProvenanceLedger()
-        life = ServiceLifeLookup.of_asset_class(database, ComponentType.GAS_HEATER, 2026, "ES", ledger)
+        life = ServiceLifeLookup.of_asset_class(database, ComponentType.GAS_HEATER, 2026, "FR", ledger)
         assert (life.years, life.origin) == (EngineDefaults.FALLBACK_SERVICE_LIFE_IN_YEARS, LifeOrigin.ENGINE_FALLBACK)
         assert ledger.get(life.provenance_ids[0]) == EngineDefaults.default_record(EngineParameter.FALLBACK_SERVICE_LIFE)
 
@@ -202,7 +202,7 @@ class TestServiceLifeOfASubject:
     def test_no_override_and_no_row_fails(self, database):
         """A subject without a stated life and without a row cannot be given one."""
         with pytest.raises(CostDataError):
-            ServiceLifeLookup.of_subject(database, "HP", _heat_pump(), 2026, "ES", ProvenanceLedger())
+            ServiceLifeLookup.of_subject(database, "HP", _heat_pump(), 2026, "FR", ProvenanceLedger())
 
 
 class TestRegisterStatement:
@@ -287,7 +287,7 @@ class TestDeviceRowReads:
     def test_a_subject_without_a_row_records_the_engines_vat_rate(self, database):
         """Without a row the VAT rate of 0 is the engine's assumption."""
         facts = _heat_pump(investment_cost_override_in_euro=UncertainValue.exact(9000.0), lifetime_override_in_years=18.0, override_source="offer")
-        costing, ledger = _resolve(database, facts, parameters=replace(PARAMETERS, country="ES"))
+        costing, ledger = _resolve(database, facts, parameters=replace(PARAMETERS, country="FR"))
         assert costing.vat_rate == 0.0
         assert ledger.get(costing.ids_of(CostingInput.VAT_RATE)[0]) == EngineDefaults.default_record(EngineParameter.ROWLESS_VAT_RATE)
 

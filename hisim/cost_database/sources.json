@@ -4597,7 +4597,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-22_ie_heat_distribution, 2026-12-22_ie_low_temperature_radiators, 2026-12-22_ie_heat_generators, 2026-12-22_ie_storages_and_control, 2026-12-22_ie_balanced_ventilation, 2026-12-22_ie_solar_and_battery. Excerpt: \"Polystyrol expandiert (EPS)\" Excerpt: \"Silikonharzputz\" Excerpt: \"Baukleber/Einbettm\u00f6rtel mineralisch\" Excerpt: \"Zementputz\" Excerpt: \"Kunststoffputz (Dispersionsputz)\" Excerpt: \"Polyurethan (PUR/PIR)\" Excerpt: \"Gipskartonplatte\" Excerpt: \"Dampfbremse Polyethylen (PE)\" Excerpt: \"Betonziegel\" Excerpt: \"Konstruktionsvollholz\" Excerpt: \"Glaswolle\" Excerpt: \"Steinwolle\" Excerpt: \"Zellulosefasern\" Excerpt: \"Polystyrol extrudiert (XPS)\" Excerpt: \"Fensterrahmen Kunststoff/PVC 7,6\" Excerpt: \"Isolierverglasung 3-fach, Ug-Wert 0.6 W/m2K, Dicke 40 mm 3\" Excerpt: \"Fensterrahmen Kunststoff/PVC\" Excerpt: \"Isolierverglasung 3-fach, Ug-Wert 0.6 W/m2K, Dicke 40 mm\" Excerpt: \"Aussent\u00fcre, Holz\" Excerpt: \"Aussent\u00fcre, Aluminium, Paneelf\u00fcllung\" Excerpt: \"Aussent\u00fcre, Holz, Glaseinsatz\" Excerpt: \"W\u00e4rmeabgabe \u00fcber Fussbodenheizung\" Excerpt: \"Unterlagsboden Zement, 85 mm\" Excerpt: \"Unterlagsboden Anhydrit, 60 mm\" Excerpt: \"W\u00e4rmeabgabe \u00fcber Heizk\u00f6rper\" Excerpt: \"Luft-Wasser W\u00e4rmepumpe 7 kW\" Excerpt: \"7130 | 7070 | 57.2 | 4000 | 3180 | 824\" Excerpt: \"Luft-Wasser W\u00e4rmepumpe 7 kW | 92.012\" Excerpt: \"W\u00e4rmeerzeuger, spez. Leistungsbedarf 30 W/m2\" Excerpt: \"W\u00e4rmeerzeuger, spez. Leistungsbedarf 30 W/m2 | 92.007\" Excerpt: \"Stahlblech, blank\" Excerpt: \"Chromstahlblech blank\" Excerpt: \"Stahlblech, verzinkt\" Excerpt: \"Messing-/Baubronzeblech\" Excerpt: \"Kupferblech, blank\" Excerpt: \"Polyethylen (PE)\" Excerpt: \"Elektrospeicherofen 5kW\" Excerpt: \"Chromnickelstahlblech 18/8 blank\" Excerpt: \"Aluminiumblech, blank\" Excerpt: \"L\u00fcftungsanlage Wohnen, PE-Kan\u00e4le, inkl. K\u00fcchenabluft\" Excerpt: \"8.25 | 7.53\" Excerpt: \"14.1 | 13.8\" Excerpt: \"L\u00fcftungsanlage Wohnen, PE-Kan\u00e4le, inkl. K\u00fcchenabluft | 92.022\" Excerpt: \"L\u00fcftungsanlage Wohnen, Blechkan\u00e4le, inkl. K\u00fcchenabluft | 92.021\" Excerpt: \"Solarstromanlage Schr\u00e4gdach, Marktmix 1\" Excerpt: \"Elektroinstallation, Photovoltaikanlage1\" Excerpt: \"Aluminiumprofil, blank\" Excerpt: \"Batterie, Li-Ionen, 20 kWh, 30 Jahre Nutzungsdauer\" Excerpt: \"Batterie, Li-Ionen, 5 kWh, 30 Jahre Nutzungsdauer\" Excerpt: \"Flachkollektor f\u00fcr Warmwasser EFH\" Excerpt: \"Flachkollektor f\u00fcr Warmwasser MFH\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_ie_envelope, 2026-12-22_ie_heat_distribution, 2026-12-22_ie_low_temperature_radiators, 2026-12-22_ie_heat_generators, 2026-12-22_ie_storages_and_control, 2026-12-22_ie_balanced_ventilation, 2026-12-22_ie_solar_and_battery. Excerpt: \"Polystyrol expandiert (EPS)\" Excerpt: \"Silikonharzputz\" Excerpt: \"Baukleber/Einbettm\u00f6rtel mineralisch\" Excerpt: \"Zementputz\" Excerpt: \"Kunststoffputz (Dispersionsputz)\" Excerpt: \"Polyurethan (PUR/PIR)\" Excerpt: \"Gipskartonplatte\" Excerpt: \"Dampfbremse Polyethylen (PE)\" Excerpt: \"Betonziegel\" Excerpt: \"Konstruktionsvollholz\" Excerpt: \"Glaswolle\" Excerpt: \"Steinwolle\" Excerpt: \"Zellulosefasern\" Excerpt: \"Polystyrol extrudiert (XPS)\" Excerpt: \"Fensterrahmen Kunststoff/PVC 7,6\" Excerpt: \"Isolierverglasung 3-fach, Ug-Wert 0.6 W/m2K, Dicke 40 mm 3\" Excerpt: \"Fensterrahmen Kunststoff/PVC\" Excerpt: \"Isolierverglasung 3-fach, Ug-Wert 0.6 W/m2K, Dicke 40 mm\" Excerpt: \"Aussent\u00fcre, Holz\" Excerpt: \"Aussent\u00fcre, Aluminium, Paneelf\u00fcllung\" Excerpt: \"Aussent\u00fcre, Holz, Glaseinsatz\" Excerpt: \"W\u00e4rmeabgabe \u00fcber Fussbodenheizung\" Excerpt: \"Unterlagsboden Zement, 85 mm\" Excerpt: \"Unterlagsboden Anhydrit, 60 mm\" Excerpt: \"W\u00e4rmeabgabe \u00fcber Heizk\u00f6rper\" Excerpt: \"Luft-Wasser W\u00e4rmepumpe 7 kW\" Excerpt: \"7130 | 7070 | 57.2 | 4000 | 3180 | 824\" Excerpt: \"Luft-Wasser W\u00e4rmepumpe 7 kW | 92.012\" Excerpt: \"W\u00e4rmeerzeuger, spez. Leistungsbedarf 30 W/m2\" Excerpt: \"W\u00e4rmeerzeuger, spez. Leistungsbedarf 30 W/m2 | 92.007\" Excerpt: \"Stahlblech, blank\" Excerpt: \"Chromstahlblech blank\" Excerpt: \"Stahlblech, verzinkt\" Excerpt: \"Messing-/Baubronzeblech\" Excerpt: \"Kupferblech, blank\" Excerpt: \"Polyethylen (PE)\" Excerpt: \"Elektrospeicherofen 5kW\" Excerpt: \"Chromnickelstahlblech 18/8 blank\" Excerpt: \"Aluminiumblech, blank\" Excerpt: \"L\u00fcftungsanlage Wohnen, PE-Kan\u00e4le, inkl. K\u00fcchenabluft\" Excerpt: \"8.25 | 7.53\" Excerpt: \"14.1 | 13.8\" Excerpt: \"L\u00fcftungsanlage Wohnen, PE-Kan\u00e4le, inkl. K\u00fcchenabluft | 92.022\" Excerpt: \"L\u00fcftungsanlage Wohnen, Blechkan\u00e4le, inkl. K\u00fcchenabluft | 92.021\" Excerpt: \"Solarstromanlage Schr\u00e4gdach, Marktmix 1\" Excerpt: \"Elektroinstallation, Photovoltaikanlage1\" Excerpt: \"Aluminiumprofil, blank\" Excerpt: \"Batterie, Li-Ionen, 20 kWh, 30 Jahre Nutzungsdauer\" Excerpt: \"Batterie, Li-Ionen, 5 kWh, 30 Jahre Nutzungsdauer\" Excerpt: \"Flachkollektor f\u00fcr Warmwasser EFH\" Excerpt: \"Flachkollektor f\u00fcr Warmwasser MFH\" Page opened by the second estimator for batches 2026-12-22_es_energy_prices, 2026-12-22_es_first_rows. Excerpt: \"| Pellets | Endenergie | kWh | 110 | 1.18 | 1.05 | 0.128 | 0 | 2.7699999999999999E-2\" Excerpt: \"| Holzschnitzel | Endenergie | kWh | 115 | 1.06 | 1.03 | 3.0700000000000002E-2 | 0 | 1.0699999999999999E-2\" Excerpt: \"Wechselrichter 5 kW1\""
     },
     {
       "id": "src_web_seai_publications_internal_wall_insulation_guidance_on_wall",
@@ -6646,7 +6646,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_first_rows. Excerpt: \"is 517 and 412 kg CO 2eq/kWp,\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the first estimator for batches 2026-12-22_at_solar_panel_co2, 2026-12-22_de_solar_battery_and_stores. Excerpt: \"is 517 and 412 kg CO 2eq/kWp, respectively. In comparison, the GWP of modules produced in North America is 22.0\u201322.2 % lower than in China, a difference attributed to the\""
+      "notes": "Page opened by the second estimator for batch 2026-12-22_nl_first_rows. Excerpt: \"is 517 and 412 kg CO 2eq/kWp,\" No publication date was found on the page; publication_year is the year it was retrieved. Page opened by the first estimator for batches 2026-12-22_at_solar_panel_co2, 2026-12-22_de_solar_battery_and_stores. Excerpt: \"is 517 and 412 kg CO 2eq/kWp, respectively. In comparison, the GWP of modules produced in North America is 22.0\u201322.2 % lower than in China, a difference attributed to the\" Page opened by both estimators for batch 2026-12-22_es_first_rows."
     },
     {
       "id": "src_web_belastingdienst_wps_wcm_connect_nl_btw_content_btw_terugvrag",
@@ -11927,7 +11927,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"El pool cerr\u00f3 noviembre en 167,9 \u20ac/MWh\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_escalation_and_co2, 2026-12-22_es_energy_prices. Excerpt: \"El pool cerr\u00f3 noviembre en 167,9 \u20ac/MWh\" Excerpt: \"PVPC, sin impuestos (\u20ac/kWh) 0,2096\""
     },
     {
       "id": "src_web_ree_es_datos_mercados_componentes_precio_energia_cierre_desg",
@@ -11937,7 +11937,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"\"type\":\"Mercado diario\"\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_escalation_and_co2, 2026-12-22_es_energy_prices. Excerpt: \"\"type\":\"Mercado diario\"\" Excerpt: \"{\"value\":42.89,\"percentage\":0.9981382359785897,\"datetime\":\"2026-04-01T00:00:00.000+02:00\"}\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_selectra_autoconsumo_tarifas_pvpc",
@@ -11947,7 +11947,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"precio medio de excedentes\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_escalation_and_co2, 2026-12-22_es_energy_prices. Excerpt: \"precio medio de excedentes\" Excerpt: \"es de 0,11644 \u20ac/kWh de media\" Excerpt: \"precio medio de excedentes de en torno a 0,09 \u20ac/kWh en PVPC\""
     },
     {
       "id": "src_web_papernest_estudios_tur_gas_octubre_2026",
@@ -11957,7 +11957,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"deber\u00e1 recuperarse mediante incrementos adicionales del Cn a partir de enero de 2027\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_escalation_and_co2, 2026-12-22_es_energy_prices. Excerpt: \"deber\u00e1 recuperarse mediante incrementos adicionales del Cn a partir de enero de 2027\" Excerpt: \"desde los 4,119908 cent\u20ac/kWh de julio hasta 5,042762 cent\u20ac/kWh\" Excerpt: \"deuda media unitaria acumulada de 2,051412 cent\u20ac/kWh\""
     },
     {
       "id": "src_web_ocu_vivienda_y_energia_gas_luz_informe_tarifa_tur_gas",
@@ -11967,7 +11967,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"generar una deuda que los consumidores tendr\u00e1n que empezar a pagar a partir de abril de 2027\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_escalation_and_co2, 2026-12-22_es_energy_prices. Excerpt: \"generar una deuda que los consumidores tendr\u00e1n que empezar a pagar a partir de abril de 2027\" Excerpt: \"8,17 0,05042762\" Excerpt: \"0,00234 \u20ac/kWh\" Excerpt: \"tiene un desfase entre la tarifa TUR publicada en el BOE y el coste real que tendr\u00eda que haber tenido de 0,02051412 \u20ac/kWh\" Excerpt: \"(0,00234 \u20ac/kWh,)\""
     },
     {
       "id": "src_web_tarifaluzhora_noticias_diesel_2026_precio_gasolina_brecha_im",
@@ -11977,7 +11977,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"un 39,6 % m\u00e1s que el 23 de febrero\" Excerpt: \"23 de febrero de 2026 1,471 \u20ac 1,423 \u20ac\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_escalation_and_co2, 2026-12-22_es_energy_prices. Excerpt: \"un 39,6 % m\u00e1s que el 23 de febrero\" Excerpt: \"23 de febrero de 2026 1,471 \u20ac 1,423 \u20ac\" Excerpt: \"el 7 de diciembre cuesta 1,272 \u20ac el litro, impuestos incluidos. Es un 16,6 % menos que el 28 de septiembre, pero un 39,6 % m\u00e1s que el 23 de febrero.\" Excerpt: \"28 de septiembre de 2026 (m\u00e1ximo del a\u00f1o) 1,940 \u20ac 1,934 \u20ac\" Excerpt: \"379 \u20ac para el gas\u00f3leo de uso general\""
     },
     {
       "id": "src_web_europa_document_download_906e60ca_8b6a_44e7_8589_652854d2fd3_2",
@@ -11987,7 +11987,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"2026-12-14 | 1445.259349 | 1659.969331 | 1234.553\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_escalation_and_co2, 2026-12-22_es_energy_prices. Excerpt: \"2026-12-14 | 1445.259349 | 1659.969331 | 1234.553\" Excerpt: \"2026-01-05 | 715.7128099173553 | 765.9299595041322 | 600.7032231404959\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_interempresas_produccion_aceite_613432_biocombustibles_solid",
@@ -11997,7 +11997,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"6,95 c\u20ac/kWh para el pellet a granel\" Excerpt: \"3,34 c\u20ac/kWh para la astilla de madera\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_escalation_and_co2, 2026-12-22_es_energy_prices. Excerpt: \"6,95 c\u20ac/kWh para el pellet a granel\" Excerpt: \"3,34 c\u20ac/kWh para la astilla de madera\""
     },
     {
       "id": "src_web_avebiom_wp_content_uploads_2026_10_ipb_indice_precios_pellet",
@@ -12007,7 +12007,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"5,13 5,32 5,14 4,92 4,87 5,06 5,55 5,39 5,53 8,76 8,04 7,24 7,04\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_escalation_and_co2, 2026-12-22_es_energy_prices. Excerpt: \"5,13 5,32 5,14 4,92 4,87 5,06 5,55 5,39 5,53 8,76 8,04 7,24 7,04\" Excerpt: \"7,58 7,69 8,02\" Excerpt: \"7,34 7,81 8,20\" Excerpt: \"4100 kcal/kg (4,76 kWh/\""
     },
     {
       "id": "src_web_avebiom_wp_content_uploads_2026_10_ipb_indice_precios_astill",
@@ -12017,7 +12017,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the second estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"2,41 2,47 2,50 2,48 2,48 2,56 2,51 2,59 2,99 2,94 3,21 3,31\""
+      "notes": "Page opened by the second estimator for batches 2026-12-22_es_escalation_and_co2, 2026-12-22_es_energy_prices. Excerpt: \"2,41 2,47 2,50 2,48 2,48 2,56 2,51 2,59 2,99 2,94 3,21 3,31\" Excerpt: \"3,42 3,38 3,39\""
     },
     {
       "id": "src_web_gasteizhoy_coronacion_precios_biomasa",
@@ -12027,7 +12027,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"por la actualizaci\u00f3n del IPC y del precio de referencia\" No publication date was found on the page; publication_year is the year it was retrieved."
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_escalation_and_co2, 2026-12-22_es_energy_prices. Excerpt: \"por la actualizaci\u00f3n del IPC y del precio de referencia\" Excerpt: \"pasar\u00e1 a 0,061\u20ac\" Excerpt: \"de 18,095\u20ac a 18,233\u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
     },
     {
       "id": "src_web_globalwitness_en_campaigns_fossil_fuels_heating_homes_with_g",
@@ -12037,7 +12037,7 @@
       "retrieved": "2026-12-22",
       "kind": "MARKET_SURVEY",
       "author": "ai",
-      "notes": "Page opened by both estimators for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"roughly 18 Euro Cents/kWh in 2020, dropping to around 10 Euro Cents/kWh in 2050\""
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_escalation_and_co2, 2026-12-22_es_energy_prices. Excerpt: \"roughly 18 Euro Cents/kWh in 2020, dropping to around 10 Euro Cents/kWh in 2050\" Excerpt: \"in 2050 households could spend an estimated average of 12.5 Euro Cents per unit of hydrogen energy\""
     },
     {
       "id": "src_web_miteco_es_prensa_ultimas_noticias_2026_noviembre_el_gobierno",
@@ -12047,7 +12047,7 @@
       "retrieved": "2026-12-22",
       "kind": "LITERATURE",
       "author": "ai",
-      "notes": "Page opened by the first estimator for batch 2026-12-22_es_escalation_and_co2. Excerpt: \"est\u00e1 previsto para el 1 de enero de 2028\""
+      "notes": "Page opened by the first estimator for batches 2026-12-22_es_escalation_and_co2, 2026-12-22_es_energy_prices. Excerpt: \"est\u00e1 previsto para el 1 de enero de 2028\" Excerpt: \"Su \u00e1mbito de aplicaci\u00f3n comprende las emisiones de CO\u2082 derivadas de los combustibles utilizados en los edificios y el transporte por carretera\" Excerpt: \"combustibles utilizados en los edificios\" Excerpt: \"transporte por carretera\""
     },
     {
       "id": "src_web_tarifaluzhora_noticias_calefaccion_2026_co2_gas_gasoleo_ets2",
@@ -12139,6 +12139,558 @@
       "author": "ai",
       "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, often the price list CYPE, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch; it asks for prices between Bilbao and Barcelona, and most pages found hold for all Spain. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://www.elespanol.com/sociedad/20260613/ue-marca-normas-quiere-frenar-auge-precios-combustibles-edificios-transporte-partir/1003744281843_0.html.",
       "estimate_batch": "2026-12-22_es_escalation_and_co2"
+    },
+    {
+      "id": "src_web_merca2_2026_12_06_pvpc_2026_recibo_luz_47_euros_2567411",
+      "citation": "merca2.es: PVPC 2026 dispara la factura: los hogares pagan 47 euros m\u00e1s por la luz hasta noviembre",
+      "url": "https://www.merca2.es/2026/12/06/pvpc-2026-recibo-luz-47-euros-2567411/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"478,08 euros de consumo\" Excerpt: \"una demanda anual de 3.240 kilovatios hora\""
+    },
+    {
+      "id": "src_web_tarifaluzhora_noticias_factura_luz_2026_noviembre_pvpc_coste",
+      "citation": "tarifaluzhora.es: El precio de la luz cierra su noviembre m\u00e1s caro desde 2021: cu\u00e1nto sube el recibo frente a hace un a\u00f1o",
+      "url": "https://tarifaluzhora.es/noticias/factura-luz-2026-noviembre-pvpc-coste-final",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"cierra noviembre a 21,09 c\u00e9ntimos por kWh sin impuestos de media\" Excerpt: \"IVA del 21 % e impuesto el\u00e9ctrico del 5,11269632 %\""
+    },
+    {
+      "id": "src_web_idae_sites_default_files_estudios_informes_y_estadisticas_ta",
+      "citation": "idae.es: Tarifas_Reguladas_julio_2026.pdf",
+      "url": "https://www.idae.es/sites/default/files/estudios_informes_y_estadisticas/Tarifas_Reguladas_julio_2026.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_energy_prices. Excerpt: \"0,064292\" Excerpt: \"0,81 \u20ac/mes\" Excerpt: \"6,979247\" Excerpt: \"23,324952 1,59% 4,379461 10,27%\" Excerpt: \"TU: 6,979247 \u20ac/CUPS\" Excerpt: \"8,11 0,00% 4,119908 14,03%\" Excerpt: \"1,10 \u20ac/mes\" Excerpt: \"(+23,7% incremento con respecto al valor de abril de 2026)\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_ree_es_datos_generacion_no_renovables_detalle_emisiones_co2",
+      "citation": "apidatos.ree.es",
+      "url": "https://apidatos.ree.es/es/datos/generacion/no-renovables-detalle-emisiones-CO2?start_date=2025-01-01T00:00&end_date=2025-12-31T23:59&time_trunc=year&geo_trunc=electric_system&geo_limit=peninsular&geo_ids=8741",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_energy_prices. Excerpt: \"\"value\":0.08545099271291108\" Excerpt: \"\"values\":[{\"value\":0.08545099271291108\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_ree_es_datos_mercados_precios_mercados_tiempo_real_start_dat",
+      "citation": "apidatos.ree.es: REData: PVPC hourly 2026-01",
+      "url": "https://apidatos.ree.es/es/datos/mercados/precios-mercados-tiempo-real?start_date=2026-01-01T00:00&end_date=2026-01-31T23:59&time_trunc=hour&geo_trunc=electric_system&geo_limit=peninsular&geo_ids=8741",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"{\"type\":\"PVPC\",\"id\":\"1001\"\" Excerpt: \"{\"value\":148.1,\"percentage\":1,\"datetime\":\"2026-01-01T00:00:00.000+01:00\"}\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_ree_es_datos_mercados_precios_mercados_tiempo_real_start_dat_2",
+      "citation": "apidatos.ree.es: REData: PVPC hourly 2026-11",
+      "url": "https://apidatos.ree.es/es/datos/mercados/precios-mercados-tiempo-real?start_date=2026-11-01T00:00&end_date=2026-11-30T23:59&time_trunc=hour&geo_trunc=electric_system&geo_limit=peninsular&geo_ids=8741",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"{\"type\":\"PVPC\",\"id\":\"1001\"\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_ocu_vivienda_y_energia_gas_luz_informe_precio_luz",
+      "citation": "ocu.org: Precio de la luz: evoluci\u00f3n. Tarifas el\u00e9ctricas 2026 | OCU",
+      "url": "https://www.ocu.org/vivienda-y-energia/gas-luz/informe/precio-luz",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"El precio medio del kWh del PVPC alcanza 0,220211 euros antes de impuestos\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_europa_eurostat_api_dissemination_statistics_1_0_data_nrg_pc",
+      "citation": "ec.europa.eu: Eurostat nrg_pc_204 Spain band DC",
+      "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/nrg_pc_204?format=JSON&geo=ES&unit=KWH&currency=EUR&sinceTimePeriod=2024-S1&nrg_cons=KWH2500-4999",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"\"14\":0.2509\""
+    },
+    {
+      "id": "src_web_cuatrecasas_resources_rdl_25_2026_text_6abe416dc190364798140",
+      "citation": "cuatrecasas.com: rdl-25-2026-text-6abe416dc1903647981407.pdf",
+      "url": "https://www.cuatrecasas.com/resources/rdl-25-2026-text-6abe416dc1903647981407.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"5,11269632%\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_selectra_autoconsumo_info_tarifas",
+      "citation": "selectra.es: Comparador de Tarifas de Luz con Placas Solares",
+      "url": "https://selectra.es/autoconsumo/info/tarifas",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"El precio medio de excedente de autoconsumo en el mercado regulado son 0,07 \u20ac/kWh.\" Excerpt: \"se descuentan sobre el importe de la energ\u00eda consumida\""
+    },
+    {
+      "id": "src_web_1komma5_es_placas_solares_compensacion_excedentes_autoconsum",
+      "citation": "1komma5.com: Compensaci\u00f3n excedentes autoconsumo: c\u00f3mo funciona",
+      "url": "https://1komma5.com/es/placas-solares/compensacion-excedentes-autoconsumo/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"simplificada\""
+    },
+    {
+      "id": "src_web_boe_boe_dias_2025_12_27_pdfs_boe_a_2025_26707_pdf",
+      "citation": "boe.es: BOE-A-2025-26707.pdf",
+      "url": "https://boe.es/boe/dias/2025/12/27/pdfs/BOE-A-2025-26707.pdf",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_energy_prices. Excerpt: \"8,11 4,049688\""
+    },
+    {
+      "id": "src_web_rankia_blog_luz_y_gas_6859810_mejores_tarifas_gas",
+      "citation": "rankia.com: Mejores tarifas de gas 2026: la TUR gana en los 3 tramos",
+      "url": "https://www.rankia.com/blog/luz-y-gas/6859810-mejores-tarifas-gas",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_energy_prices. Excerpt: \"0,0819 \u20ac/kWh\" Excerpt: \"0,0899 \u20ac/kWh\" Excerpt: \"En RL.2 tambi\u00e9n lidera la TUR: 0,0504 \u20ac/kWh y 8,17 \u20ac/mes de t\u00e9rmino fijo.\" Excerpt: \"0,0839 \u20ac/kWh\""
+    },
+    {
+      "id": "src_web_papernest_dar_de_baja_gas",
+      "citation": "papernest.es: C\u00f3mo dar de baja el gas natural: requisitos y tr\u00e1mites",
+      "url": "https://www.papernest.es/dar-de-baja-gas/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"Dar de baja no cuesta dinero, es un tr\u00e1mite gratuito\""
+    },
+    {
+      "id": "src_web_miteco_content_dam_miteco_es_cambio_climatico_temas_comercio",
+      "citation": "miteco.gob.es: 260722_FACTORES_C%C3%81LCULO_ETS2.pdf",
+      "url": "https://www.miteco.gob.es/content/dam/miteco/es/cambio-climatico/temas/comercio-de-derechos-de-emision/rcde-2/260722_FACTORES_C%C3%81LCULO_ETS2.pdf",
+      "publication_year": 2025,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_energy_prices. Excerpt: \"se utiliza el factor de conversi\u00f3n de 0,901\" Excerpt: \"56,10 tCO2/TJ\" Excerpt: \"3,600 TJ/GWhPCI 56,10 tCO2/TJ\" Excerpt: \"0,00003650 TJ/l 74,10 tCO2/TJ\" Excerpt: \"73,68 tCO2/TJ\" Excerpt: \"0,00003640 TJ/l 73,68 tCO2/TJ\" Excerpt: \"0,00003174 TJ/l 78,07 tCO2/TJ\""
+    },
+    {
+      "id": "src_web_boe_boe_dias_2026_10_01_pdfs_boe_a_2026_20389_pdf",
+      "citation": "boe.es: BOE-A-2026-20389.pdf",
+      "url": "https://www.boe.es/boe/dias/2026/10/01/pdfs/BOE-A-2026-20389.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"8,17 5,042762\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_boe_boe_dias_2026_07_01_pdfs_boe_a_2026_14233_pdf",
+      "citation": "boe.es: BOE-A-2026-14233.pdf",
+      "url": "https://boe.es/boe/dias/2026/07/01/pdfs/BOE-A-2026-14233.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"8,11 4,119908\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_europa_eurostat_api_dissemination_statistics_1_0_data_nrg_pc_2",
+      "citation": "ec.europa.eu: Eurostat nrg_pc_202 Spain",
+      "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/nrg_pc_202?format=JSON&geo=ES&unit=KWH&currency=EUR&sinceTimePeriod=2024-S1",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"\"44\":0.0787\""
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_actuaciones_previas_descon",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Desconexi\u00f3n de acometida de gas. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Actuaciones_previas/Desconexion_de_acometidas/Instalaciones_de_gas/Desconexion_de_acometida_de_gas.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"PRECIO 97,48\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_roams_energia_companias_energeticas_nortegas_tarifas",
+      "citation": "roams.es: Nortegas tarifas: inspecciones y altas",
+      "url": "https://roams.es/energia/companias-energeticas/nortegas/tarifas/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"Desconexi\u00f3n y Reconexi\u00f3n 165,07\u20ac 45,70\u20ac 152,61\u20ac\""
+    },
+    {
+      "id": "src_web_boe_buscar_pdf_2002_boe_a_2002_25421_consolidado_pdf",
+      "citation": "boe.es: BOE-A-2002-25421-consolidado.pdf",
+      "url": "https://www.boe.es/buscar/pdf/2002/BOE-A-2002-25421-consolidado.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"doble de los derechos de enganche vigentes como compensaci\u00f3n por los gastos de\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_tarifaluzhora_noticias_gasoleo_calefaccion_2026_deposito_100",
+      "citation": "tarifaluzhora.es: Gas\u00f3leo de calefacci\u00f3n: cu\u00e1nto cuesta llenar un dep\u00f3sito de 1.000 litros este invierno",
+      "url": "https://tarifaluzhora.es/noticias/gasoleo-calefaccion-2026-deposito-1000-litros",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_energy_prices. Excerpt: \"28 de septiembre de 2026 1.525,55 \u20ac\" Excerpt: \"23 de noviembre de 2026 1.357,12 \u20ac\" Excerpt: \"ese impuesto especial es de 96,71 \u20ac por cada 1.000 litros\""
+    },
+    {
+      "id": "src_web_miteco_content_dam_miteco_es_cambio_climatico_temas_mitigaci",
+      "citation": "miteco.gob.es: HC_MITECO_2024.pdf",
+      "url": "https://www.miteco.gob.es/content/dam/miteco/es/cambio-climatico/temas/mitigacion-politicas-y-medidas/HC_MITECO_2024.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"B7 154.426,3 2,488\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_industriambiente_media_uploads_noticias_documentos_avebiom_w",
+      "citation": "industriambiente.com: AVEBIOM_web1.pdf",
+      "url": "https://www.industriambiente.com/media/uploads/noticias/documentos/AVEBIOM_web1.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"3,42 c\u20ac/kWh\" Excerpt: \"pellet\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_eve_assets_media_09_informe_80_gei_biomasa_pdf",
+      "citation": "eve.eus: 09-Informe-80-GEI-Biomasa.pdf",
+      "url": "https://www.eve.eus/assets/media/09-Informe-80-GEI-Biomasa.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"Intensidad de emisiones de la electricidad consumida: 140 gCO2eq/kWh.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_agenciatributaria_sede_iva_iva_operaciones_inmobiliarias_que",
+      "citation": "sede.agenciatributaria.gob.es: Agencia Tributaria: \u00bfQu\u00e9 tipo se aplica a las obras en viviendas? - Obras de renovaci\u00f3n o reparaci\u00f3n",
+      "url": "https://sede.agenciatributaria.gob.es/Sede/iva/iva-operaciones-inmobiliarias/que-tipo-se-aplica-obras-viviendas.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_energy_prices, 2026-12-22_es_first_rows. Excerpt: \"el tipo aplicable ser\u00e1 el general (21%)\" Excerpt: \"Como norma general, el tipo aplicable ser\u00e1 el general (21%).\" Excerpt: \"su coste no exceda del 40 por ciento de la base imponible de la operaci\u00f3n\""
+    },
+    {
+      "id": "src_owner_decision_2026_12_23",
+      "citation": "Decision of the project owner, 2026-12-23, between AI estimates (a decision, not a check of the sources)",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-23",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "human",
+      "notes": "The estimate batches that hold a value decided on this day record both estimates and the wording of the decision."
+    },
+    {
+      "id": "src_web_oekobaudat_oekobau_dat_resource_datastocks_bca3670a_8dcf_44d",
+      "citation": "oekobaudat.de: \u00d6KOBAUDAT OBD_2024_III, \u00d6BD-Release vom 13.11.2026, CSV export",
+      "url": "https://oekobaudat.de/OEKOBAU.DAT/resource/datastocks/bca3670a-8dcf-44d0-be1f-0633d9ba1a75/exportCSV",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batches 2026-12-22_es_energy_prices, 2026-12-22_es_first_rows. Excerpt: \"Nutzung - 1 kWh Endenergie aus Hackschnitzeln (entspr. GEG) ; generic dataset ; 2023 ; 3.6 ; MJ ; ; ; ; ; A1-A3 ; 0.004746491 ; 0.004746491 ; 0 a81cb40d-1453-4670-a247-6a368ac63556\" Excerpt: \"Strom-W\u00e4rmepumpe (Luft-Wasser) 10 kW ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 134 ; A1-A3 ; 465.400121309582 ; 0.181161391320162 ; 464.481962775298 7906ec20-1c90-4bf6-b666-72b13b31588f\" Excerpt: \"Strom-W\u00e4rmepumpe (Luft-Wasser) 10 kW | per 1 pcs. | A1-A3 | GWPtotal 465.4\" Excerpt: \"Aluminium Profil ; generic dataset ; 2023 ; 1 ; kg ; ; 2700 ; ; ; A1-A3 ; 10.8969271752892 ; -0.0157650231196454 ; 10.9105426295942 143a4df2-563e-4ef9-b75b-90e1cf9f7ef9\" Excerpt: \"Lithium Eisenphosphat (LFP) Batterie (pro 1kWh Speicherkapazit\u00e4t) ; generic dataset ; 2023 ; 1 ; pcs. ; ; ; ; 9.34 ; A1-A3 ; 132.134972941895 ; 0.150027842053754 ; 131.859035835352 4e3dc3b5-fdba-4f8a-9ee9-c3a1adc23d6e\" Excerpt: \"Lithium Eisenphosphat (LFP) Batterie (pro 1kWh Speicherkapazit\u00e4t) | per 1 pcs. | A1-A3 | GWPtotal 132.1\" Excerpt: \"Kabelkanal PVC hart | per 1 kg | A1-A3 | GWPtotal 2.12\""
+    },
+    {
+      "id": "src_web_eseficiencia_media_2024_10_10_presentacion_censo_2024_javier",
+      "citation": "static.eseficiencia.es: 10_Presentacion_censo_2024_Javier_Siguenza.pdf",
+      "url": "https://static.eseficiencia.es/media/2024/10/10_Presentacion_censo_2024_Javier_Siguenza.pdf",
+      "publication_year": 2023,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"MW Calor instalados: 1.324 MW\" Excerpt: \"Las energ\u00edas renovables se utilizan para proporcionar la mitad (52%) de la potencia total instalada.\""
+    },
+    {
+      "id": "src_web_miteco_content_dam_miteco_es_calidad_y_evaluacion_ambiental",
+      "citation": "miteco.gob.es: 0102-redes-calefacc_tcm30-590208.pdf",
+      "url": "https://www.miteco.gob.es/content/dam/miteco/es/calidad-y-evaluacion-ambiental/temas/sistema-espanol-de-inventario-sei-/0102-redes-calefacc_tcm30-590208.pdf",
+      "publication_year": 2022,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"puesto que las redes de calefacci\u00f3n urbana est\u00e1n a\u00fan poco extendidas y son relativamente peque\u00f1as\""
+    },
+    {
+      "id": "src_web_interempresas_energia_619463_2025_marca_un_punto_de_inflexio",
+      "citation": "interempresas.net: 2025 marca un punto de inflexi\u00f3n para las redes de calor y fr\u00edo en Espa\u00f1a - Energ\u00edas",
+      "url": "https://www.interempresas.net/Energia/619463-2025-marca-un-punto-de-inflexion-para-las-redes-de-calor-y-frio-en-Espana.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_energy_prices. Excerpt: \"el ahorro medio de estos sistemas se sit\u00faa en torno al 70% de combustibles f\u00f3siles\" Excerpt: \"suma ya 1.753 MW de potencia\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_ai_2026_12_22_es_energy_prices",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): household energy prices, standing charges, emission factors and tax shares of energy carriers in Spain",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, often the price list CYPE, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch; it asks for prices between Bilbao and Barcelona, and most pages found hold for all Spain. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. Pages seen only as search results, never opened: https://selectra.es/autoconsumo/tarifas/pvpc, https://www.interempresas.net/Produccion-Aceite/613432.",
+      "estimate_batch": "2026-12-22_es_energy_prices"
+    },
+    {
+      "id": "src_web_autosolar_instalacion_aerotermia_aerotermia_bizkaia",
+      "citation": "autosolar.es: Aerotermia en Bizkaia | Instalaci\u00f3n profesional y ahorro energ\u00e9tico",
+      "url": "https://autosolar.es/instalacion-aerotermia/aerotermia-bizkaia",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_first_rows. Excerpt: \"Solo calefacci\u00f3n 4.500 \u20ac \u2013 6.000 \u20ac 6.000 \u20ac \u2013 8.000 \u20ac 8.000 \u20ac \u2013 10.000 \u20ac\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_selectra_es_aerotermia_instalacion_vivienda_unifamiliar",
+      "citation": "climate.selectra.com: Instalaci\u00f3n de aerotermia en una vivienda unifamiliar: precio 2026 y pasos",
+      "url": "https://climate.selectra.com/es/aerotermia/instalacion-vivienda-unifamiliar",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_first_rows. Excerpt: \"150 m\u00b2 10 - 12 kW 12.000 \u20ac - 18.000 \u20ac\" Excerpt: \"200 m\u00b2 14 - 16 kW 17.000 \u20ac - 22.000 \u20ac\""
+    },
+    {
+      "id": "src_web_selectra_es_aerotermia_precio",
+      "citation": "climate.selectra.com: Precio de la aerotermia en 2026: \u00bfcu\u00e1nto cuesta instalarla?",
+      "url": "https://climate.selectra.com/es/aerotermia/precio",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_first_rows. Excerpt: \"Dep\u00f3sito de ACS (150 - 300 L) 800 \u20ac - 2.000 \u20ac\" Excerpt: \"Mano de obra e instalaci\u00f3n 2.000 \u20ac - 5.000 \u20ac\" Excerpt: \"te ahorras el dep\u00f3sito de ACS (1.500 \u20ac - 2.000 \u20ac menos)\""
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_instalaciones_ic_calefacci",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Unidad aire-agua, bomba de calor aerot\u00e9rmica, para calefacci\u00f3n. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Instalaciones/IC_Calefaccion__refrigeracion__cl/ICV_Unidades_centralizadas_para_ca/ICV045_Unidad_aire-agua__bomba_de_calor_ae.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_first_rows. Excerpt: \"7.243,77\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_euskadi_bopv2_datos_2026_11_2604653a_pdf",
+      "citation": "euskadi.eus: 2604653a.pdf",
+      "url": "https://www.euskadi.eus/bopv2/datos/2026/11/2604653a.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_first_rows. Excerpt: \"Instalaciones aerot\u00e9rmicas para climatizaci\u00f3n y/o ACS 1.000\" Excerpt: \"1.188\" Excerpt: \"910\""
+    },
+    {
+      "id": "src_web_generadordeprecios_rehabilitacion_rehabilitacion_energetica",
+      "citation": "generadordeprecios.info: Precio en Espa\u00f1a de Ud de Equipo aire-agua, bomba de calor aerot\u00e9rmica, para producci\u00f3n de A.C.S., calefacci\u00f3n y refrigeraci\u00f3n. Generador de precios de la construcci\u00f3n. CYPE Technologies S.A.",
+      "url": "https://generadordeprecios.info/rehabilitacion/Rehabilitacion_energetica/ZC_Calefaccion__climatizacion_y_A/ZCV_Unidades_centralizadas_de_clim/ZCV060_Equipo_aire-agua__bomba_de_calor_aec7_0_1c8_0.html",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_first_rows. Excerpt: \"PRECIO 7.558,47\u20ac Ud\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_immowelt_ratgeber_news_lebensdauer_von_waermepumpen_so_lange",
+      "citation": "immowelt.de: Lebensdauer W\u00e4rmepumpe: So lange h\u00e4lt sie wirklich",
+      "url": "https://www.immowelt.de/ratgeber/news/lebensdauer-von-waermepumpen-so-lange-halten-sie-im-vergleich-zu-oel-und-gasheizung",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_first_rows. Excerpt: \"Eine Luft-Wasser-W\u00e4rmepumpe kann bei fachgerechter Installation und passender Dimensionierung rund 15 bis 20 Jahre halten\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_energia_solar_termica",
+      "citation": "habitissimo.es: \u00bfCu\u00e1nto cuesta instalar placas solares? Precio placas solares 2026",
+      "url": "https://www.habitissimo.es/presupuestos/energia-solar-termica",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_first_rows. Excerpt: \"4 kW Entre 4.500 \u20ac y 6.000 \u20ac\" Excerpt: \"10 kW Entre 11.000 \u20ac y 15.000 \u20ac\" Excerpt: \"20 kW Entre 15.000 \u20ac y 25.000 \u20ac\""
+    },
+    {
+      "id": "src_web_roams_energia_energia_renovable_energia_solar_placas_solares",
+      "citation": "roams.es: Precio placas solares 2026: cu\u00e1nto cuesta instalarlas",
+      "url": "https://roams.es/energia/energia-renovable/energia-solar/placas-solares-ahorrar",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_first_rows. Excerpt: \"cost\u00f3 6.682\u20ac, es decir, unos 1.215\u20ac por cada kW\" Excerpt: \"Por regla general, el 21%.\" Excerpt: \"cuesta entre 450 y 800\u20ac por kWh instalado, y una de 5 kWh ronda los 3.500\u20ac\""
+    },
+    {
+      "id": "src_web_endesa_ca_solar_oferta_solar",
+      "citation": "endesa.com: Oferta solar: plaques solars i tarifa de llum | Endesa",
+      "url": "https://www.endesa.com/ca/solar/oferta-solar",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_first_rows. Excerpt: \"Instal\u00b7la les teves plaques solars des de 4.999 \u20ac (IVA incl.)\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_selectra_autoconsumo_info_instalacion_vivienda_unifamiliar",
+      "citation": "selectra.es: Paneles solares para casa I C\u00f3mo maximiza tu ahorro",
+      "url": "https://selectra.es/autoconsumo/info/instalacion/vivienda-unifamiliar",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_first_rows. Excerpt: \"ICIO Pago del ICIO\""
+    },
+    {
+      "id": "src_web_habitissimo_presupuestos_placas_solares",
+      "citation": "habitissimo.es: \u00bfCu\u00e1nto cuesta instalar placas solares? Precio placas solares 2026",
+      "url": "https://www.habitissimo.es/presupuestos/placas-solares",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_first_rows. Excerpt: \"4 kW Entre 4.500 \u20ac y 6.000 \u20ac\" Excerpt: \"10 kW Entre 11.000 \u20ac y 15.000 \u20ac\" Excerpt: \"20 kW Entre 15.000 \u20ac y 25.000 \u20ac\""
+    },
+    {
+      "id": "src_web_tarifasgasluz_autoconsumo_instalacion",
+      "citation": "tarifasgasluz.com: Instalaci\u00f3n de placas fotovoltaicas: precios y requisitos",
+      "url": "https://tarifasgasluz.com/autoconsumo/instalacion",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_first_rows. Excerpt: \"3 - 4,5 kWp 6 - 9 5.000 \u20ac - 6.800 \u20ac\""
+    },
+    {
+      "id": "src_web_cuantomecuesta_es_placas_solares",
+      "citation": "cuantomecuesta.com: \u00bfCu\u00e1nto cuestan las placas solares en Espa\u00f1a en 2026? Precios, subvenciones y amortizaci\u00f3n",
+      "url": "https://cuantomecuesta.com/es/placas-solares/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by both estimators for batch 2026-12-22_es_first_rows. Excerpt: \"Mantenimiento anual (limpieza, revision): \u20ac150\u2013\u20ac300/ano\" Excerpt: \"Bater\u00eda 5 kWh: \u20ac3.000\u2013\u20ac4.000 (BYD, Pylontech, Dyness). Bater\u00eda 10 kWh: \u20ac4.500\u2013\u20ac6.500. Bater\u00eda 15 kWh: \u20ac6.000\u2013\u20ac8.000.\""
+    },
+    {
+      "id": "src_web_1komma5_es_placas_solares_precio",
+      "citation": "1komma5.com: Precio placas solares: cu\u00e1nto cuesta una instalaci\u00f3n en 2026",
+      "url": "https://1komma5.com/es/placas-solares/precio/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_first_rows. Excerpt: \"puede rondar los 7.000 \u20ac en una vivienda unifamiliar\""
+    },
+    {
+      "id": "src_web_ecoflow_es_blog_bateria_de_litio_para_placa_solar",
+      "citation": "energy.ecoflow.com: Bater\u00eda de litio para placa solar: Gu\u00eda de capacidad y consejos para reducir las facturas de energ\u00eda | EcoFlow ES",
+      "url": "https://energy.ecoflow.com/es/blog/bateria-de-litio-para-placa-solar",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_first_rows. Excerpt: \"10 kWh \u20ac4.500 \u2013 \u20ac7.000 10 - 15 a\u00f1os (6.000+ ciclos)\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_1komma5_es_placas_solares_precio_instalacion_placas_solares",
+      "citation": "1komma5.com: Precio instalaci\u00f3n placas solares con bater\u00edas: luz a 0 \u20ac",
+      "url": "https://1komma5.com/es/placas-solares/precio-instalacion-placas-solares-con-baterias/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_first_rows. Excerpt: \"a\u00f1adir una bater\u00eda parte de unos 2.790 \u20ac\""
+    },
+    {
+      "id": "src_web_cnmc_sites_default_files_1555770_pdf",
+      "citation": "cnmc.es: 1555770.pdf",
+      "url": "https://www.cnmc.es/sites/default/files/1555770.pdf",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_first_rows. Excerpt: \"ascienden actualmente a 9,05 \u20ac + I.V.A.\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_tarifaluzhora_noticias_alquiler_contador_luz_2026_mes_dejar",
+      "citation": "tarifaluzhora.es: \u00bfPagas alquiler por el contador de la luz? Cu\u00e1nto cuesta cada mes y si puedes dejar de pagarlo",
+      "url": "https://tarifaluzhora.es/noticias/alquiler-contador-luz-2026-mes-dejar-pagar",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the first estimator for batch 2026-12-22_es_first_rows. Excerpt: \"alquiler\""
+    },
+    {
+      "id": "src_web_repsol_particulares_asesoramiento_consumo_como_cambiar_conta",
+      "citation": "repsol.es: C\u00f3mo cambiar contador de luz f\u00e1cilmente: gu\u00eda pr\u00e1ctica | Repsol",
+      "url": "https://www.repsol.es/particulares/asesoramiento-consumo/como-cambiar-contador-de-la-luz/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_first_rows. Excerpt: \"podr\u00edan aplicarse ciertos costes como los Derechos de Enganche (9,04 \u20ac + IVA)\""
+    },
+    {
+      "id": "src_web_ocu_vivienda_y_energia_gas_luz_noticias_cambio_contadores_du",
+      "citation": "ocu.org: Cambio del contador de la luz: dudas frecuentes",
+      "url": "https://www.ocu.org/vivienda-y-energia/gas-luz/noticias/cambio-contadores-dudas",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_first_rows. Excerpt: \"La renovaci\u00f3n corre a cargo de las el\u00e9ctricas\" No publication date was found on the page; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_papernest_cambio_contador_luz_precio_contador_de_luz_endesa",
+      "citation": "papernest.es: Precio contador luz Endesa | Coste de alta y cambio",
+      "url": "https://www.papernest.es/cambio-contador-luz/precio-contador-de-luz-endesa",
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the second estimator for batch 2026-12-22_es_first_rows. Excerpt: \"0,81 \u20ac/mes\""
+    },
+    {
+      "id": "src_ai_2026_12_22_es_first_rows",
+      "citation": "AI estimate (Claude Opus 5.6, 2026-12-22): installed prices of heat pumps, solar panels and batteries and the fee for a new electricity meter in Spain",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-22",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two runs of the same model, which partly opened the same pages, often the price list CYPE, so their agreement is weaker evidence than that of two independent people. The brief covers more than this batch; it asks for prices between Bilbao and Barcelona, and most pages found hold for all Spain. Values an official page states are rated judgement like the rest, because no copy of the pages is published with the data. No page seen only as a search result is used.",
+      "estimate_batch": "2026-12-22_es_first_rows"
     }
   ]
 }

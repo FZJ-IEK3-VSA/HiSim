@@ -122,7 +122,8 @@ measure and a refurbished door U-value of 0, so the `Building` takes the door as
 
 Nothing is written outside `--out` except the cache directories (`--cache-dir`, or the ordered
 list in `HISIM_CACHE_DIRECTORIES`, which every HiSim run reads; `--cache-dir` outranks it), which are
-shared state rather than output. `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` are retired: a run
+shared state rather than output. Without `--cache-dir` and `HISIM_CACHE_DIRECTORIES` a checkout uses
+`.hisim-cache` at its root; an installed HiSim has no such default and refuses the run. `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` are retired: a run
 with either set fails and names `HISIM_CACHE_DIRECTORIES` instead. `run` and
 `translate` also take `--base-files`, the directory of recorded energy-system files to translate
 against; it defaults to `energy_systems/`.

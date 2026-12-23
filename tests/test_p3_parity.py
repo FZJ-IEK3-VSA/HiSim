@@ -29,6 +29,7 @@ import pandas as pd
 import pytest
 import yaml
 
+from hisim.caching.checkout import CheckoutCache
 from hisim.config.channels import ResolvedDynamicConnection
 from hisim.energy_system.parity import WiringParityHarness, WiringSnapshot
 from hisim.components.loadprofilegenerator_utsp_connector import UtspLpgConnector, UtspLpgConnectorConfig
@@ -36,7 +37,6 @@ from hisim.components.weather import Weather, WeatherConfig
 from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
-from hisim.utils import HISIMPATH
 
 # The rig's shared names are imported through the checker's namespace on purpose: the scripts are
 # importable both as ``p3_parity_*`` and as ``scripts.p3_parity_*``, and those are two separate
@@ -275,7 +275,9 @@ class Rig:
         from hisim.hisim_main import initialize_from_python  # noqa: PLC0415
 
         setup = stem or cls.CANARY
-        cache = Path(HISIMPATH["cache_dir"])
+        checkout_cache = CheckoutCache.directory()
+        assert checkout_cache is not None, "the tests run from a checkout"
+        cache = Path(checkout_cache)
         legacy_parameters = ParityWindows.build(cls.WINDOW, work / "python", cache)
         legacy_simulator = initialize_from_python(str(cls.SETUPS / f"{setup}.py"), legacy_parameters, None)
         legacy = cls.resolved_wiring(legacy_simulator)

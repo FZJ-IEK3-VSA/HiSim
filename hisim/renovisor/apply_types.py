@@ -386,8 +386,8 @@ class GeneratorRatings:
 
         The translator rates the machine with one output at one flow temperature; of two ratings the one whose
         application water temperature lies nearer the flow temperature it is rated at describes the
-        machine there best. For example, W35 and W55 stated and a 52 °C rating give W55; W35 alone
-        gives W35 whatever the flow temperature.
+        machine there best. For example, W35 and W55 stated and a 55 °C rating give W55, a 35 °C rating give W35;
+        W35 alone gives W35 whatever the flow temperature.
 
         Args:
             stated_in_watt: The stated outputs, by option (:attr:`HEAT_PUMP_OUTPUTS`); at least one.

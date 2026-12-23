@@ -70,11 +70,6 @@ from hisim.components.dual_circuit_system import (
 )
 from hisim.components.shared import SetTemperatureConfig
 from hisim.loadtypes import HeatingMode
-from hisim.components.simple_water_storage import (
-    SimpleHotWaterStorage,
-    SimpleDHWStorage,
-)
-from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.configuration import (
     EmissionFactorsAndCostsForFuelsConfig,
 )
@@ -1330,54 +1325,53 @@ class GenericBoiler(PhysicsComponent):
         self,
     ):
         """Get Controller Generic Boiler default connections."""
-        component_class = GenericBoilerController
         connections = []
-        l1_controller_classname = component_class.get_classname()
+        l1_controller_classname = "GenericBoilerController"
         connections.append(
             ComponentConnection(
                 GenericBoiler.ControlSignal,
                 l1_controller_classname,
-                component_class.ControlSignalToGenericBoiler,
+                "ControlSignalToGenericBoiler",
             )
         )
         connections.append(
             ComponentConnection(
                 GenericBoiler.IsModulating,
                 l1_controller_classname,
-                component_class.IsModulating,
+                "IsModulating",
             )
         )
         connections.append(
             ComponentConnection(
                 GenericBoiler.OperatingMode,
                 l1_controller_classname,
-                component_class.OperatingMode,
+                "OperatingMode",
             )
         )
         connections.append(
             ComponentConnection(
                 GenericBoiler.TemperatureDelta,
                 l1_controller_classname,
-                component_class.TemperatureDelta,
+                "TemperatureDelta",
             )
         )
         connections.append(
             ComponentConnection(
                 GenericBoiler.SupplyTemperatureSetForDHWInCelsius,
                 l1_controller_classname,
-                component_class.SupplyTemperatureSetForDHWInCelsius,
+                "SupplyTemperatureSetForDHWInCelsius",
             )
         )
         for input_name, output_name in (
-            (GenericBoiler.RequestedPartLoadRatioDhw, component_class.RequestedPartLoadRatioDhw),
-            (GenericBoiler.RequestedPartLoadRatioSh, component_class.RequestedPartLoadRatioSh),
+            (GenericBoiler.RequestedPartLoadRatioDhw, "RequestedPartLoadRatioDhw"),
+            (GenericBoiler.RequestedPartLoadRatioSh, "RequestedPartLoadRatioSh"),
             (
                 GenericBoiler.ControlSignalForSpaceHeatingRemainder,
-                component_class.ControlSignalForSpaceHeatingRemainder,
+                "ControlSignalForSpaceHeatingRemainder",
             ),
             (
                 GenericBoiler.TemperatureDeltaForSpaceHeatingRemainderInKelvin,
-                component_class.TemperatureDeltaForSpaceHeatingRemainderInKelvin,
+                "TemperatureDeltaForSpaceHeatingRemainderInKelvin",
             ),
         ):
             connections.append(ComponentConnection(input_name, l1_controller_classname, output_name))
@@ -1387,14 +1381,13 @@ class GenericBoiler(PhysicsComponent):
         self,
     ):
         """Get Simple hot water storage default connections."""
-        component_class = SimpleHotWaterStorage
         connections = []
-        hws_classname = component_class.get_classname()
+        hws_classname = "SimpleHotWaterStorage"
         connections.append(
             ComponentConnection(
                 GenericBoiler.WaterInputTemperatureSh,
                 hws_classname,
-                component_class.WaterTemperatureToHeatGenerator,
+                "WaterTemperatureToHeatGenerator",
             )
         )
         # the boiler's own flow, passed back by the buffer: the space-heating loop's fourth wire
@@ -1402,7 +1395,7 @@ class GenericBoiler(PhysicsComponent):
             ComponentConnection(
                 GenericBoiler.WaterInputMassFlowSh,
                 hws_classname,
-                component_class.WaterMassFlowRateToHeatGenerator,
+                "WaterMassFlowRateToHeatGenerator",
             )
         )
         return connections
@@ -1411,14 +1404,13 @@ class GenericBoiler(PhysicsComponent):
         self,
     ):
         """Get Simple dhw storage default connections."""
-        component_class = SimpleDHWStorage
         connections = []
-        hws_classname = component_class.get_classname()
+        hws_classname = "SimpleDHWStorage"
         connections.append(
             ComponentConnection(
                 GenericBoiler.WaterInputTemperatureDhw,
                 hws_classname,
-                component_class.StepMeanWaterTemperatureToHeatGeneratorInCelsius,
+                "StepMeanWaterTemperatureToHeatGeneratorInCelsius",
             )
         )
         # the boiler's own hot-water flow, passed back by the tank's primary coil: the loop's fourth wire
@@ -1426,7 +1418,7 @@ class GenericBoiler(PhysicsComponent):
             ComponentConnection(
                 GenericBoiler.WaterInputMassFlowDhw,
                 hws_classname,
-                component_class.WaterMassFlowRateToHeatGenerator,
+                "WaterMassFlowRateToHeatGenerator",
             )
         )
         return connections
@@ -2898,6 +2890,7 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         )
 
         self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
+        # also without hot water: a hot-water storage beside such a controller is a wiring fault, and connecting it raises
         self.add_default_connections(self.get_default_connections_from_dhw_storage())
         self.add_default_connections(self.get_default_connections_from_heating_curve())
         self.add_default_connections(self.get_default_connections_from_generic_boiler())
@@ -2932,28 +2925,28 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         """Get simple_water_storage default connections."""
 
         connections = []
-        storage_classname = SimpleHotWaterStorage.get_classname()
+        storage_classname = "SimpleHotWaterStorage"
         # the sensor is the buffer's start-of-step temperature, which no pass of the step moves, so the on/off
         # decision cannot cycle with the temperatures the buffer publishes to its circuits
         connections.append(
             ComponentConnection(
                 GenericBoilerController.WaterTemperatureInputFromWaterStorage,
                 storage_classname,
-                SimpleHotWaterStorage.WaterTemperatureAtStartOfStepInCelsius,
+                "WaterTemperatureAtStartOfStepInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 GenericBoilerController.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius,
                 storage_classname,
-                SimpleHotWaterStorage.WaterTemperatureAtEndOfStepInCelsius,
+                "WaterTemperatureAtEndOfStepInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 GenericBoilerController.WaterTemperatureAtEndOfStepWithoutBoilerFromWaterStorageInCelsius,
                 storage_classname,
-                SimpleHotWaterStorage.WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius,
+                "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius",
             )
         )
         return connections
@@ -2963,21 +2956,21 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
     ) -> List[ComponentConnection]:
         """Get default connections from DHW storage."""
         connections = []
-        storage_classname = SimpleDHWStorage.get_classname()
+        storage_classname = "SimpleDHWStorage"
         connections.append(
             ComponentConnection(
                 GenericBoilerController.WaterTemperatureInputFromDHWStorage,
                 storage_classname,
                 # the tank's start-of-step temperature T0: the controller decides on a value the step's
                 # iteration does not move
-                SimpleDHWStorage.WaterTemperatureAtStartOfStepInCelsius,
+                "WaterTemperatureAtStartOfStepInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 GenericBoilerController.WaterTemperatureAtEndOfStepFromDHWStorageInCelsius,
                 storage_classname,
-                SimpleDHWStorage.WaterTemperatureAtEndOfStepInCelsius,
+                "WaterTemperatureAtEndOfStepInCelsius",
             )
         )
         return connections
@@ -2996,18 +2989,18 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         return [
             ComponentConnection(
                 GenericBoilerController.ActualPartLoadRatioDhw,
-                GenericBoiler.get_classname(),
-                GenericBoiler.ActualPartLoadRatioDhw,
+                "GenericBoiler",
+                "ActualPartLoadRatioDhw",
             ),
             ComponentConnection(
                 GenericBoilerController.ActualPartLoadRatioSh,
-                GenericBoiler.get_classname(),
-                GenericBoiler.ActualPartLoadRatioSh,
+                "GenericBoiler",
+                "ActualPartLoadRatioSh",
             ),
             ComponentConnection(
                 GenericBoilerController.ActualControlSignalShAsFraction,
-                GenericBoiler.get_classname(),
-                GenericBoiler.ActualControlSignalShAsFraction,
+                "GenericBoiler",
+                "ActualControlSignalShAsFraction",
             ),
         ]
 
@@ -3021,13 +3014,13 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
         return [
             ComponentConnection(
                 GenericBoilerController.SpaceHeatingSupplyTemperatureSetInCelsius,
-                HeatingCurveController.get_classname(),
-                HeatingCurveController.SpaceHeatingSupplyTemperatureSetInCelsius,
+                "HeatingCurveController",
+                "SpaceHeatingSupplyTemperatureSetInCelsius",
             ),
             ComponentConnection(
                 GenericBoilerController.HeatingSeason,
-                HeatingCurveController.get_classname(),
-                HeatingCurveController.HeatingSeason,
+                "HeatingCurveController",
+                "HeatingSeason",
             ),
         ]
 

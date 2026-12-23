@@ -156,7 +156,7 @@ later call would change is refused.
 ### Connecting components
 Two ways to wire components together:
 1. **Explicit** — call `simulator.connect_input(target_component, "InputFieldName", source_component, "OutputFieldName")` in the setup function.
-2. **Default connections** — a component declares `add_default_connections(...)` listing which other component classes it expects inputs from; `simulator.add_component(comp, connect_automatically=True)` wires these automatically.
+2. **Default connections** — a component declares `add_default_connections(...)` listing which other component classes it expects inputs from, their class and output named by string (no import of the partner; `tests/test_default_connection_names.py` checks the names); `simulator.add_component(comp, connect_automatically=True)` wires these automatically.
 
 ### System setups (`system_setups/`)
 Each `.py` file contains a `setup_function(sim, sim_params)` that instantiates components and connects them — the imperative input. Every setup has a recorded declarative twin in `energy_systems/<stem>.energy_system.yaml`. Simulation parameters (time range, resolution, post-processing options) live in separate `.simulation.json` files like `2021_minutely_plots.simulation.json`, which both modes read.
@@ -175,15 +175,16 @@ provider registers the result directory as it creates or adopts it, the simulato
 `CacheLocations` register the cache directories, exactly those `SimulationParameters.cache_locations()`
 resolves: the parameters' own `cache_directories`, else the ordered list in `HISIM_CACHE_DIRECTORIES`
 (`os.pathsep`-separated absolute paths, read in order, written to the first writable; one entry is one
-directory; the one variable naming cache directories, read by every run), else `cache_dir_path`. The retired
+directory; the one variable naming cache directories, read by every run), else `cache_dir_path`. That default is
+the git-ignored `.hisim-cache` at the root of the checkout (`hisim/caching/checkout.py`); an installed HiSim has
+none and refuses a run that names no cache directory. The retired
 `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` fail the run when set. Outside a
 calculation registering does nothing. The guard computes what it allows from the registry, and the
 library redirects follow it (`tempfile.tempdir` -> result directory, `MPLCONFIGDIR` -> first writable
 cache directory, else the result directory). The result directory holds nothing a later run needs and may be
-deleted whole. Never write to the repository, `hisim/inputs`, the CWD, `~` or `/tmp` from run code;
-route caches through `hisim.caching`. The one exception under `hisim/inputs` is the default cache
-`hisim/inputs/cache`, used when no cache directory is configured (containers set
-`HISIM_CACHE_DIRECTORIES`); a result directory under `hisim/inputs` is refused. `HISIM_WRITE_GUARD=collect`
+deleted whole. Never write to the repository, `hisim/inputs` (a result or cache directory there is
+refused), the CWD, `~` or `/tmp` from run code;
+route caches through `hisim.caching`. `HISIM_WRITE_GUARD=collect`
 lists all stray writes at the end instead of raising at the first. The LoadProfileGenerator binaries are
 installed into the cache directory (`<cache>/pylpg/<release>`), unless `HISIM_LPG_BINARY_ROOT` names a
 preinstalled `<root>/<release>/LPG_linux` of the release pylpg downloads (the CI test image sets it to

@@ -879,6 +879,257 @@
       "kind": "MANUFACTURER",
       "author": "human",
       "notes": "Declared unit 1 kg steel radiator (panel, flat-tube, convector and design radiators; plants Pankofen and Stribro, data 2021). Reference service life of at least 30 years (p. 2). GWP-total A1-A3 2.66 kgCO2eq/kg, A4 0.0075, A5 0.216, C2 0.0033, D -1.59 (p. 4)."
+    },
+    {
+      "id": "src_web_ri_en_construction_service_moisture_and_mould_calculations_o",
+      "citation": "Research Institutes of Sweden (RISE): Moisture and mould calculations of building constructions",
+      "url": "https://www.ri.se/en/construction/service/moisture-and-mould-calculations-of-building-constructions",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the estimator for the first estimate of the hygrothermal assessment and the mould-growth add-on in batch 2026-12-21_ie_assessments. Excerpt: \"A one-dimensional calculation with report usually requires 10-15 hours. Two-dimensional calculation often requires double the working time depending on its complexity and number of materials etc.\" Excerpt: \"We use the hygrothermal calculation program WUFI (1D or 2D) together with one or more mould models such as WUFI-Bio or the MRD model.\" The page states no publication date; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_onlinetradesmen_blog_meet_the_expert_house_rewiring_explaine",
+      "citation": "Onlinetradesmen: A Guide: House Rewiring Costs Ireland (5 October 2025)",
+      "url": "https://www.onlinetradesmen.ie/Blog/meet-the-expert-house-rewiring-explained.aspx",
+      "publication_year": 2025,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the estimator for the first estimate of the hygrothermal assessment and the electrical grid capacity check in batch 2026-12-21_ie_assessments. Excerpt: \"Location \u2013 Electricians in Dublin and major cities tend to charge higher rates (\u20ac65\u2013\u20ac150/hr).\" Excerpt: \"Electrical safety check & certification \u20ac550 \u20ac250\u2013\u20ac1,200\""
+    },
+    {
+      "id": "src_web_insulation_gb_en_knowledge_articles_what_to_consider_assessi",
+      "citation": "Kingspan Insulation: What to consider when assessing moisture risk for IWI applications (7 December 2023, updated 13 August 2026)",
+      "url": "https://www.insulation.kingspan.com/gb/en/knowledge-articles/what-to-consider-assessing-moisture-risk",
+      "publication_year": 2023,
+      "retrieved": "2026-12-21",
+      "kind": "MANUFACTURER",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the hygrothermal assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"there is currently no background guidance for the use of BS EN 15026: 2022 and its correct use requires expertise\" It supports that the simulation needs an expert and states no price."
+    },
+    {
+      "id": "src_web_designingbuildings_wiki_how_to_deal_with_retrofit_risks",
+      "citation": "Designing Buildings: How to deal with retrofit risks (C. King, IHBC Context 149, May 2017)",
+      "url": "https://www.designingbuildings.co.uk/wiki/How_to_deal_with_retrofit_risks",
+      "publication_year": 2017,
+      "retrieved": "2026-12-21",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the hygrothermal assessment and the mould-growth add-on in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"EN 15026 describes and models only one-dimensional movement of heat and moisture.\" It supports that junctions need a calculation of their own and states no price."
+    },
+    {
+      "id": "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx",
+      "citation": "Revenue (Irish tax authority): Services taxable at the rate of the goods (the two-thirds rule) (20 August 2026)",
+      "url": "https://www.revenue.ie/en/vat/vat-on-services/two-thirds-rule/index.aspx",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "STATUTE",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the hygrothermal assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"If the cost of the goods used in carrying out the work does not exceed two-thirds of the total price, the rate which applies to the service then applies to the entire transaction.\" It does not support the point it was listed for, that a consultant's service carries 23 % VAT: the page does not state the rate of professional services."
+    },
+    {
+      "id": "src_web_aivc_sites_default_files_vip_48_3_pdf",
+      "citation": "Air Infiltration and Ventilation Centre (AIVC): Ventilation Information Paper 48.3 on Ireland (January 2025)",
+      "url": "https://www.aivc.org/sites/default/files/VIP_48.3.pdf",
+      "publication_year": 2025,
+      "retrieved": "2026-12-21",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Seen only as a search result for the first estimate of the ventilation concept in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"In all new dwellings, ventilation systems should be designed by competent designers\" It supports the statement on who designs ventilation systems and states no price."
+    },
+    {
+      "id": "src_web_seai_grants_home_energy_grants_individual_grants_heat_pump_s",
+      "citation": "Sustainable Energy Authority of Ireland (SEAI): Air Source Heat Pump System Grants",
+      "url": "https://www.seai.ie/grants/home-energy-grants/individual-grants/heat-pump-systems",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the estimator for the first estimate of the ventilation concept and the overheating risk assessment in batch 2026-12-21_ie_assessments. Excerpt: \"A \u20ac200 grant is available for a technical assessment to measure heat loss.\" The \u20ac200 is a grant amount, not the price of an assessment. The page states no publication date; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_homeenergyguide_ventilation",
+      "citation": "HomeEnergyGuide.ie: Ventilation After Retrofit Ireland: Guide & Options",
+      "url": "https://homeenergyguide.ie/ventilation/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the ventilation concept in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"Cost: \u20ac3,500\u20136,000 fully installed.\" The price is that of an installed MVHR system; the page states no fee for a ventilation concept. The page states no publication date; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_ecovent_heat_recovery_ventilation_cost_ireland",
+      "citation": "Eco Vent Ireland: Heat Recovery Ventilation Cost in Ireland (21 October 2025)",
+      "url": "https://ecovent.ie/heat-recovery-ventilation-cost-ireland/",
+      "publication_year": 2025,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the ventilation concept in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"whole-house MVHR (heat recovery ventilation) in Ireland costs from \u20ac6,200 including VAT for a home up to about 100 m\u00b2\" Excerpt: \"Send us your floor plans and we reply by e-mail with a design-based quote.\" It supports that an installer's quote includes the design and states no separate fee for it."
+    },
+    {
+      "id": "src_web_osber_how_much_do_home_ventilation_systems_cost_in_ireland",
+      "citation": "Osber: Ventilation System Cost Ireland: MEV, DCV and MVHR Prices",
+      "url": "https://osber.ie/how-much-do-home-ventilation-systems-cost-in-ireland/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the ventilation concept in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"A proper ventilation layout must be designed to suit your home\u2019s structure and air requirements. Cost: \u20ac500 \u2013 \u20ac1500 Some installers include this in the overall quote\" Excerpt: \"Once installed, the system must be tested to meet ventilation standards. Cost: \u20ac300 \u2013 \u20ac800\" The estimate's reasoning calls the \u20ac300-800 for balancing and certificates the nearest published design-stage item; the page also prices the design of an MVHR system, at \u20ac500-1500, which the search result did not show. The page states no publication date; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_boards_discussion_2057705974_ber_cert_and_air_tightness_test",
+      "citation": "boards.ie forum: ber cert and air tightness test",
+      "url": "https://boards.ie/discussion/2057705974/ber-cert-and-air-tightness-test",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for both estimates of the airtightness test in batch 2026-12-21_ie_assessments, page not opened: the site refused it (Cloudflare check or no answer) on 2026-12-21, which is the date of the search. No excerpt of the page exists; the wording below is the search tool's. The first estimator took from its search \"I've heard of people paying approx. \u20ac400 for the test but I'd say \u20ac500 is more realistic.\", which the search result ascribes to a 2026 thread about a new build; the second took \"\u20ac425 incl VAT\", which its search result ascribes only to \"a boards.ie thread\" and the first estimator's search result to a post of 2009. Whether either stands in this thread is unverified. publication_year is the year the search result names."
+    },
+    {
+      "id": "src_web_nsai_certification_agrement_certification_air_tightness_test",
+      "citation": "National Standards Authority of Ireland (NSAI): Certified Air Tightness Tester Scheme",
+      "url": "https://www.nsai.ie/certification/agrement-certification/air-tightness-testing/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the first estimate of the airtightness test in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"NSAI operates a registration scheme that certifies testers to I.S. EN ISO 9972:2015\" It supports that testers are registered; its fees are what testers pay NSAI, and it states no price of a test. The page states no publication date; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_airtightnesstesting",
+      "citation": "airtightnesstesting.ie: Air Tightness Test - \u20ac250",
+      "url": "https://airtightnesstesting.ie/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the estimator for the second estimate of the airtightness test in batch 2026-12-21_ie_assessments. Excerpt: \"Air Tightness Testing for \u20ac249 for all houses under 200 m sq.\" The page states no publication date; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_homeenergyguide_airtightness_testing",
+      "citation": "HomeEnergyGuide.ie: Airtightness Testing Ireland: What Is It and Do I Need It?",
+      "url": "https://homeenergyguide.ie/airtightness-testing/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Page opened by the estimator for the second estimate of the airtightness test in batch 2026-12-21_ie_assessments. Excerpt: \"Cost \u20ac200\u2013400\" The page does not say whether the price includes VAT. The page states no publication date; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_newbuildber_blog_new_build_ber_cost",
+      "citation": "NewBuildBER.ie: New Build BER Cost Ireland 2025",
+      "url": "https://newbuildber.ie/blog/new-build-ber-cost/",
+      "publication_year": 2025,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the airtightness test in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"Airtightness Test: From \u20ac300 + VAT \u2014 on-site blower door test with calibration certificate\" It supports the price quoted, for a new dwelling."
+    },
+    {
+      "id": "src_web_berkerry",
+      "citation": "berkerry.ie: Air Tightness Testing Kerry - NSAI Certified - \u20ac249",
+      "url": "https://berkerry.ie/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the airtightness test in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"Air Tightness Testing on New and Existing Houses - \u20ac249\" It supports the price quoted. The page states no publication date; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_greenopalmedia_airtightness_part_1",
+      "citation": "Green Opal Media: Airtightness Part 1",
+      "url": "https://greenopalmedia.ie/airtightness-part-1/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the airtightness test in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"The costs for testing residential buildings can vary from about \u20ac500 to \u20ac1000.\" It supports the price range quoted. The page states no publication date; publication_year is the year it was retrieved. It cites EN 13829:2001, a superseded standard, so the price may be old."
+    },
+    {
+      "id": "src_web_cibse_knowledge_research_knowledge_portal_technical_memorand",
+      "citation": "CIBSE TM59: Design methodology for the assessment of overheating risk in homes (2017), product page",
+      "url": "https://cibse.org/knowledge-research/knowledge-portal/technical-memorandum-59-design-methodology-for-the-assessment-of-overheating-risk-in-homes",
+      "publication_year": 2017,
+      "retrieved": "2026-12-21",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Seen only as a search result for the first estimate of the overheating risk assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"Dynamic thermal modelling can be used to simulate the internal temperature conditions\" It supports the method and states no price of an assessment."
+    },
+    {
+      "id": "src_web_cibse_knowledge_research_knowledge_portal_tm59_overheating_r",
+      "citation": "CIBSE TM59: Overheating risk in dwellings - a design stage methodology (July 2026), product page",
+      "url": "https://www.cibse.org/knowledge-research/knowledge-portal/tm59-overheating-risk-in-dwellings-a-design-stage-methodology-2026/",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the overheating risk assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"TM59 provides the industry blueprint for assessing overheating risk in new dwellings and major refurbishments using dynamic thermal models.\" It supports the method and states no price of an assessment."
+    },
+    {
+      "id": "src_web_kb_knowledgebase_assessing_overheating_risk_in_homes_tm59",
+      "citation": "BREEAM Knowledge Base: Assessing overheating risk in homes \u2013 TM59 (1 August 2017)",
+      "url": "https://kb.breeam.com/knowledgebase/assessing-overheating-risk-in-homes-tm59/",
+      "publication_year": 2017,
+      "retrieved": "2026-12-21",
+      "kind": "LITERATURE",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the overheating risk assessment in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"CIBSE TM59 can be used to demonstrate compliance with the requirements in HQM\u2019s Temperature issue\" It supports only that TM59 is an accepted method and states no price."
+    },
+    {
+      "id": "src_web_boards_discussion_2057285797_periodic_electrical_assessment",
+      "citation": "boards.ie forum: periodic electrical assessment",
+      "url": "https://www.boards.ie/discussion/2057285797/periodic-electrical-assessment",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the electrical grid capacity check in batch 2026-12-21_ie_assessments, page not opened: the site refused it (Cloudflare check or no answer) on 2026-12-21, which is the date of the search. No excerpt of the page exists; the wording below is the search tool's. The search result read \"one quote of \u20ac300\" for the inspection of a three-bedroom duplex. The thread's date is unknown; publication_year is the year of the search."
+    },
+    {
+      "id": "src_web_checkatrade_search_electrical_installation_condition_report",
+      "citation": "Checkatrade: Electrical Installation Condition Report Services (EICR) in Ireland",
+      "url": "https://www.checkatrade.com/Search/Electrical-Installation-Condition-Report-Safety-Checks-Eicr/in/Ireland",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the electrical grid capacity check in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"\u00a3139\" It does not support the range the estimate quotes from the search result, \"\u00a3150 - \u00a3300+\", which is not on the page; the \u00a3139 is the page's price of a \"Domestic EICR - Safety Check\". The page states no publication date; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_esbnetworks_services_existing_connections_increase_decrease",
+      "citation": "ESB Networks: Change domestic level of supply",
+      "url": "https://esbnetworks.ie/services/existing-connections/increase-decrease-my-supply/change-domestic-level-of-supply",
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the electrical grid capacity check in batch 2026-12-21_ie_assessments; the page was opened on 2026-12-21, after the estimate, and did not inform it. Excerpt: \"Each connection point on the electricity network has a Maximum Import Capacity (MIC) associated with it.\" It supports that a connection has a limited capacity; it states neither the 12 kVA of the reasoning nor a price. The page states no publication date; publication_year is the year it was retrieved."
+    },
+    {
+      "id": "src_web_boards_discussion_2058340166_upgrade_mic_from_12kva_to_16kva",
+      "citation": "boards.ie forum: upgrade MIC from 12kVA to 16kVA",
+      "url": "https://www.boards.ie/discussion/2058340166/upgrade-mic-from-12kva-to-16kva",
+      "publication_year": 2024,
+      "retrieved": "2026-12-21",
+      "kind": "MARKET_SURVEY",
+      "author": "ai",
+      "notes": "Seen only as a search result for the second estimate of the electrical grid capacity check in batch 2026-12-21_ie_assessments, page not opened: the site refused it (Cloudflare check or no answer) on 2026-12-21, which is the date of the search. No excerpt of the page exists; the wording below is the search tool's. The search result read \"\u20ac2k to the ESB if I want an upgrade of my MIC\", ascribed to a post of March 2024."
+    },
+    {
+      "id": "src_ai_2026_12_21_ie_assessments",
+      "citation": "AI estimate (Claude Opus 5.5 (claude-opus-5-5), two separate agent runs with web search, 2026-12-21): installed prices of five building assessments and the mould-growth add-on in Ireland",
+      "url": null,
+      "publication_year": 2026,
+      "retrieved": "2026-12-21",
+      "kind": "EXPERT_ESTIMATE",
+      "author": "ai",
+      "notes": "Two blind estimates per value by two agent runs of the same model; brief, sources read and reasoning in the batch file. The committed first estimate is a replacement. The agent that ran the batch was to make the first estimate itself, but received the second estimate's values before it had finished; it discarded its own work, and a fresh agent that saw neither made the first estimate from the same brief, after the second. Outside the brief that agent was also told to quote an excerpt for every number and allowed a browser for pages that refuse automated reading. The brief also covers a consumer unit and a wooden beam end survey: their two estimates disagree, so the batch does not hold them. sources_read lists only the pages an estimator opened; a page it saw only as a search result is a registry entry whose notes say so.",
+      "estimate_batch": "2026-12-21_ie_assessments"
     }
   ]
 }

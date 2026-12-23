@@ -47,12 +47,7 @@ MEASURE_LEVEL_LISTED_ON_THE_ANCHOR: Set[str] = {
     "low_energy_lighting",
     "consumer_unit",
     "other_electricity_generation",
-    "hygrothermal_assessment",
-    "ventilation_concept",
     "wooden_beam_end_survey",
-    "airtightness_test",
-    "overheating_risk_assessment",
-    "electrical_grid_capacity_check",
 }
 
 #: measure id -> the options it needs beyond its smallest package to write anything: a shading type

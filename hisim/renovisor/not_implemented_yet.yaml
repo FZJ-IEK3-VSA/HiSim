@@ -115,6 +115,12 @@
   note: No pane-count parameter on Building; the U-value carries the whole door.
   tracked: hisim-hxaj
 
+# An assessment the building already had is a fact about the past: it costs nothing now and changes
+# nothing the simulation models, so the option of such an occurrence is not read.
+- path: home_inventory.already_performed_measures.hygrothermal_assessment.includes_mould_growth
+  note: An assessment the building already had is not priced again, so its scope is not read.
+  deliberate: A past assessment carries neither a cost nor an energy flow.
+
 # The building's existing insulation layers: the contract's DRAFT rule (calculation-request.md
 # §3.3.3) that lowers an element's typology U-value by them is not implemented. The foundation edge,
 # which HiSim has no model for at all, takes its measure entry below.
@@ -717,26 +723,7 @@
   note: No wind turbine or hydro generator in the recorded base files.
   tracked: hisim-route-e-new-measures-0a81
 
-- measure: hygrothermal_assessment
-  note: An assessment informs the plan and changes nothing the simulation models.
-  deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.
-
-- measure: ventilation_concept
-  note: An assessment informs the plan and changes nothing the simulation models.
-  deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.
-
 - measure: wooden_beam_end_survey
   note: An assessment informs the plan and changes nothing the simulation models.
   deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.
 
-- measure: airtightness_test
-  note: An assessment informs the plan and changes nothing the simulation models.
-  deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.
-
-- measure: overheating_risk_assessment
-  note: An assessment informs the plan and changes nothing the simulation models.
-  deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.
-
-- measure: electrical_grid_capacity_check
-  note: An assessment informs the plan and changes nothing the simulation models.
-  deliberate: A report changes no energy flow; its cost, if any, is the frontend's to price.

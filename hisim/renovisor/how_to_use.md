@@ -792,7 +792,11 @@ The price is the request's per-m2 `cost` band for an area-sized measure that car
 database's row for the class; without either the row is `unpriced` and its note names the missing row. A band
 without a row still prices the subject: only its service life is then the engine's fallback, and its
 maintenance and embodied CO2 are unknown, which the note says. The `consumer_unit` row prices the whole job,
-the consumer unit and the electrical installation behind it, and its note says so.
+the consumer unit and the electrical installation behind it, and its note says so. Ireland has rows for five
+assessments (hygrothermal, ventilation concept, airtightness test, overheating risk, grid capacity check) and
+the mould-growth add-on, AI estimates of batch `2026-12-21_ie_assessments` (two blind estimates per value,
+`hisim/cost_database/estimates/`), so these five measures are acted on; the other economics-only measures stay in `not_implemented_yet.yaml` until their rows
+exist, and a request from a country without device data fails its costs.
 
 Every `by_subject[]` row also carries `fixed_operation_in_euro` (schema version 13,
 `hisim-cost-data-l07.1`) for the subject's `FIXED_OPERATION` NPV (such as metering fees and chimney

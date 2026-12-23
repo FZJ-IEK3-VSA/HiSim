@@ -51,8 +51,7 @@ def test_building_scalability() -> None:
     # for building_code in d_f["Code_BuildingVariant"]:
     #     if isinstance(building_code, str):
     # Set Residence
-    # The weather config comes first because the building config copies its identity (weather_identity);
-    # the weather component itself is added further down, as before.
+    # The weather config comes first, because the building is sized for its design temperature.
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
 
     my_residence_config = (
@@ -61,7 +60,6 @@ def test_building_scalability() -> None:
     my_residence_config.absolute_conditioned_floor_area_in_m2 = (
         absolute_conditioned_floor_area_in_m2
     )
-    my_residence_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's (D-21).
     my_residence_config.heating_reference_temperature_in_celsius = (
         my_weather_config.heating_reference_temperature_in_celsius
@@ -144,7 +142,6 @@ def test_building_scalability() -> None:
         my_residence_config.absolute_conditioned_floor_area_in_m2 = (
             absolute_conditioned_floor_area_in_m2_scaled
         )
-        my_residence_config.weather_identity = my_weather_config.identity()
         my_residence_config.heating_reference_temperature_in_celsius = (
             my_weather_config.heating_reference_temperature_in_celsius
         )

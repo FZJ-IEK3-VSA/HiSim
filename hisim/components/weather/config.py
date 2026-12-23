@@ -1,8 +1,7 @@
 """The weather configuration: which station, which data set, which reader.
 
-Holds :class:`WeatherConfig`, the catalogue of stations :class:`LocationEnum` names, the sizing
-fact ``weather_identity`` that every component whose result depends on the weather copies into its
-own configuration, and the sizing fact ``heating_reference_temperature_in_celsius``, the outside
+Holds :class:`WeatherConfig`, the catalogue of stations :class:`LocationEnum` names, and the sizing
+fact ``heating_reference_temperature_in_celsius``, the outside
 design condition the place is heated for, which the building and the two generator-side readers
 size from. It declares the weather's preparation step, whose functions are in
 :mod:`hisim.components.weather.preparation`. :class:`WeatherDataSourceEnum`, which names the reader, lives in
@@ -13,7 +12,6 @@ explains why.
 import os
 from dataclasses import dataclass
 from enum import Enum
-from pathlib import PurePath
 from typing import Any, ClassVar, Dict, Optional, Tuple
 
 from dataclasses_json import dataclass_json
@@ -382,48 +380,6 @@ class WeatherConfig(ConfigBase):
     #: Whether the component publishes its 24 h forecast for predictive controllers to read.
     predictive_control: bool = False
 
-    def identity(self) -> str:
-        """Return a short string that says which weather this configuration reads: station, data set, file.
-
-        Example: ``"Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center"``.
-        Components whose cached results depend on the weather (PV, building) store this string in their
-        own configuration, sized from the weather through the sizing engine, so that their cache keys
-        include which weather they were computed with.
-
-        It is a readable string rather than a hash because it is written into every recorded energy-system
-        file. For a file under the repository's inputs directory the path relative to that directory is
-        kept -- the machine-specific prefix says nothing about the data, but the directories below the
-        inputs root are where the dataset families live (two of the shipped families could hold files of
-        the same name), so dropping them would let two different datasets share one identity. A file
-        outside the inputs directory contributes only its basename.
-
-        Returns:
-            str: ``<location>/<data source>/<inputs-relative path or basename>``.
-        """
-        inputs_directory = os.path.abspath(utils.get_input_directory())
-        source = os.path.abspath(str(self.source_path))
-        if self._is_under(inputs_directory, source):
-            relative = os.path.relpath(source, inputs_directory)
-        else:
-            relative = os.path.basename(source)
-        return f"{self.location}/{self.data_source.value}/{PurePath(relative).as_posix()}"
-
-    @staticmethod
-    def identity_facts(config: "WeatherConfig", ctx: Any) -> Dict[str, Any]:
-        """Provide :meth:`identity` as the sizing fact ``weather_identity``.
-
-        Registered in :attr:`SIZING_CONTRIBUTIONS`; the sizing engine calls it with the resolved config.
-
-        Args:
-            config: this weather configuration.
-            ctx: the sizing context; unused.
-
-        Returns:
-            Dict[str, Any]: ``{"weather_identity": config.identity()}``.
-        """
-        del ctx
-        return {"weather_identity": config.identity()}
-
     @staticmethod
     def design_temperature_facts(config: "WeatherConfig", ctx: Any) -> Dict[str, Any]:
         """Provide :attr:`heating_reference_temperature_in_celsius` as the sizing fact of that name.
@@ -432,11 +388,7 @@ class WeatherConfig(ConfigBase):
         config and hands the number on to the building, the heat-distribution controller and the
         heat pump, each of which reads it as a sized field.
 
-        The value is the field's own, verbatim. It is a separate contribution from
-        :meth:`identity_facts` rather than a second fact of that one because the two answer
-        different questions -- which weather data a result was computed with, and what design
-        condition the place is heated for -- and a compute function named after identity that also
-        returned a temperature would be misnamed.
+        The value is the field's own, verbatim.
 
         Args:
             config: this weather configuration.
@@ -451,11 +403,9 @@ class WeatherConfig(ConfigBase):
             "heating_reference_temperature_in_celsius": config.heating_reference_temperature_in_celsius
         }
 
-    #: Every scenario has exactly one weather, so the bare facts ``weather_identity`` and
-    #: ``heating_reference_temperature_in_celsius`` bind to these contributions without any
-    #: consumer naming a source.
+    #: Every scenario has exactly one weather, so the bare fact ``heating_reference_temperature_in_celsius`` binds
+    #: to this contribution without any consumer naming a source.
     SIZING_CONTRIBUTIONS: ClassVar[Tuple[FactContribution, ...]] = (
-        FactContribution(facts=("weather_identity",), compute=identity_facts),
         FactContribution(
             facts=("heating_reference_temperature_in_celsius",), compute=design_temperature_facts
         ),
@@ -470,23 +420,6 @@ class WeatherConfig(ConfigBase):
             key_module=calculation,
         ),
     )
-
-    @staticmethod
-    def _is_under(directory: str, path: str) -> bool:
-        """Whether ``path`` lies inside ``directory``, both absolute.
-
-        Args:
-            directory: the absolute directory.
-            path: the absolute path to test.
-
-        Returns:
-            bool: True if ``path`` is ``directory`` or below it. False when the two are on different
-            drives, where ``os.path.commonpath`` raises instead of answering.
-        """
-        try:
-            return os.path.commonpath([directory, path]) == directory
-        except ValueError:
-            return False
 
     @preset(note="the repository's reference climate")
     @classmethod
@@ -580,8 +513,7 @@ class WeatherConfig(ConfigBase):
         rather than restated here.
 
         The ``location`` of the result is the file's own stem. It is a label — it names the region a
-        run is reported under and it goes into :meth:`identity`, hence into the cache keys of every
-        component sized from the weather — and for a file outside the catalogue the only honest label
+        run is reported under — and for a file outside the catalogue the only honest label
         the call carries is the file's name.
 
         Args:

@@ -109,13 +109,11 @@ def test_house_with_idealized_electric_heater_for_testing_heating_demand(
     my_sim.set_simulation_parameters(my_simulation_parameters)
 
     # Build Building
-    # The weather config is created first: the building and PV configs copy its identity
-    # (weather_identity) and must have it before those components are built. The weather
-    # component itself is still added further down, so the simulator's component order is unchanged.
+    # The weather config is created first, because the building is sized for the same place's design
+    # temperature. The weather component itself is added further down.
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
 
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
-    my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field (D-21), so it is resolved before the component is built.
     my_building_config = my_building_config.resolve(

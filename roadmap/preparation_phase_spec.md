@@ -337,7 +337,9 @@ the pipeline's first two steps, the TABULA row and the areas.
   one LPG run per household, minutes each.
 - **What replaces `weather_identity` and `occupancy_identity`**: nothing. The upstream key inside the request does
   their job. Both fields, both `SizingContext` facts, their `Size` terms and the two `identity_facts`
-  contributions are deleted, and the translator's removal of the recorded `weather_identity` with them.
+  contributions are deleted, and the translator's removal of the recorded `weather_identity` with them. As built
+  (PR 15) for the weather: an old file that states the field is refused by `EF-17`, and one that names it under
+  `sizing_sources`, as every realized file does, by `EF-43`. The occupancy's goes in PR 17.
 - **One-time cache misses.**
   - LPG household results: every entry misses when the key changes from the configuration's JSON to the calcspec
     (PR 4), when the seeds change (PR 7) and when the LPG release changes (PR 8). Locally each miss is one LPG run
@@ -358,7 +360,9 @@ the pipeline's first two steps, the TABULA row and the areas.
     `hisim/components/generic_pv_system/__init__.py` it says the same of `pv_system.py`, and the names `read_pv_series`
     and `write_pv_series` still point there, so `pv_system.py` imports them from `preparation.py` only to pass them on.
     `hisim/components/building/solar_gains.py` and `hisim/components/generic_pv_system/calculation.py` still say that the
-    weather component publishes the weather's key to the SimRepository for them; the phase hands it to the steps.
+    weather component publishes the weather's key to the SimRepository for them; the phase hands it to the steps. The
+    weather's `__init__.py` and the PV system's `calculation.py` also still name the fact `weather_identity`, which PR 15
+    removed without moving a key.
 
 ### 4.6 How results reach components (D23)
 
@@ -369,19 +373,17 @@ configuration's step got.
   PreparedKind.WEATHER_SERIES)` in `i_prepare_simulation`. The simulator hands the store to every component it
   adds, as it hands over the SimRepository. A missing result raises `SeriesNotPreparedError` naming component and
   kind; nothing is computed as a fallback.
-- Since PR 14 nothing in `hisim/` reads the weather's whole-series entries: `Weather.RUN_WINDOW_*`,
-  `Weather.SERIES_ARTIFACT_KEY` and the 24 h temperature forecast are published for no reader. PR 15 removes them. The
-  weather's location and its year, small values that B9 allows, have no reader in `hisim/` either; whether they go too
-  is PR 15's to decide.
+- The weather publishes nothing before the time loop since PR 15: `Weather.RUN_WINDOW_*`, `Weather.SERIES_ARTIFACT_KEY`,
+  the weather's location and its effective year had no reader left. Bead `hisim-weather-year-wps1.4`, which was to read
+  the year, can take it from `WeatherSourceFiles.data_years`. The per-step 24 h temperature forecast, which is written only with
+  `WeatherConfig.predictive_control`, goes with that field in bead `hisim-repo-cleanup-o6a.19`.
 - A component never reads another component's result. What the PV step needs from the weather it gets in the
   phase, through `upstream`. The SimRepository entries for whole series (`Weather.RUN_WINDOW_*`,
   `SERIES_ARTIFACT_KEY`, `CarProfileHandover`) are deleted, and principle B9 of
   `system_docs/component_design_principles.md` is narrowed in PR 15 to what is left and rewritten in PR 20, when the
   SimRepository is deleted (D23): data that exists before the time loop comes from the store.
 - Results are numpy arrays marked read-only. A component keeps a reference, not a copy. The weather's result is
-  `WeatherYearSeries` (PR 12); until PR 15 the component publishes views of its arrays to the SimRepository. The
-  station's name and coordinates and the weather's year are small values, which it still reads from the file's header
-  and publishes in `i_prepare_simulation`.
+  `WeatherYearSeries` (PR 12).
 - `hisim/preparation/` may import `hisim.config`, `hisim.caching` and numpy; never `hisim.component`, the
   simulator or a component package. `hisim/lpg/` may import pandas, numpy and pylpg, and the groups the group
   `lpg` of `system_docs/module_graph.yaml` lists: the leaves (`hisim.log`, `hisim.window_offset`, ...), the

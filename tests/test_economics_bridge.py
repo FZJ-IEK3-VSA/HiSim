@@ -107,9 +107,7 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
     my_sim.declare_setup_kind(SetupKind.DEMO)
     my_sim.set_simulation_parameters(my_simulation_parameters)
 
-    # The weather config is built first because the PV and building configs copy its identity
-    # (weather_identity) and the sizing kernel refuses a config that still carries an unresolved
-    # field, exactly as the shipped system setups do it.
+    # The weather config is built first, because the building is sized for its design temperature.
     my_weather_config = weather.WeatherConfig.preset_aachen("Weather")
     my_weather = weather.Weather(
         config=my_weather_config,
@@ -118,7 +116,6 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
     my_photovoltaic_system_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").resolve(
         SizingContext(
             roof_area_in_m2=120,
-            weather_identity=my_weather_config.identity(),
             technical_room_location=loadtypes.InstallationLocation.UNHEATED_SPACE,
         )
     )
@@ -127,7 +124,6 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
         my_simulation_parameters=my_simulation_parameters,
     )
     my_building_config = building.BuildingConfig.preset_german_single_family_home("Building")
-    my_building_config.weather_identity = my_weather_config.identity()
     # The design outside temperature is the weather's, not the building's: the building reads
     # it as a sized field (D-21), so it is resolved before the component is built.
     my_building_config = my_building_config.resolve(

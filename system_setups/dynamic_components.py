@@ -120,9 +120,6 @@ def setup_function(my_sim: Simulator, my_simulation_parameters: Optional[Simulat
     # and its loss leaves the system.
     my_photovoltaic_system_config.power_in_watt = 10000.0
     my_photovoltaic_system_config.installation_location = lt.InstallationLocation.OUTDOORS
-    my_photovoltaic_system_config = my_photovoltaic_system_config.resolve(
-        SizingContext(weather_identity=my_weather_config.identity())
-    )
     my_photovoltaic_system = generic_pv_system.PVSystem(
         my_simulation_parameters=my_simulation_parameters,
         config=my_photovoltaic_system_config,

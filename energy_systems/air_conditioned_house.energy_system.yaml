@@ -51,7 +51,6 @@ components:
       prediction_horizon: null
       power_in_watt: 4000.0
       installation_location: HEATED_ZONE
-      weather_identity: Seville/NSRDB/weather/NSRDB/Seville/Seville
     inputs:
       - Weather
   AirConditioner:
@@ -97,7 +96,6 @@ components:
     config:
       building_code: ES.ME.SFH.04.Gen.ReEx.001.003
       absolute_conditioned_floor_area_in_m2: null
-      weather_identity: Seville/NSRDB/weather/NSRDB/Seville/Seville
     inputs:
       - Weather
       - RoomThermostat

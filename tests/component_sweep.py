@@ -89,7 +89,6 @@ class ComponentSweep:
         energy_carrier=lt.LoadTypes.GAS,
         heating_value_of_fuel_in_kwh_per_liter=None,
         fuel_density_in_kg_per_m3=None,
-        weather_identity="component-sweep-weather",
         occupancy_identity="component-sweep-occupancy",
         technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
     )

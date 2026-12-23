@@ -154,7 +154,6 @@ def simulation_for_one_timestep(
     my_pv_config = generic_pv_system.PVSystemConfig.preset_rooftop("PVSystem").resolve(
         SizingContext(
             roof_area_in_m2=my_residence_information.roof_area_in_m2,
-            weather_identity="Aachen",
             technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
         )
     )

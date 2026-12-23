@@ -226,12 +226,6 @@ class TestEveryTargetReceivesItsValue:
         line = system.report.line("house.building.heating_reference_temperature_in_celsius")
         assert line is not None and line.value == expected
 
-    def test_the_recorded_weather_identity_is_removed(self) -> None:
-        """Finding F1: a recorded value on a sized field pins it, and Aachen is not Dublin."""
-        system = translate(baseline())
-
-        assert "weather_identity" not in config_of(system, Targets.BUILDING)
-
     def test_the_weather_is_the_dwellings_own_country(self) -> None:
         """One station per country, chosen by its constructor rather than by a recorded path."""
         system = translate(baseline())

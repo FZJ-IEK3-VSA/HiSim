@@ -93,11 +93,6 @@ class AdapterContractScan:
     AUTO_SUBSTITUTES: Dict[str, Any] = {
         "GenericBoilerConfig.minimal_thermal_power_in_watt": 3000.0,
         "GenericBoilerConfig.maximal_thermal_power_in_watt": 12000.0,
-        # Only sizable on current main (the PR CI runs on the merge with main); the extractor
-        # never reads it, so any realized identity string exercises the sweep.
-        "PVSystemConfig.weather_identity": (
-            "Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center"
-        ),
         # The array the rooftop law builds on the fleet's archetype roof of 168.9 m2; the
         # extractor reads it as the capacity it prices.
         "PVSystemConfig.power_in_watt": 22272.28,

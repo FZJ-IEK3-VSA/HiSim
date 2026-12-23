@@ -375,6 +375,32 @@ def test_an_old_file_that_states_a_removed_household_field_is_refused_by_name(li
 
 
 @pytest.mark.base
+@pytest.mark.parametrize(
+    ("component", "preset", "config_class"),
+    [
+        ("hisim.components.building.Building", "german_single_family_home", "BuildingConfig"),
+        ("hisim.components.generic_pv_system.PVSystem", "rooftop", "PVSystemConfig"),
+    ],
+)
+def test_an_old_file_that_states_the_weather_identity_is_refused_by_name(component: str, preset: str, config_class: str) -> None:
+    """Catches an old file whose line is ignored, in its configuration or among the sources a realized file writes down.
+
+    Recorded and realized files of earlier versions state the field for the building and the PV system.
+    """
+    entry = f"  thing:\n    class: {component}\n    preset: {preset}\n"
+
+    with pytest.raises(EnergySystemBindingError) as stated:
+        validate_classes(Systems.of(entry + "    config:\n      weather_identity: Aachen/DWD_TRY/aachen_center\n"))
+    with pytest.raises(EnergySystemBindingError) as sourced:
+        validate_classes(Systems.of(entry + "    sizing_sources:\n      weather_identity: weather.weather_identity\n"))
+
+    assert stated.value.error_id is EnergySystemErrorId.UNKNOWN_CONFIG_FIELD
+    assert f"'thing' sets 'weather_identity', which is no field of {config_class}" in str(stated.value)
+    assert sourced.value.error_id.value == "EF-43"
+    assert "'thing'" in str(sourced.value) and "weather_identity" in str(sourced.value)
+
+
+@pytest.mark.base
 def test_writing_the_component_identity_into_a_config_block_is_refused() -> None:
     """Catches a file carrying a second, contradictable spelling of a component's identity.
 

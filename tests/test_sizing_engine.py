@@ -237,7 +237,7 @@ def test_the_pilot_chain_resolves_without_any_sources_mapping():
     resolved = resolve_all(
         [hds, boiler, building, controller, thermostat],
         seed=SizingContext(
-            weather_identity="pilot weather", heating_reference_temperature_in_celsius=-7.0
+            heating_reference_temperature_in_celsius=-7.0
         ),
     )  # deliberately shuffled
     resolved_hds, resolved_boiler = resolved[0], resolved[1]

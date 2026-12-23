@@ -13,6 +13,7 @@ import pathlib
 from typing import Any
 
 import pytest
+from pylpg.lpgdata import EnergyIntensityType
 
 from hisim import utils
 from hisim.components.building.config import BuildingConfig
@@ -112,20 +113,19 @@ def test_two_datasets_sharing_a_file_name_get_different_identities(tmp_path: pat
 
 @pytest.mark.base
 def test_the_occupancy_identity_says_more_than_the_household_name() -> None:
-    """The occupancy identity changes with the request guid and the predefined profile file, not only the name.
+    """The occupancy identity changes with the energy intensity and the predefined profile file, not only the name.
 
-    The guid identifies the calculation request (it is not the LPG's random seed, which is wired
-    nowhere); the profile filepath routes to different files in predefined-profile mode. Both change
-    what the run produces, so both must move the identity.
+    The profile filepath routes to different files in predefined-profile mode, and the energy intensity changes the
+    computed profile, so both must move the identity.
     """
     baseline = UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    with_other_guid = dataclasses.replace(baseline, guid="another-request")
+    with_other_intensity = dataclasses.replace(baseline, energy_intensity=EnergyIntensityType.EnergyIntensive)
     with_other_file = dataclasses.replace(baseline, predefined_loadprofile_filepaths="/data/special_profile.csv")
 
     households = baseline.household if isinstance(baseline.household, list) else [baseline.household]
     assert str(households[0].Name) in baseline.identity()
     assert str(baseline.energy_intensity.value) in baseline.identity()
-    assert baseline.identity() != with_other_guid.identity()
+    assert baseline.identity() != with_other_intensity.identity()
     assert baseline.identity() != with_other_file.identity()
     assert "special_profile.csv" in with_other_file.identity()
     assert "/data/" not in with_other_file.identity(), "the machine-specific directory must not enter the identity"
@@ -159,7 +159,7 @@ def test_a_pv_key_moves_when_the_weather_does_and_a_building_key_too() -> None:
 def test_a_car_key_moves_when_the_occupancy_does() -> None:
     """Changing the occupancy changes the car key."""
     baseline = UtspLpgConnectorConfig.preset_couple_both_at_work("UTSPConnector")
-    other = dataclasses.replace(baseline, guid="another-seed")
+    other = dataclasses.replace(baseline, energy_intensity=EnergyIntensityType.EnergyIntensive)
     car = CarConfig.for_household(name="Car", household_name="CHR01", car_name="Small_Car")
 
     assert Keys.of(Keys.sized_from(car, occupancy_identity=baseline.identity())) != Keys.of(

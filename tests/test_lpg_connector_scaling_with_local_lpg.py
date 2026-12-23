@@ -8,11 +8,11 @@ substituted a shipped profile for a *different* household, so the ratios below w
 from two unrelated profiles and then asserted to be exactly 2x. Generating locally makes the
 test depend on nothing but this machine.
 
-Duplicated households in USE_LOCAL_LPG mode now get distinct profiles: the first occurrence of a
-household type keeps the generator's default seed and every later duplicate gets a stable seed
-derived from its request guid. Sums therefore scale with the household count within a stochastic
-band, and the summed peak lies strictly below N times the single-household peak (a coincidence
-factor below N) instead of lining up exactly.
+Duplicated households in USE_LOCAL_LPG mode get distinct profiles: the preparation phase seeds the
+calcspecs of a calculation 1, 2, 3, ..., so a pair's first household has the seed of a single household
+and the second one of its own. Sums therefore scale with the household count within a stochastic band, and
+the summed peak lies strictly below N times the single-household peak (a coincidence factor below N) instead
+of lining up exactly.
 
 The local_lpg marker selects it, because it needs the local LoadProfileGenerator.
 """
@@ -45,6 +45,7 @@ from hisim.components.loadprofilegenerator_utsp_connector import (
 )
 from hisim.caching import CacheEntry
 from hisim.config import ComponentID
+from hisim.lpg.calcspec import LpgCalcSpec
 from hisim.lpg.sources import LocalPylpgSource
 from hisim.lpg.store import LpgProfileStore
 from hisim.sim_repository import SimRepository
@@ -60,17 +61,17 @@ OCCUPANCY_SERIES = (
     "number_of_residents",
 )
 
-#: The hash of a single CHR01 household's full-year 2021 series on main before duplicate seeding,
-#: measured with the local LPG and the default configuration below. A seed applied to a single
-#: household or a changed single-household loading path would move it.
-SINGLE_CHR01_SERIES_SHA256 = "493236263fdfec3f9f89f5da2ea488aa0a6e32c7ad7651a713937e0364b83496"
+#: The hash of a single CHR01 household's full-year 2021 series with seed 1, measured with the local LPG and the
+#: default configuration below. Another seed or a changed single-household loading path would move it.
+SINGLE_CHR01_SERIES_SHA256 = "516b05cf6fde6215b53a4d190e124cda6aad030810c169178d99e093e9cac74a"
 
-#: Measured 2021 deviations of two seeded CHR02 duplicates from 2 x one household with the local LPG:
-#: electricity 0.27 %, device heat 1.03 %, water 1.38 %, resident heat 0.19 %, residents 0.12 %.
-#: The 5 % band leaves roughly 3.5x headroom over the largest measured stochastic series deviation.
+#: Measured 2021 deviations of two CHR02 duplicates (seeds 1 and 2) from 2 x one household with the local LPG:
+#: electricity 0.31 %, device heat 0.33 %, water 0.83 %, resident heat 0.01 %, residents 0.07 %. Another pair of
+#: seeds measured up to 1.38 %. The 5 % band leaves wide headroom over both.
 DUPLICATE_YEARLY_SPREAD_BAND_RELATIVE = 0.05
 #: The LPG seed also chooses bodily-activity profiles, so even the resident count is not exactly additive;
-#: its measured 2021 deviation is 0.12 %, pinned here to 0.3 % to catch a dropped or mis-scaled household.
+#: its measured 2021 deviation is 0.07 % (0.12 % with another pair of seeds), pinned here to 0.3 % to catch a dropped
+#: or mis-scaled household.
 RESIDENT_COUNT_SPREAD_BAND_RELATIVE = 0.003
 
 
@@ -96,7 +97,7 @@ def cache_entries_of(occupancy: UtspLpgConnector) -> List[CacheEntry]:
         List[CacheEntry]: one entry per calcspec.
     """
     store = LpgProfileStore(occupancy.my_simulation_parameters.cache_locations(), LocalPylpgSource(base_calculation_index=1))
-    calcspecs = UtspLpgConnectorConfig.calcspecs_of_the_households(occupancy.utsp_config, occupancy.my_simulation_parameters)
+    calcspecs = LpgCalcSpec.numbered(UtspLpgConnectorConfig.calcspecs_of_the_households(occupancy.utsp_config, occupancy.my_simulation_parameters))
     return [store.entry_of(calcspec) for calcspec in calcspecs]
 
 
@@ -119,7 +120,7 @@ def test_occupancy_scaling_with_local_lpg(tmp_path: pathlib.Path) -> None:
 
     The one-household baseline's sums are all non-zero. The two identical CHR02 households are seeded
     differently, so their stochastic yearly sums stay within the measured duplicate-spread band of twice
-    one household (largest measured 2021 deviation 1.38 %, asserted at 5 %), and the resident count, which
+    one household (largest measured 2021 deviation 0.83 %, asserted at 5 %), and the resident count, which
     also varies with the LPG seed's activity choices, stays within its tight measured 0.3 % band. Their
     summed electricity peak is strictly below twice the single peak (coincidence factor < 1 relative to two
     independent copies). The old assertion of exact 2x instantaneous equality pinned the bug of identical
@@ -147,7 +148,7 @@ def test_occupancy_scaling_with_local_lpg(tmp_path: pathlib.Path) -> None:
         relative_deviation = abs(pair_sums[name] - expected_pair_sum) / expected_pair_sum
         log.information(f"{name} relative deviation from 2 x single: {relative_deviation:.4f}")
         band = RESIDENT_COUNT_SPREAD_BAND_RELATIVE if name == "number_of_residents" else DUPLICATE_YEARLY_SPREAD_BAND_RELATIVE
-        # The first occurrence keeps the single household's seed and only the duplicate is reseeded, so
+        # The first household has the single household's seed 1 and the duplicate seed 2, so
         # two copies differ from 2 x one household by the duplicate's yearly spread within the measured band.
         assert pair_sums[name] == pytest.approx(expected_pair_sum, rel=band), name
 
@@ -165,12 +166,10 @@ def test_occupancy_scaling_with_local_lpg(tmp_path: pathlib.Path) -> None:
 
 @pytest.mark.local_lpg
 def test_a_single_household_profile_is_bit_identical_to_main(tmp_path: pathlib.Path) -> None:
-    """Catches the local seed or a changed request leaking into a single-household run.
+    """Catches another seed or a changed request leaking into a single-household run.
 
-    A single CHR01 household's full-year series hash is pinned to the value measured on main before
-    duplicate seeding; the first occurrence must keep the generator's default seed, which its calcspec
-    states as 0, and a warm rebuild must reproduce the same series bit for bit. The hash was measured
-    again under the calcspec key (preparation phase PR 4): the profile computed afresh is the same.
+    A single CHR01 household's full-year series hash is pinned to the value measured with seed 1, the seed of a
+    calculation's only computed household, and a warm rebuild must reproduce the same series bit for bit.
     """
     occupancy, mode = build_lpg_utsp_connector(Households.CHR01_Couple_both_at_Work, tmp_path)
     assert mode == LpgDataAcquisitionMode.USE_LOCAL_LPG
@@ -184,8 +183,8 @@ def test_a_single_household_profile_is_bit_identical_to_main(tmp_path: pathlib.P
 def test_duplicate_household_profiles_differ_and_reproduce_across_processes(tmp_path: pathlib.Path) -> None:
     """Catches two CHR01 duplicates sharing one profile, or a rerun differing across cache state or processes.
 
-    The explicit-guid pair is two calcspecs, each with a cache entry of its own. Their electricity
-    arrays differ and their yearly sums lie within the measured duplicate-spread band (1.62 % measured for
+    The pair is two calcspecs, seeded 1 and 2, each with a cache entry of its own. Their electricity
+    arrays differ and their yearly sums lie within the measured duplicate-spread band (0.79 % measured for
     CHR01 in 2021, asserted at 5 %); a warm rebuild and a cold subprocess rerun under another PYTHONHASHSEED
     reproduce the full-year series bit for bit.
     """
@@ -193,7 +192,7 @@ def test_duplicate_household_profiles_differ_and_reproduce_across_processes(tmp_
     cold, mode = build_lpg_utsp_connector([household, household], tmp_path)
     assert mode == LpgDataAcquisitionMode.USE_LOCAL_LPG
     entries = cache_entries_of(cold)
-    assert len({entry.path for entry in entries}) == 2, "an explicit-guid list is one calcspec and one cache entry per household"
+    assert len({entry.path for entry in entries}) == 2, "a household list is one calcspec and one cache entry per household"
 
     minute_profiles = [LpgProfileStore.read_entry(entry.path) for entry in entries]
     first_electricity = minute_profiles[0].electricity_per_minute_in_kwh
@@ -273,7 +272,6 @@ def build_lpg_utsp_connector(
     transportation_device_set = TransportationDeviceSets.Bus_and_one_30_km_h_Car
     charging_station_set = ChargingStationSets.Charging_At_Home_with_11_kW
     energy_intensity = EnergyIntensityType.EnergySaving
-    guid = "guid should not be varied automatically"
     data_acquisition_mode = LpgDataAcquisitionMode.USE_LOCAL_LPG
 
     my_simulation_parameters = SimulationParameters(
@@ -296,7 +294,6 @@ def build_lpg_utsp_connector(
         profile_with_washing_machine_and_dishwasher=True,
         predictive_control=False,
         energy_intensity=energy_intensity,
-        guid=guid,
     )
 
     my_occupancy = UtspLpgConnector(

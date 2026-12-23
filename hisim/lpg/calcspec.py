@@ -8,8 +8,9 @@ reader. Equal calcspecs give equal profiles, so they share one cache
 entry wherever they come from.
 """
 
-from dataclasses import dataclass
-from typing import ClassVar, Optional, Tuple
+import itertools
+from dataclasses import dataclass, replace
+from typing import Any, ClassVar, List, Optional, Sequence, Tuple
 
 from pylpg.lpgdata import EnergyIntensityType
 from pylpg.lpgpythonbindings import JsonReference, StrGuid
@@ -68,8 +69,8 @@ class LpgCalcSpec:
     """The job description of one household's LoadProfileGenerator calculation, the request of the profile store.
 
     A run asks for the whole calendar year of its window (``first_day`` to ``last_day``), so every window and
-    timestep of one year shares one calcspec. The random seed is always stated: a request that sets none carries
-    pylpg's default, :attr:`UNSEEDED_RANDOM_SEED`, and states it.
+    timestep of one year shares one calcspec. The random seed is always stated: an occupancy builds its calcspecs with
+    pylpg's default, :attr:`UNSEEDED_RANDOM_SEED`, and the preparation phase numbers them (:meth:`numbered`).
 
     Example: CHR01 for any run of 2021 with the default settings is
     ``LpgCalcSpec(household=LpgCatalogueReference('CHR01 Couple both at Work', '516a33ab-...'),
@@ -83,6 +84,8 @@ class LpgCalcSpec:
     #: The seed a request carries when it sets none: pylpg's default of ``JsonCalcSpecification.RandomSeed``,
     #: which an unseeded request writes into its JSON (checked on a written request, 2026-12-21).
     UNSEEDED_RANDOM_SEED: ClassVar[int] = 0
+    #: The seed of a calculation's first calcspec; the others count upwards from it.
+    FIRST_RANDOM_SEED: ClassVar[int] = 1
 
     #: The fields that together describe a household's mobility.
     MOBILITY_SETS: ClassVar[Tuple[str, ...]] = ("travel_route_set", "transportation_device_set", "charging_station_set")
@@ -136,3 +139,24 @@ class LpgCalcSpec:
             str: the canonical JSON (:class:`hisim.caching.keys.CanonicalJson`).
         """
         return CanonicalJson.dumps(self)
+
+    @classmethod
+    def numbered(cls, requests: Sequence[Any]) -> List[Any]:
+        """Return the requests with the calcspecs among them seeded 1, 2, 3, ... in their order.
+
+        Every calcspec is counted, equal ones too, so the profiles of one calculation are all different; any other
+        request (a shipped profile) is returned as it is and not counted. The preparation phase hands over the
+        calcspecs of every household configuration in the order of the energy-system file or of the setup's list, each
+        configuration's household list from first to last. The same file therefore always gives the same seeds, and a
+        calculation with one computed household always gives it seed 1.
+
+        Example: ``numbered([chr01, shipped, chr01])`` gives ``[chr01 with seed 1, shipped, chr01 with seed 2]``.
+
+        Args:
+            requests: the requests of the kind, in plan order.
+
+        Returns:
+            List[Any]: the same requests, the calcspecs with their seeds.
+        """
+        seeds = itertools.count(cls.FIRST_RANDOM_SEED)
+        return [replace(request, random_seed=next(seeds)) if isinstance(request, cls) else request for request in requests]

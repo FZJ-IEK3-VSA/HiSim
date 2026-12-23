@@ -5397,9 +5397,6 @@
                       }
                     ]
                   },
-                  "guid": {
-                    "type": "string"
-                  },
                   "calculation_index_for_local_lpg": {
                     "anyOf": [
                       {

@@ -11,6 +11,7 @@ from pylpg.lpgdata import EnergyIntensityType, Households, TravelRouteSets
 from pylpg.lpgpythonbindings import JsonReference, StrGuid
 
 from hisim.lpg.calcspec import LpgCalcSpec, LpgCatalogueReference
+from hisim.lpg.sources import ShippedProfileRequest, ShippedProfileSource
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -104,3 +105,19 @@ def test_an_unseeded_request_writes_the_seed_a_calcspec_states_for_it() -> None:
         request = lpg_execution.LPGExecutor.make_default_lpg_settings(executor, 2021)  # type: ignore[arg-type]  # only the directory is read
 
     assert json.loads(request.to_json())["CalcSpec"]["RandomSeed"] == LpgCalcSpec.UNSEEDED_RANDOM_SEED == 0
+
+
+@pytest.mark.base
+def test_numbered_seeds_every_calcspec_upwards_and_skips_a_shipped_profile() -> None:
+    """Every calcspec gets the next seed in the order given, equal households too.
+
+    Catches a calcspec left unseeded, two equal households given one seed, a shipped profile counted, or a numbering
+    that depends on anything but the order.
+    """
+    chr01 = chr01_calcspec()
+    shipped = ShippedProfileRequest(ShippedProfileSource.DEFAULT_PROFILE_NAME, ShippedProfileSource.result_files(ShippedProfileSource.DEFAULT_PROFILE_NAME, None))
+
+    assert [calcspec.random_seed for calcspec in LpgCalcSpec.numbered([chr01])] == [1]
+    assert LpgCalcSpec.numbered([chr01, chr01]) == [chr01_calcspec(random_seed=1), chr01_calcspec(random_seed=2)]
+    assert LpgCalcSpec.numbered([chr01, shipped, chr01]) == [chr01_calcspec(random_seed=1), shipped, chr01_calcspec(random_seed=2)]
+    assert LpgCalcSpec.numbered([chr01_calcspec(random_seed=7), chr01]) == LpgCalcSpec.numbered([chr01, chr01])

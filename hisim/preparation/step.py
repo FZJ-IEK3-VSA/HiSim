@@ -95,6 +95,10 @@ class PreparationStep:
     key_module: ModuleType
     #: The kinds whose results the step needs; the whole dependency declaration.
     reads: Tuple[PreparedKind, ...] = ()
+    #: Optional: receives the requests of every step of the kind in plan order, before their keys are computed, and
+    #: returns them numbered, one for one. The LPG step gives its calcspecs the seeds 1, 2, 3, ... with it, because a
+    #: seed depends on the calcspec's position in the calculation, not on one configuration alone.
+    number_requests: Optional[Callable[[Sequence[Any]], Sequence[Any]]] = None
 
     def key_of(self, request: Any) -> str:
         """Return the digest a request's result is filed under, in the store and in the cache.

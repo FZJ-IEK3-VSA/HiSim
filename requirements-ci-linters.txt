@@ -3,7 +3,7 @@
 # and shared runtime dependencies (PyYAML, typing_extensions, packaging, dill, mypy_extensions,
 # snowballstemmer) are intentionally excluded so the unified install with requirements.txt
 # never downgrades or conflicts with runtime packages.
-astroid==4.4.1
+astroid==4.4.2
 dodgy==0.2.1
 flake8==7.5.0
 flake8-polyfill==1.0.2

@@ -12,5 +12,7 @@ python_tests(
     ],
     overrides={
         "test_cache_directories.py": {"extra_env_vars": ["HISIM_CACHE_DIRECTORIES="]},
+        "test_contract.py": {"tags": ["repo_lint"]},
+        "test_run.py": {"tags": ["repo_lint"]},
     },
 )

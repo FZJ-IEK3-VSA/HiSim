@@ -49,5 +49,14 @@ python_tests(
         "test_controller_l2_district_ems_sort_source_weights.py": {"tags": ["excluded_from_pr"]},
         "test_lpg_households_of_the_service.py": {"tags": ["excluded_from_pr"]},
         "test_lpg_local_smoke.py": {"tags": ["excluded_from_pr"]},
+        # Repo-wide git / full-tree lint audits (run outside hermetic sandboxes)
+        "test_calculation_state.py": {"tags": ["repo_lint"]},
+        "test_ci_split.py": {"tags": ["repo_lint"]},
+        "test_economics_import_lint.py": {"tags": ["repo_lint"]},
+        "test_file_size.py": {"tags": ["repo_lint"]},
+        "test_module_graph.py": {"tags": ["repo_lint"]},
+        "test_p3_parity.py": {"tags": ["repo_lint"]},
+        "test_renovisor_import_lint.py": {"tags": ["repo_lint"]},
+        "test_time_resolution_tolerances.py": {"tags": ["repo_lint"]},
     },
 )

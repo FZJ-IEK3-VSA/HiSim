@@ -1551,7 +1551,10 @@ class EconomicContextBuilder:
         **The renewal is unpriced.** Its price would be the request's per-m² cost band for the
         element, and a band reaches the builder only on the ``cost`` block of a measure
         (:meth:`_measure_price`); a measure acting on the element replaces it, so a kept element
-        never has one. The subject therefore carries an investment of exactly zero, flagged
+        never has one. In a plan whose later stage replaces the windows or the doors, the staged
+        evaluation renews the old ones at the price of the new ones
+        (``ComponentCostFacts.renewal_priced_by_successor``); insulation is left out, since a facade
+        without any has none to renew. The subject carries an investment of exactly zero, flagged
         unpriced with :attr:`KEPT_ELEMENT_UNPRICED_NOTE` -- never the cost database's
         insulation price -- and, by the same decision, an embodied CO2 of zero per renewal: the
         renewal's carbon is as unknown as its cost, and the note covers both. Its **service
@@ -1611,12 +1614,11 @@ class EconomicContextBuilder:
                         fixed_operation_cost_override_in_euro_per_year=zero,
                         # Unknown, like the money: never the cost database's estimate for the class.
                         embodied_co2_override_in_kg=0.0,
-                        lifetime_override_in_years=(
-                            None if has_life else ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS
-                        ),
+                        lifetime_override_in_years=None if has_life else ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS,
                         lifetime_is_engine_fallback=not has_life,
                         override_source=note,
                         price_is_unknown=True,
+                        renewal_priced_by_successor=element in EnvelopeAssets.UNIT_REPLACEMENTS.values(),
                         stated_provenance={"size": self._area_statement(element)},
                     ),
                 )

@@ -661,7 +661,13 @@ every envelope element with an area that no measure replaces is a cost subject `
 service life (the engine's fallback, `service_life_origin: engine_fallback`, where it has none), dated
 from its `installation_year` (mid-life when the request states none), on the reference and on every
 stage that keeps it. The renewal is unpriced: a cost band reaches the translator only on a measure, and the
-envelope cost overlay prices measures only, so the row states the due years and no money. A measure's band is recorded in
+envelope cost overlay prices measures only, so the row states the due years and no money.
+In a plan, an old part without a price is renewed at the price per m2, kW or piece the plan pays for the part that replaces it
+(`hisim/economics/staged_renewal_prices.py`): 12,000 euro for 20 m2 of new windows make the comparison pay 600 euro/m2 when its
+old windows wear out, and the row's `note` says so. A reader's quote for the new part wins over its band, as in the plan, and is
+brought from the prices of its stage's year to those of year 0. This holds for windows, doors and the parts of the house an
+economics-only measure renews, among them external foundation insulation the house already has. It does not hold for the
+insulation of a facade, a roof or a floor: a facade without insulation has none to renew. A measure's band is recorded in
 `cost_provenance.json` as a `REQUEST` value stating the band's `source`, and each element's area as the request's
 where the request states it, as the Building's simulated TABULA area where it does not. A `REQUEST` value read
 from one request field carries its JSON Pointer, `request_pointer` (`/package/measures/2/cost` for the band,

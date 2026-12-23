@@ -172,6 +172,10 @@ class ComponentCostFacts:
     # because nobody stated a price (e.g. an envelope measure without a cost block). The engine books it at
     # zero, but a fixed-amount grant capped at the eligible cost cannot be valued against it (`is_unpriced`).
     price_is_unknown: bool = False
+    # True for an old part of the house whose renewal may be priced like the part a plan replaces it with, when nobody
+    # states a price for the renewal: windows, a roof covering. False for the insulation of a facade, a roof or a floor,
+    # since a plan that adds it does not renew an old one. Only the staged evaluation knows both parts (`staged_renewal_prices.RenewalPrices`).
+    renewal_priced_by_successor: bool = False
     # The asset class whose service life this subject is renewed on, when it is part of another subject's
     # system rather than a device with a life of its own: the battery's energy-management controller is renewed
     # with the battery. The engine reads that class's `service_life_in_years`; `lifetime_override_in_years` wins.

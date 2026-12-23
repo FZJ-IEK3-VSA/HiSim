@@ -16,7 +16,7 @@ import argparse
 import json
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
@@ -63,6 +63,7 @@ from hisim.economics.staged_record import (
     StageCatalogue,
     StageRecordError,
 )
+from hisim.economics.staged_renewal_prices import RenewalPrices
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.loadtypes import ComponentType
 
@@ -90,6 +91,13 @@ class StageMapping:
     catalogue: StageCatalogue
     replaces: Dict[str, List[str]] = field(default_factory=dict)
     energy_effect_not_simulated: List[Tuple[str, ...]] = field(default_factory=list)
+
+    def with_priced(self, notes: Mapping[str, str]) -> "StageMapping":
+        """Return the mapping with the given subjects no longer unpriced, each with its new note.
+
+        Example: ``{"envelope_window": "... costs what the plan states for its successor 'windows' ..."}``.
+        """
+        return replace(self, unpriced=[subject for subject in self.unpriced if subject not in notes], notes={**self.notes, **notes})
 
 
 class StagedCli:
@@ -867,6 +875,9 @@ class StagedCli:
         try:
             mapping = cls.read_mapping(directories, args.stage)
             overrides = cls.investment_overrides(parsed, stages, mapping)
+            renewals = RenewalPrices.of_plan(stages, mapping.replaces, mapping.notes, overrides, parameters, database)
+            stages = list(renewals.stages)
+            mapping = mapping.with_priced(renewals.notes)
             result = StagedEvaluator(database).evaluate(
                 stages,
                 parameters,

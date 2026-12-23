@@ -58,7 +58,7 @@ components:
     config:
       manufacturer: Daikin
       model_name: FTXZ35N/RXZ35N
-      scale_factor: 0.9109091296960293
+      scale_factor: 0.910909129696
       t_out_cooling_ref:
         - 23
         - 30
